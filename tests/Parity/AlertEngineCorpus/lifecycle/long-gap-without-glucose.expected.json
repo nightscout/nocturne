@@ -1,0 +1,203 @@
+{
+  "schema_version": 1,
+  "scenario": "long-gap-without-glucose",
+  "steps": [
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "transition": "opened",
+        "tracker": {
+          "state": "active",
+          "excursion": 1
+        }
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "acknowledged"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:01:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "transition": "continues",
+        "tracker": {
+          "state": "active",
+          "excursion": 1,
+          "acknowledged_at": "2026-01-05T12:01:00Z"
+        }
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:01:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": false,
+        "unknown": true,
+        "unknown_facts": [
+          {
+            "fact": "pump",
+            "reason": "absent"
+          }
+        ],
+        "transition": "none",
+        "tracker": {
+          "state": "active",
+          "excursion": 1,
+          "held_since": "2026-01-05T15:05:00Z",
+          "acknowledged_at": "2026-01-05T12:01:00Z"
+        },
+        "next_change_at": "2026-01-06T15:05:00Z"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:01:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "transition": "continues",
+        "tracker": {
+          "state": "active",
+          "excursion": 1,
+          "acknowledged_at": "2026-01-05T12:01:00Z"
+        }
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:01:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": false,
+        "unknown": true,
+        "unknown_facts": [
+          {
+            "fact": "pump",
+            "reason": "absent"
+          }
+        ],
+        "transition": "none",
+        "tracker": {
+          "state": "active",
+          "excursion": 1,
+          "held_since": "2026-01-05T15:40:00Z",
+          "acknowledged_at": "2026-01-05T12:01:00Z"
+        },
+        "next_change_at": "2026-01-06T15:40:00Z"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:01:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "transition": "continues",
+        "tracker": {
+          "state": "active",
+          "excursion": 1
+        },
+        "acknowledgement_ended": true,
+        "renotify": {
+          "type": "renotify",
+          "after_gap": true
+        }
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "acknowledged"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T16:11:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": false,
+        "unknown": true,
+        "unknown_facts": [
+          {
+            "fact": "pump",
+            "reason": "absent"
+          }
+        ],
+        "transition": "none",
+        "tracker": {
+          "state": "active",
+          "excursion": 1,
+          "held_since": "2026-01-05T16:20:00Z",
+          "acknowledged_at": "2026-01-05T16:11:00Z"
+        },
+        "next_change_at": "2026-01-06T16:20:00Z"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T16:11:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": false,
+        "transition": "hysteresis_started",
+        "tracker": {
+          "state": "hysteresis",
+          "excursion": 1,
+          "hysteresis_started_at": "2026-01-05T17:00:00Z",
+          "acknowledged_at": "2026-01-05T16:11:00Z",
+          "watched_until": "2026-01-05T16:20:00Z"
+        },
+        "next_change_at": "2026-01-05T17:00:00.000000100Z"
+      },
+      "tracker": {
+        "state": "hysteresis",
+        "acknowledged_at": "2026-01-05T16:11:00Z",
+        "watched_until": "2026-01-05T16:20:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "transition": "hysteresis_resumed",
+        "tracker": {
+          "state": "active",
+          "excursion": 1
+        },
+        "acknowledgement_ended": true,
+        "renotify": {
+          "type": "renotify",
+          "after_gap": true
+        }
+      },
+      "tracker": {
+        "state": "active"
+      }
+    }
+  ]
+}

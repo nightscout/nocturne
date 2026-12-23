@@ -48,6 +48,9 @@ public class TreatmentServiceUpstreamDeleteTests
 
         _upstream.Verify(u => u.DeleteUpstreamAsync(served, It.Is<IReadOnlyCollection<string>>(ids => ids.SequenceEqual(new[] { "a" })), It.IsAny<CancellationToken>()), Times.Once);
         _events.Verify(e => e.OnDeletedAsync(served, It.IsAny<CancellationToken>()), Times.Once);
+        _events.Verify(e => e.OnServedChangedAsync(
+            It.Is<IReadOnlyList<Treatment>>(created => created.Count == 0), It.Is<IReadOnlyList<Treatment>>(updated => updated.Count == 0),
+            It.Is<IReadOnlyList<Treatment>>(removed => removed.Single() == served), It.IsAny<CancellationToken>()), Times.Once);
         _events.VerifyNoOtherCalls();
     }
 
@@ -103,7 +106,7 @@ public class TreatmentServiceUpstreamDeleteTests
     }
 
     private static NightscoutTreatmentWriteBackSink WriteBack(Mock<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>> loader) =>
-        new(new HttpClient(), loader.Object, new NightscoutCircuitBreaker(), Mock.Of<ITenantAccessor>(), new NeverSentUpstream(),
+        new(new HttpClient(), loader.Object, new NightscoutCircuitBreaker(TimeProvider.System), Mock.Of<ITenantAccessor>(), new NothingSentRecords(),
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 
     [Theory]

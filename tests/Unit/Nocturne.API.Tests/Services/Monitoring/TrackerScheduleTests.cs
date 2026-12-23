@@ -62,6 +62,21 @@ public class TrackerScheduleTests
         TrackerInstanceDto.From(instance, Start).Schedule.Should().BeEmpty();
     }
 
+    [Fact]
+    public void Dto_CarriesWhenARunEnteredAfterTheFactWasRecorded()
+    {
+        var recordedAt = Start.AddHours(30);
+        var instance = Run(TrackerMode.Duration, lifespanHours: 240) with { RecordedAt = recordedAt };
+
+        TrackerInstanceDto.From(instance, recordedAt).RecordedAt.Should().Be(recordedAt);
+    }
+
+    [Fact]
+    public void Dto_OfARunWithNoStoredRecordingTime_LeavesItNull()
+    {
+        TrackerInstanceDto.From(Run(TrackerMode.Duration, lifespanHours: 240), Start).RecordedAt.Should().BeNull();
+    }
+
     [Theory]
     [InlineData(240, 240, CompletionReason.Expired)]
     [InlineData(240, 100, CompletionReason.ReplacedEarly)]
@@ -71,6 +86,109 @@ public class TrackerScheduleTests
     {
         TrackerSchedule.ReasonForReplacement(lifespanHours, Start, Start.AddHours(ranHours))
             .Should().Be(expected);
+    }
+
+    private static readonly (NotificationUrgency Urgency, int Hours)[] Steps =
+    [
+        (NotificationUrgency.Info, 10),
+        (NotificationUrgency.Warn, 20),
+        (NotificationUrgency.Hazard, 30),
+        (NotificationUrgency.Urgent, 40),
+    ];
+
+    [Theory]
+    [InlineData(DashboardVisibility.Off, null)]
+    [InlineData(DashboardVisibility.Always, 0)]
+    [InlineData(DashboardVisibility.Info, 10)]
+    [InlineData(DashboardVisibility.Warn, 20)]
+    [InlineData(DashboardVisibility.Hazard, 30)]
+    [InlineData(DashboardVisibility.Urgent, 40)]
+    public void ShownFrom_IsTheFirstStepAtOrAboveTheThreshold(DashboardVisibility visibility, int? hours)
+    {
+        var instance = Run(TrackerMode.Duration, 240, Steps);
+
+        TrackerSchedule.ShownFrom(instance, visibility).Should().Be(hours is { } h ? Start.AddHours(h) : null);
+    }
+
+    [Fact]
+    public void ShownFrom_TakesTheEarliestOfSeveralStepsAtOrAboveTheThreshold()
+    {
+        var instance = Run(TrackerMode.Duration, 240,
+            (NotificationUrgency.Urgent, 50), (NotificationUrgency.Hazard, 30), (NotificationUrgency.Warn, 5));
+
+        TrackerSchedule.ShownFrom(instance, DashboardVisibility.Hazard).Should().Be(Start.AddHours(30));
+        TrackerSchedule.ShownFrom(instance, DashboardVisibility.Info).Should().Be(Start.AddHours(5));
+    }
+
+    [Theory]
+    [InlineData(DashboardVisibility.Info)]
+    [InlineData(DashboardVisibility.Warn)]
+    [InlineData(DashboardVisibility.Hazard)]
+    [InlineData(DashboardVisibility.Urgent)]
+    public void ShownFrom_WithNoStepAtOrAboveTheThreshold_IsNever(DashboardVisibility visibility)
+    {
+        var infoOnly = Run(TrackerMode.Duration, 240, (NotificationUrgency.Info, 10));
+        var none = Run(TrackerMode.Duration, 240);
+        var unreachable = Run(TrackerMode.Duration, null, (NotificationUrgency.Urgent, -24));
+
+        TrackerSchedule.ShownFrom(none, visibility).Should().BeNull();
+        TrackerSchedule.ShownFrom(unreachable, visibility).Should().BeNull();
+        TrackerSchedule.ShownFrom(infoOnly, visibility)
+            .Should().Be(visibility == DashboardVisibility.Info ? Start.AddHours(10) : null);
+    }
+
+    [Fact]
+    public void ShownFrom_ForAnEventWithNoScheduledTime_ShowsOnlyAtAlways()
+    {
+        var instance = Run(TrackerMode.Event, null, (NotificationUrgency.Info, -24)) with { ScheduledAt = null };
+
+        TrackerSchedule.ShownFrom(instance, DashboardVisibility.Info).Should().BeNull();
+        TrackerSchedule.ShownFrom(instance, DashboardVisibility.Always).Should().Be(Start);
+    }
+
+    [Theory]
+    [InlineData(DashboardVisibility.Off, 1000, false)]
+    [InlineData(DashboardVisibility.Always, 0, true)]
+    [InlineData(DashboardVisibility.Info, 9, false)]
+    [InlineData(DashboardVisibility.Info, 10, true)]
+    [InlineData(DashboardVisibility.Warn, 19, false)]
+    [InlineData(DashboardVisibility.Warn, 20, true)]
+    [InlineData(DashboardVisibility.Hazard, 29, false)]
+    [InlineData(DashboardVisibility.Hazard, 30, true)]
+    [InlineData(DashboardVisibility.Urgent, 39, false)]
+    [InlineData(DashboardVisibility.Urgent, 40, true)]
+    public void ShowsAt_ComparesTheShowTimeWithNow(DashboardVisibility visibility, int hoursIn, bool shown)
+    {
+        TrackerSchedule.ShowsAt(Run(TrackerMode.Duration, 240, Steps), visibility, Start.AddHours(hoursIn))
+            .Should().Be(shown);
+    }
+
+    [Theory]
+    [InlineData(DashboardVisibility.Off, null)]
+    [InlineData(DashboardVisibility.Warn, 20)]
+    [InlineData(DashboardVisibility.Always, 0)]
+    public void InstanceDto_CarriesTheShowTimeAtItsDefinitionsVisibility(DashboardVisibility visibility, int? hours)
+    {
+        var instance = Run(TrackerMode.Duration, 240, Steps);
+        instance = instance with
+        {
+            Definition = TrackerDefinition.Restore(
+                instance.Definition.Id, "Sensor", lifespanHours: 240, dashboardVisibility: visibility,
+                notificationThresholds: [.. instance.Definition.NotificationThresholds]),
+        };
+
+        TrackerInstanceDto.From(instance, Start).ShownFrom.Should().Be(hours is { } h ? Start.AddHours(h) : null);
+    }
+
+    [Fact]
+    public void UrgencyAt_IsNullBeforeTheFirstStepFires_AndTheHighestFiredAfter()
+    {
+        var instance = Run(TrackerMode.Duration, lifespanHours: 240,
+            (NotificationUrgency.Info, 24), (NotificationUrgency.Hazard, 48));
+
+        TrackerSchedule.UrgencyAt(instance, Start.AddHours(23)).Should().BeNull();
+        TrackerSchedule.UrgencyAt(instance, Start.AddHours(24)).Should().Be(NotificationUrgency.Info);
+        TrackerSchedule.UrgencyAt(instance, Start.AddHours(49)).Should().Be(NotificationUrgency.Hazard);
     }
 
     private static TrackerInstance Run(

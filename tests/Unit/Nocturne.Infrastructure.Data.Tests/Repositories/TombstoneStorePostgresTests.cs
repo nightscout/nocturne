@@ -1,8 +1,10 @@
-using Nocturne.Core.Contracts.Audit;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Interceptors;
+using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
 
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 
@@ -21,7 +23,7 @@ public class TombstoneStorePostgresTests(TombstoneStorePostgresTests.Database da
     private static readonly DateTime LongAgo = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
     private NocturneDbContext Context(Guid tenant) =>
-        TestContexts.Context(database.AppConnectionString, tenant).AttributedTo(new UserAuditContext());
+        TestContexts.Context(database.AppConnectionString, tenant).AttributedTo(User());
 
     private TombstoneStore Store(Guid tenant) => new(new SuppliedContextFactory(() => Context(tenant)));
 
@@ -85,7 +87,7 @@ public class TombstoneStorePostgresTests(TombstoneStorePostgresTests.Database da
             foreach (var (type, id) in new[] { (typeof(BolusEntity), bolus.Id), (typeof(CarbIntakeEntity), carbs.Id) })
             {
                 db.MutationAuditLog.Add(MutationAuditLogEntity.Create(
-                    tenant, new UserAuditContext(), MutationAuditInterceptor.EntityName(type),
+                    tenant, User(), MutationAuditInterceptor.EntityName(type),
                     AuditedEntityIds.Recorded(type, id, null), "create", """{"insulin":2,"carbs":30}""", LongAgo));
             }
 
@@ -223,9 +225,9 @@ public class TombstoneStorePostgresTests(TombstoneStorePostgresTests.Database da
         await using (var seed = Context(tenant))
         {
             var otherType = MutationAuditLogEntity.Create(
-                tenant, new UserAuditContext(), "Note", bolus.Id, "create", """{"text":"kept"}""", LongAgo);
+                tenant, User(), "Note", bolus.Id, "create", """{"text":"kept"}""", LongAgo);
             var otherId = MutationAuditLogEntity.Create(
-                tenant, new UserAuditContext(), MutationAuditInterceptor.EntityName(typeof(BolusEntity)),
+                tenant, User(), MutationAuditInterceptor.EntityName(typeof(BolusEntity)),
                 Guid.CreateVersion7(), "create", """{"insulin":1}""", LongAgo);
             seed.MutationAuditLog.AddRange(otherType, otherId);
             await seed.SaveChangesAsync();
@@ -281,15 +283,230 @@ public class TombstoneStorePostgresTests(TombstoneStorePostgresTests.Database da
             .Should().BeEquivalentTo(["boluses", "carb_intakes"], "the user asked for the erasure, whoever deleted the rows");
     }
 
-    private sealed class UserAuditContext : IAuditContext
+    /// <summary>
+    /// A deleted device status at <paramref name="at"/>, stored as an APS snapshot, its extras and its sensor state report.
+    /// </summary>
+    private async Task<(StoredTombstone Aps, Guid Extras, Guid Report)> SeedDeletedStatusAsync(Guid tenant, string legacyId, DateTime at)
     {
-        public Guid? SubjectId => Guid.Empty;
-        public string? SubjectName => "tester";
-        public string? AuthType => "SessionCookie";
-        public string? IpAddress => "127.0.0.1";
-        public Guid? TokenId => null;
-        public string? TraceId => null;
-        public string? Endpoint => "DELETE /api/v3/treatments/erased-meal";
-        public bool IsSystem => false;
+        var correlation = Guid.CreateVersion7();
+        var aps = new ApsSnapshotEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            LegacyId = legacyId,
+            CorrelationId = correlation,
+            Timestamp = at,
+            AidAlgorithm = "OpenAps",
+            DeletedAt = LongAgo,
+        };
+        var extras = new DeviceStatusExtrasEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            CorrelationId = correlation,
+            Timestamp = at,
+            ExtrasJson = """{"xdripjs":{"state":6}}""",
+            DeletedAt = LongAgo,
+        };
+        var report = Report(tenant, correlation, at);
+        await using var db = Context(tenant);
+        db.ApsSnapshots.Add(aps);
+        db.DeviceStatusExtras.Add(extras);
+        db.SensorStateReports.Add(report);
+        db.Entry(aps).Property<bool>(NocturneDbContext.DeletedByUserProperty).CurrentValue = true;
+        db.Entry(extras).Property<bool>(NocturneDbContext.DeletedByUserProperty).CurrentValue = true;
+        db.Entry(report).Property<bool>(NocturneDbContext.DeletedByUserProperty).CurrentValue = true;
+        await db.SaveChangesAsync();
+        return (new StoredTombstone("aps_snapshots", aps.Id, correlation, DeletedByUser: true), extras.Id, report.Id);
     }
+
+    private static SensorStateReportEntity Report(Guid tenant, Guid correlation, DateTime at) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        TenantId = tenant,
+        CorrelationId = correlation,
+        Timestamp = at,
+        State = "Ok",
+        ReportedField = "xdripjs.state",
+        ReportedValue = "6",
+        DeletedAt = LongAgo,
+    };
+
+    private static Task<bool> EraseStatusAsync(TombstoneStore store, params StoredTombstone[] rows) =>
+        store.DeleteAsync(
+            V3Collection.DeviceStatus, permanent: true, _ => Task.FromResult(false),
+            _ => Task.FromResult<IReadOnlyList<StoredTombstone>>(rows), CancellationToken.None);
+
+    /// <summary>A deleted override span and a deleted copy of it from another source, in one duplicate group.</summary>
+    private async Task<(StoredTombstone Span, Guid Copy)> SeedDeletedOverrideAsync(Guid tenant, string legacyId)
+    {
+        StateSpanEntity Span(string source, string key) => new()
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            Category = "Override",
+            State = "Custom",
+            Source = source,
+            StartTimestamp = LongAgo,
+            LegacyId = key,
+            DeletedAt = LongAgo,
+        };
+        var span = Span("loop://phone", legacyId);
+        var copy = Span("other-source", legacyId + "-copy");
+        var canonical = Guid.CreateVersion7();
+        await using var db = Context(tenant);
+        db.StateSpans.AddRange(span, copy);
+        foreach (var row in new[] { span, copy })
+        {
+            db.LinkedRecords.Add(new LinkedRecordEntity
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant,
+                CanonicalId = canonical,
+                RecordType = LinkedRecordTypes.LinkedRecordTypeKeyOf(typeof(StateSpanEntity))!,
+                RecordId = row.Id,
+                SourceTimestamp = 0,
+                DataSource = row.Source!,
+                IsPrimary = row == span,
+                SysCreatedAt = LongAgo,
+            });
+        }
+
+        await db.SaveChangesAsync();
+        return (new StoredTombstone("state_spans", span.Id, null, DeletedByUser: true), copy.Id);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_PermanentOfADeviceStatusWithItsOverride_ErasesTheSpanAndLeavesTheOtherSourcesCopy()
+    {
+        var tenant = await SeedTenantAsync();
+        var (aps, _, _) = await SeedDeletedStatusAsync(tenant, "erased-with-override", LongAgo);
+        var (span, copy) = await SeedDeletedOverrideAsync(tenant, "erased-with-override");
+
+        (await EraseStatusAsync(Store(tenant), aps, span)).Should().BeTrue();
+
+        await using var db = Context(tenant);
+        (await db.StateSpans.IncludingDeleted().Select(s => s.Id).ToListAsync()).Should().Equal(copy);
+        (await db.LinkedRecords.Select(l => l.RecordId).ToListAsync()).Should().Equal(copy);
+        (await db.MutationAuditLog.CountAsync(a => a.EntityId == span.Id && a.Action == TombstoneStore.PermanentDeleteAction))
+            .Should().Be(1);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_PermanentOfADeviceStatusThatFailsOnItsOverride_ErasesNeither()
+    {
+        var tenant = await SeedTenantAsync();
+        var (aps, extras, report) = await SeedDeletedStatusAsync(tenant, "kept-with-override", LongAgo);
+        var (span, _) = await SeedDeletedOverrideAsync(tenant, "kept-with-override");
+        await RefuseErasuresForAsync(tenant, "state_spans");
+
+        var erase = () => EraseStatusAsync(Store(tenant), aps, span);
+
+        await erase.Should().ThrowAsync<PostgresException>().WithMessage("*erasure refused for the test*");
+        (await StoredAsync(tenant, aps.Id, extras, report)).Should().Be((true, true, true));
+        await using var db = Context(tenant);
+        (await db.StateSpans.IncludingDeleted().AnyAsync(s => s.Id == span.Id)).Should().BeTrue();
+        (await db.RecreationBlocks.AnyAsync()).Should().BeFalse();
+    }
+
+    /// <summary>Which of the status's rows are stored, deleted or not.</summary>
+    private async Task<(bool Aps, bool Extras, bool Report)> StoredAsync(Guid tenant, Guid aps, Guid extras, Guid report)
+    {
+        await using var db = Context(tenant);
+        return (
+            await db.ApsSnapshots.IncludingDeleted().AnyAsync(e => e.Id == aps),
+            await db.DeviceStatusExtras.IncludingDeleted().AnyAsync(e => e.Id == extras),
+            await db.SensorStateReports.IncludingDeleted().AnyAsync(e => e.Id == report));
+    }
+
+    [Fact]
+    public async Task DeleteAsync_PermanentOfADeviceStatus_ErasesItsSensorStateReport()
+    {
+        var tenant = await SeedTenantAsync();
+        var (aps, extras, report) = await SeedDeletedStatusAsync(tenant, "erased-status", LongAgo);
+        var (other, otherExtras, otherReport) = await SeedDeletedStatusAsync(tenant, "other-status", LongAgo);
+
+        (await EraseStatusAsync(Store(tenant), aps)).Should().BeTrue();
+
+        (await StoredAsync(tenant, aps.Id, extras, report)).Should().Be((false, false, false));
+        (await StoredAsync(tenant, other.Id, otherExtras, otherReport)).Should().Be((true, true, true), "it is another document");
+        await using var db = Context(tenant);
+        (await db.MutationAuditLog.Where(a => a.EntityId == report && a.Action == TombstoneStore.PermanentDeleteAction)
+                .Select(a => a.ChangesJson).ToListAsync())
+            .Should().ContainSingle().Which.Should().BeNull("the erasure is recorded without its data");
+        (await db.GetBlockingLegacyIdsAsync<ApsSnapshotEntity>(["erased-status"])).DeletedByUser
+            .Should().BeEquivalentTo(["erased-status"], "the status keeps its re-creation block");
+    }
+
+    [Fact]
+    public async Task DeleteAsync_PermanentOfADeviceStatusThatFailsOnItsReport_ErasesNeither()
+    {
+        var tenant = await SeedTenantAsync();
+        var (aps, extras, report) = await SeedDeletedStatusAsync(tenant, "kept-status", LongAgo);
+        await RefuseErasuresForAsync(tenant, "sensor_state_reports");
+
+        var erase = () => EraseStatusAsync(Store(tenant), aps);
+
+        await erase.Should().ThrowAsync<PostgresException>().WithMessage("*erasure refused for the test*");
+        (await StoredAsync(tenant, aps.Id, extras, report)).Should().Be((true, true, true));
+        await using var db = Context(tenant);
+        (await db.RecreationBlocks.AnyAsync()).Should().BeFalse("the blocks roll back with the erasure");
+    }
+
+    [Fact]
+    public async Task DeleteAsync_ARepeatDeleteOfADeviceStatus_KeepsItsSensorStateReport()
+    {
+        var tenant = await SeedTenantAsync();
+        var (aps, extras, report) = await SeedDeletedStatusAsync(tenant, "repeat-status", LongAgo);
+
+        (await Store(tenant).DeleteAsync(
+                V3Collection.DeviceStatus, permanent: false, _ => Task.FromResult(false),
+                _ => Task.FromResult<IReadOnlyList<StoredTombstone>>([aps]), CancellationToken.None))
+            .Should().BeTrue();
+
+        (await StoredAsync(tenant, aps.Id, extras, report)).Should().Be((true, true, true));
+    }
+
+    /// <summary>
+    /// Statuses once stored in one batch can share a correlation id, so a clamped member's erasure must not
+    /// reach a report its clamp hides: that report is of a status the member cannot read.
+    /// </summary>
+    [Fact]
+    public async Task DeleteAsync_PermanentByAClampedMember_ErasesTheReportItCanReadAndNoHiddenOne()
+    {
+        var tenant = await SeedTenantAsync();
+        var (aps, extras, report) = await SeedDeletedStatusAsync(tenant, "clamped-status", DateTime.UtcNow.AddHours(-1));
+        var hidden = Report(tenant, aps.CorrelationId!.Value, DateTime.UtcNow.AddDays(-3));
+        await using (var db = Context(tenant))
+        {
+            db.SensorStateReports.Add(hidden);
+            await db.SaveChangesAsync();
+        }
+
+        var clamp = new CategoryReadContext();
+        clamp.ClampMemberHistory();
+        var store = new TombstoneStore(new SuppliedContextFactory(
+            () => TestContexts.Context(database.AppConnectionString, tenant).ReadingFrom(reader: clamp, audit: User())));
+
+        (await EraseStatusAsync(store, aps)).Should().BeTrue();
+
+        (await StoredAsync(tenant, aps.Id, extras, report)).Should().Be((false, false, false));
+        (await StoredAsync(tenant, aps.Id, extras, hidden.Id)).Report.Should().BeTrue();
+    }
+
+    /// <summary>Makes every erasure of a row of <paramref name="table"/> of <paramref name="tenant"/> fail in the database.</summary>
+    private Task RefuseErasuresForAsync(Guid tenant, string table) =>
+        NpgsqlTestCommands.ExecuteAsync(database.SuperuserConnectionString, $"""
+            CREATE FUNCTION refuse_erasure_{tenant:N}() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                IF OLD.tenant_id = '{tenant}'::uuid THEN
+                    RAISE EXCEPTION 'erasure refused for the test';
+                END IF;
+                RETURN OLD;
+            END $$;
+            CREATE TRIGGER refuse_erasure_{tenant:N} BEFORE DELETE ON {table}
+                FOR EACH ROW EXECUTE FUNCTION refuse_erasure_{tenant:N}();
+            """);
+
+    private static TestAuditActor User() => new() { SubjectName = "tester" };
 }

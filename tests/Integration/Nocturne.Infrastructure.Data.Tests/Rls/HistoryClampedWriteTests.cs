@@ -33,7 +33,7 @@ public class HistoryClampedWriteTests(RlsCompletenessFixture fx) : IAsyncLifetim
     public async Task ClampedMember_RecordsALabResultFromLastQuarter_ButDoesNotReadItBack()
     {
         await using var scope = ClampedScope();
-        var repository = new LabHbA1cResultRepository(Factory(scope));
+        var repository = new LabHbA1cResultRepository(Factory(scope), time: TimeProvider.System);
 
         var created = await repository.CreateAsync(new LabHbA1cResult
         {
@@ -72,7 +72,7 @@ public class HistoryClampedWriteTests(RlsCompletenessFixture fx) : IAsyncLifetim
     public async Task ClampedMember_RecordsLastWeeksSleepSession()
     {
         await using var scope = ClampedScope();
-        var repository = new SleepSessionRepository(Factory(scope));
+        var repository = new SleepSessionRepository(Factory(scope), time: TimeProvider.System);
         var start = DateTime.UtcNow.AddDays(-7);
 
         var created = await repository.UpsertSessionAsync(new SleepSession
@@ -92,7 +92,7 @@ public class HistoryClampedWriteTests(RlsCompletenessFixture fx) : IAsyncLifetim
     {
         var (_, running) = await SeedRunningTrackerAsync();
         await using var scope = ClampedScope();
-        var repository = new TrackerRepository(Factory(scope));
+        var repository = new TrackerRepository(Factory(scope), timeProvider: TimeProvider.System);
         (await repository.GetInstanceByIdAsync(running)).Should().NotBeNull("a running tracker is inside the window");
 
         var completed = await repository.CompleteInstanceAsync(
@@ -108,7 +108,7 @@ public class HistoryClampedWriteTests(RlsCompletenessFixture fx) : IAsyncLifetim
     {
         var (definition, running) = await SeedRunningTrackerAsync();
         await using var scope = ClampedScope();
-        var repository = new TrackerRepository(Factory(scope));
+        var repository = new TrackerRepository(Factory(scope), timeProvider: TimeProvider.System);
         var startedAt = DateTime.UtcNow.AddDays(-2);
 
         var started = await repository.ExecuteUnderDefinitionLockAsync(
@@ -120,7 +120,8 @@ public class HistoryClampedWriteTests(RlsCompletenessFixture fx) : IAsyncLifetim
                 var next = await tx.StartInstanceAsync(definition, "member", startedAt: startedAt, cancellationToken: token);
                 (await tx.GetInstanceByIdAsync(running, token)).Should().BeNull("the clamp is back once the write returns");
                 return next;
-            });
+            },
+            standsWithoutCheck: _ => false);
 
         (await repository.GetActiveInstancesForDefinitionAsync(definition)).Should().ContainSingle()
             .Which.Id.Should().Be(started.Id);
@@ -147,7 +148,7 @@ public class HistoryClampedWriteTests(RlsCompletenessFixture fx) : IAsyncLifetim
     {
         var open = await SeedDndWindowAsync(DateTime.UtcNow.AddDays(-5), clearedAt: null);
         await using var scope = ClampedScope();
-        var repository = new DndWindowRepository(Factory(scope));
+        var repository = new DndWindowRepository(Factory(scope), time: TimeProvider.System);
         var startedAt = DateTime.UtcNow.AddDays(-2);
 
         var created = await repository.CreateAsync(new NewDndWindow(Guid.CreateVersion7(), DndScope.All, startedAt, null, "test"), default);
@@ -164,7 +165,7 @@ public class HistoryClampedWriteTests(RlsCompletenessFixture fx) : IAsyncLifetim
         var cleared = await SeedDndWindowAsync(DateTime.UtcNow.AddDays(-5), clearedAt);
         var expired = await SeedDndWindowAsync(DateTime.UtcNow.AddDays(-5), clearedAt: null, endsAt: DateTime.UtcNow.AddDays(-4));
         await using var scope = ClampedScope();
-        var repository = new DndWindowRepository(Factory(scope));
+        var repository = new DndWindowRepository(Factory(scope), time: TimeProvider.System);
 
         var retried = await repository.ClearAsync(cleared, default);
 

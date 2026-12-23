@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
@@ -8,13 +9,13 @@ let schedules: RawMmolSchedule[] = [];
 const dismissed: string[] = [];
 
 vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
-  getRawMmolSchedules: () => ({ current: schedules, loading: false }),
+  getRawMmolSchedules: () => remoteQuery(() => schedules),
   dismissRawMmolIsf: (id: string) => {
     dismissed.push(id);
     return Promise.resolve();
   },
-  getTargetRangeScheduleById: () => ({ current: undefined }),
-  getSensitivityScheduleById: () => ({ current: undefined }),
+  getTargetRangeScheduleById: () => remoteQuery(() => undefined),
+  getSensitivityScheduleById: () => remoteQuery(() => undefined),
   updateTargetRangeSchedule: () => Promise.resolve(),
   updateSensitivitySchedule: () => Promise.resolve(),
 }));
@@ -49,7 +50,7 @@ describe("RawMmolSchedulesAlert", () => {
   });
 
   it("lists each schedule with its profile name, stored values and an edit button", async () => {
-    render(RawMmolSchedulesAlert, {});
+    await render(RawMmolSchedulesAlert, {});
 
     await expect.element(page.getByText("Weekday")).toBeVisible();
     await expect.element(page.getByText("00:00 5-5.5")).toBeVisible();
@@ -60,14 +61,14 @@ describe("RawMmolSchedulesAlert", () => {
 
   it("offers the mg/dL dismiss only on the ISF item", async () => {
     schedules = [target];
-    render(RawMmolSchedulesAlert, {});
+    await render(RawMmolSchedulesAlert, {});
 
     await expect.element(page.getByText("Weekday")).toBeVisible();
     await expect.element(dismissButton()).not.toBeInTheDocument();
   });
 
   it("dismisses the ISF item it belongs to", async () => {
-    render(RawMmolSchedulesAlert, {});
+    await render(RawMmolSchedulesAlert, {});
 
     await dismissButton().click();
 
@@ -77,7 +78,7 @@ describe("RawMmolSchedulesAlert", () => {
   it("renders nothing for a caller without therapy.readwrite", async () => {
     pageState.data = { effectivePermissions: ["therapy.read"] };
 
-    render(RawMmolSchedulesAlert, {});
+    await render(RawMmolSchedulesAlert, {});
 
     await expect
       .element(page.getByText("Some profile values look like mmol/L"))
@@ -87,7 +88,7 @@ describe("RawMmolSchedulesAlert", () => {
   it("renders nothing when no schedule is listed", async () => {
     schedules = [];
 
-    render(RawMmolSchedulesAlert, {});
+    await render(RawMmolSchedulesAlert, {});
 
     await expect
       .element(page.getByText("Some profile values look like mmol/L"))

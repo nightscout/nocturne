@@ -13,6 +13,8 @@ namespace Nocturne.Infrastructure.Data.Entities;
 [Table("connector_configurations")]
 public class ConnectorConfigurationEntity : ITenantScoped, ISystemTimestamped
 {
+    public const int ModifiedByLength = 200;
+
     /// <summary>
     /// Identifier of the tenant this connector configuration belongs to
     /// </summary>
@@ -84,7 +86,7 @@ public class ConnectorConfigurationEntity : ITenantScoped, ISystemTimestamped
     /// Who last modified the configuration (user email, "system", etc.)
     /// </summary>
     [Column("modified_by")]
-    [MaxLength(200)]
+    [MaxLength(ModifiedByLength)]
     public string? ModifiedBy { get; set; }
 
     /// <summary>
@@ -120,6 +122,10 @@ public class ConnectorConfigurationEntity : ITenantScoped, ISystemTimestamped
     [Column("last_error_message")]
     [MaxLength(LastErrorMessageMaxLength)]
     public string? LastErrorMessage { get; set; }
+
+    /// <summary>Why the most recent sync failed, stored as the wire name of the reason.</summary>
+    [Column("last_error_reason")]
+    public ConnectorSyncReason? LastErrorReason { get; set; }
 
     /// <summary>
     /// When the error occurred

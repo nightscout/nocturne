@@ -97,17 +97,16 @@ public sealed class ActogramReportService : IActogramReportService
             cancellationToken
         );
 
-        var thresholdsRaw = await ChartThresholdsBuilder.BuildAsync(_targetRangeResolver, endTime, cancellationToken);
+        var thresholds = await ChartThresholdsBuilder.BuildAsync(_targetRangeResolver, endTime, cancellationToken);
 
         var clock = await _tenantClock.ResolveAsync(cancellationToken);
         var zone = clock.Zone ?? TimeZoneInfo.Utc;
         var days = BuildDays(startTime, endTime, zone);
 
-        var (glucoseData, glucoseYMax) = ChartDataService.BuildGlucoseData(
-            glucoseRecords.ToList()
-        );
-
-        var thresholds = thresholdsRaw with { GlucoseYMax = glucoseYMax };
+        // The rows draw the readings of every stream as one line, so the marks are of that line: it breaks where no
+        // stream has a reading, and a stream that stops while another goes on leaves no break.
+        var readings = glucoseRecords.OrderBy(r => r.Mills).ToList();
+        var glucoseData = ChartDataService.BuildGlucoseData(readings, GlucoseGaps.Mark(readings));
 
         var heartRates = heartRateRecords
             .Select(h => new HeartRatePointDto

@@ -684,17 +684,7 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
             await EndWithAReadingRisingAsync(Tom, mgdlPerMinute: 0);
 
             using var persona = await PersonaClientAsync();
-            JsonElement overview = default;
-            await Eventually.UntilAsync(
-                "the team's flag rules to be judged for every person",
-                async () =>
-                {
-                    var response = await persona.PostAsJsonAsync("/api/v4/me/tenants/overview", new { rules = "All" });
-                    overview = await response.Content.ReadFromJsonAsync<JsonElement>();
-                    return overview.GetProperty("peopleWithRulesPending").GetInt32() == 0;
-                },
-                step: TimeSpan.FromMilliseconds(250),
-                lastSeen: () => overview.ToString());
+            var overview = await JudgedOverviewAsync(persona, new { rules = "All" });
 
             IEnumerable<JsonElement> RulesOf(string key) => overview.GetProperty("tenants").EnumerateArray()
                 .Single(t => t.GetProperty("slug").GetString() == DemoClinic.SlugOf(HostSlug, DemoClinic.People.Single(p => p.Key == key)))
@@ -712,9 +702,11 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
 
     /// <summary>
     /// How far ahead the reading is dated. The demo clinic's people are fed once a minute (<c>SampleDataFeedScope</c>), and a
-    /// feed reading written after the test's would be the latest and carry no stored rate; no feed reading is dated this far on.
+    /// feed reading written after the test's would be the latest and carry no stored rate. A feed reading is dated before the
+    /// time it is written, so none written during the test is dated this far on; it stays inside
+    /// <see cref="DeviceClockSkew.Tolerance"/>, or the overview would not believe it.
     /// </summary>
-    private static readonly TimeSpan NewestAhead = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan NewestAhead = DeviceClockSkew.Tolerance / 2;
 
     /// <summary>Gives the person the newest reading, which carries <paramref name="mgdlPerMinute"/> as the rate its device stored.</summary>
     private async Task EndWithAReadingRisingAsync(string key, double mgdlPerMinute)
@@ -748,17 +740,7 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
         await SeedPeopleAsync(AssertedPeople);
 
         using var persona = await PersonaClientAsync();
-        JsonElement overview = default;
-        await Eventually.UntilAsync(
-            "the team's flag rules to be judged for every person",
-            async () =>
-            {
-                var response = await persona.PostAsJsonAsync("/api/v4/me/tenants/overview", new { rules = "All" });
-                overview = await response.Content.ReadFromJsonAsync<JsonElement>();
-                return overview.GetProperty("peopleWithRulesPending").GetInt32() == 0;
-            },
-            step: TimeSpan.FromMilliseconds(250),
-            lastSeen: () => overview.ToString());
+        var overview = await JudgedOverviewAsync(persona, new { rules = "All" });
 
         JsonElement ItemOf(string key) => overview.GetProperty("tenants").EnumerateArray()
             .Single(t => t.GetProperty("slug").GetString() == DemoClinic.SlugOf(HostSlug, DemoClinic.People.Single(p => p.Key == key)));
@@ -773,24 +755,20 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
 
         ReasonsOf(Lena).Should().NotContain("FlagRule", "a short low each night is under every two-week rule");
         var lowView = DemoClinicSeeds.Views.Single(v => v.Name == "Low in the last day").Query.Filters!.Single();
-        JsonElement low = default;
-        await Eventually.UntilAsync(
-            "the low in the last day filter to be judged for every person",
-            async () =>
+        var low = await JudgedOverviewAsync(persona, new
+        {
+            query = new
             {
-                var response = await persona.PostAsJsonAsync("/api/v4/me/tenants/overview", new
+                filters = new[]
                 {
-                    query = new { filters = new[] { new
+                    new
                     {
                         kind = "Fact", dataset = lowView.Dataset, field = lowView.Field, days = lowView.Days,
                         comparison = lowView.Comparison.ToString(), value = lowView.Value,
-                    } } },
-                });
-                low = await response.Content.ReadFromJsonAsync<JsonElement>();
-                return low.GetProperty("peopleWithRulesPending").GetInt32() == 0;
+                    },
+                },
             },
-            step: TimeSpan.FromMilliseconds(250),
-            lastSeen: () => low.ToString());
+        });
         low.GetProperty("tenants").EnumerateArray().Select(t => t.GetProperty("slug").GetString())
             .Should().Contain(DemoClinic.SlugOf(HostSlug, DemoClinic.People.Single(p => p.Key == Lena)));
 
@@ -799,6 +777,36 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
         var quiet = ItemOf(Katie).GetProperty("attention").EnumerateArray()
             .Single(a => a.GetProperty("kind").GetString() == "NoRecentReading");
         quiet.GetProperty("minutesSinceReading").GetInt32().Should().BeGreaterThan(120);
+    }
+
+    /// <summary>
+    /// The longest the flag fact reads one overview read starts may take. Only a hang guard: the wait ends when the
+    /// reads do.
+    /// </summary>
+    private static readonly TimeSpan ReadsPatience = TimeSpan.FromMinutes(3);
+
+    /// <summary>
+    /// The overview <paramref name="body"/> asks for, read once the flag fact reads its first read starts have finished,
+    /// so every person is judged on a kept read (<see cref="FlagFactReads"/>).
+    /// </summary>
+    private async Task<JsonElement> JudgedOverviewAsync(HttpClient persona, object body)
+    {
+        var reads = Fixture.Services.GetRequiredService<FlagFactReads>();
+        (await persona.PostAsJsonAsync("/api/v4/me/tenants/overview", body)).StatusCode.Should().Be(HttpStatusCode.OK);
+        try
+        {
+            await reads.WhenIdleAsync().WaitAsync(ReadsPatience);
+        }
+        catch (TimeoutException)
+        {
+            throw new TimeoutException($"The flag fact reads were still running after {ReadsPatience}: {reads.Counts}");
+        }
+
+        var response = await persona.PostAsJsonAsync("/api/v4/me/tenants/overview", body);
+        var overview = await response.Content.ReadFromJsonAsync<JsonElement>();
+        overview.GetProperty("peopleWithRulesPending").GetInt32()
+            .Should().Be(0, "every read the first overview started has finished: {0}, {1}", reads.Counts, overview);
+        return overview;
     }
 
     private static Task<long> PersonaCountAsync(NpgsqlConnection conn) =>

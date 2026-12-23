@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
@@ -15,12 +16,7 @@ const stored: DataQualitySettings = {
 };
 
 vi.mock("#lib/api/ui-settings.remote.js", () => ({
-  getUiSettings: () => ({
-    current: { dataQuality: stored },
-    loading: false,
-    error: undefined,
-    refresh,
-  }),
+  getUiSettings: () => remoteQuery(() => ({ dataQuality: stored }), { refresh: () => refresh() }),
 }));
 
 vi.mock("#lib/api/generated/uiSettings.generated.remote.js", () => ({
@@ -38,7 +34,7 @@ describe("settings/data-quality page", () => {
   });
 
   it("sends only the wake time when the wake time changes", async () => {
-    render(DataQualityPage, {});
+    await render(DataQualityPage, {});
 
     await page.getByText("7:00 AM").click();
     await page.getByRole("option", { name: "8:00 AM" }).click();
@@ -48,7 +44,7 @@ describe("settings/data-quality page", () => {
   });
 
   it("sends only the detection flag when detection is switched off", async () => {
-    render(DataQualityPage, {});
+    await render(DataQualityPage, {});
 
     await page.getByRole("switch", { name: "Enable automatic detection" }).click();
 
@@ -59,7 +55,7 @@ describe("settings/data-quality page", () => {
   });
 
   it("sends only the sensor change flag when sensor change detection is switched off", async () => {
-    render(DataQualityPage, {});
+    await render(DataQualityPage, {});
 
     await page.getByRole("switch", { name: "Find sensor changes from gaps" }).click();
 

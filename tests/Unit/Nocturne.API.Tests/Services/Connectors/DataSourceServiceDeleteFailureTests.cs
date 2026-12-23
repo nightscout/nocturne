@@ -118,10 +118,10 @@ public class DataSourceServiceDeleteFailureTests : IDisposable
     {
         var audit = new AuditContext { SubjectId = Guid.NewGuid(), SubjectName = "admin", AuthType = "OAuthAccessToken" };
         return new DataSourceService(
-            new SourceOwnedDataRepository(context.AsFactory(), audit),
-            new SourceOwnedDataRepository(context.AsFactory(), audit),
+            new SourceOwnedDataRepository(context.AsFactory(), audit, Mock.Of<IStatusOverrideKeeper>()),
+            new SourceOwnedDataRepository(context.AsFactory(), audit, Mock.Of<IStatusOverrideKeeper>()),
             _demoPurge.Object,
-            new ConnectorConfigurationRepository(context.AsFactory()),
+            new ConnectorConfigurationRepository(context.AsFactory(), time: TimeProvider.System),
             _sensorGlucose.Object,
             Mock.Of<IMeterGlucoseRepository>(),
             Mock.Of<ICalibrationRepository>(),

@@ -1,5 +1,4 @@
 using FluentAssertions;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Treatments;
@@ -36,10 +35,7 @@ public sealed class ProfileActivationWindowPlanTests(ProfileActivationWindowPlan
         await conn.PinTenantAsync(fixture.Tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
-        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(capture)
-            .Options) { TenantId = fixture.Tenant };
+        await using var ctx = TestContexts.ContextOver(conn, fixture.Tenant, capture);
 
         var rows = await LegacyTreatmentTables.ProfileActivationTable.InRangeAsync(
             Repositories(ctx), ctx, new LegacyTreatmentRange(null, null, Limit, Descending: true, includeDeleted), CancellationToken.None);
@@ -66,8 +62,9 @@ public sealed class ProfileActivationWindowPlanTests(ProfileActivationWindowPlan
         new Mock<ITempBasalRepository>(MockBehavior.Strict).Object,
         new Mock<IBolusCalculationRepository>(MockBehavior.Strict).Object,
         new ProfileActivationRepository(
-            new TestNocturneDbContextFactory(ctx), new Mock<IAuditContext>().Object,
-            NullLogger<ProfileActivationRepository>.Instance));
+            new TestNocturneDbContextFactory(ctx), new TestAuditActor(),
+            NullLogger<ProfileActivationRepository>.Instance),
+        new Mock<ISitePlacementRepository>(MockBehavior.Strict).Object);
 }
 
 /// <summary>

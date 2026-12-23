@@ -75,7 +75,7 @@ Every duration in a condition is a whole number of minutes, and elapsed time is 
 the duration from the anchor to `now`, to the nanosecond the two instants carry, against the bound's
 minutes × 60 seconds, by the leaf's operator. That holds for every elapsed-time leaf (`staleness`,
 `site_age`, `sensor_age`, `loop_stale`, `loop_enaction_stale`, `tracker_age`,
-`time_since_last_carb`, `time_since_last_bolus`, `signal_loss`), every `for_minutes` and
+`time_since_last_carb`, `time_since_last_bolus`, `time_since_last_fluid`, `signal_loss`), every `for_minutes` and
 `sustained`. No elapsed time passes through a binary float or a change of unit, so a bound is
 reached at exactly the anchor plus its minutes on every engine: `>=` holds there and `>` does not.
 
@@ -303,7 +303,7 @@ the set of (fact, reason) pairs it is unknown by.
   change the answer, §3, windows) or `sensor_not_ok` (a judged glucose
   leaf whose sensor reports a state other than ok, named by `sensor_state`, §3). A bucket name the engine has no member for reads as an
   absent bucket (§4), so it is `absent`. `pump_suspended` is unknown by `pump` when its guard
-  is false and by `state_spans` when its span starts beyond the tolerance ahead.
+  is false and by `state_spans` when its span starts beyond the tolerance ahead or was not read.
 - A comparison whose limit names a fact (§3, a limit from a fact) is unknown when its own value or
   the fact is, by the union of both sides' facts: both when both are unknown.
 - An `and` or `or` that is unknown is unknown by the union of its unknown children's sets: no
@@ -345,23 +345,24 @@ as false or true.
 | `reservoir` | `operator`, `value` (units) | `ReservoirUnits`, `ReservoirIsLowerBound`, `ReservoirIsUpperBound`, `ReservoirFloor` | `Compare`; a lower-bound reading `b` ("50+") means the reservoir holds at least `b`, so it decides a comparison only where every amount from `b` up gives the same answer; an upper-bound reading `b` (an estimate that left basal uncounted) means it holds at most `b` and at least the floor `f` the host sends (`ReservoirFloor`, zero when it sends none), so it decides only where every amount from `f` to `b` does (tables below) | null ⇒ **unknown**; a lower-bound or upper-bound reading that does not decide the comparison ⇒ **unknown** |
 | `site_age` | `operator`, `minutes` | `LastSiteChangeAt`, now | `Compare(now − anchor, op, minutes)` | null ⇒ **unknown** |
 | `sensor_age` | `operator`, `minutes` | `LastSensorStartAt`, now | `Compare(now − anchor, op, minutes)` | null ⇒ **unknown** |
-| `alert_state` | `alert_id` (Guid), `state`, `for_minutes?` | `ActiveAlerts[alert_id]`, now | `firing`: snapshot.State == "firing" (ci). `unacknowledged`: State == "firing" **and** AcknowledgedAt null. `acknowledged`: AcknowledgedAt non-null (State irrelevant). Then if `for_minutes` set: elapsed since anchor `>= for_minutes`; anchor = AcknowledgedAt for `acknowledged`, TriggeredAt otherwise | no snapshot for id ⇒ false (the other alert is not firing) |
+| `alert_state` | `alert_id` (Guid), `state`, `for_minutes?` | `ActiveAlerts[alert_id]`, now | `firing`: snapshot.State == "firing" (ci). `unacknowledged`: State == "firing" **and** AcknowledgedAt null. `acknowledged`: AcknowledgedAt non-null (State irrelevant). Then if `for_minutes` set: elapsed since anchor `>= for_minutes`; anchor = AcknowledgedAt for `acknowledged`, UnacknowledgedSince for `unacknowledged` when present (§6.5.8), TriggeredAt otherwise | no snapshot for id ⇒ false (the other alert is not firing) |
 | `loop_stale` | `operator`, `minutes` | `LastApsCycleAt`, `HasEverApsCycled`, now | `Compare(now − cycle, op, minutes)` | `HasEverApsCycled` false ⇒ **unknown**; `LastApsCycleAt` null ⇒ **unknown** (no infinity convention here) |
 | `loop_enaction_stale` | `operator`, `minutes` | `LastApsEnactedAt`, now | same as `loop_stale` against the enacted timestamp | `LastApsEnactedAt` null ⇒ **unknown**; no `HasEverApsCycled` guard, since the enacted timestamp is the last enactment ever, not one within a look-back |
-| `pump_suspended` | `is_active`, `for_minutes?` | `ActivePumpSuspension`, `HasEverPumpSnapshot`, now | `(suspension != null) == is_active`; then if `for_minutes` set **and** `is_active` true: `now − StartedAt >= for_minutes`; `for_minutes` with `is_active:false` is a no-op (true) | `HasEverPumpSnapshot` false ⇒ **unknown**; with it true, as the semantics say |
+| `pump_suspended` | `is_active`, `for_minutes?` | `ActivePumpSuspension`, `ActivePumpSuspensionUnknown`, `HasEverPumpSnapshot`, now | `(suspension != null) == is_active`; then if `for_minutes` set **and** `is_active` true: `now − StartedAt >= for_minutes`; `for_minutes` with `is_active:false` is a no-op (true) | `HasEverPumpSnapshot` false ⇒ **unknown** (`pump`); no suspension and `ActivePumpSuspensionUnknown` ⇒ **unknown** (`state_spans`, `absent`) |
 | `pump_battery` | `operator`, `value` (%) | `PumpBatteryPercent`, `HasEverPumpSnapshot` | `Compare` | guard false ⇒ **unknown**; percent null ⇒ **unknown** |
-| `temp_basal` | `metric` (`rate`\|`percent_of_scheduled`), `operator`, `value` | `ActiveTempBasal` | `rate`: compare `Rate` (U/hr). `percent_of_scheduled`: compare `Rate / ScheduledRate * 100` (decimal division) | no active temp ⇒ false (**no** HasEver guard, by design: no temp is the state, for `rate` too); `percent_of_scheduled` with `ScheduledRate` null or 0, or a percentage that overflows ⇒ **unknown** |
+| `temp_basal` | `metric` (`rate`\|`percent_of_scheduled`), `operator`, `value` | `ActiveTempBasal`, `ActiveTempBasalUnknown` | `rate`: compare `Rate` (U/hr). `percent_of_scheduled`: compare `Rate / ScheduledRate * 100` (decimal division) | no active temp ⇒ false (**no** HasEver guard, by design: no temp is the state, for `rate` too), unless `ActiveTempBasalUnknown` ⇒ **unknown** (`insulin`, `absent`) for either metric (§4); `percent_of_scheduled` with `ScheduledRate` null or 0, or a percentage that overflows ⇒ **unknown** |
 | `uploader_battery` | `operator`, `value` (%) | `UploaderBatteryPercent`, `HasEverUploaderSnapshot` | `Compare` | guard false ⇒ **unknown**; percent null ⇒ **unknown** |
 | `transmitter_battery` | `metric` (`voltage_a`\|`voltage_b`\|`resistance`\|`days`), `operator`, `value` | `TransmitterVoltageA`, `TransmitterVoltageB`, `TransmitterResistance`, `TransmitterDays` | `Compare` against the metric's reading, unscaled as the transmitter reports it | reading null ⇒ **unknown** (**no** HasEver guard) |
-| `override_active` | `is_active`, `for_minutes?` | `ActiveOverride`, now | same shape as `pump_suspended` | **no** HasEver guard (absence of override is legitimate): never unknown |
+| `override_active` | `is_active`, `for_minutes?` | `ActiveOverride`, `ActiveOverrideUnknown`, now | same shape as `pump_suspended` | **no** HasEver guard (absence of override is legitimate); no override and `ActiveOverrideUnknown` ⇒ **unknown** (`state_spans`, `absent`) |
 | `sensitivity_ratio` | `operator`, `value` | `SensitivityRatio`, `HasEverApsSensitivity` | `Compare` | guard false ⇒ **unknown**; ratio null ⇒ **unknown** |
-| `do_not_disturb` | `is_active`, `for_minutes?` | `ActiveDoNotDisturb`, now | same shape as `pump_suspended` (anchor `StartedAt`); `for_minutes` no-op on the inactive side | no guard; snapshot null = DND off: never unknown |
+| `do_not_disturb` | `is_active`, `for_minutes?` | `ActiveDoNotDisturb`, `ActiveDoNotDisturbUnknown`, now | same shape as `pump_suspended` (anchor `StartedAt`); `for_minutes` no-op on the inactive side | no guard; snapshot null = DND off, unless `ActiveDoNotDisturbUnknown` ⇒ **unknown** (`do_not_disturb`, `absent`) |
 | `glucose_bucket` | `buckets: [..]` | `GlucoseBucket`, `SensorState` | set membership | the sensor not ok, bucket null, a name the engine has no member for (§4), or the reading stale ⇒ **unknown** |
 | `time_since_last_carb` | `operator` (enum), `minutes` | `LastCarbAt`, now | `Compare(now − anchor, op, minutes)`; **null anchor ⇒ elapsed = +∞** (so `>`/`>=` fire on cold start; intentional, opposite of loop_stale) | `==` against +∞ ⇒ false; never unknown |
 | `time_since_last_bolus` | same | `LastBolusAt` | same | same |
+| `time_since_last_fluid` | same | `LastFluidAt` (the newest fluid intake with a volume) | `Compare(now − anchor, op, minutes)`; **null anchor ⇒ unknown** (`fluid`, absent), unlike carbs and boluses: a loop records every carb and bolus it acts on, so none recorded means none, but fluid is only what a person logs, so none recorded says nothing about drinking | `==` against the anchor as for carbs; unknown without one |
 | `day_of_week` | `days: [..]` (`AlertWeekday` names) | `TenantTimeZoneId`, now | local `now.DayOfWeek ∈ days` | tenant tz null/unknown ⇒ UTC; never unknown |
-| `pump_state` | `mode`, `is_active`, `for_minutes?` | `ActivePumpModes` | `is_active:false`: true whenever no active span is of `mode` (**including no active span**). `is_active:true`: a span of `mode` must be active; `for_minutes` anchors at its `StartedAt` (`>=`) | no guard; no active span is an answer; with no span of `mode`, an active span whose mode is a name the engine has no member for (§4) is unknown wherever the answer depends on it (table below) |
-| `state_span_active` | `category`, `state?`, `is_active`, `for_minutes?` | `ActiveStateSpans[(category, state)]` | `is_active:false`: true iff no snapshot under the exact `(category, state)` key (null state = "any of category": the enricher loads that key shape). `is_active:true`: snapshot must exist; `for_minutes` anchors at `StartedAt` | no guard: never unknown; a span of a category the engine has no member for (§4) is not in the lookup |
+| `pump_state` | `mode`, `is_active`, `for_minutes?` | `ActivePumpModes`, `ActivePumpModesUnknown` | `is_active:false`: true whenever no active span is of `mode` (**including no active span**). `is_active:true`: a span of `mode` must be active; `for_minutes` anchors at its `StartedAt` (`>=`) | no guard; no active span is an answer; with no span of `mode` and `ActivePumpModesUnknown` ⇒ **unknown** (`state_spans`, `absent`); with no span of `mode` and the modes read, an active span whose mode is a name the engine has no member for (§4) is unknown wherever the answer depends on it (table below) |
+| `state_span_active` | `category`, `state?`, `is_active`, `for_minutes?` | `ActiveStateSpans[(category, state)]`, `ActiveStateSpansUnknown` | `is_active:false`: true iff no snapshot under the exact `(category, state)` key (null state = "any of category": the enricher loads that key shape). `is_active:true`: snapshot must exist; `for_minutes` anchors at `StartedAt` | no guard; no snapshot under the key and the key in `ActiveStateSpansUnknown` ⇒ **unknown** (`state_spans`, `absent`), a key with a null state there covering every state of its category; a span of a category the engine has no member for (§4) is not in the lookup. What the host counts as active is below |
 | `sensor_state` | `states: [..]` (`SensorState` names), `for_minutes?` | `SensorState`, `LatestValue`, now | the state at `now` (§4: none once its `until` has passed) is one of `states`; then if `for_minutes` set: `now − Since >= for_minutes` | no state and `LatestValue` present: **false** when every listed state is `no_value` (a reading with a value is not `no_value`), else **unknown** (a state no source reported may hold); no state and no value ⇒ **unknown**; a name the engine has no member for ⇒ **unknown**; `for_minutes` set and `Since` null ⇒ **unknown**; a state not listed ⇒ false. Not gated by the sensor's state: it reads it |
 | `eventual_glucose` | `operator`, `value` (mg/dL) or `value_from` | `ApsDetermination.EventualMgdl`, `ApsDetermination.At`, now, and what `value_from` names | `Compare` | no determination, or one without the value ⇒ **unknown** (`absent`); older than the rule's glucose freshness bound ⇒ **unknown** (`stale`, below) |
 | `carbs_required` | `operator`, `value` (grams) | `ApsDetermination.CarbsRequiredGrams`, `ApsDetermination.At`, now | `Compare` | as `eventual_glucose` |
@@ -370,8 +371,27 @@ as false or true.
 | `glucose_count` | `reading` (`{operator, value}`, mg/dL), `window_minutes`, exactly one of `count` (`{operator, value}`, readings) and `percent` (`{operator, value}`, 0 to 100) | as `glucose_change` | `Compare` of how many readings in the window meet `reading`, or what percent of them do | as `glucose_extreme` |
 | `tracker_age` | `tracker_definition_id` (Guid), `operator`, `minutes` | `ActiveTrackers[tracker_definition_id]`, now | `Compare(now − reference, op, minutes)`; reference is the active instance's start (Duration) or scheduled time (Event), resolved by the enricher; elapsed is **negative before a scheduled event**, while a Duration start ahead of `now` follows §5.4, so negative `minutes` with `>=` means "within N minutes before the event". For a **Duration** instance, a threshold that already held when the instance was recorded is **false** for that instance: with `>=` when `reference + minutes <= RecordedAt`, with `>` when `reference + minutes < RecordedAt`. So a run entered after the fact does not alert for what it has passed, and a later threshold fires as usual | no active instance for the definition ⇒ **false**, never unknown: a tracker that isn't running has no age (deliberately opposite to `time_since_last_*` cold-start infinity). `RecordedAt` null, an **Event** instance (`Scheduled`), or `<`/`<=`/`==` ⇒ nothing is held back. A **Duration** start beyond the clock tolerance ahead ⇒ **unknown** (§5.4), held back or not: the clock rule comes first, since a threshold measured from a start that has not happened yet is not known to have held |
 
-`sleep_session_active` (`is_active`; `SleepSessionActive`; true while the flag equals
-`is_active`) is never unknown: no session is the state.
+`sleep_session_active` (`is_active`; `SleepSessionActive`, `SleepSessionUnknown`; true while the
+flag equals `is_active`): no session is the state, unless `SleepSessionUnknown` ⇒ **unknown**
+(`sleep`, `absent`).
+
+**What an open state span means.** The engine takes a span in `ActiveStateSpans` as active; the host
+decides which ones are, at `now`, and in replay at the past instant (`IStateSpanRepository.GetActiveAtAsync`).
+A span is active from its start until its end, and one stored with no end is active until something
+ends it, however long ago it started. By category:
+
+| Category | With no end stored |
+|---|---|
+| `TemporaryTarget` | A cancel is stored as a span with no end, and is never active. A target is active until its own end or the start of the next target or cancel, whichever is first, whoever uploaded that one (`TemporaryTargetRuns`). A cancel at the target's own start does not end it, as in Nightscout. `state: "Cancelled"` therefore never matches: `is_active:true` is always false and `is_active:false` always true. |
+| `Override` | Active until its end, a person or the uploader ends it, or the next override starts. An indefinite override may last weeks. |
+| `Illness`, `Travel` | Active until a person or the uploader ends it. An illness may last weeks. |
+| `Exercise` | A new activity or treatment sent with no duration is stored as ended at its start, so it is never active. An activity edit with no duration leaves a running exercise running, and so does an activity upload over a row that is not known to be the uploader's own. A span another source leaves open, such as a pump's exercise mode, is active until it is ended. |
+| `PumpConnectivity` | Active until the source sends its end. Glooko's length of 0 is an end at the start; no length is no end. |
+| `DataExclusion`, `Motion` | Active until its end; a motion state also ends where the next one starts. |
+| `Profile` | Not read from state spans: the profile activation in force at `now`. |
+
+A rule with `is_active:false` becomes true at the end of the span, so for a temporary target it becomes
+true at the cancel.
 
 **Forecast curves.** The context carries forecast series by name (`ForecastCurve`, §1.1):
 `default` and the oref curves `iob`, `cob`, `uam` and `zt`. `default` is whatever series the host
@@ -447,7 +467,10 @@ reported. A reported leaf is reported whatever the root's truth. A leaf that is 
 reports nothing, and a body with no such true leaf has no `met_by` member. While the excursion is
 open a margined leaf reads its widened limit (§3, clear margin), and so does its `met_by`; the
 evaluation that opens an excursion reads the plain limit, and only an opening's `met_by` reaches an
-alert's payload, so an alert never names a point that met only the widened limit. It is reported whether or not the leaf log is
+alert's payload, so an alert never names a point that met only the widened limit. The backend stores
+the opening's `met_by` with the alert's instance (`alert_instances.met_by`) as it raises it, and every
+send of the alert, a late or repeated one included, and the web app's alert lists read it from there. An
+evaluation that dies before it raised the instance stores none, and its late dispatch says none. It is reported whether or not the leaf log is
 requested, so a host that asks for no leaves (`include_leaves: false`) still has it.
 
 **The loop's determination.** `eventual_glucose` and `carbs_required` read the newest
@@ -494,8 +517,8 @@ that arrives late, from a connector that delivers readings 20 minutes after they
 fresh when it arrives and goes stale one bound later, and a real outage reads unknown one bound
 after the last arrival. A stale reading's facts are unknown to these leaves, as an absent
 one is. `bound` is the rule's `glucose_freshness_minutes`, a whole number of minutes from 1 to
-1440, or **11 minutes** when the rule has none; any other value is an error in the `evaluate`
-and `replay` envelopes. An evaluation with no rule (`evaluate_node`, the snooze) uses 11
+1440, or **12 minutes** when the rule has none; any other value is an error in the `evaluate`
+and `replay` envelopes. An evaluation with no rule (`evaluate_node`, the snooze) uses 12
 minutes. With neither time the reading has no age and is not judged: the leaves read the facts
 as they are, which a host sends only with a reading time. An arrival after `now` is fresh. A
 timestamp the age runs from follows §5.4: more than 5 minutes after `now`, the reading is not
@@ -779,7 +802,7 @@ starts the run later, never earlier.
 | the same kinds on the inactive side | nothing (no span is the state, and it has no start) |
 | `temp_basal` with `metric: rate` | the temp's `StartedAt`: its rate stands for the whole temp |
 | `temp_basal` with `metric: percent_of_scheduled` | nothing: the scheduled rate follows the schedule within the temp |
-| `staleness`, `signal_loss`, `site_age`, `sensor_age`, `tracker_age`, `loop_stale`, `loop_enaction_stale`, `time_since_last_carb`, `time_since_last_bolus` with `>=` or `>` (`signal_loss` is `>=`) | the first instant the elapsed time since the anchor met the bound, found by the comparison evaluation makes (§1.3, §5.3), on or after the anchor and rounded up to the 100 ns tick; the anchor itself when the comparison already held there |
+| `staleness`, `signal_loss`, `site_age`, `sensor_age`, `tracker_age`, `loop_stale`, `loop_enaction_stale`, `time_since_last_carb`, `time_since_last_bolus`, `time_since_last_fluid` with `>=` or `>` (`signal_loss` is `>=`) | the first instant the elapsed time since the anchor met the bound, found by the comparison evaluation makes (§1.3, §5.3), on or after the anchor and rounded up to the 100 ns tick; the anchor itself when the comparison already held there |
 | the same kinds with `<`, `<=` or `==` | nothing: they hold before a bound, not from one |
 | `threshold` against `target_low` or `target_high`, and `predicted` against either | nothing: the target can move at a schedule boundary after the reading |
 | `threshold`, `rate_of_change`, `trend`, `glucose_bucket`, `predicted` otherwise, `glucose_change`, `glucose_count`, `glucose_extreme` | `LatestTimestamp`, the newest reading's time, read as the leaf reads its reading (§3 glucose freshness, §4 selection); nothing without one. `predicted` reports it too, although its points are not facts of the reading (§3) |
@@ -840,12 +863,12 @@ in §3 plus:
   report of **the newest reading's own source**: the report's device and data source are both
   present, the newest reading's are both present, and each equals the other. A report of another
   device, or one that lacks either member on either side, is no state, so a pump's sensor error
-  never holds a low read from a different CGM. A report counts while it arrived at most 11
+  never holds a low read from a different CGM. A report counts while it arrived at most 12
   minutes (the default glucose freshness bound) before `now`, its arrival being the earlier of its
   timestamp and when the host stored it, so a report dated ahead of the instant it is stored counts
   from that instant, however far ahead it is dated;
-  reports are ordered by that arrival, and `until` is that arrival plus 11 minutes. So a report
-  dated ahead lasts 11 minutes from when it came, and an old report backfilled now never counts.
+  reports are ordered by that arrival, and `until` is that arrival plus 12 minutes. So a report
+  dated ahead lasts 12 minutes from when it came, and an old report backfilled now never counts.
   Of reports that arrived at the same instant, a state that is not ok is the newest, then a report
   with no state, then an ok one, then the lower id, so the choice never depends on the order rows
   are read in. Only a state that is not ok holds a glucose leaf, so a report that flagged the sensor
@@ -946,11 +969,24 @@ in §3 plus:
 - **`TargetLow` and `TargetHigh`** (wire `target_low`, `target_high`, mg/dL decimals) are the ends of
   the profile's target range in effect at `now`, which a limit can name (§3, a limit from a fact). The
   backend fills them only for a rule that names one, from the same lookup that places
-  `GlucoseBucket`: the active profile's target-range schedule version at `now` (its newest before
-  its first), and the entry in force at the tenant's local time of day. With no schedule or no
-  entries the bucket falls back to its clinical defaults and the targets stay absent, so a bucket rule
-  still reads while a target rule waits. Replay fills them per tick, from the profile and schedule in
-  effect at the tick.
+  `GlucoseBucket`: the target range the profile gives at `now`, which is the same entry the
+  backend's target-range resolver returns for any other reader. That is the schedule the
+  activation resolver gives: the active activation's snapshot when the resolver reads it, else the
+  active profile's stored version at `now` (its newest before its first). A snapshot that is read and
+  carries no targets gives no entry, whatever the store holds. The entry in force is read at the local
+  time of day shifted by the activation's timeshift, in the patient's timezone, else the snapshot's,
+  else the profile settings', else UTC. With no entry the bucket falls back to its clinical defaults
+  and the targets stay absent, so a bucket rule still reads while a target rule waits. When the read
+  fails, both are absent and both rules wait. Replay fills them per tick, from the profile and
+  schedule in effect at the tick.
+- **`TargetRangeHoldsUntil`** (wire `target_range_holds_until`) is the first instant after `now` at
+  which that range, and with it `GlucoseBucket`, can be another with no write. The backend sends it
+  with either: the next instant the schedule changes entry by the local clock it is read in, or
+  earlier where the activation in force, the stored version or the timezone it is read with changes
+  (a temporary profile switch ends), and at most a day after `now`, which it sends when nothing
+  changes before. A boundary inside a DST gap is the instant the gap ends; one inside a fold is both
+  instants it is read and the fold itself, where the clock steps back over it. Absent when the range
+  was not read, or the read failed.
 - **`ApsDetermination`** (wire `aps_determination`: `{at, eventual_mgdl?, carbs_required_grams?}`)
   is the newest determination of the loop at or before `now`, or absent with none. The backend
   reads the newest APS snapshot at or before `now`, at any age (the engine judges the age, §3):
@@ -1006,9 +1042,41 @@ in §3 plus:
   absence is naturally meaningful
   (`ActiveTempBasal`, `ActiveOverride`, `ActiveDoNotDisturb`, `ActivePumpModes`,
   state spans) have **no** flag.
-- `ActiveAlerts`: `Dictionary<Guid, {State, TriggeredAt, AcknowledgedAt}>` — live state
+- **Unread facts.** For a fact whose absence is an answer, a host that could not read it, because the
+  read failed or because it may not, says so: `ActiveOverrideUnknown`, `ActivePumpSuspensionUnknown`,
+  `ActiveDoNotDisturbUnknown`, `ActivePumpModesUnknown` and `SleepSessionUnknown` (wire
+  `active_override_unknown` and so on, booleans, absent is false), and `ActiveStateSpansUnknown` (wire
+  `active_state_spans_unknown`, an array of `{category, state}`), which lists the keys of
+  `ActiveStateSpans` it could not read. An entry there with no state covers its whole category; one with
+  a state covers that state only, so a host that could not answer the "any of category" key sends the
+  entry with no state. A category the engine has no member for is dropped. The leaf is then
+  unknown for `is_active` true and false alike, with `for_minutes` or without. A span that is present is
+  read whatever its mark says, and a host that sends no mark gets the results it always got. The mark is
+  read by the condition leaf only: Do Not Disturb as a gate on delivery (§7) is the host's.
+  **Host.** The backend marks what its own read of the store failed on. A pass that read such a mark
+  decides its rules and is not recorded as complete, so when it claimed a reading the sweep evaluates that
+  reading again (§5.2). A pass another write started leaves the rule to the sweep when it is wall-clock
+  (§5.1), and otherwise, as `sleep_session_active` is, to the next reading or write it reads. A replay (§8)
+  reads a failed read as unknown at that tick. Do Not Disturb also gates every
+  delivery, so a failed read of its settings or windows fails the pass, as it always did, and nothing is
+  decided as "off"; when only the tenant's time zone could not be read, the schedule is a guess in UTC,
+  which the gate goes on to use, and the leaf is marked unless a manual window answers it.
+- `ActiveTempBasal` is what the pump runs at `now`, and `ActiveTempBasalUnknown` says that its
+  absence is not an answer. With a temp present the flag is not read, and absent it is false.
+  **Host.** The backend reads both from the delivered basal the dashboard shows
+  (`CurrentBasalReader`), so a temp with no end stops at the next record and after 24 hours at the
+  latest. A suspension the pump reports only as its mode is a temp of 0 U/h from its start, where no
+  temp basal record covers it: a temp with a known rate that is still on record then keeps its rate,
+  so `pump_suspended` is the condition for a suspension. The backend sends the flag in three cases:
+  what runs has no known rate, nothing runs and the last temp or suspension ended only because the
+  24 hours passed, with no record of its end, or the read failed. A temp that ended
+  at its own end, at a cancel or at a later record leaves no temp and no flag, so its rules read
+  false. An unknown temp follows the rule's `on_unknown`: under `hold` it opens nothing, and an open
+  excursion is held up to the hold bound (§6.4).
+- `ActiveAlerts`: `Dictionary<Guid, {State, TriggeredAt, AcknowledgedAt, UnacknowledgedSince}>` — live state
   of *other* rules, for `alert_state`. State strings observed: `"firing"` (open
-  excursion); `AcknowledgedAt` non-null marks acknowledged.
+  excursion); `AcknowledgedAt` non-null marks acknowledged. `UnacknowledgedSince` is when a long
+  gap ended the excursion's last acknowledgement (§6.5.8), absent when none did.
 - Timezone resolution order (where applicable): per-rule condition timezone → tenant
   timezone (`TenantTimeZoneId`, IANA id) → UTC.
 - **Which ids resolve** is itself normative, because it decides whether a rule fires at
@@ -1051,6 +1119,7 @@ still: it measures elapsed time against an anchor that a reading does not move.
 | `loop_stale`, `loop_enaction_stale` | last loop cycle / enactment |
 | `site_age`, `sensor_age`, `tracker_age` | site change, sensor start, tracker start or schedule |
 | `time_since_last_carb`, `time_since_last_bolus` | last treatment |
+| `time_since_last_fluid` | last fluid intake |
 | `alert_state` | the other alert's trigger or acknowledgement (`for_minutes`) |
 | `pump_suspended`, `override_active`, `do_not_disturb`, `pump_state`, `state_span_active` | start of the span (`for_minutes`) |
 | `sensor_state` | the state's `since` (`for_minutes`) |
@@ -1072,6 +1141,18 @@ moves only through writes that evaluate the rule. The backend does this from
 `AlertSweepJob` every 30 s per tenant; Prelude needs an equivalent evaluation. The
 crate's `wall_clock::references_wall_clock` reads a rule's kinds as §5.2 does, and the
 backend's sweep asks it which rules to evaluate.
+
+A rule that reads `target_range` (§5.2) and is not wall-clock is evaluated once more, where the
+range can move with no write (`TargetRangeHoldsUntil`, §4), so a rule below a target of 70 that
+rises to 80 at 07:00 opens there with glucose at 78 and not at the next reading. It is not evaluated
+there when the newest reading has no value or is stale by the rule's bound (§3). For a leaf that
+judges the reading the evaluation could only start a hold (§6.4), which an outage starts for no other
+rule over readings alone. A `predicted` or `eventual_glucose` leaf could still be known then, and by
+choice waits as well, for the next reading or the next write of its forecast or determination. The backend's sweep
+does it at its first run at or after that instant: it reads the rule's recorded `next_change_at`
+(§5.3), which is no later than the instant until an evaluation past it records a later one. The
+rule's other changes (its reading going stale, a `sustained` run, a calendar edge) stay with the next
+reading, as for any rule that is not wall-clock.
 
 A periodic evaluation uses the context the per-reading path builds for the newest
 reading, with only `now` advanced. Its `LastReadingAt` / `LatestTimestamp` /
@@ -1132,29 +1213,31 @@ reads a rule's kinds the same way.
 | `glucose` | `LatestValue`, `LatestTimestamp`, `LatestReceivedAt`, `LastReadingAt`, `TrendRate`, `TrendBucket`, `GlucoseBucket` | `threshold`, `rate_of_change`, `signal_loss`, `staleness`, `trend`, `glucose_bucket`, `glucose_change`, `glucose_count`, `glucose_extreme` |
 | `sensor_state` | `SensorState` | `threshold`, `rate_of_change`, `trend`, `glucose_bucket`, `sensor_state`, `glucose_change`, `glucose_count`, `glucose_extreme` |
 | `predictions` | `Predictions`, `PredictionCurves` | `predicted` |
-| `insulin` | `IobUnits`, `LastBolusAt`, `ActiveTempBasal` | `iob`, `temp_basal`, `time_since_last_bolus` |
+| `insulin` | `IobUnits`, `LastBolusAt`, `ActiveTempBasal`, `ActiveTempBasalUnknown` | `iob`, `temp_basal`, `time_since_last_bolus` |
 | `carbs` | `CobGrams`, `LastCarbAt` | `cob`, `time_since_last_carb` |
 | `pump` | `ReservoirUnits`, `ReservoirIsLowerBound`, `ReservoirIsUpperBound`, `ReservoirFloor`, `PumpBatteryPercent`, `HasEverPumpSnapshot` | `reservoir`, `pump_battery`, `pump_suspended` |
 | `aps` | `LastApsCycleAt`, `LastApsEnactedAt`, `HasEverApsCycled`, `SensitivityRatio`, `HasEverApsSensitivity` | `loop_stale`, `loop_enaction_stale`, `sensitivity_ratio` |
 | `uploader` | `UploaderBatteryPercent`, `HasEverUploaderSnapshot` | `uploader_battery` |
 | `transmitter` | `TransmitterVoltageA`, `TransmitterVoltageB`, `TransmitterResistance`, `TransmitterDays` | `transmitter_battery` |
-| `state_spans` | `ActiveOverride`, `ActivePumpSuspension`, `ActivePumpModes`, `ActiveStateSpans` | `override_active`, `pump_suspended`, `pump_state`, `state_span_active` |
+| `state_spans` | `ActiveOverride`, `ActivePumpSuspension`, `ActivePumpModes`, `ActiveStateSpans`, and the `Unknown` mark of each | `override_active`, `pump_suspended`, `pump_state`, `state_span_active` |
 | `device_ages` | `LastSiteChangeAt`, `LastSensorStartAt` | `site_age`, `sensor_age` |
 | `trackers` | `ActiveTrackers` | `tracker_age` |
-| `sleep` | `SleepSessionActive` | `sleep_session_active` |
+| `sleep` | `SleepSessionActive`, `SleepSessionUnknown` | `sleep_session_active` |
 | `active_alerts` | `ActiveAlerts` | `alert_state` |
-| `do_not_disturb` | `ActiveDoNotDisturb` | `do_not_disturb` |
-| `time_zone` | `TenantTimeZoneId` | `time_of_day`, `day_of_week`, `glucose_bucket` |
+| `do_not_disturb` | `ActiveDoNotDisturb`, `ActiveDoNotDisturbUnknown` | `do_not_disturb` |
+| `time_zone` | `TenantTimeZoneId` | `time_of_day`, `day_of_week` |
 | `aps_determination` | `ApsDetermination` | `eventual_glucose`, `carbs_required` |
 | `glucose_series` | `GlucoseSeries` | `glucose_change`, `glucose_count`, `glucose_extreme` |
-| `target_range` | `TargetLow`, `TargetHigh` | a `threshold`, `predicted` or `eventual_glucose` whose `value_from` names `target_low` or `target_high` |
+| `fluid` | `LastFluidAt` | `time_since_last_fluid` |
+| `target_range` | `TargetLow`, `TargetHigh`, `TargetRangeHoldsUntil`, and the range `GlucoseBucket` is placed in | `glucose_bucket`, and a `threshold`, `predicted` or `eventual_glucose` whose `value_from` names `target_low` or `target_high` |
 
 The containers `composite`, `not` and `sustained` read no fact; a `sustained` timer is
 evaluation state, not context. `pump_suspended` reads two facts: its guard is the pump
 snapshot and its anchor the suspension span. No field carries a therapy profile or
 schedule as such; the target range reaches the context through `GlucoseBucket`, which a
-host derives from the reading and the schedule at the tenant's local time, so
-`glucose_bucket` reads `time_zone` as well as `glucose`, and through `TargetLow` and `TargetHigh`.
+host derives from the reading and the entry the target range resolver gives (§4, `TargetLow`
+and `TargetHigh`), so `glucose_bucket` reads `target_range` as well as `glucose`, and through
+`TargetLow` and `TargetHigh`.
 A leaf reads the facts of its kind and of the fact its limit names (`facts::leaf_reads`):
 `target_range` for a target, `glucose` and `sensor_state` for `latest_glucose`. So
 `facts::rule_reads` counts the limits of a rule's leaves as well as its kinds. The judged glucose leaves read
@@ -1190,17 +1273,20 @@ the backend adds the facts the write moved to its tenant's pending set
   stops after its canonical read, and the rule lock and the evaluation gate serialise what
   overlapping passes decide.
 - Per rule, the backend remembers the reading the engine last evaluated the rule with and when the
-  pass that read it began reading. Before evaluating a rule, under the rule's evaluation lock, a
-  pass skips that rule alone when a newer context has already decided it: a different reading from
-  a read of the canonical stream that began after this pass's (a later read that found an older
-  reading saw the newer one deleted; a correction at the same timestamp is ordered by its read). It then
-  goes on to the next rule. A rule a newer pass never reached, never selected or failed on is still
-  evaluated, so a stale evaluation can happen and a skipped one cannot. The sweep's evaluations
-  are neither checked nor recorded: its read is not ordered with the writes' reads, and recorded
-  out of order it could stop a newer reading's evaluation of a rule. A write's older pass can then
-  re-decide a rule the sweep just decided with a newer reading, a stale evaluation the next pass or
-  sweep corrects. So a delivery that holds an older pass cannot let it drive a rule after a
-  newer reading decided it.
+  pass that read it began reading. Every pass, a write's and the sweep's, takes its place in one read
+  order before it reads anything. Before evaluating a rule, under the rule's evaluation lock, a pass
+  skips that rule alone when a pass that began reading after it has already decided the rule on a
+  different reading (a later read that found an older reading saw the newer one deleted; a correction
+  at the same timestamp is ordered by its read). It then goes on to the next rule. A rule a later pass
+  never reached, never selected or failed on is still evaluated. So a delivery that holds an older pass
+  cannot let it drive a rule after a newer reading decided it. A write's pass is not skipped for a later
+  pass on the same reading, which may have failed to read a fact this one read: it can decide the rule
+  from a fact changed since, which the next pass or sweep corrects. The sweep, whose next run evaluates
+  the rule again or waits for the next change the later pass recorded, is: a sweep that read a fact before a write changed it cannot record its next change
+  (§5.3) over the write's, close what the write opened, or auto-resolve the rule. The
+  sweep's own decisions stop no pass: a write's pass that took its place first and read last can have the
+  newer reading. That pass can then re-decide a rule the sweep just decided with a newer reading, which
+  the next pass or sweep corrects.
 - Any other fact starts one evaluation 1 s after the tenant's last unhandled change, and no
   later than 5 s after its first, once the tenant's previous such evaluation has ended. A write of
   200 treatments is one evaluation. A change during an evaluation is taken by the next.
@@ -1231,8 +1317,9 @@ The sweep makes good a reading whose evaluation never completed:
 
 - A pass on a reading it claimed records, per tenant and in one statement of its own, that reading
   (its timestamp, value and trend rate, the claim's key) once it has decided every enabled rule
-  (`alert_evaluated_readings`). A pass in which a rule threw records nothing and releases its claim;
-  a pass that skipped a rule a newer reading decided records nothing and keeps its claim; a pass
+  (`alert_evaluated_readings`). A pass in which a rule threw, or that could not read a span, a
+  sleep session or Do Not Disturb (§4, unread facts), records nothing and releases its claim;
+  a pass that skipped a rule a later pass decided records nothing and keeps its claim; a pass
   that did not claim the reading records nothing. A record that fails to write is logged and the
   evaluation stands.
 - Each run, the sweep compares the newest reading the alert contexts select (a reading with no value
@@ -1265,7 +1352,7 @@ The sweep makes good a reading whose evaluation never completed:
   reading evaluated before the restart is not evaluated again.
 - The claim keeps the sweep's pass and the write's pass on a reading from both running in one
   process. A write's pass still running in another process past the grace is evaluated a second
-  time; the transition lock re-reads the tracker and drops the stale decision, so the excursion
+  time; the transition lock re-reads the tracker and the timers and drops the stale decision, so the excursion
   opens once and its opening is dispatched once (§7).
 - A reading that makes some rule throw on every pass keeps its tenant evaluated, every enabled rule,
   on each sweep until the rule stops throwing, the next reading arrives, or the reading is more than
@@ -1303,7 +1390,8 @@ Every evaluation (§7) reports `next_change_at`: the earliest instant strictly a
 at which an evaluation from the state this one left (sustained timers and tracker) can do
 anything other than repeat this one's root truth and leaf log with no transition but
 `continues` and no auto-resolve, if every context fact stays as it was and only `now`
-advances. It is absent when no such instant exists.
+advances. The one fact it does not take to stand still is the target range, whose next move the
+context names (`TargetRangeHoldsUntil`, §4). It is absent when no such instant exists.
 
 It is a **lower bound**: nothing observable changes at a tick before it, and nothing need
 change at it. Reporting earlier than necessary is allowed; later is a bug. It is on the
@@ -1323,7 +1411,7 @@ even when the root does not. Containers contribute only through their children, 
 
 | Node | Contribution |
 |---|---|
-| `signal_loss`, `staleness`, `site_age`, `sensor_age`, `tracker_age`, `loop_stale`, `loop_enaction_stale`, `time_since_last_carb`, `time_since_last_bolus` | The first instant the elapsed time since the anchor, computed exactly as evaluation computes it (§1.3), changes the comparison: where it reaches the bound for `<` and `>=`, where it passes it for `<=` and `>`, both for `==`. |
+| `signal_loss`, `staleness`, `site_age`, `sensor_age`, `tracker_age`, `loop_stale`, `loop_enaction_stale`, `time_since_last_carb`, `time_since_last_bolus`, `time_since_last_fluid` | The first instant the elapsed time since the anchor, computed exactly as evaluation computes it (§1.3), changes the comparison: where it reaches the bound for `<` and `>=`, where it passes it for `<=` and `>`, both for `==`. |
 | `alert_state`, `pump_suspended`, `override_active`, `do_not_disturb`, `pump_state`, `state_span_active`, `sensor_state` with `for_minutes` | On the active side, with the span or alert present (for `sensor_state`, a listed state with a `since`), the first instant it has held for `for_minutes`; for `pump_state` over an unrecognised mode that is where the leaf turns from false to unknown. |
 | `sustained` with a run (including one started by this evaluation) | The first instant `minutes` have passed since the run's start, whatever its child returned. The start can be before the evaluation that set it (§3), so this can be well before `now + minutes`; once passed it contributes nothing. Without a run, only what its child contributes. |
 | `threshold`, `rate_of_change`, `trend`, `glucose_bucket`, `glucose_change`, `glucose_count`, `glucose_extreme` with their fact present (the newest reading's value for a windowed leaf), the sensor not reported other than ok, and the reading fresh (§3) | The instant the reading goes stale: where the time since its arrival passes the rule's freshness bound, so arrival `+ bound` on the tick grid, and the next tick when that is `now`. |
@@ -1332,6 +1420,7 @@ even when the root does not. Containers contribute only through their children, 
 | `time_of_day` | The next instant the wall clock in the resolved zone (§4) reads `from` or `to`. An edge inside a DST gap is the instant the gap ends; an edge inside a fold is both instants it is read and the fold itself, where the wall clock steps back over it. |
 | `day_of_week` | The next local midnight in the tenant zone, with gaps and folds as for `time_of_day`. |
 | `threshold`, `rate_of_change`, `trend`, `glucose_bucket`, `sensor_state`, and a leaf whose limit names `latest_glucose`, with a sensor state whose `until` is after `now` | That `until`, where the state lapses (§4). |
+| `glucose_bucket`, and a leaf whose limit names `target_low` or `target_high`, with `TargetRangeHoldsUntil` after `now` | That instant, whatever the leaf reads now. |
 | Tracker in `hysteresis` | The instant its window closes (§6.1), or, once that has passed, at once. This holds for an evaluation the rule held (§6.4) as well. |
 | A body with a clear margin above `0` (§3) whose evaluation closed the excursion | At once. The next evaluation reads the plain limit, and can answer false where this one read true: an auto-resolve that closes an excursion the body held by its margin leaves a rule whose next evaluation, read closed, finds the body false and re-arms. An opening adds nothing: the next evaluation reads the root at least as true (§3), so it continues. A margin changes nothing else: a value leaf contributes no instant with or without one, and the open flag moves only on a tracker transition. |
 | Tracker held, its bound not yet reported | `HeldSince + HOLD_BOUND` (§6.4), measured as §5.4 measures an anchor, or, once that has passed, at once. With every fact frozen the root stays unknown, so the hold goes on to its bound. |
@@ -1385,18 +1474,22 @@ Every other wall-clock rule keeps the 30 s cadence:
 
 - `insulin`, `carbs`, `pump`, `predictions` and `time_zone` move with the clock whatever
   announces: insulin and carbs on board decay, the reservoir estimate depletes by the basal
-  delivered, a forecast ages, and the calendar and the target-range schedule entry follow the
-  tenant's local time. A `glucose_bucket` rule reads `time_zone`, so it never waits.
-- `target_range` is moved by a target-range schedule, a profile activation or a therapy settings
-  write, each of which announces itself, and with the clock at each schedule boundary. The engine
-  knows no boundary and reports none, so a rule whose limit names `target_low` or `target_high`
-  never waits; only such rules lose the wait, and a rule whose limit is a number or names
-  `latest_glucose` reads only `glucose` and `sensor_state` for it. A target rule that is not
-  wall-clock is, like a `glucose_bucket` rule, evaluated at the next reading after a boundary
-  (§5.1).
+  delivered, a forecast ages, and the calendar follows the tenant's local time. A profile
+  activation, a therapy settings write and a change of the patient's timezone (a patient record save
+  that leaves it as it was announces nothing) each announce a move of `time_zone`.
+- `target_range` is moved by a target-range schedule, a profile activation, a therapy settings
+  write or a change of the patient's timezone, each of which announces itself, and with the clock at
+  each schedule boundary. The engine reports the boundary the context names, but a failed read of the
+  range names none, so a wall-clock rule that reads the range (a `glucose_bucket`, or a limit that
+  names `target_low` or `target_high`) never waits, and the next run reads the range again. A rule whose
+  limit is a number or names `latest_glucose` reads only `glucose` and `sensor_state` for it. A rule
+  over the range that is not wall-clock is evaluated at the boundary (§5.1); when the read failed, at
+  the next reading.
 - `state_spans`, `trackers`, `sleep` and `do_not_disturb` announce every write (§5.2) and move with
   the clock: a span, a run, a session or a window ends, and one recorded ahead starts, at an instant
   the context does not carry, so the engine reports no next change for it.
+  A window's schedule is read in the tenant's zone, so a profile activation, a therapy settings write
+  and a change of the patient's timezone announce a move of `do_not_disturb` too.
 - `active_alerts` has writes that do not announce, and the ones that do evaluate nothing (§5.2).
 
 A held evaluation (§6.4) records its next change like any other: the value is read from the
@@ -1430,7 +1523,7 @@ The rule applies to every comparison of `now - anchor`:
 | `last_aps_cycle_at`, `last_aps_enacted_at` | `loop_stale`, `loop_enaction_stale` |
 | `last_site_change_at`, `last_sensor_start_at` | `site_age`, `sensor_age` |
 | `active_trackers` | `tracker_age` over a **duration** instance |
-| `last_carb_at`, `last_bolus_at` | `time_since_last_carb`, `time_since_last_bolus` |
+| `last_carb_at`, `last_bolus_at`, `last_fluid_at` | `time_since_last_carb`, `time_since_last_bolus`, `time_since_last_fluid` |
 | `active_alerts` | `alert_state` `for_minutes` |
 | `active_pump_suspension`, `active_override`, `active_do_not_disturb`, `active_pump_modes`, `active_state_spans` | `for_minutes` on `pump_suspended`, `override_active`, `do_not_disturb`, `pump_state`, `state_span_active` |
 | `sensor_state` | `for_minutes` on `sensor_state`, from the state's `since` |
@@ -1439,14 +1532,15 @@ The rule applies to every comparison of `now - anchor`:
 | `hysteresis_started_at` | the tracker's hysteresis window (§6.1), including a start adopted from `UpdatedAt` |
 | `held_since` | the hold's bound (§6.4) |
 | `updated_at` | the tracker's last decision, which a held evaluation reads to tell whether its hold is continuous (§6.4) |
+| `watched_until` | the start of a gap under an acknowledged excursion (§6.5.8), where beyond the tolerance reads as over the bound, not as unknown |
 
 Two instants are meant to be ahead of `now` and are exempt, so their elapsed time is negative
 until they pass: a **scheduled** (event) `tracker_age` instance's time, and `LatestReceivedAt`.
 The arrival is the host's own record of when it stored the reading, and replay reads a reading
 stored after its tick as fresh there (§8), so an arrival after `now` is fresh (§3).
 
-`enabled_at` and the four state instants are written from the host's clock, so they are ahead of
-`now` only when that clock went back, or when two hosts' clocks differ. The rule treats them as
+`enabled_at` and the first four state instants are written from the host's clock, and `watched_until`
+is never after the `now` it was written at, so they are ahead of `now` only when that clock went back, or when two hosts' clocks differ. The rule treats them as
 any anchor.
 
 `active_pump_modes` holds one start per active span, and a `pump_state` leaf judges the start it
@@ -1500,7 +1594,7 @@ the notification keeps the instant the fact was ahead to and is archived once `n
 notification is reported after the evaluation it comes from, and a failure to write it never stops
 an evaluation. Instants the
 host writes from its own clock (`enabled_at`, `sustained`, `hysteresis_started_at`,
-`held_since`, `updated_at`, `active_alerts`) are logged, not notified: the owner cannot set the host's clock.
+`held_since`, `updated_at`, `watched_until`, `active_alerts`) are logged, not notified: the owner cannot set the host's clock.
 For a pump mode with no span open at `now`, the host also sends the soonest open span of that mode dated up to the
 tolerance ahead of `now`, as §4 selects a reading, since a device's clock usually dates it. It holds back a span dated
 further ahead. A live pass that reads pump modes reports a span that starts further ahead, open or closed, as the reading
@@ -1654,7 +1748,8 @@ are the hysteresis-start adoption of §6, which reads it only in hysteresis with
 held evaluation never makes, and the bound below.
 
 So an open excursion whose fact disappears or goes stale (§3) stays open under `hold`,
-neither continuing nor entering hysteresis, until the bound, and a rule whose fact has never
+neither continuing nor entering hysteresis, until the bound (its acknowledgement does not outlast a
+gap of more than 30 minutes, §6.5.8), and a rule whose fact has never
 arrived opens nothing; under `not_met` the first closes through hysteresis as it would on a false
 reading. Leaf timers follow the `sustained` rule of §3 whatever `OnUnknown` says. Auto-resolve (§7
 step 5) still runs on a held evaluation: a known true auto-resolve tree closes the excursion, and
@@ -1732,6 +1827,27 @@ is told again; every query over `alert_excursions` excludes it through `AlertExc
 sweep also evaluates every enabled rule whose hold has lasted `HOLD_BOUND` and is not yet reported,
 so a rule that reads nothing on the wall clock reaches the bound with no reading.
 
+**A forecast the host refuses.** The host's server-side forecast refuses to run while a therapy
+setting it needs is not set (a `MissingTherapySetting`, such as the insulin action time or the
+sensitivity), so a `predicted` leaf goes unknown as for any absent forecast and the rule holds. The
+host does not wait for the bound to say why: the alert sweep asks which setting is missing
+(`IPredictionService.MissingSettingAsync`, the forecast's own rule) for every tenant with an enabled
+rule whose body, auto-resolve tree or snooze conditions read `predicted`, and sends each such rule a
+notice of payload kind `forecast_off` naming the setting (`MissingSetting`, by its wire name) on the
+notice row of §1.4, versioned by the setting. A rule whose body cannot be true while the forecast is
+unknown, whatever its other leaves read under the three-valued logic of §2.4, cannot fire. Its notice
+goes at the rule's severity behind the Do Not Disturb gate as `unevaluable` does. Any other goes at
+`info` and never through Do Not Disturb, as `partly_unevaluable` does, since its other leaves still
+decide it. The rule editor shows the same split, from the same reading of the tree (`POST
+/api/v4/alert-rules/forecast-use`). The sweep resolves the notice once the setting is set, the missing
+setting changes (and sends the new one), the rule no longer reads `predicted`, the forecast service is
+no longer registered, or the rule is no longer enabled. Too few readings, or any refusal that is not a
+setting, sends nothing. While that notice stands, a hold whose only held fact is `predictions` is not
+sent the held notice, which would name the same cause again; the hold, and the close of an open alert
+at the bound, go on as for any hold. Once the notice is taken back, a hold that goes on is sent the
+held notice as any other is. A public share is not told the setting: the therapy settings are in no
+share category, so every one reads as not set there.
+
 **A rule the host cannot read.** A stored rule whose condition type, severity or scope class names
 no member is not evaluated at all, so no evaluation, auto-resolve or hysteresis close (§6.1) moves
 its open excursion, and the host keeps it alarming. Its hold is counted from its unevaluable notice
@@ -1760,8 +1876,8 @@ They describe the open excursion only. Opening an excursion starts them empty, a
 (hysteresis expiry, force-close, the closes of §6.4) clears them, so nothing carries from one
 excursion to the next. A restored state keeps them only while it holds an open excursion
 (`active` or `hysteresis`); restored onto an idle rule they are dropped. The evaluation and tracker
-entry points carry them through unchanged, and only `tracker_act` changes them. An action never
-moves `updated_at`.
+entry points carry them through unchanged, and only `tracker_act` changes them, but for the
+acknowledgement that a long gap ends (§6.5.8). An action never moves `updated_at`.
 
 #### 6.5.2 Actions
 
@@ -1831,10 +1947,12 @@ the excursion is active and unacknowledged, and `snooze_ended` with its reason a
 `hysteresis` or `acknowledged` otherwise, which sends nothing.
 
 The snooze conditions are evaluated as one `composite{and, conditions}` node through the normal
-node dispatch with `CurrentPath = "snooze"`, against a context whose glucose facts (`LatestValue`,
-`LatestTimestamp`, `TrendRate`) come from the newest canonical reading only when it is at most the
-default glucose freshness (§3, 11 minutes) old. Otherwise they are null, so `threshold`, `trend` and
-`glucose_bucket` leaves read unknown and the snooze ends. Assembling that context is the host's
+node dispatch with `CurrentPath = "snooze"`, against a context built as an evaluation's is (§4), with
+the newest canonical reading's glucose facts (`LatestValue`, `TrendRate`) only while it is at most the
+default glucose freshness (§3, 12 minutes) old. A newest reading with no value is `no_value` from its
+start, however fresh the value before it. In both cases `threshold`, `trend` and `glucose_bucket`
+leaves read unknown and the snooze ends. A late dispatch (§7) and a re-notification are built from the
+same context, and a re-notification with no value carries the time it is sent. Assembling that context is the host's
 (§9).
 
 **Trend gate.** It applies to `threshold` rules only, and reads the side of the limit the rule
@@ -1852,7 +1970,7 @@ higher below, the lower above). In mg/dL, exactly and
 strictly greater, it is recovering when below: a rise over 5 minutes > 4 or over 10 minutes > 10;
 above: a fall over 5 minutes > 1 or over 10 minutes > 2 (xDrip's `trendingToAlertEnd`, on
 wall-clock spans rather than reading counts). A host fetches the readings since
-`now - snooze_trend_history` (`nocturne_alerts_snooze_trend_history_ms`, 23.5 minutes: the
+`now - snooze_trend_history` (`nocturne_alerts_snooze_trend_history_ms`, 24.5 minutes: the
 freshness bound, the long slot and its tolerance) and sends them in any order.
 
 #### 6.5.5 A lapse's re-notification
@@ -1872,10 +1990,33 @@ an engine error.
 
 `supersedes` is declared on the higher rule, as a list of rule ids. A rule is **silent** while any
 open rule supersedes it, directly or transitively: the rule is reached from an open rule along
-`supersedes`, and the rules in between need not be open. The host never decides silence. It sends
-the data, `supersession`: every rule's stored `supersedes`, keyed by the rule that declares it, and
-`open`, the rules with an excursion open (active or in hysteresis). The engine reads a rule that no
-open rule reaches as not silent.
+`supersedes`, and the rules in between need not be open. Two kinds of open rule silence nothing:
+
+- **A less severe rule.** An open rule never silences a rule more severe than itself (`info`, then
+  `warning`, then `critical`). The severities compared are those of the open rule and the silenced
+  one; the severity of a rule in between is not read.
+- **A muted rule.** An open rule whose alert Do Not Disturb kept from being sent told nobody, so it
+  silences nothing. A rule it would have silenced then meets Do Not Disturb itself: it is sent when it
+  gets through, and muted when it does not.
+
+An open rule that is not muted still silences when it was acknowledged or snoozed, since a person
+answered it, and when it was sent before Do Not Disturb began, since a person was told. The engine
+knows no channels, so an open rule whose channels do not work silences a rule no more severe than
+itself, and so does a rule in hysteresis that was itself silent, until it resumes or closes.
+
+The host never decides silence. It sends the data, `supersession`: every rule's stored `supersedes`,
+keyed by the rule that declares it; `severities`, the severity of each rule; `open`, the rules with an
+excursion open (active or in hysteresis); and `muted`, the rules of `open` whose alert Do Not Disturb
+kept from being sent, until a re-notification sends it. A rule without an entry in `severities` is
+compared with none. The engine reads a rule that no open rule reaches as not silent. It names the open
+rule that silences: of several, the one the fewest steps away, then the most severe, then the lowest
+id (`superseded_by` in the response of `evaluate`, `tracker_process` and `tracker_act`).
+
+Validation refuses an edit that lets a rule supersede a more severe one, directly or through other
+rules, whether it changes the relation or the severity of either rule. A severity that the host sets
+itself (a tracker's threshold, a setup preset on an adopted rule) is not refused. A pair stored that way,
+or before this check existed, stays in the store, does not stop an edit that leaves it, and silences
+nothing, so the more severe alert it held silent is released by the next check.
 
 Validation keeps cycles out of the store, and the engine does not rely on it. A rule is silent only
 when an open rule reaches it and it does not reach that open rule back: the rules of one cycle (one
@@ -1915,7 +2056,8 @@ not sent twice. A `snooze_lapsed` may carry the same `supersession`: a lapse tha
 while the rule is silent is `snooze_ended` with `quiet` `superseded` and records
 `silenced_since`, so its release re-notifies; a lapse that re-notifies clears `silenced_since`.
 
-**Host.** While an alert is silent nothing is sent for it: its opening is settled without a send,
+**Host.** A release or a lapse that Do Not Disturb covers sends nothing, and mutes an alert that was
+never sent. While an alert is silent nothing is sent for it: its opening is settled without a send,
 a lapse ends quietly, its pending deliveries expire and its alarm clears. It stays in the active
 lists, marked silent. A host runs the `supersession` action for each open excursion of a rule that
 another rule supersedes, and for each that is silent, whenever the open set may have changed or a
@@ -1929,6 +2071,11 @@ stop the send. A lapse's `renotify` likewise ends the snooze only while the excu
 `silenced_since` the lapse read, absent included: a lapse that a silence overtook sends nothing and
 leaves the snooze lapsed for the next resume to decide.
 
+The alarm's timeline records a silence and its end, each in the write that stores the change:
+`superseded` at `silenced_since`, with the name that the rule the engine named had then, and
+`supersession_ended` when a release or a lapse that re-notifies clears the silence. A close ends the
+alarm and records no end of its silence.
+
 A check reads the open set and then writes, so a silence it stores can land after the higher rule
 closed, when that close's own check has already run. The next sweep releases it: such an alert stays
 silent for at most one sweep interval (30 seconds) after the rule that silenced it closed.
@@ -1937,7 +2084,8 @@ Silence covers the whole lower rule even when it has channels the higher lacks. 
 and snooze do not carry from the higher excursion to the lower one; acknowledge-all covers both.
 
 Preset linking runs each time a rule is created from a preset, and links by the stored `preset`
-marker of the tenant's rules, even when the user has edited such a rule or removed its link since.
+marker of the tenant's rules, even when the user has edited such a rule or removed its link since. It
+leaves out a link that would let a rule supersede a more severe one.
 
 #### 6.5.7 `renotify` and escalation
 
@@ -1989,12 +2137,13 @@ the clock moved to `now`. While a repeat can come due, its instant contributes t
 (§5.3), so a phone host can sleep until it.
 
 **Re-notifications.** Every `renotify` transition carries its cause and, when above 0, its count and
-level: `interval: true` for a repeat, `lapse` with the lapse reason for a snooze lapse (§6.5.4), and
-`released: true` for a release (§6.5.6). Only interval repeats advance the count. A lapse and a
+level: `interval: true` for a repeat, `lapse` with the lapse reason for a snooze lapse (§6.5.4),
+`released: true` for a release (§6.5.6), and `after_gap: true` for an acknowledgement that a long gap
+ended (§6.5.8), which starts the count again. Only interval repeats advance the count. A lapse and a
 release re-notify at the current level without advancing it, since a snooze is attention and a
 release is not neglect, and both move the clock. `tracker_act` takes the rule's `renotify` for those
 actions too; without it they re-notify at level 0. Acknowledgement stops repeats and escalation for
-the excursion, and a new excursion starts at count 0, level 0. `alert_state` chains keep working, but
+the excursion while it lasts, and a new excursion starts at count 0, level 0. `alert_state` chains keep working, but
 they are not the escalation mechanism.
 
 **Host.** The engine decides when and how loud; the host decides how to deliver. A phone host maps a
@@ -2009,7 +2158,7 @@ at or below the lowest level above L with one that does, and the payload keeps l
 that goes to a member, sent while the members cannot be read, is not known to have stopped, so the
 send does not pass it; a mute is one member's, and does not send the alert higher. The no-channel
 row of a send is left only when no channel at any level sends. The payload
-carries the level, and on a re-notification its `cause` (`interval`, `snooze_lapse`, `release`),
+carries the level, and on a re-notification its `cause` (`interval`, `snooze_lapse`, `release`, `gap`),
 mapped from the transition's flags in one place, so webhooks and Home Assistant see both. A notice
 that a rule cannot be evaluated or waits for data goes to every channel.
 
@@ -2042,10 +2191,26 @@ the rows still hold the clock, the count, the send and the snooze the decision r
 one sends, and an acknowledgement that lands after the read leaves nothing recorded or sent. The send comes after the write, and the sweep finishes a run that dies after
 it as an owed opening, delivering at the stored level with the stored cause, even if the rule's steps
 were edited since. The owed delivery rule holds per level: a rerun sends what the latest send left
-without an answer among the channels at its level. A rerun picks the level it sends at again, as delivery does, and settles the
-pending row of each channel above that level as failed, without a provider call, with the reason
-`Level n became reachable again` for the level n it sends at. A lapse and a release record their level and cause
-in their own writes the same way.
+without an answer among the channels at its level. A rerun picks the level it sends at again, as
+delivery does, and settles as failed, without a provider call, every pending row it does not send.
+The reason is `The channel was muted` when any channel of the row is muted for the excursion (by the
+same test the send uses to skip a muted channel). Failing that, it is `The channel was removed from
+the rule` when a channel of the row is owed and another row answers it, which is an extra row of a
+duplicate channel that a rule save dropped. Otherwise it is `Level n became reachable again` for the
+level n it sends at, which covers the row of a channel above that level and a row whose place
+another row of the same type and destination already answered. The pending row of a channel that is
+no longer among the rule's channels is settled with the reason `The channel was removed from the
+rule`. A rule save replaces every channel with a new id, so a channel is known across saves by its
+type and destination: the row of a replaced channel is a row of every channel that now holds its
+type and destination. A delivered or failed one means none of them is owed in the rerun, and a
+pending one is reused by the first of them in sort order while the others are not owed, since
+channels of one type and destination reach the same place. A row that matches no channel of the rule
+is settled as removed. An unmute does not revive a settled row: a later re-notification writes a
+fresh row when the channel is owed. A row already delivered, failed or expired is left alone, and a
+report of the send that lands first keeps its outcome. A lapse and a release record their level and
+cause in their own writes the same way. Each of the three writes also clears the mark of an opening
+that Do Not Disturb silenced (`suppression_reason`), so the alert sounds in the app and on a clock
+face once it is sent.
 
 Do Not Disturb, a rule disabled or unreadable, and building the payload gate the send. For a repeat
 they are checked before the write, so a repeat they stop is not recorded: nothing is owed for a send
@@ -2058,6 +2223,136 @@ of that rule's excursions, with one warning per rule each sweep; a lapse or a re
 still re-notifies, without the policy: at level 0, and leaving the clock where it was. The sweep asks again every 30 seconds while it stays due,
 and logs nothing above debug for a repeat that waits. The backend has no throttle that stops a send:
 the device-action throttle limits only the live nudge, never the alert.
+
+#### 6.5.8 A long gap ends the acknowledgement
+
+An acknowledgement says that somebody knows of the alert and watches it. Nobody can watch through a
+gap in the readings. So when an acknowledged excursion's rule had nothing usable to be judged on for
+**more than 30 minutes** (`LONG_GAP`, one constant of the crate, exported to hosts as
+`nocturne_alerts_long_gap_ms`; no rule or tenant sets it), and the first evaluation that can judge it
+again finds its condition still true, the acknowledgement ends and the alert is sent again. A gap of
+30 minutes or less changes nothing.
+
+**The acknowledgement ends, not the excursion.** The excursion keeps its ordinal and its start, so
+the history has one line, a host has one episode to escalate, and there is no "resolved" message for
+a condition nobody saw resolve. A close and a new opening on one evaluation would give two of each.
+The excursion is then as any unacknowledged one: it can be acknowledged, which counts afresh, and
+snoozed. An excursion that was not acknowledged is left alone: nobody quietened it, and its repeats
+(§6.5.7) are what sends it again.
+
+**What a gap is measured from.** The tracker carries one more lifecycle field, on the wire
+`watched_until`, present only while the excursion is acknowledged and cleared as those of §6.5.1 are.
+What it holds depends on what the rule's body reads:
+
+| The body reads | A gap runs from | To |
+|---|---|---|
+| a judged glucose leaf (§3, glucose freshness), `predicted`, or a limit from `latest_glucose` | the newest usable reading the rule was last judged on, by the reading's own time | the time of the usable reading it is judged on now |
+| none of those, but `eventual_glucose` or `carbs_required` | the same, of the loop's determination (its `At`) | the same |
+| none of those | `HeldSince` (§6.4), the first evaluation that could not judge the rule | `now` |
+
+- A reading is **usable** when it has a value, is fresh by the rule's bound and its sensor's state is
+  ok or absent, as `threshold` reads it, and the host received it at most 30 minutes after it was
+  taken (`LatestReceivedAt`, below). An instant after `now` is read as `now`.
+- The start of the hold is not the measure for glucose. The hold starts only once the last reading is
+  stale, so the bound would come 12 minutes late by default and a rule could move it; and a `hold`
+  rule over readings alone is not evaluated in an outage at all (§5.1), so there may be no hold to
+  measure. Forecasts carry no time of their own (§3), and are built from the readings.
+- A rule that reads no glucose gets no gap from the glucose stopping. It has one only where it was
+  held. An evaluation that did not happen is no evidence that its facts were missing. A rule that
+  reads the time since data stopped (`signal_loss`, `staleness`), and nothing in the first two rows,
+  is such a rule: the outage is what it watches. Nor does one whose `on_unknown` is `met` or `not_met`:
+  it is never held, since its author said what a missing fact means, so missing facts are an answer and
+  not a gap.
+- An evaluation whose root is unknown moves nothing, whatever `on_unknown` makes of it. Nor does one
+  that knows its root without a usable reading (or determination) where the rule has one of the first
+  two rows, as when `signal_loss` holds an `or` true through an outage.
+- With no `watched_until`, a gap in the first two rows runs from the acknowledgement. That is an
+  acknowledgement no judged evaluation has followed yet, or a state stored before the field existed.
+  In doubt the alert is sent: an old state of a rule in the first two rows that has been acknowledged for
+  more than 30 minutes is sent once more, on the first evaluation after the upgrade that finds its
+  condition true.
+- The acknowledgement itself must be more than 30 minutes old by `now`. Somebody who acknowledged the
+  alert inside the gap, knowing there were no readings, is not told again until as long has passed.
+
+**The evaluation that ends the gap.** On an evaluation whose root is known, after the tracker and the
+auto-resolve (§7), with an excursion open and acknowledged:
+
+| Gap over the bound | Root | Outcome |
+|---|---|---|
+| no | true or false | `watched_until` moves to the time judged now (glucose, determination), or clears |
+| yes | true | the acknowledgement ends |
+| yes | false | `watched_until` keeps the start of the gap, so a resume (§6) finds the same gap and ends the acknowledgement; a close ends it with nothing sent |
+
+Ending clears `acknowledged_at`, `watched_until` and `renotify_count`, and the result reports
+`acknowledgement_ended: true`. The excursion is active, since the root is true. The alert is sent
+again, as a `renotify` with `after_gap: true` (§6.5.7) at level 0, unless one of these holds:
+
+- it is **snoozed**, lapsed or not. A snooze has an end the person chose, and it still ends there. A
+  gap does not shorten it, and its lapse sends the alert, which it does now that nothing is
+  acknowledged;
+- it is **silent** (§6.5.6). The higher alert is open and answers for its own gap. The release sends
+  the lower one, for the same reason.
+
+The level is 0 and the count starts again because nobody has left this alert unanswered yet; its
+escalation is the opening's. Its repeat clock starts at `now` when the rule has `renotify` or the
+excursion had a clock. An **auto-resolve** is not touched by a gap: an unknown evaluation neither
+breaks nor starts its `sustained` run (§3), and one that closes the excursion on this evaluation wins,
+so nothing is sent for it.
+
+A rule that waits on this one being `unacknowledged` for some minutes (§3, `alert_state`) counts them
+from the end of the acknowledgement, not from the trigger hours before, so a second person is called
+only once the first has had that time to answer. The host sends that instant as `UnacknowledgedSince`.
+
+**Readings that arrive late.** A reading that fills the gap before the rule is judged on a newer one
+ends it by its own time: judged at 12:00, then at 12:33 on a reading of 12:20, the gap is 20 minutes.
+When a batch arrives at once, a host evaluates only its newest. So `evaluate` takes `arrivals`, a list
+of `{at, received_at}`: the readings with a value that the host stored together with the one it judges, in
+any order. A gap is then the longest stretch between two readings in a row. A host sends no other
+reading: one that arrived earlier had its own evaluation, and if that did not move `watched_until` the
+rule could not be judged on it, so it fills nothing.
+
+A reading counts, in `arrivals` or as the one judged, only if it was received at most 30 minutes after it
+was taken: one that came later tells what happened, not what anybody saw. So after an uploader was
+offline for 45 minutes its readings fill the gap, and after five hours they do not, in one batch or one
+at a time. An outage of up to 60 minutes can be filled so, since its second half arrives in time.
+Known limits: an uploader that sends its newest reading first, on its own, ends the acknowledgement
+before the readings that would fill the gap arrive; and under a source whose every reading arrives more
+than 30 minutes late nothing is measured, so no gap ends an acknowledgement.
+
+A host sends `arrivals` only where the readings can have been on another screen while they were
+missing here, as a server's are. A host that receives the sensor itself sends none: a sensor that
+hands over its stored readings after it was out of range fills a gap in which that host showed
+nothing. A late reading older than the one the rule was last judged on is never judged, so it moves
+nothing and sends nothing.
+
+**Restarts and clocks.** `watched_until` is stored state, so a host that restarts in the gap finds it
+where it was. The start of a gap (the last reading judged, the hold, or the acknowledgement) more than
+the clock tolerance ahead of `now` (§5.4) says that the clock went back, and the length of the gap is
+not known: it reads as over the bound, so the alert is sent, and a start stored in `watched_until`
+is reported as `watched_until` in `clock_anomaly`. A clock that is put forward lengthens the gap, which
+sends it too. Known limit: a clock that ran fast and is put right within a gap shortens it by the
+correction, and a gap that then measures 30 minutes or less is not seen.
+
+This fails in a stated direction. A rule that reads glucose and another fact is sent again after a gap
+in the glucose even if the other fact alone held it true throughout. An alert sent once too often is
+put right with one press; a low that stays quiet because of something somebody did hours before is not
+seen at all.
+
+**Host.** The backend stores `watched_until` on the excursion beside its acknowledgement. An
+evaluation carries both, with the snooze, the silence and the repeat clock, and what it returns is
+written in the transaction of its tracker decision, only while the excursion still holds the
+acknowledgement the evaluation read: an acknowledgement that lands meanwhile stands. One is ended only
+while the snooze and the silence are those the evaluation read, too, since it counts on their end to
+send the alert; otherwise the next evaluation decides again. Ending one also
+marks its event on the timeline ended, records the re-notification and holds the opening owed as a
+release does (§6.5.6), so a run that dies after the write is finished by the sweep. A member's mute is
+that member's acknowledgement: with no acknowledgement for everyone, the first mute is sent as one.
+Ending deletes the mutes that are more than 30 minutes old; a later one was made inside the gap and
+stands. Known limit: with a mute that stands, the next gap is measured from that mute, not from the reading
+that ended this one, so one of 30 minutes or less can send the alert to the others again. Such an alert was never acknowledged for everyone, so the
+host keeps its count and its level, and sends it at that level. The readings it sends as `arrivals` are
+those stored up to a minute before the one it judges. An acknowledgement the host made itself as it sent an
+`info` alert is nobody's, and is not sent.
 
 ---
 
@@ -2088,12 +2383,23 @@ drops `alert_state` chains whose parents are disabled/deleted — host-side):
    resolve predicate is already true when its body opens produces an open + close pair on
    the same tick, then opens nothing while both trees hold (§6.3).
 
+   Then, with an excursion still open and the root known, the gap check of §6.5.8.
+
 6. `next_change_at` (§5.3) is read from the trees, the context, and the timers and
    tracker as steps 2 to 5 left them.
 
 Evaluation errors in one rule are caught and logged; remaining rules still evaluate. A
 rule whose tree cannot be evaluated (§1.4) is skipped before step 2, so it writes no
 timers and reports no next change.
+
+**Two processes on one rule.** An evaluation decides from the timers and tracker state it read, and
+another process may write either before the decision is stored. The backend compares both under the
+rule's transition lock and stores nothing decided from a changed one. A changed tracker state drops
+the decision: the other process acted on the rule. Changed timers alone do not say so, as an
+evaluation that only records a run or a not-true instant acts on nothing, so the rule is evaluated
+again from what is stored. A rule whose timers change under five evaluations in a row is undecided, as
+one that threw is. The smart snooze's timers (`snooze`) are read only by its own evaluation, which the
+backend runs whole under that lock.
 
 **Stored not-true instants.** A host persists the `not_true` state (or the `clear` ops) each
 evaluation returns and sends it back, and it raises every stored not-true instant it reads to
@@ -2195,10 +2501,12 @@ it:
 - A **sample** tick in a gap between readings, every 5 minutes after the last tick until the next
   reading. It is a sweep: each rule's elapsed hysteresis window closes (§6.1), then the rules the
   live sweep evaluates (wall-clock, §5.1) and the rules that read a fact other than `glucose`,
-  `time_zone`, `sensor_state` and `target_range` (§5.2) are evaluated. `time_zone` and
-  `target_range` move between readings with the clock, which evaluates nothing live, so a
-  target rule that is not wall-clock opens at the next reading after a schedule boundary in replay
-  as live. A rule that reads only those is not: live
+  `time_zone`, `sensor_state` and `target_range` (§5.2) are evaluated. `time_zone` moves between
+  readings with the clock, which evaluates nothing live. The host adds a sample tick where the
+  context's `TargetRangeHoldsUntil` falls before the next tick, and the rules that read
+  `target_range` are evaluated at the first tick at or after it while the reading is fresh, as the
+  sweep evaluates them (§5.1).
+  A rule that reads only those is not: live
   evaluates it only per reading, so between readings a `sustained` run over its reading cannot
   complete. Replay has no tick for a device-status write: live evaluates the rules that read
   `sensor_state` at a status write (§5.2), and replay sees that status at its next tick.
@@ -2305,7 +2613,8 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
   excursion opens and leaves it when the excursion closes, by hysteresis or auto-resolve, so a
   parent's change is visible to rules later in the order at the same instant. The open set of
   §6.5.6 follows the same openings and closes, with the relation read from each rule's
-  `supersedes`.
+  `supersedes` and its `severity`. An excursion whose opening was `suppressed_by_dnd` is muted
+  until it closes, since replay reports no re-notification that would send it.
 - **Each evaluation** is §7 steps 1 to 6, so a clear margin (§3) is read open or closed from the
   replayed tracker, as live reads it from the stored one. A rule whose body cannot be evaluated (§1.4), or whose
   `condition_params` is not a payload, is **skipped**: no leaf log, no tracker call. Its
@@ -2313,7 +2622,7 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
   root path and records each leaf's first observation and every flip, unknown included
   (`LeafTransitionPoint(atMs, value)`, unix ms, with `unknown` beside `value`).
 - **Events** are the tracker's transitions: `opened` is `superseded` when it was silent (§6.5.6),
-  else `suppressed_by_dnd` when the host named the rule for the latest tick, else `fired`; `hysteresis_started`; `hysteresis_resumed`; a close by
+  else `suppressed_by_dnd` when the host named the rule for the latest tick, else `fired`; each opening carries its evaluation's `met_by` (§3) when it has one; `hysteresis_started`; `hysteresis_resumed`; a close by
   hysteresis is `closed`; a close by auto-resolve is `auto_resolved`. `continues` and `none` are
   no event.
 - **Output**: the evaluation order; events by instant then evaluation order; the leaf log per
@@ -2340,7 +2649,7 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
 - Fact timelines, and mapping the driver's output to the API's events and leaf log.
 - A dry-run rule (the editor's unsaved rule) carries its own `OnUnknown` and
   `glucose_freshness_minutes`; without one it takes the stored rule's when it names one, else
-  `hold` and the 11-minute default, so it replays as the live engine evaluates.
+  `hold` and the 12-minute default, so it replays as the live engine evaluates.
 - An excursion closes at the first step after the evaluation that found the condition false
   (§6.1).
 
@@ -2375,9 +2684,9 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
 - **The rules as they were.** Replay evaluates the rules as they are now, not as they were
   stored over the window, and reads no `enabled_at` (above).
 - **Clock anomalies** (§5.4) are not reported.
-- **What a true leaf met** (`met_by`, §3) is not in the replay output; the leaf log reports truth
-  only. The forecast curves and the determination are read at each tick through the same
-  enrichment as live, so replay evaluates the same selections.
+- **What met a hysteresis or a close.** Only an opening's event carries `met_by` (§3). The forecast
+  curves and the determination are read at each tick through the same enrichment as live, so replay
+  evaluates the same selections.
 
 **Where replay differs from live.** Replay steps the ideal host of §5.3. The backend differs in
 these, each by at most its 30 s sweep:
@@ -2420,9 +2729,7 @@ these, each by at most its 30 s sweep:
   acknowledged
 - Sweep scheduling (30 s cadence) — including the wall-clock evaluation of §5.1 and the hysteresis expiry of §6.1
 - Around the lapse decision of §6.5.4, which is the crate's: finding the lapsed snoozes, fetching
-  the readings for the trend gate, and assembling the snooze conditions' context, whose glucose
-  facts come from the newest canonical reading only when it is at most the default glucose
-  freshness old. `evaluate_node` flags an unknown value, and the host sends the result as
+  the readings for the trend gate, and assembling the snooze conditions' context (§6.5.4). `evaluate_node` flags an unknown value, and the host sends the result as
   `unknown`, which ends the snooze.
 - Gating a lapse's, a release's or a repeat's re-notification (§6.5.5, §6.5.6, §6.5.7): Do Not
   Disturb, the rule disabled or unreadable, and the payload; for a repeat also a mute of every channel

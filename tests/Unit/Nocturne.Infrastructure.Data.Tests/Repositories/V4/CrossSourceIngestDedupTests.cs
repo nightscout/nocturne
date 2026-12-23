@@ -2,7 +2,6 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.V4;
@@ -48,10 +47,10 @@ public class CrossSourceIngestDedupTests : IDisposable
         _dedup = DeduplicationModules.Linker(dedupContext.AsFactory());
 
         var factory = new TestNocturneDbContextFactory(_context);
-        var audit = new Mock<IAuditContext>().Object;
+        var audit = new TestAuditActor();
         _boluses = new BolusRepository(factory, _dedup, audit, NullLogger<BolusRepository>.Instance);
         _carbs = new CarbIntakeRepository(factory, _dedup, audit, NullLogger<CarbIntakeRepository>.Instance);
-        _glucose = new SensorGlucoseRepository(factory, _dedup, audit, NullLogger<SensorGlucoseRepository>.Instance);
+        _glucose = new SensorGlucoseRepository(factory, _dedup, audit, NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System);
         _tempBasals = new TempBasalRepository(factory, _dedup, audit, NullLogger<TempBasalRepository>.Instance);
         _notes = new NoteRepository(factory, _dedup, audit, NullLogger<NoteRepository>.Instance);
     }
@@ -307,6 +306,32 @@ public class CrossSourceIngestDedupTests : IDisposable
             WriteOrigin.Live);
 
         (await _notes.GetAsync(EventTime.AddHours(-1), EventTime.AddHours(1), null, null)).Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(-10, true)]
+    [InlineData(10, true)]
+    [InlineData(-11, false)]
+    [InlineData(11, false)]
+    public async Task ATempBasal_IsBesideACopyThatStartsWithinTheWideWindow(int minutes, bool beside)
+    {
+        TempBasal Temp(DateTime at, double rate, string source) => new()
+        {
+            StartTimestamp = at,
+            EndTimestamp = at.AddMinutes(30),
+            Rate = rate,
+            DataSource = source,
+        };
+        var lone = await _tempBasals.CreateAsync(Temp(EventTime, 2, Connector), WriteOrigin.Live);
+        var copied = EventTime.AddMinutes(minutes);
+        var first = await _tempBasals.CreateAsync(Temp(copied, 1, "glooko-connector"), WriteOrigin.Live);
+        var second = await _tempBasals.CreateAsync(Temp(copied, 1, "mylife-connector"), WriteOrigin.Live);
+
+        var read = await _tempBasals.GetByIdsBesideCopiesAsync([lone.Id, first.Id, second.Id]);
+
+        read.Should().HaveCount(3);
+        read.Single(t => t.Record.Id == lone.Id).BesideCopy.Should().Be(beside);
+        read.Where(t => t.Record.Id != lone.Id).Should().OnlyContain(t => t.BesideCopy);
     }
 
     [Fact]

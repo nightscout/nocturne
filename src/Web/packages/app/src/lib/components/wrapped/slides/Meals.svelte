@@ -1,5 +1,6 @@
 <!-- Meals, from the carb entries: the steady ones, the pre-boluses and the walks after. -->
 <script lang="ts">
+  import { onePlacePercent } from "#lib/utils/formatting.js";
   import { WrappedSlideKind, type WrappedSlide, type WrappedStory } from "@nocturne/api-client";
   import { countUp } from "../engine/count-up.js";
   import { plot } from "../engine/dot-field.svelte.js";
@@ -36,8 +37,9 @@
     <span
       class="text-wrapped-fig font-bold tabular-nums wrapped-rise"
       use:countUp={{ to: steady.count ?? 0, ms: 2000, delay: 200 }}
-      >{numberText(steady.count ?? 0)}</span
     >
+      {numberText(steady.count ?? 0)}
+    </span>
     <p
       class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise"
       style:--d="200ms"
@@ -60,11 +62,9 @@
       class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
       style:--d="2000ms"
     >
-      That is {numberText(steady.percent ?? 0, 1)}% of the meals with enough readings. Here are {curves.length}
-      of them. For three hours after each one, glucose stayed between {glucoseText(
-        view.range.low,
-        view.unit
-      )} and {glucoseText(view.range.high, view.unit)}
+      That is {onePlacePercent(steady.percent ?? 0)} of the meals with enough readings. Here are
+      {curves.length} of them. For three hours after each one, glucose stayed between
+      {glucoseText(view.range.low, view.unit)} and {glucoseText(view.range.high, view.unit)}
       {view.unitLabel}.
     </p>
   </SlideBody>
@@ -77,9 +77,9 @@
     </p>
     <div class="plot bolus" use:plot={{ slide: entry, build: bolusTiming(pre.leadMinutes ?? []) }}>
       <div class="zero wrapped-rise left-(--left)" style:--d="1400ms" style:--left="100%">
-        <span data-card-labels class="text-wrapped-caption font-medium text-(--story-ink)/64"
-          >Meal</span
-        >
+        <span data-card-labels class="text-wrapped-caption font-medium text-(--story-ink)/64">
+          Meal
+        </span>
       </div>
       <div
         class="typical wrapped-rise left-(--left)"
@@ -94,9 +94,9 @@
         style:--d="1400ms"
       >
         {#each [60, 45, 30, 15] as m (m)}
-          <span class="left-(--left)" style:--left="{bolusLeadX(m) * 100}%"
-            >{minutesText(m, m === BOLUS.max)}</span
-          >
+          <span class="left-(--left)" style:--left="{bolusLeadX(m) * 100}%">
+            {minutesText(m, m === BOLUS.max)}
+          </span>
         {/each}
       </div>
     </div>
@@ -105,10 +105,9 @@
       class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
       style:--d="1900ms"
     >
-      Each dot is one meal, placed by the minutes before it that the insulin went in. Typically {numberText(
-        typical
-      )} minutes before you ate. That is {numberText(pre.percent ?? 0, 1)}% of the meals you gave
-      insulin for.
+      Each dot is one meal, placed by the minutes before it that the insulin went in. Typically
+      {numberText(typical)} minutes before you ate. That is {onePlacePercent(pre.percent ?? 0)} of
+      the meals you gave insulin for.
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.Walks && slide.walks}
@@ -140,11 +139,8 @@
       class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
       style:--d="1900ms"
     >
-      After a walk, the rise after your meal was {glucoseText(
-        walks.smallerRiseMgdl ?? 0,
-        view.unit
-      )}
-      {view.unitLabel} smaller.
+      After a walk, the rise after your meal was
+      {glucoseText(walks.smallerRiseMgdl ?? 0, view.unit)} {view.unitLabel} smaller.
     </p>
   </SlideBody>
 {/if}

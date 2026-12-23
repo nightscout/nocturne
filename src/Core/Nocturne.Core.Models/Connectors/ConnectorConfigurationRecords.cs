@@ -7,6 +7,7 @@ namespace Nocturne.Core.Models.Connectors;
 /// The full addresses as stored: a JSON object of encrypted values by configuration key, whose
 /// <see cref="ConfigurationJson"/> holds each in its shown form; null when none is held.
 /// </param>
+/// <param name="LastErrorReason">Why the last sync failed, for the web app to translate; <paramref name="LastErrorMessage"/> is detail for logs.</param>
 /// <param name="VendorStateJson">The connector's vendor state, a JSON object keyed by the connector; null when none is held.</param>
 /// <param name="ResumeStateJson">The connector's resume state, a JSON map of named UTC times; null when none is held.</param>
 public sealed record ConnectorConfigurationRecord(
@@ -21,6 +22,7 @@ public sealed record ConnectorConfigurationRecord(
     DateTime? LastSyncAttempt,
     DateTime? LastSuccessfulSync,
     string? LastErrorMessage,
+    ConnectorSyncReason? LastErrorReason,
     DateTime? LastErrorAt,
     bool IsHealthy,
     string? VendorStateJson,
@@ -58,6 +60,8 @@ public sealed record ConnectorHealthUpdate(
     DateTime? LastSuccessfulSync = null,
     string? LastErrorMessage = null,
     bool ClearLastErrorMessage = false,
+    ConnectorSyncReason? LastErrorReason = null,
+    bool ClearLastErrorReason = false,
     DateTime? LastErrorAt = null,
     bool ClearLastErrorAt = false,
     bool? IsHealthy = null);
@@ -65,6 +69,12 @@ public sealed record ConnectorHealthUpdate(
 /// <summary>The stored record of a platform-admin connector cursor reset job.</summary>
 /// <param name="State">The job state by name, as the startup sweep matches it.</param>
 /// <param name="ConnectorsJson">The per-connector progress snapshot, serialized.</param>
+/// <param name="RequestJson">
+/// The lower bound and data types asked for, serialized, and nothing else; null on a record an older
+/// version stored, which cannot be run again.
+/// </param>
+/// <param name="Revision">How many times the record has been written since it was stored.</param>
+/// <param name="Interruptions">The runs in a row that were cut off part way through a connector and could not store it.</param>
 public sealed record ConnectorResetJobRecord(
     Guid Id,
     Guid TenantId,
@@ -76,4 +86,7 @@ public sealed record ConnectorResetJobRecord(
     string? ErrorMessage,
     int TotalConnectors,
     int CompletedConnectors,
-    string? ConnectorsJson);
+    string? ConnectorsJson,
+    string? RequestJson = null,
+    int Revision = 0,
+    int Interruptions = 0);

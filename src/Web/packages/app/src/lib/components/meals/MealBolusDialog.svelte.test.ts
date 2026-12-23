@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, it, expect, vi } from "vitest";
@@ -28,13 +29,13 @@ vi.mock("#lib/api/generated/bolus.generated.remote.js", async () => {
   };
 });
 vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
-  getInsulins: () => ({ current: [] }),
+  getInsulins: () => remoteQuery(() => []),
 }));
 
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import Wrapper from "./meal-bolus-dialog-test-wrapper.svelte";
 
-function mount(
+async function mount(
   meal: {
     correlationId?: string;
     boluses?: ({ id: string; mills: number; insulin: number } & Record<string, unknown>)[];
@@ -42,7 +43,7 @@ function mount(
 ) {
   let store!: RealtimeStore;
   const onSave = vi.fn();
-  render(Wrapper, {
+  await render(Wrapper, {
     props: {
       meal: { boluses: [{ id: "b1", mills: Date.now(), insulin: 4 }], ...meal },
       onstore: (s: RealtimeStore) => (store = s),
@@ -68,7 +69,7 @@ describe("MealBolusDialog", () => {
 
   it("tells the realtime store a treatment changed once a delete succeeds", async () => {
     removeBolus.mockResolvedValue(undefined);
-    const { store, onSave } = mount();
+    const { store, onSave } = await mount();
     const before = store.treatmentRevision;
 
     await deleteBolus();
@@ -79,7 +80,7 @@ describe("MealBolusDialog", () => {
 
   it("leaves the store alone when the delete fails", async () => {
     removeBolus.mockRejectedValue(new Error("nope"));
-    const { store, onSave } = mount();
+    const { store, onSave } = await mount();
     const before = store.treatmentRevision;
 
     await deleteBolus();
@@ -90,7 +91,7 @@ describe("MealBolusDialog", () => {
   });
 
   it("tells the realtime store a treatment changed once a save succeeds", async () => {
-    const { store, onSave } = mount();
+    const { store, onSave } = await mount();
     const before = store.treatmentRevision;
 
     await page.getByRole("button", { name: "Add bolus" }).click();
@@ -102,7 +103,7 @@ describe("MealBolusDialog", () => {
 
   it("leaves the store alone when the save fails", async () => {
     createBolus.mockResolvedValueOnce(undefined);
-    const { store } = mount();
+    const { store } = await mount();
     const before = store.treatmentRevision;
 
     await page.getByRole("button", { name: "Add bolus" }).click();
@@ -115,7 +116,7 @@ describe("MealBolusDialog", () => {
 
   it("leaves the saving state and says why when the server refuses the save", async () => {
     createBolus.mockRejectedValueOnce({ status: 400, body: { message: "Insulin is too high" } });
-    const { store, onSave } = mount();
+    const { store, onSave } = await mount();
     const before = store.treatmentRevision;
 
     await page.getByRole("button", { name: "Add bolus" }).click();
@@ -128,7 +129,7 @@ describe("MealBolusDialog", () => {
   });
 
   it("posts a new bolus as the create schema takes it", async () => {
-    mount({ correlationId: "0192f0e4-0000-7000-8000-000000000001" });
+    await mount({ correlationId: "0192f0e4-0000-7000-8000-000000000001" });
 
     await page.getByRole("button", { name: "Add bolus" }).click();
     await page.getByRole("button", { name: "Save" }).click();
@@ -144,7 +145,7 @@ describe("MealBolusDialog", () => {
   });
 
   it("posts an edited bolus under request, as the update schema takes it", async () => {
-    mount();
+    await mount();
 
     await page.getByRole("button", { name: "Edit bolus" }).click();
     await page.getByRole("button", { name: "Save" }).click();
@@ -155,7 +156,7 @@ describe("MealBolusDialog", () => {
 
   it("keeps the optional fields an edited bolus already holds", async () => {
     const patientInsulinId = "0192f0e4-0000-7000-8000-000000000002";
-    mount({
+    await mount({
       boluses: [
         {
           id: "b1",
@@ -186,7 +187,7 @@ describe("MealBolusDialog", () => {
   });
 
   it("does not offer a bolus on a meal with no correlation id", async () => {
-    mount({ boluses: [] });
+    await mount({ boluses: [] });
 
     await expect.element(page.getByText("No insulin records for this meal")).toBeVisible();
     await expect

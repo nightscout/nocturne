@@ -1,3 +1,4 @@
+using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Alerts.Conditions;
@@ -149,6 +150,12 @@ public record SensorContext
     public TempBasalSnapshot? ActiveTempBasal { get; init; }
 
     /// <summary>
+    /// With no <see cref="ActiveTempBasal"/>, whether that is because what runs is not known, rather than because
+    /// no temp basal runs. The engine reads the first as unknown and the second as an answer.
+    /// </summary>
+    public bool ActiveTempBasalUnknown { get; init; }
+
+    /// <summary>
     /// Currently-active temp basal rate in U/hr, projected from <see cref="ActiveTempBasal"/>.
     /// Lives as a separate property purely so it can carry a <see cref="ReplayFactAttribute"/>;
     /// evaluators read <see cref="ActiveTempBasal"/> directly.
@@ -183,10 +190,20 @@ public record SensorContext
     public OverrideSnapshot? ActiveOverride { get; init; }
 
     /// <summary>
+    /// With no <see cref="ActiveOverride"/>, whether that is because the read failed, rather than because
+    /// none runs. The engine reads the first as unknown and the second as an answer
+    /// (docs/alerts/engine-semantics.md §4, unread facts).
+    /// </summary>
+    public bool ActiveOverrideUnknown { get; init; }
+
+    /// <summary>
     /// Currently active pump-suspension projection, or null when not suspended OR when the
     /// latest pump snapshot is itself stale (preventing latched suspension on offline uploaders).
     /// </summary>
     public PumpSuspensionSnapshot? ActivePumpSuspension { get; init; }
+
+    /// <summary>As <see cref="ActiveOverrideUnknown"/>, for <see cref="ActivePumpSuspension"/>.</summary>
+    public bool ActivePumpSuspensionUnknown { get; init; }
 
     /// <summary>Latest non-null APS sensitivity ratio (autosens), when available.</summary>
     [ReplayFact("sensitivity_ratio", Scope.DevicesRead, decimals: 2)]
@@ -197,9 +214,17 @@ public record SensorContext
     /// <c>do_not_disturb</c> condition leaf and the tenant-wide notion of DND. Re-sourced by
     /// the enricher from the active <c>scope=all</c> DND window and scheduled DND (ADR 0004 D5):
     /// <c>lows</c>/<c>highs</c> windows feed <see cref="ActiveDndScopes"/> only and never trip
-    /// this. Non-null exactly when <see cref="ActiveDndScopes"/> contains <see cref="DndScope.All"/>.
+    /// this. Non-null exactly when <see cref="ActiveDndScopes"/> contains <see cref="DndScope.All"/>,
+    /// unless <see cref="ActiveDoNotDisturbUnknown"/>.
     /// </summary>
     public DoNotDisturbSnapshot? ActiveDoNotDisturb { get; init; }
+
+    /// <summary>
+    /// As <see cref="ActiveOverrideUnknown"/>, for <see cref="ActiveDoNotDisturb"/>: the schedule was read in
+    /// a guessed time zone. It concerns the condition leaf only; <see cref="ActiveDndScopes"/> still gates
+    /// delivery by the guess.
+    /// </summary>
+    public bool ActiveDoNotDisturbUnknown { get; init; }
 
     /// <summary>
     /// The set of DND scopes active as of this context's evaluation instant (resolved on read
@@ -215,7 +240,7 @@ public record SensorContext
     // These exist for facts where "no data yet" must be distinguished from "data is just
     // very old" — i.e. where a missing/old timestamp would otherwise satisfy a `>=`
     // operator (LoopStale > 15min on a brand-new tenant). Facts whose projection is
-    // naturally null when absent (ActiveOverride, ActiveTempBasal) need no flag.
+    // naturally null when absent (ActiveOverride, ActiveTempBasal) need no such flag.
     // False ⇒ the underlying fact has never been observed for this tenant; the engine
     // returns false rather than treat null as "infinity stale" or similar.
 
@@ -235,8 +260,9 @@ public record SensorContext
 
     /// <summary>
     /// Coarse glucose bucket derived from the active TargetRangeEntry boundaries and
-    /// <see cref="LatestValue"/>. Null when no glucose reading is available or no target
-    /// schedule could be resolved (the GlucoseBucket evaluator returns false in either case).
+    /// <see cref="LatestValue"/>, or from clinical defaults when the profile has no target range.
+    /// Null when no glucose reading is available or the target range could not be read, where a
+    /// <c>glucose_bucket</c> condition is unknown.
     /// </summary>
     public GlucoseBucket? GlucoseBucket { get; init; }
 
@@ -251,6 +277,13 @@ public record SensorContext
     /// <summary>The high end of the range <see cref="TargetLow"/> is the low end of.</summary>
     public decimal? TargetHigh { get; init; }
 
+    /// <summary>
+    /// The first instant at which the target range <see cref="GlucoseBucket"/>, <see cref="TargetLow"/>
+    /// and <see cref="TargetHigh"/> are read from can be another with no write: a schedule boundary, or
+    /// the end of a temporary profile switch. The range holds until then. Null when the range was not read.
+    /// </summary>
+    public DateTime? TargetRangeHoldsUntil { get; init; }
+
     /// <summary>Timestamp of the latest carb-bearing treatment, or null when none observed.</summary>
     [ReplayFact("time_since_last_carb_minutes", Scope.TreatmentsRead, decimals: 0, conversion: ReplayFactConversion.MinutesSinceNow)]
     public DateTime? LastCarbAt { get; init; }
@@ -259,10 +292,14 @@ public record SensorContext
     [ReplayFact("time_since_last_bolus_minutes", Scope.TreatmentsRead, decimals: 0, conversion: ReplayFactConversion.MinutesSinceNow)]
     public DateTime? LastBolusAt { get; init; }
 
+    /// <summary>Timestamp of the latest fluid intake with a volume, or null when none observed.</summary>
+    [ReplayFact("time_since_last_fluid_minutes", Scope.FoodRead, decimals: 0, conversion: ReplayFactConversion.MinutesSinceNow)]
+    public DateTime? LastFluidAt { get; init; }
+
     /// <summary>
-    /// IANA timezone id for the tenant (e.g. <c>"Pacific/Auckland"</c>), resolved from the
-    /// active TherapySettings record. Null when the profile has no timezone configured —
-    /// the day-of-week evaluator falls back to UTC in that case.
+    /// IANA timezone id for the tenant (e.g. <c>"Pacific/Auckland"</c>): the patient record's, else
+    /// the active profile's. Null when neither names one, where the day-of-week evaluator falls
+    /// back to UTC.
     /// </summary>
     public string? TenantTimeZoneId { get; init; }
 
@@ -273,6 +310,9 @@ public record SensorContext
     /// </summary>
     public IReadOnlyList<PumpModeSnapshot> ActivePumpModes { get; init; } = [];
 
+    /// <summary>As <see cref="ActiveOverrideUnknown"/>, for <see cref="ActivePumpModes"/>.</summary>
+    public bool ActivePumpModesUnknown { get; init; }
+
     /// <summary>
     /// Active state-span snapshots keyed by <c>(Category, State)</c>. Populated by the
     /// enricher for every <c>(category, state)</c> pair referenced by the rules being
@@ -282,11 +322,29 @@ public record SensorContext
         = new Dictionary<(StateSpanCategory, string?), StateSpanSnapshot>();
 
     /// <summary>
+    /// The <c>(Category, State)</c> keys of <see cref="ActiveStateSpans"/> whose read failed. A null
+    /// <c>State</c> covers every state of its category.
+    /// </summary>
+    public IReadOnlySet<(StateSpanCategory Category, string? State)> ActiveStateSpansUnknown { get; init; }
+        = new HashSet<(StateSpanCategory, string?)>();
+
+    /// <summary>
     /// True when a sleep session (from the sleep_sessions tables) has
     /// <c>StartTime &lt;= now &lt;= EndTime</c> for the tenant. Populated by the enricher only
     /// when a rule references the <c>sleep_session_active</c> condition; false otherwise.
     /// </summary>
     public bool SleepSessionActive { get; init; }
+
+    /// <summary>As <see cref="ActiveOverrideUnknown"/>, for <see cref="SleepSessionActive"/>.</summary>
+    public bool SleepSessionUnknown { get; init; }
+
+    /// <summary>
+    /// Whether a span, a sleep session or Do Not Disturb could not be read, so a rule that reads it is decided
+    /// without it and is worth deciding again. It is not sent to the engine.
+    /// </summary>
+    public bool HasUnreadFacts =>
+        ActiveOverrideUnknown || ActivePumpSuspensionUnknown || ActiveDoNotDisturbUnknown
+        || ActivePumpModesUnknown || ActiveStateSpansUnknown.Count > 0 || SleepSessionUnknown;
 
     /// <summary>
     /// The active tracker instance per tracker definition. Populated by the enricher for every
@@ -372,14 +430,14 @@ public sealed record GlucoseSeriesPoint(DateTime At, decimal Mgdl);
 public enum TrendBucket
 {
     /// <summary>Trend cannot be determined (e.g. insufficient data).</summary>
-    [JsonStringEnumMemberName("unknown")] Unknown,
+    [EnumMember(Value = "unknown"), JsonStringEnumMemberName("unknown")] Unknown,
     /// <summary>Glucose rising rapidly.</summary>
-    [JsonStringEnumMemberName("rising_fast")] RisingFast,
-    [JsonStringEnumMemberName("rising")] Rising,
-    [JsonStringEnumMemberName("flat")] Flat,
-    [JsonStringEnumMemberName("falling")] Falling,
+    [EnumMember(Value = "rising_fast"), JsonStringEnumMemberName("rising_fast")] RisingFast,
+    [EnumMember(Value = "rising"), JsonStringEnumMemberName("rising")] Rising,
+    [EnumMember(Value = "flat"), JsonStringEnumMemberName("flat")] Flat,
+    [EnumMember(Value = "falling"), JsonStringEnumMemberName("falling")] Falling,
     /// <summary>Glucose falling rapidly.</summary>
-    [JsonStringEnumMemberName("falling_fast")] FallingFast,
+    [EnumMember(Value = "falling_fast"), JsonStringEnumMemberName("falling_fast")] FallingFast,
 }
 
 /// <summary>
@@ -388,7 +446,11 @@ public enum TrendBucket
 /// <param name="State">One of "firing", "unacknowledged", "acknowledged".</param>
 /// <param name="TriggeredAt">When the referenced alert first fired.</param>
 /// <param name="AcknowledgedAt">When the referenced alert was acknowledged, or null.</param>
-public record ActiveAlertSnapshot(string State, DateTime TriggeredAt, DateTime? AcknowledgedAt);
+/// <param name="UnacknowledgedSince">
+/// When a long gap ended its last acknowledgement (docs/alerts/engine-semantics.md §6.5.8), or null.
+/// </param>
+public record ActiveAlertSnapshot(
+    string State, DateTime TriggeredAt, DateTime? AcknowledgedAt, DateTime? UnacknowledgedSince = null);
 
 // ----- Condition parameter records (deserialized from JSONB) -----
 
@@ -692,14 +754,14 @@ public record DoNotDisturbCondition(
 public enum AlertComparisonOperator
 {
     /// <summary>Strictly greater than.</summary>
-    [JsonStringEnumMemberName(">")] Gt,
+    [EnumMember(Value = ">"), JsonStringEnumMemberName(">")] Gt,
     /// <summary>Greater than or equal.</summary>
-    [JsonStringEnumMemberName(">=")] Gte,
+    [EnumMember(Value = ">="), JsonStringEnumMemberName(">=")] Gte,
     /// <summary>Strictly less than.</summary>
-    [JsonStringEnumMemberName("<")] Lt,
+    [EnumMember(Value = "<"), JsonStringEnumMemberName("<")] Lt,
     /// <summary>Less than or equal.</summary>
-    [JsonStringEnumMemberName("<=")] Lte,
-    [JsonStringEnumMemberName("==")] Eq,
+    [EnumMember(Value = "<="), JsonStringEnumMemberName("<=")] Lte,
+    [EnumMember(Value = "=="), JsonStringEnumMemberName("==")] Eq,
 }
 
 /// <summary>Time-since-last-carb comparison, in minutes. A tenant with no carb record observed
@@ -711,6 +773,10 @@ public record TimeSinceLastCarbCondition(AlertComparisonOperator Operator, int M
 /// <see cref="TimeSinceLastCarbCondition"/>.</summary>
 public record TimeSinceLastBolusCondition(AlertComparisonOperator Operator, int Minutes);
 
+/// <summary>Time-since-last-fluid-intake comparison, in minutes. Same cold-start semantics as
+/// <see cref="TimeSinceLastCarbCondition"/>.</summary>
+public record TimeSinceLastFluidCondition(AlertComparisonOperator Operator, int Minutes);
+
 /// <summary>Day-of-week condition. True when the current local day (in the tenant's timezone)
 /// falls into <see cref="Days"/>.</summary>
 public record DayOfWeekCondition(List<AlertWeekday> Days);
@@ -719,13 +785,13 @@ public record DayOfWeekCondition(List<AlertWeekday> Days);
 [JsonConverter(typeof(JsonStringEnumConverter<AlertWeekday>))]
 public enum AlertWeekday
 {
-    [JsonStringEnumMemberName("sunday")] Sunday,
-    [JsonStringEnumMemberName("monday")] Monday,
-    [JsonStringEnumMemberName("tuesday")] Tuesday,
-    [JsonStringEnumMemberName("wednesday")] Wednesday,
-    [JsonStringEnumMemberName("thursday")] Thursday,
-    [JsonStringEnumMemberName("friday")] Friday,
-    [JsonStringEnumMemberName("saturday")] Saturday,
+    [EnumMember(Value = "sunday"), JsonStringEnumMemberName("sunday")] Sunday,
+    [EnumMember(Value = "monday"), JsonStringEnumMemberName("monday")] Monday,
+    [EnumMember(Value = "tuesday"), JsonStringEnumMemberName("tuesday")] Tuesday,
+    [EnumMember(Value = "wednesday"), JsonStringEnumMemberName("wednesday")] Wednesday,
+    [EnumMember(Value = "thursday"), JsonStringEnumMemberName("thursday")] Thursday,
+    [EnumMember(Value = "friday"), JsonStringEnumMemberName("friday")] Friday,
+    [EnumMember(Value = "saturday"), JsonStringEnumMemberName("saturday")] Saturday,
 }
 
 /// <summary>Pump-mode state condition. <see cref="PumpStateCondition.IsActive"/> selects which
@@ -768,20 +834,20 @@ public record TrackerAgeCondition(
 public enum TempBasalMetric
 {
     /// <summary>Compare absolute rate in U/hr.</summary>
-    [JsonStringEnumMemberName("rate")] Rate,
+    [EnumMember(Value = "rate"), JsonStringEnumMemberName("rate")] Rate,
     /// <summary>Compare percent of scheduled basal (100 = at schedule).</summary>
-    [JsonStringEnumMemberName("percent_of_scheduled")] PercentOfScheduled,
+    [EnumMember(Value = "percent_of_scheduled"), JsonStringEnumMemberName("percent_of_scheduled")] PercentOfScheduled,
 }
 
 /// <summary>Selects which <see cref="V4.TransmitterStatus"/> reading a TransmitterBatteryCondition compares.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<TransmitterBatteryMetric>))]
 public enum TransmitterBatteryMetric
 {
-    [JsonStringEnumMemberName("voltage_a")] VoltageA,
-    [JsonStringEnumMemberName("voltage_b")] VoltageB,
-    [JsonStringEnumMemberName("resistance")] Resistance,
+    [EnumMember(Value = "voltage_a"), JsonStringEnumMemberName("voltage_a")] VoltageA,
+    [EnumMember(Value = "voltage_b"), JsonStringEnumMemberName("voltage_b")] VoltageB,
+    [EnumMember(Value = "resistance"), JsonStringEnumMemberName("resistance")] Resistance,
     /// <summary>Days since the transmitter was activated.</summary>
-    [JsonStringEnumMemberName("days")] Days,
+    [EnumMember(Value = "days"), JsonStringEnumMemberName("days")] Days,
 }
 
 /// <summary>
@@ -831,7 +897,8 @@ public record ConditionNode(
     [property: JsonPropertyName("carbs_required")] CarbsRequiredCondition? CarbsRequired = null,
     [property: JsonPropertyName("glucose_change")] GlucoseChangeCondition? GlucoseChange = null,
     [property: JsonPropertyName("glucose_count")] GlucoseCountCondition? GlucoseCount = null,
-    [property: JsonPropertyName("glucose_extreme")] GlucoseExtremeCondition? GlucoseExtreme = null
+    [property: JsonPropertyName("glucose_extreme")] GlucoseExtremeCondition? GlucoseExtreme = null,
+    [property: JsonPropertyName("time_since_last_fluid")] TimeSinceLastFluidCondition? TimeSinceLastFluid = null
 );
 
 /// <summary>
@@ -916,7 +983,25 @@ public class AlertTrackerState
     /// excursion so the engine can move it on a resume from hysteresis; null without one.
     /// </summary>
     public DateTime? RenotifyFrom { get; set; }
+
+    /// <summary>How the active excursion was answered, read from its rows; null while nobody did.</summary>
+    public ExcursionAnswer? Answer { get; set; }
 }
+
+/// <summary>
+/// An open excursion's acknowledgement as an evaluation reads it, to end it after a long gap
+/// (docs/alerts/engine-semantics.md §6.5.8).
+/// </summary>
+/// <param name="At">
+/// When it was acknowledged for everyone, else the first member's mute, which is that member's
+/// acknowledgement.
+/// </param>
+/// <param name="ForEveryone">Whether <paramref name="At"/> is an acknowledgement for everyone.</param>
+/// <param name="WatchedUntil">The engine's start of the gap, as it last returned it; null before it returned one.</param>
+/// <param name="SnoozedUntil">The excursion's snooze, lapsed or not; null without one.</param>
+/// <param name="SilencedSince">Since when a rule that supersedes its rule has silenced it; null while none does.</param>
+public sealed record ExcursionAnswer(
+    DateTime At, bool ForEveryone, DateTime? WatchedUntil, DateTime? SnoozedUntil, DateTime? SilencedSince);
 
 /// <summary>
 /// A composable alert rule with condition tree and hysteresis settings.
@@ -988,6 +1073,11 @@ public class AlertRule
 /// <seealso cref="AlertTrackerState"/>
 public class AlertExcursion
 {
+    /// <summary>
+    /// Who acknowledged an info alert that was acknowledged as it was sent. No person answered it.
+    /// </summary>
+    public const string AutoAcknowledgedBy = "system:auto-ack-on-trigger";
+
     public Guid Id { get; set; }
 
     /// <summary>The <see cref="AlertRule"/> that triggered this excursion.</summary>
@@ -1033,10 +1123,17 @@ public record AlertPayload
     public IReadOnlyList<Alerts.HeldFact>? HeldFacts { get; init; }
 
     /// <summary>
-    /// On an excursion its evaluation opened, what each true <c>predicted</c>,
-    /// <c>eventual_glucose</c> and <c>carbs_required</c> condition of the rule met its comparison
-    /// with: the forecast curve and point, or the loop's value. Absent when there is none, and on a
-    /// dispatch the sweep finishes for an evaluation that did not, which has no evaluation to read.
+    /// On a <see cref="Alerts.AlertPayloadKind.ForecastOff"/> notice, the setting whose absence turns
+    /// the forecast off; absent on every other kind.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public MissingTherapySetting? MissingSetting { get; init; }
+
+    /// <summary>
+    /// What each true <c>predicted</c>, <c>eventual_glucose</c> and <c>carbs_required</c> condition of
+    /// the rule, and each true <c>threshold</c> whose limit names a fact, met its comparison with on the
+    /// evaluation that opened the alert: the forecast curve and point, or the value. Every send of the alert carries it, a late or repeated one too, as its
+    /// instance stores it. Absent when there is none.
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<Alerts.AlertMetPoint>? MetBy { get; init; }

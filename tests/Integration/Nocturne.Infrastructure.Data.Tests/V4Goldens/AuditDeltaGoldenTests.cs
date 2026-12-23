@@ -1,8 +1,11 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Infrastructure.Data.Tests.V4Goldens;
 
@@ -14,9 +17,9 @@ namespace Nocturne.Infrastructure.Data.Tests.V4Goldens;
 /// that used to override it. Both a formerly-RAW type (BGCheck, which inherited the plain base) and
 /// an already-AUDITED type (DeviceEvent) are pinned, under both attributions:
 ///   - deleted by a human actor → audit row present (the D5 delta, and the row the audit trail is for);
-///   - deleted by a connector/background sweep → no audit row, because the helper applies the same
-///     system skip as the <c>MutationAuditInterceptor</c>. A sweep has no actor and its provenance
-///     is already on the record (data_source); recording it grew mutation_audit_log to 24GB.
+///   - deleted by a connector/background sweep → no row per record, because the helper applies the same
+///     system skip as the <c>MutationAuditInterceptor</c> (recording each grew mutation_audit_log to
+///     24GB), and one <c>bulk_delete</c> summary per call, which says why the system removed them.
 /// The <c>MutationAuditInterceptor</c> never contributes here: the helper detaches the entities and
 /// issues the soft-delete as a bulk update, so every row below comes from the helper itself.
 /// <para>
@@ -40,12 +43,17 @@ public class AuditDeltaGoldenTests
         _fx.QueryAsync(tenant, ctx => ctx.Set<MutationAuditLogEntity>().AsNoTracking()
             .CountAsync(a => a.EntityType == entityType && a.EntityId == entityId && a.Action == "delete"));
 
+    private Task<int> SystemSummaryCountAsync(Guid tenant, string entityType) =>
+        _fx.QueryAsync(tenant, ctx => ctx.Set<MutationAuditLogEntity>().AsNoTracking()
+            .CountAsync(a => a.EntityType == entityType && a.EntityId == null && a.Action == "bulk_delete"
+                && a.AuthType == SystemAuditContext.SystemAuthType));
+
     /// <summary>
     /// Attributes the scope's writes to a human actor, as the API's audit middleware does for a
     /// request. Without this a golden runs under the fixture's default system attribution.
     /// </summary>
     private static void AttributeScopeToUser(IServiceScope scope) =>
-        scope.ServiceProvider.GetRequiredService<TestAuditContext>().AttributeToUser(Guid.NewGuid());
+        scope.ServiceProvider.GetRequiredService<TestAuditActor>().AttributeToUser(Guid.NewGuid());
 
     [Fact]
     public async Task D5_FormerlyRawType_BGCheck_DeleteByLegacyId_WritesAuditRow()
@@ -87,7 +95,7 @@ public class AuditDeltaGoldenTests
     }
 
     [Fact]
-    public async Task D5_FormerlyRawType_BGCheck_SystemDeleteByLegacyId_WritesNoAuditRow()
+    public async Task D5_FormerlyRawType_BGCheck_SystemDeleteByLegacyId_WritesOneSummaryAndNoRowPerRecord()
     {
         var tenant = Guid.NewGuid();
         using var scope = await _fx.BeginTenantScopeAsync(tenant);
@@ -103,10 +111,11 @@ public class AuditDeltaGoldenTests
         deleted.Should().Be(1, "the sweep still soft-deletes the row");
 
         (await AuditRowCountAsync(tenant, "BGCheck", created.Id)).Should().Be(0);
+        (await SystemSummaryCountAsync(tenant, "BGCheck")).Should().Be(1);
     }
 
     [Fact]
-    public async Task D5_AuditedType_DeviceEvent_SystemDeleteByLegacyId_WritesNoAuditRow()
+    public async Task D5_AuditedType_DeviceEvent_SystemDeleteByLegacyId_WritesOneSummaryAndNoRowPerRecord()
     {
         var tenant = Guid.NewGuid();
         using var scope = await _fx.BeginTenantScopeAsync(tenant);
@@ -120,6 +129,7 @@ public class AuditDeltaGoldenTests
         deleted.Should().Be(1, "the sweep still soft-deletes the row");
 
         (await AuditRowCountAsync(tenant, "DeviceEvent", created.Id)).Should().Be(0);
+        (await SystemSummaryCountAsync(tenant, "DeviceEvent")).Should().Be(1);
     }
 
     [Fact]
@@ -142,7 +152,7 @@ public class AuditDeltaGoldenTests
     }
 
     [Fact]
-    public async Task D8_DeviceEvent_SystemDeleteBySyncIdentifier_WritesNoAuditRow()
+    public async Task D8_DeviceEvent_SystemDeleteBySyncIdentifier_WritesOneSummaryAndNoRowPerRecord()
     {
         var tenant = Guid.NewGuid();
         using var scope = await _fx.BeginTenantScopeAsync(tenant);
@@ -156,5 +166,6 @@ public class AuditDeltaGoldenTests
         deleted.Should().Be(1, "the sweep still soft-deletes the row");
 
         (await AuditRowCountAsync(tenant, "DeviceEvent", created.Id)).Should().Be(0);
+        (await SystemSummaryCountAsync(tenant, "DeviceEvent")).Should().Be(1);
     }
 }

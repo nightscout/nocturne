@@ -48,7 +48,11 @@ public class ProfileBatchEquivalenceTests : ApiIntegrationTestBase
             services => services.GetRequiredService<IProfileDecomposer>().DecomposeBatchAsync(Generate(seed), WriteOrigin.Backfill));
     }
 
-    /// <remarks>The v1 and v3 POST, one document per request or all in one.</remarks>
+    /// <remarks>
+    /// The v1 and v3 POST, one document per request or all in one. Only live rows are compared: a re-sent
+    /// document replaces the stored one, so one at a time leaves the stores it dropped as deleted rows, where a
+    /// batch writes only the last version of the document and never stores them.
+    /// </remarks>
     [Theory]
     [MemberData(nameof(Seeds))]
     public async Task Live_OneAtATime_EqualsOneBatch(int seed)
@@ -61,7 +65,8 @@ public class ProfileBatchEquivalenceTests : ApiIntegrationTestBase
                 foreach (var profile in Generate(seed))
                     await writes.CreateProfilesAsync([profile]);
             },
-            services => services.GetRequiredService<IProfileWriteService>().CreateProfilesAsync(Generate(seed)));
+            services => services.GetRequiredService<IProfileWriteService>().CreateProfilesAsync(Generate(seed)),
+            liveOnly: true);
     }
 
     /// <remarks>A connector re-publishes its profile set, one at a time or all at once.</remarks>

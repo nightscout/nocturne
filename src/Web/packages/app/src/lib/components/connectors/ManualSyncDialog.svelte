@@ -12,11 +12,18 @@
   import { formatSyncMessage } from "#lib/utils/sync-messages.svelte.js";
   import { untrack } from "svelte";
   import { plural } from "#lib/utils/plural.js";
+  import { syncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
+  import SyncedTotal from "./SyncedTotal.svelte";
 
   interface Props {
     open: boolean;
     isManualSyncing: boolean;
     manualSyncResults: Record<string, SyncResult> | null;
+    /**
+     * Why a call failed before the server returned a result, by connector id: the sentence for a
+     * refused request, which the result itself cannot carry.
+     */
+    manualSyncRefusals?: Record<string, string>;
     /** The connectors the person started: one for a single sync, each enabled one for sync all. */
     connectorIds: string[];
     /** Live progress by connector id. Only the ids in `connectorIds` are shown. */
@@ -34,6 +41,7 @@
     open = $bindable(false),
     isManualSyncing = false,
     manualSyncResults = null,
+    manualSyncRefusals = {},
     connectorIds = [],
     syncProgressByConnector = {},
     progressAtStart = {},
@@ -73,21 +81,6 @@
     return "all-succeeded";
   });
 </script>
-
-<!--
-  A failed sync is usually a partial one, so this total is the only thing that says how much of the
-  run still landed.
--->
-{#snippet syncedTotal(items: SyncResult["itemsSynced"])}
-  {#if items}
-    <p class="text-xs text-muted-foreground">
-      {plural(
-        Object.values(items).reduce<number>((a, b) => a + (b ?? 0), 0),
-        ["# item synced", "# items synced"]
-      )}
-    </p>
-  {/if}
-{/snippet}
 
 <Dialog.Root bind:open>
   <Dialog.Content class="max-w-2xl max-h-[80vh] overflow-y-auto">
@@ -143,9 +136,7 @@
           <div class="rounded-lg border border-warning/30 bg-warning/10 p-4">
             <div class="flex items-center gap-2 text-warning">
               <AlertCircle class="h-5 w-5" />
-              <span class="font-medium">
-                Sync finished with {failedConnectors} failed
-              </span>
+              <span class="font-medium">Sync finished with {failedConnectors} failed</span>
             </div>
             <p class="text-sm text-warning mt-1">
               {counts}
@@ -186,15 +177,22 @@
                       <p class="font-medium text-sm">
                         {connectorNames[connectorId] ?? connectorId}
                       </p>
-                      {#if !result.success && result.message}
+                      {#if !result.success}
                         <p class="text-xs text-muted-foreground">
-                          {result.message}
+                          {manualSyncRefusals[connectorId] ?? syncReasonText(result.reason)}
                         </p>
                       {/if}
-                      {@render syncedTotal(result.itemsSynced)}
+                      <SyncedTotal
+                        items={result.itemsSynced}
+                        class="text-xs text-muted-foreground"
+                      />
                       <SkippedRecordsNote
                         deleted={result.itemsSkipped}
                         refused={result.itemsRefused}
+                        unreadable={result.itemsUnreadable}
+                        dosesUnreadable={result.dosesUnreadable}
+                        unreadableBasalPrograms={result.unreadableBasalPrograms}
+                        heldByAnotherSource={result.itemsHeldByAnotherSource}
                         class="text-xs text-muted-foreground"
                       />
                     </div>

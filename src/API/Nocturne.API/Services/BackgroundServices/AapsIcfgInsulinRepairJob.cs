@@ -7,6 +7,7 @@ using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.BackgroundServices;
@@ -39,6 +40,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// A second run reads the same rows and writes nothing.
 /// </para>
 /// </remarks>
+[WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Links AAPS boluses, profile switches and temp basals to the patient insulin their icfg label names and clears the curve (Dia and Peak of insulin_context) the legacy write invented. The insulin amount, time, duration, rate and identity columns are untouched; a rewritten row is stamped for history only.")]
 internal sealed class AapsIcfgInsulinRepairJob(ILogger<AapsIcfgInsulinRepairJob> logger, int pagesPerRun = AapsIcfgInsulinRepairJob.PagesPerRun)
     : IScheduledJob
 {
@@ -61,7 +63,7 @@ internal sealed class AapsIcfgInsulinRepairJob(ILogger<AapsIcfgInsulinRepairJob>
 
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
-        var tenantId = run.Tenant!.TenantId;
+        var tenantId = run.RequiredTenant.TenantId;
         var insulins = (await run.Services.GetRequiredService<IPatientInsulinRepository>().GetAllAsync(ct)).ToList();
         var contexts = run.Services.GetRequiredService<INocturneDbContextFactory>();
 
@@ -106,12 +108,14 @@ internal sealed class AapsIcfgInsulinRepairJob(ILogger<AapsIcfgInsulinRepairJob>
         RepairPageAsync(
             db,
             db.Boluses
-                .FromSql($"""
-                    SELECT * FROM boluses
-                    WHERE deleted_at IS NULL
+                .FromSql(LiveRows.Apply(db.TenantId, $"""
+                    SELECT * FROM boluses b
+                    WHERE LIVE_ROWS(b)
                       AND (lower(app) = 'aaps' OR lower(device) LIKE 'openaps://androidaps%')
                       AND insulin_context ->> 'PatientInsulinId' = {NoInsulin}
-                    """)
+                    """,
+                    // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+                    "b"))
                 .Where(b => b.Id > after)
                 .OrderBy(b => b.Id),
             b => b.Id,
@@ -163,12 +167,14 @@ internal sealed class AapsIcfgInsulinRepairJob(ILogger<AapsIcfgInsulinRepairJob>
         RepairPageAsync(
             db,
             db.ProfileActivations
-                .FromSql($"""
-                    SELECT * FROM profile_activations
-                    WHERE deleted_at IS NULL
+                .FromSql(LiveRows.Apply(db.TenantId, $"""
+                    SELECT * FROM profile_activations a
+                    WHERE LIVE_ROWS(a)
                       AND (lower(app) = 'aaps' OR lower(entered_by) LIKE 'openaps://androidaps%')
                       AND snapshot -> 'Insulin' ->> 'PatientInsulinId' = {NoInsulin}
-                    """)
+                    """,
+                    // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+                    "a"))
                 .Where(a => a.Id > after)
                 .OrderBy(a => a.Id),
             a => a.Id,
@@ -189,14 +195,16 @@ internal sealed class AapsIcfgInsulinRepairJob(ILogger<AapsIcfgInsulinRepairJob>
         RepairPageAsync(
             db,
             db.TempBasals
-                .FromSql($"""
-                    SELECT * FROM temp_basals
-                    WHERE deleted_at IS NULL
+                .FromSql(LiveRows.Apply(db.TenantId, $"""
+                    SELECT * FROM temp_basals t
+                    WHERE LIVE_ROWS(t)
                       AND insulin_context ->> 'PatientInsulinId' = {NoInsulin}
                       AND insulin_context ->> 'Curve' = {InventedCurve}
                       AND (insulin_context ->> 'Dia')::numeric > 0
                       AND (insulin_context ->> 'Peak')::numeric > 0
-                    """)
+                    """,
+                    // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+                    "t"))
                 .Where(t => t.Id > after)
                 .OrderBy(t => t.Id),
             t => t.Id,

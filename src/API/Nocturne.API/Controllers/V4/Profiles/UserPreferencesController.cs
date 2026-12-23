@@ -5,6 +5,7 @@ using OpenApi.Remote.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
@@ -58,7 +59,6 @@ public class UserPreferencesController : ControllerBase
     /// </summary>
     /// <returns>User preferences</returns>
     [HttpGet]
-    [RemoteQuery]
     [ProducesResponseType(typeof(UserPreferencesResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<UserPreferencesResponse>> GetPreferences()
@@ -90,7 +90,7 @@ public class UserPreferencesController : ControllerBase
     /// <returns>Updated preferences</returns>
     [HttpPatch]
     [DenyDemoSubject]
-    [RemoteCommand(Invalidates = ["GetPreferences"])]
+    [RemoteCommand]
     [ProducesResponseType(typeof(UserPreferencesResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -106,7 +106,7 @@ public class UserPreferencesController : ControllerBase
         // Validate language code if provided
         if (request.PreferredLanguage != null && !SupportedLanguages.Contains(request.PreferredLanguage))
         {
-            return this.BadRequestProblem($"Language '{request.PreferredLanguage}' is not supported. Supported languages: {string.Join(", ", SupportedLanguages)}");
+            return this.BadRequestProblem($"Language '{LogText.Quote(request.PreferredLanguage)}' is not supported. Supported languages: {string.Join(", ", SupportedLanguages)}");
         }
 
         // Validate the constrained display-preference values if provided.

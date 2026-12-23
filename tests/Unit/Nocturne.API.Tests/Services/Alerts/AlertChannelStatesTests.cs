@@ -1,9 +1,11 @@
 using FluentAssertions;
 using Moq;
 using Nocturne.API.Services.Alerts;
+using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -31,13 +33,23 @@ public class AlertChannelStatesTests
         db.Subjects.Add(new SubjectEntity { Id = member, Name = "Member", IsActive = subjectIsActive });
         db.ChatIdentityDirectory.Add(new ChatIdentityDirectoryEntry
         {
-            Id = Guid.CreateVersion7(), Platform = "discord", PlatformUserId = Account, TenantId = Tenant,
-            NocturneUserId = member, Label = "home", DisplayName = "Home",
+            Id = Guid.CreateVersion7(),
+            Platform = "discord",
+            PlatformUserId = Account,
+            TenantId = Tenant,
+            NocturneUserId = member,
+            Label = "home",
+            DisplayName = "Home",
         });
         db.ChatIdentityDirectory.Add(new ChatIdentityDirectoryEntry
         {
-            Id = Guid.CreateVersion7(), Platform = "whatsapp", PlatformUserId = WaId, TenantId = Tenant,
-            NocturneUserId = member, Label = "home", DisplayName = "Home",
+            Id = Guid.CreateVersion7(),
+            Platform = "whatsapp",
+            PlatformUserId = WaId,
+            TenantId = Tenant,
+            NocturneUserId = member,
+            Label = "home",
+            DisplayName = "Home",
         });
         await db.SaveChangesAsync();
 
@@ -46,7 +58,7 @@ public class AlertChannelStatesTests
         [
             new TenantMemberRecord(
                 Id: Guid.CreateVersion7(), TenantId: Tenant, SubjectId: member, SubjectName: "Member",
-                SubjectUsername: null, SubjectIsActive: true, IsSystemSubject: false, IsDemoSubject: false, SubjectKind: Nocturne.Core.Models.Authorization.SubjectKind.Local, HomeServer: null,
+                SubjectUsername: null, SubjectIsActive: true, IsSystemSubject: false, IsDemoSubject: false, SubjectKind: SubjectKind.Local, HomeServer: null,
                 IsPlatformAdmin: false, HasConfirmedEmail: true, Roles: [], DirectPermissions: permissions,
                 Label: null, Username: null, LimitTo24Hours: false, AccessEndsAt: null, LastUsedAt: null,
                 CreatedFromInviteId: null, SysCreatedAt: Now, Reasons: []),
@@ -54,6 +66,7 @@ public class AlertChannelStatesTests
 
         return await AlertChannelStates.LoadAsync(
             [InApp(member), DirectMessage()], Tenant, Now, members.Object, new TestNocturneDbContextFactory(db),
+            TestRelayGate.Off,
             CancellationToken.None);
     }
 
@@ -105,7 +118,7 @@ public class AlertChannelStatesTests
     [Fact]
     public void A_typed_whatsapp_number_is_judged_from_its_row_when_the_members_cannot_be_read()
     {
-        var states = AlertChannelStates.Unread(Now);
+        var states = AlertChannelStates.Unread(Now, AlertChannelStates.RelayChannels.None);
 
         states.Of(WhatsApp("+61499999999")).IsActive.Should().BeTrue();
         states.Of(WhatsApp(WaId, recipient: Guid.CreateVersion7())).State.Should().Be(AlertChannelState.NoRecipient);
@@ -142,5 +155,50 @@ public class AlertChannelStatesTests
 
         states.Of(InApp(member)).IsActive.Should().BeTrue();
         states.Of(DirectMessage()).IsActive.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(RoleSeeds.Owner, true, true, true)]
+    [InlineData(RoleSeeds.Admin, true, true, false)]
+    [InlineData(RoleSeeds.Caretaker, false, true, false)]
+    [InlineData(RoleSeeds.Clinician, false, false, false)]
+    [InlineData(RoleSeeds.Viewer, false, false, false)]
+    [InlineData(RoleSeeds.Denied, false, false, false)]
+    public async Task A_linked_recipient_can_change_what_their_permissions_say(
+        string role, bool canSetTherapy, bool canChangeRule, bool hasFullAccess)
+    {
+        var states = await StatesAsync(Guid.CreateVersion7(), RoleSeeds.Permissions[role]);
+        var expected = new ChatAlertRecipient
+        {
+            CanSetTherapy = canSetTherapy,
+            CanChangeRule = canChangeRule,
+            HasFullAccess = hasFullAccess,
+        };
+
+        states.RecipientOf(DirectMessage()).Should().Be(expected);
+        states.RecipientOf(WhatsApp("+" + WaId)).Should().Be(expected, "a typed number a member linked goes to that member");
+    }
+
+    [Fact]
+    public async Task A_group_an_email_address_and_an_unlinked_number_have_no_known_recipient()
+    {
+        var states = await StatesAsync(Guid.CreateVersion7(), permissions: ["*"]);
+
+        foreach (var type in new[]
+                 {
+                     ChannelType.DiscordChannel, ChannelType.SlackChannel, ChannelType.TelegramGroup, ChannelType.ResendEmail,
+                 })
+            states.RecipientOf(new(Guid.NewGuid(), Guid.NewGuid(), type, Account, null, 0))
+                .Should().Be(ChatAlertRecipient.Unknown, "{0} reaches whoever is there", type);
+        states.RecipientOf(WhatsApp("+61499999999")).Should().Be(ChatAlertRecipient.Unknown);
+    }
+
+    [Fact]
+    public void No_recipient_is_known_when_the_members_cannot_be_read()
+    {
+        var states = AlertChannelStates.Unread(Now, AlertChannelStates.RelayChannels.None);
+
+        states.RecipientOf(DirectMessage()).Should().Be(ChatAlertRecipient.Unknown);
+        states.RecipientOf(WhatsApp("+" + WaId)).Should().Be(ChatAlertRecipient.Unknown);
     }
 }

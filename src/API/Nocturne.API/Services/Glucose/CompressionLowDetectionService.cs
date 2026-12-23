@@ -429,7 +429,7 @@ public class CompressionLowDetectionService
         // The metadata contains the count and nightOf for interpolation.
         await notificationService.CreateNotificationAsync(
             userId: userId,
-            type: InAppNotificationType.GlucoseCompressionLowReview.ToWireString(),
+            type: InAppNotificationType.GlucoseCompressionLowReview,
             title: NotificationLabel.CompressionLowDetected.ToWireString(),
             subtitle: NotificationLabel.CompressionLowDetectedSubtitle.ToWireString(),
             sourceId: NotificationSourceId(nightOf),

@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
+using Nocturne.API.Helpers;
 using Nocturne.API.Multitenancy;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -93,10 +94,10 @@ public class PlatformAccessController(
         var target = await tenants.FindBySlugAsync(tenant, ct);
 
         if (target is null)
-            return Problem(detail: $"No tenant is registered under the slug '{tenant}'.", statusCode: StatusCodes.Status404NotFound, title: "Not Found");
+            return Problem(detail: $"No tenant is registered under the slug '{LogText.Quote(tenant)}'.", statusCode: StatusCodes.Status404NotFound, title: "Not Found");
 
         if (!target.IsActive)
-            return Problem(detail: $"Tenant '{tenant}' is deactivated.", statusCode: StatusCodes.Status403Forbidden, title: "Forbidden");
+            return Problem(detail: $"Tenant '{LogText.Quote(tenant)}' is deactivated.", statusCode: StatusCodes.Status403Forbidden, title: "Forbidden");
 
         // Mint a tenant-pinned, platform-access-marked grant for the operator's real subject.
         var subject = new SubjectInfo
@@ -137,8 +138,7 @@ public class PlatformAccessController(
             "Platform-admin {SubjectId} was granted access to tenant {TenantId} ({Slug})",
             auth.SubjectId, target.Id, target.Slug);
 
-        return Redirect(
-            $"{Request.PublicScheme()}://{target.Slug}.{baseDomainOptions.Value.BaseDomain}/");
+        return Redirect($"{baseDomainOptions.Value.TenantOrigin(target.Slug)}/");
     }
 
     private string? GetUserAgent() => Request.Headers.UserAgent.FirstOrDefault();

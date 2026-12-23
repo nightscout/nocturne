@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -29,19 +30,6 @@ public interface IEntryService
         int? count = null,
         int? skip = null,
         CancellationToken cancellationToken = default
-    );
-
-    /// <summary>
-    /// Get entries with type filtering and pagination
-    /// </summary>
-    /// <param name="type">Entry type filter (e.g., "sgv", "mbg", "cal")</param>
-    /// <param name="count">Maximum number of entries to return</param>
-    /// <param name="skip">Number of entries to skip for pagination</param>
-    Task<IEnumerable<Entry>> GetEntriesAsync(
-        string? type,
-        int count,
-        int skip,
-        CancellationToken cancellationToken
     );
 
     /// <returns>Entry if found, null otherwise</returns>
@@ -102,7 +90,8 @@ public interface IEntryService
     /// </param>
     /// <returns>
     /// The accepted entries, carrying how many of their records were not written because the user
-    /// had deleted them.
+    /// had deleted them, and in <see cref="BulkWrite{TRecord}.Rejected"/> the entries refused for a
+    /// date too far ahead of the server (<see cref="FutureDatedReadings"/>).
     /// </returns>
     Task<BulkWrite<Entry>> CreateEntriesAsync(
         IEnumerable<Entry> entries,
@@ -176,6 +165,13 @@ public interface IEntryService
         string? find = null,
         CancellationToken cancellationToken = default
     );
+
+    /// <summary>
+    /// What each of <paramref name="entries"/>, which a <see cref="NightscoutPull"/> read, is to the stored
+    /// reading it names. It writes nothing. Empty for any other write.
+    /// </summary>
+    Task<IReadOnlyDictionary<Entry, PulledCopy>> ReadPulledCopiesAsync(
+        IReadOnlyList<Entry> entries, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Get the most recent entry (current entry)

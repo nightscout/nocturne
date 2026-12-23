@@ -3,8 +3,10 @@ name: Deploy Portal to GitHub Pages
 on:
   push:
     branches: [main]
-    paths:
+    paths: &portal-paths
       - 'src/Web/packages/portal/**'
+      # The agent skills the site publishes at /.well-known/agent-skills/.
+      - 'skills/**'
       - 'src/Web/packages/ui/**'
       - 'src/Web/packages/cms/**'
       - 'src/Web/packages/screenshots/**'
@@ -20,22 +22,22 @@ on:
       - 'src/Web/utils/generateKnownOAuthClients/**'
       # The alerts docs run the alert engine, compiled to WebAssembly at build time.
       - 'crates/**'
+      # Links into the API reference are checked against its pages.
+      - 'docs/api-descriptions/**'
       - 'src/Web/pnpm-lock.yaml'
       - '.github/workflows/portal-pages.yml'
+  # The same build without the deploy, so a page that does not prerender fails its pull request.
+  pull_request:
+    branches: [main]
+    paths: *portal-paths
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
-  cancel-in-progress: false
-
-env:
-  NODE_VERSION: "24"
-  PNPM_VERSION: "11.5.0"
+  group: ${{ github.event_name == 'pull_request' && format('portal-pr-{0}', github.event.pull_request.number) || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -44,22 +46,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v5
+      - name: Set up Node and pnpm
+        uses: ./.github/actions/setup-pnpm
         with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v5
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          check-latest: true
-          cache: pnpm
-          cache-dependency-path: src/Web/pnpm-lock.yaml
-
-      - name: Install dependencies
-        working-directory: src/Web
-        run: pnpm install --frozen-lockfile
+          install: src/Web
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -85,7 +75,7 @@ jobs:
           tool: wasm-bindgen-cli@0.2.128
 
       - name: Install binaryen (wasm-opt)
-        run: npm install -g binaryen
+        run: npm install -g binaryen@132.0.0
 
       - name: Build watercolour wasm
         working-directory: src/Web
@@ -154,11 +144,19 @@ jobs:
         run: pnpm run check:build
 
       - name: Upload artifact
+        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v5
         with:
           path: src/Web/packages/portal/build
+          # The agent skills index is at /.well-known/agent-skills/, which the action leaves out
+          # by default with every other dot folder.
+          include-hidden-files: true
 
   deploy:
+    if: github.event_name != 'pull_request'
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

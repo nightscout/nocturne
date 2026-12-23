@@ -17,9 +17,9 @@ public class GlurooConnectorService : NightscoutConnectorServiceBase<GlurooConne
         IConnectorRegistration<GlurooConnectorConfiguration> registration,
         NightscoutLookups lookups,
         ITenantAccessor tenant,
-        IConnectorPublisher? publisher = null,
-        TimeProvider? timeProvider = null
-    ) : base(httpClient, serverResolver, logger, retryDelayStrategy, registration, lookups, tenant, publisher, timeProvider) { }
+        TimeProvider timeProvider,
+        IConnectorPublisher? publisher = null
+    ) : base(httpClient, serverResolver, logger, retryDelayStrategy, registration, lookups, tenant, timeProvider, publisher) { }
 
     public override string ServiceName => "Gluroo Global Connect";
 

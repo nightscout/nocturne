@@ -32,9 +32,27 @@ public readonly record struct ConnectorLegacyIds(string Prefix)
     public string Of(params object?[] parts) => $"{Prefix}_{string.Join('_', parts.Select(part => $"{part}"))}";
 
     /// <summary>
+    ///     What follows <paramref name="kind"/> in a key <see cref="Of"/> built with it as the first part, or
+    ///     null for any other key.
+    /// </summary>
+    public string? KeyAfter(string kind, string legacyId)
+    {
+        var lead = $"{Of(kind)}_";
+        return legacyId.StartsWith(lead, StringComparison.Ordinal) ? legacyId[lead.Length..] : null;
+    }
+
+    /// <summary>
     ///     The prefix and a SHA-1 of <see cref="Of"/>, for a record the vendor gives no id of its own,
     ///     whose key is built from its time and content.
     /// </summary>
     /// <param name="parts">Formatted as <see cref="Of"/> formats them.</param>
     public string Hashed(params object?[] parts) => $"{Prefix}_{HashUtils.Sha1Hex(Of(parts))}";
+
+    /// <summary>
+    ///     The correlation id of the records a source record splits into. It follows from the record, so
+    ///     every sync names the same group: a stored record that came under a new id each time would take
+    ///     its group along each time, and what a person has open to add to the group would name one that is gone.
+    /// </summary>
+    /// <param name="parts">What names the source record, as <see cref="Of"/> takes it.</param>
+    public Guid GroupOf(params object?[] parts) => HashUtils.StableGuid($"correlation:{Of(parts)}");
 }

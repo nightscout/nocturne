@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 using Nocturne.Infrastructure.Data.Extensions;
 
@@ -8,18 +9,19 @@ namespace Nocturne.Infrastructure.Data;
 [JsonConverter(typeof(JsonStringEnumConverter<MigrationOverlap>))]
 public enum MigrationOverlap
 {
-    [JsonStringEnumMemberName("safe")]
+    [EnumMember(Value = "safe"), JsonStringEnumMemberName("safe")]
     Safe,
 
-    [JsonStringEnumMemberName("unsafe")]
+    [EnumMember(Value = "unsafe"), JsonStringEnumMemberName("unsafe")]
     Unsafe,
 
     /// <summary>Carries neither declaration: a migration older than the rule, or the baseline.</summary>
-    [JsonStringEnumMemberName("undeclared")]
+    [EnumMember(Value = "undeclared"), JsonStringEnumMemberName("undeclared")]
     Undeclared,
 }
 
 /// <param name="Id">The migration id, as <c>__EFMigrationsHistory</c> records it.</param>
+/// <param name="Overlap">How the migration is declared: safe to run while the previous version serves, not safe, or neither.</param>
 /// <param name="Reason">The declaration's reason, when it gives one.</param>
 public sealed record PendingMigration(string Id, MigrationOverlap Overlap, string? Reason);
 
@@ -29,6 +31,7 @@ public sealed record PendingMigration(string Id, MigrationOverlap Overlap, strin
 /// database holds no migration this build does not know.
 /// </summary>
 /// <param name="LastApplied">The newest migration the database holds, or null for an empty database.</param>
+/// <param name="Pending">Each pending migration with its declaration.</param>
 /// <param name="UnknownApplied">The migrations the database holds that are newer than this build: a
 /// newer build applied them, so this build's plan, and its <c>migrate</c>, do not apply.</param>
 /// <param name="RemovedApplied">The migrations the database holds that this build lacks and that are

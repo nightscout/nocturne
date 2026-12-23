@@ -36,7 +36,7 @@ public class SubjectUnclaimedTeamRowsPostgresTests(SubjectUnclaimedTeamRowsPostg
         var home = await TenantAsync("home");
         var elsewhere = await TenantAsync("elsewhere");
         var subjects = new SubjectRepository(
-            new SuppliedContextFactory(() => Context(database.AppConnectionString, home)), AccountLinkRoutes.Off);
+            new SuppliedContextFactory(() => Context(database.AppConnectionString, home)), AccountLinkRoutes.Off, time: TimeProvider.System);
         var provider = Guid.CreateVersion7();
         var team = Guid.CreateVersion7();
         var taker = await subjects.CreateAsync(new NewSubject("taker"), Ct);
@@ -91,6 +91,24 @@ public class SubjectUnclaimedTeamRowsPostgresTests(SubjectUnclaimedTeamRowsPostg
         (await scene.Subjects.TakeUnclaimedOidcIdentityAsync(identity, scene.Taker, null, Ct)).Should().NotBeNull();
 
         (await ExistsAsync(holder)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_holder_whose_deletion_row_is_refused_keeps_the_identity()
+    {
+        var scene = await SceneAsync();
+        var (holder, identity) = await HolderAsync(scene, "refused");
+
+        await using (await RowRefusal.OfSubjectDeletedAsync(database.MigratorConnectionString, holder))
+        {
+            var take = () => scene.Subjects.TakeUnclaimedOidcIdentityAsync(identity, scene.Taker, null, Ct);
+
+            await take.Should().ThrowAsync<DbUpdateException>();
+        }
+
+        (await ExistsAsync(holder)).Should().BeTrue();
+        (await scene.Subjects.GetOidcIdentitiesAsync(holder, Ct)).Should().ContainSingle().Which.Id.Should().Be(identity);
+        (await scene.Subjects.GetOidcIdentitiesAsync(scene.Taker, Ct)).Should().BeEmpty();
     }
 
     [Fact]

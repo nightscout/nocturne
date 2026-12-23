@@ -37,6 +37,42 @@ public class StoredRedateTests
         (stored.Timestamp, stored.UtcOffset).Should().Be((Noon.AddMinutes(minutes), offset));
     }
 
+    [Theory]
+    [InlineData("Timestamp", 0)]
+    [InlineData("Insulin", -60)]
+    public void A_time_a_person_set_stays_the_offset_follows_the_source_and_a_second_run_moves_nothing(string edited, int minutes)
+    {
+        var stored = new Bolus { Timestamp = Noon, UtcOffset = -300, EditedFields = [edited] };
+        var read = new Bolus { Timestamp = Noon.AddHours(-1), UtcOffset = -240 };
+
+        StoredRedate.Record(stored, read).Should().BeTrue();
+        StoredRedate.Record(stored, read).Should().BeFalse();
+
+        (stored.Timestamp, stored.UtcOffset).Should().Be((Noon.AddMinutes(minutes), -240));
+    }
+
+    [Fact]
+    public void A_snapshot_takes_the_time_offset_and_clock_its_source_now_reads()
+    {
+        var stored = new PumpSnapshot { LegacyId = "s", Timestamp = Noon, UtcOffset = -300, Clock = "old" };
+        var read = new PumpSnapshot { LegacyId = "s", Timestamp = Noon.AddHours(-1), UtcOffset = -240, Clock = "new" };
+
+        StoredRedate.Snapshot(stored, read).Should().BeTrue();
+
+        (stored.Timestamp, stored.UtcOffset, stored.Clock).Should().Be((Noon.AddHours(-1), -240, "new"));
+    }
+
+    [Fact]
+    public void A_snapshot_that_reads_as_stored_keeps_its_clock()
+    {
+        var stored = new PumpSnapshot { LegacyId = "s", Timestamp = Noon, UtcOffset = -300, Clock = "old" };
+        var read = new PumpSnapshot { LegacyId = "s", Timestamp = Noon, UtcOffset = -300, Clock = "other" };
+
+        StoredRedate.Snapshot(stored, read).Should().BeFalse();
+
+        stored.Clock.Should().Be("old");
+    }
+
     private static TempBasal Span(DateTime start, DateTime? end, int offset, TempBasalOrigin origin = TempBasalOrigin.Scheduled) =>
         new() { StartTimestamp = start, EndTimestamp = end, UtcOffset = offset, Origin = origin, Rate = 0.8, LegacyId = "tandem_basal_7_100" };
 
@@ -45,21 +81,49 @@ public class StoredRedateTests
     {
         var stored = Span(Noon, Noon.AddHours(1), -300);
 
-        StoredRedate.Span(stored, Span(Noon.AddHours(-1), Noon.AddMinutes(30), -240, TempBasalOrigin.Algorithm), keepEnd: false)
+        StoredRedate.Span(stored, Span(Noon.AddHours(-1), Noon.AddMinutes(30), -240, TempBasalOrigin.Algorithm), keepLength: false)
             .Should().BeTrue();
 
         stored.Should().Match<TempBasal>(b => b.StartTimestamp == Noon.AddHours(-1) && b.EndTimestamp == Noon.AddMinutes(30)
             && b.UtcOffset == -240 && b.Origin == TempBasalOrigin.Algorithm && b.Rate == 0.8);
     }
 
+    [Theory]
+    [InlineData(-300, 600, -300)]
+    [InlineData(300, 600, 300)]
+    public void A_span_told_to_keep_its_length_moves_its_end_with_its_start(int startMinutes, int storedLength, int movedBy)
+    {
+        var stored = Span(Noon, Noon.AddMinutes(storedLength), -300);
+
+        StoredRedate.Span(stored, Span(Noon.AddMinutes(startMinutes), Noon.AddMinutes(1), -300), keepLength: true)
+            .Should().BeTrue();
+
+        (stored.StartTimestamp, stored.EndTimestamp).Should().Be(
+            (Noon.AddMinutes(movedBy), Noon.AddMinutes(storedLength + movedBy)));
+    }
+
     [Fact]
-    public void A_span_told_to_keep_its_end_keeps_the_stored_one()
+    public void A_span_told_to_keep_its_length_keeps_no_end_it_has_none_of_and_a_second_run_moves_nothing()
+    {
+        var stored = Span(Noon, null, -300);
+        var read = Span(Noon.AddHours(-1), Noon.AddMinutes(1), -300);
+
+        StoredRedate.Span(stored, read, keepLength: true).Should().BeTrue();
+        StoredRedate.Span(stored, read, keepLength: true).Should().BeFalse();
+
+        (stored.StartTimestamp, stored.EndTimestamp).Should().Be((Noon.AddHours(-1), (DateTime?)null));
+    }
+
+    [Fact]
+    public void A_span_told_to_keep_its_length_that_moved_is_not_moved_by_a_second_run()
     {
         var stored = Span(Noon, Noon.AddHours(1), -300);
+        var read = Span(Noon.AddHours(-1), Noon.AddMinutes(1), -300);
 
-        StoredRedate.Span(stored, Span(Noon.AddHours(-1), Noon.AddMinutes(30), -300), keepEnd: true).Should().BeTrue();
+        StoredRedate.Span(stored, read, keepLength: true).Should().BeTrue();
+        StoredRedate.Span(stored, read, keepLength: true).Should().BeFalse();
 
-        (stored.StartTimestamp, stored.EndTimestamp).Should().Be((Noon.AddHours(-1), Noon.AddHours(1)));
+        stored.EndTimestamp.Should().Be(Noon);
     }
 
     [Theory]
@@ -67,12 +131,13 @@ public class StoredRedateTests
     [InlineData(-60, 60, -300, false, true)]
     [InlineData(0, 30, -300, false, true)]
     [InlineData(0, 30, -300, true, false)]
+    [InlineData(-60, 30, -300, true, true)]
     [InlineData(0, 60, -240, false, true)]
-    public void A_span_moves_when_its_start_its_end_or_its_offset_differs(int start, int end, int offset, bool keepEnd, bool moves)
+    public void A_span_moves_when_its_start_its_end_or_its_offset_differs(int start, int end, int offset, bool keepLength, bool moves)
     {
         var stored = Span(Noon, Noon.AddHours(1), -300, TempBasalOrigin.Scheduled);
 
-        StoredRedate.Span(stored, Span(Noon.AddMinutes(start), Noon.AddMinutes(end), offset, TempBasalOrigin.Algorithm), keepEnd)
+        StoredRedate.Span(stored, Span(Noon.AddMinutes(start), Noon.AddMinutes(end), offset, TempBasalOrigin.Algorithm), keepLength)
             .Should().Be(moves);
 
         stored.Origin.Should().Be(moves ? TempBasalOrigin.Algorithm : TempBasalOrigin.Scheduled);

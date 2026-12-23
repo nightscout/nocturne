@@ -13,26 +13,28 @@ vi.mock("#lib/components/connectors/DemoDataSection.svelte", () => ({
   default: () => {},
 }));
 
-type Presence = { current: { hasDemoData: boolean } | undefined };
-const presence = vi.hoisted(() => ({ query: undefined as unknown as Presence }));
+type Presence = { value: { hasDemoData: boolean } | undefined };
+const presence = vi.hoisted(() => ({ held: undefined as unknown as Presence }));
 vi.mock("#lib/api/generated/services.generated.remote.js", async () => {
   const { reactiveFields } = await import("#lib/test-stubs/reactive-fields.svelte.js");
-  presence.query = reactiveFields<Presence>({ current: undefined });
-  return { getDemoDataPresence: () => presence.query };
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  presence.held = reactiveFields<Presence>({ value: undefined });
+  return { getDemoDataPresence: () => remoteQuery(() => presence.held.value) };
 });
 
-type CurrentRun = { current: { run: { state: string } | null } | undefined };
+type CurrentRun = { value: { run: { state: string } | null } | undefined };
 const deduplication = vi.hoisted(() => ({
-  query: undefined as unknown as CurrentRun,
+  held: undefined as unknown as CurrentRun,
   requested: vi.fn(),
 }));
 vi.mock("#lib/api/generated/deduplications.generated.remote.js", async () => {
   const { reactiveFields } = await import("#lib/test-stubs/reactive-fields.svelte.js");
-  deduplication.query = reactiveFields<CurrentRun>({ current: undefined });
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  deduplication.held = reactiveFields<CurrentRun>({ value: undefined });
   return {
     getCurrentJobStatus: () => {
       deduplication.requested();
-      return deduplication.query;
+      return remoteQuery(() => deduplication.held.value);
     },
   };
 });
@@ -42,8 +44,8 @@ import DataMaintenanceCard from "./DataMaintenanceCard.svelte";
 describe("DataMaintenanceCard", () => {
   beforeEach(() => {
     page.data = { effectivePermissions: [], isPlatformAdmin: false };
-    presence.query.current = { hasDemoData: true };
-    deduplication.query.current = { run: null };
+    presence.held.value = { hasDemoData: true };
+    deduplication.held.value = { run: null };
     deduplication.requested.mockClear();
   });
 
@@ -53,12 +55,12 @@ describe("DataMaintenanceCard", () => {
       isPlatformAdmin: false,
       limitTo24Hours: true,
     };
-    render(DataMaintenanceCard);
+    await render(DataMaintenanceCard);
 
     await expect.element(browser.getByTestId("deduplicate-records")).toBeVisible();
     await expect
       .element(browser.getByTestId("deduplication-unavailable"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Deduplication is not available. It reads all of your history, and this access is limited to the last 24 hours."
       );
     expect(document.body.textContent).not.toContain("Run deduplication");
@@ -72,7 +74,7 @@ describe("DataMaintenanceCard", () => {
       isPlatformAdmin: false,
       limitTo24Hours: false,
     };
-    render(DataMaintenanceCard);
+    await render(DataMaintenanceCard);
 
     await expect.element(browser.getByText("Run deduplication")).toBeVisible();
     expect(deduplication.requested).toHaveBeenCalled();
@@ -83,8 +85,8 @@ describe("DataMaintenanceCard", () => {
     "says deduplication is running while the tenant's current run is %s, before the dialog is opened",
     async (state) => {
       page.data = { effectivePermissions: ["*"], isPlatformAdmin: false };
-      deduplication.query.current = { run: { state } };
-      render(DataMaintenanceCard);
+      deduplication.held.value = { run: { state } };
+      await render(DataMaintenanceCard);
 
       await expect.element(browser.getByText("Deduplication running...")).toBeVisible();
       expect(document.body.textContent).not.toContain("Run deduplication");
@@ -95,8 +97,8 @@ describe("DataMaintenanceCard", () => {
     "offers to run deduplication when the tenant's current run is %j",
     async (run) => {
       page.data = { effectivePermissions: ["*"], isPlatformAdmin: false };
-      deduplication.query.current = { run };
-      render(DataMaintenanceCard);
+      deduplication.held.value = { run };
+      await render(DataMaintenanceCard);
 
       await expect.element(browser.getByText("Run deduplication")).toBeVisible();
       expect(document.body.textContent).not.toContain("Deduplication running...");
@@ -110,18 +112,18 @@ describe("DataMaintenanceCard", () => {
       effectivePermissions: ["glucose.read"],
       isPlatformAdmin: false,
     };
-    render(DataMaintenanceCard);
+    await render(DataMaintenanceCard);
 
     expect(document.querySelector('[data-testid="deduplicate-records"]')).toBeNull();
-    expect(document.body.textContent).not.toContain("Remove demo data");
+    expect(document.body.textContent).not.toContain("Delete demo data");
   });
 
   it("offers both tools to an owner holding the wildcard scope", async () => {
     page.data = { effectivePermissions: ["*"], isPlatformAdmin: false };
-    render(DataMaintenanceCard);
+    await render(DataMaintenanceCard);
 
     await expect.element(browser.getByTestId("deduplicate-records")).toBeVisible();
-    expect(document.body.textContent).toContain("Remove demo data");
+    expect(document.body.textContent).toContain("Delete demo data");
   });
 
   it("offers only demo data deletion to a member holding tenant.settings", async () => {
@@ -131,35 +133,35 @@ describe("DataMaintenanceCard", () => {
       effectivePermissions: ["tenant.settings"],
       isPlatformAdmin: false,
     };
-    render(DataMaintenanceCard);
+    await render(DataMaintenanceCard);
 
     expect(document.querySelector('[data-testid="deduplicate-records"]')).toBeNull();
-    expect(document.body.textContent).toContain("Remove demo data");
+    expect(document.body.textContent).toContain("Delete demo data");
   });
 
   it("offers no demo data deletion when the tenant holds no demo data", async () => {
-    presence.query.current = { hasDemoData: false };
+    presence.held.value = { hasDemoData: false };
     page.data = { effectivePermissions: ["*"], isPlatformAdmin: false };
-    render(DataMaintenanceCard);
+    await render(DataMaintenanceCard);
 
     await expect.element(browser.getByTestId("deduplicate-records")).toBeVisible();
-    expect(document.body.textContent).not.toContain("Remove demo data");
+    expect(document.body.textContent).not.toContain("Delete demo data");
   });
 
   it("shows no card to a tenant administrator when there is no demo data", async () => {
-    presence.query.current = undefined;
+    presence.held.value = undefined;
     page.data = {
       effectivePermissions: ["tenant.settings"],
       isPlatformAdmin: false,
     };
-    render(DataMaintenanceCard);
+    await render(DataMaintenanceCard);
 
-    presence.query.current = { hasDemoData: false };
+    presence.held.value = { hasDemoData: false };
     await tick();
     expect(document.body.textContent).not.toContain("Data maintenance");
 
     // The card follows the answer, so the absence above is the settled state, not a first frame.
-    presence.query.current = { hasDemoData: true };
+    presence.held.value = { hasDemoData: true };
     await expect.element(browser.getByText("Data maintenance")).toBeVisible();
   });
 });

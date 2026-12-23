@@ -13,10 +13,26 @@
   import { EmptyState } from "#lib/components/shared/index.js";
   import * as tz from "#lib/api/generated/timezoneTimelines.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
-  import type { TimezoneTimelineEntry } from "#lib/api/index.js";
+  import { remoteErrorMessage } from "#lib/api/remote-error.js";
+  import { plural } from "#lib/utils/plural.js";
+  import { formatDateTime, formatList, formatMediumDate } from "#lib/utils/formatting.js";
+  import {
+    RecorrectOutcomeKind,
+    type RecorrectOutcome,
+    type TimezoneTimelineEntry,
+  } from "#lib/api/index.js";
 
   const timelineQuery = tz.getTimeline();
   const entries = $derived<TimezoneTimelineEntry[]>(timelineQuery.current ?? []);
+
+  const connectorsQuery = tz.getConnectors();
+  const connectors = $derived(connectorsQuery.current ?? []);
+  const connectorNames = $derived(
+    formatList(connectors.map((c) => c.displayName ?? c.connectorId ?? ""))
+  );
+  const namesByConnector = $derived(
+    new Map(connectors.map((c) => [c.connectorId, c.displayName ?? c.connectorId ?? ""]))
+  );
 
   const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -28,13 +44,38 @@
   let pendingDelete = $state<TimezoneTimelineEntry | null>(null);
   let recorrectOpen = $state(false);
   let recorrecting = $state(false);
-  let recorrectMessage = $state<string | null>(null);
+  let recorrectOutcomes = $state<RecorrectOutcome[]>([]);
+  let recorrectError = $state<string | null>(null);
 
   // Treat the datetime-local value as a literal wall-clock (never new Date(), which would shift it by
   // the browser offset). The backend stores it as wall-clock regardless of the trailing Z.
   function toWallClockIso(local: string): string {
     const withSeconds = /T\d\d:\d\d$/.test(local) ? `${local}:00` : local;
     return `${withSeconds}Z`;
+  }
+
+  function outcomeText(name: string, result: RecorrectOutcome): string {
+    switch (result.outcome) {
+      case RecorrectOutcomeKind.Resynced:
+        return `${name}: re-imported.`;
+      case RecorrectOutcomeKind.AlreadyRunning:
+        return `${name}: a sync is already running. Try again when it ends.`;
+      case RecorrectOutcomeKind.NotSetUp:
+        return `${name}: finish the setup of this connection, then try again.`;
+      case RecorrectOutcomeKind.CutShort:
+        return result.unreadBefore
+          ? `${name}: the re-import did not reach all the stored entries. It corrected only entries last changed in ${name} on or after ${formatDateTime(result.unreadBefore)}.`
+          : `${name}: the re-import did not reach all the stored entries. It corrected only the entries changed most recently.`;
+      default:
+        return `${name}: re-import failed.`;
+    }
+  }
+
+  function corrected(result: RecorrectOutcome): boolean {
+    return (
+      result.outcome === RecorrectOutcomeKind.Resynced ||
+      result.outcome === RecorrectOutcomeKind.CutShort
+    );
   }
 
   function isOrigin(e: TimezoneTimelineEntry): boolean {
@@ -75,13 +116,12 @@
 
   async function runRecorrect() {
     recorrecting = true;
-    recorrectMessage = null;
+    recorrectOutcomes = [];
+    recorrectError = null;
     try {
-      const result = await tz.recorrect({});
-      recorrectMessage =
-        result.message ?? (result.success ? "Re-import started." : "Re-import failed.");
+      recorrectOutcomes = await tz.recorrect({});
     } catch (e) {
-      recorrectMessage = describeSubmitError(e, "Re-import failed.");
+      recorrectError = describeSubmitError(e, "Re-import failed.");
     } finally {
       recorrecting = false;
     }
@@ -92,9 +132,13 @@
   <div class="space-y-1">
     <h1 class="text-xl font-semibold">Timezone history</h1>
     <p class="text-muted-foreground text-sm">
-      Some sources (like Glooko) record times in local clock time. Tell Nocturne where you were over
-      time so those readings land at the right moment. Add an entry when you move or travel.
-      Nocturne handles daylight saving automatically.
+      {#if connectors.length > 0}
+        These sources record times in local clock time: {connectorNames}.
+      {:else}
+        Some sources record times in local clock time.
+      {/if}
+      Tell Nocturne where you were over time so that data gets the correct time. Add an entry when
+      you move or travel. Nocturne handles daylight saving automatically.
     </p>
   </div>
 
@@ -171,21 +215,54 @@
       <Card.Title>Fix already-imported data</Card.Title>
     </Card.Header>
     <Card.Content class="space-y-3">
-      <p class="text-muted-foreground text-sm">
-        Changing your timezone history only affects new data automatically. Re-import recent Glooko
-        data to correct readings that were already saved.
-      </p>
-      {#if recorrectMessage}
-        <p class="text-sm">{recorrectMessage}</p>
-      {/if}
-      <Button variant="outline" onclick={() => (recorrectOpen = true)} disabled={recorrecting}>
-        {#if recorrecting}
-          <Loader2 class="size-4 animate-spin" />
-        {:else}
+      {#if connectorsQuery.error}
+        <p class="text-destructive text-sm">
+          {remoteErrorMessage(connectorsQuery.error, "Could not load the connected sources.")}
+        </p>
+        <Button variant="outline" onclick={() => connectorsQuery.refresh()}>
           <RefreshCw class="size-4" />
-        {/if}
-        Re-import recent data
-      </Button>
+          Try again
+        </Button>
+      {:else if connectorsQuery.loading}
+        <p class="text-muted-foreground text-sm">Loading the connected sources.</p>
+      {:else if connectors.length > 0}
+        <p class="text-muted-foreground text-sm">
+          A change to your timezone history does not correct all the data that is already stored.
+          Re-import {connectorNames} data to correct it.
+        </p>
+      {:else}
+        <p class="text-muted-foreground text-sm">
+          No connected source can re-import its past data with a changed timezone history.
+        </p>
+      {/if}
+      {#if recorrectError}
+        <p class="text-destructive text-sm">{recorrectError}</p>
+      {/if}
+      {#if recorrectOutcomes.length > 0}
+        <ul class="space-y-1 text-sm">
+          {#each recorrectOutcomes as o (o.connectorId)}
+            <li>
+              {outcomeText(namesByConnector.get(o.connectorId) ?? o.connectorId ?? "", o)}
+              {#if corrected(o) && o.unreadable}
+                {plural(o.unreadable, [
+                  "Nocturne could not read # record. If Nocturne already has a copy of it, the time of that copy did not change.",
+                  "Nocturne could not read # records. If Nocturne already has a copy of a record, the time of that copy did not change.",
+                ])}
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      {#if connectors.length > 0}
+        <Button variant="outline" onclick={() => (recorrectOpen = true)} disabled={recorrecting}>
+          {#if recorrecting}
+            <Loader2 class="size-4 animate-spin" />
+          {:else}
+            <RefreshCw class="size-4" />
+          {/if}
+          Re-import data
+        </Button>
+      {/if}
     </Card.Content>
   </Card.Root>
 </div>
@@ -208,12 +285,20 @@
 
 <ConfirmDialog
   bind:open={recorrectOpen}
-  title="Re-import recent data?"
+  title="Re-import data?"
   confirmLabel="Re-import"
   onConfirm={runRecorrect}
 >
   {#snippet description()}
-    This re-pulls your recent Glooko data and re-corrects timestamps using your timezone history.
-    Existing readings are updated in place, not duplicated.
+    Nocturne reads your {connectorNames} data again and corrects the times with your timezone
+    history. Stored data is corrected in place and is not duplicated.
+    {#each connectors as c (c.connectorId)}
+      {#if c.leavesDataBefore}
+        <span class="mt-2 block">
+          {c.displayName ?? c.connectorId}: the re-import starts at about
+          {formatMediumDate(c.leavesDataBefore)}. Data from before then is not changed.
+        </span>
+      {/if}
+    {/each}
   {/snippet}
 </ConfirmDialog>

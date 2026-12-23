@@ -5,8 +5,6 @@ using Nocturne.API.Services.Notifications;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Contracts.Notifications;
-using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -17,12 +15,11 @@ namespace Nocturne.API.Services.Platform.Releases;
 /// Watchtower will install it, and once when a release first runs here, with its notes.
 /// </summary>
 /// <remarks>
-/// Each notice is claimed per owner in <see cref="IOwnerNoticeLedger"/> before it is sent, and the
-/// claim is released when the send fails, so every owner gets it once. Each check offers the current
-/// notices to every active tenant, so a tenant created later gets them on its first check. An owner with
-/// no release notice recorded has run no earlier release here (a new tenant, or an owner who joined on
-/// this release), so the installed notice is recorded for them without being sent: telling them the site
-/// is now on a version it was always on would read as an upgrade they never had.
+/// Each notice is sent through <see cref="OwnerNotices"/>, so every owner gets it once. Each check
+/// offers the current notices to every active tenant, so a tenant created later gets them on its first
+/// check. An owner with no release notice recorded has run no earlier release here (a new tenant, or an
+/// owner who joined on this release), so the installed notice is recorded for them without being sent:
+/// telling them the site is now on a version it was always on would read as an upgrade they never had.
 /// A newer notice archives the owner's older ones as <see cref="NotificationArchiveReason.Superseded"/>.
 /// It is one platform job that fans out over the tenants itself because the release status it offers
 /// them is one HTTP call shared by all of them.
@@ -33,6 +30,7 @@ public class ReleaseNoticeJob(
     IServiceProvider serviceProvider,
     ReleaseStatusService releaseStatus,
     IOwnerNoticeLedger ledger,
+    OwnerNotices ownerNotices,
     ActiveTenantSnapshot activeTenants,
     IOptions<ReleaseCheckOptions> options,
     ILogger<ReleaseNoticeJob> logger) : IScheduledJob
@@ -110,39 +108,28 @@ public class ReleaseNoticeJob(
 
             foreach (var (kind, type, version) in notices)
             {
-                if (!await ledger.TryClaimAsync(kind, version, tenant.Id, subjectId, cancellationToken))
-                    continue;
-                if (kind == InstalledKind && arrivedOnThisRelease)
-                    continue;
-
-                try
+                var notice = new OwnerNotice(
+                    Source,
+                    kind,
+                    type,
+                    version,
+                    type == InAppNotificationType.SystemUpdateAvailable
+                        ? NotificationLabel.UpdateAvailable
+                        : NotificationLabel.ReleaseInstalled,
+                    NotificationUrgency.Info)
                 {
-                    await NotifyOwnerAsync(scope.ServiceProvider, owner, type, version, autoUpdate, cancellationToken);
-                    logger.LogInformation("Sent the {Type} notice for {Version} to an owner of tenant {TenantId}",
-                        type.ToWireString(), version, tenant.Id);
-                }
-                catch
-                {
-                    await ledger.ReleaseAsync(kind, version, tenant.Id, subjectId, CancellationToken.None);
-                    throw;
-                }
+                    Metadata = MetadataOf(type, version, autoUpdate),
+                    Supersedes = n => Supersedes(type, version, n.Type, n.SourceId),
+                    RecordOnly = kind == InstalledKind && arrivedOnThisRelease,
+                };
+                await ownerNotices.ReconcileAsync(scope.ServiceProvider, tenant.Id, owner, notice, clear: false, cancellationToken);
             }
         }
     }
 
-    private static async Task NotifyOwnerAsync(
-        IServiceProvider services, string ownerId, InAppNotificationType type, string version,
-        AutoUpdateStatusDto autoUpdate, CancellationToken cancellationToken)
+    private static Dictionary<string, object> MetadataOf(
+        InAppNotificationType type, string version, AutoUpdateStatusDto autoUpdate)
     {
-        var notifications = services.GetRequiredService<IInAppNotificationService>();
-        var active = await services.GetRequiredService<IInAppNotificationRepository>()
-            .GetActiveBySourceAsync(ownerId, Source, cancellationToken);
-        foreach (var older in active.Where(n => Supersedes(type, version, n.Type, n.SourceId)))
-        {
-            await notifications.ArchiveNotificationAsync(
-                older.Id, NotificationArchiveReason.Superseded, ownerId, cancellationToken);
-        }
-
         var metadata = new Dictionary<string, object> { ["Version"] = version };
         if (type == InAppNotificationType.SystemUpdateAvailable)
         {
@@ -153,13 +140,7 @@ public class ReleaseNoticeJob(
                 metadata["CheckIntervalSeconds"] = interval;
         }
 
-        await notifications.CreateNotificationAsync(
-            userId: ownerId,
-            type: type.ToWireString(),
-            title: (type == InAppNotificationType.SystemUpdateAvailable ? NotificationLabel.UpdateAvailable : NotificationLabel.ReleaseInstalled).ToWireString(),
-            sourceId: version,
-            metadata: metadata,
-            cancellationToken: cancellationToken);
+        return metadata;
     }
 
     /// <summary>

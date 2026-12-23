@@ -1,7 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
 using Nocturne.API.Hubs;
-using Nocturne.API.Services.Platform.InstanceKey;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -109,7 +108,8 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             : SecretMap.Parse(entity.EncryptedAddressesJson);
         return new StoredConnectorConfiguration(
             response,
-            response.UnreadableAddresses.Select(key => new UnreadableAddress(key, ciphertexts[key])).ToList(),
+            response.UnreadableAddresses.Where(ciphertexts.ContainsKey)
+                .Select(key => new UnreadableAddress(key, ciphertexts[key])).ToList(),
             entity.HoldsSecrets);
     }
 
@@ -117,7 +117,8 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     {
         ConnectorName = entity.ConnectorName,
         Configuration = ConnectorAddressStore.Reveal(
-            _encryptionService, entity.ConfigurationJson, entity.EncryptedAddressesJson, out var unreadable),
+            _encryptionService, ConnectorAddresses.Of(entity.ConnectorName),
+            entity.ConfigurationJson, entity.EncryptedAddressesJson, out var unreadable),
         UnreadableAddresses = unreadable,
         SchemaVersion = entity.SchemaVersion,
         IsActive = ConnectorEnabledKey.IsEnabled(entity.ConfigurationJson),
@@ -126,16 +127,10 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         LastSyncAttempt = entity.LastSyncAttempt,
         LastSuccessfulSync = entity.LastSuccessfulSync,
         LastErrorMessage = entity.LastErrorMessage,
+        LastErrorReason = entity.LastErrorReason,
         LastErrorAt = entity.LastErrorAt,
         IsHealthy = entity.IsHealthy
     };
-
-    /// <summary>
-    /// The stored configuration with each address in full (<see cref="ConnectorAddressStore.Reveal"/>):
-    /// what every reader binds, so no reader decrypts an address itself.
-    /// </summary>
-    private JsonDocument ConfigurationOf(ConnectorConfigurationRecord entity) =>
-        ConnectorAddressStore.Reveal(_encryptionService, entity.ConfigurationJson, entity.EncryptedAddressesJson, out _);
 
     /// <summary>
     /// Refuses a write from a demo tenant's shared visitor account.
@@ -318,7 +313,8 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     /// credential of the saver's maker, and stops when their access ends. A secret a live
     /// credential already holds is not adopted again: that credential governs, and the result says
     /// when it stops. One that has stopped or been revoked no longer holds the secret. A saver who
-    /// may not adopt (<see cref="ConnectorSecretSaver.MayAdopt"/>) touches no credential at all.
+    /// may not adopt (<see cref="ConnectorSecretSaver.MayAdopt"/>), or who was removed before the
+    /// credential was stored (<see cref="MemberAccessChangedException"/>), touches no credential at all.
     /// </summary>
     private async Task<ConnectorSecretsSaveResult> TryCreateLegacyGrantAsync(
         string connectorName,
@@ -337,10 +333,8 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             return new ConnectorSecretsSaveResult();
         }
 
-        if (!saver.MayAdopt)
+        if (saver is not { MayAdopt: true, Maker: { } maker })
             return new ConnectorSecretsSaveResult { NotAdopted = true };
-
-        var maker = saver.Maker;
 
         // SHA-1 is required here: the Nightscout `api-secret` protocol hashes the secret
         // with SHA-1, so legacy clients (xDrip, etc.) send that hash and we must match it.
@@ -353,15 +347,22 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         }
 
         // A site's secret, not the saver's: see ISubjectRepository.FindDeviceSubjectAsync.
-        var grantId = await _grants.AdoptLegacyCredentialAsync(
-            new AdoptedLegacyCredential(
-                await _subjects.EnsureDeviceSubjectAsync(ct),
-                "Nightscout (migrated)",
-                [Scope.HealthReadWrite],
-                LegacySecretHash: sha1Hash,
-                CreatedBySubjectId: maker.SubjectId,
-                ExpiresAt: maker.AccessEndsAt),
-            ct);
+        Guid grantId;
+        try
+        {
+            grantId = await _grants.AdoptMadeCredentialAsync(
+                new AdoptedLegacyCredential(
+                    await _subjects.EnsureDeviceSubjectAsync(ct),
+                    "Nightscout (migrated)",
+                    [Scope.HealthReadWrite],
+                    LegacySecretHash: sha1Hash),
+                maker,
+                ct);
+        }
+        catch (MemberAccessChangedException)
+        {
+            return new ConnectorSecretsSaveResult { NotAdopted = true };
+        }
 
         _logger.LogInformation("Created legacy DirectGrant {GrantId} for Nightscout migration", grantId);
         return new ConnectorSecretsSaveResult();
@@ -385,10 +386,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             return new Dictionary<string, string>();
         }
 
-        var encryptedSecrets = JsonSerializer.Deserialize<Dictionary<string, string>>(
-            entity.SecretsJson, _jsonOptions) ?? new Dictionary<string, string>();
-
-        return _encryptionService.DecryptSecrets(encryptedSecrets);
+        return _encryptionService.DecryptSecrets(SecretMap.Parse(entity.SecretsJson));
     }
 
     /// <inheritdoc />
@@ -420,14 +418,12 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         return Task.FromResult<IReadOnlyDictionary<string, Type>?>(configType is null ? null : ConnectorConfigurationBinder.BoundKeyTypes(configType));
     }
 
-    private static string[] StoredSecretNames(string? secretsJson)
-    {
-        if (string.IsNullOrEmpty(secretsJson))
-            return [];
-
-        var stored = JsonSerializer.Deserialize<Dictionary<string, string>>(secretsJson, _jsonOptions);
-        return stored?.Where(secret => !string.IsNullOrEmpty(secret.Value)).Select(secret => secret.Key).ToArray() ?? [];
-    }
+    private static string[] StoredSecretNames(string? secretsJson) =>
+        SecretMap
+            .Parse(secretsJson)
+            .Where(secret => !string.IsNullOrEmpty(secret.Value))
+            .Select(secret => secret.Key)
+            .ToArray();
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<ConnectorStatusInfo>> GetAllConnectorStatusAsync(CancellationToken ct = default)
@@ -544,19 +540,61 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     }
 
     /// <inheritdoc />
-    public async Task<ConnectorHistoryReach?> GetHistoryReachAsync(string connectorName, CancellationToken ct = default)
+    public async Task<ConnectorHistoryReach?> GetHistoryReachAsync(string connectorName, CancellationToken ct = default) =>
+        (await StoredConfigurationAsync(connectorName, ct))?.HistoryReach();
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ConnectorTimelineReader>> GetTimelineReadersAsync(DateTime now, CancellationToken ct = default)
+    {
+        var readers = new List<ConnectorTimelineReader>();
+        foreach (var entity in await _configurations.ListAsync(ct))
+        {
+            if (ConnectorMetadataService.GetConfigurationTypeByConnectorId(entity.ConnectorName) is not { } configType
+                || ConnectorMetadataService.GetRegistrationByConnectorId(entity.ConnectorName) is not { } registration
+                || BindStored(entity, configType, entity.ConnectorName) is not { Enabled: true } config
+                || !registration.SupportedDataTypes.Any(config.IsDataTypeEnabled)
+                || config.TimelineReadFrom(now) is not { } from)
+                continue;
+
+            readers.Add(new ConnectorTimelineReader(registration.ConnectorId, registration.DisplayName, from));
+        }
+
+        return readers;
+    }
+
+    /// <inheritdoc />
+    public async Task<ConnectorWriteBackSettings?> GetWriteBackSettingsAsync(string connectorName, CancellationToken ct = default) =>
+        await StoredConfigurationAsync(connectorName, ct) is { } config
+            ? new ConnectorWriteBackSettings(config.Enabled, DelegatedConfigurationGuard.IsSendingRecords(config))
+            : null;
+
+    /// <summary>
+    /// The tenant's stored configuration bound over the instance's settings as a run binds it, with no
+    /// secret or address read; null when the tenant stores none or the connector is unknown. A stored
+    /// document that is not a JSON object reads as a disabled connector, as the loader stops syncing it.
+    /// </summary>
+    private async Task<BaseConnectorConfiguration?> StoredConfigurationAsync(string connectorName, CancellationToken ct)
     {
         var configType = ConnectorMetadataService.GetConfigurationTypeByConnectorId(connectorName);
         if (configType is null)
             return null;
 
         var entity = await _configurations.FindAsync(connectorName, ct);
-        if (entity is null || InstanceBaseline(configType, connectorName) is not { } config)
+        return entity is null ? null : BindStored(entity, configType, connectorName);
+    }
+
+    private BaseConnectorConfiguration? BindStored(ConnectorConfigurationRecord entity, Type configType, string connectorName)
+    {
+        if (InstanceBaseline(configType, connectorName) is not { } config)
             return null;
 
-        using var stored = ConfigurationOf(entity);
-        ConnectorConfigurationBinder.ApplyJsonToConfig(stored, config);
-        return config.HistoryReach();
+        using var stored = JsonDocument.Parse(entity.ConfigurationJson);
+        if (stored.RootElement.ValueKind == JsonValueKind.Object)
+            ConnectorConfigurationBinder.ApplyJsonToConfig(stored, config);
+        else
+            config.Enabled = false;
+
+        return config;
     }
 
     /// <summary>
@@ -896,6 +934,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             LastSyncAttempt = config.LastSyncAttempt,
             LastSuccessfulSync = config.LastSuccessfulSync,
             LastErrorMessage = config.LastErrorMessage,
+            LastErrorReason = config.LastErrorReason,
             LastErrorAt = config.LastErrorAt,
             IsHealthy = config.IsHealthy
         };
@@ -904,7 +943,8 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     /// <inheritdoc />
     /// <remarks>
     /// To clear error fields, pass special values:
-    /// - Pass string.Empty for lastErrorMessage to clear the error message
+    /// - Pass string.Empty for lastErrorMessage to clear the error message, and the reason when none is passed
+    /// - A healthy write that passes neither a message nor a reason clears both
     /// - Pass DateTime.MinValue for lastErrorAt to clear the error timestamp
     /// </remarks>
     public async Task UpdateHealthStateAsync(
@@ -912,18 +952,22 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         DateTime? lastSyncAttempt = null,
         DateTime? lastSuccessfulSync = null,
         string? lastErrorMessage = null,
+        ConnectorSyncReason? lastErrorReason = null,
         DateTime? lastErrorAt = null,
         bool? isHealthy = null,
         CancellationToken ct = default
     )
     {
+        var clearsError = lastErrorReason is null && isHealthy == true && lastErrorMessage is null;
         var config = await _configurations.RecordHealthAsync(
             connectorName,
             new ConnectorHealthUpdate(
                 LastSyncAttempt: lastSyncAttempt,
                 LastSuccessfulSync: lastSuccessfulSync,
                 LastErrorMessage: lastErrorMessage,
-                ClearLastErrorMessage: lastErrorMessage == string.Empty,
+                ClearLastErrorMessage: clearsError || lastErrorMessage == string.Empty,
+                LastErrorReason: lastErrorReason,
+                ClearLastErrorReason: clearsError || (lastErrorReason is null && lastErrorMessage == string.Empty),
                 LastErrorAt: lastErrorAt,
                 ClearLastErrorAt: lastErrorAt == DateTime.MinValue,
                 IsHealthy: isHealthy),

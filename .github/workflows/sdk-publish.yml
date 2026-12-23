@@ -15,7 +15,6 @@ permissions:
 env:
   DOTNET_VERSION: "11.0.x"
   NODE_VERSION: "24"
-  PNPM_VERSION: "11.5.0"
 
 jobs:
   # A missing registry secret skips that target instead of failing the release run. Untagged runs
@@ -70,22 +69,10 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v5
+      - name: Set up Node and pnpm
+        uses: ./.github/actions/setup-pnpm
         with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v5
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          check-latest: true
-          cache: "pnpm"
-          cache-dependency-path: src/Web/pnpm-lock.yaml
-
-      - name: Install web dependencies
-        working-directory: src/Web
-        run: pnpm install --frozen-lockfile
+          install: src/Web
 
       - name: Build bridge package
         working-directory: src/Web/packages/bridge
@@ -195,6 +182,9 @@ jobs:
 
       - name: Authenticate with the bearer scheme only
         run: node sdk/typescript/bearer-only.js sdk/openapi-v4.json
+
+      - name: Name integer enum members in TypeScript style
+        run: node sdk/name-integer-enum-members.js sdk/openapi-v4.json typescript
 
       - name: Generate TypeScript SDK
         uses: docker://openapitools/openapi-generator-cli:v7.21.0
@@ -360,6 +350,9 @@ jobs:
       - name: Install OpenAPI Generator
         run: curl -L -o openapi-generator-cli.jar https://repo1.maven.org/maven2/org/openapitools/openapi-generator-cli/7.21.0/openapi-generator-cli-7.21.0.jar
 
+      - name: Name integer enum members in Swift style
+        run: node sdk/name-integer-enum-members.js sdk/openapi-v4.json swift
+
       - name: Generate Swift SDK
         run: |
           java -jar openapi-generator-cli.jar generate \
@@ -446,6 +439,9 @@ jobs:
             echo "version=$SDK_VERSION" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Name integer enum members in Python style
+        run: node sdk/name-integer-enum-members.js sdk/openapi-v4.json python
+
       - name: Generate Python SDK
         uses: docker://openapitools/openapi-generator-cli:v7.21.0
         with:
@@ -523,6 +519,9 @@ jobs:
         with:
           name: openapi-v4-spec
           path: sdk/
+
+      - name: Name integer enum members in Java style
+        run: node sdk/name-integer-enum-members.js sdk/openapi-v4.json java
 
       - name: Generate Java SDK
         uses: docker://openapitools/openapi-generator-cli:v7.21.0
@@ -628,6 +627,9 @@ jobs:
         with:
           name: openapi-v4-spec
           path: sdk/
+
+      - name: Name integer enum members in Rust style
+        run: node sdk/name-integer-enum-members.js sdk/openapi-v4.json rust
 
       - name: Generate Rust SDK
         uses: docker://openapitools/openapi-generator-cli:v7.21.0

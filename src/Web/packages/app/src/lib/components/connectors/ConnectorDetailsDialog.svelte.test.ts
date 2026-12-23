@@ -1,15 +1,21 @@
+import { ConnectorSyncReason } from "#lib/api/index.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { page as pageState } from "$app/state";
-import { ConnectorWriteBackPause, HistoryReachUnit, SyncDataType } from "@nocturne/api-client";
+import {
+  ConnectionStatus,
+  ConnectorWriteBackPause,
+  HistoryReachUnit,
+  SyncDataType,
+} from "@nocturne/api-client";
 import { SyncRequestSchema } from "@nocturne/api-client/schemas";
 
 import WithTooltipProvider from "#lib/test-stubs/WithTooltipProvider.test-stub.svelte";
 import ConnectorDetailsDialog from "./ConnectorDetailsDialog.svelte";
 
 // The dialog uses Tooltip.Root, whose provider the app layout supplies.
-function renderIn(options: { props: Record<string, unknown> }) {
+async function renderIn(options: { props: Record<string, unknown> }) {
   return render(WithTooltipProvider, {
     props: { component: ConnectorDetailsDialog, componentProps: options.props },
   });
@@ -17,7 +23,7 @@ function renderIn(options: { props: Record<string, unknown> }) {
 
 const onSync = vi.fn();
 
-function renderDialog(
+async function renderDialog(
   props: {
     manualSyncRunning?: boolean;
     syncing?: boolean;
@@ -25,7 +31,7 @@ function renderDialog(
     id?: string;
   } = {}
 ) {
-  renderIn({
+  await renderIn({
     props: {
       open: true,
       onSync,
@@ -34,9 +40,7 @@ function renderDialog(
       selectedConnector: {
         id: props.id ?? "nightscout",
         name: "Nightscout",
-        status: "Active",
-        state: "Configured",
-        isHealthy: true,
+        status: ConnectionStatus.Active,
       },
       selectedConnectorCapabilities: {
         supportsManualSync: true,
@@ -55,15 +59,13 @@ describe("ConnectorDetailsDialog", () => {
   it("hides the manual sync controls from a viewer", async () => {
     pageState.data = { effectivePermissions: ["glucose.read"] };
 
-    renderIn({
+    await renderIn({
       props: {
         open: true,
         selectedConnector: {
           id: "nightscout",
           name: "Nightscout",
-          status: "Active",
-          state: "Configured",
-          isHealthy: true,
+          status: ConnectionStatus.Active,
         },
         selectedConnectorCapabilities: {
           supportsManualSync: true,
@@ -77,15 +79,13 @@ describe("ConnectorDetailsDialog", () => {
   });
 
   it("offers the manual sync controls to a member holding tenant.settings", async () => {
-    renderIn({
+    await renderIn({
       props: {
         open: true,
         selectedConnector: {
           id: "nightscout",
           name: "Nightscout",
-          status: "Active",
-          state: "Configured",
-          isHealthy: true,
+          status: ConnectionStatus.Active,
         },
         selectedConnectorCapabilities: {
           supportsManualSync: true,
@@ -97,17 +97,37 @@ describe("ConnectorDetailsDialog", () => {
     await expect.element(page.getByRole("button", { name: "Sync a date range" })).toBeVisible();
   });
 
+  it.each([
+    [ConnectionStatus.Active, "Active", true],
+    [ConnectionStatus.Quiet, "Quiet", true],
+    [ConnectionStatus.Stopped, "Stopped", true],
+    [ConnectionStatus.Error, "Error", false],
+    [ConnectionStatus.Disabled, "Off", false],
+  ])("labels a connector %s as the connections list does", async (status, label, offersSync) => {
+    await renderIn({
+      props: {
+        open: true,
+        selectedConnector: { id: "glooko", name: "Glooko", status, entriesLast24Hours: 0 },
+        selectedConnectorCapabilities: { supportsManualSync: true, supportsHistoricalSync: true },
+      },
+    });
+
+    await expect.element(page.getByText(label, { exact: true })).toBeVisible();
+    expect(page.getByText("Healthy").elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Sync a date range" }).elements()).toHaveLength(
+      offersSync ? 1 : 0
+    );
+  });
+
   it("says a stalled connector brings no new readings, and still offers a sync", async () => {
-    renderIn({
+    await renderIn({
       props: {
         open: true,
         selectedConnector: {
           id: "dexcom",
           name: "Dexcom",
-          status: "Stalled",
-          state: "Stalled",
-          isHealthy: false,
-          stateMessage: "Server text that the dialog does not show",
+          status: ConnectionStatus.Stopped,
+          stateReason: ConnectorSyncReason.Stalled,
         },
         selectedConnectorCapabilities: {
           supportsManualSync: true,
@@ -124,7 +144,7 @@ describe("ConnectorDetailsDialog", () => {
         })
       )
       .toBeVisible();
-    expect(page.getByText("Server text that the dialog does not show").elements()).toHaveLength(0);
+    expect(page.getByText("The sync stopped getting data.").elements()).toHaveLength(0);
     await expect.element(page.getByRole("button", { name: "Sync a date range" })).toBeVisible();
   });
 
@@ -133,15 +153,13 @@ describe("ConnectorDetailsDialog", () => {
       effectivePermissions: ["glucose.read", "treatments.readwrite", "connectors.readwrite"],
     };
 
-    renderIn({
+    await renderIn({
       props: {
         open: true,
         selectedConnector: {
           id: "nightscout",
           name: "Nightscout",
-          status: "Active",
-          state: "Configured",
-          isHealthy: true,
+          status: ConnectionStatus.Active,
         },
         selectedConnectorCapabilities: {
           supportsManualSync: true,
@@ -156,15 +174,13 @@ describe("ConnectorDetailsDialog", () => {
   it("offers the manual sync controls to an owner holding the wildcard scope", async () => {
     pageState.data = { effectivePermissions: ["*"] };
 
-    renderIn({
+    await renderIn({
       props: {
         open: true,
         selectedConnector: {
           id: "nightscout",
           name: "Nightscout",
-          status: "Active",
-          state: "Configured",
-          isHealthy: true,
+          status: ConnectionStatus.Active,
         },
         selectedConnectorCapabilities: {
           supportsManualSync: true,
@@ -178,7 +194,7 @@ describe("ConnectorDetailsDialog", () => {
 
   /** The command validates its payload against this schema before it syncs. */
   it("passes a range the command's schema accepts", async () => {
-    renderDialog();
+    await renderDialog();
 
     await page.getByRole("button", { name: "Sync a date range" }).click();
 
@@ -194,7 +210,7 @@ describe("ConnectorDetailsDialog", () => {
   });
 
   it("passes the range the person chose", async () => {
-    renderDialog();
+    await renderDialog();
 
     await page.getByLabelText("From").fill("2026-01-02T03:04");
     await page.getByLabelText("To").fill("2026-01-05T06:07");
@@ -207,7 +223,7 @@ describe("ConnectorDetailsDialog", () => {
   });
 
   it("passes an empty request for a connector with no historical sync", async () => {
-    renderDialog({ supportsHistoricalSync: false });
+    await renderDialog({ supportsHistoricalSync: false });
 
     await page.getByRole("button", { name: "Sync recent data" }).click();
 
@@ -215,7 +231,7 @@ describe("ConnectorDetailsDialog", () => {
   });
 
   it("passes the range and only food as the data type for a food download", async () => {
-    renderDialog({ id: "myfitnesspal" });
+    await renderDialog({ id: "myfitnesspal" });
 
     await page.getByRole("button", { name: "Download food definitions" }).click();
 
@@ -234,7 +250,7 @@ describe("ConnectorDetailsDialog", () => {
     const foodButton = () => page.getByRole("button", { name: "Download food definitions" });
 
     it("disables both sync buttons and says why before any click, until the range is fixed", async () => {
-      renderDialog({ id: "myfitnesspal" });
+      await renderDialog({ id: "myfitnesspal" });
 
       await expect.element(rangeButton()).toBeEnabled();
       await expect.element(foodButton()).toBeEnabled();
@@ -260,9 +276,7 @@ describe("ConnectorDetailsDialog", () => {
       const connector = {
         id: "nightscout",
         name: "Nightscout",
-        status: "Active",
-        state: "Configured",
-        isHealthy: true,
+        status: ConnectionStatus.Active,
       };
       const propsFor = (supportsHistoricalSync: boolean) => ({
         component: ConnectorDetailsDialog,
@@ -276,7 +290,7 @@ describe("ConnectorDetailsDialog", () => {
           },
         },
       });
-      const screen = render(WithTooltipProvider, { props: propsFor(true) });
+      const screen = await render(WithTooltipProvider, { props: propsFor(true) });
 
       await page.getByLabelText("From").fill("2030-01-02T10:00");
       await page.getByLabelText("To").fill("2030-01-01T10:00");
@@ -291,7 +305,7 @@ describe("ConnectorDetailsDialog", () => {
     });
 
     it("refuses a range of one instant, as the server does", async () => {
-      renderDialog();
+      await renderDialog();
 
       await page.getByLabelText("From").fill("2030-01-01T10:00");
       await page.getByLabelText("To").fill("2030-01-01T10:00");
@@ -302,7 +316,7 @@ describe("ConnectorDetailsDialog", () => {
   });
 
   it("disables both sync buttons while a manual sync runs, and says why", async () => {
-    renderDialog({ manualSyncRunning: true, id: "myfitnesspal" });
+    await renderDialog({ manualSyncRunning: true, id: "myfitnesspal" });
 
     await expect.element(page.getByRole("button", { name: "Sync a date range" })).toBeDisabled();
     await expect
@@ -314,7 +328,7 @@ describe("ConnectorDetailsDialog", () => {
   });
 
   it("disables both sync buttons while a run of this connector is in progress, and says why", async () => {
-    renderDialog({ syncing: true, id: "myfitnesspal" });
+    await renderDialog({ syncing: true, id: "myfitnesspal" });
 
     await expect.element(page.getByRole("button", { name: "Sync a date range" })).toBeDisabled();
     await expect
@@ -326,7 +340,7 @@ describe("ConnectorDetailsDialog", () => {
   });
 
   it("shows the reason once, above both sync sections", async () => {
-    renderDialog({ manualSyncRunning: true, id: "myfitnesspal" });
+    await renderDialog({ manualSyncRunning: true, id: "myfitnesspal" });
 
     await expect
       .element(page.getByText("Another sync is running. Wait for it to end."))
@@ -339,7 +353,7 @@ describe("ConnectorDetailsDialog", () => {
   it.each(["From", "To"])(
     "disables both sync buttons, with the reason, while the %s date is empty",
     async (label) => {
-      renderDialog({ id: "myfitnesspal" });
+      await renderDialog({ id: "myfitnesspal" });
 
       await page.getByLabelText(label).fill("");
 
@@ -353,7 +367,7 @@ describe("ConnectorDetailsDialog", () => {
   );
 
   it("enables the sync buttons again once the date is entered", async () => {
-    renderDialog({ id: "myfitnesspal" });
+    await renderDialog({ id: "myfitnesspal" });
     await page.getByLabelText("From").fill("");
 
     await page.getByLabelText("From").fill("2026-01-02T03:04");
@@ -366,7 +380,7 @@ describe("ConnectorDetailsDialog", () => {
   });
 
   it("enables the sync buttons and gives no reason when no manual sync runs", async () => {
-    renderDialog({ id: "myfitnesspal" });
+    await renderDialog({ id: "myfitnesspal" });
 
     await expect.element(page.getByRole("button", { name: "Sync a date range" })).toBeEnabled();
     await expect
@@ -378,19 +392,17 @@ describe("ConnectorDetailsDialog", () => {
   });
 
   describe("history reach", () => {
-    function renderWithReach(
+    async function renderWithReach(
       supportsHistoricalSync: boolean,
       historyReach: { unit: HistoryReachUnit; amount: number }
     ) {
-      renderIn({
+      await renderIn({
         props: {
           open: true,
           selectedConnector: {
             id: "dexcom",
             name: "Dexcom",
-            status: "Active",
-            state: "Configured",
-            isHealthy: true,
+            status: ConnectionStatus.Active,
           },
           selectedConnectorCapabilities: {
             supportsManualSync: true,
@@ -402,7 +414,7 @@ describe("ConnectorDetailsDialog", () => {
     }
 
     it("states no reach for a connector without historical sync", async () => {
-      renderWithReach(false, { unit: HistoryReachUnit.Hours, amount: 12 });
+      await renderWithReach(false, { unit: HistoryReachUnit.Hours, amount: 12 });
 
       await expect
         .element(page.getByText("Historical sync is not supported for this connector."))
@@ -411,7 +423,7 @@ describe("ConnectorDetailsDialog", () => {
     });
 
     it("words the reach of a connector with historical sync", async () => {
-      renderWithReach(true, { unit: HistoryReachUnit.Months, amount: 6 });
+      await renderWithReach(true, { unit: HistoryReachUnit.Months, amount: 6 });
 
       await expect
         .element(page.getByText("A date range with no start date gets the last 6 months of data."))
@@ -419,7 +431,7 @@ describe("ConnectorDetailsDialog", () => {
     });
 
     it("uses the singular for one unit", async () => {
-      renderWithReach(true, { unit: HistoryReachUnit.Days, amount: 1 });
+      await renderWithReach(true, { unit: HistoryReachUnit.Days, amount: 1 });
 
       await expect
         .element(page.getByText("A date range with no start date gets the last 1 day of data."))
@@ -427,7 +439,7 @@ describe("ConnectorDetailsDialog", () => {
     });
 
     it("words the reach of a connector that serves its whole history", async () => {
-      renderWithReach(true, { unit: HistoryReachUnit.Whole, amount: 0 });
+      await renderWithReach(true, { unit: HistoryReachUnit.Whole, amount: 0 });
 
       await expect
         .element(page.getByText("A date range with no start date gets all of the history."))
@@ -436,22 +448,20 @@ describe("ConnectorDetailsDialog", () => {
   });
 
   describe("a paused write-back", () => {
-    function renderPaused(
+    async function renderPaused(
       writeBackPause: ConnectorWriteBackPause | undefined,
-      health: { state: string; isHealthy: boolean } = {
-        state: "Running",
-        isHealthy: true,
-      }
+      status = ConnectionStatus.Active,
+      lastSuccessfulSync: string | undefined = "2026-12-01T00:00:00Z"
     ) {
-      renderIn({
+      await renderIn({
         props: {
           open: true,
           selectedConnector: {
             id: "nightscout",
             name: "Nightscout",
-            status: health.state,
-            state: health.state,
-            isHealthy: health.isHealthy,
+            status,
+            lastSuccessfulSync,
+            lastSyncAttempt: "2026-12-01T00:00:00Z",
             writeBackPause,
           },
           selectedConnectorCapabilities: {
@@ -463,7 +473,7 @@ describe("ConnectorDetailsDialog", () => {
     }
 
     it("says a blank secret is needed, and that reading still works", async () => {
-      renderPaused(ConnectorWriteBackPause.NeedsApiSecret);
+      await renderPaused(ConnectorWriteBackPause.NeedsApiSecret);
 
       await expect.element(page.getByText("Write-back is paused", { exact: true })).toBeVisible();
       await expect
@@ -476,14 +486,19 @@ describe("ConnectorDetailsDialog", () => {
           })
         )
         .toBeVisible();
-      await expect.element(page.getByText("Healthy")).toBeVisible();
+      await expect.element(page.getByText("Active", { exact: true })).toBeVisible();
+    });
+
+    it("does not say reading works before the first sync, and shows the attempt", async () => {
+      await renderPaused(ConnectorWriteBackPause.NeedsApiSecret, ConnectionStatus.Quiet, "");
+
+      await expect.element(page.getByText("Write-back is paused", { exact: true })).toBeVisible();
+      expect(page.getByText("Reading from the source still works.").elements()).toHaveLength(0);
+      await expect.element(page.getByText("Last sync attempt")).toBeVisible();
     });
 
     it("does not say reading works when the connector is in error", async () => {
-      renderPaused(ConnectorWriteBackPause.NeedsApiSecret, {
-        state: "Error",
-        isHealthy: false,
-      });
+      await renderPaused(ConnectorWriteBackPause.NeedsApiSecret, ConnectionStatus.Error);
 
       await expect.element(page.getByText("Write-back is paused", { exact: true })).toBeVisible();
       expect(
@@ -492,7 +507,7 @@ describe("ConnectorDetailsDialog", () => {
     });
 
     it("says a wrong secret was refused", async () => {
-      renderPaused(ConnectorWriteBackPause.ApiSecretRefused);
+      await renderPaused(ConnectorWriteBackPause.ApiSecretRefused);
 
       await expect
         .element(
@@ -507,9 +522,9 @@ describe("ConnectorDetailsDialog", () => {
     });
 
     it("says nothing when write-back is not paused", async () => {
-      renderPaused(undefined);
+      await renderPaused(undefined);
 
-      await expect.element(page.getByText("Healthy")).toBeVisible();
+      await expect.element(page.getByText("Active", { exact: true })).toBeVisible();
       expect(page.getByText("Write-back is paused", { exact: true }).elements()).toHaveLength(0);
     });
   });

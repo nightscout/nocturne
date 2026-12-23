@@ -2,11 +2,13 @@
   import { Card } from "#lib/components/ui/card/index.js";
   import GoalPin from "#lib/components/goals/GoalPin.svelte";
   import { goalHref } from "#lib/components/goals/goal-link.js";
+  import type { PercentFigure } from "@nocturne/ui/percent";
   import type { PinnedGoal } from "#lib/components/goals/goal-phrases.svelte.js";
 
   export interface Figure {
     label: string;
-    value: string;
+    /** Text, or a formatted percentage whose sign is set small beside its number. */
+    value: string | PercentFigure;
     unit?: string;
     /** A reference or caption under the figure, e.g. a consensus target. */
     note?: string;
@@ -44,16 +46,20 @@
 <Card size="flush" class="@container {className}">
   <dl class="m-0 grid gap-px bg-border {columns}">
     {#each figures as figure (figure.label)}
+      {@const text = typeof figure.value === "string" ? figure.value : figure.value.text}
+      {@const unit = typeof figure.value === "string" ? figure.unit : figure.value.sign}
       <div class="bg-card px-4 py-3">
         <dt class="text-xs text-muted-foreground">{figure.label}</dt>
         <dd class="m-0 mt-1 flex flex-wrap items-baseline gap-x-1">
           <span
             class="text-xl font-semibold tabular-nums whitespace-nowrap"
             role={figure.valueLabel ? "img" : undefined}
-            aria-label={figure.valueLabel}>{figure.value}</span
+            aria-label={figure.valueLabel}
           >
-          {#if figure.unit}
-            <span class="text-xs text-muted-foreground">{figure.unit}</span>
+            {text}
+          </span>
+          {#if unit}
+            <span class="text-xs text-muted-foreground">{unit}</span>
           {/if}
         </dd>
         {#if figure.pin?.id}
@@ -67,8 +73,10 @@
             {#if figure.note}
               <span
                 class="mt-0.5 block text-2xs text-muted-foreground underline-offset-2 group-hover:underline"
-                data-testid="figure-note">{figure.note}</span
+                data-testid="figure-note"
               >
+                {figure.note}
+              </span>
             {/if}
             <GoalPin goal={figure.pin} decorative size="sm" class="mt-1" />
           </a>

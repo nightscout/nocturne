@@ -36,6 +36,9 @@ export const connectorPropertyMeta = {
   SyncHeartRate: { category: "Sync" },
   SyncBodyWeight: { category: "Sync" },
   SyncSleep: { category: "Sync" },
+  SyncHydration: { category: "Sync" },
+  NutritionAsCarbs: { category: "Sync" },
+  NutritionToLoops: { category: "Sync" },
 
   // Common credentials
   Username: { category: "Credentials" },
@@ -73,8 +76,6 @@ export const connectorPropertyMeta = {
   // MyLife-specific
   ServiceUrl: { category: "Advanced" },
   EnableMealCarbConsolidation: { category: "Advanced" },
-  EnableTempBasalConsolidation: { category: "Advanced" },
-  TempBasalConsolidationWindowMinutes: { category: "Advanced" },
   AppPlatform: { category: "Advanced" },
   AppVersion: { category: "Advanced" },
 

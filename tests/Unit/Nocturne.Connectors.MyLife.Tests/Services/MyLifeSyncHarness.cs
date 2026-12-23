@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
@@ -25,7 +26,8 @@ internal static class MyLifeSyncHarness
         Guid tenantId,
         Func<MyLifeSoapClient, MyLifeSyncService>? syncServiceFactory = null,
         IConnectorPublisher? publisher = null,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null,
+        ILogger<MyLifeConnectorService>? logger = null)
     {
         var resolver = new ConnectorServerResolver<MyLifeConnectorConfiguration>(null, null, null);
 
@@ -35,29 +37,29 @@ internal static class MyLifeSyncHarness
         var sessionCache = new MyLifeSessionCache();
         var tokenProvider = new MyLifeAuthTokenProvider(
             http,
-            new ConnectorTokenCache(clock),
+            new ConnectorTokenCache(clock ?? TimeProvider.System),
             resolver,
             tenantAccessor,
             soapClient,
             sessionCache,
             NullLogger<MyLifeAuthTokenProvider>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
-            clock);
+            clock ?? TimeProvider.System);
         var syncService = syncServiceFactory?.Invoke(soapClient)
             ?? new MyLifeSyncService(soapClient, NullLogger<MyLifeSyncService>.Instance);
 
         var service = new MyLifeConnectorService(
             http,
             resolver,
-            NullLogger<MyLifeConnectorService>.Instance,
+            logger ?? NullLogger<MyLifeConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
             tokenProvider,
             new MyLifeEventProcessor(),
             sessionCache,
             tenantAccessor,
             syncService,
-            publisher,
-            clock);
+            clock ?? TimeProvider.System,
+            publisher);
 
         return (service, sessionCache, tokenProvider);
     }

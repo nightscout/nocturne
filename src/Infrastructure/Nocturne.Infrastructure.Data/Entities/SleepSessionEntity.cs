@@ -9,7 +9,7 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// Maps to Nocturne.Core.Models.SleepSession.
 /// </summary>
 [Table("sleep_sessions")]
-public class SleepSessionEntity : ITenantScoped, IAuditable, ISoftDeletable, IOriginalIdentified
+public class SleepSessionEntity : ITenantScoped, IAuditable, ISoftDeletable, IOriginalIdentified, IWriteBackFingerprinted
 {
     /// <summary>
     /// The unique identifier of the tenant this record belongs to.
@@ -172,6 +172,11 @@ public class SleepSessionEntity : ITenantScoped, IAuditable, ISoftDeletable, IOr
     [Column("source_app")]
     [MaxLength(ColumnLengths.SleepSession.SourceApp)]
     public string? SourceApp { get; set; }
+
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("write_back_sent_fingerprint")]
+    public string? WriteBackSentFingerprint { get; set; }
 
     /// <summary>
     /// Original ID from the source system for deduplication.

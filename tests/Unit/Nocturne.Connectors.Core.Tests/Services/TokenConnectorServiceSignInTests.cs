@@ -3,6 +3,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
@@ -26,10 +27,7 @@ public class TokenConnectorServiceSignInTests
         var result = await service.RunAsync(maxRetryAttempts: 3);
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Contain("usually temporary")
-            .And.NotContain("password")
-            .And.NotBe("Authentication failed");
-        result.Errors.Should().ContainSingle().Which.Should().Be(result.Message);
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
         handler.CallsTo(LoginUrl).Should().Be(3);
         service.SyncRan.Should().BeFalse();
     }
@@ -45,8 +43,7 @@ public class TokenConnectorServiceSignInTests
         var result = await service.RunAsync(maxRetryAttempts: 3);
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Contain("did not accept this sign-in");
-        result.Errors.Should().ContainSingle().Which.Should().Be(result.Message);
+        result.Reason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
         handler.CallsTo(LoginUrl).Should().Be(1, "a refusal is the source's verdict, so it is not sent again");
         service.SyncRan.Should().BeFalse();
     }
@@ -63,8 +60,7 @@ public class TokenConnectorServiceSignInTests
         var result = await service.RunAsync(maxRetryAttempts: 3);
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Contain("usually temporary").And.NotContain("password");
-        result.Errors.Should().ContainSingle().Which.Should().Be(result.Message);
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
         service.SyncRan.Should().BeFalse();
     }
 
@@ -80,7 +76,7 @@ public class TokenConnectorServiceSignInTests
         var result = await service.RunAsync(maxRetryAttempts);
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Contain("usually temporary");
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
         handler.CallsTo(LoginUrl).Should().Be(logins);
     }
 
@@ -109,7 +105,7 @@ public class TokenConnectorServiceSignInTests
         var result = await service.RunAsync(maxRetryAttempts: 1);
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Contain("usually temporary");
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
         service.SyncRan.Should().BeFalse();
     }
 
@@ -138,7 +134,7 @@ public class TokenConnectorServiceSignInTests
             new ConnectorServerResolver<TestConnectorConfig>(null, null, null),
             NullLogger<SignInProbeService>.Instance,
             new RecordingRetryDelayStrategy(),
-            new HttpSignInProvider(new HttpClient(handler)))
+            new HttpSignInProvider(new HttpClient(handler)), timeProvider: TimeProvider.System)
     {
         public bool SyncRan { get; private set; }
         public string? TokenSeen { get; private set; }
@@ -164,7 +160,7 @@ public class TokenConnectorServiceSignInTests
     private sealed class HttpSignInProvider(HttpClient httpClient)
         : AuthTokenProviderBase<TestConnectorConfig>(
             httpClient,
-            new ConnectorTokenCache(),
+            new ConnectorTokenCache(TimeProvider.System),
             new ConnectorServerResolver<TestConnectorConfig>(null, null, null),
             ResolvedTenant.Accessor(),
             NullLogger<HttpSignInProvider>.Instance,

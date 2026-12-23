@@ -16,7 +16,13 @@
   import { daysText } from "#lib/utils/count-phrases.svelte.js";
   import { plural } from "#lib/utils/plural.js";
   import { startOfDay } from "#lib/utils/date-range.js";
-  import { formatMediumDate, formatWeekdayDate, hourLabel, time } from "#lib/utils/formatting.js";
+  import {
+    formatMediumDate,
+    formatWeekdayDate,
+    hourLabel,
+    time,
+    onePlacePercent,
+  } from "#lib/utils/formatting.js";
   import ArrowUpRight from "@lucide/svelte/icons/arrow-up-right";
   import EyeOff from "@lucide/svelte/icons/eye-off";
   import TimeOfDayPanel from "./TimeOfDayPanel.svelte";
@@ -99,7 +105,7 @@
   }
   const unknown = (key: keyof LoopHealthUnknown) => reasonText(primary?.unknown?.[key]);
 
-  const pct = (v: number) => `${v.toFixed(1)}%`;
+  const pct = (v: number) => onePlacePercent(v);
   const maybePct = (v: number | null | undefined) => (v == null ? "–" : pct(v));
   const u1 = (v: number) => v.toFixed(1);
   const u2 = (v: number) => v.toFixed(2);
@@ -531,9 +537,9 @@
   <NoTimeZone reason={response.timeZoneUnavailableReason}>{loopAnalysisTimeZoneNeed()}</NoTimeZone>
 {:else}
   <div class="space-y-6">
-    <HistoryClampNote {response}
-      >Each hour of the day uses data from one day at most.</HistoryClampNote
-    >
+    <HistoryClampNote {response}>
+      Each hour of the day uses data from one day at most.
+    </HistoryClampNote>
 
     <IgnoredFiltersNotice ignored={response.ignoredFilters} />
 
@@ -723,8 +729,9 @@
 
         <p class="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
           <EyeOff class="size-3.5" />
-          Faded hours have too few days to show a pattern. To list only the gaps that started in an hour,
-          select the hour or press Enter on it. Use the arrow keys to move along the day and between charts.
+          Faded hours have too few days to show a pattern. To list only the gaps that started in an
+          hour, select the hour or press Enter on it. Use the arrow keys to move along the day and
+          between charts.
         </p>
       </div>
 
@@ -740,8 +747,10 @@
               variant="link"
               size="inline"
               class="print:hidden"
-              onclick={() => (cursor.selected = null)}>Show all hours</Button
+              onclick={() => (cursor.selected = null)}
             >
+              Show all hours
+            </Button>
           {/if}
         </div>
         {#if pickedHour != null}
@@ -750,10 +759,9 @@
           </p>
         {/if}
         <p class="sr-only" aria-live="polite">
-          {#if pickedHour != null}{plural(pickedCount, [
-              "# gap started in this hour",
-              "# gaps started in this hour",
-            ])}{/if}
+          {#if pickedHour != null}
+            {plural(pickedCount, ["# gap started in this hour", "# gaps started in this hour"])}
+          {/if}
         </p>
 
         {#each gapLists as list (list.key)}
@@ -777,14 +785,15 @@
                       >
                         <span class="min-w-24 font-medium @md:min-w-32">{gapDate(gap)}</span><span
                           class="sr-only"
-                          >,
-                        </span>
-                        <span class="min-w-16 tabular-nums"
-                          >{time(atMinute(gap.startMinuteOfDay ?? 0))}</span
-                        ><span class="sr-only">, </span>
-                        <span class="flex-1 tabular-nums whitespace-nowrap"
-                          >{duration(gap.minutes)}</span
                         >
+                          ,
+                        </span>
+                        <span class="min-w-16 tabular-nums">
+                          {time(atMinute(gap.startMinuteOfDay ?? 0))}
+                        </span><span class="sr-only">,</span>
+                        <span class="flex-1 tabular-nums whitespace-nowrap">
+                          {duration(gap.minutes)}
+                        </span>
                         <span class="sr-only">. Open in Day in review</span>
                         <ArrowUpRight class="size-4 text-muted-foreground" aria-hidden="true" />
                       </a>

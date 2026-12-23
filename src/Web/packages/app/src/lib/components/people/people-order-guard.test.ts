@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parse } from "svelte/compiler";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { sourceFiles } from "../../test-utils/source-files";
+import { codeRoots, forEachCodeNode } from "../../test-utils/source-parse";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const src = join(here, "../../..");
@@ -198,7 +198,7 @@ const ALLOWED_FLAT_MAPS: Record<string, Entry> = {
     calls: [
       [
         "(points ?? [])",
-        "(point) => point.timestamp && point.mgdl != null ? [{mills: new Date(point.timestamp).getTime(), mgdl: point.mgdl}] : []",
+        "(point) => point.timestamp && point.mgdl != null ? [{mills: new Date(point.timestamp).getTime(), mgdl: point.mgdl, startsRun: point.startsRun}] : []",
       ],
     ],
     reason: "one person's readings, not the list of people",
@@ -276,65 +276,22 @@ function receiverOf(expression: ts.Expression, file: ts.SourceFile): string {
   return plain(root.getText(file)) + methods.join("");
 }
 
-/** The code of a source: a `.ts` file whole, a `.svelte` file as each of its script blocks. */
-function codeOf(fileName: string, text: string): string[] {
-  return fileName.endsWith(".svelte") ? scriptsOf(text).map((script) => script.code) : [text];
-}
-
-/** The module and instance scripts of a `.svelte` file, with where each lies in its text. */
-function scriptsOf(text: string): { start: number; end: number; code: string }[] {
-  const ast = parse(text, { modern: true });
-  return [ast.module, ast.instance].flatMap((script) =>
-    script
-      ? [
-          {
-            start: script.start,
-            end: script.end,
-            code: text.slice(
-              text.indexOf(">", script.attributes.at(-1)?.end ?? script.start) + 1,
-              text.lastIndexOf("</script", script.end)
-            ),
-          },
-        ]
-      : []
-  );
-}
-
-/** The calls of `methods` in a source, read from its syntax tree. */
+/** The calls of `methods` in a source, read from its syntax tree: a `.svelte` file's markup too. */
 function callsIn(fileName: string, text: string, methods: readonly string[]): Call[] {
   const calls: Call[] = [];
-  for (const code of codeOf(fileName, text)) {
-    const file = ts.createSourceFile("source.ts", code, ts.ScriptTarget.Latest, true);
-    const visit = (node: ts.Node) => {
-      if (
-        ts.isCallExpression(node) &&
-        ts.isPropertyAccessExpression(node.expression) &&
-        methods.includes(node.expression.name.text)
-      )
-        calls.push({
-          method: node.expression.name.text,
-          receiver: receiverOf(node.expression.expression, file),
-          predicate: plain(node.arguments.map((argument) => argument.getText(file)).join(", ")),
-        });
-      ts.forEachChild(node, visit);
-    };
-    visit(file);
-  }
+  forEachCodeNode(codeRoots(fileName, text), (node, { file }) => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      methods.includes(node.expression.name.text)
+    )
+      calls.push({
+        method: node.expression.name.text,
+        receiver: receiverOf(node.expression.expression, file),
+        predicate: plain(node.arguments.map((argument) => argument.getText(file)).join(", ")),
+      });
+  });
   return calls;
-}
-
-/**
- * What a `.svelte` file's markup, outside its scripts, calls of `methods`: expressions there are
- * not parsed.
- */
-function markupCallsIn(fileName: string, text: string, methods: readonly string[]): string[] {
-  if (!fileName.endsWith(".svelte")) return [];
-  const markup = scriptsOf(text)
-    .sort((a, b) => b.start - a.start)
-    .reduce((rest, script) => rest.slice(0, script.start) + rest.slice(script.end), text);
-  return [...markup.matchAll(new RegExp(`\\.(${methods.join("|")})\\(`, "g"))].map(
-    (match) => match[0]
-  );
 }
 
 const describeCall = (call: Call) => `${call.receiver}.${call.method}(${call.predicate})`;
@@ -361,10 +318,7 @@ function found(
 ): Record<string, string[]> {
   return Object.fromEntries(
     sources.flatMap((file) => {
-      const calls = [
-        ...callsIn(file.path, file.text, methods).map(describeCall),
-        ...markupCallsIn(file.path, file.text, methods).map((call) => `markup ${call}`),
-      ];
+      const calls = callsIn(file.path, file.text, methods).map(describeCall);
       return calls.length > 0 ? [[file.path, calls.sort()]] : [];
     })
   );
@@ -422,7 +376,7 @@ describe("the guard compares the page's calls with its allowlist both ways", () 
 
     expect(found(["filter"], [...files, extra])).toEqual({
       ...allowed,
-      [extra.path]: ["markup .filter("],
+      [extra.path]: ["rows.filter(isFlagged)"],
     });
   });
 
@@ -506,12 +460,24 @@ describe("the guard reads calls from the syntax, not from the lines", () => {
     expect(callsIn("note.ts", text, [...NARROWING, ...ORDERING])).toEqual([]);
   });
 
-  it("names a call in the markup of a Svelte file, which it does not parse", () => {
+  it("finds a call in markup by its receiver and predicate, as it finds one in a script", () => {
     const markup = `<script lang="ts">let shown = $state([]);</script>
-{#each people.filter((person) => person.id) as person}{person.name}{/each}`;
+{#each people.filter((person) => !band.includes(person)) as person}{person.name}{/each}
+<p class={rows.filter(isFlagged).length}>people.sort() {rows.length}</p>
+<!-- people.sort() -->`;
 
-    expect(markupCallsIn("Page.svelte", markup, NARROWING)).toEqual([".filter("]);
-    expect(markupCallsIn("page.ts", markup, NARROWING)).toEqual([]);
+    expect(callsIn("Page.svelte", markup, [...NARROWING, ...ORDERING])).toEqual([
+      FILTER,
+      { method: "filter", receiver: "rows", predicate: "isFlagged" },
+    ]);
+    expect(callsIn("Page.svelte", markup, NARROWING).map(describeCall)).toEqual(
+      callsIn(
+        "Page.ts",
+        `people.filter((person) => !band.includes(person));
+rows.filter(isFlagged);`,
+        NARROWING
+      ).map(describeCall)
+    );
   });
 
   it("reads a script block whose attribute holds a greater-than sign", () => {
@@ -522,8 +488,8 @@ describe("the guard reads calls from the syntax, not from the lines", () => {
 
     expect(callsIn("Page.svelte", text, NARROWING)).toEqual([
       { method: "filter", receiver: "rows", predicate: "(row) => row.ok" },
+      { method: "filter", receiver: "rows", predicate: "isFlagged" },
     ]);
-    expect(markupCallsIn("Page.svelte", text, NARROWING)).toEqual([".filter("]);
   });
 
   it("reads the script blocks of a Svelte file, the module script as well", () => {

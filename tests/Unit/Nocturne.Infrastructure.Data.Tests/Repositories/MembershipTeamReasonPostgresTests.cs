@@ -20,7 +20,8 @@ namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 /// A membership holding a team's reason beside its direct one, or only a team's, on PostgreSQL under the
 /// runtime role. The team reasons are written straight to the tables, with the staff rows they stand on,
 /// and projected by the startup check. The direct reason's writers change only it and refuse a
-/// member who holds none; the team entry points name the team and never read as the member leaving.
+/// member who holds none; the team entry points name the team and never read as the member leaving. A keep of a
+/// device credential reads the keeper's direct reason under their lock, and a team's reason does not stand in for it.
 /// </summary>
 [Trait("Category", "Integration")]
 public class MembershipTeamReasonPostgresTests(MembershipTeamReasonPostgresTests.Database database)
@@ -67,7 +68,7 @@ public class MembershipTeamReasonPostgresTests(MembershipTeamReasonPostgresTests
     }
 
     private static Task<Guid> NewSubjectAsync(SuppliedContextFactory factory, string name) =>
-        new SubjectRepository(factory, AccountLinkRoutes.Off).CreateAsync(new NewSubject(name), Ct);
+        new SubjectRepository(factory, AccountLinkRoutes.Off, time: TimeProvider.System).CreateAsync(new NewSubject(name), Ct);
 
     /// <summary>A team named <paramref name="name"/> with access to <paramref name="tenant"/>; returns the access.</summary>
     private async Task<(Guid Team, Guid Access)> TeamAccessAsync(Guid tenant, string name)
@@ -317,7 +318,7 @@ public class MembershipTeamReasonPostgresTests(MembershipTeamReasonPostgresTests
         var audit = await AuditCountAsync(site);
 
         (await OwnerGuardedWrites.RemoveMemberUnlessLastOwnerAsync(site.Factory, AccountLinkRoutes.Off, site.Tenant, member, MembershipEndHow.Removed, Now, Ct))
-            .Outcome.Should().Be(OwnerGuardedChange.FromTeam);
+            .Should().Be(new DirectReasonRemoval(OwnerGuardedChange.FromTeam, MembershipKept: false, AccessEndLoweredTo: null));
         (await OwnerGuardedWrites.SetAccessEndUnlessOwnerAsync(site.Factory, AccountLinkRoutes.Off, site.Tenant, member, Ends, Now, Ct)).Should().Be(OwnerGuardedChange.FromTeam);
         (await OwnerGuardedWrites.ReplaceRolesUnlessLastOwnerAsync(site.Factory, AccountLinkRoutes.Off, site.Tenant, member, [site.CaretakerRole], [site.ViewerRole], Now, Ct))
             .Should().Be(OwnerGuardedChange.FromTeam);
@@ -362,6 +363,34 @@ public class MembershipTeamReasonPostgresTests(MembershipTeamReasonPostgresTests
         var record = (await site.Members.GetMemberAsync(site.Tenant, member, Ct))!;
         record.DirectReason!.LimitTo24Hours.Should().BeTrue();
         record.LimitTo24Hours.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false, null, null, null)]
+    [InlineData(true, null, 0, 0)]
+    [InlineData(true, 0, 10, null)]
+    [InlineData(true, 10, 0, 0)]
+    public async Task Removing_a_direct_reason_reports_the_end_it_lowered_the_membership_to_and_none_when_it_moved_nothing(
+        bool teamToo, int? directEndsInDays, int? teamEndsInDays, int? loweredToInDays)
+    {
+        var site = await SiteAsync("remove-direct-lowered");
+        var subject = await NewSubjectAsync(site.Factory, "remove-direct-lowered-member");
+        var directEnds = directEndsInDays is { } d ? Ends.AddDays(d) : (DateTime?)null;
+        (await site.Members.AddMemberAsync(
+                new NewTenantMember(site.Tenant, subject, [site.ViewerRole], AccessEndsAt: directEnds) { How = MembershipJoinHow.Direct, By = null },
+                Ct))
+            .Should().BeTrue();
+        if (teamToo)
+        {
+            var (_, access) = await TeamAccessAsync(site.Tenant, "remove-direct-lowered team");
+            await TeamReasonAsync(site, subject, access, site.CaretakerRole, endsAt: teamEndsInDays is { } t ? Ends.AddDays(t) : null);
+        }
+
+        var member = (await site.Members.FindMemberAsync(site.Tenant, subject, Ct))!.Id;
+
+        (await OwnerGuardedWrites.RemoveMemberUnlessLastOwnerAsync(site.Factory, AccountLinkRoutes.Off, site.Tenant, member, MembershipEndHow.Removed, Now, Ct))
+            .Should().Be(new DirectReasonRemoval(
+                OwnerGuardedChange.Changed, teamToo, loweredToInDays is { } l ? Ends.AddDays(l) : null));
     }
 
     [Fact]
@@ -507,6 +536,68 @@ public class MembershipTeamReasonPostgresTests(MembershipTeamReasonPostgresTests
         (await RowStateAsync(deletedMember)).Should().Be("absent");
         (await ReadAsync($"SELECT count(*)::text FROM tenant_member_reasons WHERE tenant_member_id IN ('{resetMember}', '{deletedMember}')"))
             .Should().Equal("0");
+    }
+
+    /// <summary>
+    /// Runs <see cref="MemberCreations.LockKeeperAsync"/> for <paramref name="keeper"/> at <paramref name="at"/> in a
+    /// transaction, and returns how many membership locks it then held.
+    /// </summary>
+    private async Task<int> LockKeeperAsync(Site site, Guid keeper, bool readAsMember, DateTime at)
+    {
+        await using var unit = DbUnitOfWork.Own(Context(site.Tenant));
+        await using var held = await unit.Context.Database.BeginTransactionAsync();
+        await MemberCreations.LockKeeperAsync(unit, keeper, readAsMember, at, Ct);
+        return await unit.Context.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value" FROM pg_locks
+             WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND classid = {(long)MembershipLock.Class}
+            """).SingleAsync();
+    }
+
+    [Fact]
+    public async Task A_keeper_whose_direct_reason_has_no_end_keeps_under_their_membership_lock_beside_a_teams_reason()
+    {
+        var site = await SiteAsync("keep-open");
+        var (keeper, _, _) = await MixedAsync(site, "keep-open-member");
+
+        (await LockKeeperAsync(site, keeper, readAsMember: true, Now)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_keeper_whose_direct_reason_has_an_end_is_refused_though_their_teams_reason_has_none()
+    {
+        var site = await SiteAsync("keep-ending");
+        var (keeper, member, _) = await MixedAsync(site, "keep-ending-member");
+        (await OwnerGuardedWrites.SetAccessEndUnlessOwnerAsync(site.Factory, AccountLinkRoutes.Off, site.Tenant, member, Ends, Now, Ct))
+            .Should().Be(OwnerGuardedChange.Changed);
+
+        foreach (var at in new[] { Now, Ends.AddDays(1) })
+        {
+            await FluentActions.Awaiting(() => LockKeeperAsync(site, keeper, readAsMember: true, at))
+                .Should().ThrowAsync<MemberAccessChangedException>($"the direct reason ends, read at {at:O}");
+        }
+    }
+
+    [Fact]
+    public async Task A_keeper_read_as_a_member_with_no_direct_reason_or_no_membership_is_refused()
+    {
+        var site = await SiteAsync("keep-gone");
+        var (teamOnly, _, _) = await TeamOnlyAsync(site, "keep-gone-team");
+        var outsider = await NewSubjectAsync(site.Factory, "keep-gone-outsider");
+
+        foreach (var keeper in new[] { teamOnly, outsider })
+        {
+            await FluentActions.Awaiting(() => LockKeeperAsync(site, keeper, readAsMember: true, Now))
+                .Should().ThrowAsync<MemberAccessChangedException>();
+        }
+    }
+
+    [Fact]
+    public async Task A_keeper_never_read_as_a_member_keeps_under_their_lock_with_no_membership()
+    {
+        var site = await SiteAsync("keep-platform");
+        var outsider = await NewSubjectAsync(site.Factory, "keep-platform-outsider");
+
+        (await LockKeeperAsync(site, outsider, readAsMember: false, Now)).Should().Be(1);
     }
 
     private async Task<List<string>> ReadAsync(string sql)

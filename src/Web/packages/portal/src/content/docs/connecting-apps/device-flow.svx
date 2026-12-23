@@ -34,7 +34,7 @@ your app registers itself by calling a single endpoint.
 
 ```typescript
 const response = await fetch(
-  "https://your-nocturne-instance.com/api/oauth/register",
+  "https://nocturne.example.com/api/oauth/register",
   {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -70,7 +70,7 @@ and the scopes your app needs:
 
 ```typescript
 const deviceResponse = await fetch(
-  "https://your-nocturne-instance.com/api/oauth/device",
+  "https://nocturne.example.com/api/oauth/device",
   {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -170,7 +170,7 @@ Use the access token as a Bearer token in the `Authorization` header:
 
 ```typescript
 const entries = await fetch(
-  "https://your-nocturne-instance.com/api/v4/glucose/sensor",
+  "https://nocturne.example.com/api/v4/glucose/sensor",
   {
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -189,7 +189,7 @@ expires, use the refresh token to get a new pair:
 
 ```typescript
 const refreshResponse = await fetch(
-  "https://your-nocturne-instance.com/api/oauth/token",
+  "https://nocturne.example.com/api/oauth/token",
   {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -202,14 +202,20 @@ const refreshResponse = await fetch(
 );
 
 const { access_token, refresh_token } = await refreshResponse.json();
-// Store BOTH new tokens; the old refresh token is now invalid
+// Store BOTH new tokens, and discard the old refresh token
 ```
 
 <Callout type="danger" title="Refresh tokens rotate">
 
-  Each refresh returns a <strong>new</strong> refresh token and invalidates the old one.
-  Always store the latest refresh token. If you replay an old refresh token,
-  the entire grant is revoked for security and the user will need to re-authorize.
+  Each refresh returns a <strong>new</strong> refresh token. Store it before you use it, and
+  discard the old one. If you use the new token and then send the old one again, Nocturne revokes
+  the entire grant for security, and the user must authorize your app again.
+
+  If the answer to a refresh does not arrive, send the refresh again with the token you have.
+  It works until one of its replacements is used. Keep only the tokens from the last
+  refresh that you sent: Nocturne retires the replacements that it gave before.
+
+  Do not revoke the old token after a refresh. That can sign your app out.
 
 </Callout>
 
@@ -218,7 +224,7 @@ const { access_token, refresh_token } = await refreshResponse.json();
 When the user signs out or disconnects your app, revoke the token:
 
 ```typescript
-await fetch("https://your-nocturne-instance.com/api/oauth/revoke", {
+await fetch("https://nocturne.example.com/api/oauth/revoke", {
   method: "POST",
   headers: { "Content-Type": "application/x-www-form-urlencoded" },
   body: new URLSearchParams({

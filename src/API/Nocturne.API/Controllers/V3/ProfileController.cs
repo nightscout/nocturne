@@ -5,7 +5,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
-using Nocturne.Core.Constants;
+using Nocturne.API.Filters;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Legacy;
@@ -56,24 +56,6 @@ public class ProfileController : BaseV3Controller<Profile>
     }
 
     /// <summary>
-    /// When a search's answer last changed: the newest write to any table a profile is read from,
-    /// deleted rows included, and at least the newest served stamp. A document's own stamp can go
-    /// down (deleting the newest version of a store it joins leaves the older one's), so the served
-    /// stamps alone would answer a conditional GET with 304 over a changed document. With no write
-    /// recorded, the served stamps.
-    /// </summary>
-    private async Task<DateTimeOffset?> SearchLastModifiedAsync(
-        IReadOnlyCollection<Profile> profiles, CancellationToken ct)
-    {
-        var served = GetLastModified(profiles.Cast<object>());
-        if (await _collections.LastModifiedAsync(ApplicationConstants.ApiRoutes.Native.Profile, ct) is not { } stamp)
-            return served;
-
-        var written = new DateTimeOffset(DateTime.SpecifyKind(stamp, DateTimeKind.Utc));
-        return served is { } newest && newest > written ? newest : written;
-    }
-
-    /// <summary>
     /// Get profiles with V3 API features including pagination, field selection, and advanced filtering
     /// </summary>
     /// <returns>V3 profiles collection response</returns>
@@ -99,11 +81,15 @@ public class ProfileController : BaseV3Controller<Profile>
 
         var profilesList = profiles.ToList();
 
-        var lastModified = await SearchLastModifiedAsync(profilesList, cancellationToken);
+        // The served stamps alone can go down (deleting the newest version of a store a document joins leaves the
+        // older one's), which would answer 304 over a changed document.
+        var change = await _collections.ProfileChangeAsync(cancellationToken);
+        DateTimeOffset? written = change.At is { } at ? new DateTimeOffset(DateTime.SpecifyKind(at, DateTimeKind.Utc)) : null;
+        var lastModified = new[] { GetLastModified(profilesList), written }.Max();
 
-        if (lastModified.HasValue && ShouldReturn304(lastModified.Value, parameters))
+        if (!change.Unreadable && lastModified.HasValue && ShouldReturn304(lastModified.Value, parameters))
         {
-            return StatusCode(304);
+            return this.NotModified();
         }
 
         _logger.LogDebug(
@@ -113,11 +99,15 @@ public class ProfileController : BaseV3Controller<Profile>
 
         // CreateV3CollectionResponse returns the {status, result} envelope IActionResult;
         // wrapping it in Ok(...) again would serialize the ActionResult object itself.
-        return (ActionResult)CreateV3CollectionResponse(
+        var response = (ActionResult)CreateV3CollectionResponse(
             profilesList.Select(p => ToV3Document(p, p.Id)).ToList(),
             parameters,
             lastModified
         );
+        // CreateV3CollectionResponse sends one for the ETag that AAPS cannot read a search without.
+        if (change.Unreadable)
+            Response.Headers.Remove("Last-Modified");
+        return response;
     }
 
     /// <summary>
@@ -186,27 +176,38 @@ public class ProfileController : BaseV3Controller<Profile>
         if (profile == null)
             return await ProfileMissingAsync(id, cancellationToken);
 
-        var parameters = ParseV3QueryParameters(readSort: false); // Apply field selection if specified
+        var parameters = ParseV3QueryParameters(isSearch: false); // Apply field selection if specified
         var result = ApplyFieldSelection(new[] { ToV3Document(profile, profile.Id) }, parameters.Fields)
             .FirstOrDefault();
 
         _logger.LogDebug("Successfully returned profile with ID {Id}", id);
 
+        // No Last-Modified and no 304: see DocumentNotModified.
         return CreateV3SuccessResponse(result!);
     }
 
     /// <summary>
-    /// Create new profiles with V3 format and deduplication support
+    /// Create new profiles with V3 format and deduplication support. A single document whose identifier
+    /// (<c>identifier</c>, else <c>_id</c>) names a stored profile replaces it, as a PUT does: the stores it
+    /// no longer carries are deleted, and the answer is 200 with <c>isDeduplication</c>. An array replaces each
+    /// stored profile its documents name in the same way, whether by the id they were served under or by the stored
+    /// one, and is answered 201 with the documents as written.
     /// </summary>
     /// <param name="profileData">Profile data to create (single object or array)</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>The <see cref="V3CreateResponse"/> for one document; the created profiles for an array.</returns>
+    /// <response code="200">The document replaced the stored profile its identifier names, or names a deleted one.</response>
+    /// <response code="400">The document changes a field the client may not modify of the profile it replaces, or carries no store to write, unless it names a deleted profile.</response>
+    /// <response code="422">The profile it replaces is read-only.</response>
     [HttpPost]
+    [V3UploadDate]
     [Authorize]
     [RequireScope(Scope.TherapyReadWrite)]
     [NightscoutEndpoint("/api/v3/profile")]
     [ProducesResponseType(typeof(V3CreateResponse), 201)]
+    [ProducesResponseType(typeof(V3CreateResponse), 200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 422)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
     public async Task<ActionResult> CreateProfile(
@@ -225,13 +226,25 @@ public class ProfileController : BaseV3Controller<Profile>
             );
         }
 
-        // Process each profile (date parsing, validation, etc.)
+        foreach (var profile in profiles)
+        {
+            // The identifier and created_at fills read these before the service purifies the record.
+            _documentProcessingService.SanitizeNamed(profile, ["_id", "created_at", "defaultProfile"]);
+        }
+
+        var mintsId = profiles is [var only] && string.IsNullOrEmpty(only.Id) && MomentOf(only) is null;
+
         foreach (var profile in profiles)
         {
             ProcessProfileForCreation(profile);
         }
 
-        // Create profiles with deduplication support
+        if (!mintsId
+            && profileData.ValueKind == JsonValueKind.Object
+            && profiles is [{ IsValid: not false } sent]
+            && await DeduplicateAsync(profileData, sent, cancellationToken) is { } answer)
+            return answer;
+
         var createdProfiles = await _writeService.CreateProfilesAsync(
             profiles,
             cancellationToken
@@ -244,11 +257,46 @@ public class ProfileController : BaseV3Controller<Profile>
             return StatusCode(201, createdProfiles.ToArray());
         }
 
+        if (createdProfiles.Count == 0)
+            return NothingToWrite();
+
         if (createdProfiles.Invalidated is [var invalidated])
             return V3Deduplicated(invalidated.Id, srvModified: null);
 
         var created = createdProfiles.First();
+        if (createdProfiles.SkippedDeleted > 0)
+            return V3Deduplicated(created.Id, srvModified: null);
+
         return V3Created(nameof(GetProfileById), created.Id);
+    }
+
+    /// <summary>
+    /// The answer to a create whose <paramref name="sent"/> identifier names a live profile: the PUT's refusal
+    /// of a change to a field the client may not modify, else the replace a PUT makes, answered as a
+    /// deduplication. Null when no live profile answers, and the create goes on.
+    /// </summary>
+    /// <remarks>
+    /// A document its user deleted is refused by the rule in <see cref="Nocturne.API.Services.V4.ProfileDecomposer.WriteStoresAsync"/>, and the
+    /// create answers that refusal as a deduplication.
+    /// </remarks>
+    private async Task<ActionResult?> DeduplicateAsync(JsonElement body, Profile sent, CancellationToken ct)
+    {
+        var id = sent.Id!;
+        if (await _projectionService.GetProfileByIdAsync(id, ct) is not { } stored)
+            return null;
+
+        if (UnwrittenUpdateAnswer(
+                V3Collection.Profile, body, ToV3Document(stored, stored.Id), id, replace: true, deduplication: true) is { } refused)
+            return refused;
+
+        _documentProcessingService.PurifyDocument(sent);
+        if (await _writeService.UpdateProfileAsync(id, sent, ct) is not { } updated)
+            return await ProfileMissingAsync(id, ct);
+
+        if (updated.NothingToWrite)
+            return NothingToWrite();
+
+        return V3Deduplicated(stored.Id, (updated.ReadBack ?? stored).SrvModified);
     }
 
     /// <summary>
@@ -258,14 +306,19 @@ public class ProfileController : BaseV3Controller<Profile>
     /// <param name="profile">Updated profile data</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns><c>{"status": 200, "lastModified": ...}</c> on success</returns>
+    /// <response code="400">The body is invalid, or changes a field the client may not modify, such as <c>date</c> or <c>isValid</c>.</response>
     [HttpPut("{id}")]
+    [V3UploadDate]
     [Authorize]
+    [BufferRequestBody]
     [RequireScope(Scope.TherapyReadWrite)]
     [NightscoutEndpoint("/api/v3/profile/{id}")]
     [ProducesResponseType(200)]
+    [ProducesResponseType(412)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
     [ProducesResponseType(410)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 422)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
     public async Task<ActionResult> UpdateProfile(
@@ -289,9 +342,17 @@ public class ProfileController : BaseV3Controller<Profile>
             );
         }
 
-        if (profile.IsValid == false)
-            return IsValidImmutable();
+        var stored = await _projectionService.GetProfileByIdAsync(id, cancellationToken);
+        if (stored is null && profile.IsValid == false)
+            return ImmutableFieldRefusal("isValid");
 
+        if (stored is not null
+            && UnwrittenUpdateAnswer(
+                V3Collection.Profile, await SentBodyAsync(cancellationToken),
+                ToV3Document(stored, stored.Id), id, replace: true) is { } refused)
+            return refused;
+
+        _documentProcessingService.PurifyDocument(profile);
         ProcessProfileForCreation(profile);
 
         var updatedProfile = await _writeService.UpdateProfileAsync(
@@ -303,10 +364,16 @@ public class ProfileController : BaseV3Controller<Profile>
         if (updatedProfile == null)
             return await ProfileMissingAsync(id, cancellationToken);
 
+        if (updatedProfile.NothingToWrite)
+            return NothingToWrite();
+
         _logger.LogDebug("Successfully updated profile with ID {Id}", id);
 
         return V3Replaced();
     }
+
+    private ActionResult NothingToWrite() =>
+        CreateV3ErrorResponse(400, "Invalid request body", ProfileUpdate.NothingToWriteMessage);
 
     /// <summary>
     /// Delete a profile by ID
@@ -346,76 +413,60 @@ public class ProfileController : BaseV3Controller<Profile>
         V3MissingAsync(_projectionService.GetProfileTombstonesAsync(id, ct), "Profile not found", $"Profile with ID '{id}' was not found");
 
     /// <summary>
-    /// Process profile for creation/update (date parsing, validation, etc.)
-    /// Follows the legacy API v3 behavior exactly
+    /// Fills what a v3 create or replace of a profile may leave out: the id, <c>created_at</c> and the store.
     /// </summary>
-    /// <param name="profile">Profile to process</param>
     private void ProcessProfileForCreation(Profile profile)
     {
-        // Generate identifier if not present (legacy behavior)
         if (string.IsNullOrEmpty(profile.Id))
         {
             profile.Id = GenerateIdentifier(profile);
         }
 
-        // Ensure profile has required properties for V3 compatibility
         if (string.IsNullOrEmpty(profile.CreatedAt))
         {
             profile.CreatedAt = IsoTimestamp.Format(DateTime.UtcNow);
         }
 
-        // Validate profile structure
-        if (profile.Store == null)
-        {
-            profile.Store = new Dictionary<string, ProfileData>();
-        }
+        profile.Store ??= new Dictionary<string, ProfileData>();
     }
 
     /// <summary>
-    /// Generate identifier for profile following legacy API v3 logic
-    /// Uses created_at for profile deduplication fallback
+    /// The id of a profile posted without one, which the profile store deduplicates on. Upstream
+    /// deduplicates a v3 profile on the moment it names, its <c>created_at</c> (else its <c>date</c>), so
+    /// a profile naming one gets the id <see cref="MongoObjectId.Derive"/> makes of that moment and its
+    /// <c>defaultProfile</c>; the name narrows upstream's rule, so two profiles of one moment that name
+    /// different defaults stay two documents. One naming no moment gets a fresh id.
     /// </summary>
-    /// <param name="profile">Profile record</param>
-    /// <returns>Generated identifier</returns>
-    private string GenerateIdentifier(Profile profile)
-    {
-        // Legacy API v3 uses created_at for profile deduplication
-        var identifierParts = new List<string>();
+    private static string GenerateIdentifier(Profile profile) =>
+        MomentOf(profile) is { } at
+            ? MongoObjectId.Derive($"v3/profile\0{IsoTimestamp.Format(at)}\0{profile.DefaultProfile}")
+            : MongoObjectId.NewObjectId();
 
-        if (
-            UploaderTimestamp.TryParse(profile.CreatedAt, out var parsedDate)
-        )
-        {
-            identifierParts.Add(IsoTimestamp.Format(parsedDate.UtcDateTime));
-        }
+    /// <summary>The moment a profile names: its <c>created_at</c>, else its <c>date</c>; null when it names none.</summary>
+    private static DateTime? MomentOf(Profile profile) =>
+        UploaderTimestamp.TryParse(profile.CreatedAt, out var createdAt)
+            ? createdAt.UtcDateTime
+            : profile.Date is > 0 and var mills && mills <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds()
+                ? DateTimeOffset.FromUnixTimeMilliseconds(mills).UtcDateTime
+                : null;
 
-        // Add profile name if available for better identification
-        if (!string.IsNullOrEmpty(profile.DefaultProfile))
-        {
-            identifierParts.Add(profile.DefaultProfile);
-        }
-
-        // If we have identifying parts, create a hash-based identifier
-        if (identifierParts.Any())
-        {
-            var combined = string.Join("-", identifierParts);
-            return $"profile-{combined.GetHashCode():X}";
-        }
-
-        // Fallback to GUID for unique identification
-        return Guid.CreateVersion7().ToString();
-    }
+    /// <summary>
+    /// A profile as its client sent it, keyed on its <c>identifier</c> when it has one and else on its <c>_id</c>,
+    /// as Nightscout identifies a v3 document.
+    /// </summary>
+    private static Profile? ReadProfile(JsonElement document) =>
+        NightscoutJsonBody.ReadObject<Profile>(document, (profile, identifier) => profile.Id = identifier);
 
     /// <summary>
     /// Parse create request from JsonElement for Profile objects
     /// </summary>
     /// <param name="jsonElement">JsonElement containing profile data (single object or array)</param>
     /// <returns>Collection of Profile objects</returns>
-    private IEnumerable<Profile> ParseCreateRequestFromJsonElement(JsonElement jsonElement)
+    private List<Profile> ParseCreateRequestFromJsonElement(JsonElement jsonElement)
     {
         try
         {
-            return NightscoutJsonBody.ReadObjects<Profile>(jsonElement) ?? [];
+            return NightscoutJsonBody.ReadObjects(jsonElement, ReadProfile) ?? [];
         }
         catch (JsonException ex)
         {

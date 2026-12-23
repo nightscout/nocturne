@@ -350,7 +350,7 @@ public class ExcursionTrackerSeamTests
 
 /// <summary>
 /// In-memory <see cref="IAlertTrackerRepository"/> that records each write and whether it ran
-/// inside <see cref="ExecuteInTransactionAsync{T}"/>.
+/// inside a transaction.
 /// </summary>
 internal sealed class RecordingTrackerRepository(params AlertRule[] rules) : IAlertTrackerRepository
 {
@@ -383,7 +383,7 @@ internal sealed class RecordingTrackerRepository(params AlertRule[] rules) : IAl
         Task.FromResult(_rules.GetValueOrDefault(alertRuleId));
 
     public Task<AlertExcursion> CreateExcursionAsync(
-        Guid alertRuleId, DateTime startedAt, DateTime? silencedAt, DateTime? renotifyFrom,
+        Guid alertRuleId, DateTime startedAt, ExcursionSilence? silence, DateTime? renotifyFrom,
         CancellationToken ct = default)
     {
         Write("create");
@@ -409,6 +409,15 @@ internal sealed class RecordingTrackerRepository(params AlertRule[] rules) : IAl
         return Task.CompletedTask;
     }
 
+    public Task WatchExcursionAsync(
+        Guid excursionId, ExcursionAnswer read, DateTime? watchedUntil, CancellationToken ct = default) =>
+        throw new NotSupportedException("no excursion here is answered");
+
+    public Task<Guid?> EndAcknowledgementAsync(
+        Guid excursionId, ExcursionAnswer read, DateTime endedAt, DateTime mutedBy, bool renotify, DateTime? renotifyFrom,
+        CancellationToken ct = default) =>
+        throw new NotSupportedException("no excursion here is answered");
+
     public Task ClearHysteresisAsync(Guid excursionId, DateTime? renotifyFrom, CancellationToken ct = default)
     {
         Write("clear_hysteresis");
@@ -416,9 +425,14 @@ internal sealed class RecordingTrackerRepository(params AlertRule[] rules) : IAl
         return Task.CompletedTask;
     }
 
+    public Task<T> ExecuteInTransactionJudgedByCommitAsync<T>(
+        Func<IAlertTrackerRepository, CancellationToken, Task<T>> work,
+        Func<T, bool> standsWithoutCheck,
+        CancellationToken ct = default) =>
+        ExecuteInTransactionAsync(work, ct);
+
     public async Task<T> ExecuteInTransactionAsync<T>(
         Func<IAlertTrackerRepository, CancellationToken, Task<T>> work,
-        Func<IAlertTrackerRepository, T, CancellationToken, Task<bool>>? verifySucceeded = null,
         CancellationToken ct = default)
     {
         Transactions++;

@@ -18,23 +18,29 @@ vi.mock("#lib/api/generated/ouras.generated.remote.js", async () => {
 
 const refreshed = vi.hoisted(() => ({ summary: [] as string[], statuses: 0 }));
 
-vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
-  getConnectorDataSummary: (id: string) => ({
-    refresh: () => {
-      refreshed.summary.push(id);
-      return Promise.resolve();
-    },
-  }),
-}));
+vi.mock("#lib/api/generated/services.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getConnectorDataSummary: (id: string) =>
+      remoteQuery(() => undefined, {
+        refresh: () => {
+          refreshed.summary.push(id);
+        },
+      }),
+  };
+});
 
-vi.mock("#lib/api/generated/configurations.generated.remote.js", () => ({
-  getAllConnectorStatus: () => ({
-    refresh: () => {
-      refreshed.statuses++;
-      return Promise.resolve();
-    },
-  }),
-}));
+vi.mock("#lib/api/generated/configurations.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getAllConnectorStatus: () =>
+      remoteQuery(() => undefined, {
+        refresh: () => {
+          refreshed.statuses++;
+        },
+      }),
+  };
+});
 
 import OuraImportCard from "./OuraImportCard.svelte";
 
@@ -64,7 +70,7 @@ describe("the Oura import card", () => {
   });
 
   it("shows nothing about an import when there is none", async () => {
-    render(OuraImportCard, props);
+    await render(OuraImportCard, props);
 
     await expect.element(page.getByRole("button", { name: "Import" })).toBeVisible();
     await expect.element(page.getByTestId("oura-import-progress")).not.toBeInTheDocument();
@@ -92,17 +98,17 @@ describe("the Oura import card", () => {
                   stepDays: 730,
                 }
           );
-    render(OuraImportCard, props);
+    await render(OuraImportCard, props);
 
     await chooseAndImport();
 
     const progress = page.getByTestId("oura-import-progress");
-    await expect.element(progress).toHaveTextContent(/Importing heart rate readings/);
-    await expect.element(progress).toHaveTextContent(/Heart rate readings: 12,000/);
+    await expect.element(progress).toMatchTextContent(/Importing heart rate readings/);
+    await expect.element(progress).toMatchTextContent(/Heart rate readings: 12,000/);
     await expect.element(page.getByRole("button", { name: "Import" })).toBeDisabled();
     await expect
       .element(page.getByTestId("oura-import-result"), { timeout: 8000 })
-      .toHaveTextContent(/Heart rate readings: 210,240\. Days of steps: 730/);
+      .toMatchTextContent(/Heart rate readings: 210,240\. Days of steps: 730/);
     expect(refreshed.summary).toEqual(["oura"]);
     expect(refreshed.statuses).toBe(1);
   });
@@ -111,7 +117,7 @@ describe("the Oura import card", () => {
     latest = () =>
       Promise.resolve({ ...running, state: OuraImportState.Completed, phase: undefined });
 
-    render(OuraImportCard, props);
+    await render(OuraImportCard, props);
 
     await expect.element(page.getByTestId("oura-import-result")).toBeVisible();
     expect(refreshed.summary).toEqual([]);
@@ -119,7 +125,7 @@ describe("the Oura import card", () => {
 
   it("says a delete is running when the upload is refused for one, and follows no import", async () => {
     upload = () => Promise.reject({ status: 409, body: { message: "delete_running" } });
-    render(OuraImportCard, props);
+    await render(OuraImportCard, props);
 
     await chooseAndImport();
 
@@ -130,7 +136,7 @@ describe("the Oura import card", () => {
   it("finds an import that is already running when the page opens", async () => {
     latest = () => Promise.resolve(running);
 
-    render(OuraImportCard, props);
+    await render(OuraImportCard, props);
 
     await expect.element(page.getByTestId("oura-import-progress")).toBeVisible();
   });
@@ -144,32 +150,32 @@ describe("the Oura import card", () => {
         errorCode: "import_failed",
       });
 
-    render(OuraImportCard, props);
+    await render(OuraImportCard, props);
 
     const partial = page.getByTestId("oura-import-partial");
     await expect
       .element(partial)
-      .toHaveTextContent(/Sleep sessions: 730\. Heart rate readings: 12,000/);
-    await expect.element(partial).toHaveTextContent(/import the same export again/);
+      .toMatchTextContent(/Sleep sessions: 730\. Heart rate readings: 12,000/);
+    await expect.element(partial).toMatchTextContent(/import the same export again/);
   });
 
   it("says the import stopped when the server no longer has the import it followed", async () => {
     let polls = 0;
     latest = () => (++polls < 2 ? Promise.resolve(running) : Promise.reject(notFound));
 
-    render(OuraImportCard, props);
+    await render(OuraImportCard, props);
 
     await expect.element(page.getByTestId("oura-import-progress")).toBeVisible();
     const stopped = page.getByTestId("oura-import-stopped");
     await expect
       .element(stopped, { timeout: 8000 })
-      .toHaveTextContent(/import the same export again/);
+      .toMatchTextContent(/import the same export again/);
     await expect.element(page.getByTestId("oura-import-progress")).not.toBeInTheDocument();
   });
 
   it("says an import is in progress when a second one is refused", async () => {
     upload = () => Promise.reject({ status: 409, body: { message: "import_running" } });
-    render(OuraImportCard, props);
+    await render(OuraImportCard, props);
 
     await chooseAndImport();
 

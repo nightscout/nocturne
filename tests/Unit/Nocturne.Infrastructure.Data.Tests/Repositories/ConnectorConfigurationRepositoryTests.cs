@@ -257,20 +257,22 @@ public class ConnectorConfigurationRepositoryTests : IDisposable
         var attempt = new DateTime(2026, 10, 31, 8, 0, 0, DateTimeKind.Utc);
 
         var failed = await Configurations().RecordHealthAsync("dexcom",
-            new ConnectorHealthUpdate(LastSyncAttempt: attempt, LastErrorMessage: "boom", LastErrorAt: attempt, IsHealthy: false),
+            new ConnectorHealthUpdate(LastSyncAttempt: attempt, LastErrorMessage: "boom", LastErrorReason: ConnectorSyncReason.SignInFailed, LastErrorAt: attempt, IsHealthy: false),
             CancellationToken.None);
 
         failed!.IsHealthy.Should().BeFalse();
         failed.LastErrorMessage.Should().Be("boom");
+        failed.LastErrorReason.Should().Be(ConnectorSyncReason.SignInFailed);
         failed.LastErrorAt.Should().Be(attempt);
         failed.LastSuccessfulSync.Should().BeNull();
 
         var recovered = await Configurations().RecordHealthAsync("dexcom",
-            new ConnectorHealthUpdate(LastSuccessfulSync: attempt.AddMinutes(5), ClearLastErrorMessage: true, ClearLastErrorAt: true, IsHealthy: true),
+            new ConnectorHealthUpdate(LastSuccessfulSync: attempt.AddMinutes(5), ClearLastErrorMessage: true, ClearLastErrorReason: true, ClearLastErrorAt: true, IsHealthy: true),
             CancellationToken.None);
 
         recovered!.IsHealthy.Should().BeTrue();
         recovered.LastErrorMessage.Should().BeNull();
+        recovered.LastErrorReason.Should().BeNull();
         recovered.LastErrorAt.Should().BeNull();
         recovered.LastSyncAttempt.Should().Be(attempt);
         recovered.LastSuccessfulSync.Should().Be(attempt.AddMinutes(5));
@@ -382,6 +384,37 @@ public class ConnectorConfigurationRepositoryTests : IDisposable
 
         Row("glooko").ResumeStateJson.Should().Be(resumeAfter);
         Row("glooko").VendorStateJson.Should().Be(vendorAfter);
+    }
+
+    /// <summary>
+    /// The zones say how history was read. Without them a re-import would read all of it in today's zone.
+    /// </summary>
+    [Fact]
+    public async Task ClearingVendorStateKeepsTheProfileZones()
+    {
+        const string zones = "[{\"Zone\":\"Europe/London\",\"SeenAt\":\"2026-07-20T10:00:00Z\"}]";
+        Seed("glooko", syncCursors: "{\"cgm\":1,\"" + ConnectorVendorStateKeys.ProfileZones + "\":" + zones + "}");
+
+        await Configurations().ClearStateAsync("glooko", ConnectorStateSlots.Vendor, CancellationToken.None);
+
+        JsonNode.DeepEquals(
+                JsonNode.Parse(Row("glooko").VendorStateJson!),
+                JsonNode.Parse("{\"" + ConnectorVendorStateKeys.ProfileZones + "\":" + zones + "}"))
+            .Should().BeTrue();
+    }
+
+    /// <summary>The connector stores nothing while the list does not read, so a purge must be the way out.</summary>
+    [Theory]
+    [InlineData("5")]
+    [InlineData("[]")]
+    [InlineData("[{\"Zone\":\"No/Where\",\"SeenAt\":\"2026-07-20T10:00:00Z\"}]")]
+    public async Task ClearingVendorStateDropsProfileZonesThatDoNotRead(string zones)
+    {
+        Seed("glooko", syncCursors: "{\"" + ConnectorVendorStateKeys.ProfileZones + "\":" + zones + "}");
+
+        await Configurations().ClearStateAsync("glooko", ConnectorStateSlots.Vendor, CancellationToken.None);
+
+        Row("glooko").VendorStateJson.Should().BeNull();
     }
 
     [Fact]

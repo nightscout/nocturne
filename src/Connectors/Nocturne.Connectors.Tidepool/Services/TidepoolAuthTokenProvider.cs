@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -7,6 +8,7 @@ using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Tidepool.Configurations;
 using Nocturne.Connectors.Tidepool.Models;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.Tidepool.Services;
 
@@ -21,11 +23,11 @@ public class TidepoolAuthTokenProvider(
     ITenantAccessor tenantAccessor,
     ILogger<TidepoolAuthTokenProvider> logger,
     IRetryDelayStrategy retryDelayStrategy,
-    TimeProvider? timeProvider = null)
+    TimeProvider timeProvider)
     : AuthTokenProviderBase<TidepoolConnectorConfiguration>(
         httpClient, tokenCache, serverResolver, tenantAccessor, logger, retryDelayStrategy)
 {
-    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly TimeProvider _timeProvider = timeProvider;
 
     /// <summary>
     ///     A session is kept for 23 hours, an upper bound and not Tidepool's own lifetime: Tidepool
@@ -80,6 +82,23 @@ public class TidepoolAuthTokenProvider(
         return (sessionToken, expiresAt, metadata.Count > 0 ? metadata : null);
     }
 
+    /// <summary>
+    ///     The reason in the 403 body of a sign-in whose password was right but whose email address the
+    ///     person has not confirmed yet.
+    /// </summary>
+    private const string NotVerified = "The user hasn't verified this account yet";
+
+    /// <summary>The reason in the 401 body of a sign-in whose password was right but whose account did not load.</summary>
+    private const string ErrorFindingUser = "Error finding user";
+
+    /// <remarks>
+    ///     The answers are those of Tidepool's own server (tidepool-org/shoreline, <c>Login</c> in
+    ///     <c>user/api.go</c>), each with <c>{ "code", "reason" }</c>: 400 without credentials, 401 for a
+    ///     user name and password that match no account, 401 for <see cref="ErrorFindingUser"/>, 403 for
+    ///     <see cref="NotVerified"/> and 500 for other faults. A fault of its identity server gets the
+    ///     same 401 as a wrong password, so the two cannot be told apart. Any other 403 comes from
+    ///     something in front of the server and says nothing about the credentials.
+    /// </remarks>
     private async Task<(string? Token, string? UserId, bool ShouldRetry)> LoginAsync(TidepoolConnectorConfiguration config, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post,
@@ -98,6 +117,11 @@ public class TidepoolAuthTokenProvider(
             // don't burn three attempts with multi-minute backoff — that blocks every other tenant of
             // this connector. Transient errors (5xx, 429) still return true and retry.
             var shouldRetry = await HandleErrorResponseAsync(response, "Tidepool authentication", cancellationToken);
+            var reason = ReadJsonString(await response.Content.ReadAsStringAsync(cancellationToken), "reason");
+            if (response.StatusCode == HttpStatusCode.Forbidden && reason == NotVerified)
+                RecordLoginAnswer(ConnectorSyncReason.SignInAccountActionRequired);
+            else if (response.StatusCode == HttpStatusCode.Forbidden || reason == ErrorFindingUser)
+                RecordLoginAnswer(credentialsRefused: false);
             return (null, null, shouldRetry);
         }
 

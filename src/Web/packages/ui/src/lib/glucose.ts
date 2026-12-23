@@ -66,17 +66,25 @@ export function formatGlucoseValue(mgdl: number, units: GlucoseUnits): number {
   return Math.round(value);
 }
 
+/** Places a glucose value is written to: one in mmol/L, none in mg/dL. */
+const glucoseDigits = (units: GlucoseUnits) => (units === "mmol" ? 1 : 0);
+
 /**
- * A glucose value as text in the locale, with mmol/L always to one place ("3.0", "10.0") so
- * a threshold reads the same wherever it is written. {@link formatGlucoseValue} gives a number,
- * which drops a trailing zero.
+ * A glucose value already in display units as text in the locale, with mmol/L always to one place
+ * ("3.0", "10.0") so a threshold reads the same wherever it is written. {@link formatGlucoseValue}
+ * gives a number, which drops a trailing zero.
  */
-export function formatGlucoseText(mgdl: number, units: GlucoseUnits, locale: string): string {
-  const digits = units === "mmol" ? 1 : 0;
-  return formatGlucoseValue(mgdl, units).toLocaleString(locale, {
+export function formatDisplayGlucoseText(value: number, units: GlucoseUnits, locale: string): string {
+  const digits = glucoseDigits(units);
+  return value.toLocaleString(locale, {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   });
+}
+
+/** A glucose value in mg/dL as text in the locale, in the display units. */
+export function formatGlucoseText(mgdl: number, units: GlucoseUnits, locale: string): string {
+  return formatDisplayGlucoseText(formatGlucoseValue(mgdl, units), units, locale);
 }
 
 /** The two edges of a glucose range as an en-dash range, with no unit: "3.9–10.0" or "70–180". */
@@ -99,19 +107,51 @@ export function formatGlucoseRangeText(
   return `${formatGlucoseEdges(lowMgdl, highMgdl, units, locale)} ${getUnitLabel(units)}`;
 }
 
-/** Format a glucose delta for display, with a leading +/- sign by default. Empty when there is no delta. */
+/**
+ * A glucose delta as text in the locale, to the places a glucose value has. A sign shows on a rise
+ * by default, and on a fall always; zero has none. Empty when there is no delta.
+ */
 export function formatGlucoseDelta(
   deltaMgdl: number | null | undefined,
   units: GlucoseUnits,
+  locale: string,
   includeSign: boolean = true,
 ): string {
   if (deltaMgdl == null) return "";
-  const value = convertToDisplayUnits(deltaMgdl, units);
-  const sign = includeSign && value > 0 ? "+" : "";
-  if (units === "mmol") {
-    return `${sign}${value.toFixed(1)}`;
-  }
-  return `${sign}${Math.round(value)}`;
+  const digits = glucoseDigits(units);
+  return new Intl.NumberFormat(locale, {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+    signDisplay: "exceptZero",
+  })
+    .formatToParts(convertToDisplayUnits(deltaMgdl, units))
+    .filter((part) => includeSign || part.type !== "plusSign")
+    .map((part) => part.value)
+    .join("");
+}
+
+/**
+ * How old a glucose reading may be and still be shown as current, for a client the server has not
+ * answered yet. The server owns the number and serves it as the summary's `staleAfterMills`. Must
+ * equal `GlucoseConstants.StaleAfterMinutes`; `GlucoseMirrorTests` fails if it does not.
+ */
+export const STALE_AFTER_MINUTES = 12;
+
+/** The age past which a reading is stale: the served one, else {@link STALE_AFTER_MINUTES}. */
+export function staleAfterMs(served?: number | null): number {
+  return served != null && served > 0 ? served : STALE_AFTER_MINUTES * 60_000;
+}
+
+/**
+ * Whether a reading is too old to show as current. A reading exactly at the limit is not, and one
+ * with no time is.
+ */
+export function isReadingStale(
+  mills: number | null | undefined,
+  now: number,
+  served?: number | null
+): boolean {
+  return mills == null || now - mills > staleAfterMs(served);
 }
 
 /** Human-readable unit label. */
@@ -218,17 +258,6 @@ export function directionArrowCount(direction: string | null | undefined): numbe
   const name = canonicalDirection(direction);
   if (!(name in DIRECTION_ROTATIONS)) return 0;
   return DIRECTION_ARROW_COUNTS[name] ?? 1;
-}
-
-/**
- * Convert a 5-minute glucose delta to a Dexcom-style trend chevron angle.
- * 0° = steady (chevron points right), negative = up, positive = down,
- * clamped at ±12 mg/dL/5min so very-fast trends don't go past the ring.
- */
-export function trendAngle(deltaPer5: number): number {
-  const clamped = Math.max(-12, Math.min(12, deltaPer5));
-  if (clamped === 0) return 0;
-  return -clamped * 6;
 }
 
 /**

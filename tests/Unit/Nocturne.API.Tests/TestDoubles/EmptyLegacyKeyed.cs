@@ -1,4 +1,5 @@
 using Moq;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 
@@ -6,8 +7,8 @@ namespace Nocturne.API.Tests.TestDoubles;
 
 /// <summary>
 /// A loose mock of a legacy-keyed repository that holds nothing. The decomposers look up which
-/// legacy ids are held before they point a pulled copy at its record, and a bare mock answers that
-/// set with null.
+/// legacy ids are held, and which the user deleted, before they point a pulled copy at its record,
+/// and a bare mock answers that with null.
 /// </summary>
 internal static class EmptyLegacyKeyed
 {
@@ -22,7 +23,7 @@ internal static class EmptyLegacyKeyed
     {
         repository
             .Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<string>());
+            .ReturnsAsync(HeldLegacyIds.None);
         return repository;
     }
 }

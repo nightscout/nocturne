@@ -30,7 +30,6 @@ using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Glucose;
-using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
@@ -227,13 +226,13 @@ public class TotalIobAgreementTests
     /// timeline resolver gives DIA, ISF and CR only, so every reader takes the schedule from the segment
     /// service, and the forecast from the point resolver, which reads the same versions.
     /// </summary>
-    private BasalRateResolver StoredScheduleWithoutTherapySettings()
+    private BasalRateResolver StoredScheduleWithoutTherapySettings(CircadianAdjustment? adjustment = null)
     {
         var activeProfile = ActiveProfileResolverMock.WithDefault();
         activeProfile
             .Setup(a => a.GetProfileSpansForRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((long from, long to, CancellationToken _) =>
-                (IReadOnlyList<ProfileSpan>)[new ProfileSpan("Default", from, to, null)]);
+                (IReadOnlyList<ProfileSpan>)[new ProfileSpan("Default", from, to, adjustment)]);
         var schedules = new Mock<IBasalScheduleRepository>();
         schedules.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>())).ReturnsAsync(
         [
@@ -249,7 +248,7 @@ public class TotalIobAgreementTests
 
         _segments = new BasalSegmentService(
             activeProfile.Object, schedules.Object, Mock.Of<ITherapySettingsRepository>(),
-            Mock.Of<IPatientRecordRepository>(), cache);
+            Mock.Of<IPatientRecordRepository>(), new ProfileVersionCache(cache));
         _timeline = new TherapyTimelineResolver(
             _therapy.Object, activeProfile.Object, Mock.Of<ITherapySettingsRepository>(),
             Mock.Of<ISensitivityScheduleRepository>(), Mock.Of<ICarbRatioScheduleRepository>(),
@@ -280,6 +279,19 @@ public class TotalIobAgreementTests
         retrospectiveTimeline.BasalIob.Should().Be(BasalPart);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-10)]
+    public async Task AStoredPercentageAtOrBelowZero_ReadsTheUnadjustedSchedule(int percentage)
+    {
+        StoredScheduleWithoutTherapySettings(CircadianAdjustment.Of(new ProfileActivation { Percentage = percentage }));
+        var (v1, _) = await V1Async();
+        var (retrospective, _) = await RetrospectiveAsync();
+
+        v1.BasalIob.Should().Be(BasalPart);
+        retrospective.Basal.Should().Be(BasalPart);
+    }
+
     [Fact]
     public async Task ABasalScheduleWithoutTherapySettings_TheForecastIsGivenItsRateAndTheSuspend()
     {
@@ -293,10 +305,9 @@ public class TotalIobAgreementTests
             .ReturnsAsync(
             [
                 new Treatment { EventType = TreatmentTypes.CorrectionBolus, Insulin = 0.5, Mills = ReadingMills - 30 * Minute },
-                new Treatment { EventType = TreatmentTypes.TempBasal, Rate = 0, Duration = 30, Mills = ReadingMills - 30 * Minute },
             ]);
         var service = new PredictionServiceTests.TestablePredictionService(
-            entries.Object, treatments.Object, basalRate, _sensitivity.Object,
+            entries.Object, treatments.Object, Reader(ReadingMills), _calculator, basalRate, _sensitivity.Object,
             Mock.Of<ICarbRatioResolver>(c => c.GetCarbRatioAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())
                 == Task.FromResult<double?>(10)),
             Mock.Of<ITargetRangeResolver>(), _therapy.Object, Mock.Of<IPatientInsulinRepository>(),
@@ -309,8 +320,11 @@ public class TotalIobAgreementTests
         await Assert.ThrowsAsync<PredictionServiceTests.StopAtIob>(() => service.GetPredictionsAsync());
 
         service.Profile!.CurrentBasal.Should().Be(1.0);
-        service.Treatments!.Select(t => (t.EventType, t.Rate)).Should().Equal(
-            (TreatmentTypes.CorrectionBolus, (double?)null), (TreatmentTypes.TempBasal, 0));
+        service.Treatments!.Where(t => t.EventType != TreatmentTypes.TempBasal).Select(t => t.EventType)
+            .Should().Equal(TreatmentTypes.CorrectionBolus);
+        var suspend = service.Treatments!.Where(t => t.EventType == TreatmentTypes.TempBasal).ToList();
+        suspend.Should().OnlyContain(t => t.Rate == 0);
+        suspend.Sum(t => t.Duration).Should().Be(30);
     }
 
     // The device path: beside the same bolus and suspend, a recent device snapshot holds instead of
@@ -429,13 +443,12 @@ public class TotalIobAgreementTests
             Mock.Of<IDeviceEventRepository>(),
             _pump.Object,
             _aps.Object,
-            TempBasals(ReadingMills),
+            CurrentBasalReaders.Over(InsulinDeliveryReaders.Over(TempBasals(ReadingMills)), _aps.Object),
             Mock.Of<IUploaderSnapshotRepository>(),
             Mock.Of<IStateSpanService>(),
             Mock.Of<IAlertRepository>(),
             Mock.Of<Nocturne.API.Services.Alerts.IDoNotDisturbNow>(),
-            Mock.Of<ITargetRangeScheduleRepository>(),
-            Mock.Of<IActiveProfileResolver>(),
+            Mock.Of<ITargetRangeResolver>(),
             Mock.Of<IProfileActivationResolver>(),
             Mock.Of<ITherapySettingsResolver>(),
             Mock.Of<ISleepService>(),
@@ -444,6 +457,8 @@ public class TotalIobAgreementTests
             Mock.Of<Nocturne.Core.Contracts.V4.Repositories.ISensorStateReportRepository>(),
             Mock.Of<Nocturne.Core.Contracts.Glucose.ICanonicalGlucoseService>(),
             Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over(),
+            Mock.Of<Nocturne.Core.Contracts.Health.IFluidIntakeService>(),
+
             Options.Create(new AlertEvaluationOptions()));
         var enricher = new SensorContextEnricher(
             deps, new ServiceCollection().BuildServiceProvider(), new FakeTimeProvider(Reading),
@@ -465,13 +480,13 @@ public class TotalIobAgreementTests
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var entries = new Mock<IEntryService>();
-        entries.Setup(e => e.GetEntriesAsync(It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+        entries.Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         var trackers = new Mock<ITrackerRepository>();
         trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         var service = new WidgetSummaryService(
-            entries.Object, Reader(now), InsulinDeliveryReaders.Over(),
-            _aps.Object, trackers.Object, Mock.Of<INotificationV1Service>(),
+            entries.Object, Mock.Of<ICanonicalGlucoseService>(), Reader(now), InsulinDeliveryReaders.Over(),
+            CurrentBasalReaders.Over(InsulinDeliveryReaders.Over(), _aps.Object), trackers.Object, Mock.Of<IEngineAlarmRelay>(),
             Mock.Of<IGlucoseStatusClassifier>(), Mock.Of<IAlertRepository>(),
             Mock.Of<ICategoryReadContext>(),
             TimeProvider.System, NullLogger<WidgetSummaryService>.Instance);
@@ -485,9 +500,9 @@ public class TotalIobAgreementTests
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var entries = new Mock<IEntryService>();
-        entries.Setup(e => e.GetEntriesAsync("sgv", It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+        entries.Setup(e => e.QueryEntriesAsync(It.Is<EntryQuery>(q => q.Type == "sgv"), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new Entry { Mills = now, Sgv = 120, Mgdl = 120, Type = "sgv" }]);
-        entries.Setup(e => e.GetEntriesAsync("cal", It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+        entries.Setup(e => e.QueryEntriesAsync(It.Is<EntryQuery>(q => q.Type == "cal"), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         var controller = new PebbleController(
             entries.Object, Reader(now), Mock.Of<IUploaderSnapshotRepository>(),

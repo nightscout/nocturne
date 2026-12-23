@@ -1,6 +1,5 @@
 using System.Data.Common;
 using Microsoft.Extensions.DependencyInjection;
-using Nocturne.Infrastructure.Data.Configuration;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -329,8 +328,7 @@ public class SubjectPinRlsTests : IAsyncLifetime
     [Fact]
     public async Task PooledConnection_AfterASubjectPin_IsUnrestricted()
     {
-        await using var dataSource = PostgresRuntimeOptions.BuildRuntimeDataSource(
-            new PostgreSqlConfiguration { ConnectionString = _fx.AppConnectionString, MaxPoolSize = 1 });
+        await using var dataSource = TestContexts.RuntimePool(_fx.AppConnectionString);
         var options = TestContexts.Options(dataSource);
 
         int pinnedPid;

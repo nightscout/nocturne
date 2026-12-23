@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Nocturne.Core.Models;
-using Nocturne.Infrastructure.Data.Common;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.Mappers;
@@ -18,7 +17,7 @@ public static class FoodMapper
         return new FoodEntity
         {
             Id = RecordIdKey.ParseIdToGuid(food.Id),
-            OriginalId = MongoIdUtils.IsValidMongoId(food.Id) ? food.Id : null,
+            OriginalId = MongoObjectId.IsObjectIdAnyCase(food.Id) ? food.Id : null,
             Type = food.Type,
             Category = food.Category,
             Subcategory = food.Subcategory,

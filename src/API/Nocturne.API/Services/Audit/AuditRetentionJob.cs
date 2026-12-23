@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
@@ -12,6 +13,7 @@ namespace Nocturne.API.Services.Audit;
 /// tenant's own <see cref="TenantAuditConfigEntity"/> value overrides the default in either
 /// direction. Deletes in batches to avoid WAL bloat.
 /// </summary>
+[WriteBackEffect(WriteBackEffect.TouchesNoSentRow, "Deletes only read_access_log and mutation_audit_log rows past retention, which write-back never sends. The guard reads the shared purge helper's table as unresolved, hence the declaration.")]
 public class AuditRetentionJob(
     IConfiguration configuration,
     ILogger<AuditRetentionJob> logger) : IScheduledJob
@@ -28,7 +30,7 @@ public class AuditRetentionJob(
 
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
-        var tenantId = run.Tenant!.TenantId;
+        var tenantId = run.RequiredTenant.TenantId;
         var contexts = run.Services.GetRequiredService<INocturneDbContextFactory>();
 
         int? configuredRead, configuredMutation;

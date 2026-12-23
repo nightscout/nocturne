@@ -1,4 +1,5 @@
 using System.Globalization;
+using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Schedules;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
@@ -62,8 +63,16 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
     /// <summary>
     /// A stretch one profile span reads one version of every schedule over.
     /// </summary>
+    /// <param name="StartMills">The first Unix millisecond of the stretch.</param>
+    /// <param name="EndMills">The Unix millisecond the stretch stops before.</param>
+    /// <param name="ProfileName">The store the stretch reads.</param>
     /// <param name="Pending">The percentage and timeshift still to apply to the entries.</param>
     /// <param name="Reported">The percentage and timeshift the activation names, applied already or not; null when it changes nothing.</param>
+    /// <param name="Timezone">The timezone its schedules are written in; null when the version names none.</param>
+    /// <param name="Basal">The basal entries, before the percentage and timeshift.</param>
+    /// <param name="Sensitivity">The sensitivity entries, before the percentage and timeshift.</param>
+    /// <param name="CarbRatio">The carb ratio entries, before the percentage and timeshift.</param>
+    /// <param name="Targets">The target entries, before the timeshift.</param>
     private sealed record Piece(
         long StartMills,
         long EndMills,
@@ -173,6 +182,7 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
                 Mills = cycle.Mills,
                 SensitivityRatio = cycle.SensitivityRatio.Value,
                 Sensitivity = ScaledRounding.Round(sensitivity[step].Value / cycle.SensitivityRatio.Value, ValueDigits),
+                StartsRun = points.Count > 0 && cycle.Mills - points[^1].Mills > LoopHealthCalculator.LoopGapMs,
             });
         }
 
@@ -183,16 +193,15 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
         long fromMs, long toMs, DateTime from, DateTime to, CancellationToken ct)
     {
         var targets = new List<ProfileLaneStep>();
-        foreach (var span in (await _stateSpans.GetByCategory(StateSpanCategory.TemporaryTarget, from, to, ct))
-            .Where(s => !TemporaryTargetStates.IsCancelled(s.State))
-            .OrderBy(s => s.StartMills))
+        var spans = await _stateSpans.GetByCategories([StateSpanCategory.TemporaryTarget], from, to, ct);
+        foreach (var (span, ranTo) in TemporaryTargetRuns.Of(spans[StateSpanCategory.TemporaryTarget]))
         {
             var (top, bottom) = TemporaryTargetUnits.ToMgdl(
                 (double?)span.Metadata.TryReadDecimal("targetTop"),
                 (double?)span.Metadata.TryReadDecimal("targetBottom"),
                 span.Metadata.TryReadString("units"));
             var start = Math.Max(span.StartMills, fromMs);
-            var end = Math.Min(span.EndMills ?? toMs, toMs);
+            var end = Math.Min(ranTo ?? toMs, toMs);
             if ((bottom ?? top, top ?? bottom) is (double low, double high) && end > start)
                 targets.Add(new ProfileLaneStep { StartMills = start, EndMills = end, Value = low, High = high });
         }
@@ -212,21 +221,27 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
             var reported = Meaningful(span.Adjustment ?? span.AppliedAdjustment);
             var pending = Meaningful(span.Adjustment);
 
+            // Sequential: see INocturneDbContextFactory.
+            var settings = await StoredAsync(_therapySettings, span.ProfileName, toMs, ct);
             if (span.Schedules is { } snapshot)
             {
-                pieces.Add(new Piece(
-                    span.StartMills, end, span.ProfileName, pending, reported,
-                    await _settings.GetTimezoneAtAsync(span.StartMills, ct: ct),
-                    Values(snapshot.Basal), Values(snapshot.Sensitivity), Values(snapshot.CarbRatio), Ranges(snapshot.Targets)));
+                var from = span.StartMills;
+                foreach (var cut in Cuts(settings, span.StartMills, end).Append(end))
+                {
+                    pieces.Add(new Piece(
+                        from, cut, span.ProfileName, pending, reported,
+                        await _settings.GetTimezoneAtAsync(from, ct: ct),
+                        Values(snapshot.Basal), Values(snapshot.Sensitivity), Values(snapshot.CarbRatio), Ranges(snapshot.Targets)));
+                    from = cut;
+                }
+
                 continue;
             }
 
-            // Sequential: see INocturneDbContextFactory.
             var basal = await StoredAsync(_basal, span.ProfileName, toMs, ct);
             var sensitivity = await StoredAsync(_sensitivity, span.ProfileName, toMs, ct);
             var carbRatio = await StoredAsync(_carbRatio, span.ProfileName, toMs, ct);
             var targets = await StoredAsync(_targetRange, span.ProfileName, toMs, ct);
-            var settings = await StoredAsync(_therapySettings, span.ProfileName, toMs, ct);
 
             var cuts = Cuts(basal, span.StartMills, end)
                 .Concat(Cuts(sensitivity, span.StartMills, end))
@@ -255,7 +270,7 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
     }
 
     private static CircadianAdjustment? Meaningful(CircadianAdjustment? adjustment) =>
-        adjustment is null or { Percentage: 100, TimeshiftMs: 0 } || adjustment.Percentage <= 0 ? null : adjustment;
+        adjustment is null or { Percentage: 100, TimeshiftMs: 0 } ? null : adjustment;
 
     /// <summary>The stored versions a window ending at <paramref name="toMs"/> may read, newest first.</summary>
     private async Task<TRecord[]> StoredAsync<TRecord>(
@@ -304,6 +319,8 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
     /// <paramref name="entries"/> as a day reads them once scaled and shifted: starting at midnight, each
     /// entry at the local time it takes effect.
     /// </summary>
+    /// <param name="entries">The schedule's entries as written, in time order.</param>
+    /// <param name="factor">The multiplier each entry's value takes.</param>
     /// <param name="shiftSeconds">A lookup at a local time reads the entry in force that many seconds later.</param>
     private static List<ProfileHistoryEntry> AsInForce(List<Timed> entries, double factor, int shiftSeconds)
     {

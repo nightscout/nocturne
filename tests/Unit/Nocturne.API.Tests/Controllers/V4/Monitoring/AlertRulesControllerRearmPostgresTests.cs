@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Moq;
+using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.API.Controllers.V4.Monitoring;
@@ -121,9 +122,10 @@ public class AlertRulesControllerRearmPostgresTests(AlertRulesControllerRearmPos
                 It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([]);
         var controller = new AlertRulesController(
+            TestRelayGate.Off,
             new SuppliedContextFactory(() => Context(tenant, failure)),
             new TenantMembershipRepository(new SuppliedContextFactory(() => Context(tenant, failure)), AccountLinkRoutes.Off),
-            new SubjectRepository(new SuppliedContextFactory(() => Context(tenant, failure)), AccountLinkRoutes.Off),
+            new SubjectRepository(new SuppliedContextFactory(() => Context(tenant, failure)), AccountLinkRoutes.Off, time: TimeProvider.System),
             new AlertRepository(new SuppliedContextFactory(() => Context(tenant, failure))),
             new AlertRuleRepository(new SuppliedContextFactory(() => Context(tenant, failure)), TimeProvider.System),
             SettableTenantAccessor.Resolved(tenant),
@@ -197,12 +199,12 @@ public class AlertRulesControllerRearmPostgresTests(AlertRulesControllerRearmPos
     }
 
     [Fact]
-    public async Task A_failure_clearing_the_hold_rolls_back_the_toggle()
+    public async Task A_failure_clearing_the_hold_rolls_back_turning_the_rule_off()
     {
         var (controller, tenant, rule, failure) = await CreateAsync();
         failure.Table = "alert_tracker_state";
 
-        var act = () => controller.ToggleRule(rule, CancellationToken.None);
+        var act = () => controller.SetRuleEnabled(rule, new() { Enabled = false }, CancellationToken.None);
 
         await act.Should().ThrowAsync<Exception>();
         (await StoredAsync(tenant, rule)).Should().Be((70, true, true));

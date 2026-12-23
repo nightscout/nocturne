@@ -73,7 +73,7 @@ public class MigrationPagerBoundaryTests
         });
         var status = await MigrationJobHarness.RunAsync(provider, onCreated: null, ["treatments"]);
 
-        status.CollectionProgress["treatments"].FailureReason.Should().BeNull();
+        status.CollectionProgress["treatments"].FailureCause.Should().BeNull();
         migrated.Should().OnlyHaveUniqueItems();
         migrated.Should().BeEquivalentTo(source.Ids);
     }

@@ -15,7 +15,10 @@ const read = $state<{ current: Read | undefined }>({ current: undefined });
 
 const gotoMock = vi.hoisted(() => vi.fn());
 const refreshMock = vi.hoisted(() => vi.fn());
-vi.mock("$app/navigation", () => ({ goto: gotoMock, afterNavigate: vi.fn() }));
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
+  goto: gotoMock,
+}));
 
 const critical = {
   id: "a1",
@@ -37,14 +40,12 @@ const readWith = (requestPath: string, analyses: unknown[] = []): Read => ({
   filters: { requestPath, requestMethod: "", overallMatch: "" },
 });
 
-vi.mock("./data.remote", () => ({
-  getCompatibilityData: () => ({
-    get current() {
-      return read.current;
-    },
-    refresh: refreshMock,
-  }),
-}));
+vi.mock("./data.remote", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getCompatibilityData: () => remoteQuery(() => read.current, { refresh: refreshMock }),
+  };
+});
 
 import CompatibilityPage from "./+page.svelte";
 
@@ -55,13 +56,13 @@ describe("the compatibility filters", () => {
   });
 
   it("starts with the filters the server accepted", async () => {
-    render(CompatibilityPage);
+    await render(CompatibilityPage);
 
     await expect.element(page.getByLabelText("Request path")).toHaveValue("/api/v1/entries");
   });
 
   it("keeps what was typed when the same address is read again", async () => {
-    render(CompatibilityPage);
+    await render(CompatibilityPage);
     const path = page.getByLabelText("Request path");
     await expect.element(path).toHaveValue("/api/v1/entries");
 
@@ -72,7 +73,7 @@ describe("the compatibility filters", () => {
   });
 
   it("takes the new filters when the address changes", async () => {
-    render(CompatibilityPage);
+    await render(CompatibilityPage);
     const path = page.getByLabelText("Request path");
     await expect.element(path).toHaveValue("/api/v1/entries");
 
@@ -103,7 +104,7 @@ describe("the analysis list", () => {
   afterEach(() => document.removeEventListener("click", recordOpen));
 
   it("opens an analysis from the keyboard alone", async () => {
-    render(CompatibilityPage);
+    await render(CompatibilityPage);
     await expect.element(page.getByText("/api/v1/entries")).toBeVisible();
 
     expect(document.querySelectorAll("tr[tabindex]")).toHaveLength(0);
@@ -116,7 +117,7 @@ describe("the analysis list", () => {
   });
 
   it("opens an analysis from a click anywhere on its row", async () => {
-    render(CompatibilityPage);
+    await render(CompatibilityPage);
 
     await page.getByText("/api/v1/entries").click();
 
@@ -137,7 +138,7 @@ describe("the live refresh", () => {
   afterEach(() => vi.useRealTimers());
 
   it("refreshes the one query that loads the page on every tick", async () => {
-    render(CompatibilityPage);
+    await render(CompatibilityPage);
     await expect.element(page.getByRole("button", { name: "Polling active" })).toBeVisible();
 
     vi.advanceTimersByTime(POLL_MS);
@@ -148,7 +149,7 @@ describe("the live refresh", () => {
   });
 
   it("stops refreshing once the page is left", async () => {
-    const { unmount } = render(CompatibilityPage);
+    const { unmount } = await render(CompatibilityPage);
     await expect.element(page.getByRole("button", { name: "Polling active" })).toBeVisible();
 
     await unmount();
@@ -158,7 +159,7 @@ describe("the live refresh", () => {
   });
 
   it("pauses and resumes the refresh with the toggle", async () => {
-    render(CompatibilityPage);
+    await render(CompatibilityPage);
 
     await page.getByRole("button", { name: "Polling active" }).click();
     await expect.element(page.getByRole("button", { name: "Polling paused" })).toBeVisible();

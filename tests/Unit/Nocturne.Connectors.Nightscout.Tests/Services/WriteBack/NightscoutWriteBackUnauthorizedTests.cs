@@ -10,6 +10,7 @@ using Nocturne.Connectors.Nightscout.Tests.TestSupport;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Configuration;
+using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.Connectors.Nightscout.Tests.Services.WriteBack;
@@ -27,7 +28,7 @@ public class NightscoutWriteBackUnauthorizedTests
         WriteBackEnabled = true,
     };
 
-    private readonly NightscoutCircuitBreaker _breaker = new();
+    private readonly NightscoutCircuitBreaker _breaker = new(TimeProvider.System);
 
     private NightscoutEntryWriteBackSink CreateSink(
         RecordingHttpMessageHandler handler,
@@ -43,6 +44,7 @@ public class NightscoutWriteBackUnauthorizedTests
             loader.Object,
             _breaker,
             accessor.Object,
+            NeverRetyped.Keys(),
             NullLogger<NightscoutEntryWriteBackSink>.Instance);
     }
 
@@ -113,7 +115,7 @@ public class NightscoutWriteBackUnauthorizedTests
 
         await sut.OnCreatedAsync(Entries());
 
-        _breaker.IsOpen.Should().BeFalse();
+        _breaker.IsOpen(Tenant, NightscoutBreakerTraffic.WriteBack).Should().BeFalse();
     }
 
     [Fact]

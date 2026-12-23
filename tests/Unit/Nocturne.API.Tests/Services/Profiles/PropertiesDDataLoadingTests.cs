@@ -177,6 +177,45 @@ public class PropertiesDDataLoadingTests
         Json(new Dictionary<string, object> { ["pump"] = all["pump"] }).Should().Contain("Pump Reservoir");
     }
 
+    private void StoreSgvs(params (double Mgdl, string Direction, long Mills)[] stored) =>
+        _entries
+            .Setup(e => e.QueryEntriesAsync(It.Is<EntryQuery>(q => q.Type == "sgv"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((EntryQuery q, CancellationToken _) => stored
+                .Where(s => s.Mills >= (q.FromMills ?? long.MinValue) && s.Mills <= (q.ToMills ?? long.MaxValue))
+                .OrderByDescending(s => s.Mills)
+                .Take(q.Count)
+                .Select(s => new Entry { Type = "sgv", Mgdl = s.Mgdl, Scaled = s.Mgdl, Direction = s.Direction, Mills = s.Mills })
+                .ToList());
+
+    [Fact]
+    public async Task Bgnow_IsTheCurrentReadingWhenAnotherIsDatedHoursAhead()
+    {
+        var mills = Now.ToUnixTimeMilliseconds();
+        StoreSgvs(
+            (300, "DoubleUp", mills + 3 * 60 * 60_000L),
+            (130, "Flat", mills - 5 * 60_000L),
+            (120, "Flat", mills - 10 * 60_000L));
+
+        var properties = await Properties(DDataService()).GetPropertiesAsync(["bgnow", "delta", "direction"]);
+
+        var bgnow = (Dictionary<string, object>)properties["bgnow"];
+        bgnow["mgdl"].Should().Be(130d);
+        bgnow["mills"].Should().Be(mills - 5 * 60_000L);
+        ((Dictionary<string, object>)properties["delta"])["mgdl"].Should().Be(10);
+        ((Dictionary<string, object?>)properties["direction"])["value"].Should().Be("Flat");
+    }
+
+    [Fact]
+    public async Task Bgnow_IsAReadingDatedFourMinutesAhead()
+    {
+        var mills = Now.ToUnixTimeMilliseconds();
+        StoreSgvs((150, "Flat", mills + 4 * 60_000L), (130, "Flat", mills - 5 * 60_000L));
+
+        var properties = await Properties(DDataService()).GetPropertiesAsync(["bgnow"]);
+
+        ((Dictionary<string, object>)properties["bgnow"])["mgdl"].Should().Be(150d);
+    }
+
     private void VerifyLoads(
         int sgvs, int treatments, int mbgs, int cals, int profiles, int deviceStatus, int food, int activity, int dbStats)
     {

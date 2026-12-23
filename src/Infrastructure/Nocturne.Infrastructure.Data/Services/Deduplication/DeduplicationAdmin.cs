@@ -210,7 +210,7 @@ public sealed class DeduplicationAdmin(
                     if (await db.DedupReconcileState.AnyAsync(
                             s => s.TenantId == db.TenantId && s.RunCancelRequestedAt != null, ct))
                     {
-                        await EndAsync(db, run, totals, DeduplicationJobState.Cancelled, null);
+                        await EndAsync(db, run, totals, DeduplicationJobState.Cancelled);
                         logger.LogInformation("Deduplication run {RunId} cancelled", run.Status.JobId);
                         return null;
                     }
@@ -243,7 +243,7 @@ public sealed class DeduplicationAdmin(
                 }
             }
 
-            await EndAsync(db, run, totals, DeduplicationJobState.Completed, null);
+            await EndAsync(db, run, totals, DeduplicationJobState.Completed);
             logger.LogInformation(
                 "Deduplication run {RunId} completed: {TotalRecords} records processed, {Groups} groups created, {Linked} records linked, {Duplicates} duplicate groups",
                 run.Status.JobId, totals.Processed, totals.Groups, totals.Linked, totals.Duplicates);
@@ -253,7 +253,7 @@ public sealed class DeduplicationAdmin(
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             logger.LogError(ex, "Deduplication run {RunId} failed", run.Status.JobId);
-            await EndAsync(db, run, totals, DeduplicationJobState.Failed, ex.Message);
+            await EndAsync(db, run, totals, DeduplicationJobState.Failed);
             return null;
         }
         finally
@@ -339,14 +339,14 @@ public sealed class DeduplicationAdmin(
     /// outcome has to reach the admin polling it.
     /// </summary>
     private static async Task EndAsync(
-        NocturneDbContext db, StoredRun run, RunTotals totals, DeduplicationJobState state, string? error)
+        NocturneDbContext db, StoredRun run, RunTotals totals, DeduplicationJobState state)
     {
         var completedAt = DateTime.UtcNow;
         var duration = completedAt - run.Status.StartedAt;
         var result = state switch
         {
             DeduplicationJobState.Completed => totals.Result(duration),
-            DeduplicationJobState.Failed => new DeduplicationResult { Duration = duration, Success = false, ErrorMessage = error },
+            DeduplicationJobState.Failed => new DeduplicationResult { Duration = duration, Success = false },
             _ => null,
         };
 

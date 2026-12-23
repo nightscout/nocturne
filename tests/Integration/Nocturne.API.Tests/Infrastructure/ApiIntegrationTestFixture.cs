@@ -311,6 +311,10 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
     public string AppConnectionString =>
         _database?.AppConnectionString ?? throw new InvalidOperationException("The database has not been created.");
 
+    /// <summary>The migrator role's connection string, which owns the schema and row level security still binds.</summary>
+    public string MigratorConnectionString =>
+        _database?.MigratorConnectionString ?? throw new InvalidOperationException("The database has not been created.");
+
     /// <summary>
     /// A context from the API's own factory (the runtime role, with the interceptor that carries
     /// the tenant to row level security) pinned to <paramref name="tenantId"/>, for seeding rows
@@ -445,6 +449,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "carb_intakes",
         "temp_basals",
         "basal_injections",
+        "site_placements",
         "notes",
         "rejected_uploads",
         "report_specs",
@@ -455,6 +460,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "profile_activations",
         "linked_records",
         "therapy_settings",
+        "recreation_blocks",
         "basal_schedules",
         "carb_ratio_schedules",
         "sensitivity_schedules",
@@ -528,6 +534,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
                     JwtClock)));
                 ContextOpenLog.Register(services);
                 BroadcastLog.Register(services);
+                SecretEncryptionSwitch.Register(services);
                 RemoveJobScheduler(services);
                 RemoveSampleDataLiveFeed(services);
                 AlertEvaluations.Install(services);

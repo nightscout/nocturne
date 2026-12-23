@@ -194,7 +194,7 @@ public class DndWindowRepositoryTests
     private static DndWindowRepository NewRepository(IServiceProvider scope, Guid tenant)
     {
         TenantReaderData.Resolve(scope, tenant);
-        return new DndWindowRepository(scope.GetRequiredService<INocturneDbContextFactory>());
+        return new DndWindowRepository(scope.GetRequiredService<INocturneDbContextFactory>(), time: TimeProvider.System);
     }
 
     private async Task SeedTenantAsync(Guid tenantId)

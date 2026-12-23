@@ -1,3 +1,5 @@
+using Nocturne.Core.Models;
+
 namespace Nocturne.Connectors.Core.Services.ResponseCapture;
 
 /// <summary>
@@ -118,7 +120,7 @@ public sealed class ConnectorResponseCaptureStore(TimeProvider clock)
             url,
             status,
             contentType,
-            truncated ? body[..MaxBodyLength] : body,
+            ColumnText.Fit(body, MaxBodyLength),
             truncated);
 
         lock (_lock)

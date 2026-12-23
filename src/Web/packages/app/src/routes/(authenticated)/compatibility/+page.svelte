@@ -5,7 +5,7 @@
   import { resolve } from "$app/paths";
   import { onMount } from "svelte";
   import { getCompatibilityData } from "./data.remote";
-  import { formatDateTimeCompact } from "#lib/utils/formatting.js";
+  import { formatDateTimeCompact, onePlacePercent } from "#lib/utils/formatting.js";
   import { formatElapsedMs } from "#lib/utils/duration.svelte.js";
   import { getMatchTypeDisplay } from "#lib/utils/compatibility-match.svelte.js";
   import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
@@ -163,11 +163,11 @@
       <p class="text-3xl font-bold">{metrics.totalRequests || 0}</p>
     </Card.Root>
     <Card.Root size="sm">
-      <Card.Title variant="muted"
-        ><h3 class="text-sm font-normal">Compatibility score</h3></Card.Title
-      >
+      <Card.Title variant="muted">
+        <h3 class="text-sm font-normal">Compatibility score</h3>
+      </Card.Title>
       <p class="text-3xl font-bold">
-        {(metrics.compatibilityScore || 0).toFixed(1)}%
+        {onePlacePercent(metrics.compatibilityScore || 0)}
       </p>
     </Card.Root>
     <Card.Root size="sm">
@@ -177,8 +177,9 @@
       </p>
     </Card.Root>
     <Card.Root size="sm">
-      <Card.Title variant="muted"><h3 class="text-sm font-normal">Avg response time</h3></Card.Title
-      >
+      <Card.Title variant="muted">
+        <h3 class="text-sm font-normal">Avg response time</h3>
+      </Card.Title>
       <p class="text-3xl font-bold">
         {formatElapsedMs(metrics.averageNocturneResponseTime || 0)}
       </p>
@@ -271,15 +272,16 @@
             }}
           >
             <Table.Cell variant={cellVariant}>
-              <a {href} class="hover:underline"
-                >{formatDateTimeCompact(analysis.analysisTimestamp)}</a
-              >
+              <a {href} class="hover:underline">
+                {formatDateTimeCompact(analysis.analysisTimestamp)}
+              </a>
             </Table.Cell>
-            <Table.Cell variant={cellVariant} class="font-mono">{analysis.requestMethod}</Table.Cell
-            >
-            <Table.Cell variant={cellVariant} class="max-w-md truncate font-mono"
-              >{analysis.requestPath}</Table.Cell
-            >
+            <Table.Cell variant={cellVariant} class="font-mono">
+              {analysis.requestMethod}
+            </Table.Cell>
+            <Table.Cell variant={cellVariant} class="max-w-md truncate font-mono">
+              {analysis.requestPath}
+            </Table.Cell>
             <Table.Cell variant={cellVariant}>
               <span class="font-mono">{analysis.nightscoutStatusCode || "N/A"}</span>
 
@@ -305,9 +307,7 @@
                   {analysis.majorDiscrepancyCount} major
                 </span>
               {:else if (analysis.minorDiscrepancyCount ?? 0) > 0}
-                <span class="text-info">
-                  {analysis.minorDiscrepancyCount} minor
-                </span>
+                <span class="text-info">{analysis.minorDiscrepancyCount} minor</span>
               {:else}
                 <span class="text-success">None</span>
               {/if}

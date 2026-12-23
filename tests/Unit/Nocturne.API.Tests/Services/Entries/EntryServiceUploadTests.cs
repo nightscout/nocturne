@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.API.Services.Entries;
 using Nocturne.Core.Contracts.Entries;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -31,7 +32,7 @@ public class EntryServiceUploadTests
             .ReturnsAsync(new InvalidatingDecomposition<Entry>());
         StubStoredAt();
 
-        _sut = new EntryService(_store.Object, _decomposer.Object, Mock.Of<IEntryCache>(), _logger.Object);
+        _sut = new EntryService(_store.Object, _decomposer.Object, Mock.Of<IEntryCache>(), Mock.Of<IDocumentProcessingService>(), TimeProvider.System, _logger.Object);
     }
 
     [Fact]

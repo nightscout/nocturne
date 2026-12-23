@@ -38,6 +38,8 @@
   import RecoveryNextStep from "#lib/components/auth/RecoveryNextStep.svelte";
   import FirstRecoveryCodes from "#lib/components/auth/FirstRecoveryCodes.svelte";
   import OidcProviderButtons from "#lib/components/auth/OidcProviderButtons.svelte";
+  import { choiceKey } from "#lib/components/auth/provider-choice.js";
+  import type { OidcProviderInfo } from "@nocturne/api-client";
   import { goToReturnUrl } from "#lib/navigation/return-url.js";
   import { page } from "$app/state";
 
@@ -49,7 +51,10 @@
   const username = $derived(page.url.searchParams.get("username") ?? "");
 
   const providersQuery = getOidcProviders();
-  const providers = $derived(providersQuery.current?.providers ?? []);
+  // Recovery is for an owner, who keeps a passkey beside Nocturne Relay sign-in.
+  const providers = $derived(
+    (providersQuery.current?.providers ?? []).filter((p) => !p.isNocturneRelay)
+  );
   const authStatusQuery = getAuthStatus();
   const emailRecoveryOffered = $derived(authStatusQuery.current?.emailRecoveryOffered ?? false);
 
@@ -164,10 +169,11 @@
   }
 
   /** Starts linking a provider. The API refuses a GET for this, so it is a command, not a link. */
-  async function handleLinkProvider(providerId: string) {
-    if (isRegistering || isLinking) return;
+  async function handleLinkProvider(provider: OidcProviderInfo) {
+    const providerId = provider.id;
+    if (isRegistering || isLinking || !providerId) return;
     isLinking = true;
-    selectedProvider = providerId;
+    selectedProvider = choiceKey(provider);
     errorMessage = null;
     sessionEnded = false;
 
@@ -207,8 +213,14 @@
       <Card.Title class="text-xl">Add a way to sign in</Card.Title>
       <Card.Description>
         {#if phase === "choose"}
-          Your recovery code was accepted. It lets you add one way to sign in for
-          {username || "your account"} and nothing else. This screen works for ten minutes.
+          {#if username}
+            Your recovery code was accepted. It lets you add one way to sign in for {username} and
+            nothing else.
+          {:else}
+            Your recovery code was accepted. It lets you add one way to sign in for your account and
+            nothing else.
+          {/if}
+          This screen works for ten minutes.
         {:else if phase === "sign-in-pending"}
           Your passkey is ready. Sign in with it to finish.
         {:else if phase === "second-factor"}

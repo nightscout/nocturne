@@ -8,7 +8,7 @@ use water_ui_core::domain::{
     SimResolution,
 };
 use water_ui_infra::authoring::ArtworkCatalogue;
-pub use water_ui_infra::authoring::DetailLevel;
+pub use water_ui_infra::authoring::{DEFAULT_SEED, DetailLevel};
 use water_ui_infra::authoring::{parse_icon_elements, parse_icon_hints, svg_icon_scene};
 use water_ui_infra::document::{PaletteDoc, scene_to_json};
 
@@ -558,7 +558,7 @@ mod tests {
     }
 
     #[test]
-    fn icon_scene_hints_change_the_bodies() {
+    fn icon_scene_fill_hint_adds_a_tint_stencil() {
         let database = r#"[["ellipse",{"cx":"12","cy":"5","rx":"9","ry":"3"}],["path",{"d":"M3 5V19A9 3 0 0 0 21 19V5"}],["path",{"d":"M3 12A9 3 0 0 0 21 12"}]]"#;
         let plain = icon_scene_json(
             database,

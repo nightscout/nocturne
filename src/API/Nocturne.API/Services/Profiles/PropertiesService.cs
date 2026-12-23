@@ -358,12 +358,12 @@ public class PropertiesService : IPropertiesService
     /// display units; so are the <c>scaled</c> of <c>bgnow</c> and of each AR2 point
     /// (<see cref="SetAr2PropertiesAsync"/>).
     /// </remarks>
-    private static Dictionary<string, object> BucketProperties(BgNowBucket bucket)
+    private static Dictionary<string, object?> BucketProperties(BgNowBucket bucket)
     {
         foreach (var entry in bucket.Entries)
             entry.Scaled ??= entry.GlucoseMgdl();
 
-        var result = new Dictionary<string, object> { ["sgvs"] = bucket.Entries };
+        var result = new Dictionary<string, object?> { ["sgvs"] = bucket.Entries };
 
         if (bucket.Last != null)
         {

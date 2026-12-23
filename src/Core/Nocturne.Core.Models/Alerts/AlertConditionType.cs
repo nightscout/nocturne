@@ -168,4 +168,8 @@ public enum AlertConditionType
     /// <summary>The lowest or highest of a window's recent readings.</summary>
     [EnumMember(Value = "glucose_extreme"), JsonStringEnumMemberName("glucose_extreme")]
     GlucoseExtreme,
+
+    /// <summary>Minutes since the latest fluid intake a person logged compared against a threshold.</summary>
+    [EnumMember(Value = "time_since_last_fluid"), JsonStringEnumMemberName("time_since_last_fluid")]
+    TimeSinceLastFluid,
 }

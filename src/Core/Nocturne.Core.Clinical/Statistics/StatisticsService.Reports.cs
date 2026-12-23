@@ -1,4 +1,5 @@
 using System.Globalization;
+using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -213,7 +214,7 @@ public partial class StatisticsService
             monthBucket.TotalReadings += dayStats.TotalReadings;
         }
 
-        var today = TimeZoneInfo.ConvertTime(now, timeZone).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var today = LocalSlotBinning.LocalDay(now.ToUnixTimeMilliseconds(), timeZone);
         foreach (var month in monthsMap.Values)
             month.Summary = SummariseMonth(month, today, coveredMinutesByDate);
 
@@ -264,10 +265,13 @@ public partial class StatisticsService
         var totals = treatment?.Totals;
         var (totalBasal, totalBolus) = dailyInsulin.GetValueOrDefault(dateStr);
 
-        var entries = dayEntries
+        var plausible = dayEntries
             .Where(e => GlucoseStatistics.IsPlausibleReading(e.Mgdl))
             .OrderBy(e => e.Mills)
-            .Select(e => new PunchCardEntry { Mills = e.Mills, Mgdl = e.Mgdl })
+            .ToList();
+        var starts = GlucoseGaps.Mark(plausible).Starts;
+        var entries = plausible
+            .Select((e, i) => new PunchCardEntry { Mills = e.Mills, Mgdl = e.Mgdl, StartsRun = starts[i] })
             .ToList();
 
         var totalReadings = entries.Count;
@@ -336,7 +340,7 @@ public partial class StatisticsService
     /// </summary>
     private static PunchCardMonthSummary? SummariseMonth(
         PunchCardMonth month,
-        string today,
+        DateOnly today,
         IReadOnlyDictionary<string, double> coveredMinutesByDate)
     {
         var daysWithData = month.Days.Where(d => d.TotalReadings > 0).ToList();
@@ -344,14 +348,16 @@ public partial class StatisticsService
 
         var totalReadings = daysWithData.Sum(d => d.TotalReadings);
         var coveredMinutes = daysWithData.Sum(d => coveredMinutesByDate.GetValueOrDefault(d.Date));
-        var totalInsulin = month.Days.Sum(d => d.TotalInsulin);
-        var totalCarbs = month.Days.Sum(d => d.TotalCarbs);
-        var elapsedDays = Math.Max(1, month.Days.Count(d => string.CompareOrdinal(d.Date, today) <= 0));
 
         double Share(Func<PunchCardDay, double> dayPercent) =>
             GlucoseCadence.PercentOfCovered(
                 daysWithData.Sum(d => dayPercent(d) / 100 * coveredMinutesByDate.GetValueOrDefault(d.Date)),
                 coveredMinutes);
+
+        double? DailyAverage(Func<PunchCardDay, double> dayTotal) =>
+            CompleteDayAverage(
+                month.Days.Select(d => (DateOnly.ParseExact(d.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture), dayTotal(d))),
+                today);
 
         return new PunchCardMonthSummary
         {
@@ -363,8 +369,8 @@ public partial class StatisticsService
             HighPercent = Share(d => d.HighPercent),
             VeryHighPercent = Share(d => d.VeryHighPercent),
             AvgGlucose = daysWithData.Sum(d => d.AverageGlucose * d.TotalReadings) / totalReadings,
-            Tdd = totalInsulin > 0 ? totalInsulin / elapsedDays : null,
-            AvgDailyCarbs = totalCarbs > 0 ? totalCarbs / elapsedDays : null,
+            Tdd = DailyAverage(d => d.TotalInsulin),
+            AvgDailyCarbs = DailyAverage(d => d.TotalCarbs),
         };
     }
 }

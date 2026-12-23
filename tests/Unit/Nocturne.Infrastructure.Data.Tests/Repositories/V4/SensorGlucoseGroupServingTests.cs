@@ -31,7 +31,7 @@ public class SensorGlucoseGroupServingTests : IDisposable
     private readonly Exposed _repo;
 
     private sealed class Exposed(INocturneDbContextFactory contexts)
-        : SensorGlucoseRepository(contexts, Mock.Of<IDuplicateLinker>(), Mock.Of<IAuditContext>(), NullLogger<SensorGlucoseRepository>.Instance)
+        : SensorGlucoseRepository(contexts, Mock.Of<IDuplicateLinker>(), new TestAuditActor(), NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System)
     {
         public Task<IReadOnlyList<SensorGlucose>> Gate(IReadOnlyList<SensorGlucose> readings) =>
             FilterLegacyProjectionAsync(readings, CancellationToken.None);
@@ -152,6 +152,40 @@ public class SensorGlucoseGroupServingTests : IDisposable
         await _context.SaveChangesAsync();
         (await DuplicateGroupServing.CopyLegacyIdAsync(_context, device.Id, DataSources.NightscoutConnector, default))
             .Should().BeNull("a deleted copy is no longer held upstream for the group");
+    }
+
+    /// <summary>One id can lead a group of each type it was stored as; the copy can be in any of them.</summary>
+    [Fact]
+    public async Task The_copy_a_source_holds_is_found_in_a_group_of_another_type_the_record_leads()
+    {
+        var device = Reading(DataSources.DexcomConnector, 121, direction: null, "device-reading");
+        var glooko = Reading(DataSources.GlookoConnector, 120, direction: null, "glooko-reading", isDuplicate: true);
+        await LinkAsync(primary: device, copy: glooko, copyArrivedLater: true);
+        var relayed = DeviceEvent(DataSources.NightscoutConnector, "relayed-event");
+        var canonical = Guid.CreateVersion7();
+        _context.LinkedRecords.AddRange(
+            Link(canonical, device.Id, isPrimary: true, device.DataSource!, RecordType.DeviceEvent),
+            Link(canonical, relayed.Id, isPrimary: false, relayed.DataSource!, RecordType.DeviceEvent));
+        await _context.SaveChangesAsync();
+
+        (await DuplicateGroupServing.CopyLegacyIdAsync(_context, device.Id, DataSources.NightscoutConnector, default))
+            .Should().Be("relayed-event");
+    }
+
+    /// <summary>A group is its id and its type: a link of another type under the same id is in no group of the record's.</summary>
+    [Fact]
+    public async Task A_link_of_another_type_under_the_records_group_id_is_not_its_copy()
+    {
+        var device = Reading(DataSources.DexcomConnector, 121, direction: null, "device-reading");
+        var glooko = Reading(DataSources.GlookoConnector, 120, direction: null, "glooko-reading", isDuplicate: true);
+        await LinkAsync(primary: device, copy: glooko, copyArrivedLater: true);
+        var relayed = DeviceEvent(DataSources.NightscoutConnector, "relayed-event");
+        var glucoseGroup = await _context.LinkedRecords.Where(l => l.RecordId == device.Id).Select(l => l.CanonicalId).SingleAsync();
+        _context.LinkedRecords.Add(Link(glucoseGroup, relayed.Id, isPrimary: false, relayed.DataSource!, RecordType.DeviceEvent));
+        await _context.SaveChangesAsync();
+
+        (await DuplicateGroupServing.CopyLegacyIdAsync(_context, device.Id, DataSources.NightscoutConnector, default))
+            .Should().BeNull();
     }
 
     [Theory]
@@ -302,15 +336,33 @@ public class SensorGlucoseGroupServingTests : IDisposable
         await _context.SaveChangesAsync();
     }
 
-    private static LinkedRecordEntity Link(Guid canonical, Guid record, bool isPrimary, string source) => new()
+    private DeviceEventEntity DeviceEvent(string source, string legacyId)
     {
-        Id = Guid.CreateVersion7(),
-        TenantId = TenantId,
-        CanonicalId = canonical,
-        RecordType = RecordTypeKeys.Key(RecordType.SensorGlucose),
-        RecordId = record,
-        DataSource = source,
-        IsPrimary = isPrimary,
-        SysCreatedAt = At,
-    };
+        var entity = new DeviceEventEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            Timestamp = At,
+            EventType = "SiteChange",
+            DataSource = source,
+            LegacyId = legacyId,
+            IsDuplicate = true,
+        };
+        _context.DeviceEvents.Add(entity);
+        return entity;
+    }
+
+    private static LinkedRecordEntity Link(
+        Guid canonical, Guid record, bool isPrimary, string source, RecordType type = RecordType.SensorGlucose) =>
+        new()
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            CanonicalId = canonical,
+            RecordType = RecordTypeKeys.Key(type),
+            RecordId = record,
+            DataSource = source,
+            IsPrimary = isPrimary,
+            SysCreatedAt = At,
+        };
 }

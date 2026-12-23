@@ -253,7 +253,7 @@ public class DisplaySettings
     public string TimeFormat { get; set; } = "12";
 
     [JsonPropertyName("units")]
-    public string Units { get; set; } = "mg/dl";
+    public string Units { get; set; } = GlucoseUnitDefaults.MgDl;
 
     [JsonPropertyName("showRawBG")]
     public bool ShowRawBG { get; set; }
@@ -417,7 +417,7 @@ public static class WidgetCatalog
     /// them invites a reader to act on them.
     /// </summary>
     public static List<WidgetConfig> MainSectionsOf(IEnumerable<WidgetConfig>? stored) =>
-        [.. (stored ?? []).Where(w => w.Placement == WidgetPlacement.Main)];
+        [.. (stored ?? []).Where(w => w is { Placement: WidgetPlacement.Main })];
 }
 
 /// <summary>

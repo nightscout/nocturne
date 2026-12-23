@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Services.Alerts;
+using Nocturne.API.Tests.Services.Relay;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models.Alerts;
@@ -68,9 +69,10 @@ public class AlertRulesControllerRearmTests
                 It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([]);
         var controller = new AlertRulesController(
+            TestRelayGate.Off,
             new TestNocturneDbContextFactory(db),
             new TenantMembershipRepository(new TestNocturneDbContextFactory(db), AccountLinkRoutes.Off),
-            new SubjectRepository(new TestNocturneDbContextFactory(db), AccountLinkRoutes.Off),
+            new SubjectRepository(new TestNocturneDbContextFactory(db), AccountLinkRoutes.Off, time: TimeProvider.System),
             new AlertRepository(new TestNocturneDbContextFactory(db)),
             new AlertRuleRepository(new TestNocturneDbContextFactory(db), TimeProvider.System),
             SettableTenantAccessor.Resolved(db.TenantId),
@@ -218,13 +220,13 @@ public class AlertRulesControllerRearmTests
         var (controller, db) = await CreateAsync(gate);
         var evaluation = await gate.AcquireAsync(RuleId, CancellationToken.None);
 
-        var toggle = controller.ToggleRule(RuleId, CancellationToken.None);
+        var save = controller.SetRuleEnabled(RuleId, new() { Enabled = false }, CancellationToken.None);
         await Task.Delay(100);
-        toggle.IsCompleted.Should().BeFalse();
+        save.IsCompleted.Should().BeFalse();
         (await AwaitingRearm(db)).Should().BeTrue();
 
         evaluation.Dispose();
-        await toggle.WaitAsync(Eventually.DefaultPatience);
+        await save.WaitAsync(Eventually.DefaultPatience);
         (await AwaitingRearm(db)).Should().BeFalse();
     }
 
@@ -236,11 +238,11 @@ public class AlertRulesControllerRearmTests
         await SetHold(db, false);
         var evaluation = await gate.AcquireAsync(RuleId, CancellationToken.None);
 
-        var toggle = controller.ToggleRule(RuleId, CancellationToken.None);
+        var save = controller.SetRuleEnabled(RuleId, new() { Enabled = false }, CancellationToken.None);
         await Task.Delay(100);
         await SetHold(db, true);
         evaluation.Dispose();
-        await toggle.WaitAsync(Eventually.DefaultPatience);
+        await save.WaitAsync(Eventually.DefaultPatience);
 
         (await AwaitingRearm(db)).Should().BeFalse();
     }
@@ -253,12 +255,12 @@ public class AlertRulesControllerRearmTests
         var evaluation = await gate.AcquireAsync(RuleId, CancellationToken.None);
         using var request = new CancellationTokenSource();
 
-        var toggle = controller.ToggleRule(RuleId, request.Token);
+        var save = controller.SetRuleEnabled(RuleId, new() { Enabled = false }, request.Token);
         await Task.Delay(100);
         await request.CancelAsync();
         evaluation.Dispose();
 
-        await toggle.Invoking(t => t.WaitAsync(Eventually.DefaultPatience))
+        await save.Invoking(t => t.WaitAsync(Eventually.DefaultPatience))
             .Should().ThrowAsync<OperationCanceledException>();
         (await db.AlertRules.AsNoTracking().SingleAsync(r => r.Id == RuleId)).IsEnabled.Should().BeTrue();
         (await AwaitingRearm(db)).Should().BeTrue();
@@ -272,12 +274,22 @@ public class AlertRulesControllerRearmTests
     }
 
     [Fact]
-    public async Task A_toggle_rearms_the_rule()
+    public async Task Turning_a_rule_off_rearms_it()
     {
         var (controller, db) = await CreateAsync();
 
-        await controller.ToggleRule(RuleId, CancellationToken.None);
+        await controller.SetRuleEnabled(RuleId, new() { Enabled = false }, CancellationToken.None);
 
         (await AwaitingRearm(db)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Setting_a_rule_on_that_is_on_keeps_its_hold()
+    {
+        var (controller, db) = await CreateAsync();
+
+        await controller.SetRuleEnabled(RuleId, new() { Enabled = true }, CancellationToken.None);
+
+        (await AwaitingRearm(db)).Should().BeTrue();
     }
 }

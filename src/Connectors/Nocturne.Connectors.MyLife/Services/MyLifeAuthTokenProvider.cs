@@ -17,11 +17,11 @@ public class MyLifeAuthTokenProvider(
     IMyLifeSessionCache sessionCache,
     ILogger<MyLifeAuthTokenProvider> logger,
     IRetryDelayStrategy retryDelayStrategy,
-    TimeProvider? timeProvider = null)
+    TimeProvider timeProvider)
     : AuthTokenProviderBase<MyLifeConnectorConfiguration>(
         httpClient, tokenCache, serverResolver, tenantAccessor, logger, retryDelayStrategy)
 {
-    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly TimeProvider _timeProvider = timeProvider;
     private readonly IMyLifeSessionCache _sessionCache = sessionCache;
     private readonly MyLifeSoapClient _soapClient = soapClient;
 
@@ -62,9 +62,14 @@ public class MyLifeAuthTokenProvider(
     ///     <para>
     ///     Everything else here is a 2xx that did not carry what the next step needs — an unknown
     ///     username, a login MyLife declined, an account with no matching patient. Asking again
-    ///     produces the same answer, so none of them retries. MyLife declines a login by returning a
-    ///     <see cref="MyLifeLoginResult"/> with no <see cref="MyLifeLoginResult.AuthToken"/> rather
-    ///     than by failing the request.
+    ///     produces the same answer, so none of them retries.
+    ///     </para>
+    ///     <para>
+    ///     No recorded answer to a wrong password is known, and no open-source client of MyLife was
+    ///     found. That MyLife declines a login with a <see cref="MyLifeLoginResult"/> with no
+    ///     <see cref="MyLifeLoginResult.AuthToken"/> is an assumption; a login that fails the request
+    ///     with a 401 or 403 is final as well. A refusal sent as a SOAP fault with a 500 would be sent
+    ///     again.
     ///     </para>
     ///     <para>
     ///     Every step logs which one failed, because a null token surfaces downstream only as the

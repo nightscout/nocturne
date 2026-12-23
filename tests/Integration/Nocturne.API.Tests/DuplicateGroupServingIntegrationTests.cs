@@ -1,7 +1,9 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Services.Treatments;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Entries;
@@ -15,8 +17,10 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -76,6 +80,39 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         var rows = await db.SensorGlucose.AsNoTracking().ToDictionaryAsync(r => r.Id);
         rows[device.Id].Mgdl.Should().Be(150, "an edit naming the group's id is written onto its primary");
         rows[relay.Id].Mgdl.Should().Be(relay.Mgdl);
+    }
+
+    [Theory]
+    [InlineData("put")]
+    [InlineData("patch")]
+    public async Task A_type_change_naming_the_first_arrival_moves_that_reading_and_leaves_the_other_source_live(string edit)
+    {
+        var (relay, device) = await SeedReadingsAsync(relayFirst: true);
+
+        await InScopeAsync(s => edit == "put"
+            ? s.GetRequiredService<IEntryService>().UpdateEntryAsync(
+                RelayLegacyId, new Entry { Type = "mbg", Mbg = 150, Mills = AtMills, Device = "meter" })
+            : s.GetRequiredService<IEntryService>().PatchEntryAsync(
+                RelayLegacyId, JsonSerializer.SerializeToElement(new { type = "mbg", mbg = 150 })));
+
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            var readings = await db.SensorGlucose.IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey]).AsNoTracking()
+                .ToDictionaryAsync(r => r.Id);
+            readings[device.Id].DeletedAt.Should().BeNull("another source's reading is not deleted by an edit of the relay's");
+            readings[device.Id].Mgdl.Should().Be(device.Mgdl);
+            readings[relay.Id].DeletedAt.Should().NotBeNull("the named reading moved to the meter table");
+            db.Entry(readings[relay.Id]).Property<bool>(NocturneDbContext.DeletedByUserProperty).CurrentValue.Should().BeFalse();
+            readings.Values.Where(r => r.Id != relay.Id).Should().OnlyContain(r => r.DeletedAt == null);
+            (await db.MeterGlucose.AsNoTracking().Where(m => m.LegacyId == RelayLegacyId).Select(m => m.Mgdl).ToListAsync())
+                .Should().Equal(150);
+        }
+
+        var read = await InScopeAsync(s => s.GetRequiredService<IEntryService>().GetEntryByIdAsync(RelayLegacyId));
+        read!.Type.Should().Be("mbg");
+        var deviceRead = await InScopeAsync(s => s.GetRequiredService<IEntryService>().GetEntryByIdAsync(DeviceLegacyId));
+        deviceRead!.Type.Should().Be("sgv");
+        deviceRead.Sgv.Should().Be(device.Mgdl);
     }
 
     [Fact]
@@ -184,6 +221,71 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         restoring.Updated.Should().ContainSingle().Which.Id.Should().Be(device.Id);
     }
 
+    [Fact]
+    public async Task A_held_food_log_never_names_the_carb_group_loops_read_and_its_delete_never_reaches_history()
+    {
+        var held = new CarbIntakeEntity
+        {
+            Timestamp = At,
+            Carbs = 40,
+            DataSource = DataSources.GoogleHealthConnector,
+            SyncIdentifier = FoodLogCarbs.Held(Guid.CreateVersion7()),
+        };
+        var pump = new CarbIntakeEntity
+        {
+            Timestamp = At.AddSeconds(30),
+            Carbs = 42,
+            DataSource = DataSources.CareLinkConnector,
+            LegacyId = "pump-carbs-1",
+        };
+        await SeedAsync<CarbIntakeEntity>([held, pump], (db, row) => db.CarbIntakes.Add(row));
+        await using (var link = Fixture.CreateDbContext(Fixture.TenantId))
+            await DuplicateGroups.LinkAsync(link, RecordType.CarbIntake, pump.Id, held.Id);
+
+        var history = await InScopeAsync(s => s.GetRequiredService<ITreatmentService>().GetTreatmentsModifiedSinceAsync(0));
+        var served = history.Where(t => t.Carbs is not null).Should().ContainSingle().Subject;
+        served.Id.Should().NotBe(held.Id.ToString(), "a loop never reads a held food log, so the group is never served under its id");
+        served.Carbs.Should().Be(42);
+
+        var cursor = await LastStampAsync(db => db.CarbIntakes.IgnoreQueryFilters().Select(c => c.SysUpdatedAt));
+        await InScopeAsync(async s =>
+        {
+            await s.GetRequiredService<ICarbIntakeRepository>().DeleteAsync(held.Id, WriteOrigin.Live);
+            return true;
+        });
+
+        var after = await InScopeAsync(s => s.GetRequiredService<ITreatmentService>().GetTreatmentsModifiedSinceAsync(cursor));
+        after.Should().NotContain(t => t.Id == held.Id.ToString(),
+            "no client was sent the held row, and a loop can match a carbs record it never had to its own by time");
+        after.Where(t => t.Carbs is not null && t.IsValid != false && t.Id != served.Id).Should().BeEmpty(
+            "the client goes on holding the pump's carbs once, under the id it was first sent");
+    }
+
+    [Fact]
+    public async Task A_served_food_logs_delete_reaches_history()
+    {
+        var live = new CarbIntakeEntity
+        {
+            Timestamp = At,
+            Carbs = 40,
+            DataSource = DataSources.GoogleHealthConnector,
+            SyncIdentifier = FoodLogCarbs.Live(Guid.CreateVersion7()),
+        };
+        await SeedAsync<CarbIntakeEntity>([live], (db, row) => db.CarbIntakes.Add(row));
+        (await InScopeAsync(s => s.GetRequiredService<ITreatmentService>().GetTreatmentsModifiedSinceAsync(0)))
+            .Should().Contain(t => t.Id == live.Id.ToString());
+
+        var cursor = await LastStampAsync(db => db.CarbIntakes.IgnoreQueryFilters().Select(c => c.SysUpdatedAt));
+        await InScopeAsync(async s =>
+        {
+            await s.GetRequiredService<ICarbIntakeRepository>().DeleteAsync(live.Id, WriteOrigin.Live);
+            return true;
+        });
+
+        (await InScopeAsync(s => s.GetRequiredService<ITreatmentService>().GetTreatmentsModifiedSinceAsync(cursor)))
+            .Should().Contain(t => t.Id == live.Id.ToString() && t.IsValid == false, "a loop that read it must drop it");
+    }
+
     private static SensorGlucoseRepository Readings(IServiceProvider services, RecordedWrites writes)
     {
         IRecordChangePublisher changes = writes.Changes;
@@ -222,9 +324,9 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
     public async Task A_relay_first_span_group_keeps_its_id_when_the_linker_moves_it_to_the_device_span()
     {
         await InScopeAsync(s => s.GetRequiredService<IStateSpanRepository>().UpsertStateSpanAsync(
-            Span(DataSources.GlookoConnector, "glooko-target-1", RelayTarget)));
+            Span(DataSources.GlookoConnector, "glooko-target-1", RelayTarget), WriteOrigin.Live));
         await InScopeAsync(s => s.GetRequiredService<IStateSpanRepository>().UpsertStateSpanAsync(
-            Span(DataSources.DexcomConnector, "pump-target-1", DeviceTarget)));
+            Span(DataSources.DexcomConnector, "pump-target-1", DeviceTarget), WriteOrigin.Live));
 
         await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
         {
@@ -305,8 +407,12 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         var (relay, device) = await SeedSpansAsync();
         var servedId = relay.Id.ToString();
 
-        (await InScopeAsync(s => s.GetRequiredService<IStateSpanRepository>().DeleteBySourceAsync(DataSources.DexcomConnector)))
-            .Should().Be(1);
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            (await db.AuditedSoftDeleteAsync(
+                db.StateSpans.Where(s => s.Source == DataSources.DexcomConnector), auditContext: null, "test"))
+                .Should().Be(1);
+        }
 
         (await ServedSpansAsync()).Should().ContainSingle().Which.Id.Should().Be(servedId, "the group is still served");
         var history = await InScopeAsync(s => s.GetRequiredService<ITreatmentService>().GetTreatmentsModifiedSinceAsync(0));
@@ -418,9 +524,73 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         (await ServedSpansAsync()).Should().ContainSingle().Which.Id.Should().Be(reported.Id.ToString());
     }
 
-    private Task<Guid> CreateNoteBesideAsync(string legacyId) => InScopeAsync(async s => (await s.GetRequiredService<INoteRepository>().CreateAsync(
-        new Note { LegacyId = legacyId, EventType = TreatmentTypes.TemporaryOverride, Text = "beside", Timestamp = At },
+    private Task<Guid> CreateNoteBesideAsync(string legacyId, string? dataSource = DataSources.NightscoutConnector) => InScopeAsync(async s => (await s.GetRequiredService<INoteRepository>().CreateAsync(
+        new Note
+        {
+            LegacyId = legacyId,
+            EventType = TreatmentTypes.TemporaryOverride,
+            Text = "beside",
+            Timestamp = At,
+            DataSource = dataSource,
+        },
         WriteOrigin.Live)).Id);
+
+    /// <summary>
+    /// The Note a treatment wrote beside a copy of an override group that the table does not show is
+    /// served as part of the group, so whichever id the client names the group by, deleting the group
+    /// deletes the Note, which would otherwise be served as a Note treatment of its own.
+    /// </summary>
+    [Theory]
+    [InlineData("the Note's id")]
+    [InlineData("the copy's legacy id")]
+    [InlineData("the group's served id")]
+    [InlineData("the copy's Guid")]
+    [InlineData("the copy's ObjectId form")]
+    [InlineData("the group's served id, for a Note with no data source")]
+    public async Task Deleting_a_span_group_by_any_id_deletes_the_note_beside_an_unshown_copy(string named)
+    {
+        var (reported, shown, unshown) = await SeedThreeSpanGroupAsync(lowerTargetFirst: true);
+        var servedId = (await ServedSpansAsync()).Should().ContainSingle().Subject.Id!;
+        var note = await CreateNoteBesideAsync(
+            unshown.LegacyId!, named.EndsWith("no data source") ? null : DataSources.NightscoutConnector);
+        var id = named switch
+        {
+            "the Note's id" => note.ToString(),
+            "the copy's legacy id" => unshown.LegacyId!,
+            "the group's served id" or "the group's served id, for a Note with no data source" => servedId,
+            "the copy's Guid" => unshown.Id.ToString(),
+            _ => MongoObjectId.FromGuid(unshown.Id),
+        };
+
+        (await InScopeAsync(s => s.GetRequiredService<ITreatmentService>().DeleteTreatmentAsync(id))).Should().BeTrue();
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.StateSpans.IgnoreQueryFilters().AsNoTracking()
+                .Where(s => s.Id == reported.Id || s.Id == shown.Id || s.Id == unshown.Id).Select(s => s.DeletedAt).ToListAsync())
+            .Should().HaveCount(3).And.OnlyContain(d => d != null);
+        (await InScopeAsync(s => s.GetRequiredService<INoteRepository>().GetByIdAsync(note))).Should().BeNull();
+        (await ServedSpansAsync()).Should().BeEmpty("no Note is served as a treatment of its own");
+    }
+
+    /// <summary>
+    /// Only Notes go with a deleted span: a carb intake under another member's legacy id may belong to a
+    /// treatment that wrote it beside its own span, and is not the span's to take.
+    /// </summary>
+    [Fact]
+    public async Task Deleting_a_span_group_leaves_a_carb_intake_under_another_members_legacy_id()
+    {
+        var (reported, _, unshown) = await SeedThreeSpanGroupAsync(lowerTargetFirst: true);
+        var carbs = await InScopeAsync(async s => (await s.GetRequiredService<ICarbIntakeRepository>().CreateAsync(
+            new CarbIntake { LegacyId = reported.LegacyId, Timestamp = At, Carbs = 12, DataSource = reported.Source },
+            WriteOrigin.Live)).Id);
+
+        (await InScopeAsync(s => s.GetRequiredService<ITreatmentService>().DeleteTreatmentAsync(unshown.Id.ToString())))
+            .Should().BeTrue();
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.CarbIntakes.IgnoreQueryFilters().AsNoTracking().SingleAsync(c => c.Id == carbs)).DeletedAt
+            .Should().BeNull();
+    }
 
     /// <summary>
     /// A device status's override leading two pulled copies, stored in the order given: the first is
@@ -434,7 +604,8 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         var high = PulledOverride("5f00000000000000000000c3", 115);
         var (first, second) = lowerTargetFirst ? (low, high) : (high, low);
         await SeedAsync<StateSpanEntity>([reported, first, second], (db, row) => db.StateSpans.Add(row));
-        await LinkWithSourcesAsync(reported.Id, first.Id, second.Id);
+        await using (var link = Fixture.CreateDbContext(Fixture.TenantId))
+            await DuplicateGroups.LinkAsync(link, RecordType.StateSpan, reported.Id, first.Id, second.Id);
         return (reported, first, second);
     }
 
@@ -465,6 +636,230 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         (await db.StateSpans.IgnoreQueryFilters().AsNoTracking()
                 .Where(s => s.Id == relayId || s.Id == deviceId).Select(s => s.DeletedAt).ToListAsync())
             .Should().HaveCount(2).And.OnlyContain(d => d != null);
+    }
+
+    /// <summary>
+    /// A span treatment is announced as a dose is: a copy reads hide sends nothing, since a span is never
+    /// filled, and one that takes the group over updates the document clients hold.
+    /// </summary>
+    [Theory]
+    [InlineData(DataSources.MyLifeConnector, DataSources.AndroidAps, false)]
+    [InlineData(DataSources.TidepoolConnector, DataSources.AndroidAps, true)]
+    public async Task A_second_copy_of_a_temporary_target_is_announced_as_reads_serve_it(
+        string firstSource, string secondSource, bool takesOver)
+    {
+        var first = await AnnouncedAsync(TemporaryTarget("5f00000000000000000000e1", firstSource));
+        var second = await AnnouncedAsync(TemporaryTarget("5f00000000000000000000e2", secondSource));
+
+        var served = (await ServedSpansAsync()).Should().ContainSingle().Subject;
+        first.Created.Should().ContainSingle().Which.Id.Should().Be(served.Id);
+        first.Updated.Should().BeEmpty();
+        second.Created.Should().BeEmpty();
+        second.Updated.Where(t => t.Id == served.Id).Should().HaveCount(takesOver ? 1 : 0);
+        second.Updated.Should().HaveCount(takesOver ? 1 : 0);
+    }
+
+    /// <summary>The group is served under the id of the target stored first, until that one goes.</summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task A_temporary_target_that_a_deleted_one_hid_is_announced(bool firstGoes, bool takenBack)
+    {
+        const string first = "5f00000000000000000000f1";
+        const string second = "5f00000000000000000000f2";
+        var held = (await AnnouncedAsync(TemporaryTarget(first, DataSources.MyLifeConnector))).Created.Single();
+        await AnnouncedAsync(TemporaryTarget(second, DataSources.AndroidAps));
+        var (key, source) = firstGoes ? (first, DataSources.MyLifeConnector) : (second, DataSources.AndroidAps);
+
+        var told = await AnnouncedAsync(service =>
+        {
+            if (!takenBack)
+                return service.DeleteFromSourceAsync(source, new HashSet<string> { key });
+            var invalid = TemporaryTarget(key, source);
+            invalid.IsValid = false;
+            return service.CreateTreatmentsAsync([invalid]);
+        });
+
+        var served = (await ServedSpansAsync()).Should().ContainSingle().Subject;
+        told.Removed.Select(t => t.Id).Should().Equal(firstGoes ? [held.Id] : []);
+        told.Created.Select(t => t.Id).Should().Equal(firstGoes ? [served.Id] : []);
+        told.Updated.Should().BeEmpty();
+    }
+
+    /// <summary>The drop runs in a scope the clamp does not reach, and is announced as the clamped writer reads it.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(48)]
+    public async Task A_clamped_writers_meal_sent_again_without_its_carbs_is_announced_as_it_reads(int hoursAgo)
+    {
+        Treatment Sent(string eventType, double? carbs) => new()
+        {
+            Id = "5f00000000000000000000f3", EventType = eventType, Insulin = carbs is null ? 2.35 : null, Carbs = carbs,
+            Mills = DateTimeOffset.UtcNow.AddHours(-hoursAgo).ToUnixTimeMilliseconds() / 60_000 * 60_000, DataSource = DataSources.AndroidAps,
+        };
+        var carbs = (await AnnouncedAsync(Sent("Carb Correction", 24))).Created.Single();
+
+        var told = await AnnouncedAsync(Sent("Correction Bolus", null), clamped: true);
+
+        told.Created.Should().ContainSingle().Which.Insulin.Should().Be(2.35);
+        told.Updated.Should().BeEmpty();
+        told.Removed.Select(t => t.Id).Should().Equal(hoursAgo < 24 ? [carbs.Id] : []);
+    }
+
+    /// <summary>The clamp hides the group the meal's bolus is a copy in, and every row the meal wrote.</summary>
+    [Fact]
+    public async Task A_clamped_writers_old_meal_with_a_hidden_bolus_is_announced_as_its_carbs()
+    {
+        Treatment Dose(string id, string eventType, string source, double? carbs) => new()
+        {
+            Id = id,
+            EventType = eventType,
+            Mills = AtMills,
+            Insulin = 2.35,
+            Carbs = carbs,
+            DataSource = source,
+        };
+        await AnnouncedAsync(Dose("5f00000000000000000000e3", "Correction Bolus", DataSources.MyLifeConnector, null));
+
+        var told = await AnnouncedAsync(
+            Dose("5f00000000000000000000e4", "Meal Bolus", DataSources.AndroidAps, 24), clamped: true);
+
+        var carbs = (await ServedSpansAsync()).Should().ContainSingle(t => t.Carbs != null).Subject;
+        told.Updated.Should().BeEmpty();
+        var created = told.Created.Should().ContainSingle().Subject;
+        created.Id.Should().Be(carbs.Id);
+        created.Carbs.Should().Be(24);
+        created.Insulin.Should().BeNull();
+    }
+
+    /// <summary>Clients hold the older dose, whichever of the two reads show; the clamped writer cannot see it.</summary>
+    [Theory]
+    [InlineData(DataSources.TidepoolConnector, DataSources.MyLifeConnector, "Correction Bolus")]
+    [InlineData(DataSources.MyLifeConnector, DataSources.AndroidAps, "Correction Bolus")]
+    [InlineData(DataSources.TidepoolConnector, DataSources.MyLifeConnector, "Temp Basal")]
+    public async Task A_clamped_writers_copy_of_a_dose_it_cannot_see_is_not_announced(
+        string firstSource, string secondSource, string eventType)
+    {
+        await AnnouncedAsync(OldDose("5f00000000000000000000e5", eventType, firstSource));
+
+        var told = await AnnouncedAsync(OldDose("5f00000000000000000000e6", eventType, secondSource), clamped: true);
+
+        told.Created.Should().BeEmpty();
+        told.Updated.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_clamped_writers_meal_whose_bolus_takes_an_unseen_dose_over_is_announced_as_its_carbs()
+    {
+        await AnnouncedAsync(OldDose("5f00000000000000000000e7", "Correction Bolus", DataSources.TidepoolConnector));
+
+        var told = await AnnouncedAsync(
+            OldDose("5f00000000000000000000e8", "Meal Bolus", DataSources.MyLifeConnector), clamped: true);
+
+        told.Updated.Should().BeEmpty();
+        var created = told.Created.Should().ContainSingle().Subject;
+        created.Carbs.Should().Be(24);
+        created.Insulin.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_clamped_writers_old_dose_with_no_copy_is_announced()
+    {
+        var told = await AnnouncedAsync(
+            OldDose("5f00000000000000000000e9", "Correction Bolus", DataSources.MyLifeConnector), clamped: true);
+
+        told.Created.Should().ContainSingle().Which.Insulin.Should().Be(2.35);
+    }
+
+    /// <summary>Reads never serve the log, so no client holds the carbs yet, also where the clamp hides the log.</summary>
+    [Theory]
+    [InlineData("Carb Correction", 1)]
+    [InlineData("Meal Bolus", 1)]
+    [InlineData("Carb Correction", 48)]
+    [InlineData("Meal Bolus", 48)]
+    public async Task A_clamped_writers_carbs_beside_a_held_food_log_are_announced(string eventType, int hoursAgo)
+    {
+        var at = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.AddHours(-hoursAgo).ToUnixTimeMilliseconds());
+        await InScopeAsync(s => s.GetRequiredService<ICarbIntakeRepository>().CreateAsync(
+            new CarbIntake
+            {
+                Timestamp = at.UtcDateTime,
+                Carbs = 24,
+                DataSource = DataSources.GoogleHealthConnector,
+                SyncIdentifier = FoodLogCarbs.Held(Guid.CreateVersion7()),
+            },
+            WriteOrigin.Live));
+
+        var upload = new Treatment
+        {
+            Id = "5f00000000000000000000ea",
+            EventType = eventType,
+            Mills = at.ToUnixTimeMilliseconds(),
+            Insulin = eventType == "Meal Bolus" ? 2.35 : null,
+            Carbs = 24,
+            DataSource = DataSources.MyLifeConnector,
+        };
+        var told = await AnnouncedAsync(upload, clamped: true);
+
+        told.Updated.Should().BeEmpty();
+        var created = told.Created.Should().ContainSingle().Subject;
+        created.Carbs.Should().Be(24);
+        created.Insulin.Should().Be(eventType == "Meal Bolus" ? 2.35 : null);
+    }
+
+    private static Treatment OldDose(string id, string eventType, string source) => new()
+    {
+        Id = id,
+        EventType = eventType,
+        Mills = AtMills,
+        Insulin = eventType == "Temp Basal" ? null : 2.35,
+        Carbs = eventType == "Meal Bolus" ? 24 : null,
+        Absolute = eventType == "Temp Basal" ? 1.2 : null,
+        Duration = eventType == "Temp Basal" ? 30 : null,
+        DataSource = source,
+    };
+
+    private static Treatment TemporaryTarget(string id, string source) => new()
+    {
+        Id = id,
+        EventType = "Temporary Target",
+        Mills = AtMills,
+        Duration = 60,
+        TargetTop = 110,
+        TargetBottom = 110,
+        DataSource = source,
+    };
+
+    private Task<ServedChanges> AnnouncedAsync(Treatment upload, bool clamped = false) =>
+        AnnouncedAsync(service => service.CreateTreatmentsAsync([upload]), clamped);
+
+    private Task<ServedChanges> AnnouncedAsync(Func<TreatmentService, Task> write, bool clamped = false) => InScopeAsync(async s =>
+    {
+        if (clamped)
+            s.GetRequiredService<ICategoryReadContext>().ClampMemberHistory();
+        var told = new ServedChanges();
+        await write(ActivatorUtilities.CreateInstance<TreatmentService>(s, (IDataEventSink<Treatment>)told));
+        return told;
+    });
+
+    /// <summary>What a client is told a write changed.</summary>
+    private sealed class ServedChanges : IDataEventSink<Treatment>
+    {
+        public List<Treatment> Created { get; } = [];
+        public List<Treatment> Updated { get; } = [];
+        public List<Treatment> Removed { get; } = [];
+
+        public Task OnServedChangedAsync(
+            IReadOnlyList<Treatment> created, IReadOnlyList<Treatment> updated, IReadOnlyList<Treatment> removed,
+            CancellationToken ct = default)
+        {
+            Created.AddRange(created);
+            Updated.AddRange(updated);
+            Removed.AddRange(removed);
+            return Task.CompletedTask;
+        }
     }
 
     private Task<IReadOnlyList<Treatment>> ServedSpansAsync() =>
@@ -506,9 +901,6 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         await SeedAsync<StateSpanEntity>([relay, device], (db, row) => db.StateSpans.Add(row));
         await using var link = Fixture.CreateDbContext(Fixture.TenantId);
         await DuplicateGroups.LinkAsync(link, RecordType.StateSpan, relay.Id, device.Id);
-        foreach (var row in new[] { relay, device })
-            await link.LinkedRecords.Where(l => l.RecordId == row.Id)
-                .ExecuteUpdateAsync(s => s.SetProperty(l => l.DataSource, row.Source!));
         return (relay, device);
     }
 
@@ -525,7 +917,8 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         first.CreatedAt = first.UpdatedAt = At;
         second.CreatedAt = second.UpdatedAt = At.AddSeconds(30);
         await SeedAsync<StateSpanEntity>([first, second], (db, row) => db.StateSpans.Add(row));
-        await LinkWithSourcesAsync(first.Id, second.Id);
+        await using (var link = Fixture.CreateDbContext(Fixture.TenantId))
+            await DuplicateGroups.LinkAsync(link, RecordType.StateSpan, first.Id, second.Id);
         return (pulled, reported);
     }
 
@@ -545,17 +938,6 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         LegacyId = legacyId,
         MetadataJson = $$"""{"{{StateSpanMetadataExtensions.CollectionKey}}":"{{collection}}","targetTop":{{target}},"targetBottom":{{target}}}""",
     };
-
-    /// <summary>Links the spans as one group led by the first, each link carrying its span's source.</summary>
-    private async Task LinkWithSourcesAsync(Guid primary, params Guid[] copies)
-    {
-        await using var link = Fixture.CreateDbContext(Fixture.TenantId);
-        await DuplicateGroups.LinkAsync(link, RecordType.StateSpan, primary, copies);
-        var sources = await link.StateSpans.AsNoTracking().ToDictionaryAsync(s => s.Id, s => s.Source!);
-        foreach (var (id, source) in sources)
-            await link.LinkedRecords.Where(l => l.RecordId == id)
-                .ExecuteUpdateAsync(s => s.SetProperty(l => l.DataSource, source));
-    }
 
     private async Task<long> LastStampAsync(
         Func<Nocturne.Infrastructure.Data.NocturneDbContext, IQueryable<DateTime>> stamps)

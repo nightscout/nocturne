@@ -6,6 +6,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
 using Nocturne.API.Helpers;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Legacy;
@@ -85,7 +86,7 @@ public class SettingsController : BaseV3Controller<Settings>
 
         if (lastModified.HasValue && ShouldReturn304(lastModified.Value, parameters))
         {
-            return StatusCode(304);
+            return this.NotModified();
         }
 
         _logger.LogDebug(
@@ -95,7 +96,7 @@ public class SettingsController : BaseV3Controller<Settings>
 
         // CreateV3CollectionResponse returns the {status, result} envelope IActionResult;
         // wrapping it in Ok(...) again would serialize the ActionResult object itself.
-        return (ActionResult)CreateV3CollectionResponse(settingsList, parameters);
+        return (ActionResult)CreateV3CollectionResponse(settingsList, parameters, lastModified);
     }
 
     /// <summary>
@@ -143,6 +144,7 @@ public class SettingsController : BaseV3Controller<Settings>
     [HttpGet("{id}")]
     [NightscoutEndpoint("/api/v3/settings/{id}")]
     [ProducesResponseType(typeof(V3Envelope<Settings>), 200)]
+    [ProducesResponseType(304)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
     [ProducesResponseType(410)]
     [ProducesResponseType(typeof(V3ErrorResponse), 403)]
@@ -167,7 +169,10 @@ public class SettingsController : BaseV3Controller<Settings>
             return await SettingsMissingAsync(id, cancellationToken);
         }
 
-        var parameters = ParseV3QueryParameters(readSort: false); // Apply field selection if specified
+        if (DocumentNotModified(settings.SrvModified) is { } notModified)
+            return notModified;
+
+        var parameters = ParseV3QueryParameters(isSearch: false); // Apply field selection if specified
         var result = ApplyFieldSelection(new[] { settings }, parameters.Fields).First();
 
         _logger.LogDebug("Successfully returned settings with ID {Id}", id);
@@ -184,6 +189,7 @@ public class SettingsController : BaseV3Controller<Settings>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Created settings records</returns>
     [HttpPost]
+    [V3UploadDate]
     [Authorize]
     [RequireScope(Scope.TherapyReadWrite)]
     [NightscoutEndpoint("/api/v3/settings")]
@@ -213,7 +219,7 @@ public class SettingsController : BaseV3Controller<Settings>
         {
             if (settings.IsValid == false)
             {
-                return IsValidImmutable();
+                return ImmutableFieldRefusal("isValid");
             }
 
             if (ProcessSettingsForCreation(settings) is { } refused)
@@ -245,12 +251,15 @@ public class SettingsController : BaseV3Controller<Settings>
     /// <param name="settingsData">The whole document</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>201 with the identifier on insert, 200 on replace, 410 when the document is deleted</returns>
+    /// <response code="400">The body is invalid, or changes a field the client may not modify, such as <c>date</c> or <c>isValid</c>.</response>
     [HttpPut("{id}")]
+    [V3UploadDate]
     [Authorize]
     [RequireScope(Scope.TherapyReadWrite)]
     [NightscoutEndpoint("/api/v3/settings/{id}")]
     [ProducesResponseType(typeof(V3CreateResponse), 201)]
     [ProducesResponseType(200)]
+    [ProducesResponseType(412)]
     [ProducesResponseType(410)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(typeof(V3ErrorResponse), 403)]
@@ -294,9 +303,16 @@ public class SettingsController : BaseV3Controller<Settings>
             );
         }
 
-        if (settings.IsValid == false)
+        var stored = await _settings.GetSettingsByIdAsync(id, cancellationToken);
+        if (stored is null && settings.IsValid == false)
         {
-            return IsValidImmutable();
+            return ImmutableFieldRefusal("isValid");
+        }
+
+        if (stored is not null
+            && UnwrittenUpdateAnswer(V3Collection.Settings, settingsData, ToServedDocument(stored), id, replace: true) is { } refused)
+        {
+            return refused;
         }
 
         settings.SrvModified = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -321,7 +337,7 @@ public class SettingsController : BaseV3Controller<Settings>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns><c>{"status": 200}</c> on success</returns>
     /// <response code="200">The document was patched.</response>
-    /// <response code="400">The body is empty, or sets <c>isValid: false</c>.</response>
+    /// <response code="400">The body is empty, or changes a field the client may not modify, such as <c>date</c> or <c>isValid</c>.</response>
     /// <response code="404">No document was stored under the identifier.</response>
     /// <response code="410">The document is deleted.</response>
     [HttpPatch("{id}")]
@@ -329,6 +345,7 @@ public class SettingsController : BaseV3Controller<Settings>
     [RequireScope(Scope.TherapyReadWrite)]
     [NightscoutEndpoint("/api/v3/settings/{id}")]
     [ProducesResponseType(200)]
+    [ProducesResponseType(412)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(typeof(V3ErrorResponse), 403)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
@@ -350,15 +367,15 @@ public class SettingsController : BaseV3Controller<Settings>
             );
         }
 
-        if (PatchSetsInvalid(patchData))
-        {
-            return IsValidImmutable();
-        }
-
         var settings = await _settings.GetSettingsByIdAsync(id, cancellationToken);
         if (settings == null)
         {
             return await SettingsMissingAsync(id, cancellationToken);
+        }
+
+        if (UnwrittenUpdateAnswer(V3Collection.Settings, patchData, ToServedDocument(settings), id, replace: false) is { } refused)
+        {
+            return refused;
         }
 
         JsonMergePatch.ApplyClientPatch(settings, WithoutServerFields(patchData));

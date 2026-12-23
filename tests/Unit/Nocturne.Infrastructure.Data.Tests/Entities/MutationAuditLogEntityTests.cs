@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Infrastructure.Data.Tests.Entities;
@@ -26,7 +27,7 @@ public class MutationAuditLogEntityTests
     [Fact]
     public void Create_CopiesEveryActorFieldFromTheAuditContext()
     {
-        var context = new StubAuditContext
+        var context = new TestAuditActor
         {
             SubjectId = Guid.NewGuid(),
             SubjectName = "Alex",
@@ -63,13 +64,35 @@ public class MutationAuditLogEntityTests
     public void Create_RecordsTheCallerInActorSubjectIdAndActorName()
     {
         var caller = Guid.NewGuid();
-        var context = new StubAuditContext { SubjectId = caller, SubjectName = "Alex" };
+        var context = new TestAuditActor { SubjectId = caller, SubjectName = "Alex" };
 
         var row = MutationAuditLogEntity.Create(
             Guid.NewGuid(), context, "Entry", Guid.NewGuid(), "update", "{}", DateTime.UtcNow);
 
         row.ActorSubjectId.Should().Be(caller);
         row.ActorName.Should().Be("Alex");
+    }
+
+    [Fact]
+    public void Create_CutsTheTextOfTheRequestToItsColumns()
+    {
+        var context = new TestAuditActor
+        {
+            SubjectName = new string('n', 255),
+            AuthType = new string('a', 60),
+            IpAddress = new string('1', 60),
+            TraceId = new string('t', 60),
+            Endpoint = "DELETE /api/v1/treatments/" + new string('5', 300),
+        };
+
+        var row = MutationAuditLogEntity.Create(
+            Guid.NewGuid(), context, "Treatment", Guid.NewGuid(), "delete", null, DateTime.UtcNow);
+
+        row.ActorName.Should().Be(new string('n', 128));
+        row.AuthType.Should().HaveLength(50);
+        row.IpAddress.Should().HaveLength(45);
+        row.TraceId.Should().HaveLength(50);
+        row.Endpoint.Should().StartWith("DELETE /api/v1/treatments/555").And.HaveLength(200);
     }
 
     [Fact]
@@ -85,16 +108,5 @@ public class MutationAuditLogEntityTests
         row.TokenId.Should().BeNull();
         row.TraceId.Should().BeNull();
         row.Endpoint.Should().BeNull();
-    }
-
-    private sealed class StubAuditContext : IAuditContext
-    {
-        public Guid? SubjectId { get; init; }
-        public string? SubjectName { get; init; }
-        public string? AuthType { get; init; }
-        public string? IpAddress { get; init; }
-        public Guid? TokenId { get; init; }
-        public string? TraceId { get; init; }
-        public string? Endpoint { get; init; }
     }
 }

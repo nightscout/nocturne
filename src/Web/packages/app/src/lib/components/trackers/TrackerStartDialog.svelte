@@ -7,6 +7,7 @@
   import { TextareaAutosize } from "#lib/components/ui/textarea/index.js";
   import Play from "@lucide/svelte/icons/play";
   import { cn } from "#lib/utils/index.js";
+  import { severityStyle } from "#lib/utils/severity-style.js";
   import { formatClock, formatShortDate, time } from "#lib/utils/formatting.js";
   import { useToastSubmission } from "#lib/forms/index.js";
 
@@ -86,7 +87,7 @@
     return historyForDef.length > 0 ? historyForDef[0] : null;
   });
 
-  function formatLastCompletion(date: Date | string): string {
+  function lastCompletedText(date: Date | string): string {
     const d = new Date(date);
     const now = new Date();
 
@@ -100,11 +101,11 @@
     const timeStr = time(d);
 
     if (isSameDay(d, now)) {
-      return `today at ${timeStr}`;
+      return `Last completed today at ${timeStr}`;
     } else if (isSameDay(d, yesterday)) {
-      return `yesterday at ${timeStr}`;
+      return `Last completed yesterday at ${timeStr}`;
     } else {
-      return `on ${formatShortDate(d)} at ${timeStr}`;
+      return `Last completed on ${formatShortDate(d)} at ${timeStr}`;
     }
   }
 
@@ -198,16 +199,16 @@
           {@const category = definition?.category ?? TrackerCategory.Consumable}
           <div class="flex flex-col gap-1 mt-1">
             <span class="text-xs text-muted-foreground">
-              Last completed {formatLastCompletion(
-                (lastCompletion.completedAt ?? lastCompletion.startedAt)!
-              )}
+              {lastCompletedText((lastCompletion.completedAt ?? lastCompletion.startedAt)!)}
               {#if !isDefaultReason(reason, category)}
                 ({completionReasonLabels[reason ?? CompletionReason.Completed]})
               {/if}
             </span>
           </div>
+        {:else if definition?.name}
+          Begin tracking {definition.name}.
         {:else}
-          Begin tracking {definition?.name ?? "tracker"}.
+          Begin tracking.
         {/if}
       </Dialog.Description>
     </Dialog.Header>
@@ -230,7 +231,9 @@
         <Label for="startNotes">Notes (optional)</Label>
         <TextareaAutosize
           bind:value={startNotes}
-          placeholder={isEventMode ? "e.g., Dr. Smith, Room 204" : "e.g., Left arm, Lot #12345"}
+          placeholder={
+            isEventMode ? "For example, Dr. Smith, Room 204" : "For example, left arm, lot #12345"
+          }
         />
       </div>
 
@@ -240,17 +243,10 @@
           <div class="space-y-2">
             {#each startPreview as preview, i (i)}
               {@const isPast = preview.isPast}
-              {@const urgencyLower = String(preview.urgency).toLowerCase()}
               <div class="flex items-center justify-between text-xs">
                 <div class="flex items-center gap-2">
                   <div
-                    class={cn(
-                      "w-2 h-2 rounded-full",
-                      (urgencyLower === "info" || urgencyLower === "0") && "bg-severity-info",
-                      (urgencyLower === "warn" || urgencyLower === "1") && "bg-severity-warn",
-                      (urgencyLower === "hazard" || urgencyLower === "2") && "bg-severity-hazard",
-                      (urgencyLower === "urgent" || urgencyLower === "3") && "bg-severity-urgent"
-                    )}
+                    class={cn("w-2 h-2 rounded-full", severityStyle(preview.urgency).fill)}
                   ></div>
                   <span>{preview.hours}h</span>
                 </div>

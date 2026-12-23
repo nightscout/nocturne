@@ -12,6 +12,12 @@ public interface IProfileActivationResolver
     Task<ResolvedProfileActivation?> GetAtAsync(long timeMills, CancellationToken ct = default);
 
     /// <summary>
+    /// As <see cref="GetAtAsync(long, CancellationToken)"/> among the permanent activations only: the one a
+    /// temporary activation in force at <paramref name="timeMills"/> runs over.
+    /// </summary>
+    Task<ResolvedProfileActivation?> GetPermanentAtAsync(long timeMills, CancellationToken ct = default);
+
+    /// <summary>
     /// <see cref="GetAtAsync(long, CancellationToken)"/> at each of <paramref name="timesMills"/>, in order,
     /// from one read of the activations spanning them, split where one read would reach its cap.
     /// </summary>

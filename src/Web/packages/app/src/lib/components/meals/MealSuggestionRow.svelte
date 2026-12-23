@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { wholePercent } from "#lib/utils/formatting.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import Sparkles from "@lucide/svelte/icons/sparkles";
   import type { SuggestedMealMatch } from "#lib/api/index.js";
@@ -40,7 +41,7 @@
         {suggestion.foodName ?? suggestion.mealName ?? "Food entry"}
       </span>
       <span class="text-sm text-muted-foreground ml-2">
-        {suggestion.carbs}g carbs · {Math.round((suggestion.matchScore ?? 0) * 100)}% match
+        {suggestion.carbs}g carbs · {wholePercent((suggestion.matchScore ?? 0) * 100)} match
       </span>
     </div>
   </div>

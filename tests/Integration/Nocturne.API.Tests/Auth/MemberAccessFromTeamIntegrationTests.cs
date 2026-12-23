@@ -46,6 +46,8 @@ public class MemberAccessFromTeamIntegrationTests(ApiIntegrationTestFixture fixt
         var staffMember = staffEntry.GetProperty("id").GetGuid();
         var viewer = await RoleIdAsync(RoleSeeds.Viewer);
 
+        await ShouldRefuseWithAsync(MemberCode, await owner.PatchAsJsonAsync(
+            $"/api/v4/member-invites/members/{staffMember}", new { roleIds = new[] { viewer } }));
         await ShouldRefuseWithAsync(MemberCode, await owner.PutAsJsonAsync(
             $"/api/v4/member-invites/members/{staffMember}/roles", new { roleIds = new[] { viewer } }));
         await ShouldRefuseWithAsync(MemberCode, await owner.PutAsJsonAsync(
@@ -77,6 +79,40 @@ public class MemberAccessFromTeamIntegrationTests(ApiIntegrationTestFixture fixt
         var mixedAfter = after.Single(m => m.GetProperty("subjectId").GetGuid() == mixed);
         mixedAfter.GetProperty("hasDirect").GetBoolean().Should().BeFalse();
         mixedAfter.GetProperty("reasons").EnumerateArray().Select(r => r.GetProperty("kind").GetString()).Should().Equal("Team");
+    }
+
+    /// <summary>
+    /// The end date on the wire: a field that is absent or null leaves the stored date, and only
+    /// <c>clearAccessEnd</c> removes it.
+    /// </summary>
+    [Fact]
+    public async Task An_end_date_that_is_not_sent_stays_and_one_that_is_cleared_goes()
+    {
+        var (_, ownerToken) = await SeedSubjectAsync("End Date Owner", owner: true);
+        var (subject, _) = await SeedSubjectAsync("End Date Member", [Scope.GlucoseRead]);
+        using var owner = AuthTestHelpers.CreateBearerClient(Fixture, ownerToken);
+        async Task<JsonElement> MemberAsync() => (await MembersAsync(owner)).Single(m => m.GetProperty("subjectId").GetGuid() == subject);
+        async Task<bool> HasEndAsync() => (await MemberAsync()).TryGetProperty("accessEndsAt", out var end) && end.ValueKind != JsonValueKind.Null;
+        var route = $"/api/v4/member-invites/members/{(await MemberAsync()).GetProperty("id").GetGuid()}";
+        async Task ChangeAsync(string json)
+        {
+            using var body = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+            var response = await owner.PatchAsync(route, body);
+            response.StatusCode.Should().Be(HttpStatusCode.NoContent, await response.Content.ReadAsStringAsync());
+        }
+
+        await ChangeAsync($$"""{"accessEndsAt":"{{DateTime.UtcNow.AddDays(30):O}}"}""");
+        (await HasEndAsync()).Should().BeTrue();
+
+        await ChangeAsync("""{"limitTo24Hours":true}""");
+        (await HasEndAsync()).Should().BeTrue("the end was not sent");
+
+        await ChangeAsync("""{"roleIds":null,"directPermissions":null,"limitTo24Hours":null,"accessEndsAt":null}""");
+        (await HasEndAsync()).Should().BeTrue("null leaves the stored date");
+        (await MemberAsync()).GetProperty("limitTo24Hours").GetBoolean().Should().BeTrue("null leaves the stored limit");
+
+        await ChangeAsync("""{"clearAccessEnd":true}""");
+        (await HasEndAsync()).Should().BeFalse();
     }
 
     private static async Task<List<JsonElement>> MembersAsync(HttpClient client) =>

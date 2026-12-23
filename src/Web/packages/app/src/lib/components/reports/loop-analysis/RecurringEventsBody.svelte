@@ -15,7 +15,12 @@
   } from "#lib/api/index.js";
   import { plural } from "#lib/utils/plural.js";
   import { startOfDay } from "#lib/utils/date-range.js";
-  import { formatMediumDate, formatWeekdayDate, time } from "#lib/utils/formatting.js";
+  import {
+    formatMediumDate,
+    formatWeekdayDate,
+    time,
+    wholePercent,
+  } from "#lib/utils/formatting.js";
   import ArrowUpRight from "@lucide/svelte/icons/arrow-up-right";
   import Clock from "@lucide/svelte/icons/clock";
   import EyeOff from "@lucide/svelte/icons/eye-off";
@@ -27,7 +32,7 @@
   import StripKey, { type StripKeyItem } from "./StripKey.svelte";
   import { TimeOfDayCursor } from "./time-of-day-cursor.svelte";
   import { hourOfSlot } from "./loop-health-view";
-  import { atMinute } from "./daily-profile-view";
+  import { atMinute, twoPlaces } from "./daily-profile-view";
   import { loopAnalysisMark } from "./loop-analysis-tour.svelte";
   import {
     breakdownLines,
@@ -35,7 +40,6 @@
     countAxisEnd,
     countTick,
     countText,
-    perWeekText,
     eventName,
     exerciseSessionsText,
     hourBars,
@@ -177,7 +181,7 @@
           {#if primary.glucoseCoverage == null}
             There is no analyzed time in this range.
           {:else}
-            CGM readings cover {Math.round(primary.glucoseCoverage * 100)}% of the analyzed time.
+            CGM readings cover {wholePercent(primary.glucoseCoverage * 100)} of the analyzed time.
           {/if}
         </li>
         <li>{mealAnnouncementText(primary.mealAnnouncement)}</li>
@@ -198,17 +202,24 @@
               aria-labelledby="recurring-event-{event.kind}"
               data-testid="recurring-event-card"
               data-kind={event.kind}
-              {@attach i === 0
-                ? loopAnalysisMark("loop-analysis-recurring-events.event")
-                : undefined}
+              {@attach 
+                i === 0 ? loopAnalysisMark("loop-analysis-recurring-events.event") : undefined
+              }
             >
               <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                 <h4 id="recurring-event-{event.kind}" class="font-medium">
                   {eventName(event.kind)}
                 </h4>
                 <p class="text-sm tabular-nums">
-                  <span class="font-medium">{plural(event.count ?? 0, ["# time", "# times"])}</span
-                  ><span class="text-muted-foreground">, {perWeekText(event)}</span>
+                  <span class="font-medium">
+                    {plural(event.count ?? 0, ["# time", "# times"])}
+                  </span><span class="text-muted-foreground">
+                    {#if event.perWeek == null}
+                      , no rate for each week
+                    {:else}
+                      , {twoPlaces(event.perWeek)} each week
+                    {/if}
+                  </span>
                 </p>
               </div>
               {@render comparedLine(event)}
@@ -273,11 +284,18 @@
                 </h5>
                 <ul
                   class="divide-y rounded-md border"
-                  {@attach i === 0
-                    ? loopAnalysisMark("loop-analysis-recurring-events.occurrences")
-                    : undefined}
+                  {@attach 
+                    i === 0
+                      ? loopAnalysisMark("loop-analysis-recurring-events.occurrences")
+                      : undefined
+                  }
                 >
-                  {#each (event.occurrences ?? []).slice(0, LATEST) as occurrence, j (`${occurrence.date}${occurrence.time}${j}`)}
+                  {#each
+                    (event.occurrences ?? []).slice(
+                      0,
+                      LATEST
+                    ) as occurrence, j (`${occurrence.date}${occurrence.time}${j}`)
+                  }
                     <li>
                       <a
                         href={resolve(
@@ -285,15 +303,15 @@
                         )}
                         class="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm hover:bg-muted/50"
                       >
-                        <span class="min-w-24 font-medium @md:min-w-32"
-                          >{occurrenceDate(occurrence)}</span
-                        ><span class="sr-only">, </span>
-                        <span class="min-w-16 tabular-nums"
-                          >{time(atMinute(minuteOf(occurrence.time)))}</span
-                        ><span class="sr-only">, </span>
-                        <span class="flex-1 text-muted-foreground tabular-nums"
-                          >{occurrenceFigures(occurrence).join(" · ")}</span
-                        >
+                        <span class="min-w-24 font-medium @md:min-w-32">
+                          {occurrenceDate(occurrence)}
+                        </span><span class="sr-only">,</span>
+                        <span class="min-w-16 tabular-nums">
+                          {time(atMinute(minuteOf(occurrence.time)))}
+                        </span><span class="sr-only">,</span>
+                        <span class="flex-1 text-muted-foreground tabular-nums">
+                          {occurrenceFigures(occurrence).join(" · ")}
+                        </span>
                         <span class="sr-only">. Open in Day in review</span>
                         <ArrowUpRight class="size-4 text-muted-foreground" aria-hidden="true" />
                       </a>

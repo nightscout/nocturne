@@ -165,7 +165,8 @@ public class GlucoseCondition
 public class CreateNotificationRequest
 {
     /// <summary>
-    /// Structured type string (e.g., "dexcom.connection_lost")
+    /// The wire name of an <see cref="InAppNotificationType"/> (e.g., "data.rejected_uploads"); any other
+    /// string is refused.
     /// </summary>
     [Required]
     public string Type { get; set; } = string.Empty;

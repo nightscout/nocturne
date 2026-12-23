@@ -1,9 +1,11 @@
+using Nocturne.API.Models;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models.Configuration;
+using Nocturne.Core.Models.Services;
 
 namespace Nocturne.API.Services;
 
@@ -14,8 +16,7 @@ namespace Nocturne.API.Services;
 /// Every field here is published in a GitHub issue the reporter cannot retract, so this type is an
 /// allowlist and not a projection: fields are named one at a time, and nothing is copied wholesale
 /// from a DTO that might later grow a credential. <see cref="SupportConnectorSummary"/> exists for
-/// the same reason rather than reusing <c>ConnectorStatusDto</c>, which carries
-/// <c>StateMessage</c> — a connector's last error, which can quote a tenant-configured URL.
+/// the same reason rather than reusing <c>ConnectorStatusDto</c>, which another page owns.
 /// </remarks>
 public class SupportDiagnosticsResponse
 {
@@ -49,7 +50,8 @@ public class SupportConnectorSummary
 
     public bool IsEnabled { get; set; }
 
-    public bool IsHealthy { get; set; }
+    /// <inheritdoc cref="ConnectorStatusDto.Status"/>
+    public ConnectionStatus Status { get; set; }
 
     public DateTime? LastSuccessfulSync { get; set; }
 }
@@ -113,7 +115,7 @@ public class SupportDiagnosticsService(
                 {
                     Name = s.Name,
                     IsEnabled = s.IsEnabled,
-                    IsHealthy = s.IsHealthy,
+                    Status = s.Status,
                     LastSuccessfulSync = s.LastSuccessfulSync,
                 })
                 .ToList(),

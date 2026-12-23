@@ -24,6 +24,7 @@
     reviewSuggestions as reviewCompressionLows,
     triggerDetection as triggerCompressionLowDetection,
   } from "#lib/api/generated/compressionLows.generated.remote.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import ReportGlucoseChart from "#lib/components/reports/ReportGlucoseChart.svelte";
   import SelectedRange from "#lib/components/reports/SelectedRange.svelte";
@@ -34,7 +35,7 @@
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import { EmptyState } from "#lib/components/shared/index.js";
-  import { bg, bgLabel, formatShortDate, time } from "#lib/utils/formatting.js";
+  import { bgLabel, formatShortDate, time, bgText } from "#lib/utils/formatting.js";
   import {
     CompressionLowBatchAction,
     CompressionLowConfidenceBand,
@@ -55,7 +56,11 @@
     permissionGatedMutationError(err, NEEDS_GLUCOSE_READWRITE);
 
   const suggestionsQuery = $derived(getCompressionLowSuggestions({}));
-  const suggestionsResource = contextResource(() => suggestionsQuery, {
+  const readSuggestions = documentAnswers().over(
+    "getCompressionLowSuggestions",
+    getCompressionLowSuggestions
+  );
+  const suggestionsResource = contextResource(() => readSuggestions({}), {
     errorTitle: "Error loading compression low history",
   });
 
@@ -382,8 +387,9 @@
               <Input id="start-date" type="date" bind:value={testStartDate} class="w-auto" />
             </div>
             <div class="flex flex-col gap-1">
-              <label for="end-date" class="text-sm text-muted-foreground">End date (optional)</label
-              >
+              <label for="end-date" class="text-sm text-muted-foreground">
+                End date (optional)
+              </label>
               <Input
                 id="end-date"
                 type="date"
@@ -403,7 +409,8 @@
           </div>
           {#if detectionResult}
             <p class="text-sm text-muted-foreground">
-              Found {detectionResult.totalSuggestionsCreated} compression low(s) across {detectionResult.nightsProcessed}
+              Found {detectionResult.totalSuggestionsCreated} compression low(s) across
+              {detectionResult.nightsProcessed}
               night(s)
             </p>
           {/if}
@@ -442,10 +449,10 @@
                   {timeOrDash(suggestion.startMills)} - {timeOrDash(suggestion.endMills)}
                 </Table.Cell>
                 <Table.Cell class="text-right tabular-nums">
-                  {suggestion.lowestGlucose != null ? bg(suggestion.lowestGlucose) : "-"}
+                  {suggestion.lowestGlucose != null ? bgText(suggestion.lowestGlucose) : "-"}
                 </Table.Cell>
                 <Table.Cell class="text-right tabular-nums">
-                  {suggestion.dropRate != null ? bg(suggestion.dropRate) : "-"}
+                  {suggestion.dropRate != null ? bgText(suggestion.dropRate) : "-"}
                 </Table.Cell>
                 <Table.Cell class="text-right tabular-nums">
                   {suggestion.recoveryMinutes ?? "-"}
@@ -524,15 +531,17 @@
                 </div>
               </CardHeader>
               <CardContent>
-                {#if suggestionDetail?.entries && suggestionDetail.entries.length > 0 && chartDateRange}
+                {#if
+                  suggestionDetail?.entries && suggestionDetail.entries.length > 0 && chartDateRange
+                }
                   <ReportGlucoseChart
                     class="mb-6"
                     from={chartDateRange.from}
                     to={chartDateRange.to}
                     selectionDomain={brushDomain}
-                    onSelectionChange={isPending && canReviewSuggestions
-                      ? handleSelectionChange
-                      : undefined}
+                    onSelectionChange={
+                      isPending && canReviewSuggestions ? handleSelectionChange : undefined
+                    }
                   />
                 {/if}
 
@@ -541,7 +550,7 @@
                     <dt class="text-sm text-muted-foreground">Lowest ({bgLabel()})</dt>
                     <dd class="m-0 mt-1 text-lg font-semibold tabular-nums">
                       {suggestionDetail.suggestion?.lowestGlucose != null
-                        ? bg(suggestionDetail.suggestion.lowestGlucose)
+                        ? bgText(suggestionDetail.suggestion.lowestGlucose)
                         : "-"}
                     </dd>
                   </div>
@@ -549,7 +558,7 @@
                     <dt class="text-sm text-muted-foreground">Drop Rate ({bgLabel()}/min)</dt>
                     <dd class="m-0 mt-1 text-lg font-semibold tabular-nums">
                       {suggestionDetail.suggestion?.dropRate != null
-                        ? bg(suggestionDetail.suggestion.dropRate)
+                        ? bgText(suggestionDetail.suggestion.dropRate)
                         : "-"}
                     </dd>
                   </div>

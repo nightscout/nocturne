@@ -153,8 +153,31 @@ public interface IOAuthGrantRepository
     /// </summary>
     Task<Guid> CreateAsync(NewOAuthGrant grant, CancellationToken ct);
 
+    /// <summary>
+    /// Stores a grant <paramref name="maker"/> made as <see cref="CreateAsync"/> does, stamped with the maker,
+    /// holding their row and membership lock to the commit, and ending it no later than their access end read
+    /// under them, as <see cref="AdoptMadeCredentialAsync"/> does.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">On a unit of work, no transaction is open.</exception>
+    /// <exception cref="MemberAccessChangedException">
+    /// The maker was read as a member and was removed before the lock was taken; nothing is stored.
+    /// </exception>
+    Task<Guid> CreateMadeAsync(NewOAuthGrant grant, CredentialMaker maker, CancellationToken ct);
+
     /// <summary>Stores an adopted credential as a migrated direct grant and returns its id.</summary>
     Task<Guid> AdoptLegacyCredentialAsync(AdoptedLegacyCredential credential, CancellationToken ct);
+
+    /// <summary>
+    /// Stores a credential <paramref name="maker"/> made as <see cref="AdoptLegacyCredentialAsync"/> does, stamped
+    /// with the maker, holding their row and membership lock to the commit, and ending it no later than their
+    /// access end read under them. A cap of the member then either commits first and its end is stamped, or waits
+    /// and caps the credential.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">On a unit of work, no transaction is open.</exception>
+    /// <exception cref="MemberAccessChangedException">
+    /// The maker was read as a member and was removed before the lock was taken; nothing is stored.
+    /// </exception>
+    Task<Guid> AdoptMadeCredentialAsync(AdoptedLegacyCredential credential, CredentialMaker maker, CancellationToken ct);
 
     /// <summary>Applies <paramref name="edit"/> to grant <paramref name="grantId"/> and returns it as edited, with its client.</summary>
     Task<OAuthGrantRecord?> UpdateAsync(Guid grantId, OAuthGrantEdit edit, CancellationToken ct);

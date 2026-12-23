@@ -1,20 +1,10 @@
 using Microsoft.Extensions.Time.Testing;
-using Nocturne.API.Services.Auth;
-using FluentAssertions;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
-using Moq;
-using Nocturne.API.Configuration;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
-using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
-using Nocturne.Infrastructure.Data.Repositories;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Identity;
 
@@ -39,19 +29,7 @@ public sealed class TenantServiceGetTenantsForSubjectTests : IDisposable
         db.SaveChanges();
     }
 
-    private TenantService Service() => new(
-        _db.ContextFactory.AsNocturneFactory(),
-        new TenantRepository(_db.ContextFactory.AsNocturneFactory()),
-        new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off),
-        new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off),
-        new MemoryCache(new MemoryCacheOptions()),
-        Options.Create(new OperatorConfiguration()),
-        Mock.Of<IHttpClientFactory>(),
-        Mock.Of<ITenantRoleService>(),
-        new GrantRevocationService(
-            new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
-        _clock,
-        Mock.Of<ILogger<TenantService>>(), AccountLinkRoutes.Off, InertTeamStaff.Announcer());
+    private TenantService Service() => TestTenantService.Build(_db.ContextFactory.AsNocturneFactory(), time: _clock);
 
     /// <param name="role">A role seed slug, as every membership an invite creates carries one.</param>
     private void SeedMembership(

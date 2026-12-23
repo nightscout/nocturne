@@ -6,7 +6,7 @@
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
   import { hourlyBandSeries } from "./hourly-bands";
   import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
-  import { bgLabel } from "#lib/utils/formatting.js";
+  import { bgLabel, typedPercent } from "#lib/utils/formatting.js";
 
   interface Props {
     averagedStats?: AveragedStats[];
@@ -69,9 +69,11 @@
 <div class="w-full">
   {#if hasData}
     <ChartSummary
-      text={rangeNames
-        ? `Stacked area chart of the share of readings in each glucose range for each hour of the day, as percentages. Ranges, in ${bgLabel()}: ${rangeNames}.`
-        : "Stacked area chart of the share of readings in each glucose range for each hour of the day, as percentages."}
+      text={
+        rangeNames
+          ? `Stacked area chart of the share of readings in each glucose range for each hour of the day, as percentages. Ranges, in ${bgLabel()}: ${rangeNames}.`
+          : "Stacked area chart of the share of readings in each glucose range for each hour of the day, as percentages."
+      }
     />
     <div class="h-[350px] w-full">
       <AreaChart
@@ -87,7 +89,7 @@
           },
           yAxis: {
             label: "Percentage",
-            format: (v: number) => `${v}%`,
+            format: (v: number) => typedPercent(v),
           },
         }}
         padding={{ top: 20, right: 20, bottom: 40, left: 50 }}

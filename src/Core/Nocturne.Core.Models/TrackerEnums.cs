@@ -192,6 +192,38 @@ public enum DashboardVisibility
     Urgent
 }
 
+/// <summary>Reads a stored or submitted <see cref="DashboardVisibility"/> name.</summary>
+public static class DashboardVisibilities
+{
+    /// <summary>
+    /// Matches <paramref name="value"/> to a level ignoring letter case; null or empty is
+    /// <see cref="DashboardVisibility.Always"/>. False for any other text.
+    /// </summary>
+    public static bool TryRead(string? value, out DashboardVisibility visibility)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            visibility = DashboardVisibility.Always;
+            return true;
+        }
+
+        if (EnumNames.TryParseDefined(value, out visibility))
+        {
+            return true;
+        }
+
+        visibility = DashboardVisibility.Always;
+        return false;
+    }
+
+    /// <summary>The level <paramref name="value"/> names; anything unrecognised reads as Always.</summary>
+    public static DashboardVisibility Read(string? value)
+    {
+        TryRead(value, out var visibility);
+        return visibility;
+    }
+}
+
 [JsonConverter(typeof(JsonStringEnumConverter<TrackerMode>))]
 public enum TrackerMode
 {
@@ -298,7 +330,8 @@ public enum NotificationCategory
 }
 
 /// <summary>
-/// A consumable whose age legacy Nightscout shows as a pill (SAGE, CAGE, IAGE, BAGE), which a
+/// A consumable a device event can renew. <see cref="V4.DeviceRenewals"/> names the event kinds that
+/// renew each one. Legacy Nightscout shows each one's age as a pill (SAGE, CAGE, IAGE, BAGE), which a
 /// tenant with no tracker for it still sees as a fallback.
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<LegacyConsumableKind>))]

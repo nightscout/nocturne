@@ -10,29 +10,29 @@ const text = (message: string) =>
 
 describe("SuccessBanner", () => {
   it("paints the confirmation wash behind a save", async () => {
-    render(SuccessBanner, { children: text("Passkey added successfully.") });
+    await render(SuccessBanner, { children: text("Passkey added successfully.") });
 
     const banner = page.getByRole("status");
-    await expect.element(banner).toHaveTextContent("Passkey added successfully.");
+    await expect.element(banner).toMatchTextContent("Passkey added successfully.");
     expect(banner.element().querySelector("canvas")).not.toBeNull();
   });
 
   it("keeps a removal plain, with no wash", async () => {
-    render(SuccessBanner, { wash: false, children: text("Passkey removed.") });
+    await render(SuccessBanner, { wash: false, children: text("Passkey removed.") });
 
     const banner = page.getByRole("status");
-    await expect.element(banner).toHaveTextContent("Passkey removed.");
+    await expect.element(banner).toMatchTextContent("Passkey removed.");
     expect(banner.element().querySelector("canvas")).toBeNull();
   });
 
   it("paints the added thing beside the message, over the wash", async () => {
-    render(SuccessBanner, {
+    await render(SuccessBanner, {
       icon: fingerprintArtwork,
       children: text("Passkey added successfully."),
     });
 
     const banner = page.getByRole("status");
-    await expect.element(banner).toHaveTextContent("Passkey added successfully.");
+    await expect.element(banner).toMatchTextContent("Passkey added successfully.");
     expect(banner.element().querySelectorAll("canvas")).toHaveLength(2);
   });
 });

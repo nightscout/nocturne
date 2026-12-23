@@ -36,8 +36,8 @@ const mocks = vi.hoisted(() => ({
   guards: [] as ((navigation: Navigation) => void)[],
 }));
 
-vi.mock("$app/navigation", async (original) => ({
-  ...(await original<object>()),
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
   goto: (url: unknown) => {
     mocks.gotos.push(url);
     return Promise.resolve();
@@ -61,22 +61,14 @@ vi.mock("#lib/api/clockfaces.remote.js", () => ({
   getByIdForEdit: () => remoteQuery(() => mocks.face ?? BEDSIDE),
 }));
 vi.mock("#lib/api/generated/clockFaces.generated.remote.js", () => ({
-  list: () =>
-    Object.assign(
-      remoteQuery(() => []),
-      { refresh: mocks.refreshFaces }
-    ),
+  list: () => remoteQuery(() => [], { refresh: mocks.refreshFaces }),
   getStarter: () =>
     remoteQuery(() => ({ rows: [{ elements: [{ type: "sg", size: 40 }] }], settings: {} })),
   update: mocks.update,
 }));
 vi.mock("#lib/api/generated/clockFaceDatas.generated.remote.js", () => ({
   getClockFaceParts: () => remoteQuery(() => mocks.parts),
-  previewClockFaceData: () =>
-    Object.assign(
-      remoteQuery(() => ({})),
-      { refresh: mocks.refreshPreview }
-    ),
+  previewClockFaceData: () => remoteQuery(() => ({}), { refresh: mocks.refreshPreview }),
   previewClockFaceChart: () => remoteQuery(() => ({})),
 }));
 vi.mock("#lib/api/generated/metadatas.generated.remote.js", async () => {
@@ -104,7 +96,7 @@ vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
 import ConfigPage from "./+page.svelte";
 
 async function renderLoaded() {
-  const screen = render(ConfigPage);
+  const screen = await render(ConfigPage);
   await expect.element(browserPage.getByPlaceholder("Clock name")).toHaveValue("Bedside");
   return screen;
 }
@@ -326,7 +318,7 @@ describe("clock builder page keeping the edits", () => {
     const dialog = browserPage.getByRole("alertdialog");
     await expect
       .element(dialog)
-      .toHaveTextContent("Your changes are not saved. You lose them when you leave.");
+      .toMatchTextContent("Your changes are not saved. You lose them when you leave.");
     await dialog.getByRole("button", { name: "Stay" }).click();
     expect(mocks.gotos).toEqual([]);
 
@@ -437,12 +429,12 @@ describe("clock builder page keeping the edits", () => {
     const status = browserPage.getByRole("status");
     await expect
       .element(status)
-      .toHaveTextContent("The browser did not copy the link. Copy it from here:");
+      .toMatchTextContent("The browser did not copy the link. Copy it from here:");
     expect(status.element().contains(field.element())).toBe(false);
 
     await browserPage.getByRole("button", { name: "Close" }).click();
     await expect.element(field).not.toBeInTheDocument();
-    await expect.element(status).toHaveTextContent("");
+    await expect.element(status).toMatchTextContent("");
     expect(status.element()).toBe(region);
   });
 
@@ -498,7 +490,7 @@ describe("clock builder page keeping the edits", () => {
 
     const preview = browserPage.getByRole("dialog", { name: "Preview" });
     await expect.element(preview).toBeVisible();
-    await expect.element(preview).toHaveTextContent(/120/);
+    await expect.element(preview).toMatchTextContent(/120/);
     expect(mocks.gotos).toEqual([]);
     expect(mocks.update).not.toHaveBeenCalled();
   });

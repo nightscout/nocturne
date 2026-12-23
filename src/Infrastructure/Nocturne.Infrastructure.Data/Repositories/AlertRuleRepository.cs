@@ -86,7 +86,8 @@ public class AlertRuleRepository : IAlertRuleRepository
     /// <summary>
     /// Links <paramref name="created"/> with the tenant's rules of the presets its preset supersedes
     /// or is superseded by (<see cref="AlertPreset.Supersedes"/>), whichever was created first. A link
-    /// that would close a cycle with a relation the caller gave is left out.
+    /// that would close a cycle with a relation the caller gave, or let a rule supersede a more severe
+    /// one (<see cref="SupersedesSeverity"/>), is left out.
     /// </summary>
     private static async Task LinkPresetAsync(NocturneDbContext db, AlertRuleEntity created, CancellationToken ct)
     {
@@ -99,14 +100,24 @@ public class AlertRuleRepository : IAlertRuleRepository
             .Select(e => e.Entity);
         var others = stored.Concat(staged).ToList();
         var relation = others.Append(created).ToDictionary(r => r.Id, r => r.Supersedes ?? []);
+        var severities = others.Append(created).ToDictionary(r => r.Id, r => AlertRuleMapper.Readable(r.Severity));
+        var broken = Broken();
+        IReadOnlySet<(Guid, Guid)> Broken() =>
+            SupersedesSeverity.Broken(severities, id => relation.GetValueOrDefault(id) ?? []);
         void Link(AlertRuleEntity higher, AlertRuleEntity lower)
         {
             if (relation[higher.Id].Contains(lower.Id)
                 || RuleGraph.Reaches([lower.Id], higher.Id, id => relation.GetValueOrDefault(id) ?? []))
                 return;
-            List<Guid> linked = [.. relation[higher.Id], lower.Id];
-            higher.Supersedes = linked;
+            var before = relation[higher.Id];
+            List<Guid> linked = [.. before, lower.Id];
             relation[higher.Id] = linked;
+            if (!Broken().IsSubsetOf(broken))
+            {
+                relation[higher.Id] = before;
+                return;
+            }
+            higher.Supersedes = linked;
         }
 
         foreach (var other in others.Where(r => r.Preset is not null))
@@ -200,7 +211,8 @@ public class AlertRuleRepository : IAlertRuleRepository
             .ToList();
         var retained = Retained.Of(
             entity.Channels,
-            channels.Select(Retained.KeyOf).Concat(keptRows.Select(c => (c.ChannelType, c.Destination))));
+            channels.Select(c => ChannelDestinations.Key(c.ChannelType, c.Destination))
+                .Concat(keptRows.Select(c => ChannelDestinations.Key(c.ChannelType, c.Destination))));
         foreach (var replaced in entity.Channels.Except(keptRows).ToList())
         {
             entity.Channels.Remove(replaced);
@@ -230,7 +242,8 @@ public class AlertRuleRepository : IAlertRuleRepository
 
         var retained = Retained.Of(
             entity.Channels,
-            entity.Channels.Select(c => (c.ChannelType, c.Destination)).Append(Retained.KeyOf(channel)));
+            entity.Channels.Select(c => ChannelDestinations.Key(c.ChannelType, c.Destination))
+                .Append(ChannelDestinations.Key(channel.ChannelType, channel.Destination)));
         entity.Channels.Add(NewChannel(entity, channel, entity.Channels.Count, retained, Now));
         await SaveAsync(db, ct);
         return true;
@@ -272,7 +285,7 @@ public class AlertRuleRepository : IAlertRuleRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<bool?> ToggleEnabledAsync(Guid ruleId, CancellationToken ct)
+    public virtual async Task<bool?> SetEnabledAsync(Guid ruleId, bool enabled, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
@@ -282,7 +295,10 @@ public class AlertRuleRepository : IAlertRuleRepository
             return null;
 
         var wasEnabled = entity.IsEnabled;
-        entity.IsEnabled = !wasEnabled;
+        if (wasEnabled == enabled)
+            return wasEnabled;
+
+        entity.IsEnabled = enabled;
         StampEnabled(entity, wasEnabled, Now);
         entity.UpdatedAt = Now;
         await SaveAsync(db, ct);
@@ -381,6 +397,19 @@ public class AlertRuleRepository : IAlertRuleRepository
             .Distinct()
             .ToListAsync(ct);
         return destinations.ToHashSet();
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<RuleScopeClass?> GetScopeClassOfInstanceAsync(Guid alertInstanceId, CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        var db = lease.Context;
+
+        return await (from i in db.AlertInstances.AsNoTracking()
+                      join e in db.AlertExcursions on i.AlertExcursionId equals e.Id
+                      join r in db.AlertRules on e.AlertRuleId equals r.Id
+                      where i.Id == alertInstanceId
+                      select (RuleScopeClass?)r.ScopeClass).FirstOrDefaultAsync(ct);
     }
 
     /// <inheritdoc/>
@@ -587,7 +616,7 @@ public class AlertRuleRepository : IAlertRuleRepository
         Retained retained,
         DateTime now)
     {
-        var key = (channel.ChannelType, channel.Destination);
+        var key = ChannelDestinations.Key(channel.ChannelType, channel.Destination);
         var stamps = retained.Stamps.GetValueOrDefault(key);
         return new AlertRuleChannelEntity
         {
@@ -628,8 +657,6 @@ public class AlertRuleRepository : IAlertRuleRepository
             IEnumerable<AlertRuleChannelEntity> stored, IEnumerable<(ChannelType, string)> incoming) =>
             new(RetainedSecrets(stored), RetainedStamps(stored, incoming));
 
-        public static (ChannelType, string) KeyOf(AlertRuleChannelWrite channel) =>
-            (channel.ChannelType, channel.Destination);
     }
 
     private sealed record StoredStamps(Guid? AddedBySubjectId, DateTime? StopsAt, Guid? RecipientSubjectId);
@@ -645,7 +672,7 @@ public class AlertRuleRepository : IAlertRuleRepository
     {
         var single = incoming.GroupBy(k => k).Where(g => g.Count() == 1).Select(g => g.Key).ToHashSet();
         return stored
-            .GroupBy(c => (c.ChannelType, c.Destination))
+            .GroupBy(c => ChannelDestinations.Key(c.ChannelType, c.Destination))
             .Where(g => g.Count() == 1 && single.Contains(g.Key))
             .ToDictionary(
                 g => g.Key,
@@ -666,7 +693,7 @@ public class AlertRuleRepository : IAlertRuleRepository
     private static IReadOnlyDictionary<(ChannelType, string), string> RetainedSecrets(
         IEnumerable<AlertRuleChannelEntity> channels) => channels
             .Where(c => c.Secret is not null)
-            .GroupBy(c => (c.ChannelType, c.Destination))
+            .GroupBy(c => ChannelDestinations.Key(c.ChannelType, c.Destination))
             .Select(g => (g.Key, Secrets: g.Select(c => c.Secret!).Distinct(StringComparer.Ordinal).ToArray()))
             .Where(g => g.Secrets.Length == 1)
             .ToDictionary(g => g.Key, g => g.Secrets[0]);

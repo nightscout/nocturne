@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -156,23 +155,13 @@ internal static class ProfileActivationLegacyFields
             return null;
 
         var originalEnd = activation.AdditionalProperties is { } residue
-            && residue.TryGetValue(ProfileSpanMetadata.OriginalEndKey, out var value) && value is not null
-                ? (long?)ReadDecimal(value)
+            && residue.TryGetValue(ProfileSpanMetadata.OriginalEndKey, out var value)
+                ? (long?)SourceNumber.Of(value)
                 : null;
         return EffectiveEnd(
             new ProfileSpanMetadata { OriginalDuration = activation.RequestedDurationMs, OriginalEnd = originalEnd },
             activation.Mills);
     }
-
-    private static decimal? ReadDecimal(object value) => value switch
-    {
-        JsonElement { ValueKind: JsonValueKind.Number } element when element.TryGetDecimal(out var d) => d,
-        JsonElement => null,
-        double value64 when double.IsFinite(value64) => value64.ToDecimal(),
-        float value32 when float.IsFinite(value32) => value32.ToDecimal(),
-        IConvertible convertible => convertible.ToDecimal(CultureInfo.InvariantCulture),
-        _ => null,
-    };
 
     private static int RoundPercentage(double? percentage) =>
         percentage is { } value && double.IsFinite(value) ? (int)Math.Round(value) : 100;
@@ -230,7 +219,7 @@ internal static class ProfileActivationLegacyFields
             InsulinName = metadata.TryReadString(InsulinNameKey) ?? string.Empty,
             Dia = (double)dia,
             Peak = (int)peak,
-            Concentration = (int)(metadata.TryReadDecimal(InsulinConcentrationKey) ?? 100),
+            Concentration = (int?)metadata.TryReadDecimal(InsulinConcentrationKey),
             Curve = metadata.TryReadString(InsulinCurveKey),
         };
     }

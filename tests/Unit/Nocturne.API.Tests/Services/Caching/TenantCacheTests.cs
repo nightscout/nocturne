@@ -378,6 +378,45 @@ public sealed class TenantCacheTests : IDisposable
     }
 
     [Fact]
+    public async Task A_failed_local_read_reaches_its_waiting_caller_and_the_next_local_read_runs_its_factory()
+    {
+        var held = new TaskCompletionSource<Box>();
+        var joinerRuns = 0;
+        var owner = Cache(Owner()).GetOrCreateLocalAsync("family:local", Held(held, () => { }), Ttl);
+        var joiner = Cache(Owner()).GetOrCreateLocalAsync(
+            "family:local", () => { joinerRuns++; return Task.FromResult(new Box("joiner")); }, Ttl);
+        held.SetException(new InvalidOperationException("database down"));
+
+        var ownerRead = () => owner;
+        var joinerRead = () => joiner;
+        await ownerRead.Should().ThrowAsync<InvalidOperationException>();
+        await joinerRead.Should().ThrowAsync<InvalidOperationException>();
+        var next = await Cache(Owner()).GetOrCreateLocalAsync(
+            "family:local", () => Task.FromResult(new Box("loaded")), Ttl).WaitAsync(Eventually.DefaultPatience);
+
+        next.Value.Should().Be("loaded");
+        joinerRuns.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_cancelled_local_read_leaves_no_run_for_a_waiting_caller_or_the_next_local_read_to_join()
+    {
+        var held = new TaskCompletionSource<Box>();
+        var owner = Cache(Owner()).GetOrCreateLocalAsync("family:local", Held(held, () => { }), Ttl);
+        var joiner = Cache(Owner()).GetOrCreateLocalAsync(
+            "family:local", () => Task.FromResult(new Box("joiner")), Ttl);
+        held.SetCanceled();
+
+        var ownerRead = () => owner;
+        await ownerRead.Should().ThrowAsync<OperationCanceledException>();
+        (await joiner.WaitAsync(Eventually.DefaultPatience)).Value.Should().Be("joiner");
+        var next = await Cache(Owner()).GetOrCreateLocalAsync(
+            "family:local", () => Task.FromResult(new Box("next")), Ttl).WaitAsync(Eventually.DefaultPatience);
+
+        next.Value.Should().Be("joiner", "the waiting caller's run kept its value");
+    }
+
+    [Fact]
     public async Task After_a_read_and_an_invalidation_the_next_read_runs_its_factory()
     {
         await Cache(Owner()).GetOrSetAsync("family:key", () => Task.FromResult(new Box("old")), Ttl);
@@ -387,5 +426,157 @@ public sealed class TenantCacheTests : IDisposable
             "family:key", () => Task.FromResult(new Box("new")), Ttl).WaitAsync(Eventually.DefaultPatience);
 
         next.Value.Should().Be("new");
+    }
+
+    public static TheoryData<string> Clears => ["family", "tenant"];
+
+    private Task ClearAsync(string clear) =>
+        clear == "family"
+            ? Cache(ClampedMember()).RemoveFamilyAsync("family")
+            : Cache(ClampedMember()).RemoveTenantAsync(TenantA);
+
+    [Theory]
+    [MemberData(nameof(Clears))]
+    public async Task A_load_that_a_clear_overlaps_answers_its_own_caller_and_is_not_stored(string clear)
+    {
+        var held = new TaskCompletionSource<Box>();
+        var owner = Cache(Owner()).GetOrSetAsync("family:key", Held(held, () => { }), Ttl);
+
+        await ClearAsync(clear);
+        held.SetResult(new Box("old"));
+
+        (await owner).Value.Should().Be("old");
+        (await ReadAsync(Cache(Owner()))).Should().BeNull();
+    }
+
+    [Theory]
+    [MemberData(nameof(Clears))]
+    public async Task A_reader_after_a_clear_loads_for_itself_and_the_older_load_does_not_replace_its_value(string clear)
+    {
+        var held = new TaskCompletionSource<Box>();
+        var older = Cache(Owner()).GetOrSetAsync("family:key", Held(held, () => { }), Ttl);
+
+        await ClearAsync(clear);
+        var later = await Cache(Owner()).GetOrSetAsync(
+            "family:key", () => Task.FromResult(new Box("new")), Ttl).WaitAsync(Eventually.DefaultPatience);
+        held.SetResult(new Box("old"));
+        await older;
+
+        later.Value.Should().Be("new");
+        (await ReadAsync(Cache(Owner()))).Should().Be("new");
+    }
+
+    [Fact]
+    public async Task The_older_load_landing_leaves_the_later_load_to_be_joined()
+    {
+        var olderHeld = new TaskCompletionSource<Box>();
+        var laterHeld = new TaskCompletionSource<Box>();
+        var joinerRuns = 0;
+        var older = Cache(Owner()).GetOrSetAsync("family:key", Held(olderHeld, () => { }), Ttl);
+        await Cache(Owner()).RemoveFamilyAsync("family");
+        var later = Cache(Owner()).GetOrSetAsync("family:key", Held(laterHeld, () => { }), Ttl);
+
+        olderHeld.SetResult(new Box("old"));
+        await older;
+        var joiner = Cache(Owner()).GetOrSetAsync(
+            "family:key", () => { joinerRuns++; return Task.FromResult(new Box("joiner")); }, Ttl);
+        laterHeld.SetResult(new Box("new"));
+
+        (await joiner.WaitAsync(Eventually.DefaultPatience)).Value.Should().Be("new");
+        (await later).Value.Should().Be("new");
+        joinerRuns.Should().Be(0);
+        (await ReadAsync(Cache(Owner()))).Should().Be("new");
+    }
+
+    [Fact]
+    public async Task A_clear_overlaps_the_loads_of_its_family_in_every_partition_and_demo_segment_of_the_tenant_only()
+    {
+        ITenantCache[] cleared = [Cache(Owner()), Cache(Owner(), demo: true), Cache(Share(Scope.GlucoseRead))];
+        var held = new TaskCompletionSource<Box>();
+        var loads = cleared.Select(cache => cache.GetOrSetAsync("family:key", Held(held, () => { }), Ttl))
+            .Append(Cache(Owner()).GetOrSetAsync("other:key", Held(held, () => { }), Ttl))
+            .Append(Cache(Owner(), TenantB).GetOrSetAsync("family:key", Held(held, () => { }), Ttl))
+            .ToList();
+
+        await Cache(ClampedMember()).RemoveFamilyAsync("family");
+        held.SetResult(new Box("loaded"));
+        await Task.WhenAll(loads);
+
+        foreach (var cache in cleared)
+            (await ReadAsync(cache)).Should().BeNull();
+        (await ReadAsync(Cache(Owner()), "other:key")).Should().Be("loaded");
+        (await ReadAsync(Cache(Owner(), TenantB))).Should().Be("loaded");
+    }
+
+    [Fact]
+    public async Task A_clear_waits_for_a_store_already_begun_and_removes_what_it_stored()
+    {
+        const string key = "tenant:full:live:family:key";
+        var storing = new TaskCompletionSource();
+        var steps = new List<string>();
+        var slow = new Mock<ICacheService>();
+        slow.Setup(c => c.SetAsync(key, It.IsAny<Box>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .Returns(async () => { await storing.Task; steps.Add("stored"); });
+        slow.Setup(c => c.RemoveByPatternAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns(() => { steps.Add("removed"); return Task.CompletedTask; });
+
+        var load = _flights.GetOrSetAsync(
+            slow.Object, key, () => Task.FromResult(new CacheResult<Box>(new Box("old"), Ttl)), default);
+        var clear = _flights.RemoveByPatternAsync(slow.Object, "tenant:*:*:family:*", default);
+        steps.Should().BeEmpty();
+        storing.SetResult();
+        await Task.WhenAll(load, clear).WaitAsync(Eventually.DefaultPatience);
+
+        steps.Should().Equal("stored", "removed");
+    }
+
+    [Fact]
+    public async Task A_clear_removes_the_keys_after_a_store_that_failed()
+    {
+        const string key = "tenant:full:live:family:key";
+        var storing = new TaskCompletionSource();
+        var broken = new Mock<ICacheService>();
+        broken.Setup(c => c.SetAsync(key, It.IsAny<Box>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .Returns(storing.Task);
+
+        var load = _flights.GetOrSetAsync(
+            broken.Object, key, () => Task.FromResult(new CacheResult<Box>(new Box("old"), Ttl)), default);
+        var clear = _flights.RemoveByPatternAsync(broken.Object, "tenant:*:*:family:*", default);
+        storing.SetException(new InvalidOperationException("store down"));
+        await clear.WaitAsync(Eventually.DefaultPatience);
+
+        var read = () => load;
+        await read.Should().ThrowAsync<InvalidOperationException>();
+        broken.Verify(c => c.RemoveByPatternAsync("tenant:*:*:family:*", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_run_that_read_the_old_value_while_the_clear_removed_it_is_not_joined_after_the_clear()
+    {
+        const string key = "tenant:full:live:family:key";
+        var again = new TaskCompletionSource<Box?>();
+        var reads = 0;
+        var laterRuns = 0;
+        Task<Box?>? during = null;
+        var store = new Mock<ICacheService>();
+        store.Setup(c => c.GetAsync<Box>(key, It.IsAny<CancellationToken>()))
+            .Returns(() => ++reads == 2 ? again.Task : Task.FromResult<Box?>(null));
+        store.Setup(c => c.RemoveByPatternAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                during = _flights.GetOrSetAsync(
+                    store.Object, key, () => Task.FromResult(new CacheResult<Box>(new Box("unused"), Ttl)), default);
+                return Task.CompletedTask;
+            });
+
+        await _flights.RemoveByPatternAsync(store.Object, "tenant:*:*:family:*", default);
+        var later = _flights.GetOrSetAsync(
+            store.Object, key,
+            () => { laterRuns++; return Task.FromResult(new CacheResult<Box>(new Box("new"), Ttl)); }, default);
+        again.SetResult(new Box("old"));
+
+        (await during!).Should().Be(new Box("old"));
+        (await later.WaitAsync(Eventually.DefaultPatience)).Should().Be(new Box("new"));
+        laterRuns.Should().Be(1);
     }
 }

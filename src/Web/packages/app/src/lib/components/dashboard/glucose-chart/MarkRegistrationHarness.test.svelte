@@ -24,7 +24,6 @@
   import { computeTrackLayout } from "@nocturne/charts/core";
   import type {
     ChartBasalPoint,
-    DisplayProfileSpan,
     DisplaySpan,
     DisplayTempBasalSpan,
     DisplayTemporaryTargetSpan,
@@ -63,31 +62,27 @@
   // Every basal point carries Inferred origin so the whole series lands in the
   // hatched branch — the densest per-datum path in BasalTrack.
   const basalData = $derived(
-    indices.map(
-      (i): ChartBasalPoint => ({
-        timestamp: at(i).getTime(),
-        rate: 0.5 + (i % 4) * 0.25,
-        scheduledRate: undefined,
-        origin: BasalDeliveryOrigin.Inferred,
-        fillColor: ChartColor.InsulinTempBasal,
-        strokeColor: ChartColor.InsulinTempBasal,
-      })
-    )
+    indices.map((i): ChartBasalPoint => ({
+      timestamp: at(i).getTime(),
+      rate: 0.5 + (i % 4) * 0.25,
+      scheduledRate: undefined,
+      origin: BasalDeliveryOrigin.Inferred,
+      fillColor: ChartColor.InsulinTempBasal,
+      strokeColor: ChartColor.InsulinTempBasal,
+    }))
   );
 
   const tempBasalSpans = $derived(
-    spanIndices.map(
-      (i): DisplayTempBasalSpan => ({
-        id: `span-${i}`,
-        startTime: at(i),
-        endTime: at(i + 1),
-        displayStart: at(i),
-        displayEnd: at(i + 1),
-        color: "var(--color-insulin-basal)",
-        rate: i % 2 === 0 ? 0.75 : null,
-        percent: i % 2 === 0 ? null : 120,
-      })
-    )
+    spanIndices.map((i): DisplayTempBasalSpan => ({
+      id: `span-${i}`,
+      startTime: at(i),
+      endTime: at(i + 1),
+      displayStart: at(i),
+      displayEnd: at(i + 1),
+      color: "var(--color-insulin-basal)",
+      rate: i % 2 === 0 ? 0.75 : null,
+      percent: i % 2 === 0 ? null : 120,
+    }))
   );
 
   const staleBasalData = $derived({ start: at(0), end: at(n) });
@@ -106,25 +101,19 @@
 
   const pumpModeSpans = $derived(laneSpans("pump-mode"));
   const overrideSpans = $derived(laneSpans("override"));
-  const profileSpans = $derived(
-    laneSpans("profile").map(
-      (span): DisplayProfileSpan => ({ ...span, profileName: span.state ?? "" })
-    )
-  );
+  const profileSpans = $derived(laneSpans("profile"));
   const activitySpans = $derived(laneSpans("activity"));
   const temporaryTargetSpans = $derived(
-    spanIndices.map(
-      (i): DisplayTemporaryTargetSpan => ({
-        id: `temporary-target-${i}`,
-        startTime: at(i),
-        endTime: at(i + 1),
-        displayStart: at(i),
-        displayEnd: at(i + 1),
-        low: 90 + (i % 3) * 10,
-        high: 110,
-        reason: null,
-      })
-    )
+    spanIndices.map((i): DisplayTemporaryTargetSpan => ({
+      id: `temporary-target-${i}`,
+      startTime: at(i),
+      endTime: at(i + 1),
+      displayStart: at(i),
+      displayEnd: at(i + 1),
+      low: 90 + (i % 3) * 10,
+      high: 110,
+      reason: null,
+    }))
   );
 
   // Minimal ChartDataView stub: BasalTrack, SwimLaneTrack and TemporaryTargetTrack read only these fields.
@@ -133,6 +122,9 @@
       return basalData;
     },
     get scheduledBasalData() {
+      return [];
+    },
+    get basalGaps() {
       return [];
     },
     get displayTempBasalSpans() {

@@ -64,6 +64,22 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     public const int SystemTimestampGroupSize = 1000;
 
     /// <summary>
+    /// The stamp of the row at <paramref name="index"/> in a write stamped from <paramref name="at"/>:
+    /// <see cref="SystemTimestampGroupSize"/> rows to a millisecond.
+    /// </summary>
+    internal static DateTime StampAt(DateTime at, int index) => at.AddMilliseconds(index / SystemTimestampGroupSize);
+
+    /// <summary>
+    /// <paramref name="items"/> in groups of <see cref="SystemTimestampGroupSize"/>, each with the stamp
+    /// (<see cref="StampAt"/>) its rows take, for a write that stamps a group by one statement. The
+    /// first group is group <paramref name="firstGroup"/> of the write, for a write that stamps in several parts.
+    /// </summary>
+    internal static IEnumerable<(T[] Items, DateTime Stamp)> StampGroups<T>(
+        IEnumerable<T> items, DateTime at, int firstGroup = 0) =>
+        items.Chunk(SystemTimestampGroupSize)
+            .Select((group, i) => (group, StampAt(at, (firstGroup + i) * SystemTimestampGroupSize)));
+
+    /// <summary>
     /// The context's clock, <see cref="TimeProvider.System"/> unless <see cref="INocturneDbContextFactory"/>
     /// set the scope's, so a stamp and a service that compares it read one clock.
     /// </summary>
@@ -127,10 +143,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     public Guid? TenantIdOrNull => TenantId == Guid.Empty ? null : TenantId;
 
     /// <summary>
-    /// The subject whose own rows a subject-scoped cross-tenant read may reach (the tenant switcher,
-    /// the caregiver overview, membership enumeration), carried to the <c>app.current_subject_id</c>
-    /// GUC. <see cref="Guid.Empty"/> writes it empty, which the <c>subject_pin</c> policy reads as unset,
-    /// admitting every row.
+    /// The subject whose own rows a subject-scoped cross-tenant read may reach, carried to the
+    /// <c>app.current_subject_id</c> GUC. <see cref="Guid.Empty"/> writes it empty, which the
+    /// <c>subject_pin</c> policy reads as unset, admitting every row.
     /// </summary>
     public Guid SubjectId { get; internal set; }
 
@@ -184,6 +199,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<StepCountEntity> StepCounts { get; set; }
 
+    public DbSet<FluidIntakeEntity> FluidIntakes { get; set; }
+
     public DbSet<HeartRateEntity> HeartRates { get; set; }
 
     public DbSet<BodyWeightEntity> BodyWeights { get; set; }
@@ -217,6 +234,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     public DbSet<TotpCredentialEntity> TotpCredentials { get; set; }
 
     public DbSet<TotpStepUpTokenEntity> TotpStepUpTokens { get; set; }
+
+    public DbSet<PendingIdentityLinkEntity> PendingIdentityLinks { get; set; }
 
     public DbSet<SpentPasskeyChallengeEntity> SpentPasskeyChallenges { get; set; }
 
@@ -332,6 +351,12 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// <summary>The other Nocturne servers this one has linked with (not tenant-scoped).</summary>
     public DbSet<PeerEntity> Peers { get; set; } = null!;
 
+    /// <summary>This instance's registration with Nocturne Relay, one row at most (not tenant-scoped).</summary>
+    public DbSet<RelayRegistrationEntity> RelayRegistrations { get; set; } = null!;
+
+    /// <summary>Relay-signed proofs naming Discord users, held until their link reaches the relay.</summary>
+    public DbSet<RelayLinkProofEntity> RelayLinkProofs { get; set; } = null!;
+
     public DbSet<PeerKeyEntity> PeerKeys { get; set; } = null!;
 
     /// <summary>The operator's listed and blocked server addresses (not tenant-scoped).</summary>
@@ -408,6 +433,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// Discrete long-acting basal insulin injection records (MDI; v4 granular model).
     /// </summary>
     public DbSet<BasalInjectionEntity> BasalInjections { get; set; }
+
+    public DbSet<SitePlacementEntity> SitePlacements { get; set; }
 
     public DbSet<CarbIntakeEntity> CarbIntakes { get; set; }
 
@@ -583,6 +610,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
         ModelConventions.ConfigureDuplicateFlags(modelBuilder);
 
+        ModelConventions.ConfigureEditedFields(modelBuilder);
+
         ModelConventions.ConfigureLegacyIdCase(modelBuilder);
 
         ModelConventions.ConfigureCurrentTimestampDefaults(modelBuilder);
@@ -676,18 +705,6 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     internal static readonly Type[] V4LegacyIdRecordEntities = Implementing<IV4Entity>();
 
     /// <summary>
-    /// The record tables that get the newest-first <c>ix_&lt;table&gt;_timestamp</c> index: every
-    /// <see cref="V4RecordTables.All"/> table with an <see cref="IObservationTimestamped.Timestamp"/>
-    /// but <see cref="TempBasalEntity"/> and <see cref="ProfileActivationEntity"/>, whose span-start
-    /// indexes are named for the start. <see cref="StateSpanEntity"/> and <see cref="BodyWeightEntity"/>
-    /// carry no such timestamp and stay out by it.
-    /// </summary>
-    internal static readonly Type[] TimestampIndexedEntities =
-    [.. V4RecordTables.All.Select(t => t.Entity)
-        .Where(t => typeof(IObservationTimestamped).IsAssignableFrom(t))
-        .Except([typeof(TempBasalEntity), typeof(ProfileActivationEntity)])];
-
-    /// <summary>
     /// The record tables that get the <c>(tenant_id, data_source, timestamp)</c> index: every source-owned
     /// table with an <see cref="IObservationTimestamped.Timestamp"/>. A connector watermarks some of them
     /// on their newest timestamp and none of the others, which share the index for a source's count.
@@ -729,6 +746,16 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
         [typeof(SensitivityScheduleEntity)] = "read by profile name, off ix_sensitivity_schedules_tenant_profile_timestamp",
         [typeof(TargetRangeScheduleEntity)] = "read by profile name, off ix_target_range_schedules_tenant_profile_timestamp",
     };
+
+    /// <summary>
+    /// The record tables that get the newest-first <c>ix_&lt;table&gt;_timestamp</c> index: the
+    /// <see cref="TenantTimestampUnindexed"/> ones, which hold few rows. A record table with a tenant-led
+    /// timestamp index must not have this one as well. The planner prices the timestamp-only index as if
+    /// the tenant's rows were spread evenly through it, so for a tenant whose newest row is old it walks
+    /// every other tenant's newer rows first. <see cref="StateSpanEntity"/> still has two such indexes, on its
+    /// start and on its category and start, because its tenant-led one holds only the rows reads show.
+    /// </summary>
+    internal static readonly Type[] TimestampIndexedEntities = [.. TenantTimestampUnindexed.Keys];
 
     /// <summary>
     /// The tables whose <see cref="TenantTimestampIndexedEntities"/> index sorts timestamp ascending,
@@ -830,7 +857,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// it: on production the index went unscanned on each while it held hundreds of megabytes on
     /// the two largest record tables. The reads that do filter by correlation here are rare (the
     /// v4 correlation endpoint, adoption of a legacy id by correlation, write-back's sent-row
-    /// lookup) and every one is tenant-scoped, so it falls back to a tenant-leading index.
+    /// lookup, the notes of a treatment group that moves) and every one is tenant-scoped, so it falls back to a tenant-leading index.
     /// </summary>
     internal static readonly Type[] V4CorrelationUnindexedEntities =
     [
@@ -1184,7 +1211,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
                 Stamp(
                     entry,
                     nameof(ISystemTimestamped.SysUpdatedAt),
-                    utcNow.AddMilliseconds(index / SystemTimestampGroupSize));
+                    StampAt(utcNow, index));
             }
 
             // Auth/identity tables use the created_at / updated_at convention instead.
@@ -1224,12 +1251,15 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
             V4RecordTables.CutRecordTimes(entry);
     }
 
-    /// <summary>Stores the legacy id of a row a save inserts or modifies under <see cref="LegacyIdCase.Stored"/>.</summary>
+    /// <summary>
+    /// Stores the legacy id of a row a save inserts or modifies under <see cref="LegacyIdCase.Stored"/>, a profile row's
+    /// under <see cref="LegacyIdCase.StoredDocumentKey"/>.
+    /// </summary>
     private static void ApplyLegacyIdCase(EntityEntry entry)
     {
         if (entry.State is EntityState.Added or EntityState.Modified
             && entry.Entity is ILegacyIdentified { LegacyId: { } legacyId }
-            && LegacyIdCase.Stored(legacyId) is { } stored
+            && LegacyKeyCase.Stored(entry.Entity.GetType(), legacyId) is { } stored
             && stored != legacyId)
             entry.Property(nameof(ILegacyIdentified.LegacyId)).CurrentValue = stored;
     }
@@ -1239,7 +1269,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     {
         if (entry.State is EntityState.Added or EntityState.Modified
             && entry.Entity is IWriteBackTracked { WrittenLive: false }
-            && LiveWriteScope.IsOpen)
+            && LiveWriteScope.MarksRows)
             entry.Property(nameof(IWriteBackTracked.WrittenLive)).CurrentValue = true;
     }
 

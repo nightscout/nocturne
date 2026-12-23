@@ -6,6 +6,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Extensions;
 using Nocturne.API.Filters;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
@@ -54,20 +55,21 @@ public abstract class BaseV3Controller<T> : ControllerBase
     }
 
     /// <summary>
-    /// Parse V3 query parameters from the request, including limit, offset, fields, sort, filter, and conditional headers.
+    /// Parse V3 query parameters from the request, including limit, offset, fields, sort, filter, and the conditional parameters.
     /// </summary>
     /// <returns>Parsed <see cref="V3QueryParameters"/> populated from the current request's query string.</returns>
     /// <exception cref="V3ParameterOutOfToleranceException">Thrown when limit is negative, matching Nightscout V3 behavior.</exception>
-    /// <exception cref="V3SortConflictException">Thrown when both <c>sort</c> and <c>sort$desc</c> are given and <paramref name="readSort"/> is set.</exception>
-    /// <param name="readSort">Whether the request's sort and limit are read; a read of one document by identifier ignores both, as Nightscout does.</param>
-    protected V3QueryParameters ParseV3QueryParameters(bool readSort = true)
+    /// <exception cref="V3UnsupportedFilterOperatorException">Thrown when a filter names an unknown operator and <paramref name="isSearch"/> is set.</exception>
+    /// <exception cref="V3SortConflictException">Thrown when both <c>sort</c> and <c>sort$desc</c> are given and <paramref name="isSearch"/> is set.</exception>
+    /// <param name="isSearch">Whether the request's sort, limit and filters are read; a read of one document by identifier ignores them, as Nightscout does.</param>
+    protected V3QueryParameters ParseV3QueryParameters(bool isSearch = true)
     {
         var query = HttpContext.Request.Query;
 
         var rawLimit = ParseIntParameter(query, "limit", MaxLimit);
 
         // Nightscout V3 API returns 400 for negative limit with "Parameter limit out of tolerance"
-        if (readSort && rawLimit < 0)
+        if (isSearch && rawLimit < 0)
         {
             throw new V3ParameterOutOfToleranceException("limit");
         }
@@ -77,11 +79,11 @@ public abstract class BaseV3Controller<T> : ControllerBase
             Limit = rawLimit,
             Offset = ParseIntParameter(query, "offset", 0),
             Fields = ParseStringArrayParameter(query, "fields"),
-            Sort = readSort ? ParseSort(query) : V3Sort.Default,
+            Sort = isSearch ? ParseSort(query) : V3Sort.Default,
             Filter = ParseJsonParameter(query, "filter"),
             IfModifiedSince = ParseDateTimeParameter(query, "if-modified-since"),
             IfNoneMatch = ParseStringParameter(query, "if-none-match"),
-            FilterCriteria = ParseV3FilterCriteria(query),
+            FilterCriteria = isSearch ? ParseV3FilterCriteria(query) : [],
         };
 
         // Handle skip as alias for offset
@@ -151,14 +153,15 @@ public abstract class BaseV3Controller<T> : ControllerBase
             if (match.Success)
             {
                 field = match.Groups[1].Value;
-                op = match.Groups[2].Value.ToLower();
+                op = match.Groups[2].Value;
 
                 if (!validOperators.Contains(op))
-                {
-                    _logger.LogWarning("Unsupported filter operator: {Operator}", op);
-                    continue;
-                }
+                    throw new V3UnsupportedFilterOperatorException(op);
             }
+
+            // Nightscout's search replaces any isValid filter with its own, which leaves out deleted documents.
+            if (field == "isValid")
+                continue;
 
             var rawValue = param.Value.FirstOrDefault();
             var value = ParseFilterValue(field, rawValue);
@@ -176,6 +179,8 @@ public abstract class BaseV3Controller<T> : ControllerBase
         return filterCriteria;
     }
 
+    private static readonly HashSet<string> DateFields = ["date", "srvModified", "srvCreated", "created_at"];
+
     /// <summary>
     /// Parse and convert filter value to appropriate type
     /// </summary>
@@ -184,12 +189,15 @@ public abstract class BaseV3Controller<T> : ControllerBase
         if (string.IsNullOrEmpty(rawValue))
             return null;
 
+        if (DateFields.Contains(field) && V3UploadTime.Read(rawValue.Trim('\'')) is { } time)
+            return time.Mills;
+
         // A whole number stays whole: a double this large serialises as 1E+17, which is no instant.
         if (long.TryParse(rawValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var wholeValue))
             return wholeValue;
 
         // Try to parse as number
-        if (double.TryParse(rawValue, out var numValue))
+        if (double.TryParse(rawValue, NumberStyles.Float, CultureInfo.InvariantCulture, out var numValue))
             return double.IsFinite(numValue)
                 ? numValue
                 : throw new V3InvalidRequestException("Invalid request parameters");
@@ -203,13 +211,6 @@ public abstract class BaseV3Controller<T> : ControllerBase
         // Unwrap string in single quotes
         if (rawValue.StartsWith('\'') && rawValue.EndsWith('\'') && rawValue.Length >= 2)
             return rawValue[1..^1];
-
-        // Parse date fields
-        var dateFields = new HashSet<string> { "date", "srvModified", "srvCreated", "created_at" };
-        if (dateFields.Contains(field) && UploaderTimestamp.TryParse(rawValue, out var dateValue))
-        {
-            return dateValue.ToUnixTimeMilliseconds();
-        }
 
         return rawValue;
     }
@@ -265,13 +266,17 @@ public abstract class BaseV3Controller<T> : ControllerBase
         return JsonSerializer.Serialize(conditions);
     }
 
+    /// <summary><paramref name="document"/> in the Nightscout wire shape.</summary>
+    protected static JsonObject ToServedDocument<TDocument>(TDocument document) =>
+        JsonSerializer.SerializeToNode(document, DocumentOptions)!.AsObject();
+
     /// <summary>
     /// Serializes <paramref name="document"/> as the Nightscout wire shape and stamps the v3
     /// <c>identifier</c>, also served as <c>_id</c>, as the 24-hex ObjectId a by-id read resolves.
     /// </summary>
     protected static JsonObject ToV3Document<TDocument>(TDocument document, string? id)
     {
-        var node = JsonSerializer.SerializeToNode(document, DocumentOptions)!.AsObject();
+        var node = ToServedDocument(document);
         if (MongoObjectId.Coerce(id) is { } identifier)
         {
             node["_id"] = identifier;
@@ -282,37 +287,52 @@ public abstract class BaseV3Controller<T> : ControllerBase
     }
 
     /// <summary>
-    /// Apply field selection to a collection of objects
+    /// The documents with only the fields a <c>fields</c> parameter names, as Nightscout 15.0.9 cuts them
+    /// (<c>lib/api3/shared/fieldsProjector.js</c>): <c>_all</c>, or no parameter, keeps every field, and a dotted
+    /// name such as <c>pump.reservoir</c> keeps one field of an object or of each object in an array.
     /// </summary>
-    /// <param name="data">Data to filter</param>
-    /// <param name="fields">Fields to include</param>
-    /// <returns>Filtered data with only selected fields</returns>
-    protected IEnumerable<object> ApplyFieldSelection<TItem>(
-        IEnumerable<TItem> data,
-        string[]? fields
-    )
+    protected IEnumerable<object> ApplyFieldSelection<TItem>(IEnumerable<TItem> data, string[]? fields)
     {
-        if (fields == null || fields.Length == 0)
-        {
+        if (fields is null or [] or ["_all"])
             return data.Cast<object>();
-        }
 
         return data.Select(item =>
         {
-            var json = JsonSerializer.Serialize(item);
-            var document = JsonDocument.Parse(json);
-            var filteredObject = new Dictionary<string, object?>();
-
-            foreach (var field in fields)
-            {
-                if (document.RootElement.TryGetProperty(field, out var property))
-                {
-                    filteredObject[field] = JsonSerializer.Deserialize<object>(property);
-                }
-            }
-
-            return filteredObject;
+            var document = item is JsonObject node ? (JsonObject)node.DeepClone() : ToServedDocument<object>(item!);
+            PruneToFields(document, fields);
+            return (object)document;
         });
+    }
+
+    /// <summary>The names in the request's <c>fields</c> parameter, or null for all of them.</summary>
+    protected string[]? RequestedFields() => ParseStringArrayParameter(Request.Query, "fields");
+
+    private static void PruneToFields(JsonNode? value, IReadOnlyList<string> fields)
+    {
+        if (value is JsonArray array)
+        {
+            foreach (var item in array)
+                PruneToFields(item, fields);
+            return;
+        }
+
+        if (value is not JsonObject document)
+            return;
+
+        foreach (var (name, child) in document.ToList())
+        {
+            if (fields.Contains(name))
+                continue;
+
+            var prefix = name + ".";
+            var below = fields.Where(field => field.StartsWith(prefix, StringComparison.Ordinal))
+                .Select(field => field[prefix.Length..])
+                .ToList();
+            if (below.Count == 0 || child is not (JsonObject or JsonArray))
+                document.Remove(name);
+            else
+                PruneToFields(child, below);
+        }
     }
 
     /// <summary>
@@ -377,11 +397,12 @@ public abstract class BaseV3Controller<T> : ControllerBase
         // authentication runs, so a stored entry would outlive the credential check.
         Response.Headers["Cache-Control"] = "private, max-age=60";
         Response.Headers["Last-Modified"] = effectiveLastModified.UtcDateTime.ToString("R", CultureInfo.InvariantCulture);
-        Response.Headers["Vary"] = "Accept, If-Modified-Since, If-None-Match";
+        Response.Headers["Vary"] = "Accept";
     }
 
     /// <summary>
-    /// Check if the request can return a 304 Not Modified response.
+    /// Whether a search is answered 304: its <c>if-none-match</c> or <c>if-modified-since</c> query parameter
+    /// names what would be served. The headers of those names are not read, as Nightscout reads neither on a search.
     /// The current ETag is derived from <paramref name="lastModified"/> with
     /// <see cref="FormatCursorETag"/>, matching what the response headers carry.
     /// </summary>
@@ -390,7 +411,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
     /// <returns>True if 304 should be returned</returns>
     protected bool ShouldReturn304(DateTimeOffset lastModified, V3QueryParameters parameters)
     {
-        // Check If-None-Match header (tolerate weak markers and quoting variations)
+        // Tolerates weak markers and quoting variations.
         if (!string.IsNullOrEmpty(parameters.IfNoneMatch))
         {
             var clientETag = NormalizeETag(parameters.IfNoneMatch);
@@ -403,7 +424,6 @@ public abstract class BaseV3Controller<T> : ControllerBase
             }
         }
 
-        // Check If-Modified-Since header
         if (parameters.IfModifiedSince.HasValue)
         {
             if (lastModified <= parameters.IfModifiedSince.Value)
@@ -414,6 +434,22 @@ public abstract class BaseV3Controller<T> : ControllerBase
 
         return false;
     }
+
+    /// <summary>
+    /// The 304 a read of one document is answered when its <c>If-Modified-Since</c> names the second of
+    /// <paramref name="srvModified"/> or a later one, else null, with the caching headers set
+    /// (<see cref="NotModifiedExtensions.NotModifiedSinceWrite"/>). A missing or deleted document is answered first.
+    /// </summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout 15.0.9 does this for every collection. Only food and settings do here: each
+    /// document is one row, whose <c>srvModified</c> every write moves. An entry, treatment, device status or profile
+    /// is put together from several rows, and can change while its <c>srvModified</c> stays or goes back (one half of a
+    /// meal deleted, a duplicate copy added), so a 304 could keep a deleted dose with the client. Those reads send no
+    /// <c>Last-Modified</c> and always send the document.
+    /// </remarks>
+    protected ActionResult? DocumentNotModified(long? srvModified) =>
+        this.NotModifiedSinceWrite(
+            srvModified is { } mills ? DateTimeOffset.FromUnixTimeMilliseconds(mills) : null, HttpContext.Clock());
 
     /// <summary>
     /// Parse a legacy <c>created_at</c> string into Unix milliseconds.
@@ -534,9 +570,12 @@ public abstract class BaseV3Controller<T> : ControllerBase
         string message,
         string description,
         CancellationToken ct) =>
-        await store.DeleteAsync(collection, string.Equals(permanent, "true", StringComparison.Ordinal), deleteLive, tombstones, ct)
+        await store.DeleteAsync(collection, IsPermanent(permanent), deleteLive, tombstones, ct)
             ? CreateV3DeleteResponse()
             : CreateV3ErrorResponse(404, message, description);
+
+    /// <summary>Whether a V3 DELETE's <c>permanent</c> query value erases: only the exact string <c>true</c>.</summary>
+    protected static bool IsPermanent(string? permanent) => string.Equals(permanent, "true", StringComparison.Ordinal);
 
     /// <summary>
     /// The V3 answer to a create that stored a new document: 201 with the document's wire
@@ -558,12 +597,20 @@ public abstract class BaseV3Controller<T> : ControllerBase
     {
         var lastModified = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         Response.Headers["Last-Modified"] = FormatHttpDate(lastModified);
+        // NightscoutJsonFilter replaces the result, and with it the Location CreatedAtAction would write.
+        Response.Headers.Location = DocumentPath(identifier);
         return CreatedAtAction(
             getAction,
             new { id = identifier },
             new V3CreateResponse { Status = 201, Identifier = identifier, LastModified = lastModified }
         );
     }
+
+    /// <summary>The path of the document a create or replace wrote: a PUT names it already, a POST its collection.</summary>
+    private string DocumentPath(string? identifier) =>
+        HttpMethods.IsPut(Request.Method)
+            ? Request.Path.ToUriComponent()
+            : $"{Request.Path.ToUriComponent().TrimEnd('/')}/{Uri.EscapeDataString(identifier ?? "")}";
 
     /// <summary>
     /// The V3 answer to a PUT that replaced a stored document: 200 with the server's write time as
@@ -622,20 +669,289 @@ public abstract class BaseV3Controller<T> : ControllerBase
         return null; // Validation passed
     }
 
-    /// <summary>
-    /// Nightscout's answer to an update that sets <c>isValid: false</c>: a client deletes a document
-    /// with DELETE, never by an edit.
-    /// </summary>
-    protected ActionResult IsValidImmutable() =>
-        CreateV3ErrorResponse(400, "Field isValid cannot be modified by the client");
+    /// <summary>Nightscout's answer to a write that changes <paramref name="field"/>, which the client may not modify.</summary>
+    protected ActionResult ImmutableFieldRefusal(string field) =>
+        CreateV3ErrorResponse(400, $"Field {field} cannot be modified by the client");
 
     /// <summary>
-    /// Whether a v3 patch body sets <c>isValid: false</c>, which <see cref="IsValidImmutable"/> refuses.
+    /// The body of a typed write as the client sent it, read again (<see cref="BufferRequestBodyAttribute"/>):
+    /// the bound record cannot tell a field the body leaves out from one it sets to the default.
     /// </summary>
-    protected static bool PatchSetsInvalid(JsonElement patch) =>
-        patch.ValueKind == JsonValueKind.Object
-        && patch.TryGetProperty("isValid", out var isValid)
-        && isValid.ValueKind == JsonValueKind.False;
+    protected Task<JsonElement> SentBodyAsync(CancellationToken cancellationToken) =>
+        Request.ReadBufferedJsonAsync(cancellationToken);
+
+    private static readonly string[] ReadOnlyFlags = ["isReadOnly", "readOnly", "readonly"];
+
+    private static readonly string[] ImmutableFields =
+    [
+        "identifier", "date", "utcOffset", "eventType", "device", "app",
+        "srvCreated", "subject", "srvModified", "modifiedBy", "isValid",
+    ];
+
+    /// <summary>
+    /// Whether a sent <paramref name="field"/> goes unchecked against the <paramref name="stored"/> document,
+    /// given whether that document <paramref name="holds"/> the field.
+    /// </summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout 15.0.9 checks each of these.
+    /// <list type="bullet">
+    /// <item>Its create always stores <c>date</c> and <c>utcOffset</c>, so its update compares them with stored
+    /// values. Food keeps neither, so a faithful check would refuse every v3 food PUT. A settings document
+    /// Nocturne took without them, as its create does not require them, takes a first one, as a document
+    /// without <c>app</c> or <c>device</c> does.</item>
+    /// <item>A profile that matched a create holds no <c>date</c> or <c>utcOffset</c> it can be compared on
+    /// (<see cref="TakesFirstUploadTime"/>).</item>
+    /// <item>An <c>eventType</c> sent for a stored Temp Basal is not refused: the update is answered as a
+    /// success and not written (<see cref="LeavesTempBasal"/>).</item>
+    /// </list>
+    /// </remarks>
+    private static bool IsUnchecked(V3Collection collection, string field, bool holds, JsonObject stored, bool deduplication) =>
+        field switch
+        {
+            "date" or "utcOffset" => collection == V3Collection.Food
+                || (!holds && (collection == V3Collection.Settings || TakesFirstUploadTime(collection, deduplication))),
+            "eventType" => collection == V3Collection.Treatments && StringOf(stored["eventType"]) == "Temp Basal",
+            _ => false,
+        };
+
+    /// <summary>
+    /// Whether the <c>date</c> and <c>utcOffset</c> of a create that matched a stored document go unread from its
+    /// <c>created_at</c>, and a document that holds none takes a first one.
+    /// </summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout stores a document's <c>date</c> and <c>utcOffset</c> when it is created, from
+    /// the <c>created_at</c> its client sent. A profile is served the time its row was written as its
+    /// <c>created_at</c>, so a date read from that matches no upload, and a client posting the same profile again
+    /// without a <c>date</c> would be refused for it.
+    /// </remarks>
+    private static bool TakesFirstUploadTime(V3Collection collection, bool deduplication) =>
+        deduplication && collection == V3Collection.Profile;
+
+    /// <summary>
+    /// The sent immutable text fields as Nightscout 15.0.9 compares them, which purifies the body before it
+    /// checks it (<c>lib/api3/shared/writePurifier.js</c>): through the sanitize rule the write applies, in the
+    /// collections whose write stores the sanitized text.
+    /// </summary>
+    private void Purify(V3Collection collection, JsonObject sent)
+    {
+        if (collection is not (V3Collection.Treatments or V3Collection.Entries or V3Collection.DeviceStatus))
+            return;
+
+        var text = new JsonObject();
+        foreach (var field in ImmutableTextFields)
+        {
+            if (StringOf(sent[field]) is { } value)
+                text[field] = value;
+        }
+
+        if (text.Count == 0 || ProbeOf(text) is not { } probe)
+            return;
+
+        var before = ToServedDocument(probe);
+        _documentProcessingService.SanitizeNamed(probe, [.. text.Select(field => field.Key)]);
+        var after = ToServedDocument(probe);
+        foreach (var (field, _) in text)
+        {
+            if (StringOf(after[field]) is { } purified && purified != StringOf(before[field]))
+                sent[field] = purified;
+        }
+    }
+
+    private static T? ProbeOf(JsonObject text)
+    {
+        try
+        {
+            return text.Deserialize<T>(DocumentOptions) is IProcessableDocument and T probe ? probe : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static readonly string[] ImmutableTextFields = ["eventType", "device", "app", "subject", "modifiedBy"];
+
+    /// <summary>
+    /// The answer to an update that is not written: Nightscout 15.0.9's refusal of one to a read-only
+    /// <paramref name="stored"/> document (422) or whose <paramref name="body"/> changes a field the client may not
+    /// modify (<c>lib/api3/generic/update/validate.js</c>), a 412 for one whose client read an
+    /// older version (<see cref="IsModifiedSinceClientRead"/>), or a success for one that <see cref="LeavesTempBasal"/>.
+    /// Null when the update is to be written.
+    /// </summary>
+    /// <remarks>
+    /// A value is unchanged when it equals the one <paramref name="stored"/> serves. A document that lacks
+    /// <c>app</c> or <c>device</c>, as a v1 write leaves it, takes a first one, and one that lacks
+    /// <c>isValid</c> takes <c>true</c>. An <c>identifier</c> equal to the <paramref name="id"/> the request
+    /// resolved is unchanged too, since Nocturne resolves several ids to the one document. The body is
+    /// purified first (<see cref="Purify"/>), and a <paramref name="replace"/> is read as Nightscout reads a
+    /// PUT: <see cref="ParseDate"/>, and the <c>identifier</c> the route names in place of the body's, so a
+    /// create that matched a stored document by its fields is not refused for another document's <c>identifier</c>.
+    /// <see cref="IsUnchecked"/> names the fields it does not check, and an update that passes is still not
+    /// written when it <see cref="LeavesTempBasal"/>.
+    /// </remarks>
+    /// <param name="collection">The collection the document is in.</param>
+    /// <param name="body">The update as the client sent it.</param>
+    /// <param name="stored">The stored document as a v3 read serves it.</param>
+    /// <param name="id">The id the request named.</param>
+    /// <param name="replace">True for a PUT, false for a PATCH.</param>
+    /// <param name="deduplication">True for the update of a create that matched <paramref name="stored"/>, read as a PUT: it writes nothing, so a <see cref="LeavesTempBasal"/> update is left to the caller's <see cref="V3Deduplicated"/>.</param>
+    protected ActionResult? UnwrittenUpdateAnswer(
+        V3Collection collection, JsonElement body, JsonObject stored, string id, bool replace, bool deduplication = false)
+    {
+        if (body.ValueKind != JsonValueKind.Object)
+            return null;
+
+        if (!deduplication && IsModifiedSinceClientRead(stored))
+            return StatusCode(StatusCodes.Status412PreconditionFailed, new { status = StatusCodes.Status412PreconditionFailed });
+
+        if (ReadOnlyFlags.Any(flag => stored[flag] is JsonValue { } value && value.TryGetValue(out bool set) && set))
+            return CreateV3ErrorResponse(422, "Trying to modify read-only document");
+
+        var sent = JsonObject.Create(body)!;
+        Purify(collection, sent);
+        if (replace)
+        {
+            ParseDate(sent);
+            sent["identifier"] = id;
+        }
+
+        // NIGHTSCOUT-COMPAT: Nightscout compares the stored document as it is, with only a date equal to the
+        // instant of a stored created_at accepted. The stored side is read as Nightscout's create would have
+        // stored it, through ParseDate, so a client restating the date and utcOffset that create gives is accepted.
+        var kept = (JsonObject)stored.DeepClone();
+        if (!TakesFirstUploadTime(collection, deduplication))
+            ParseDate(kept);
+
+        foreach (var field in ImmutableFields)
+        {
+            if (sent.TryGetPropertyValue(field, out var value)
+                && !IsSameAsStored(collection, field, value, kept, id, deduplication))
+                return ImmutableFieldRefusal(field);
+        }
+
+        if (!deduplication && collection == V3Collection.Treatments && LeavesTempBasal(sent, kept))
+            return replace ? V3Replaced() : V3Patched();
+
+        return null;
+    }
+
+    /// <summary>
+    /// Whether the request's <c>If-Unmodified-Since</c> names a second before the one <paramref name="stored"/> was
+    /// last written in. A header that is no date is not a condition, as in Nightscout.
+    /// </summary>
+    /// <remarks>
+    /// A document put together from several rows can change while its <c>srvModified</c> stays
+    /// (<see cref="DocumentNotModified"/>), and such a change is not seen here.
+    /// </remarks>
+    private bool IsModifiedSinceClientRead(JsonObject stored) =>
+        UploaderTimestamp.TryParse(Request.Headers.IfUnmodifiedSince.ToString(), out var since)
+        && NumberOf(stored["srvModified"]) is { } modified
+        && Math.Floor(modified / 1000) > since.ToUnixTimeSeconds();
+
+    /// <summary>
+    /// Nightscout 15.0.9's refusal of a body with no field in it, which a PUT and a PATCH give before they
+    /// look for the document, or null.
+    /// </summary>
+    protected ActionResult? EmptyBodyRefusal(JsonElement body) =>
+        body.ValueKind == JsonValueKind.Object && !body.EnumerateObject().Any()
+            ? CreateV3ErrorResponse(400, "Bad or missing request body")
+            : null;
+
+    /// <summary>
+    /// Nightscout 15.0.9's refusal of a PUT whose <c>date</c> and <c>created_at</c> both give no time, or null.
+    /// The bound record would be stored at the server's time, which moves the document.
+    /// </summary>
+    protected ActionResult? UndatedReplaceRefusal(JsonElement body)
+    {
+        return Reads("date") || Reads("created_at") ? null : CreateV3ErrorResponse(400, "Bad or missing date field");
+
+        bool Reads(string field) => body.TryGetProperty(field, out var value) && V3UploadTime.Read(value) is not null;
+    }
+
+    /// <summary>
+    /// Whether an update <paramref name="sent"/> for a <paramref name="stored"/> Temp Basal names another
+    /// <c>eventType</c>, and so is answered as a success and not written: every field stays as stored.
+    /// </summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout refuses a changed <c>eventType</c> with 400. AAPS that holds a temp basal
+    /// as a bolus, as an older Nocturne served one (see <see cref="Treatment.Insulin"/>), edits it under the
+    /// temp basal's identifier, and a refusal could stall its upload queue. Writing it would re-type the temp
+    /// basal, so the edit is dropped.
+    /// </remarks>
+    private static bool LeavesTempBasal(JsonObject sent, JsonObject stored) =>
+        StringOf(stored["eventType"]) == "Temp Basal"
+        && sent.TryGetPropertyValue("eventType", out var eventType)
+        && StringOf(eventType) != "Temp Basal";
+
+    private static bool IsSameAsStored(
+        V3Collection collection, string field, JsonNode? value, JsonObject stored, string id, bool deduplication)
+    {
+        if (field == "identifier" && StringOf(value) == id)
+            return true;
+
+        stored.TryGetPropertyValue(field, out var storedValue);
+        var holds = IsStored(collection, field, storedValue);
+        if (IsUnchecked(collection, field, holds, stored, deduplication))
+            return true;
+
+        if (holds)
+            return SameValue(value, storedValue!);
+
+        return field switch
+        {
+            "app" or "device" => true,
+            "isValid" => value?.GetValueKind() == JsonValueKind.True,
+            _ => false,
+        };
+    }
+
+    /// <summary>
+    /// Whether the served document holds <paramref name="field"/>. A null is a field it leaves unset.
+    /// </summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: an empty device status <c>device</c> is unset too. Nightscout compares it as
+    /// stored, but Nocturne serves <c>""</c> for a status that was given none (<see cref="DeviceStatus.Device"/>),
+    /// so its first device is taken as a v1 record's is.
+    /// </remarks>
+    private static bool IsStored(V3Collection collection, string field, JsonNode? value) =>
+        value is not null
+        && !(collection == V3Collection.DeviceStatus && field == "device" && StringOf(value) is "");
+
+    private static bool SameValue(JsonNode? value, JsonNode stored) =>
+        (value?.GetValueKind(), stored.GetValueKind()) switch
+        {
+            (JsonValueKind.Number, JsonValueKind.Number) => NumberOf(value) == NumberOf(stored),
+            (JsonValueKind.String, JsonValueKind.String) => StringOf(value) == StringOf(stored),
+            (JsonValueKind.True, JsonValueKind.True) or (JsonValueKind.False, JsonValueKind.False) => true,
+            _ => false,
+        };
+
+    private static string? StringOf(JsonNode? node) =>
+        node is JsonValue value && value.GetValueKind() == JsonValueKind.String ? value.GetValue<string>() : null;
+
+    private static double? NumberOf(JsonNode? node) =>
+        node is JsonValue value && value.GetValueKind() == JsonValueKind.Number
+            ? double.Parse(value.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture)
+            : null;
+
+    /// <summary>
+    /// Nightscout 15.0.9's <c>parseDate</c> (<c>lib/api3/generic/collection.js</c>), which its create and PUT run
+    /// on the body: <c>date</c> becomes the time read from <c>date</c>, else from <c>created_at</c>, and
+    /// <c>utcOffset</c>, when the document holds none, that time's offset. A number is read in the server's
+    /// zone, which is UTC.
+    /// </summary>
+    private static void ParseDate(JsonObject document)
+    {
+        if ((ReadTime(document["date"]) ?? ReadTime(document["created_at"])) is not { } time)
+            return;
+
+        document["date"] = time.Mills;
+        if (document["utcOffset"] is null)
+            document["utcOffset"] = time.Offset;
+    }
+
+    private static (long Mills, int Offset)? ReadTime(JsonNode? node) =>
+        node is JsonValue value ? V3UploadTime.Read(JsonSerializer.SerializeToElement(value)) : null;
 
     /// <summary>
     /// The V3 answer to a create that matched a document already stored: 200 with
@@ -648,6 +964,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
     {
         var lastModified = srvModified ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         Response.Headers["Last-Modified"] = FormatHttpDate(lastModified);
+        Response.Headers.Location = DocumentPath(MongoObjectId.Coerce(storedId));
         return Ok(
             new V3CreateResponse
             {
@@ -711,7 +1028,11 @@ public abstract class BaseV3Controller<T> : ControllerBase
             Response.Headers["ETag"] = FormatCursorETag(cursorMills);
         }
 
-        return CreateV3SuccessResponse(project(page.Records));
+        var documents = project(page.Records);
+        return CreateV3SuccessResponse(
+            RequestedFields() is { } fields && documents is System.Collections.IEnumerable items
+                ? ApplyFieldSelection(items.Cast<object>(), fields).ToList()
+                : documents);
     }
 
     /// <summary>

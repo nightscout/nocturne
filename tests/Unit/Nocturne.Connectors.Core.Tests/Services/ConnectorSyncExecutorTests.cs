@@ -11,6 +11,7 @@ using Nocturne.Connectors.Core.Services.ResponseCapture;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Configuration;
+using Nocturne.Core.Models.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.Core.Tests.Services;
@@ -102,6 +103,7 @@ public class ConnectorSyncExecutorTests
 
         const string reason = "Not syncing: ApiSecret is required but not configured.";
         result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.NotSetUp);
         result.Message.Should().Be(reason);
         result.Errors.Should().Equal(reason);
         service.Ran.Should().BeFalse();
@@ -114,8 +116,7 @@ public class ConnectorSyncExecutorTests
             """{"enabled":false,"url":"https://ns.example.com"}""", new Dictionary<string, string> { ["apiSecret"] = "s3cr3t" });
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Be(BaseConnectorConfiguration.TurnedOffMessage);
-        result.Errors.Should().Equal(BaseConnectorConfiguration.TurnedOffMessage);
+        result.Reason.Should().Be(ConnectorSyncReason.TurnedOff);
         service.Ran.Should().BeFalse();
     }
 
@@ -125,7 +126,7 @@ public class ConnectorSyncExecutorTests
         var (result, service) = await ManualSyncAsync(configuration: null);
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Be(BaseConnectorConfiguration.NotConfiguredMessage);
+        result.Reason.Should().Be(ConnectorSyncReason.NotSetUp);
         service.Ran.Should().BeFalse();
     }
 
@@ -136,8 +137,7 @@ public class ConnectorSyncExecutorTests
             """{"enabled":true,"url":""}""", new Dictionary<string, string> { ["apiSecret"] = "s3cr3t" }, unreadable: ["url"]);
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Be(BaseConnectorConfiguration.UnreadableAddressMessage);
-        result.Errors.Should().Equal(BaseConnectorConfiguration.UnreadableAddressMessage);
+        result.Reason.Should().Be(ConnectorSyncReason.UnreadableAddress);
         service.Ran.Should().BeFalse();
     }
 
@@ -148,7 +148,7 @@ public class ConnectorSyncExecutorTests
             """{"enabled":true,"url":"https://ns.example.com"}""", readFails: true);
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Be(BaseConnectorConfiguration.UnreadableConfigurationMessage);
+        result.Reason.Should().Be(ConnectorSyncReason.UnreadableSettings);
         service.Ran.Should().BeFalse();
     }
 
@@ -159,7 +159,7 @@ public class ConnectorSyncExecutorTests
             """{"enabled":true,"url":"https://ns.example.com"}""", secretsFail: true);
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Be(BaseConnectorConfiguration.UnreadableConfigurationMessage);
+        result.Reason.Should().Be(ConnectorSyncReason.UnreadableSettings);
         service.Ran.Should().BeFalse();
     }
 
@@ -176,7 +176,7 @@ public class ConnectorSyncExecutorTests
         var result = await new ConnectorSyncExecutor<CallRecordingService, AcmeConfiguration>()
             .ExecuteSyncAsync(provider, new SyncRequest(), CancellationToken.None);
 
-        result.Message.Should().Be(BaseConnectorConfiguration.TurnedOffMessage);
+        result.Reason.Should().Be(ConnectorSyncReason.TurnedOff);
         service.Call.Should().BeNull();
     }
 
@@ -230,13 +230,13 @@ public class ConnectorSyncExecutorTests
     private static ConnectorSyncExecutor<StubService<TConfig>, TConfig> Executor<TConfig>()
         where TConfig : BaseConnectorConfiguration => new();
 
-    [ConnectorRegistration("AcmePump", "acme-service", "ACME", "ConnectSource.Nightscout")]
+    [ConnectorRegistration("AcmePump", "acme-service", "ACME", "ConnectSource.Nightscout", Manufacturer = null, Relay = false)]
     private class AcmeConfiguration : BaseConnectorConfiguration;
 
-    [ConnectorRegistration("AcmePumpPlus", "acme-service", "ACME", "ConnectSource.Nightscout")]
+    [ConnectorRegistration("AcmePumpPlus", "acme-service", "ACME", "ConnectSource.Nightscout", Manufacturer = null, Relay = false)]
     private sealed class DerivedConfiguration : AcmeConfiguration;
 
-    [ConnectorRegistration("ManualSync", "manual-service", "MANUAL", "ConnectSource.Nightscout")]
+    [ConnectorRegistration("ManualSync", "manual-service", "MANUAL", "ConnectSource.Nightscout", Manufacturer = null, Relay = false)]
     private sealed class ManualSyncConfiguration : BaseConnectorConfiguration
     {
         [ConnectorProperty(ConnectorPropertyKey.ApiSecret, Required = true, Secret = true)]

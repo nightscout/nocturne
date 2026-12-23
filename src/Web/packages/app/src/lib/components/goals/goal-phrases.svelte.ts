@@ -19,6 +19,8 @@ import {
   bgText,
   formatLocale,
   formatMediumDate,
+  percentFigure,
+  typedPercent,
 } from "#lib/utils/formatting.js";
 import { plural } from "#lib/utils/plural.js";
 
@@ -70,14 +72,18 @@ function unitWords(goal: Partial<Pick<GoalView, "unit" | "glucose">>): string {
  * gives it.
  */
 export function measureValue(goal: FiguredGoal, value: number): string {
+  if (goal.unit === "%") return typedPercent(value);
   const number = valueNumber(goal, value);
-  if (goal.unit === "%") return `${number}%`;
   const unit = unitWords(goal);
   return unit ? `${number} ${unit}` : number;
 }
 
 /** The value and its unit apart, for a figure set large beside a small unit. */
 export function figureParts(goal: FiguredGoal, value: number): { value: string; unit: string } {
+  if (goal.unit === "%") {
+    const { text, sign } = percentFigure(value, "typed");
+    return { value: text, unit: sign };
+  }
   return { value: valueNumber(goal, value), unit: unitWords(goal) };
 }
 
@@ -103,61 +109,63 @@ export function goalRule(goal: RuledGoal): string {
   return goal.dueOn ? `${rule} by ${dueDate(goal.dueOn)}` : rule;
 }
 
-/** The rule inside a sentence: "at least 60% by 1 Mar 2027". */
-function ruleInSentence(goal: RuledGoal): string {
-  const value = measureValue(goal, goal.value);
-  const rule =
-    goal.comparison === GoalComparison.AtLeast ? `at least ${value}` : `at most ${value}`;
-  return goal.dueOn ? `${rule} by ${dueDate(goal.dueOn)}` : rule;
-}
-
 /**
- * The glucose the fact counts, in the reader's unit: "70-180 mg/dL", "under 70 mg/dL" or "over 180
- * mg/dL".
- */
-function countedRange(goal: Pick<GoalView, "range">): string | null {
-  const low = goal.range?.low;
-  const high = goal.range?.high;
-  if (low != null && high != null) return bgRange(low, high);
-  if (high != null) return `under ${bgText(high)} ${bgLabel()}`;
-  if (low != null) return `over ${bgText(low)} ${bgLabel()}`;
-  return null;
-}
-
-/**
- * The fact's name with the glucose it counts: "Time in consensus range, 70-180 mg/dL". An own range
- * that changes during the day is given by its widest limits, and the name says so.
+ * The fact's name with the glucose it counts, in the reader's unit: "Time in consensus range,
+ * 70-180 mg/dL" or "Time below consensus range, under 70 mg/dL". An own range that changes during
+ * the day is given by its widest limits, and the name says so.
  */
 export function measureName(goal: Pick<GoalView, "label" | "range">): string {
-  const range = countedRange(goal);
-  if (!range) return goal.label;
-  return goal.range?.variesOverDay
-    ? `${goal.label}, ${range} at the widest limits`
-    : `${goal.label}, ${range}`;
+  const { label, range } = goal;
+  const varies = range?.variesOverDay ?? false;
+  const low = range?.low;
+  const high = range?.high;
+  if (low != null && high != null) {
+    const limits = bgRange(low, high);
+    return varies ? `${label}, ${limits} at the widest limits` : `${label}, ${limits}`;
+  }
+  if (high != null) {
+    const limit = `${bgText(high)} ${bgLabel()}`;
+    return varies ? `${label}, under ${limit} at the widest limits` : `${label}, under ${limit}`;
+  }
+  if (low != null) {
+    const limit = `${bgText(low)} ${bgLabel()}`;
+    return varies ? `${label}, over ${limit} at the widest limits` : `${label}, over ${limit}`;
+  }
+  return label;
+}
+
+interface Amount {
+  size: string;
+  /** The amount is smaller than `size`, which is the least the app's glucose places hold. */
+  lessThan: boolean;
 }
 
 /**
  * A distance or a change, above zero, in the reader's unit: points for a percent, at the places the
  * API gives it. A glucose amount is written at the app's glucose places; one too small to show
- * there is "less than" the least amount those places hold, so an amount the API gives is never
+ * there is less than the least amount those places hold, so an amount the API gives is never
  * written as zero.
  */
-function amount(goal: Partial<Pick<GoalView, "unit" | "glucose">>, size: number): string {
-  if (goal.unit === "%") return plural(size, ["# point", "# points"]);
+function amount(goal: Partial<Pick<GoalView, "unit" | "glucose">>, size: number): Amount {
+  if (goal.unit === "%") return { size: plural(size, ["# point", "# points"]), lessThan: false };
   if (isGlucose(goal)) {
     const places = glucosePlaces();
     const shown = bg(size);
     return shown === 0
-      ? `less than ${written(10 ** -places, places)} ${bgLabel()}`
-      : `${bgText(size)} ${bgLabel()}`;
+      ? { size: `${written(10 ** -places, places)} ${bgLabel()}`, lessThan: true }
+      : { size: `${bgText(size)} ${bgLabel()}`, lessThan: false };
   }
   const number = written(size, placesOf(size));
   const unit = unitWords(goal);
-  return unit ? `${number} ${unit}` : number;
+  return { size: unit ? `${number} ${unit}` : number, lessThan: false };
 }
 
-/** `words` as the start of a sentence. */
-const sentence = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
+function distanceLine(goal: GoalView, distance: number): string {
+  const { size, lessThan } = amount(goal, Math.abs(distance));
+  if (distance < 0)
+    return lessThan ? `Less than ${size} below the goal.` : `${size} below the goal.`;
+  return lessThan ? `Less than ${size} above the goal.` : `${size} above the goal.`;
+}
 
 /**
  * Where the figure stands against the goal, as the API judged it. Empty when there is nothing to
@@ -175,13 +183,11 @@ export function standing(goal: GoalView): string {
     case GoalOutcome.TooLittleData:
       if (progress.coverage == null)
         return `${overdue}${plural(goal.days, ["Too little data in the last # day.", "Too little data in the last # days."])}`;
-      return `${overdue}Too little data. The sensor data covers ${written(progress.coverage, placesOf(progress.coverage))}% of the last ${plural(goal.days, ["# day", "# days"])}.`;
+      return `${overdue}Too little data. The sensor data covers ${typedPercent(progress.coverage)} of the last ${plural(goal.days, ["# day", "# days"])}.`;
     default: {
       const notMet = overdue ? `${overdue}Not met.` : "";
       if (progress.distance == null || progress.distance === 0) return notMet || "Not met.";
-      const size = sentence(amount(goal, Math.abs(progress.distance)));
-      const distance =
-        progress.distance < 0 ? `${size} below the goal.` : `${size} above the goal.`;
+      const distance = distanceLine(goal, progress.distance);
       return notMet ? `${notMet} ${distance}` : distance;
     }
   }
@@ -209,17 +215,22 @@ export function changeLine(goal: GoalView): string {
       "No change from the previous # day.",
       "No change from the previous # days.",
     ]);
-  const size = amount(goal, Math.abs(change));
+  const { size, lessThan } = amount(goal, Math.abs(change));
   const period = plural(goal.days, ["# day", "# days"]);
-  return change > 0
-    ? `Up ${size} from the previous ${period}.`
+  if (change > 0)
+    return lessThan
+      ? `Up less than ${size} from the previous ${period}.`
+      : `Up ${size} from the previous ${period}.`;
+  return lessThan
+    ? `Down less than ${size} from the previous ${period}.`
     : `Down ${size} from the previous ${period}.`;
 }
 
 /** The window a goal is judged over: "last 14 days", and "last 24 hours" for one day. */
 export function goalWindow(days: number): string {
-  // eslint-disable-next-line count/no-count-guard -- one day is worded "last 24 hours", not counted
-  return days === 1 ? "last 24 hours" : plural(days, ["last # day", "last # days"]);
+  return days === 1
+    ? plural(24, ["last # hour", "last # hours"])
+    : plural(days, ["last # day", "last # days"]);
 }
 
 /**
@@ -255,11 +266,13 @@ function standingShort(goal: GoalView): string | null {
     case GoalOutcome.TooLittleData:
       return progress.coverage == null
         ? "Too little data"
-        : `Too little data, ${written(progress.coverage, placesOf(progress.coverage))}% covered`;
+        : `Too little data, ${typedPercent(progress.coverage)} covered`;
     default: {
       if (progress.distance == null || progress.distance === 0) return "Not met";
-      const size = amount(goal, Math.abs(progress.distance));
-      return progress.distance < 0 ? `Not met, ${size} below` : `Not met, ${size} above`;
+      const { size, lessThan } = amount(goal, Math.abs(progress.distance));
+      if (progress.distance < 0)
+        return lessThan ? `Not met, less than ${size} below` : `Not met, ${size} below`;
+      return lessThan ? `Not met, less than ${size} above` : `Not met, ${size} above`;
     }
   }
 }
@@ -271,8 +284,9 @@ function changeShort(goal: GoalView): string | null {
   const change = progress.change;
   if (change == null) return null;
   if (change === 0) return "No change";
-  const size = amount(goal, Math.abs(change));
-  return change > 0 ? `Up ${size}` : `Down ${size}`;
+  const { size, lessThan } = amount(goal, Math.abs(change));
+  if (change > 0) return lessThan ? `Up less than ${size}` : `Up ${size}`;
+  return lessThan ? `Down less than ${size}` : `Down ${size}`;
 }
 
 /**
@@ -365,35 +379,35 @@ export function recordLine(
   viewerId: string | undefined
 ): string {
   if (entry.kind === GoalEventKind.Reached)
-    return `Reached ${ruleInSentence({ ...goal, dueOn: undefined })}.`;
-  const rule = ruleInSentence(goal);
+    return `Reached a goal: ${goalRule({ ...goal, dueOn: undefined })}.`;
+  const rule = goalRule(goal);
   const who = memberName(entry, viewerId);
   switch (entry.kind) {
     case GoalEventKind.Set:
-      return `${who} set ${rule}.`;
+      return `${who} set a goal: ${rule}.`;
     case GoalEventKind.Proposed:
-      return `${who} proposed ${rule}.`;
+      return `${who} proposed a goal: ${rule}.`;
     case GoalEventKind.Agreed:
-      return `${who} agreed to ${rule}.`;
+      return `${who} agreed to a goal: ${rule}.`;
     case GoalEventKind.Declined:
-      return `${who} declined ${rule}.`;
+      return `${who} declined a goal: ${rule}.`;
     case GoalEventKind.Retired:
-      return `${who} retired ${rule}.`;
+      return `${who} retired a goal: ${rule}.`;
     default:
-      return `${who} set a next step after ${rule}.`;
+      return `${who} set a next step after a goal: ${rule}.`;
   }
 }
 
 /**
  * The terms of the goal a next step follows, in brackets after a sentence's words for that goal: "
- * (at most 36%)". Empty where the goal's steps do not hold the goal it follows.
+ * (At most 36%)". Empty where the goal's steps do not hold the goal it follows.
  */
 function followedTerms(
   goal: Pick<GoalView, "previousGoalId" | "steps" | "unit"> & Partial<Pick<GoalView, "glucose">>
 ): string {
   const followed = goal.steps.find((step) => step.goalId === goal.previousGoalId);
   return followed
-    ? ` (${ruleInSentence({ unit: goal.unit, glucose: goal.glucose, comparison: followed.comparison, value: followed.value, dueOn: undefined })})`
+    ? ` (${goalRule({ unit: goal.unit, glucose: goal.glucose, comparison: followed.comparison, value: followed.value, dueOn: undefined })})`
     : "";
 }
 
@@ -406,10 +420,10 @@ export function proposalLine(goal: GoalView, viewerId: string | undefined): stri
   const proposed = goal.record.find((entry) => entry.kind === GoalEventKind.Proposed);
   const who = memberName(goal.proposedBy ?? proposed, viewerId);
   const on = formatMediumDate(proposed?.at ?? goal.createdAt);
-  const terms = `${ruleInSentence(goal)}, for the last ${plural(goal.days, ["# day", "# days"])}. Proposed ${on}.`;
+  const terms = `${goalRule(goal)}, for the last ${plural(goal.days, ["# day", "# days"])}. Proposed ${on}.`;
   return goal.previousGoalId
-    ? `${who} proposed the next step of the goal for ${measureName(goal)}${followedTerms(goal)}. The next step is ${terms}`
-    : `${who} proposed a goal for ${measureName(goal)}. The goal is ${terms}`;
+    ? `${who} proposed the next step of the goal for ${measureName(goal)}${followedTerms(goal)}. Next step: ${terms}`
+    : `${who} proposed a goal for ${measureName(goal)}. Goal: ${terms}`;
 }
 
 /** What accepting a next step does to the goal it follows, for the confirmation an owner gets. */
@@ -426,7 +440,7 @@ export function acceptStepLine(
 export function setStepLine(
   follows: Pick<GoalView, "unit" | "comparison" | "value"> & Partial<Pick<GoalView, "glucose">>
 ): string {
-  const terms = ruleInSentence({
+  const terms = goalRule({
     unit: follows.unit,
     glucose: follows.glucose,
     comparison: follows.comparison,
@@ -466,7 +480,7 @@ export function declinedLine(
 
 /** What a screen reader says for the bar and its pin. */
 export function pinLabel(goal: PinnedGoal): string {
-  const rule = ruleInSentence(goal);
+  const rule = goalRule(goal);
   if (goal.state === GoalState.Proposed) return `Goal: ${rule}. Proposed. Not in force.`;
   const value = goal.progress?.value;
   if (value == null) return `Goal: ${rule}.`;

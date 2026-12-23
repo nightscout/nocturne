@@ -40,32 +40,91 @@ public interface ITreatmentPublisher
     /// <summary>
     /// Writes the spans and reconciles the source's window of them, from the first start to the last:
     /// a stored span of the source in that window that neither the batch nor <paramref name="kept"/>
-    /// carries is soft-deleted.
+    /// carries is soft-deleted, unless <paramref name="reconcile"/> is false.
     /// </summary>
     /// <param name="records">The spans.</param>
     /// <param name="source">The source whose window is reconciled.</param>
     /// <param name="origin">How the write is announced.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <param name="kept">
-    /// The legacy ids of the other batches of one read, for a source that publishes it a stretch of time
-    /// at a time, so no batch's reconcile soft-deletes a span another batch carries.
+    /// The legacy ids the source still has that this batch does not carry: those of the other batches of one read,
+    /// for a source that publishes it a stretch of time at a time, and those of records the connector left out.
+    /// </param>
+    /// <param name="reconcile">
+    /// Whether to soft-delete. True only for a batch that, with <paramref name="kept"/>, is a complete read of
+    /// its range: a span missing from a partial one may still be at the source. A re-correction passes false:
+    /// it moves and inserts spans and deletes none, since a stored span it did not fetch still holds its old
+    /// time and lies in the window of the new ones.
+    /// </param>
+    /// <param name="positionOf">
+    /// Reads the source's own position from a legacy id, for a source whose stored times a time zone history
+    /// edit can move. A stored span whose position lies outside the range of the batch's own
+    /// (<see cref="SourceReadRange"/>) is then kept, whatever its stored time. Every position inside that range
+    /// counts as read, so the batch must be a complete read of it.
     /// </param>
     Task<bool> PublishTempBasalsAsync(
         IEnumerable<TempBasal> records,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default,
-        IReadOnlySet<string>? kept = null);
+        IReadOnlySet<string>? kept = null,
+        bool reconcile = true,
+        Func<string, SourcePosition?>? positionOf = null);
+
+    /// <summary>
+    /// Gives each live temp basal of <paramref name="source"/> what it was stored without and the record of its
+    /// legacy id now has, which a publish skips: its rate, or the end of a
+    /// <see cref="TempBasalOrigin.Suspended"/> one. Nothing known is replaced, a rate of 0 included.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The rate is for a source that reports it only as a difference from the schedule in force when it is read, so
+    /// a record carries that schedule, not the one its span ran under. A rate is therefore filled only when, of the
+    /// rows stored for <paramref name="records"/>, the last one before it with a known
+    /// <see cref="TempBasal.ScheduledRate"/> has the same one, and so has the first one after it, if any: the
+    /// schedule then reads the same on both sides of the gap. Without a row before it, or when any two differ, the
+    /// rate stays unknown. A schedule that changed and changed back inside the gap is not seen.
+    /// </para>
+    /// <para>
+    /// An end is written as the source sent it, and not at all when it is before the start.
+    /// <paramref name="resumedAt"/> names no suspension, so it ends one only when the newest temp basal the source has
+    /// stored is an open suspension that started before it and that <paramref name="records"/> do not carry, and no
+    /// delivery in <paramref name="records"/> lies between the two. One that started more than
+    /// <see cref="TempBasal.MaxDuration"/> before it stays open. A closed suspension withholds basal up to its end,
+    /// where readers can stop an open one sooner, so an end taken from another suspension's Resume would withhold
+    /// too much.
+    /// </para>
+    /// </remarks>
+    /// <param name="records">The spans, as the source now reads them.</param>
+    /// <param name="source">The source whose rows are completed.</param>
+    /// <param name="origin">How the write is announced.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <param name="resumedAt">When the pump resumed from a suspension whose start the source no longer sends.</param>
+    /// <returns>Whether the store took the write.</returns>
+    Task<bool> CompleteTempBasalsAsync(
+        IEnumerable<TempBasal> records,
+        string source,
+        WriteOrigin origin,
+        CancellationToken cancellationToken = default,
+        DateTime? resumedAt = null);
 
     /// <summary>
     /// Moves each live temp basal of <paramref name="source"/> that a record names by legacy id to the
     /// record's start, end and offset, where they differ. It only updates rows: for a source whose stored
     /// times it now reads otherwise, which a publish never overwrites.
     /// </summary>
+    /// <param name="records">The spans, as the source now reads them.</param>
+    /// <param name="source">The source whose rows move.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <param name="keepLengthAt">
+    /// The start of the span that keeps its stored length, so its end moves with its start, because what
+    /// ends it lies beyond the events read.
+    /// </param>
     /// <returns>Whether the store took the moves.</returns>
     Task<bool> RedateTempBasalsAsync(
         IEnumerable<TempBasal> records,
         string source,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        DateTime? keepLengthAt = null);
 
     /// <summary>As <see cref="RedateTempBasalsAsync"/>, for bolus calculations and their time.</summary>
     /// <returns>Whether the store took the moves.</returns>
@@ -74,12 +133,42 @@ public interface ITreatmentPublisher
         string source,
         CancellationToken cancellationToken = default);
 
+    /// <summary>As <see cref="RedateTempBasalsAsync"/>, for boluses and their time.</summary>
+    /// <returns>Whether the store took the moves.</returns>
+    Task<bool> RedateBolusesAsync(
+        IEnumerable<Bolus> records,
+        string source,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>As <see cref="RedateTempBasalsAsync"/>, for carb intakes and their time.</summary>
+    /// <returns>Whether the store took the moves.</returns>
+    Task<bool> RedateCarbIntakesAsync(
+        IEnumerable<CarbIntake> records,
+        string source,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>As <see cref="RedateTempBasalsAsync"/>, for basal injections and their time.</summary>
+    /// <returns>Whether the store took the moves.</returns>
+    Task<bool> RedateBasalInjectionsAsync(
+        IEnumerable<BasalInjection> records,
+        string source,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>As <see cref="RedateTempBasalsAsync"/>, for blood glucose checks and their time.</summary>
+    /// <returns>Whether the store took the moves.</returns>
+    Task<bool> RedateBGChecksAsync(
+        IEnumerable<BGCheck> records,
+        string source,
+        CancellationToken cancellationToken = default);
+
     Task<bool> PublishBasalInjectionsAsync(
         IEnumerable<BasalInjection> records,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default);
 
+    /// <param name="source">The connector data source the records were written under.</param>
     /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
     Task<DateTime?> GetLatestTreatmentTimestampAsync(
         string source,
         DateTime notAfter,
@@ -91,8 +180,11 @@ public interface ITreatmentPublisher
     /// <see cref="GetLatestTreatmentTimestampAsync(string, DateTime, CancellationToken)"/>, which answers
     /// for every treatment type at once, a sibling type's newer record cannot stand in for it.
     /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="type"/> is not a treatment type.</exception>
+    /// <param name="type">The sync data type, which lands as one treatment type.</param>
+    /// <param name="source">The connector data source the records were written under.</param>
     /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="type"/> is not a treatment type.</exception>
     Task<DateTime?> GetLatestTreatmentTimestampAsync(
         SyncDataType type,
         string source,
@@ -107,6 +199,12 @@ public interface ITreatmentPublisher
         string source,
         DateTime from,
         DateTime to,
+        CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="ITreatmentService.GetKeptDosesAsync"/>
+    Task<IReadOnlyDictionary<Treatment, StoredTreatmentKey>> GetKeptDosesAsync(
+        string source,
+        IReadOnlyCollection<Treatment> treatments,
         CancellationToken cancellationToken = default);
 
     /// <inheritdoc cref="ITreatmentService.GetOpenSpansFromSourceAsync"/>

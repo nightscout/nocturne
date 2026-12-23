@@ -8,6 +8,7 @@ using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.FreeStyle.Configurations;
 using Nocturne.Connectors.FreeStyle.Mappers;
 using Nocturne.Connectors.FreeStyle.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
@@ -22,8 +23,8 @@ public class LibreConnectorService(
     ILogger<LibreConnectorService> logger,
     IRetryDelayStrategy retryDelayStrategy,
     LibreLinkAuthTokenProvider tokenProvider,
-    IConnectorPublisher? publisher = null,
-    TimeProvider? timeProvider = null
+    TimeProvider timeProvider,
+    IConnectorPublisher? publisher = null
 )
     : TokenConnectorService<LibreLinkUpConnectorConfiguration, LibreLinkAuthTokenProvider>(
         httpClient,
@@ -31,8 +32,8 @@ public class LibreConnectorService(
         logger,
         retryDelayStrategy,
         tokenProvider,
-        publisher,
-        timeProvider
+        timeProvider,
+        publisher
     )
 {
     private readonly LibreSensorGlucoseMapper _sensorGlucoseMapper = new(logger);
@@ -41,6 +42,9 @@ public class LibreConnectorService(
     private LibreSensor? _currentSensor;
     private string? _bearerToken;
     private LibreUserConnection? _selectedConnection;
+
+    /// <summary>Why the last connections lookup failed; null when it was answered.</summary>
+    private ConnectorSyncReason? _connectionsFailure;
 
     private Dictionary<string, string>? RequestHeaders
     {
@@ -106,7 +110,7 @@ public class LibreConnectorService(
         if (string.IsNullOrWhiteSpace(_selectedConnection?.PatientId))
         {
             _logger.LogError("Invalid LibreLinkUp patient id");
-            TrackFailedRequest("Invalid patient id");
+            TrackFailedRequest("Invalid patient id", _connectionsFailure);
             return null;
         }
 
@@ -196,6 +200,7 @@ public class LibreConnectorService(
     private async Task LoadConnectionsAsync(
         LibreLinkUpConnectorConfiguration config, CancellationToken cancellationToken)
     {
+        _connectionsFailure = null;
         try
         {
             var response = await GetWithHeadersAsync(
@@ -206,6 +211,7 @@ public class LibreConnectorService(
             if (!response.IsSuccessStatusCode)
             {
                 _logger.LogWarning("Failed to load LibreLinkUp connections: {StatusCode}", response.StatusCode);
+                _connectionsFailure = ConnectorFaults.ReasonOf(response.StatusCode);
                 return;
             }
 
@@ -236,6 +242,7 @@ public class LibreConnectorService(
         }
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
         {
+            _connectionsFailure = ConnectorFaults.ReasonOf(ex);
             if (!TrackIfRefused(ex, "The connections lookup"))
                 _logger.LogError(ex, "Error loading LibreLinkUp connections");
         }

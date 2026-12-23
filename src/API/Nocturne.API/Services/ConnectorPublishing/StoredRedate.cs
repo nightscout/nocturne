@@ -6,34 +6,40 @@ namespace Nocturne.API.Services.ConnectorPublishing;
 
 /// <summary>
 /// How a stored row takes the time its source now reads for its record: the times and the offset move to
-/// the record's, and nothing else the row holds changes. <see cref="Connectors.Tandem.TandemRedate"/> and a
-/// sync's re-date (<see cref="ConnectorPublisherBase"/>) both read, move and write rows by it.
+/// the record's, and nothing else the row holds changes. A time a person set stays
+/// (<see cref="IPersonEditable"/>). <see cref="Connectors.Tandem.TandemRedate"/> and a sync's re-date
+/// (<see cref="ConnectorPublisherBase"/>) both read, move and write rows by it.
 /// </summary>
 internal static class StoredRedate
 {
     /// <summary>How many legacy ids one lookup names.</summary>
     internal const int LookupChunk = 1000;
 
+    /// <summary>How many moved rows a sync's re-date writes in one transaction.</summary>
+    internal const int WriteChunk = 500;
+
     /// <returns>Whether <paramref name="stored"/> moved.</returns>
     public static bool Record<T>(T stored, T mapped) where T : IV4Record
     {
-        if (stored.Timestamp == mapped.Timestamp && stored.UtcOffset == mapped.UtcOffset)
+        var timestamp = stored is IPersonEditable edits && edits.HoldsEdit(nameof(stored.Timestamp)) ? stored.Timestamp : mapped.Timestamp;
+        if (stored.Timestamp == timestamp && stored.UtcOffset == mapped.UtcOffset)
             return false;
 
-        stored.Timestamp = mapped.Timestamp;
+        stored.Timestamp = timestamp;
         stored.UtcOffset = mapped.UtcOffset;
         return true;
     }
 
     /// <summary>
-    /// <see cref="Record{T}"/> for a span, with its end. The origin follows the record's, to be settled
-    /// again for the new start (<see cref="ReportedTempBasals.SettleAsync"/>). With <paramref name="keepEnd"/>
-    /// the stored end stays, because what ends the span lies beyond the events read.
+    /// <see cref="Record{T}"/> for a span, with its end. The origin and its evidence follow the record's, to be settled
+    /// again for the new start (<see cref="ReportedTempBasals.SettleAsync"/>). With <paramref name="keepLength"/>
+    /// the span keeps its stored length, so its end moves by what its start moves, because what ends the
+    /// span lies beyond the events read. A stored span with no end keeps none.
     /// </summary>
     /// <returns>Whether <paramref name="stored"/> moved.</returns>
-    public static bool Span(TempBasal stored, TempBasal span, bool keepEnd)
+    public static bool Span(TempBasal stored, TempBasal span, bool keepLength)
     {
-        var end = keepEnd ? stored.EndTimestamp : span.EndTimestamp;
+        var end = keepLength ? stored.EndTimestamp + (span.StartTimestamp - stored.StartTimestamp) : span.EndTimestamp;
         if (stored.StartTimestamp == span.StartTimestamp && stored.EndTimestamp == end && stored.UtcOffset == span.UtcOffset)
             return false;
 
@@ -41,6 +47,18 @@ internal static class StoredRedate
         stored.EndTimestamp = end;
         stored.UtcOffset = span.UtcOffset;
         stored.Origin = span.Origin;
+        stored.OriginEvidence = span.OriginEvidence;
+        return true;
+    }
+
+    /// <summary><see cref="Record{T}"/> for a pump snapshot, with the pump's clock it read then.</summary>
+    /// <returns>Whether <paramref name="stored"/> moved.</returns>
+    public static bool Snapshot(PumpSnapshot stored, PumpSnapshot snapshot)
+    {
+        if (!Record(stored, snapshot))
+            return false;
+
+        stored.Clock = snapshot.Clock;
         return true;
     }
 

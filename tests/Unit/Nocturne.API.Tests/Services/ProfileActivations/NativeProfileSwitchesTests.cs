@@ -5,15 +5,16 @@ using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.ProfileActivations;
+using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Constants;
-using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.SetupHub;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories.V4;
@@ -40,6 +41,8 @@ public sealed class NativeProfileSwitchesTests : IDisposable
     private readonly FakeTimeProvider _time = new(T0);
     private readonly NativeProfileSwitches _native;
 
+    private readonly Mock<ITherapySettingsRepository> _therapy = new();
+    private IReadOnlyList<ProfileStoreRow> _storeIndex = [];
     private List<ScheduleEntry> _storedBasal = [new() { Time = "00:00", TimeAsSeconds = 0, Value = 0.8 }];
     private static readonly List<TargetRangeEntry> RhysTargets = [new() { Time = "00:00", TimeAsSeconds = 0, Low = 90, High = 110 }];
 
@@ -49,10 +52,10 @@ public sealed class NativeProfileSwitchesTests : IDisposable
         _repository = ProfileActivationTestDeps.Repository(_context);
         var cache = TestTenantCache.Create(_memory);
 
-        var therapy = new Mock<ITherapySettingsRepository>();
-        therapy.Setup(r => r.GetActiveAtAsync("Rhys", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+        _therapy.Setup(r => r.GetStoreIndexAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => _storeIndex);
+        _therapy.Setup(r => r.GetActiveAtAsync("Rhys", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TherapySettings { ProfileName = "Rhys", Units = "mmol/L", Dia = 5, CarbsHr = 30, Timezone = "Australia/Sydney" });
-        therapy.Setup(r => r.GetByProfileNameAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _therapy.Setup(r => r.GetByProfileNameAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         var basal = new Mock<IBasalScheduleRepository>();
         basal.Setup(r => r.GetActiveAtAsync("Rhys", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => new BasalSchedule { ProfileName = "Rhys", Entries = _storedBasal });
@@ -65,13 +68,22 @@ public sealed class NativeProfileSwitchesTests : IDisposable
         var targets = new Mock<ITargetRangeScheduleRepository>();
         targets.Setup(r => r.GetActiveAtAsync("Rhys", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TargetRangeSchedule { ProfileName = "Rhys", Entries = RhysTargets });
-        var audit = new Mock<IAuditContext>();
-        audit.SetupGet(a => a.SubjectName).Returns(Person);
+        var audit = new TestAuditActor { SubjectName = Person };
 
-        _resolver = new ProfileActivationResolver(_repository, new ProfileStoreTimelineSource(therapy.Object), cache);
+        var origins = new Mock<IProfileOrigins>();
+        origins.Setup(o => o.OfAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string name, CancellationToken _) => new ProfileOrigin
+            {
+                ProfileName = name, Source = _sources.GetValueOrDefault(name).Source, SourceName = _sources.GetValueOrDefault(name).App,
+            });
+
+        var stores = new ProfileStoreTimelineSource(_therapy.Object);
+        _resolver = new ProfileActivationResolver(_repository, stores, cache);
         _native = new NativeProfileSwitches(
-            _repository, new ProfileActivationWriter(_repository, TempBasalTestDeps.NoReresolution()), _resolver, therapy.Object, basal.Object,
-            carbRatio.Object, sensitivity.Object, targets.Object, audit.Object, _time);
+            _repository, new ProfileActivationWriter(_repository, TempBasalTestDeps.NoReresolution()), _resolver,
+            new ActiveProfileResolver(_resolver, _repository, stores), _therapy.Object, basal.Object,
+            carbRatio.Object, sensitivity.Object, targets.Object,
+            origins.Object, audit, _time);
     }
 
     public void Dispose()
@@ -321,6 +333,59 @@ public sealed class NativeProfileSwitchesTests : IDisposable
         status.Reported.Should().BeNull();
         status.RecordedSwitchesApply.Should().BeTrue();
         status.RecordedProfileChanged.Should().BeFalse();
+    }
+
+    private readonly Dictionary<string, (TherapySource Source, string? App)> _sources = [];
+
+    private void StoredProfile(string name, TherapySource source, string? app = null) => _sources[name] = (source, app);
+
+    [Fact]
+    public async Task TheStatusNamesTheProfileAnActiveSwitchReadsAndTheAppThatManagesIt()
+    {
+        _storeIndex =
+        [
+            new ProfileStoreRow("document", true, "Default", T0.AddDays(-1), true),
+            new ProfileStoreRow("document", true, "Rhys", T0.AddDays(-1), false),
+        ];
+        StoredProfile("Default", TherapySource.Entered);
+        StoredProfile("Rhys", TherapySource.Synced, "MyLife");
+        await StoreAsync(ProfileActivationOrigin.Connector, ProfileActivationPhase.Effective,
+            dataSource: DataSources.MyLifeConnector);
+
+        var status = await _native.GetStatusAsync(default);
+
+        status.ProfileInUse.Should().BeEquivalentTo(new ProfileInUse
+        {
+            Name = "Rhys",
+            Source = TherapySource.Synced,
+            SourceName = "MyLife",
+        });
+    }
+
+    [Fact]
+    public async Task AnOpenSwitchNamingAStoreOfAReplacedDocumentReadsTheNewDocumentsDefault()
+    {
+        _storeIndex =
+        [
+            new ProfileStoreRow("replaced", true, "Rhys", T0.AddDays(-2), false),
+            new ProfileStoreRow("newest", true, "Default", T0.AddDays(-1), true),
+        ];
+        StoredProfile("Default", TherapySource.Synced, "Loop");
+        StoredProfile("Rhys", TherapySource.Synced, "MyLife");
+        await StoreAsync(ProfileActivationOrigin.Connector, ProfileActivationPhase.Effective,
+            dataSource: DataSources.MyLifeConnector);
+
+        var status = await _native.GetStatusAsync(default);
+
+        status.Active!.BaseProfileName.Should().Be("Rhys");
+        status.ProfileInUse.Should().BeEquivalentTo(new ProfileInUse { Name = "Default", Source = TherapySource.Synced, SourceName = "Loop" });
+    }
+
+    [Fact]
+    public async Task WithNoStoredProfileNoAppManagesTheProfileInUse()
+    {
+        (await _native.GetStatusAsync(default)).ProfileInUse
+            .Should().BeEquivalentTo(new ProfileInUse { Name = "Default" });
     }
 
     [Fact]

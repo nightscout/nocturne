@@ -47,11 +47,15 @@ public class GlucoseProcessingResolver(IGlucoseProcessingConfigProvider configPr
             var defaults = await configProvider.GetSourceDefaultsAsync(ct);
             foreach (var rule in defaults)
             {
-                var fieldValue = rule.Field.Equals("device", StringComparison.OrdinalIgnoreCase)
+                // A stored list can hold a null rule or a rule with a null part.
+                if (rule is not { Field: { } field, Match: { } match })
+                    continue;
+
+                var fieldValue = field.Equals("device", StringComparison.OrdinalIgnoreCase)
                     ? model.Device
                     : model.App;
 
-                if (fieldValue is not null && fieldValue.StartsWith(rule.Match, StringComparison.OrdinalIgnoreCase))
+                if (fieldValue is not null && fieldValue.StartsWith(match, StringComparison.OrdinalIgnoreCase))
                 {
                     resolved = rule.Processing;
                     break;

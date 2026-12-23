@@ -1,70 +1,89 @@
 ---
-title: Glucose Profile (AGP)
+title: Glucose profile (AGP)
 ---
 
 <script>
   import Video from '#lib/components/docs/Video.svelte';
+  import Cite from '#lib/components/docs/Cite.svelte';
 </script>
 
-# Glucose Profile (AGP)
+# Glucose profile (AGP)
 
 The Ambulatory Glucose Profile (AGP) answers the question "what does a typical
 day look like?". It lays all the days of the period on top of each other, so
 the patterns that repeat become clear. The AGP is a standard report format that
-care teams know.
+care teams know. The format is from <Cite id="bergenstal2013" />.
 
 <Video id="agp" />
 
 ## What it shows
 
-### The key figures
+### The report header
 
-The strip at the top shows six figures, with the consensus target under most of
-them:
+The top of the report shows the **Period** and **Time CGM active**,
+the part of the period that your CGM sent readings. If your profile has a name
+and a date of birth, it shows these too.
 
-| Figure | Target on the page |
-|--------|--------------------|
-| **Time in range** (70-180 mg/dL) | 70% or more |
-| **Average** | None |
-| **eHbA1c**, from your average glucose | None |
-| **CV** (coefficient of variation) | 33% or less |
-| **Below range** (below 70 mg/dL) | Less than 4% |
-| **Above range** (above 180 mg/dL) | Less than 25% |
+### Time in ranges
 
-### Glucose Pattern (24-hour overlay)
+A bar and a list show how your time divides across the glucose ranges. Each
+row gives the percentage of time in that range:
 
-This is the main chart. The horizontal axis is the time of day, from midnight
-to midnight.
+- **Very high**: above 250 mg/dL.
+- **High**: above 180 mg/dL, up to 250 mg/dL.
+- **Target**: 70 to 180 mg/dL.
+- **Low**: 54 mg/dL to below 70 mg/dL.
+- **Very low**: below 54 mg/dL.
+
+Two more rows add the ranges next to them: **High and very high**, and **Low
+and very low**.
+
+Most rows show a goal. The goals are the international consensus targets for
+adults with type 1 diabetes, from <Cite id="battelino2019" />. The AGP uses
+these goals for every person:
+
+- **Target**: 70% or more.
+- **Very high**: less than 5%.
+- **High and very high**: less than 25%.
+- **Very low**: less than 1%.
+- **Low and very low**: less than 4%.
+
+Under the **Target** row, the page says that each 5% increase gives a clinical
+benefit. Under the list, it says that each 1% of time in range is about 15
+minutes in a day.
+
+### Glucose metrics
+
+Three figures show for the period:
+
+- **Average glucose**, with the goal of less than 154 mg/dL.
+- **Glucose management indicator (GMI)**, with the goal of less than 7%. The
+  GMI is your HbA1c, estimated from your average glucose. It is from
+  <Cite id="bergenstal2018" />.
+- **Glucose variability (%CV)**, with the goal of 36% or less. The CV is the
+  coefficient of variation. The goal is from <Cite id="battelino2019" />.
+
+### Ambulatory glucose profile (AGP)
+
+This is the main chart. It lays the glucose of all the days of the period on
+one day, from midnight to midnight.
 
 - **The median line** is the middle reading at each time of day. It shows what
   happens most often.
 - **The darker band** (25th to 75th percentile) is where your glucose is for
   half of the time.
-- **The lighter band** (10th to 90th percentile) is where your glucose is for
-  80% of the time.
-- **The shaded target band**, with the dashed **Low** and **High** lines, marks
-  your target range.
-
-Move the pointer over the chart to see the five values at that time: P90, P75,
-**Median**, P25 and P10.
+- **The lighter band** (5th to 95th percentile) is where your glucose is for
+  90% of the time.
+- **The target band** shows the consensus target range.
 
 Where the bands are narrow, your days are alike at that time. Where the bands
 are wide, your days are different from each other at that time.
 
-### Time in Range Distribution
+### Daily glucose profiles
 
-The bar shows how your time divides across five ranges: very low, low, in
-range, high and very high. The labels next to the bar give the percentage for
-each range. Move the pointer over the bar to see all the values, including the
-tight range (70-140 mg/dL).
-
-### Measured Against Consensus Targets
-
-This card puts three figures next to their international consensus targets:
-
-- Time in target range: at least 70%.
-- Coefficient of variation (CV): 33% or below.
-- Time below 70 mg/dL: under 4%.
+One small chart for each day, from midnight to midnight. A day with no
+readings shows **No data**. Select a day to open it in
+[Day in review](/docs/reports/day-in-review).
 
 The app shows glucose values in mmol/L if you chose mmol/L.
 
@@ -75,16 +94,10 @@ typical. To make sure that a pattern is real, look at a longer period:
 
 1. At the top of the report, select the date range.
 2. Select **30 Days**.
-3. Select **Apply Filters**. The whole report loads again for 30 days.
+3. Select **Apply filters**. The whole report loads again for 30 days.
 4. Compare the shape of the median line with the shape for 14 days.
-
-Select **What is an AGP?** and then **How to read this chart** for a short
-explanation on the page. Select **Summary** to open the
-[Executive Summary](/docs/reports/executive-summary).
 
 ## Good to know
 
 - The AGP is most reliable with readings on at least 14 days. If the period has
   too few days with readings, a badge shows how many days the report uses.
-- If the chart shows **No pattern data**, the period has too few readings.
-  Choose a longer period.

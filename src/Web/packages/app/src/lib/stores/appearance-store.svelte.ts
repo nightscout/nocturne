@@ -20,6 +20,7 @@
  * travels in the request context's own slot rather than as a field of the preferences blob.
  */
 
+import { enumValue } from "#lib/components/ui/enum-value.js";
 import { browser } from "$app/env";
 import { getContext, setContext } from "svelte";
 import { PersistedState } from "runed";
@@ -53,7 +54,7 @@ import { DEFAULT_TOP_WIDGETS } from "../components/dashboard/top-widget-ids";
 import { parseRailPreference } from "../components/status-pills/rail";
 import { weekStartName } from "../components/calendar/calendar-date";
 import { resolveCookieDomain } from "../utils/tenant-host";
-import { isRecord } from "../utils/type-guards";
+import { isOneOf, isRecord } from "../utils/type-guards";
 import { isWrappedHostDocument } from "../wrapped-host-document";
 import { type ColorTheme, type GlucoseRangePalette } from "./appearance-values";
 
@@ -240,15 +241,11 @@ const numberPref: PrefParser<number> = (raw) =>
 const stringPref: PrefParser<string> = (raw) => (typeof raw === "string" ? raw : undefined);
 
 function oneOfPref<T extends string>(values: readonly T[]): PrefParser<T> {
-  return (raw) => values.find((value) => value === raw);
+  return (raw) => (isOneOf(values, raw) ? raw : undefined);
 }
 
-const WIDGET_IDS: readonly WidgetId[] = Object.values(WidgetId);
-
 const widgetListPref: PrefParser<WidgetId[]> = (raw) =>
-  Array.isArray(raw)
-    ? raw.flatMap((id) => WIDGET_IDS.find((known) => known === id) ?? [])
-    : undefined;
+  Array.isArray(raw) ? raw.flatMap((id) => enumValue(WidgetId, id) ?? []) : undefined;
 
 function parseJson(json: string): unknown {
   try {
@@ -564,6 +561,13 @@ export const THEME_ROOT_CLASS: Record<ColorTheme, string | null> = {
   classic: "classic-theme",
   nightscout: "nightscout-theme",
 };
+
+/**
+ * The themes that are dark whatever the colour scheme, because their stylesheet has no light block.
+ * They carry no `.dark` class when the stored scheme is light, so a reader of the page's surface
+ * has to ask this set. `dark-only-themes.test.ts` pins it to the theme stylesheets.
+ */
+export const DARK_ONLY_COLOR_THEMES: readonly ColorTheme[] = ["nightscout"];
 
 /**
  * Apply color theme class to document. A class already right is left alone, so hydrating over
@@ -1073,9 +1077,9 @@ function unknownCookieFields(): {
 
 /**
  * Mirror a preference set into this device's cookies: units into the host-only
- * {@link UNITS_COOKIE_NAME}, everything else into `nocturne-prefs` on the base domain. A known field
- * takes the payload's value, absent when the payload has none; a field the cookie holds that the
- * store has no preference for, nested ones included, is carried over.
+ * {@link UNITS_COOKIE_NAME}, everything else into `nocturne-prefs` on the base domain. A known
+ * field takes the payload's value, absent when the payload has none; a field the cookie holds that
+ * the store has no preference for, nested ones included, is carried over.
  */
 function writePrefsCookie(prefs: UserDisplayPreferences): void {
   const { glucoseUnits: units, ...shared } = prefs;

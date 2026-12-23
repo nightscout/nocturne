@@ -1,6 +1,11 @@
 <script lang="ts">
   import { PeopleColumn, type TenantOverviewItem } from "@nocturne/api-client";
-  import { formatInsulinDisplay, relativeAge, toDate } from "#lib/utils/formatting.js";
+  import {
+    formatInsulinDisplay,
+    relativeAge,
+    toDate,
+    typedPercent,
+  } from "#lib/utils/formatting.js";
   import Lock from "@lucide/svelte/icons/lock";
   import PersonAlerts from "./PersonAlerts.svelte";
   import PersonCell from "./PersonCell.svelte";
@@ -31,9 +36,9 @@
 
 {#snippet pumpAge()}
   {#if snapshotAt}
-    <span class="text-xs text-muted-foreground" data-testid="pump-age"
-      >{relativeAge(snapshotAt)}</span
-    >
+    <span class="text-xs text-muted-foreground" data-testid="pump-age">
+      {relativeAge(snapshotAt)}
+    </span>
   {/if}
 {/snippet}
 
@@ -115,7 +120,7 @@
         data-testid="pump-battery-cell"
       >
         {#if batteryPercent != null}
-          <span>{batteryPercent}%</span>
+          <span>{typedPercent(batteryPercent)}</span>
           {@render pumpAge()}
         {/if}
       </div>

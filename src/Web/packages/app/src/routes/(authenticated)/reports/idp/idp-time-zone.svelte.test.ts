@@ -2,23 +2,23 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TimeZoneUnavailableReason } from "#lib/api/index.js";
+import { contextQuery } from "#lib/test-stubs/remote-resource.js";
 
 const resource = vi.hoisted(() => ({ current: undefined as unknown }));
 
-vi.mock("#lib/api/idp.remote.js", () => ({ getIdpData: vi.fn() }));
+vi.mock("#lib/hooks/report-range-read.js", () => ({
+  readOverReportRange: vi.fn(),
+  allOf: vi.fn(),
+  refusedAs: vi.fn(),
+}));
 vi.mock("#lib/hooks/date-params.svelte.js", () => ({
   requireDateParamsContext: () => ({ dateRangeInput: {} }),
 }));
 vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
-  contextResource: () => ({
-    get current() {
-      return resource.current;
-    },
-    date: { from: new Date(2026, 2, 1), to: new Date(2026, 2, 14), dayCount: 14 },
-    loading: false,
-    error: null,
-    refresh: () => {},
-  }),
+  contextResource: () =>
+    contextQuery(() => resource.current, {
+      date: { from: new Date(2026, 2, 1), to: new Date(2026, 2, 14), dayCount: 14 },
+    }),
 }));
 vi.mock("#lib/components/reports/TIRStackedChart.svelte", async () => ({
   default: (await import("#lib/components/reports/LineChartStub.test.svelte")).default,
@@ -39,18 +39,21 @@ const BOLUS_HOURS = "This chart cannot show boluses by hour of day.";
 
 function respond(timeZoneUnavailableReason?: TimeZoneUnavailableReason) {
   resource.current = {
-    readingCount: 0,
-    hourlyBolusCounts: [],
-    hourlyTimeZoneUnavailableReason: timeZoneUnavailableReason,
+    readings: { data: [], pagination: { total: 0 } },
+    hourlyDelivery: { hours: [], timeZoneUnavailableReason },
+    insulinDeliveryStats: {},
     activeSchedules: [],
-    analysis: {
-      reliability: { meetsReliabilityCriteria: false, daysOfData: 3, recommendedMinimumDays: 14 },
-      basicStats: {},
-      glycemicVariability: {},
-      timeInRange: { percentages: {} },
+    rangeAnalytics: {
+      analysis: {
+        reliability: { meetsReliabilityCriteria: false, daysOfData: 3, recommendedMinimumDays: 14 },
+        basicStats: {},
+        glycemicVariability: {},
+        timeInRange: { percentages: {} },
+      },
+      averagedStats: [],
+      timeZoneUnavailableReason,
     },
-    averagedStats: [],
-    timeZoneUnavailableReason,
+    aidSystemMetrics: {},
     dateRange: { from: "2026-03-01", to: "2026-03-14", lastUpdated: "2026-03-14T00:00:00Z" },
   };
 }
@@ -68,7 +71,7 @@ describe("insulin dosing profile report", () => {
     "says why range figures are limited when range analytics carries %s",
     async (reason, sentence) => {
       respond(reason);
-      render(IdpPage);
+      await render(IdpPage);
 
       await expect.element(page.getByText(NOTE)).toBeVisible();
       await expect.element(page.getByText(sentence)).toBeVisible();
@@ -77,7 +80,7 @@ describe("insulin dosing profile report", () => {
 
   it("shows no time zone note when range analytics carries no reason", async () => {
     respond();
-    render(IdpPage);
+    await render(IdpPage);
 
     await expect.element(page.getByText("0 readings")).toBeVisible();
     await expect.element(page.getByText(NOTE)).not.toBeInTheDocument();
@@ -86,14 +89,14 @@ describe("insulin dosing profile report", () => {
 
   it("says the hourly bolus chart cannot be drawn instead of drawing it empty", async () => {
     respond(TimeZoneUnavailableReason.NotConfigured);
-    render(IdpPage);
+    await render(IdpPage);
 
     await expect.element(page.getByText(BOLUS_HOURS)).toBeVisible();
   });
 
   it("states the cause once and folds the UTC days into the note when reliability falls short", async () => {
     respond(TimeZoneUnavailableReason.NotConfigured);
-    render(IdpPage);
+    await render(IdpPage);
 
     await expect
       .element(page.getByText(/Days\s+of\s+data\s+are\s+counted\s+on\s+UTC\s+days\./))

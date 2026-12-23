@@ -26,6 +26,7 @@ using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 using Nocturne.Infrastructure.Data.Repositories;
@@ -42,6 +43,8 @@ namespace Nocturne.API.Tests.Controllers.V4;
 /// </remarks>
 public class SetupControllerTests : IDisposable
 {
+    private readonly Guid _storedPasskey = Guid.CreateVersion7();
+    private readonly Guid _linkedIdentity = Guid.CreateVersion7();
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _dbContext;
     private readonly Mock<ITenantService> _tenantService;
@@ -103,7 +106,7 @@ public class SetupControllerTests : IDisposable
         _platformAdminBootstrap = new PlatformAdminBootstrapService(
             new TenantRepository(_dbFactory.Object.AsNocturneFactory()),
             new TenantMembershipRepository(_dbFactory.Object.AsNocturneFactory(), AccountLinkRoutes.Off),
-            new SubjectRepository(_dbFactory.Object.AsNocturneFactory(), AccountLinkRoutes.Off),
+            new SubjectRepository(_dbFactory.Object.AsNocturneFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             Options.Create(_platformOptions),
             NullLogger<PlatformAdminBootstrapService>.Instance);
 
@@ -113,6 +116,12 @@ public class SetupControllerTests : IDisposable
             new Mock<ILogger<SetupController>>().Object);
     }
 
+    private TenantMemberService Members() =>
+        new(new TenantMembershipRepository(_dbFactory.Object.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System);
+
+    private SignInCompletion SignIn() =>
+        new(_totpService.Object, Members(), _sessionService.Object, _subjectService.Object, _auditService.Object);
+
     private SetupController BuildController(
         OperatorConfiguration operatorConfig,
         IHttpClientFactory httpClientFactory,
@@ -121,17 +130,17 @@ public class SetupControllerTests : IDisposable
         new(
             _tenantService.Object,
             _passkeyService.Object,
-            _recoveryCodeService.Object,
-            new SignInCompletion(
-                _totpService.Object,
-                new TenantMemberService(
-                    new TenantMembershipRepository(_dbFactory.Object.AsNocturneFactory(), AccountLinkRoutes.Off),
-                    TimeProvider.System),
-                _sessionService.Object,
-                _subjectService.Object,
-                _auditService.Object),
+            new PasskeyEnrolment(
+                _passkeyService.Object,
+                Mock.Of<IPasskeyCredentialRepository>(),
+                new SubjectRepository(_dbFactory.Object.AsNocturneFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
+                Members(),
+                SignIn(),
+                _recoveryCodeService.Object,
+                NullLogger<PasskeyEnrolment>.Instance),
+            SignIn(),
             _subjectService.Object,
-            new SubjectRepository(_dbFactory.Object.AsNocturneFactory(), AccountLinkRoutes.Off),
+            new SubjectRepository(_dbFactory.Object.AsNocturneFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             new TenantRepository(_dbFactory.Object.AsNocturneFactory()),
             new TenantMembershipRepository(_dbFactory.Object.AsNocturneFactory(), AccountLinkRoutes.Off),
             _oidcOptions,
@@ -139,7 +148,7 @@ public class SetupControllerTests : IDisposable
             Options.Create(operatorConfig),
             httpClientFactory,
             platformAdminBootstrap ?? _platformAdminBootstrap,
-            new InstanceSetupState(new TenantRepository(_dbFactory.Object.AsNocturneFactory()), new SubjectRepository(_dbFactory.Object.AsNocturneFactory(), AccountLinkRoutes.Off)),
+            new InstanceSetupState(new TenantRepository(_dbFactory.Object.AsNocturneFactory()), new SubjectRepository(_dbFactory.Object.AsNocturneFactory(), AccountLinkRoutes.Off, time: TimeProvider.System)),
             logger)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
@@ -454,7 +463,10 @@ public class SetupControllerTests : IDisposable
 
         _dbContext.Set<TenantEntity>().Add(new TenantEntity
         {
-            Id = tenantId, Slug = "my-instance", DisplayName = "My Instance",
+            Id = tenantId,
+            Slug = "my-instance",
+            DisplayName = "My Instance",
+            SetupOwnerSubjectId = subjectId,
         });
         _dbContext.Subjects.Add(new SubjectEntity
         {
@@ -685,6 +697,27 @@ public class SetupControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task OwnerOptions_LogsTheOwnerByIdAndNotByNameOrUsername()
+    {
+        var log = new ListLogger<SetupController>();
+        var controller = BuildController(new OperatorConfiguration(), new Mock<IHttpClientFactory>().Object, log);
+        var tenantId = Guid.CreateVersion7();
+        _dbContext.Set<TenantEntity>().Add(new TenantEntity { Id = tenantId, Slug = "my-instance", DisplayName = "My Instance" });
+        _dbContext.Set<TenantRoleEntity>().Add(OwnerRole(tenantId));
+        await _dbContext.SaveChangesAsync();
+        _passkeyService
+            .Setup(s => s.GenerateRegistrationOptionsAsync(It.IsAny<Guid>(), It.IsAny<string>(), PasskeyRegistrationFlow.SetupOwner))
+            .ReturnsAsync(new PasskeyRegistrationOptions("{}", "challenge-token"));
+
+        await controller.OwnerOptions(
+            new SetupOwnerOptionsRequest { Username = "sam-login", DisplayName = "Sam Example" }, CancellationToken.None);
+
+        var ownerId = (await FreshContext().TenantMembers.SingleAsync(m => m.TenantId == tenantId)).SubjectId;
+        log.Messages.Should().ContainSingle(m => m.Contains(ownerId.ToString()));
+        log.Text.Should().NotContain(t => t.Contains("sam-login") || t.Contains("Sam Example"));
+    }
+
+    [Fact]
     public async Task OwnerOptions_WhenTheTenantHasNoOwnerRole_AnswersAnErrorAndCreatesNothing()
     {
         var logger = new Mock<ILogger<SetupController>>();
@@ -707,7 +740,7 @@ public class SetupControllerTests : IDisposable
             l => l.Log(
                 LogLevel.Error,
                 It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((state, _) => state.ToString()!.Contains(tenantId.ToString())),
+                It.Is<It.IsAnyType>((state, _) => LoggedState.Text(state).Contains(tenantId.ToString())),
                 It.IsAny<Exception?>(),
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once);
@@ -754,6 +787,161 @@ public class SetupControllerTests : IDisposable
         var context = FreshContext();
         (await context.TenantMembers.CountAsync(m => m.TenantId == tenantId)).Should().Be(1);
         (await context.Subjects.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task OwnerOptions_WhenTheSubjectOfAFormerMemberHoldsTheUsername_Returns400AndIssuesNoOptions()
+    {
+        var (tenantId, _) = await SeedSoleTenantWithOwnerRoleAsync();
+        var formerId = Guid.CreateVersion7();
+        _dbContext.Subjects.Add(new SubjectEntity { Id = formerId, Name = "Former", Username = "taken", IsActive = true });
+        _dbContext.TenantMembers.Add(new TenantMemberEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenantId,
+            SubjectId = formerId,
+        });
+        await _dbContext.SaveChangesAsync();
+
+        var result = await _controller.OwnerOptions(
+            new SetupOwnerOptionsRequest { Username = "taken", DisplayName = "Owner" },
+            CancellationToken.None);
+
+        var problem = result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(400);
+        problem.Value.Should().BeOfType<ProblemDetails>().Subject.Detail.Should().Be("This username is already taken");
+        _passkeyService.Verify(
+            s => s.GenerateRegistrationOptionsAsync(It.IsAny<Guid>(), It.IsAny<string>(), PasskeyRegistrationFlow.SetupOwner), Times.Never);
+    }
+
+    [Fact]
+    public async Task OwnerOptions_WhenARerunOwnerHoldsTheUsernameOnItsSubjectAndMembership_IsNotRefused()
+    {
+        var (tenantId, subjectId) = await SeedSoleTenantWithOwnerRoleAsync();
+        var membership = await _dbContext.TenantMembers.SingleAsync(m => m.TenantId == tenantId && m.SubjectId == subjectId);
+        membership.Username = "owner";
+        await _dbContext.SaveChangesAsync();
+        _passkeyService
+            .Setup(s => s.GenerateRegistrationOptionsAsync(It.IsAny<Guid>(), It.IsAny<string>(), PasskeyRegistrationFlow.SetupOwner))
+            .ReturnsAsync(new PasskeyRegistrationOptions("{}", "challenge-token"));
+
+        var result = await _controller.OwnerOptions(
+            new SetupOwnerOptionsRequest { Username = "owner", DisplayName = "Owner" },
+            CancellationToken.None);
+
+        result.Should().BeOfType<OkObjectResult>();
+        _passkeyService.Verify(
+            s => s.GenerateRegistrationOptionsAsync(subjectId, "owner", PasskeyRegistrationFlow.SetupOwner), Times.Once);
+    }
+
+    [Fact]
+    public async Task ValidateUsername_WhenTheSubjectOfAMemberHoldsTheUsername_ReportsItTaken()
+    {
+        var (tenantId, _) = await SeedSoleTenantWithOwnerRoleAsync();
+        var formerId = Guid.CreateVersion7();
+        _dbContext.Subjects.Add(new SubjectEntity { Id = formerId, Name = "Former", Username = "taken", IsActive = true });
+        _dbContext.TenantMembers.Add(new TenantMemberEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenantId,
+            SubjectId = formerId,
+        });
+        await _dbContext.SaveChangesAsync();
+
+        var result = await _controller.ValidateUsername("taken", CancellationToken.None);
+
+        var validation = result.Should().BeOfType<OkObjectResult>().Subject.Value
+            .Should().BeOfType<SlugValidationResult>().Subject;
+        validation.IsValid.Should().BeFalse();
+        validation.Message.Should().Be(UsernameRules.TakenMessage);
+    }
+
+    public static TheoryData<bool, bool> CandidateHolders() => new()
+    {
+        { true, false },
+        { false, true },
+        { true, true },
+    };
+
+    private async Task HoldOwnerAsync(Guid tenantId, Guid candidateId, bool onSubject, bool onMembership)
+    {
+        var subject = await _dbContext.Subjects.SingleAsync(x => x.Id == candidateId);
+        subject.Username = onSubject ? "owner" : "candidate";
+        var membership = await _dbContext.TenantMembers.SingleAsync(m => m.TenantId == tenantId && m.SubjectId == candidateId);
+        membership.Username = onMembership ? "owner" : null;
+        await _dbContext.SaveChangesAsync();
+    }
+
+    private async Task AnotherMemberHoldsOwnerAsync(Guid tenantId)
+    {
+        var otherId = Guid.CreateVersion7();
+        _dbContext.Subjects.Add(new SubjectEntity { Id = otherId, Name = "Other", Username = "owner", IsActive = true });
+        _dbContext.TenantMembers.Add(new TenantMemberEntity { Id = Guid.CreateVersion7(), TenantId = tenantId, SubjectId = otherId });
+        await _dbContext.SaveChangesAsync();
+    }
+
+    [Theory]
+    [MemberData(nameof(CandidateHolders))]
+    public async Task OwnerOptions_WhenTheCandidateAndAnotherMemberBothHoldTheUsername_Returns400AndIssuesNoOptions(
+        bool onSubject, bool onMembership)
+    {
+        var (tenantId, candidateId) = await SeedSoleTenantWithOwnerRoleAsync();
+        await HoldOwnerAsync(tenantId, candidateId, onSubject, onMembership);
+        await AnotherMemberHoldsOwnerAsync(tenantId);
+
+        var result = await _controller.OwnerOptions(
+            new SetupOwnerOptionsRequest { Username = "owner", DisplayName = "Owner" },
+            CancellationToken.None);
+
+        result.Should().BeOfType<ObjectResult>().Subject.StatusCode.Should().Be(400);
+        _passkeyService.Verify(
+            s => s.GenerateRegistrationOptionsAsync(It.IsAny<Guid>(), It.IsAny<string>(), PasskeyRegistrationFlow.SetupOwner), Times.Never);
+    }
+
+    [Theory]
+    [MemberData(nameof(CandidateHolders))]
+    public async Task OwnerOptions_WhenOnlyTheCandidateHoldsTheUsername_IsNotRefused(bool onSubject, bool onMembership)
+    {
+        var (tenantId, candidateId) = await SeedSoleTenantWithOwnerRoleAsync();
+        await HoldOwnerAsync(tenantId, candidateId, onSubject, onMembership);
+        _passkeyService
+            .Setup(s => s.GenerateRegistrationOptionsAsync(It.IsAny<Guid>(), It.IsAny<string>(), PasskeyRegistrationFlow.SetupOwner))
+            .ReturnsAsync(new PasskeyRegistrationOptions("{}", "challenge-token"));
+
+        var result = await _controller.OwnerOptions(
+            new SetupOwnerOptionsRequest { Username = "owner", DisplayName = "Owner" },
+            CancellationToken.None);
+
+        result.Should().BeOfType<OkObjectResult>();
+    }
+
+    [Theory]
+    [MemberData(nameof(CandidateHolders))]
+    public async Task ValidateUsername_WhenTheCandidateAndAnotherMemberBothHoldTheUsername_ReportsItTaken(
+        bool onSubject, bool onMembership)
+    {
+        var (tenantId, candidateId) = await SeedSoleTenantWithOwnerRoleAsync();
+        await HoldOwnerAsync(tenantId, candidateId, onSubject, onMembership);
+        await AnotherMemberHoldsOwnerAsync(tenantId);
+
+        var result = await _controller.ValidateUsername("owner", CancellationToken.None);
+
+        var validation = result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<SlugValidationResult>().Subject;
+        validation.IsValid.Should().BeFalse();
+        validation.Message.Should().Be(UsernameRules.TakenMessage);
+    }
+
+    [Theory]
+    [MemberData(nameof(CandidateHolders))]
+    public async Task ValidateUsername_WhenOnlyTheCandidateHoldsTheUsername_ReportsItFree(bool onSubject, bool onMembership)
+    {
+        var (tenantId, candidateId) = await SeedSoleTenantWithOwnerRoleAsync();
+        await HoldOwnerAsync(tenantId, candidateId, onSubject, onMembership);
+
+        var result = await _controller.ValidateUsername("owner", CancellationToken.None);
+
+        result.Should().BeOfType<OkObjectResult>().Subject.Value
+            .Should().BeOfType<SlugValidationResult>().Subject.IsValid.Should().BeTrue();
     }
 
     // SoftLock_TenantWithOnlySystemMembers_OwnerOptionsSucceeds is an integration test — it
@@ -982,7 +1170,7 @@ public class SetupControllerTests : IDisposable
     {
         var ownerSubjectId = await SeedOwnerlessTenantWithOwnerSubjectAsync();
         StubRegistrationChallengeMintedFor(ownerSubjectId);
-        _recoveryCodeService.Setup(s => s.GenerateCodesAsync(ownerSubjectId))
+        _recoveryCodeService.Setup(s => s.GenerateFirstCodesAsync(ownerSubjectId))
             .ReturnsAsync(["code-1"]);
         _sessionService
             .Setup(s => s.IssueSessionAsync(ownerSubjectId, It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()))
@@ -997,8 +1185,34 @@ public class SetupControllerTests : IDisposable
             CancellationToken.None);
 
         var ok = result.Should().BeOfType<OkObjectResult>().Subject;
-        ok.Value.Should().BeOfType<SetupOwnerCompleteResponse>().Subject.Success.Should().BeTrue();
+        var response = ok.Value.Should().BeOfType<SetupOwnerCompleteResponse>().Subject;
+        response.Success.Should().BeTrue();
+        response.RecoveryCodes.Should().Equal("code-1");
         _subjectService.Verify(s => s.UpdateLastLoginAsync(ownerSubjectId), Times.Once);
+    }
+
+    [Fact]
+    public async Task OwnerComplete_WhenTheRuleGivesNoFirstCodes_AnswersWithAnEmptyList()
+    {
+        var ownerSubjectId = await SeedOwnerlessTenantWithOwnerSubjectAsync();
+        StubRegistrationChallengeMintedFor(ownerSubjectId);
+        _recoveryCodeService.Setup(s => s.GenerateFirstCodesAsync(ownerSubjectId))
+            .ReturnsAsync((List<string>?)null);
+        _sessionService
+            .Setup(s => s.IssueSessionAsync(ownerSubjectId, It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SessionTokenPair("access", "refresh", 900, ownerSubjectId));
+
+        var result = await _controller.OwnerComplete(
+            new SetupOwnerCompleteRequest
+            {
+                AttestationResponseJson = "{}",
+                ChallengeToken = "challenge-for-owner",
+            },
+            CancellationToken.None);
+
+        result.Should().BeOfType<OkObjectResult>().Subject.Value
+            .Should().BeOfType<SetupOwnerCompleteResponse>().Subject.RecoveryCodes.Should().BeEmpty();
+        _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
     }
 
     [Fact]
@@ -1023,6 +1237,7 @@ public class SetupControllerTests : IDisposable
             Times.Once,
             "the session is issued before last-login, and its refresh token is never delivered");
         _controller.HttpContext.Response.Headers.SetCookie.Should().BeEmpty();
+        _recoveryCodeService.Verify(s => s.GenerateFirstCodesAsync(It.IsAny<Guid>()), Times.Never);
         _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
         VerifyNoLoginRow();
     }
@@ -1201,7 +1416,7 @@ public class SetupControllerTests : IDisposable
         SetOidcStateCookieOnRequest("expected-state");
         _oidcAuthService
             .Setup(s => s.HandleSetupCallbackAsync("auth-code", "expected-state", "expected-state", It.IsAny<Guid>()))
-            .ReturnsAsync(OidcSetupCallbackResult.Succeeded(subjectId, Guid.CreateVersion7(), "sid"));
+            .ReturnsAsync(OidcSetupCallbackResult.Succeeded(subjectId, Guid.CreateVersion7(), Guid.CreateVersion7(), "sid"));
 
         await _controller.OidcCallback(
             code: "auth-code", state: "expected-state", error: null, error_description: null,
@@ -1209,6 +1424,34 @@ public class SetupControllerTests : IDisposable
 
         var subject = await FreshContext().Subjects.SingleAsync(s => s.Id == subjectId);
         subject.IsPlatformAdmin.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OidcCallback_WhenItFails_LogsTheErrorCodeAndNotTheProvidersDescription(bool byTheProvider)
+    {
+        const string description = "user sam@example.test is not allowed";
+        await SeedSoleTenantWithOwnerRoleAsync();
+        var log = new ListLogger<SetupController>();
+        var controller = BuildController(new OperatorConfiguration(), new Mock<IHttpClientFactory>().Object, log);
+        controller.HttpContext.Request.Headers.Cookie = $"{_oidcOptions.Value.Cookie.StateCookieName}=expected-state";
+        _oidcAuthService
+            .Setup(s => s.HandleSetupCallbackAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>()))
+            .ReturnsAsync(OidcSetupCallbackResult.Failed("access_denied", description));
+
+        if (byTheProvider)
+        {
+            await controller.OidcCallback(
+                code: null, state: null, error: "access_denied", error_description: description, ct: CancellationToken.None);
+        }
+        else
+        {
+            await CallBackAsync(controller);
+        }
+
+        log.Messages.Should().ContainSingle(m => m.Contains("access_denied"));
+        log.Text.Should().NotContain(t => t.Contains("sam@example.test"));
     }
 
     [Fact]
@@ -1240,6 +1483,7 @@ public class SetupControllerTests : IDisposable
 
         var result = await CompleteOwnerSetupAsync();
 
+        _recoveryCodeService.Verify(s => s.GenerateFirstCodesAsync(It.IsAny<Guid>()), Times.Never);
         _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
         _sessionService.Verify(
             s => s.IssueSessionAsync(It.IsAny<Guid>(), It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()),
@@ -1294,7 +1538,7 @@ public class SetupControllerTests : IDisposable
         SetOidcStateCookieOnRequest("expected-state");
         _oidcAuthService
             .Setup(s => s.HandleSetupCallbackAsync("auth-code", "expected-state", "expected-state", tenantId))
-            .ReturnsAsync(OidcSetupCallbackResult.Succeeded(subjectId, Guid.CreateVersion7(), "sid"));
+            .ReturnsAsync(OidcSetupCallbackResult.Succeeded(subjectId, Guid.CreateVersion7(), Guid.CreateVersion7(), "sid"));
 
         var result = await CallBackAsync(_controller);
 
@@ -1358,7 +1602,7 @@ public class SetupControllerTests : IDisposable
         SetOidcStateCookieOnRequest("expected-state");
         _oidcAuthService
             .Setup(s => s.HandleSetupCallbackAsync("auth-code", "expected-state", "expected-state", It.IsAny<Guid>()))
-            .ReturnsAsync(OidcSetupCallbackResult.Succeeded(bystanderId, Guid.CreateVersion7(), "sid"));
+            .ReturnsAsync(OidcSetupCallbackResult.Succeeded(bystanderId, Guid.CreateVersion7(), Guid.CreateVersion7(), "sid"));
 
         await _controller.OidcCallback(
             code: "auth-code", state: "expected-state", error: null, error_description: null,
@@ -1396,7 +1640,9 @@ public class SetupControllerTests : IDisposable
         steps.Should().Equal(
             "proof", "session (setup ended)", "last-login",
             $"audit:{AuthAuditEventType.Login}:True:{SetupPasskeyRow}", "recovery-codes (setup ended)");
-        var expectedContext = new SessionContext(DeviceDescription: "Setup Passkey", IpAddress: ClientIp, UserAgent: Agent);
+        var expectedContext = new SessionContext(
+            DeviceDescription: "Setup Passkey", IpAddress: ClientIp, UserAgent: Agent,
+            Proof: new SignInProof(new SignInFactor.Passkey(_storedPasskey)));
         _sessionService.Verify(s => s.IssueSessionAsync(subjectId, expectedContext, It.IsAny<CancellationToken>()));
         _auditService.Verify(a => a.LogAsync(
             AuthAuditEventType.Login, subjectId, true, ClientIp, Agent, null, SetupPasskeyRow, null, null, null));
@@ -1435,7 +1681,7 @@ public class SetupControllerTests : IDisposable
 
     public static TheoryData<Exception> PasskeyProofRefusals => new()
     {
-        new InvalidOperationException("Registration challenge was not issued for the enrolling subject."),
+        new PasskeyRefusedException("Registration challenge was not issued for the enrolling subject."),
         new JsonException("The attestation is not JSON."),
         new PasskeyRegistrationRefusedException(
             "The attestation was refused.", new System.Formats.Asn1.AsnContentException("Must be a primitive")),
@@ -1461,6 +1707,7 @@ public class SetupControllerTests : IDisposable
         _sessionService.Verify(
             s => s.IssueSessionAsync(It.IsAny<Guid>(), It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()),
             Times.Never);
+        _recoveryCodeService.Verify(s => s.GenerateFirstCodesAsync(It.IsAny<Guid>()), Times.Never);
         _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
         VerifyNoLoginRow();
     }
@@ -1512,7 +1759,7 @@ public class SetupControllerTests : IDisposable
         StubStoredPasskey(subjectId);
         _totpService.Setup(t => t.GetSecondFactorRequirementAsync(subjectId, It.IsAny<string?>()))
             .ReturnsAsync(SecondFactorRequirement.CodeRequired);
-        _totpService.Setup(t => t.CreateStepUpTokenAsync(subjectId, tenantId, false)).ReturnsAsync("step-up");
+        _totpService.Setup(t => t.CreateStepUpTokenAsync(subjectId, tenantId, false, It.IsAny<SignInFactor>())).ReturnsAsync("step-up");
 
         var result = await CompleteOwnerSetupAsync();
 
@@ -1526,6 +1773,7 @@ public class SetupControllerTests : IDisposable
         _auditService.Verify(a => a.LogAsync(
             AuthAuditEventType.Login, subjectId, false, It.IsAny<string?>(), It.IsAny<string?>(), null,
             """{"method":"passkey","enrolment":"setup","secondFactorPending":true}""", null, null, null));
+        _recoveryCodeService.Verify(s => s.GenerateFirstCodesAsync(It.IsAny<Guid>()), Times.Never);
         _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
 
         await AssertOwnerCanSignInAsync(tenantId, subjectId);
@@ -1548,20 +1796,18 @@ public class SetupControllerTests : IDisposable
         _auditService.Verify(a => a.LogAsync(
             AuthAuditEventType.FailedAuth, subjectId, false, It.IsAny<string?>(), It.IsAny<string?>(), null,
             """{"method":"passkey","enrolment":"setup","reason":"not_a_member"}""", null, null, null));
+        _recoveryCodeService.Verify(s => s.GenerateFirstCodesAsync(It.IsAny<Guid>()), Times.Never);
         _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
         VerifyNoLoginRow();
     }
 
-    /// <summary>
-    /// The session cookies are already on the response when the codes fail; the exception handler
-    /// clears the response before it writes the 500, so none is delivered.
-    /// </summary>
+    /// <summary>The cookies are written only once the codes are made.</summary>
     [Fact]
-    public async Task OwnerComplete_WhenTheRecoveryCodesCannotBeMade_LeavesAnUndeliveredSessionAndAnOwnerWhoSignsInWithThePasskey()
+    public async Task OwnerComplete_WhenTheRecoveryCodesCannotBeMade_SetsNoCookieAndLeavesAnOwnerWhoSignsInWithThePasskey()
     {
         var (tenantId, subjectId) = await SeedSoleTenantWithOwnerRoleAsync();
         StubStoredPasskey(subjectId);
-        _recoveryCodeService.Setup(s => s.GenerateCodesAsync(subjectId))
+        _recoveryCodeService.Setup(s => s.GenerateFirstCodesAsync(subjectId))
             .ThrowsAsync(new DbUpdateException("the codes were not stored"));
 
         var act = () => CompleteOwnerSetupAsync();
@@ -1570,7 +1816,29 @@ public class SetupControllerTests : IDisposable
         _sessionService.Verify(
             s => s.IssueSessionAsync(subjectId, It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()),
             Times.Once);
+        _controller.HttpContext.Response.Headers.SetCookie.Should().BeEmpty();
         await AssertOwnerCanSignInAsync(tenantId, subjectId);
+    }
+
+    [Fact]
+    public async Task OwnerComplete_WhenTheRecoveryCodesCannotBeMade_LeavesAHandedOffSessionLive()
+    {
+        var (_, subjectId) = await SeedSoleTenantWithOwnerRoleAsync();
+        StubStoredPasskey(subjectId);
+        var refreshTokens = PresentHandedOffSession(_controller, Guid.CreateVersion7());
+        _recoveryCodeService.Setup(s => s.GenerateFirstCodesAsync(subjectId))
+            .ThrowsAsync(new DbUpdateException("the codes were not stored"));
+
+        var act = () => CompleteOwnerSetupAsync();
+
+        await act.Should().ThrowAsync<DbUpdateException>();
+        refreshTokens.Verify(
+            r => r.RevokeSessionForSubjectAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        _auditService.Verify(
+            a => a.LogAsync(
+                AuthAuditEventType.Logout, It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<AuthAuditActor?>(), It.IsAny<Guid?>()),
+            Times.Never);
     }
 
     [Fact]
@@ -1585,6 +1853,7 @@ public class SetupControllerTests : IDisposable
         var act = () => CompleteOwnerSetupAsync();
 
         await act.Should().ThrowAsync<DbUpdateException>();
+        _recoveryCodeService.Verify(s => s.GenerateFirstCodesAsync(It.IsAny<Guid>()), Times.Never);
         _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
         _subjectService.Verify(s => s.UpdateLastLoginAsync(It.IsAny<Guid>()), Times.Never);
         _controller.HttpContext.Response.Headers.SetCookie.Should().BeEmpty();
@@ -1638,7 +1907,9 @@ public class SetupControllerTests : IDisposable
         result.Should().BeOfType<RedirectResult>().Which.Url.Should().Be("/setup");
         steps.Should().Equal(
             "session (setup ended)", "last-login", $"audit:{AuthAuditEventType.Login}:True:{SetupOidcRow}");
-        var expectedContext = new SessionContext(OidcSessionId: "sid", DeviceDescription: "Setup OIDC", IpAddress: ClientIp, UserAgent: Agent);
+        var expectedContext = new SessionContext(
+            OidcSessionId: "sid", DeviceDescription: "Setup OIDC", IpAddress: ClientIp, UserAgent: Agent,
+            Proof: new SignInProof(new SignInFactor.OidcIdentity(_linkedIdentity)));
         _sessionService.Verify(s => s.IssueSessionAsync(subjectId, expectedContext, It.IsAny<CancellationToken>()));
         _auditService.Verify(a => a.LogAsync(
             AuthAuditEventType.Login, subjectId, true, ClientIp, Agent, null, SetupOidcRow, null, null, null));
@@ -1719,7 +1990,7 @@ public class SetupControllerTests : IDisposable
         var providerId = StubSetupCallback(_controller, subjectId);
         _totpService.Setup(t => t.GetSecondFactorRequirementAsync(subjectId, It.IsAny<string?>()))
             .ReturnsAsync(SecondFactorRequirement.CodeRequired);
-        _totpService.Setup(t => t.CreateStepUpTokenAsync(subjectId, tenantId, false)).ReturnsAsync("step-up");
+        _totpService.Setup(t => t.CreateStepUpTokenAsync(subjectId, tenantId, false, It.IsAny<SignInFactor>())).ReturnsAsync("step-up");
 
         var result = await CallBackAsync(_controller);
 
@@ -1769,7 +2040,7 @@ public class SetupControllerTests : IDisposable
         string Ended() =>
             FreshContext().Tenants.Single(t => t.Id == tenantId).SetupOwnerSubjectId == null ? " (setup ended)" : "";
 
-        _recoveryCodeService.Setup(s => s.GenerateCodesAsync(It.IsAny<Guid>()))
+        _recoveryCodeService.Setup(s => s.GenerateFirstCodesAsync(It.IsAny<Guid>()))
             .Callback(() => steps.Add("recovery-codes" + Ended()))
             .ReturnsAsync(["code-1", "code-2"]);
         _sessionService
@@ -1812,7 +2083,7 @@ public class SetupControllerTests : IDisposable
                 });
                 EndSetupOwnerRecord(db, subjectId);
                 db.SaveChanges();
-                return new PasskeyCredentialResult(Guid.CreateVersion7(), subjectId);
+                return new PasskeyCredentialResult(_storedPasskey, subjectId);
             });
 
     /// <summary>
@@ -1830,7 +2101,7 @@ public class SetupControllerTests : IDisposable
                 using var db = FreshContext();
                 EndSetupOwnerRecord(db, subjectId);
                 db.SaveChanges();
-                return OidcSetupCallbackResult.Succeeded(subjectId, providerId, "sid");
+                return OidcSetupCallbackResult.Succeeded(subjectId, providerId, _linkedIdentity, "sid");
             });
         return providerId;
     }
@@ -1948,9 +2219,9 @@ public class SetupControllerTests : IDisposable
         _passkeyService
             .Setup(s => s.CompleteRegistrationAsync(
                 It.IsAny<string>(), It.IsAny<string>(), PasskeyRegistrationFlow.SetupOwner, It.IsAny<Guid>(), subjectId, It.IsAny<string?>()))
-            .ReturnsAsync(new PasskeyCredentialResult(Guid.CreateVersion7(), subjectId));
+            .ReturnsAsync(new PasskeyCredentialResult(_storedPasskey, subjectId));
         _recoveryCodeService
-            .Setup(s => s.GenerateCodesAsync(subjectId))
+            .Setup(s => s.GenerateFirstCodesAsync(subjectId))
             .ReturnsAsync(["code-1", "code-2"]);
         _sessionService
             .Setup(s => s.IssueSessionAsync(subjectId, It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()))
@@ -2069,8 +2340,8 @@ public class SetupControllerTests : IDisposable
                 It.IsAny<string>(), It.IsAny<string>(), PasskeyRegistrationFlow.SetupOwner, It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string?>()))
             .ReturnsAsync((string _, string _, PasskeyRegistrationFlow _, Guid _, Guid expectedSubjectId, string? _) =>
                 expectedSubjectId == subjectId
-                    ? new PasskeyCredentialResult(Guid.CreateVersion7(), subjectId)
-                    : throw new InvalidOperationException(
+                    ? new PasskeyCredentialResult(_storedPasskey, subjectId)
+                    : throw new PasskeyRefusedException(
                         "Registration challenge was not issued for the enrolling subject."));
     }
 

@@ -48,13 +48,22 @@ internal static class AuthContextKeys
 public static class HttpContextExtensions
 {
     /// <summary>
-    /// The address to record for whoever made this request: what
-    /// <see cref="ClientAddressResolver"/> resolved, falling back to the connection's address for a
-    /// request that did not pass <see cref="ClientAddressMiddleware"/>. Never the unverified header.
+    /// The address to record for whoever made this request, as <see cref="GetClientIpAddress"/> gives it.
     /// </summary>
     public static string? GetClientAddress(this HttpContext context) =>
-        (context.Items[ClientAddressItemKey] as IPAddress ?? context.Connection.RemoteIpAddress)
-        ?.ToString();
+        context.GetClientIpAddress()?.ToString();
+
+    /// <summary>
+    /// What <see cref="ClientAddressMiddleware"/> stored for this request. A request that did not pass it
+    /// is resolved here by the registered <see cref="ClientAddressResolver"/>, or reads the connection's
+    /// address where none is registered. Never the unverified header.
+    /// </summary>
+    internal static IPAddress? GetClientIpAddress(this HttpContext context) =>
+        context.Items.TryGetValue(ClientAddressItemKey, out var stored)
+            ? stored as IPAddress
+            : context.RequestServices?.GetService<ClientAddressResolver>() is { } resolver
+                ? resolver.Resolve(context)
+                : context.Connection.RemoteIpAddress;
 
     private const string ClientAddressItemKey = "ClientAddress";
 
@@ -180,18 +189,6 @@ public static class HttpContextExtensions
     }
 
     /// <summary>
-    /// The scopes <paramref name="caller"/>'s grant allows, for a tenantless endpoint that resolves each tenant's scopes
-    /// itself. MemberScopeMiddleware has not applied the membership restriction there: the service resolves it per
-    /// tenant through MemberScopeResolver, which needs the credential type to know whether the token's scopes are a
-    /// ceiling at all. PlatformAccess is a superuser auth type, matching MemberScopeMiddleware's handling: it never
-    /// reaches membership resolution there, so it stands in a full-access grant.
-    /// </summary>
-    public static IReadOnlySet<string> GetTenantlessTokenScopes(this HttpContext context, AuthContext caller) =>
-        caller.AuthType is AuthType.PlatformAccess
-            ? new HashSet<string> { Scope.FullAccess }
-            : context.GetGrantedScopes();
-
-    /// <summary>
     /// Check if the current request has a specific OAuth scope.
     /// Handles readwrite implying read, and * implying everything.
     /// </summary>
@@ -281,6 +278,17 @@ public static class HttpContextExtensions
         controller.ProblemWithCode(CallerAccessFromTeam.Code, CallerAccessFromTeam.Detail, StatusCodes.Status409Conflict);
 
     /// <summary>
+    /// The 403 for a device credential's mint or keep whose maker, keeper or presented credential lost the
+    /// access the request read before the write was stored (<see cref="MemberAccessChangedException"/>); nothing
+    /// was stored.
+    /// </summary>
+    public static ObjectResult CallerAccessChangedProblem(this ControllerBase controller) =>
+        controller.Problem(detail: CallerAccessChangedDetail, statusCode: StatusCodes.Status403Forbidden, title: "Forbidden");
+
+    /// <summary>The refusal <see cref="CallerAccessChangedProblem"/> reads.</summary>
+    public const string CallerAccessChangedDetail = "Your access to this site changed, so nothing was saved.";
+
+    /// <summary>
     /// Clamps every read on the request's services to the last 24 hours, through
     /// <see cref="ICategoryReadContext"/>, which every context of the request and the PHI caches
     /// read. There is no way to lift it.
@@ -328,6 +336,32 @@ public static class HttpContextExtensions
             { AccessEndsAt: null } => null,
             _ => controller.Problem(detail: PublicSharingEndDateDetail, statusCode: StatusCodes.Status403Forbidden),
         };
+
+    /// <summary>
+    /// The refusal of an action that hands out or widens the public link and gives <paramref name="categories"/> with
+    /// it, or null when the caller may go on. A caller can only share the categories they can read, and one limited to
+    /// the last 24 hours cannot give <paramref name="fullHistory"/>. A member's own access counts, not what a team
+    /// gives them (<see cref="CallerGrantCeiling"/>).
+    /// </summary>
+    public static ObjectResult? SharingRefusal(
+        this ControllerBase controller, IEnumerable<string> categories, bool fullHistory)
+    {
+        var ceiling = controller.HttpContext.CallerGrantCeiling() ?? GrantCeiling.Nothing;
+        if (Scope.ValidateDelegation(categories, ceiling.Scopes) is { } violation)
+            return controller.Problem(detail: violation.Description, statusCode: StatusCodes.Status403Forbidden, title: violation.Code);
+
+        return fullHistory && ceiling.HistoryClamped
+            ? controller.Problem(detail: HistoryCeilingDetail, statusCode: StatusCodes.Status403Forbidden)
+            : null;
+    }
+
+    /// <summary>
+    /// Whether the request read the caller as a member of its tenant: the membership
+    /// <see cref="CallerAccessEndsAt"/> reads. False for a credential held to no membership.
+    /// </summary>
+    public static bool IsCallerMember(this HttpContext context) =>
+        context.GetAuthContext() is { SubjectId: { } subjectId, TenantId: { } tenantId }
+        && RequestMembership.Of(context, subjectId, tenantId)?.Membership is not null;
 
     /// <summary>
     /// When the caller's own membership of the request's tenant ends, read from the membership the
@@ -391,21 +425,45 @@ public static class HttpContextExtensions
     /// another subject, a device credential, passes its maker on, so the member stays the one whose
     /// end date and removal reach what it makes.
     /// </summary>
+    /// <remarks>
+    /// The request read only the caller's membership (<see cref="IsCallerMember"/>), so a maker passed on
+    /// is read as a member by one read of their membership here. A stamp alone does not say: a platform
+    /// caller's credentials carry one, and so do those a member with no end date left behind when removed.
+    /// The presented grant is read again after that membership read and its end taken from the second read.
+    /// A removal that commits before the membership read has stamped its cap on the grant if the maker's
+    /// access had an end, and left it live if it had none, as a removal leaves every credential of such a
+    /// maker; one that commits after it is refused under the maker's lock.
+    /// </remarks>
+    /// <exception cref="MemberAccessChangedException">
+    /// The presented grant was revoked, deleted or stopped at the read after the maker's membership read, so
+    /// nothing it makes may be stored.
+    /// </exception>
     public static async Task<CredentialMaker?> CredentialMakerAsync(this HttpContext context, CancellationToken ct)
     {
         if (context.GetAuthContext() is not { SubjectId: { } subjectId } auth)
             return null;
 
         var accessEndsAt = context.CallerAccessEndsAt();
-        if (auth is not { TokenId: { } grantId, TenantId: { } tenantId }
-            || await context.RequestServices.GetRequiredService<IOAuthGrantRepository>()
-                .GetStateAsync(tenantId, grantId, ct) is not { } presented)
-            return new CredentialMaker(subjectId, accessEndsAt);
+        if (auth is not { TokenId: { } grantId, TenantId: { } tenantId })
+            return new CredentialMaker(subjectId, accessEndsAt, context.IsCallerMember());
 
-        var endsAt = TimeBounds.Earlier(accessEndsAt, presented.ExpiresAt);
-        return presented.CreatedBySubjectId is { } maker && maker != subjectId
-            ? new CredentialMaker(maker, endsAt)
-            : new CredentialMaker(subjectId, endsAt);
+        var grants = context.RequestServices.GetRequiredService<IOAuthGrantRepository>();
+        if (await grants.GetStateAsync(tenantId, grantId, ct) is not { } firstRead)
+            return new CredentialMaker(subjectId, accessEndsAt, context.IsCallerMember());
+
+        var presented = (OAuthGrantState?)firstRead;
+        var maker = subjectId;
+        var readAsMember = context.IsCallerMember();
+        if (firstRead.CreatedBySubjectId is { } madeBy && madeBy != subjectId)
+        {
+            maker = madeBy;
+            readAsMember = await context.RequestServices.GetRequiredService<ITenantMemberService>().IsMemberAsync(madeBy, tenantId, ct);
+            presented = await grants.GetStateAsync(tenantId, grantId, ct);
+        }
+
+        return presented is { } live && live.IsLiveAt(context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime)
+            ? new CredentialMaker(maker, TimeBounds.Earlier(accessEndsAt, live.ExpiresAt), readAsMember)
+            : throw new MemberAccessChangedException();
     }
 
     /// <summary>
@@ -441,6 +499,21 @@ public static class HttpContextExtensions
     /// <summary>The refusal a caller whose access ends reads on a member whose access outlasts the caller's.</summary>
     public const string MemberOutlastsCallerDetail = "This member's access lasts longer than yours.";
 
+    /// <summary>The refusal of a change to the whole access of a member who holds a permission the caller could not grant.</summary>
+    public const string MemberHoldsMoreDetail =
+        "This member has a permission that you cannot give, so you cannot remove them or change their end date or 24-hour limit.";
+
+    /// <summary>The refusal of any change to the access of a member with full history by a caller who can give only the last 24 hours.</summary>
+    public const string MemberReadsMoreHistoryDetail =
+        "This member can see more history than you can give, so you cannot change their access or remove them.";
+
+    /// <summary>The refusal of taking a permission the caller could not grant from a member or a role.</summary>
+    public const string UngrantablePermissionRemovalDetail = "Cannot remove a permission you cannot grant.";
+
+    /// <summary>The refusal of deleting a role that holds a permission the caller could not grant.</summary>
+    public const string RoleHoldsMoreDetail =
+        "This role has a permission that you cannot give, so you cannot delete it.";
+
     /// <summary>The refusal a caller whose access ends reads on an invite that would give access that outlasts the caller's.</summary>
     public const string InviteOutlastsCallerDetail = "This invite gives access that lasts longer than yours.";
 
@@ -449,6 +522,12 @@ public static class HttpContextExtensions
 
     /// <summary>The refusal a caller whose access ends reads on a role a live invite gives, where the invite's access outlasts the caller's.</summary>
     public const string RoleInvitedPastCallerDetail = "An invite that gives access longer than yours uses this role.";
+
+    /// <summary>The refusal a caller who can give only the last 24 hours reads on a role a member with full history holds.</summary>
+    public const string RoleHeldWithFullHistoryDetail = "A member who can see more history than you can give has this role.";
+
+    /// <summary>The refusal a caller who can give only the last 24 hours reads on a role a live invite gives with full history.</summary>
+    public const string RoleInvitedWithFullHistoryDetail = "An invite that gives more history than you can give uses this role.";
 
     /// <summary>
     /// The 403 for a change to a member whose access ends at <paramref name="memberEnd"/>, or null

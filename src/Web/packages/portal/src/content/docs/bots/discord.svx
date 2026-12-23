@@ -68,7 +68,7 @@ Then restart Nocturne.
 2. Set **Interactions Endpoint URL** to:
 
    ```
-   https://your-instance.com/api/v4/webhooks/discord
+   https://nocturne.example.com/api/v4/webhooks/discord
    ```
 
 3. Save.
@@ -86,7 +86,7 @@ Key**. Discord rejects the URL if verification fails.
 
 ## 5. Register the slash commands
 
-Slash commands (`/bg`, `/glucose`, `/connect`, `/disconnect`, `/status`) are registered with
+Slash commands (`/bg`, `/glucose`, `/alerts`, `/connect`, `/disconnect`, `/status`) are registered with
 Discord once, as a deploy step, not at app startup. Run:
 
 ```bash
@@ -107,22 +107,22 @@ This bulk-overwrites the application's global commands to match Nocturne's manif
 
 To use `/bg` inside a Discord server (DMs work without this), invite the bot with the
 `bot` and `applications.commands` scopes. The quickest path: as a linked user, open
-**My settings > Discord** in Nocturne and use **Open Discord invite**, which
+**My settings > Chat accounts** in Nocturne and use **Open Discord invite**, which
 builds the correct OAuth2 URL for you.
 
 ## 7. Account linking from the web (optional)
 
 Users can always link by running `/connect` in Discord. If you also want the in-app **Link
-my Discord account** button (**My settings > Discord**), enable Discord OAuth2:
+my Discord account** button (**My settings > Chat accounts**), enable Discord OAuth2:
 
 1. In the Developer Portal, open **OAuth2** and copy the **Client Secret**.
 2. Add this redirect URL under **OAuth2 > Redirects**:
 
    ```
-   https://your-instance.com/auth/bot/discord/callback
+   https://nocturne.example.com/auth/bot/discord/callback
    ```
 
-   Use your root domain (`BASE_DOMAIN`), not a tenant subdomain.
+   Use your root domain (`BASE_DOMAIN`), not the subdomain of a site.
 3. Give the client secret to Nocturne, either:
    - **Admin UI**: enter it in the **Client Secret** field on the Discord card at
      **Platform > Administration > Integrations** (the same card as the bot credentials), or

@@ -118,7 +118,9 @@ internal static class AuditJsonDiff
     private static bool Fits(Dictionary<string, object?> entries) =>
         JsonSerializer.SerializeToUtf8Bytes(entries, MutationAuditInterceptor.JsonOptions).Length <= MaxBytes;
 
+    /// <param name="Kind">The JSON kind of the value, compared with its text to tell a change.</param>
     /// <param name="Text">The value's JSON text, or a string's own text, compared to tell a change.</param>
+    /// <param name="Redacted">Whether the audit row records <see cref="RedactedValue"/> in its place.</param>
     private sealed record Value(JsonValueKind Kind, string Text, bool Redacted)
     {
         public string Recorded() =>

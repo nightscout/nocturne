@@ -48,6 +48,7 @@ namespace Nocturne.API.Controllers.V4.Monitoring;
 [ApiController]
 [Tags("Monitoring")]
 [Route("api/v4/notifications")]
+[SendsTreatmentsUpstream]
 public class NotificationsController : ControllerBase
 {
     private readonly IInAppNotificationService _notificationService;
@@ -76,7 +77,8 @@ public class NotificationsController : ControllerBase
     }
 
     /// <summary>
-    /// Create a notification programmatically (for integrations and services)
+    /// Create a notification programmatically (for integrations and services). A type that is not an
+    /// <see cref="InAppNotificationType"/> wire name is refused.
     /// </summary>
     [HttpPost]
     [Authorize]
@@ -95,11 +97,16 @@ public class NotificationsController : ControllerBase
             return Unauthorized();
         }
 
+        if (EnumWireNames<InAppNotificationType>.Parse(request.Type) is not { } type)
+        {
+            return this.BadRequestProblem($"'{request.Type}' is not a notification type.");
+        }
+
         try
         {
             var notification = await _notificationService.CreateNotificationAsync(
                 userId,
-                request.Type,
+                type,
                 request.Title,
                 category: request.Category,
                 urgency: request.Urgency,
@@ -125,7 +132,6 @@ public class NotificationsController : ControllerBase
 
     /// <inheritdoc cref="IInAppNotificationService.GetActiveNotificationsAsync"/>
     [HttpGet]
-    [RemoteQuery]
     [Authorize]
     [ProducesResponseType(typeof(List<InAppNotificationDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -173,7 +179,7 @@ public class NotificationsController : ControllerBase
     [HttpPut("bell-settings")]
     [DenyDemoSubject]
     [RequireInteractiveSession]
-    [RemoteCommand(Invalidates = ["GetBellSettings", "GetNotifications"])]
+    [RemoteCommand(Invalidates = ["GetBellSettings"])]
     [Authorize]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -225,7 +231,7 @@ public class NotificationsController : ControllerBase
     /// </para>
     /// </remarks>
     [HttpPost("{id:guid}/actions/{actionId}")]
-    [RemoteCommand(Invalidates = ["GetNotifications", "MealMatching_GetSuggestions", "Nutrition_GetMeals"])]
+    [RemoteCommand(Invalidates = ["MealMatching_GetSuggestions", "Nutrition_GetMeals"])]
     [Authorize]
     [RequireScope(Scope.AlertsReadWrite, Scope.DeviceNotify)]
     [ScopeDecidedBy(typeof(NotificationActionAccess), nameof(NotificationActionAccess.Admit))]
@@ -267,7 +273,7 @@ public class NotificationsController : ControllerBase
 
     /// <inheritdoc cref="IInAppNotificationService.MarkAllAsReadAsync"/>
     [HttpPost("read-all")]
-    [RemoteCommand(Invalidates = ["GetNotifications"])]
+    [RemoteCommand]
     [Authorize]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -287,7 +293,7 @@ public class NotificationsController : ControllerBase
 
     /// <inheritdoc cref="IInAppNotificationService.MarkAsReadAsync"/>
     [HttpPost("{id:guid}/read")]
-    [RemoteCommand(Invalidates = ["GetNotifications"])]
+    [RemoteCommand]
     [Authorize]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -317,7 +323,7 @@ public class NotificationsController : ControllerBase
 
     /// <inheritdoc cref="IInAppNotificationService.ArchiveNotificationAsync"/>
     [HttpDelete("{id:guid}")]
-    [RemoteCommand(Invalidates = ["GetNotifications"])]
+    [RemoteCommand]
     [Authorize]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]

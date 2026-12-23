@@ -1,16 +1,10 @@
-using FluentAssertions;
 using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
-using Nocturne.API.Configuration;
-using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Connectors.Core.Utilities;
-using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
@@ -20,7 +14,6 @@ using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Identity;
 
@@ -38,37 +31,25 @@ public partial class TeamAccessEndPostgresTests
         Request,
     }
 
-    private TenantService Tenants(Site site, Guid actor) => new(
+    private TenantService Tenants(Site site, Guid actor) => TestTenantService.Build(
         Contexts(site.Tenant, actor),
-        new TenantRepository(Contexts(site.Tenant, actor)),
-        new TenantMembershipRepository(Contexts(site.Tenant, actor), AccountLinkRoutes.Off),
-        new SubjectRepository(Contexts(site.Tenant, actor), AccountLinkRoutes.Off),
-        new MemoryCache(new MemoryCacheOptions()),
-        Options.Create(new OperatorConfiguration()),
-        Mock.Of<IHttpClientFactory>(),
-        Mock.Of<ITenantRoleService>(),
-        new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())),
-        new FakeTimeProvider(new DateTimeOffset(Now)),
-        Mock.Of<ILogger<TenantService>>(),
-        AccountLinkRoutes.Off, InertTeamStaff.Announcer());
+        revocation: new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())),
+        time: new FakeTimeProvider(new DateTimeOffset(Now)));
 
     private MemberInviteService Invites(Site site, Guid actor) => new(
         new TenantMembershipRepository(Contexts(site.Tenant, actor), AccountLinkRoutes.Off),
         new MemberInviteRepository(Contexts(site.Tenant, actor)),
-        new SubjectRepository(Contexts(site.Tenant, actor), AccountLinkRoutes.Off),
-        Contexts(site.Tenant, actor),
+        new SubjectRepository(Contexts(site.Tenant, actor), AccountLinkRoutes.Off, time: TimeProvider.System),
         Mock.Of<IJwtService>(),
         Mock.Of<ITenantRoleService>(),
-        Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example" }),
         new FakeTimeProvider(new DateTimeOffset(Now)),
         NullLogger<MemberInviteService>.Instance,
-        AccountLinkRoutes.Off,
-        new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())), InertTeamStaff.Announcer());
+        TestDirectMembership.Build(Contexts(site.Tenant, actor), new FakeTimeProvider(new DateTimeOffset(Now))));
 
     private MembershipRequestService Requests(Site site, Guid actor) => new(
         new TenantRepository(Contexts(site.Tenant, actor)),
         new TenantMembershipRepository(Contexts(site.Tenant, actor), AccountLinkRoutes.Off),
-        new SubjectRepository(Contexts(site.Tenant, actor), AccountLinkRoutes.Off),
+        new SubjectRepository(Contexts(site.Tenant, actor), AccountLinkRoutes.Off, time: TimeProvider.System),
         Contexts(site.Tenant, actor),
         Mock.Of<ITenantRoleService>(r => r.ValidateRoleGrantAsync(
                 It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())
@@ -78,7 +59,7 @@ public partial class TeamAccessEndPostgresTests
         new FakeTimeProvider(new DateTimeOffset(Now)),
         NullLogger<MembershipRequestService>.Instance,
         AccountLinkRoutes.Off,
-        new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())), InertTeamStaff.Announcer());
+        TestDirectMembership.Build(Contexts(site.Tenant, actor), new FakeTimeProvider(new DateTimeOffset(Now))));
 
     private async Task<Guid> OwnerRoleAsync(Site site) =>
         (await Members(site.Tenant).FindRoleIdBySlugAsync(site.Tenant, RoleSeeds.Owner, Ct))!.Value;
@@ -90,7 +71,7 @@ public partial class TeamAccessEndPostgresTests
     private async Task<Guid> SecondOwnerAsync(Site site)
     {
         var owner = await NewSubjectAsync("second-owner");
-        (await Tenants(site, site.Owner).AddMemberAsync(site.Tenant, owner, [await OwnerRoleAsync(site)], ct: Ct)).Should().BeTrue();
+        (await Tenants(site, site.Owner).AddMemberAsync(site.Tenant, owner, [await OwnerRoleAsync(site)], caller: null, ct: Ct)).Should().BeTrue();
         return owner;
     }
 
@@ -108,7 +89,7 @@ public partial class TeamAccessEndPostgresTests
     private async Task<string> InviteAsync(Site site, Guid role)
     {
         var token = Guid.NewGuid().ToString("N");
-        await new MemberInviteRepository(Contexts(site.Tenant)).CreateAsync(
+        await Contexts(site.Tenant).StoreMemberInviteAsync(
             new NewMemberInvite(site.Tenant, site.Owner, HashUtils.Sha256Hex(token), [role], null, "Family", false, Now.AddDays(7), null, Now, null),
             Ct);
         return token;
@@ -118,7 +99,7 @@ public partial class TeamAccessEndPostgresTests
         Members(site.Tenant).CreateRequestAsync(new NewMembershipRequest(site.Tenant, subject, null, Now), Ct);
 
     private async Task<OwnerGuardedChange> ReplaceRolesAsync(Site site, Guid actor, Guid subject, Guid removed, Guid added) =>
-        await Tenants(site, actor).ReplaceMemberRolesAsync(site.Tenant, await MemberIdAsync(site, subject), [removed], [added], Ct);
+        await Tenants(site, actor).ReplaceMemberRolesAsync(site.Tenant, await MemberIdAsync(site, subject), [removed], [added], allows: null, Ct);
 
     /// <summary>The subject's membership holds only its direct reason and is the sum of it.</summary>
     private async Task HoldsOnlyTheDirectReasonAsync(Site site, Guid subject)
@@ -208,7 +189,7 @@ public partial class TeamAccessEndPostgresTests
                 break;
             case Owning.Request:
                 (await Requests(site, site.Owner).ApproveRequestAsync(
-                        await RequestAsync(site, staff), site.Tenant, [ownerRole], site.Owner, [Scope.FullAccess], accessEndsAt: null, ct: Ct))
+                        await RequestAsync(site, staff), site.Tenant, [ownerRole], site.Owner, [Scope.FullAccess], accessEndsAt: null, caller: null, ct: Ct))
                     .Success.Should().BeTrue();
                 break;
         }
@@ -232,7 +213,7 @@ public partial class TeamAccessEndPostgresTests
         await JoinStaffAsync(team, owner);
         await HoldsOnlyTheDirectReasonAsync(site, owner);
 
-        (await Tenants(site, site.Owner).RemoveMemberAsync(site.Tenant, owner, Ct)).Ok.Should().BeTrue();
+        (await Tenants(site, site.Owner).RemoveMemberAsync(site.Tenant, owner, allows: null, caller: null, Ct)).Ok.Should().BeTrue();
 
         (await KindsAsync(site, owner)).Should().Equal($"{MembershipReasonKind.Team}:{access}");
         await HoldsTeamReasonAsync(site, owner, access);
@@ -343,7 +324,7 @@ public partial class TeamAccessEndPostgresTests
         DecideMembershipRequestResult? approved = null;
 
         Func<Task> approve = async () => approved = await Requests(site, site.Owner).ApproveRequestAsync(
-            request, site.Tenant, [ownerRole], site.Owner, [Scope.FullAccess], accessEndsAt: null, ct: Ct);
+            request, site.Tenant, [ownerRole], site.Owner, [Scope.FullAccess], accessEndsAt: null, caller: null, ct: Ct);
         Func<Task> delete = () => Deletion(subject).DeleteAsync(subject, false, Ct);
         if (approveFirst)
             await RaceAsync(site, subject, approve, delete);

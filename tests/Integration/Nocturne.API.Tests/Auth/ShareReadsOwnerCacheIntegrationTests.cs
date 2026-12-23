@@ -14,7 +14,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// <summary>
 /// A full-history public share is not history-clamped, so it reads and writes the tenant-keyed
 /// caches. Row level security hides from a share every category it was not granted, and
-/// <c>notes</c>, <c>state_spans</c> and the therapy tables from every share, so whatever an owner's
+/// <c>notes</c>, every state span but a marked period and the therapy tables from every share, so whatever an owner's
 /// request leaves in those caches must not reach a share. The tenant's timezone is the exception: a
 /// share reads it by design, through <c>ShareClockReader</c>.
 /// </summary>
@@ -115,6 +115,23 @@ public class ShareReadsOwnerCacheIntegrationTests(ApiIntegrationTestFixture fixt
 
         var warm = await LastDayBolusCountAsync(share, path);
         warm.Should().Be(cold, "the owner's cached treatment summary must not reach the share");
+    }
+
+    [Theory]
+    [InlineData("/api/v1/profile")]
+    [InlineData("/api/v1/profile/current")]
+    [InlineData("/api/v3/profile")]
+    [InlineData("/api/v3/profile?if-modified-since=2100-01-01T00:00:00Z")]
+    public async Task Share_is_refused_a_conditional_profile_read_and_learns_no_last_modified(string path)
+    {
+        using var share = await CreateFullHistoryShareClientAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
+        request.Headers.IfModifiedSince = DateTimeOffset.UtcNow.AddYears(1);
+
+        var response = await share.SendAsync(request);
+
+        ((int)response.StatusCode).Should().BeOneOf([401, 403]);
+        response.Content.Headers.LastModified.Should().BeNull();
     }
 
     private Task<HttpClient> CreateFullHistoryShareClientAsync() => CreateFullHistoryShareClientAsync(ShareScopes);

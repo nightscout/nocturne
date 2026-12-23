@@ -8,6 +8,7 @@ using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Wrapped;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Sleep;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -76,7 +77,7 @@ public class StatisticsDataExclusionIntegrationTests(ApiIntegrationTestFixture f
             StartTimestamp = from.UtcDateTime,
             EndTimestamp = to.UtcDateTime,
             Source = "test",
-        }));
+        }, WriteOrigin.Live));
 
     /// <summary>Noon on the 15th of the latest month whose 15th is before <paramref name="at"/>, so a month holds the whole fixture.</summary>
     private static DateTimeOffset MidMonthBefore(DateTimeOffset at)
@@ -213,13 +214,14 @@ public class StatisticsDataExclusionIntegrationTests(ApiIntegrationTestFixture f
     {
         (await EntryCountAsync()).Should().Be(Kept, "the period statistics are now cached");
 
-        var mark = new { startMills = At(Kept).AddMinutes(-1).ToUnixTimeMilliseconds(), endMills = At(Kept / 2).AddMinutes(-1).ToUnixTimeMilliseconds() };
+        var start = At(Kept).AddMinutes(-1);
+        var mark = new { startMills = start.ToUnixTimeMilliseconds(), endMills = At(Kept / 2).AddMinutes(-1).ToUnixTimeMilliseconds() };
         var created = await _owner.PostAsJsonAsync("/api/v4/erroneous-readings/marks", mark);
         created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
         var id = JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString();
 
         (await EntryCountAsync()).Should().Be(Kept - Kept / 2, "the mark covers the older half of the readings in range");
-        var day = await GetAsync($"/api/v4/erroneous-readings/day?date={At(Kept).UtcDateTime:yyyy-MM-dd}");
+        var day = await GetAsync($"/api/v4/erroneous-readings/day?date={start.UtcDateTime:yyyy-MM-dd}");
         day.GetProperty("episodes").EnumerateArray()
             .Should().Contain(e => e.GetProperty("kind").GetString() == "Marked" && e.GetProperty("id").GetString() == id);
 

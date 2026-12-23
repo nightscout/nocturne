@@ -1,5 +1,7 @@
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Services.V4;
+using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -31,6 +33,7 @@ public class ProfileProjectionService : IProfileProjectionService
     private readonly ISensitivityScheduleRepository _sensitivityRepo;
     private readonly ITargetRangeScheduleRepository _targetRangeRepo;
     private readonly IRemoteControlRegistrationRepository _registrations;
+    private readonly ITenantAccessor _tenant;
 
     public ProfileProjectionService(
         ITherapySettingsRepository therapyRepo,
@@ -38,7 +41,8 @@ public class ProfileProjectionService : IProfileProjectionService
         ICarbRatioScheduleRepository carbRatioRepo,
         ISensitivityScheduleRepository sensitivityRepo,
         ITargetRangeScheduleRepository targetRangeRepo,
-        IRemoteControlRegistrationRepository registrations)
+        IRemoteControlRegistrationRepository registrations,
+        ITenantAccessor tenant)
     {
         _therapyRepo = therapyRepo;
         _basalRepo = basalRepo;
@@ -46,6 +50,7 @@ public class ProfileProjectionService : IProfileProjectionService
         _sensitivityRepo = sensitivityRepo;
         _targetRangeRepo = targetRangeRepo;
         _registrations = registrations;
+        _tenant = tenant;
     }
 
     /// <inheritdoc />
@@ -57,26 +62,42 @@ public class ProfileProjectionService : IProfileProjectionService
         GetProfileByIdAsync(id, withRemoteControl: true, ct);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<string, Profile>> GetProfilesByIdAsync(
-        IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    public Task<IReadOnlyDictionary<string, Profile>> GetProfilesByIdAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default) =>
+        GetProfilesByIdAsync(ids, withRemoteControl: true, ct);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, Profile>> GetStoredProfilesByIdAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default) =>
+        GetProfilesByIdAsync(ids, withRemoteControl: false, ct);
+
+    private async Task<IReadOnlyDictionary<string, Profile>> GetProfilesByIdAsync(
+        IReadOnlyCollection<string> ids, bool withRemoteControl, CancellationToken ct)
     {
         var documentIds = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var id in ids.Distinct(StringComparer.Ordinal))
+        var rows = new Dictionary<string, IReadOnlyList<TherapySettings>>(StringComparer.Ordinal);
+        foreach (var (id, resolved) in await ResolveStoredAsync(ids, ct))
         {
-            if (await ResolveDocumentIdAsync(id, ct) is { } documentId)
-                documentIds[id] = documentId;
+            documentIds[id] = resolved.DocumentId;
+            if (resolved.Rows is not null)
+                rows.TryAdd(resolved.DocumentId, resolved.Rows);
         }
 
         if (documentIds.Count == 0)
             return new Dictionary<string, Profile>(StringComparer.Ordinal);
 
-        var rows = await _therapyRepo.GetDocumentRowsAsync(
-            [.. documentIds.Values.Distinct(StringComparer.Ordinal)], ct);
+        var unread = documentIds.Values.Distinct(StringComparer.Ordinal).Where(d => !rows.ContainsKey(d)).ToList();
+        if (unread.Count > 0)
+        {
+            foreach (var (documentId, documentRows) in await _therapyRepo.GetDocumentRowsAsync(unread, ct))
+                rows[documentId] = documentRows;
+        }
+
         var documents = rows.Values.Where(r => r.Count > 0).ToList();
         if (documents.Count == 0)
             return new Dictionary<string, Profile>(StringComparer.Ordinal);
 
-        var remoteControl = await RemoteControlAsync(newestDocument: null, ct);
+        var remoteControl = withRemoteControl ? await RemoteControlAsync(newestDocument: null, documents, ct) : null;
         var assembled = (await AssembleDocumentsAsync(documents, remoteControl, ct))
             .ToDictionary(p => p.Id!, StringComparer.Ordinal);
         return documentIds
@@ -90,11 +111,11 @@ public class ProfileProjectionService : IProfileProjectionService
 
     private async Task<Profile?> GetProfileByIdAsync(string id, bool withRemoteControl, CancellationToken ct)
     {
-        if (await ResolveDocumentIdAsync(id, ct) is not { } documentId
-            || await _therapyRepo.GetDocumentRowsAsync(documentId, ct) is not { Count: > 0 } rows)
+        if ((await ResolveStoredAsync([id], ct)).GetValueOrDefault(id) is not { } resolved
+            || (resolved.Rows ?? await _therapyRepo.GetDocumentRowsAsync(resolved.DocumentId, ct)) is not { Count: > 0 } rows)
             return null;
 
-        var remoteControl = withRemoteControl ? await RemoteControlAsync(newestDocument: null, ct) : null;
+        var remoteControl = withRemoteControl ? await RemoteControlAsync(newestDocument: null, [rows], ct) : null;
         return (await AssembleDocumentsAsync([rows], remoteControl, ct))[0];
     }
 
@@ -105,29 +126,119 @@ public class ProfileProjectionService : IProfileProjectionService
 
     /// <inheritdoc />
     /// <remarks>
-    /// Exact keys are tried before the served <see cref="MongoObjectId.Coerce"/> forms, so a stored
-    /// ObjectId wins over a prefix or hash match.
+    /// The stored documents are resolved as <see cref="ResolveStoredAsync"/> does, and a deleted document is looked
+    /// up (<see cref="ITherapySettingsRepository.GetServedDeletedDocumentIdsAsync"/>) for those no stored one answers to.
     /// </remarks>
-    public async Task<string?> ResolveDocumentIdAsync(string id, CancellationToken ct = default)
+    public async Task<IReadOnlyDictionary<string, string>> ResolveDocumentIdsAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default)
     {
-        var settings = await _therapyRepo.GetByLegacyIdAsync(id, ct);
+        var asked = ids.Distinct(StringComparer.Ordinal).ToList();
+        var resolved = (await ResolveStoredAsync(asked, ct))
+            .ToDictionary(r => r.Key, r => r.Value.DocumentId, StringComparer.Ordinal);
 
-        if (settings is null && Guid.TryParse(id, out var guid))
-            settings = await _therapyRepo.GetByIdAsync(guid, ct);
+        var unresolved = asked.Where(id => !resolved.ContainsKey(id)).ToList();
+        if (unresolved.Count > 0)
+        {
+            foreach (var (id, documentId) in await _therapyRepo.GetServedDeletedDocumentIdsAsync(unresolved, ct))
+                resolved[id] = documentId;
+        }
 
-        if (settings is not null)
-            return TherapySettings.DocumentIdOf(settings);
+        return resolved;
+    }
 
-        if (await _therapyRepo.GetDocumentRowsAsync(id, ct) is { Count: > 0 } rows)
-            return TherapySettings.DocumentIdOf(rows[0]);
+    /// <summary>
+    /// The document an id names, with its rows when the resolution read them as that
+    /// document's (the id is the document's own), so a caller that wants them does not read them again.
+    /// </summary>
+    private sealed record Resolved(string DocumentId, IReadOnlyList<TherapySettings>? Rows);
 
-        if (!MongoObjectId.TryGetGuidPrefixRange(id, out var low, out var high))
-            return null;
+    /// <summary>
+    /// The stored document each of <paramref name="ids"/> names (an id that names none is absent), settled for each id
+    /// by the first of these that finds it, each read in a query of its own (the named rows and the id ranges take 200
+    /// ids to a query): the document's own id, the legacy id of a row, the id of a row, the named row
+    /// (<c>{document}:{store}</c>, tried only for an id with a colon), the uuid prefix a row's id is served as
+    /// (<see cref="MongoObjectId.TryGetGuidPrefixRange"/>), and last the <see cref="MongoObjectId.Coerce"/> form of a
+    /// document's id, so a stored ObjectId wins over a prefix or hash match.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<string, Resolved>> ResolveStoredAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct)
+    {
+        var asked = ids.Distinct(StringComparer.Ordinal).ToList();
+        var resolved = new Dictionary<string, Resolved>(StringComparer.Ordinal);
+        if (asked.Count == 0)
+            return resolved;
 
-        if (await _therapyRepo.GetByGuidRangeAsync(low, high, ct) is { } ranged)
-            return TherapySettings.DocumentIdOf(ranged);
+        var documents = await _therapyRepo.GetDocumentRowsAsync(asked, ct);
+        foreach (var id in asked)
+        {
+            if (LegacyIdCase.Stored(id)! is var documentId && documents.TryGetValue(documentId, out var rows))
+                resolved[id] = new Resolved(documentId, rows);
+        }
 
-        return (await _therapyRepo.GetDocumentIdsAsync(ct)).FirstOrDefault(d => MongoObjectId.Coerce(d) == id);
+        List<string> Unresolved() => [.. asked.Where(id => !resolved.ContainsKey(id))];
+
+        if (Unresolved() is { Count: > 0 } named)
+        {
+            var byLegacyId = new Dictionary<string, TherapySettings>(StringComparer.Ordinal);
+            foreach (var row in await _therapyRepo.GetByLegacyIdsAsync(named, ct))
+                byLegacyId.TryAdd(row.LegacyId!, row);
+
+            foreach (var id in named)
+            {
+                if (LegacyIdCase.LookupForms(id).Select(form => byLegacyId.GetValueOrDefault(form)).FirstOrDefault(row => row is not null) is { } row)
+                    resolved[id] = new Resolved(TherapySettings.DocumentIdOf(row), null);
+            }
+        }
+
+        if (Unresolved().Where(id => Guid.TryParse(id, out _)).ToList() is { Count: > 0 } guids)
+        {
+            var byId = (await _therapyRepo.GetByIdsAsync([.. guids.Select(Guid.Parse)], ct)).ToDictionary(row => row.Id);
+            foreach (var id in guids)
+            {
+                if (byId.TryGetValue(Guid.Parse(id), out var row))
+                    resolved[id] = new Resolved(TherapySettings.DocumentIdOf(row), null);
+            }
+        }
+
+        if (Unresolved().Where(id => id.Contains(':')).ToList() is { Count: > 0 } keyed)
+        {
+            foreach (var (id, rows) in await _therapyRepo.GetNamedRowsAsync(keyed, ct))
+            {
+                resolved[id] = new Resolved(TherapySettings.DocumentIdOf(rows[0]), null);
+            }
+        }
+
+        var served = new List<(string Id, Guid Low, Guid High)>();
+        foreach (var id in Unresolved())
+        {
+            if (MongoObjectId.TryGetGuidPrefixRange(id, out var low, out var high))
+                served.Add((id, low, high));
+        }
+
+        if (served.Count == 0)
+            return resolved;
+
+        var ranged = await _therapyRepo.GetByGuidRangesAsync(served, ct);
+        foreach (var (id, row) in ranged)
+            resolved[id] = new Resolved(TherapySettings.DocumentIdOf(row), null);
+
+        if (served.Where(s => !ranged.ContainsKey(s.Id)).Select(s => s.Id).ToList() is { Count: > 0 } coercible)
+        {
+            var byServedForm = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var documentId in await _therapyRepo.GetDocumentIdsAsync(ct))
+            {
+                if (MongoObjectId.Coerce(documentId) is { } form)
+                    byServedForm.TryAdd(form, documentId);
+            }
+
+            foreach (var id in coercible)
+            {
+                if (byServedForm.TryGetValue(id, out var documentId))
+                    resolved[id] = new Resolved(documentId, null);
+            }
+        }
+
+        return resolved;
     }
 
     /// <inheritdoc />
@@ -138,7 +249,7 @@ public class ProfileProjectionService : IProfileProjectionService
         if (documents.Count == 0)
             return [];
 
-        var remoteControl = await RemoteControlAsync(skip == 0 && descending ? documents[0] : null, ct);
+        var remoteControl = await RemoteControlAsync(skip == 0 && descending ? documents[0] : null, documents, ct);
         return await AssembleDocumentsAsync(documents, remoteControl, ct);
     }
 
@@ -152,7 +263,8 @@ public class ProfileProjectionService : IProfileProjectionService
 
     /// <summary>
     /// What the newest document serves of the remote-control registrations, and that document's id; null when
-    /// none was ever written. A caller that holds the newest document's rows passes them as
+    /// none was ever written and none of <paramref name="documents"/> is a hand-entered profile, which as the
+    /// newest serves an uploaded one's fields (<see cref="UploaderOf"/>). A caller that holds the newest document's rows passes them as
     /// <paramref name="newestDocument"/>, which spares the query that ranks the documents.
     /// </summary>
     /// <remarks>
@@ -165,9 +277,11 @@ public class ProfileProjectionService : IProfileProjectionService
     /// moves with a registration, and a v3 client refetches through a search or read by id.
     /// </remarks>
     private async Task<RemoteControlServed?> RemoteControlAsync(
-        IReadOnlyList<TherapySettings>? newestDocument, CancellationToken ct)
+        IReadOnlyList<TherapySettings>? newestDocument, IReadOnlyList<IReadOnlyList<TherapySettings>> documents,
+        CancellationToken ct)
     {
-        if (await _registrations.GetLastChangedAsync(ct) is not { } changedAt)
+        var changedAt = await _registrations.GetLastChangedAsync(ct);
+        if (changedAt is null && !documents.Any(d => d.Any(IsHandEntered)))
             return null;
 
         var newest = newestDocument is { Count: > 0 }
@@ -175,12 +289,12 @@ public class ProfileProjectionService : IProfileProjectionService
             : await _therapyRepo.GetNewestDocumentIdAsync(ct);
         return newest is null
             ? null
-            : new RemoteControlServed(newest, await _registrations.GetNewestAsync(ct), changedAt);
+            : new RemoteControlServed(newest, changedAt is null ? null : await _registrations.GetNewestAsync(ct), changedAt);
     }
 
-    /// <summary>The newest document's id, the registration it serves (none once every one is deleted), and when they last changed.</summary>
+    /// <summary>The newest document's id, the registration it serves (none once every one is deleted), and when they last changed, null when none was ever written.</summary>
     private sealed record RemoteControlServed(
-        string DocumentId, RemoteControlRegistration? Registration, DateTime ChangedAt);
+        string DocumentId, RemoteControlRegistration? Registration, DateTime? ChangedAt);
 
 
     /// <inheritdoc />
@@ -193,8 +307,9 @@ public class ProfileProjectionService : IProfileProjectionService
     /// document is stamped in (cursor, horizon] and the read resumes from the horizon. A deleted
     /// settings row re-sends its document's live stores at the delete's stamp, since the client knows
     /// the document by one identifier, or, when no store of it is live, a deleted document with
-    /// <c>isValid: false</c>. A schedule row, live or deleted, only leads to the live settings that
-    /// own it.
+    /// <c>isValid: false</c>. A schedule row, live or deleted, leads to the live settings that
+    /// own it (<see cref="ScheduleOwnership"/>), and a deleted one re-sends only the document it
+    /// belonged to, at its stamp.
     /// <para>
     /// A row written on its own through the V4 API also serves stores read from other documents
     /// (<see cref="JoinedStoresAsync"/>), and is stamped by those rows and their schedules too, and
@@ -209,11 +324,11 @@ public class ProfileProjectionService : IProfileProjectionService
     /// through, so one stamped past the horizon is found again by the read that resumes from it.
     /// </para>
     /// <para>
-    /// Two writes are not followed: a PUT moving a row to another time re-sends the documents joining
-    /// it at its new time, not those that joined it at its old one; and an upload of several rows
-    /// after the newest re-sends only the row just before the new newest, not the document that was
-    /// newest before the upload, whose default and stores change when a legacy document recording
-    /// another default lies between it and the IsDefault row.
+    /// A row moved to another time is found at its new one, and the documents that depended on it at
+    /// its old one are stamped by the move (<see cref="ProfileMoveStamper"/>). An upload of several
+    /// rows after the newest re-sends the document that was the newest before it when its default as
+    /// the newest differs from the one it reads now, through the dependents of the row written just
+    /// after it (<see cref="ProfileStoreTimeline.DependentsOf"/>).
     /// </para>
     /// </remarks>
     public async Task<ModifiedSincePage<Profile>> GetProfilesModifiedSinceAsync(
@@ -243,6 +358,10 @@ public class ProfileProjectionService : IProfileProjectionService
             ];
 
             var owners = await OwnersAsync(schedules, ct);
+            List<IV4Record> deletedSchedules =
+            [
+                .. Deleted(basal), .. Deleted(carbRatio), .. Deleted(sensitivity), .. Deleted(targetRange),
+            ];
             var candidates = new Dictionary<Guid, HistoryRecord<TherapySettings>>();
             foreach (var settings in settingsPage)
                 candidates.TryAdd(settings.Record.Id, settings);
@@ -273,6 +392,8 @@ public class ProfileProjectionService : IProfileProjectionService
                 if (liveRows.TryGetValue(key, out var live) && live.Count > 0)
                 {
                     var resentAt = own.Where(c => c.Deleted).Select(c => (long?)Stamp(c.Record))
+                        .Concat(deletedSchedules.Where(s => live.Any(row => ScheduleOwnership.Pairs(row, s)))
+                            .Select(s => (long?)Stamp(s)))
                         .Append(resent.TryGetValue(key, out var stamp) ? (long?)stamp : null)
                         .Max();
                     documents.Add((key, live, true, resentAt));
@@ -331,6 +452,11 @@ public class ProfileProjectionService : IProfileProjectionService
     /// concerned: a document that joined a deleted row from behind another deleted row is re-sent
     /// by that one.
     /// </summary>
+    /// <remarks>
+    /// A dependent is re-sent whether or not the write changed what it reads. The page holds the row as
+    /// it stands, not as it stood before the write, so the two cannot be told apart here: a repeat
+    /// leaves a client with the copy it has, and a dependent held back could leave it with a wrong one.
+    /// </remarks>
     private static Dictionary<string, long> ResentDependents(
         IReadOnlyList<HistoryRecord<TherapySettings>> page,
         IReadOnlyList<ProfileStoreRow> storeIndex,
@@ -356,6 +482,10 @@ public class ProfileProjectionService : IProfileProjectionService
 
         return resent;
     }
+
+    private static IEnumerable<IV4Record> Deleted<T>(IReadOnlyList<HistoryRecord<T>> page)
+        where T : IV4Record =>
+        page.Where(r => r.Deleted).Select(r => (IV4Record)r.Record);
 
     private static IReadOnlyList<IV4Record> Records<T>(IReadOnlyList<HistoryRecord<T>> page)
         where T : IV4Record =>
@@ -400,6 +530,64 @@ public class ProfileProjectionService : IProfileProjectionService
             .Where(t => t.CorrelationId is null));
 
         return owners;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout holds a profile only as an uploaded document, so a tenant with schedules
+    /// and none is a state it cannot be in. The document is assembled from the schedules the therapy resolvers
+    /// read, one store per profile name that has basal, carb ratio and sensitivity schedules (a target range is
+    /// optional), through <see cref="AssembleDocument"/> as settings rows holding no value of their own. Nothing
+    /// is stored. Its id is derived from the tenant, it is stamped by the newest of the schedules, and its default
+    /// is <see cref="ProfileStoreTimeline.ImplicitDefault"/> when held, else the store of the newest schedule.
+    /// </remarks>
+    public async Task<Profile?> GetProjectedProfileAsync(CancellationToken ct = default)
+    {
+        if (await _therapyRepo.GetNewestDocumentIdAsync(ct) is not null)
+            return null;
+
+        var names = (await Task.WhenAll(
+                _basalRepo.GetProfileNamesAsync(ct),
+                _carbRatioRepo.GetProfileNamesAsync(ct),
+                _sensitivityRepo.GetProfileNamesAsync(ct),
+                _targetRangeRepo.GetProfileNamesAsync(ct)))
+            .SelectMany(n => n)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (names.Count == 0)
+            return null;
+
+        var stores = names.Select(name => new TherapySettings { ProfileName = name }).ToList();
+        var schedules = await PageSchedulesForAsync(stores, ct);
+
+        var id = MongoObjectId.Coerce($"profile-projection:{_tenant.TenantId}");
+        var held = new List<TherapySettings>();
+        foreach (var settings in stores)
+        {
+            var basal = schedules.Basal.GetValueOrDefault(settings);
+            var carbRatio = schedules.CarbRatio.GetValueOrDefault(settings);
+            var sensitivity = schedules.Sensitivity.GetValueOrDefault(settings);
+            if (basal is null || carbRatio is null || sensitivity is null)
+                continue;
+
+            var found = new IV4Record?[] { basal, carbRatio, sensitivity, schedules.TargetRange.GetValueOrDefault(settings) }
+                .OfType<IV4Record>()
+                .ToList();
+            settings.LegacyId = id;
+            settings.Timestamp = found.Max(r => r.Timestamp);
+            settings.CreatedAt = found.Min(r => r.CreatedAt);
+            held.Add(settings);
+        }
+
+        if (held.Count == 0)
+            return null;
+
+        var timeline = ProfileStoreTimeline.From([.. held.Select(StoreRow)]);
+        var profile = AssembleDocument(held, [], schedules, timeline, remoteControl: null);
+        foreach (var store in profile.Store.Values)
+            store.Delay = null;
+
+        return profile;
     }
 
     /// <inheritdoc />
@@ -546,6 +734,9 @@ public class ProfileProjectionService : IProfileProjectionService
     /// served in its own units: a row stored without them holds mg/dL values, which the document's
     /// units, read off another row, may not be.
     /// </param>
+    /// <param name="schedules">The schedules of the page the rows are on, keyed by the row instance.</param>
+    /// <param name="timeline">Which store each time of the document reads as its default.</param>
+    /// <param name="remoteControl">The registration served with the newest document; null for any other.</param>
     /// <remarks>
     /// <para>
     /// An own store keeps the units it was stored with. A document's own rows come from one upload,
@@ -554,9 +745,9 @@ public class ProfileProjectionService : IProfileProjectionService
     /// own through the V4 API is its document's only own row, whose units the document reads.
     /// </para>
     /// <para>
-    /// <c>remoteControl</c> is set on the newest document. Its registration is served unless the document carries the
-    /// fields itself from an upload newer than the registration (<see cref="ProfileUploaderFields.RemoteControlWrittenAtKey"/>;
-    /// one stored before that stamp counts as older): whichever was written last is served.
+    /// The registration is served unless the document carries the fields itself from an upload newer
+    /// than the registration (<see cref="ProfileUploaderFields.RemoteControlWrittenAtKey"/>; one stored
+    /// before that stamp counts as older): whichever was written last is served.
     /// </para>
     /// </remarks>
     private static Profile AssembleDocument(
@@ -589,10 +780,9 @@ public class ProfileProjectionService : IProfileProjectionService
                 srvModified = Math.Max(srvModified, modified);
         }
 
+        var uploader = remoteControl is null ? head : UploaderOf(head, joined);
         var id = TherapySettings.DocumentIdOf(head);
-        var defaultProfile = timeline.DocumentDefaultOf(id) is { } inForce && store.ContainsKey(inForce)
-            ? inForce
-            : ProfileStoreTimeline.From(rows.Select(StoreRow).ToList()).DocumentDefaultOf(id)!;
+        var defaultProfile = ServedDefaultProfile(id, rows, store, timeline);
 
         var profile = new Profile
         {
@@ -606,26 +796,66 @@ public class ProfileProjectionService : IProfileProjectionService
             SrvModified = srvModified,
             Units = head.Units ?? MgdlUnits,
             EnteredBy = head.EnteredBy,
-            LoopSettings = head.LoopSettings,
-            IsAPNSProduction = head.IsAPNSProduction,
+            LoopSettings = uploader.LoopSettings,
+            IsAPNSProduction = uploader.IsAPNSProduction,
             App = head.App,
             UtcOffset = head.UtcOffset,
             IsExternallyManaged = head.IsExternallyManaged,
             Store = store,
         };
-        ProfileUploaderFields.Restore(profile, head.AdditionalProperties);
+        ProfileUploaderFields.Restore(profile, uploader.AdditionalProperties);
+        if (!ReferenceEquals(uploader, head))
+            (profile.Date, profile.NsClientId) = (null, null);
 
         if (remoteControl is null)
             return profile;
 
         if (remoteControl.Registration is { } registration
             && (!ProfileUploaderFields.CarriesRemoteControl(profile)
-                || ProfileUploaderFields.RemoteControlWrittenAt(head.AdditionalProperties) is not { } uploadedAt
+                || ProfileUploaderFields.RemoteControlWrittenAt(uploader.AdditionalProperties) is not { } uploadedAt
                 || registration.ModifiedAt.ToMills() >= uploadedAt))
             ProfileUploaderFields.Overlay(profile, registration);
 
-        profile.SrvModified = Math.Max(profile.SrvModified ?? long.MinValue, remoteControl.ChangedAt.ToMills());
+        if (remoteControl.ChangedAt is { } changedAt)
+            profile.SrvModified = Math.Max(profile.SrvModified ?? long.MinValue, changedAt.ToMills());
         return profile;
+    }
+
+    /// <summary>
+    /// The row a document's uploader fields (the Loop settings and what a caregiver app sends remote commands
+    /// with) are served from: its own, or, for a profile entered by hand, the newest row that an app uploaded
+    /// among the <paramref name="joined"/> stores. A caregiver app reads them off the newest document only, so a
+    /// hand-entered profile saved after an upload would otherwise end its remote control until the next upload.
+    /// </summary>
+    /// <remarks>Only for the newest document as it is served; a stored read holds what the document was stored with.</remarks>
+    private static TherapySettings UploaderOf(TherapySettings head, IReadOnlyList<TherapySettings> joined) =>
+        IsHandEntered(head)
+            ? joined.Where(j => j.LegacyId is not null).MaxBy(j => j.Timestamp) ?? head
+            : head;
+
+    private static bool IsHandEntered(TherapySettings settings) => settings.DataSource == DataSources.ManualEntry;
+
+    /// <summary>
+    /// The <c>defaultProfile</c> a document is served with: the one it was stored with when that names
+    /// no store it holds, as Nightscout serves a document as stored, unless the tenant has since chosen a
+    /// default. Otherwise the store in force. That store, read by the therapy resolvers, is a separate
+    /// choice (<see cref="ProfileStoreTimeline"/>) and never reads this value.
+    /// </summary>
+    private static string ServedDefaultProfile(
+        string id,
+        IReadOnlyList<TherapySettings> rows,
+        Dictionary<string, ProfileData> store,
+        ProfileStoreTimeline timeline)
+    {
+        var own = ProfileStoreTimeline.From(rows.Select(StoreRow).ToList());
+        var read = timeline.Contains(id) ? timeline : own;
+        var stored = rows.Where(r => r.LegacyId is not null).Select(r => r.DocumentDefaultProfile).FirstOrDefault(d => d is not null);
+        if (stored is not null && !store.ContainsKey(stored) && !read.DocumentDefaultIsChosen(id))
+            return stored;
+
+        return read.DocumentDefaultOf(id) is { } inForce && store.ContainsKey(inForce)
+            ? inForce
+            : own.DocumentDefaultOf(id)!;
     }
 
     private static ProfileStoreRow StoreRow(TherapySettings settings) =>
@@ -687,10 +917,9 @@ public class ProfileProjectionService : IProfileProjectionService
     /// group shares. At most one query per rule, whatever the number of rows.
     /// </summary>
     /// <remarks>
-    /// The store name is compared as a column rather than read off the legacy id: a profile name may
-    /// itself contain a colon, so the <c>"{profileId}:{storeName}"</c> composite is not unambiguously
-    /// parseable. Without the legacy-id step a schedule the correlation id does not reach (the
-    /// siblings are written in separate transactions, so a group can be read mid-convergence) leaves
+    /// The pairing rule is <see cref="ScheduleOwnership"/>. Without the legacy-id step a schedule the
+    /// correlation id does not reach (the siblings are written in separate transactions, so a group
+    /// can be read mid-convergence) leaves
     /// an AID consumer of v1/v3 profile with an empty basal schedule rather than an error.
     /// </remarks>
     private static async Task<Dictionary<TherapySettings, TRecord>> SchedulesForAsync<TRecord>(
@@ -711,7 +940,7 @@ public class ProfileProjectionService : IProfileProjectionService
         foreach (var settings in rows)
         {
             var schedule = settings.CorrelationId is { } correlationId
-                ? correlated[correlationId].FirstOrDefault(s => s.ProfileName == settings.ProfileName)
+                ? correlated[correlationId].FirstOrDefault(s => ScheduleOwnership.PairsByKey(settings, s))
                 : newest.GetValueOrDefault(settings.ProfileName);
 
             if (schedule is not null)
@@ -730,7 +959,7 @@ public class ProfileProjectionService : IProfileProjectionService
         foreach (var settings in unmatched)
         {
             if (byLegacyId.TryGetValue(settings.LegacyId!, out var candidate)
-                && candidate.ProfileName == settings.ProfileName)
+                && ScheduleOwnership.PairsByLegacyId(settings, candidate))
                 found[settings] = candidate;
         }
 

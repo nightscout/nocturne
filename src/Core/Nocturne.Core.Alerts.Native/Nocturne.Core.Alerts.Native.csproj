@@ -3,6 +3,7 @@
         <TargetFramework>net11.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
+        <WarningsAsErrors>$(WarningsAsErrors);CS8601;CS8602;CS8604;CS8620;CS8629</WarningsAsErrors>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <Description>P/Invoke bindings for the nocturne_alerts Rust library (crates/nocturne-alerts-ffi)</Description>
     </PropertyGroup>

@@ -113,9 +113,9 @@
       </Select.Trigger>
       <Select.Content>
         {#each Object.values(LoopAnalysisComparison) as option (option)}
-          <Select.Item value={option} label={compareLabels[option]}
-            >{compareLabels[option]}</Select.Item
-          >
+          <Select.Item value={option} label={compareLabels[option]}>
+            {compareLabels[option]}
+          </Select.Item>
         {/each}
       </Select.Content>
     </Select.Root>
@@ -223,14 +223,15 @@
           disabled={!enabled || maskLoading(key)}
           aria-describedby={enabled ? undefined : `loop-analysis-${key}-reason`}
           onCheckedChange={(checked) =>
-            update({ masks: { ...value.masks, [key]: checked === true } })}
+            update({ masks: { ...value.masks, [key]: checked === true } })
+          }
         />
         <div class="grid gap-0.5">
           <Label for="loop-analysis-{key}" variant="option">{masks[key]}</Label>
           {#if !enabled}
-            <span id="loop-analysis-{key}-reason" class="text-xs text-muted-foreground"
-              >{reason(key)}</span
-            >
+            <span id="loop-analysis-{key}-reason" class="text-xs text-muted-foreground">
+              {reason(key)}
+            </span>
           {:else if key === "excludeExercise"}
             <ExerciseDefinition applied={appliedExercise} class="text-xs text-muted-foreground" />
             <ExerciseAdjustmentPicker />

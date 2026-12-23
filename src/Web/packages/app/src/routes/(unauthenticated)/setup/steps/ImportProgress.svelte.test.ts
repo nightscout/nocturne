@@ -2,7 +2,9 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
+  MigrationFailureCause,
   MigrationJobState,
+  MigrationSkipCause,
   MigrationMode,
   MigrationPhase,
   PatientRelationship,
@@ -45,18 +47,22 @@ describe("ImportProgress", () => {
   // A run that imported some collections and was refused others still ends Completed — there is
   // no partial state — so the server's summary is the only thing standing between the wizard and
   // presenting a half-finished import as a clean one.
-  it("shows the server's summary when a completed run imported only part of the data", async () => {
+  it("says so when a completed run imported only part of the data", async () => {
     status = {
       state: MigrationJobState.Completed,
       progressPercentage: 100,
-      errorMessage:
-        "1 of 7 collections imported, 1 failed, 5 not attempted. treatments: Could not reach your Nightscout server.",
+      hasFailures: true,
+      hasUnimportedCollections: true,
       collectionProgress: {},
     };
 
-    render(ImportProgress, { voice, jobId: "job-1", onComplete: () => {} });
+    await render(ImportProgress, { voice, jobId: "job-1", onComplete: () => {} });
 
-    await expect.element(page.getByText(/1 of 7 collections imported/)).toBeVisible();
+    await expect
+      .element(
+        page.getByText("Some collections were not imported. Start the import again to retry them.")
+      )
+      .toBeVisible();
   });
 
   // A read-only API secret cannot list sign-ins, which is how most Nightscout sites are set up.
@@ -65,21 +71,19 @@ describe("ImportProgress", () => {
     status = {
       state: MigrationJobState.Completed,
       progressPercentage: 100,
-      errorMessage:
-        "6 of 7 collections imported, 1 skipped. Skipped: listing the people and devices that can sign in needs an admin API secret.",
+      hasUnimportedCollections: true,
       collectionProgress: {
         subjects: {
           collectionName: "subjects",
           isComplete: true,
-          skippedReason:
-            "Skipped: listing the people and devices that can sign in needs an admin API secret.",
+          skipCause: MigrationSkipCause.NeedsAdminSecret,
         },
       },
     };
 
-    render(ImportProgress, { voice, jobId: "job-3", onComplete: () => {} });
+    await render(ImportProgress, { voice, jobId: "job-3", onComplete: () => {} });
 
-    const summary = page.getByText(/6 of 7 collections imported/);
+    const summary = page.getByText("Some collections were skipped.");
     await expect.element(summary).toBeVisible();
     await expect.element(summary).not.toHaveClass("text-warning");
   });
@@ -88,22 +92,22 @@ describe("ImportProgress", () => {
     status = {
       state: MigrationJobState.Completed,
       progressPercentage: 100,
-      errorMessage:
-        "1 of 2 collections imported, 1 failed. treatments: Nightscout answered with a server error (500). It may be down or restarting; try again shortly.",
       hasFailures: true,
+      hasUnimportedCollections: true,
       collectionProgress: {
         treatments: {
           collectionName: "treatments",
           isComplete: true,
-          failureReason:
-            "Nightscout answered with a server error (500). It may be down or restarting; try again shortly.",
+          failureCause: MigrationFailureCause.Status,
         },
       },
     };
 
-    render(ImportProgress, { voice, jobId: "job-4", onComplete: () => {} });
+    await render(ImportProgress, { voice, jobId: "job-4", onComplete: () => {} });
 
-    await expect.element(page.getByText(/1 of 2 collections imported/)).toHaveClass("text-warning");
+    await expect
+      .element(page.getByText(/Some collections were not imported/))
+      .toHaveClass("text-warning");
     await expect.element(page.getByTestId("import-progress")).toHaveClass("bg-warning/20");
   });
 
@@ -111,13 +115,13 @@ describe("ImportProgress", () => {
     status = {
       state: MigrationJobState.Completed,
       progressPercentage: 100,
-      errorMessage: undefined,
+      hasUnimportedCollections: false,
       collectionProgress: {},
     };
 
-    render(ImportProgress, { voice, jobId: "job-2", onComplete: () => {} });
+    await render(ImportProgress, { voice, jobId: "job-2", onComplete: () => {} });
 
-    await expect.element(page.getByText(/collections imported/)).not.toBeInTheDocument();
+    await expect.element(page.getByText(/Some collections/)).not.toBeInTheDocument();
     await expect.element(page.getByTestId("import-progress")).toHaveClass("bg-primary/20");
   });
 
@@ -141,7 +145,7 @@ describe("ImportProgress", () => {
     };
     const onProgressChange = vi.fn();
 
-    render(ImportProgress, { voice, onProgressChange, onComplete: () => {} });
+    await render(ImportProgress, { voice, onProgressChange, onComplete: () => {} });
 
     await expect.element(page.getByText(/No import from Nightscout is running/)).toBeVisible();
     expect(statusSpy).not.toHaveBeenCalled();
@@ -159,18 +163,26 @@ describe("ImportProgress", () => {
           collectionName: "entries",
           isComplete: true,
           totalDocuments: 4210,
-          documentsMigrated: 4209,
+          documentsMigrated: 4207,
           documentsSkippedUnsupported: 1,
+          documentsSkippedEmptyDose: 2,
+          dosesNotTaken: 5,
+          documentsSkippedUndated: 3,
           recordsSkippedDeleted: 412,
         },
       },
     };
 
-    render(ImportProgress, { voice, jobId: "job-5", onComplete: () => {} });
+    await render(ImportProgress, { voice, jobId: "job-5", onComplete: () => {} });
 
     await expect.element(page.getByText(/412 records were not added again/)).toBeVisible();
     await expect
       .element(page.getByText(/1 record was not added because Nocturne does not store/))
+      .toBeVisible();
+    await expect.element(page.getByText(/2 doses were not added/)).toBeVisible();
+    await expect.element(page.getByText(/5 doses were left out/)).toBeVisible();
+    await expect
+      .element(page.getByText(/3 records were not added because they have no date/))
       .toBeVisible();
   });
 
@@ -192,7 +204,7 @@ describe("ImportProgress", () => {
       },
     };
 
-    render(ImportProgress, { voice, jobId: "job-6", onComplete: () => {} });
+    await render(ImportProgress, { voice, jobId: "job-6", onComplete: () => {} });
 
     await expect.element(page.getByText("70%", { exact: true })).toBeVisible();
   });
@@ -213,17 +225,25 @@ describe("ImportProgress", () => {
         treatments: {
           collectionName: "treatments",
           isComplete: true,
-          failureReason: "Nightscout answered with a server error (500).",
+          failureCause: MigrationFailureCause.Status,
+          ...({
+            failureReason: "Could not connect to mongodb://owner:hunter2@db.example/ns",
+          } as object),
         },
       },
     };
 
-    render(ImportProgress, { voice, jobId: "job-7", onComplete: () => {} });
+    await render(ImportProgress, { voice, jobId: "job-7", onComplete: () => {} });
 
     const failed = page.getByTestId("collection-lane-treatments");
     await expect
-      .element(failed.getByText("Nightscout answered with a server error (500)."))
+      .element(
+        failed.getByText(
+          "Nightscout answered with an error for this data. Start the import again later."
+        )
+      )
       .toBeVisible();
+    await expect.element(page.getByText(/hunter2/)).not.toBeInTheDocument();
     await expect.element(failed.getByLabelText("Failed")).toBeVisible();
     await expect.element(failed.getByLabelText("Complete")).not.toBeInTheDocument();
     await expect
@@ -239,18 +259,17 @@ describe("ImportProgress", () => {
         subjects: {
           collectionName: "subjects",
           isComplete: true,
-          skippedReason:
-            "Skipped: listing the people and devices that can sign in needs an admin API secret.",
+          skipCause: MigrationSkipCause.NeedsAdminSecret,
         },
       },
     };
 
-    render(ImportProgress, { voice, jobId: "job-8", onComplete: () => {} });
+    await render(ImportProgress, { voice, jobId: "job-8", onComplete: () => {} });
 
     const lane = page.getByTestId("collection-lane-subjects");
-    await expect.element(lane.getByText("Access tokens")).toBeVisible();
+    await expect.element(lane.getByText("Access tokens", { exact: true })).toBeVisible();
     await expect.element(lane.getByText("skipped", { exact: true })).toBeVisible();
-    await expect.element(lane.getByText(/needs an admin API secret/)).toBeVisible();
+    await expect.element(lane.getByText(/use an admin API secret/)).toBeVisible();
     await expect.element(lane.getByLabelText("Complete")).not.toBeInTheDocument();
   });
 
@@ -269,7 +288,7 @@ describe("ImportProgress", () => {
       },
     };
 
-    render(ImportProgress, { voice, jobId: "job-9", onComplete: () => {} });
+    await render(ImportProgress, { voice, jobId: "job-9", onComplete: () => {} });
 
     await expect.element(page.getByText("2 records could not be imported.")).toBeVisible();
   });
@@ -292,7 +311,7 @@ describe("ImportProgress", () => {
       },
     };
 
-    render(ImportProgress, { voice, jobId: "job-10", onComplete: () => {} });
+    await render(ImportProgress, { voice, jobId: "job-10", onComplete: () => {} });
 
     const lane = page.getByTestId("collection-lane-entries");
     await expect.element(lane.getByText("12,400 records")).toBeVisible();
@@ -313,7 +332,7 @@ describe("ImportProgress", () => {
       collectionProgress: {},
     };
 
-    render(ImportProgress, {
+    await render(ImportProgress, {
       voice,
       jobId: `job-eta-${estimatedTimeRemaining}`,
       onComplete: () => {},
@@ -330,9 +349,31 @@ describe("ImportProgress", () => {
       collectionProgress: {},
     };
 
-    render(ImportProgress, { voice, jobId: "job-11", onComplete: () => {} });
+    await render(ImportProgress, { voice, jobId: "job-11", onComplete: () => {} });
 
     await expect.element(page.getByText("Counting the records in Nightscout")).toBeVisible();
+  });
+
+  // A server of an earlier build may still send the stored text. The wizard shows its own sentence.
+  it("shows one fixed sentence for a failed run, not text the server sent", async () => {
+    status = {
+      state: MigrationJobState.Failed,
+      progressPercentage: 10,
+      hasFailures: true,
+      collectionProgress: { entries: { collectionName: "entries", documentsMigrated: 5 } },
+      ...({ errorMessage: "Could not connect to mongodb://owner:hunter2@db.example/ns" } as object),
+    };
+
+    await render(ImportProgress, { voice, jobId: "job-failed-text", onComplete: () => {} });
+
+    await expect
+      .element(
+        page.getByText(
+          "The import failed. Check the source details, then start it again from Settings."
+        )
+      )
+      .toBeVisible();
+    await expect.element(page.getByText(/hunter2/)).not.toBeInTheDocument();
   });
 
   it.each([
@@ -345,7 +386,7 @@ describe("ImportProgress", () => {
       collectionProgress: { entries: { collectionName: "entries", documentsMigrated: 5 } },
     };
 
-    render(ImportProgress, { voice, jobId: `job-ended-${state}`, onComplete: () => {} });
+    await render(ImportProgress, { voice, jobId: `job-ended-${state}`, onComplete: () => {} });
 
     await expect.element(page.getByText(expected)).toBeVisible();
     await expect.element(page.getByTestId("import-progress")).toHaveClass("bg-warning/20");
@@ -357,13 +398,13 @@ describe("ImportProgress", () => {
     const onComplete = vi.fn();
     const onSettled = vi.fn();
 
-    render(ImportProgress, { voice, jobId: "job-12", onSettled, onComplete });
+    await render(ImportProgress, { voice, jobId: "job-12", onSettled, onComplete });
     await expect.poll(() => statusSpy.mock.calls.length).toBeGreaterThan(0);
     status = {
       state: MigrationJobState.Completed,
       progressPercentage: 100,
       hasFailures: true,
-      errorMessage: "1 of 2 collections imported, 1 failed.",
+      hasUnimportedCollections: true,
       collectionProgress: {},
     };
 
@@ -376,7 +417,7 @@ describe("ImportProgress", () => {
     status = { state: MigrationJobState.Running, progressPercentage: 99, collectionProgress: {} };
     const onComplete = vi.fn();
 
-    render(ImportProgress, { voice, jobId: "job-13", onComplete });
+    await render(ImportProgress, { voice, jobId: "job-13", onComplete });
     await expect.poll(() => statusSpy.mock.calls.length).toBeGreaterThan(0);
     status = {
       state: MigrationJobState.Completed,
@@ -397,7 +438,7 @@ describe("ImportProgress", () => {
     const onResult = vi.fn();
     const onSettled = vi.fn();
 
-    render(ImportProgress, {
+    await render(ImportProgress, {
       voice,
       jobId: `job-${expected}`,
       onResult,
@@ -414,7 +455,13 @@ describe("ImportProgress", () => {
     const onResult = vi.fn();
     const onSettled = vi.fn();
 
-    render(ImportProgress, { voice, jobId: "job-live", onResult, onSettled, onComplete: () => {} });
+    await render(ImportProgress, {
+      voice,
+      jobId: "job-live",
+      onResult,
+      onSettled,
+      onComplete: () => {},
+    });
 
     await expect.poll(() => onResult.mock.calls).toEqual([["running"]]);
     expect(onSettled).not.toHaveBeenCalled();
@@ -433,7 +480,7 @@ describe("ImportProgress", () => {
     const onSettled = vi.fn();
     const onRecentReady = vi.fn();
 
-    render(ImportProgress, {
+    await render(ImportProgress, {
       voice,
       jobId: "job-recent",
       onResult,
@@ -458,7 +505,7 @@ describe("ImportProgress", () => {
     const onRecentReady = vi.fn();
     const onSettled = vi.fn();
 
-    render(ImportProgress, {
+    await render(ImportProgress, {
       voice,
       jobId: "job-early",
       onSettled,
@@ -474,7 +521,7 @@ describe("ImportProgress", () => {
   it("stops blocking when there is no run to follow", async () => {
     const onSettled = vi.fn();
 
-    render(ImportProgress, { voice, onSettled, onComplete: () => {} });
+    await render(ImportProgress, { voice, onSettled, onComplete: () => {} });
 
     await expect.poll(() => onSettled.mock.calls.length).toBe(1);
     await expect.element(page.getByText(/No import from Nightscout is running/)).toBeVisible();
@@ -483,7 +530,7 @@ describe("ImportProgress", () => {
   });
 
   it("says why no run could be started instead of showing an empty import", async () => {
-    render(ImportProgress, {
+    await render(ImportProgress, {
       voice,
       startError: "Your Nightscout site refused the request.",
       onComplete: () => {},
@@ -507,7 +554,13 @@ describe("ImportProgress", () => {
     const onResult = vi.fn();
     const onSettled = vi.fn();
 
-    render(ImportProgress, { voice, jobId: "job-lost", onResult, onSettled, onComplete: () => {} });
+    await render(ImportProgress, {
+      voice,
+      jobId: "job-lost",
+      onResult,
+      onSettled,
+      onComplete: () => {},
+    });
 
     await expect.poll(() => onSettled.mock.calls.length, { timeout: 15000 }).toBe(1);
     expect(onResult.mock.calls).toEqual([["running"]]);

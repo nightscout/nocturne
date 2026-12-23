@@ -28,6 +28,8 @@
     /** The credential a recovery just added, marked in the list. */
     justAddedId?: string;
     canRemove: boolean;
+    /** Why a credential cannot be removed, in place of the default reason. */
+    cannotRemoveReason?: string;
     maxCredentials?: number;
     onAdd: () => void;
     onRemove: (credential: Credential) => void;
@@ -45,6 +47,7 @@
     removingId,
     justAddedId,
     canRemove,
+    cannotRemoveReason,
     maxCredentials,
     onAdd,
     onRemove,
@@ -104,9 +107,8 @@
             <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
               <span class="flex items-center gap-1">
                 <Clock class="h-3 w-3" />
-                Created {credential.createdAt
-                  ? formatMediumDateTime(credential.createdAt)
-                  : "Unknown"}
+                Created
+                {credential.createdAt ? formatMediumDateTime(credential.createdAt) : "Unknown"}
               </span>
               {#if credential.lastUsedAt}
                 <span class="flex items-center gap-1">
@@ -144,8 +146,12 @@
 
     {#if !canRemove && credentials.length > 0}
       <p class="text-xs text-muted-foreground">
-        You cannot remove your only credential without an alternative sign-in method linked to your
-        account.
+        {#if cannotRemoveReason}
+          {cannotRemoveReason}
+        {:else}
+          You cannot remove your only credential without an alternative sign-in method linked to
+          your account.
+        {/if}
       </p>
     {/if}
   </Card.Content>

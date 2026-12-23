@@ -5,8 +5,6 @@ using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
-using Nocturne.API.Controllers.V4.Base;
-using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.SetupHub;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.SetupHub;
@@ -50,14 +48,7 @@ public class SetupTherapyController(ITherapySetupService therapy) : ControllerBa
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TherapyReview>> ConfirmTherapySettings(CancellationToken ct)
     {
-        try
-        {
-            return Ok(await therapy.ConfirmAsync(ct));
-        }
-        catch (InvalidOperationException ex)
-        {
-            return Problem(detail: ex.Message, statusCode: 409, title: "Conflict");
-        }
+        return Ok(await therapy.ConfirmAsync(ct));
     }
 
     [DenyDemoSubject]
@@ -72,19 +63,8 @@ public class SetupTherapyController(ITherapySetupService therapy) : ControllerBa
     public async Task<ActionResult<TherapyReview>> EnterTherapySettings(
         [FromBody] EnterTherapySettingsRequest request, CancellationToken ct)
     {
-        try
-        {
-            return Ok(await therapy.EnterAsync(
-                request.GlucoseUnits, request.Basal, request.CarbRatio, request.Sensitivity, request.TargetRange, request.CarbsHr, ct));
-        }
-        catch (ArgumentException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
-        }
-        catch (InvalidOperationException ex)
-        {
-            return Problem(detail: ex.Message, statusCode: 409, title: "Conflict");
-        }
+        return Ok(await therapy.EnterAsync(
+            request.GlucoseUnits, request.Basal, request.CarbRatio, request.Sensitivity, request.TargetRange, request.CarbsHr, ct));
     }
 }
 

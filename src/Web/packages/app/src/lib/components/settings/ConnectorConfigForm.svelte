@@ -44,6 +44,8 @@
   import type { ConnectorConfigurationResponse } from "@nocturne/api-client";
 
   interface Props {
+    /** The connector the form is for, so its fields can use the words that only it needs. */
+    connectorId?: string;
     schema: JsonSchema;
     /**
      * The form takes the configuration it mounts with as the saved one, so mount it once that has
@@ -84,10 +86,12 @@
      * required field) as one flat list, for a form that sits inside a setup or migration step.
      */
     variant?: "settings" | "setup";
-    onSave: (config: Record<string, unknown>, secrets: Record<string, string>) => Promise<void>;
+    /** Resolves true when the configuration was saved. False keeps what was typed. */
+    onSave: (config: Record<string, unknown>, secrets: Record<string, string>) => Promise<boolean>;
   }
 
   let {
+    connectorId,
     schema,
     configuration = $bindable(),
     secrets = $bindable({}),
@@ -397,10 +401,11 @@
       for (const [key, value] of Object.entries(secrets)) {
         if (value && value.trim()) nonEmptySecrets[key] = value;
       }
-      await onSave(sentConfiguration(), nonEmptySecrets);
-      initialConfiguration = { ...configuration };
-      secrets = {};
-      changingAddresses.clear();
+      if (await onSave(sentConfiguration(), nonEmptySecrets)) {
+        initialConfiguration = { ...configuration };
+        secrets = {};
+        changingAddresses.clear();
+      }
     } catch {
       // The parent has shown the failure; the form stays dirty for a retry.
     } finally {
@@ -453,9 +458,9 @@
 {/snippet}
 
 {#snippet secretField(name: string)}
-  {@const secretMeta = getPropertyMeta(name)}
+  {@const secretMeta = getPropertyMeta(name, connectorId)}
   {@const propSchema = schema.properties[name]}
-  <div class="space-y-2">
+  <div class="space-y-2" data-connector-field={name}>
     <Label>
       {secretMeta.label}
       {#if !(schema.required ?? []).includes(name)}
@@ -466,11 +471,12 @@
       <Input
         type={visibleSecrets.has(name) ? "text" : "password"}
         value={getSecretValue(name)}
-        placeholder={setup && !hasSecrets
-          ? undefined
-          : "Enter to update (leave blank to keep current)"}
+        placeholder={
+          setup && !hasSecrets ? undefined : "Enter to update (leave blank to keep current)"
+        }
         oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-          setSecretValue(name, e.currentTarget.value)}
+          setSecretValue(name, e.currentTarget.value)
+        }
         class="flex-1"
       />
       <Button
@@ -493,7 +499,8 @@
     {/if}
     {#if propSchema["x-envVar"] && envHints}
       <p class="text-xs text-muted-foreground/70">
-        Environment variable: <code class="bg-muted px-1 rounded break-all">
+        Environment variable:
+        <code class="bg-muted px-1 rounded break-all">
           {propSchema["x-envVar"]}
         </code>
       </p>
@@ -503,7 +510,7 @@
 {/snippet}
 
 {#snippet addressField(propName: string, propSchema: JsonSchemaProperty)}
-  {@const meta = getPropertyMeta(propName)}
+  {@const meta = getPropertyMeta(propName, connectorId)}
   {@const shown = shownAddress(propName)}
   {@const locked = lockedKeys.includes(propName)}
   {@const unread = isUnreadable(propName) && !changingAddresses.has(propName) && !locked}
@@ -525,7 +532,8 @@
         class="min-w-0 flex-1"
         aria-describedby={unread ? `${propName}-unreadable` : undefined}
         oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-          typeAddress(propName, e.currentTarget.value)}
+          typeAddress(propName, e.currentTarget.value)
+        }
       />
       {#if shown}
         <Button variant="ghost" size="sm" onclick={() => keepAddress(propName)}>
@@ -577,8 +585,8 @@
 {/snippet}
 
 {#snippet propertyField(propName: string, propSchema: JsonSchemaProperty)}
-  {@const meta = getPropertyMeta(propName)}
-  <div class="space-y-2">
+  {@const meta = getPropertyMeta(propName, connectorId)}
+  <div class="space-y-2" data-connector-field={propName}>
     {#if isAddress(propSchema)}
       {@render addressField(propName, propSchema)}
     {:else if propSchema.type === "boolean"}
@@ -597,9 +605,8 @@
           {@render envVarHint(propSchema["x-envVar"])}
           {#if lacksNeededSecret(propName, propSchema)}
             <p class="text-sm text-warning" data-testid="needs-secret-{propName}">
-              Write-back needs an API secret. Enter one in the {getPropertyMeta(
-                propSchema["x-needsSecret"] ?? ""
-              ).label} field.
+              Write-back needs an API secret. Enter one in the
+              {getPropertyMeta(propSchema["x-needsSecret"] ?? "", connectorId).label} field.
             </p>
           {/if}
         </div>
@@ -634,11 +641,9 @@
         onValueChange={(value) => setPropertyValue(propName, optionValue(propSchema, value))}
       >
         <SelectTrigger>
-          <span
-            >{chosen === undefined || chosen === null
-              ? "Select..."
-              : optionLabel(meta, chosen)}</span
-          >
+          <span>
+            {chosen === undefined || chosen === null ? "Select..." : optionLabel(meta, chosen)}
+          </span>
         </SelectTrigger>
         <SelectContent>
           {#each propSchema.enum as option (option)}
@@ -698,7 +703,8 @@
         maxlength={propSchema.maxLength}
         pattern={propSchema.pattern}
         oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-          setPropertyValue(propName, e.currentTarget.value)}
+          setPropertyValue(propName, e.currentTarget.value)
+        }
       />
       {#if meta.description}
         <p class="text-sm text-muted-foreground">{meta.description}</p>

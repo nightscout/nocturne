@@ -53,7 +53,7 @@ describe("InviteDialog", () => {
   });
 
   it("asks for the kind first, then shows only that kind's fields", async () => {
-    render(InviteDialog, props());
+    await render(InviteDialog, props());
 
     await expect.element(page.getByRole("heading", { name: "Invite" })).toBeVisible();
     await page.getByText("A manager", { exact: true }).click();
@@ -68,7 +68,7 @@ describe("InviteDialog", () => {
   });
 
   it("opens on the fields of the kind it names when direct", async () => {
-    render(InviteDialog, props({ kind: "access", direct: true }));
+    await render(InviteDialog, props({ kind: "access", direct: true }));
 
     await expect.element(page.getByRole("heading", { name: "Make an access link" })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Cancel" })).toBeVisible();
@@ -76,7 +76,7 @@ describe("InviteDialog", () => {
   });
 
   it("makes a staff link with the number of uses and the expiry chosen", async () => {
-    render(InviteDialog, props({ direct: true }));
+    await render(InviteDialog, props({ direct: true }));
 
     await page.getByLabelText("Label (optional)").fill("  Camp nurses  ");
     await page.getByText("10 people").click();
@@ -104,7 +104,7 @@ describe("InviteDialog", () => {
   });
 
   it("says a new staff member sees no one when the team narrows to groups", async () => {
-    render(InviteDialog, props({ direct: true, narrowsToGroups: true }));
+    await render(InviteDialog, props({ direct: true, narrowsToGroups: true }));
 
     await expect
       .element(
@@ -116,7 +116,7 @@ describe("InviteDialog", () => {
   });
 
   it("makes a manager link for one person", async () => {
-    render(InviteDialog, props({ kind: "manager", direct: true }));
+    await render(InviteDialog, props({ kind: "manager", direct: true }));
 
     await makeLink().click();
 
@@ -129,7 +129,7 @@ describe("InviteDialog", () => {
   });
 
   it("needs a role before it makes an access link", async () => {
-    render(InviteDialog, props({ kind: "access", direct: true }));
+    await render(InviteDialog, props({ kind: "access", direct: true }));
 
     await expect.element(makeLink()).toBeDisabled();
     await expect.element(page.getByText("Choose a role to make the link.")).toBeVisible();
@@ -158,18 +158,18 @@ describe("InviteDialog", () => {
 
   it("shows the refusal and stays on the fields when making fails", async () => {
     mocks.createManagerInvite.mockRejectedValue({ status: 500, body: {} });
-    render(InviteDialog, props({ kind: "manager", direct: true }));
+    await render(InviteDialog, props({ kind: "manager", direct: true }));
 
     await makeLink().click();
 
     await expect
       .element(page.getByRole("alert"))
-      .toHaveTextContent("Could not make the link. Try again.");
+      .toMatchTextContent("Could not make the link. Try again.");
     await expect.element(page.getByRole("heading", { name: "Make a manager link" })).toBeVisible();
   });
 
   it("warns before it closes on a link that was not copied", async () => {
-    render(InviteDialog, props({ kind: "manager", direct: true }));
+    await render(InviteDialog, props({ kind: "manager", direct: true }));
     await makeLink().click();
     await expect.element(page.getByRole("heading", { name: "Your link is ready" })).toBeVisible();
 
@@ -188,7 +188,7 @@ describe("InviteDialog", () => {
   });
 
   it("closes at once once the link was copied", async () => {
-    render(InviteDialog, props({ kind: "manager", direct: true }));
+    await render(InviteDialog, props({ kind: "manager", direct: true }));
     await makeLink().click();
 
     await page.getByRole("button", { name: "Copy the link" }).click();

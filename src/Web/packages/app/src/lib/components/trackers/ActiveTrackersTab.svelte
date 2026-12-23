@@ -15,6 +15,7 @@
   import Droplet from "@lucide/svelte/icons/droplet";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { cn } from "#lib/utils/index.js";
+  import { severityStyle } from "#lib/utils/severity-style.js";
   import { TrackerCategory } from "#lib/api/index.js";
   import type {
     NotificationUrgency,
@@ -31,7 +32,6 @@
     openDeleteInstanceDialog: (id: string) => void;
     getInstanceLevel: (instance: TrackerInstanceDto) => NotificationUrgency | null;
     getTimeRemaining: (instance: TrackerInstanceDto) => number | undefined;
-    getLevelStyle: (level: NotificationUrgency | null) => string;
     formatAge: (hours: number) => string;
     formatDate: (dateStr: Date | undefined | string) => string;
   }
@@ -45,7 +45,6 @@
     openDeleteInstanceDialog,
     getInstanceLevel,
     getTimeRemaining,
-    getLevelStyle,
     formatAge,
     formatDate,
   }: Props = $props();
@@ -93,7 +92,7 @@
             <div
               class={cn(
                 "flex flex-col gap-3 p-4 rounded-lg border @md:flex-row @md:items-center @md:justify-between",
-                getLevelStyle(level)
+                severityStyle(level).card
               )}
             >
               <div class="flex min-w-0 items-center gap-3">
@@ -116,9 +115,8 @@
                 <div class="min-w-0">
                   <div class="font-medium break-words">{instance.definitionName}</div>
                   <div class="text-sm text-muted-foreground break-words">
-                    {formatAge(instance.ageHours ?? 0)} old · Started {formatDate(
-                      instance.startedAt
-                    )}
+                    {formatAge(instance.ageHours ?? 0)} old · Started
+                    {formatDate(instance.startedAt)}
                     {#if instance.startNotes}
                       · {instance.startNotes}
                     {/if}
@@ -126,7 +124,10 @@
                 </div>
               </div>
               <div class="flex flex-wrap items-center gap-2 @md:shrink-0 @md:flex-nowrap">
-                {#if definitions.find((d: TrackerDefinitionDto) => d.id === instance.definitionId)?.category === TrackerCategory.Reservoir}
+                {#if
+                  definitions.find((d: TrackerDefinitionDto) => d.id === instance.definitionId)
+                    ?.category === TrackerCategory.Reservoir
+                }
                   <Button
                     variant="outline"
                     size="touch-sm"

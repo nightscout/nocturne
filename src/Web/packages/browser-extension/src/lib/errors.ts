@@ -1,6 +1,11 @@
 import { serverError } from "./api-errors";
 import { NotLinkedError } from "./session";
 
+/** The request got no answer: the network failed, or the deadline of a data read or a token refresh passed. */
+function siteDidNotAnswer(error: unknown): boolean {
+  return error instanceof TypeError || (error instanceof DOMException && error.name === "TimeoutError");
+}
+
 /** One line for the person: what failed, in the server's words when it gave some. */
 export function describeError(error: unknown): string {
   if (error instanceof NotLinkedError) return error.message;
@@ -14,7 +19,7 @@ export function describeError(error: unknown): string {
     if (answer.status !== null) return `The site answered with an error (${answer.status}).`;
     return "The site answered with an error.";
   }
-  if (error instanceof TypeError) return "Could not reach the site. Check the connection.";
+  if (siteDidNotAnswer(error)) return "Could not reach the site. Check the connection.";
   if (error instanceof Error && error.message) return error.message;
   return "Something went wrong.";
 }

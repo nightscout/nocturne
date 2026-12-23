@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
   FALLBACK_GLUCOSE_THRESHOLDS,
+  glucoseAxisMax,
+  glucoseAxisMaxOrFloor,
+  highestGlucose,
   resolveChartThresholds,
 } from "./thresholds";
 import { getGlucoseColor } from "./colors";
@@ -19,19 +22,14 @@ describe("FALLBACK_GLUCOSE_THRESHOLDS", () => {
   it("does not colour hypoglycaemia as in-range", () => {
     // 55-69 mg/dL is hypoglycaemia; a `low` of 55 painted this band green.
     for (const mgdl of [55, 60, 65, 69]) {
-      expect(getGlucoseColor(mgdl, FALLBACK_GLUCOSE_THRESHOLDS)).toBe(
-        "var(--glucose-low)"
-      );
+      expect(getGlucoseColor(mgdl, FALLBACK_GLUCOSE_THRESHOLDS)).toBe("var(--glucose-low)");
     }
-    expect(getGlucoseColor(70, FALLBACK_GLUCOSE_THRESHOLDS)).toBe(
-      "var(--glucose-in-range)"
-    );
+    expect(getGlucoseColor(70, FALLBACK_GLUCOSE_THRESHOLDS)).toBe("var(--glucose-in-range)");
   });
 });
 
 const FALLBACK_CHART_THRESHOLDS = {
   ...FALLBACK_GLUCOSE_THRESHOLDS,
-  glucoseYMax: null,
   targetLow: null,
   targetHigh: null,
 };
@@ -44,7 +42,6 @@ describe("resolveChartThresholds", () => {
         low: 80,
         high: 160,
         veryHigh: 240,
-        glucoseYMax: 370,
         targetLow: 90,
         targetHigh: 150,
       })
@@ -53,7 +50,6 @@ describe("resolveChartThresholds", () => {
       low: 80,
       high: 160,
       veryHigh: 240,
-      glucoseYMax: 370,
       targetLow: 90,
       targetHigh: 150,
     });
@@ -68,35 +64,77 @@ describe("resolveChartThresholds", () => {
 
   it("treats a supplied 0 cut-point as absent", () => {
     // The API sends 0 for a tenant with no profile yet.
-    expect(
-      resolveChartThresholds({ veryLow: 0, low: 0, high: 0, veryHigh: 0 })
-    ).toEqual(FALLBACK_CHART_THRESHOLDS);
-  });
-
-  it("leaves the axis ceiling null until the server sends one, and for a 0", () => {
-    // A caller without glucose.read gets an empty thresholds DTO, ceiling 0.
-    expect(resolveChartThresholds({ glucoseYMax: 0 }).glucoseYMax).toBeNull();
-    expect(resolveChartThresholds({ high: 160 }).glucoseYMax).toBeNull();
-    expect(resolveChartThresholds(null).glucoseYMax).toBeNull();
-  });
-
-  it("keeps supplied 0 targets", () => {
-    expect(
-      resolveChartThresholds({ targetLow: 0, targetHigh: 0 })
-    ).toMatchObject({ targetLow: 0, targetHigh: 0 });
-  });
-
-  it("falls back entirely for null or undefined", () => {
-    expect(resolveChartThresholds(null)).toEqual(FALLBACK_CHART_THRESHOLDS);
-    expect(resolveChartThresholds(undefined)).toEqual(
+    expect(resolveChartThresholds({ veryLow: 0, low: 0, high: 0, veryHigh: 0 })).toEqual(
       FALLBACK_CHART_THRESHOLDS
     );
   });
 
+  it("keeps supplied 0 targets", () => {
+    expect(resolveChartThresholds({ targetLow: 0, targetHigh: 0 })).toMatchObject({
+      targetLow: 0,
+      targetHigh: 0,
+    });
+  });
+
+  it("falls back entirely when there is no set to read", () => {
+    expect(resolveChartThresholds()).toEqual(FALLBACK_CHART_THRESHOLDS);
+    expect(resolveChartThresholds({})).toEqual(FALLBACK_CHART_THRESHOLDS);
+  });
+
+  it("keeps thresholds that are not known apart from served ones with a cut missing", () => {
+    expect(resolveChartThresholds(null)).toBeNull();
+  });
+
   it("is what the dashboard chart carries", () => {
-    const supplied = { high: 160, glucoseYMax: 0, targetLow: 90 };
-    expect(transformChartData({ maxBasalRate: 0, maxIob: 0, minIob: 0, maxCob: 0, thresholds: supplied }).thresholds).toEqual(
-      resolveChartThresholds(supplied)
-    );
+    const supplied = { high: 160, targetLow: 90 };
+    expect(
+      transformChartData({ maxBasalRate: 0, maxIob: 0, minIob: 0, maxCob: 0, thresholds: supplied })
+        .thresholds
+    ).toEqual(resolveChartThresholds(supplied));
+  });
+});
+
+describe("glucoseAxisMax", () => {
+  it("keeps the very-high cut as the floor, with headroom", () => {
+    expect(glucoseAxisMax(120)).toBeCloseTo(250 * 1.05);
+    expect(glucoseAxisMax(250)).toBeCloseTo(250 * 1.05);
+  });
+
+  it("rises above the floor for a reading above it", () => {
+    expect(glucoseAxisMax(380)).toBeCloseTo(380 * 1.05);
+    expect(glucoseAxisMax(500)).toBeCloseTo(500 * 1.05);
+  });
+
+  it("takes a person's own very-high cut as the floor", () => {
+    expect(glucoseAxisMax(120, 300)).toBeCloseTo(300 * 1.05);
+    expect(glucoseAxisMax(320, 300)).toBeCloseTo(320 * 1.05);
+  });
+
+  it("is null without readings", () => {
+    expect(glucoseAxisMax(null)).toBeNull();
+    expect(glucoseAxisMax(undefined)).toBeNull();
+    expect(glucoseAxisMax(0)).toBeNull();
+  });
+});
+
+describe("glucoseAxisMaxOrFloor", () => {
+  it("is the padded very-high cut where there is nothing to size to", () => {
+    expect(glucoseAxisMaxOrFloor(null)).toBeCloseTo(250 * 1.05);
+  });
+
+  it("is the axis over the highest value otherwise", () => {
+    expect(glucoseAxisMaxOrFloor(120)).toBeCloseTo(250 * 1.05);
+    expect(glucoseAxisMaxOrFloor(380)).toBeCloseTo(380 * 1.05);
+  });
+});
+
+describe("highestGlucose", () => {
+  it("is the highest value, skipping the absent", () => {
+    expect(highestGlucose([90, null, 310, undefined, 140])).toBe(310);
+  });
+
+  it("is null for none", () => {
+    expect(highestGlucose([])).toBeNull();
+    expect(highestGlucose([null])).toBeNull();
   });
 });

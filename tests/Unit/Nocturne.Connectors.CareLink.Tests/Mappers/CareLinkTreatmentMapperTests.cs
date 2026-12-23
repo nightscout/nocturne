@@ -52,9 +52,13 @@ public class CareLinkTreatmentMapperTests
     {
         var data = Data(new CareLinkMarker
         {
-            Type = "INSULIN", DateTime = "2026-06-10T11:59:25", Id = 1,
-            BolusType = "FAST", ActivationType = "AUTOCORRECTION",
-            ProgrammedFastAmount = 0.3, DeliveredFastAmount = 0.3,
+            Type = "INSULIN",
+            DateTime = "2026-06-10T11:59:25",
+            Id = 1,
+            BolusType = "FAST",
+            ActivationType = "AUTOCORRECTION",
+            ProgrammedFastAmount = 0.3,
+            DeliveredFastAmount = 0.3,
         });
 
         var bolus = CareLinkTreatmentMapper.MapBoluses(data, NoOffset).Single();
@@ -70,9 +74,13 @@ public class CareLinkTreatmentMapperTests
     {
         var data = Data(new CareLinkMarker
         {
-            Type = "INSULIN", DateTime = "2026-06-10T11:59:25", Id = 5,
-            BolusType = bolusType, ActivationType = "MANUAL",
-            ProgrammedFastAmount = 1.0, DeliveredFastAmount = 1.0,
+            Type = "INSULIN",
+            DateTime = "2026-06-10T11:59:25",
+            Id = 5,
+            BolusType = bolusType,
+            ActivationType = "MANUAL",
+            ProgrammedFastAmount = 1.0,
+            DeliveredFastAmount = 1.0,
             ProgrammedExtendedAmount = 1.0,
             DeliveredExtendedAmount = 1.0,
             ProgrammedDuration = 120,
@@ -84,13 +92,60 @@ public class CareLinkTreatmentMapperTests
         bolus.Duration.Should().Be(120);
     }
 
+    [Theory]
+    [InlineData("SQUARE")]
+    [InlineData("DUAL")]
+    public void MapBoluses_OneStoppedEarly_KeepsTheTimeItsExtendedPartRan(string bolusType)
+    {
+        var data = Data(new CareLinkMarker
+        {
+            Type = "INSULIN",
+            DateTime = "2026-06-10T11:59:25",
+            Id = 5,
+            BolusType = bolusType,
+            ProgrammedFastAmount = 2.0,
+            DeliveredFastAmount = 2.0,
+            ProgrammedExtendedAmount = 4.0,
+            DeliveredExtendedAmount = 1.0,
+            ProgrammedDuration = 240,
+        });
+
+        CareLinkTreatmentMapper.MapBoluses(data, NoOffset).Single().Duration.Should().Be(60);
+    }
+
+    [Theory]
+    [InlineData("DUAL", 1.0, 2.0, 1.0)]
+    [InlineData("DUAL", null, 2.0, null)]
+    [InlineData("DUAL", 1.0, null, null)]
+    [InlineData("SQUARE", 1.0, 2.0, null)]
+    [InlineData("NORMAL", 1.0, 2.0, null)]
+    public void MapBoluses_KeepsThePartGivenAtOnce_OnlyOfADualBolusThatReportsIt(
+        string bolusType, double? fast, double? extended, double? expected)
+    {
+        var data = Data(new CareLinkMarker
+        {
+            Type = "INSULIN",
+            DateTime = "2026-06-10T11:59:25",
+            Id = 5,
+            BolusType = bolusType,
+            DeliveredFastAmount = fast,
+            DeliveredExtendedAmount = extended,
+            ProgrammedDuration = 120,
+        });
+
+        CareLinkTreatmentMapper.MapBoluses(data, NoOffset).Single().ImmediateInsulin.Should().Be(expected);
+    }
+
     [Fact]
     public void MapBoluses_SkipsMarkers_WithNoProgrammedOrDeliveredInsulin()
     {
         var data = Data(new CareLinkMarker
         {
-            Type = "INSULIN", DateTime = "2026-06-10T11:59:25", Id = 9,
-            ProgrammedFastAmount = 0, DeliveredFastAmount = 0,
+            Type = "INSULIN",
+            DateTime = "2026-06-10T11:59:25",
+            Id = 9,
+            ProgrammedFastAmount = 0,
+            DeliveredFastAmount = 0,
         });
 
         CareLinkTreatmentMapper.MapBoluses(data, NoOffset).Should().BeEmpty();
@@ -182,6 +237,32 @@ public class CareLinkTreatmentMapperTests
         bolus.Programmed.Should().Be(2.5);
     }
 
+    [Theory]
+    [InlineData("NORMAL", null, null)]
+    [InlineData("SQUARE", 0.0, null)]
+    [InlineData("DUAL", null, null)]
+    [InlineData("DUAL", 1.0, null)]
+    [InlineData("DUAL", null, 1.5)]
+    public void MapBoluses_LeavesTheProgrammedAmountUnknown_WhenAPartOfItIsMissing(
+        string bolusType, double? programmedFast, double? programmedExtended)
+    {
+        var data = Bolus(bolusType, deliveredFast: 1, deliveredExtended: 1.5, programmedFast, programmedExtended);
+
+        var bolus = CareLinkTreatmentMapper.MapBoluses(data, NoOffset).Should().ContainSingle().Subject;
+        bolus.Programmed.Should().BeNull();
+        bolus.Delivered.Should().Be(2.5);
+    }
+
+    [Fact]
+    public void MapBoluses_KeepsABolusStoppedAtZero_WhenOneProgrammedPartIsMissing()
+    {
+        var data = Bolus("DUAL", deliveredFast: 0, deliveredExtended: null, programmedFast: 1);
+
+        var bolus = CareLinkTreatmentMapper.MapBoluses(data, NoOffset).Should().ContainSingle().Subject;
+        bolus.Delivered.Should().Be(0);
+        bolus.Programmed.Should().BeNull();
+    }
+
     [Fact]
     public void MapBoluses_SkipsMarker_WhoseDeliveredAmountIsZeroAndNothingWasProgrammed()
     {
@@ -268,7 +349,10 @@ public class CareLinkTreatmentMapperTests
     {
         var data = Data(new CareLinkMarker
         {
-            Type = "MEAL", DateTime = "2026-06-10T12:19:35", Amount = 40, Index = 5,
+            Type = "MEAL",
+            DateTime = "2026-06-10T12:19:35",
+            Amount = 40,
+            Index = 5,
         });
 
         var carbs = CareLinkTreatmentMapper.MapCarbIntakes(data, NoOffset);
@@ -349,9 +433,13 @@ public class CareLinkTreatmentMapperTests
     {
         CareLinkMarker MakeAt(int index) => new()
         {
-            Type = "INSULIN", DateTime = "2026-06-10T11:59:25", Id = 120,
-            BolusType = "FAST", ActivationType = "MANUAL",
-            ProgrammedFastAmount = 0.8, DeliveredFastAmount = 0.8,
+            Type = "INSULIN",
+            DateTime = "2026-06-10T11:59:25",
+            Id = 120,
+            BolusType = "FAST",
+            ActivationType = "MANUAL",
+            ProgrammedFastAmount = 0.8,
+            DeliveredFastAmount = 0.8,
             Index = index,
         };
 
@@ -397,7 +485,10 @@ public class CareLinkTreatmentMapperTests
     {
         CareLinkMarker MakeAt(int index) => new()
         {
-            Type = "MEAL", DateTime = "2026-06-10T12:19:35", Amount = 40, Index = index,
+            Type = "MEAL",
+            DateTime = "2026-06-10T12:19:35",
+            Amount = 40,
+            Index = index,
         };
 
         var atZero = CareLinkTreatmentMapper.MapCarbIntakes(Data(MakeAt(0)), NoOffset).Single();

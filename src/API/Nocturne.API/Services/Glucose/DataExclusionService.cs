@@ -1,4 +1,5 @@
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 
 namespace Nocturne.API.Services.Glucose;
@@ -16,6 +17,7 @@ public sealed class DataExclusionService(IStateSpanService stateSpans) : IDataEx
         long startMills,
         long endMills,
         string source,
+        WriteOrigin origin,
         IReadOnlyDictionary<string, object>? metadata = null,
         CancellationToken cancellationToken = default)
     {
@@ -28,11 +30,12 @@ public sealed class DataExclusionService(IStateSpanService stateSpans) : IDataEx
             EndTimestamp = endMills.ToUtcDateTime(),
             Source = source,
             Metadata = metadata is null ? null : new Dictionary<string, object>(metadata),
-        }, cancellationToken);
+        }, origin, cancellationToken);
     }
 
     public async Task<StateSpan?> UpdateMarkAsync(
-        string id, long startMills, long endMills, CancellationToken cancellationToken = default)
+        string id, long startMills, long endMills, WriteOrigin origin,
+        CancellationToken cancellationToken = default)
     {
         ThrowIfEmpty(startMills, endMills);
         if (await FindMarkAsync(id, cancellationToken) is not { } mark)
@@ -40,12 +43,12 @@ public sealed class DataExclusionService(IStateSpanService stateSpans) : IDataEx
 
         mark.StartTimestamp = startMills.ToUtcDateTime();
         mark.EndTimestamp = endMills.ToUtcDateTime();
-        return await stateSpans.UpdateStateSpanAsync(id, mark, cancellationToken);
+        return await stateSpans.UpdateStateSpanAsync(id, mark, origin, cancellationToken);
     }
 
-    public async Task<bool> DeleteMarkAsync(string id, CancellationToken cancellationToken = default) =>
+    public async Task<bool> DeleteMarkAsync(string id, WriteOrigin origin, CancellationToken cancellationToken = default) =>
         await FindMarkAsync(id, cancellationToken) is not null
-        && await stateSpans.DeleteStateSpanAsync(id, cancellationToken);
+        && (await stateSpans.DeleteStateSpanAsync(id, origin, cancellationToken)).Count > 0;
 
     private async Task<StateSpan?> FindMarkAsync(string id, CancellationToken cancellationToken)
     {

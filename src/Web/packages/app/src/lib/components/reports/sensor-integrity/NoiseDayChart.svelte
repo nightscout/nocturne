@@ -8,7 +8,7 @@
   import { scaleLinear } from "d3-scale";
   import { curveMonotoneX } from "d3-shape";
   import { ClusterConfidence } from "#lib/api/index.js";
-  import { patternClass } from "@nocturne/charts/core";
+  import { glucoseAxisMax, highestGlucose, patternClass } from "@nocturne/charts/core";
   import type { DayBucket } from "./buckets";
   import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
   import { confidenceKey } from "./format.svelte";
@@ -18,10 +18,13 @@
 
   interface Props {
     bucket: DayBucket;
-    /** Glucose reference thresholds (mg/dL). */
-    thresholds?: { low: number; high: number };
-    /** Shared y-axis max so rows are comparable. */
-    yMax?: number;
+    /**
+     * Glucose reference thresholds (mg/dL); while neither these nor the tenant's are known, no
+     * line.
+     */
+    thresholds?: { low: number; high: number } | null;
+    /** Shared y-axis max so rows are comparable; the day's own when absent. */
+    yMax?: number | null;
     /** Expanded view: taller, with reading points and an hour axis. */
     detailed?: boolean;
   }
@@ -35,7 +38,11 @@
 
   const tenantThresholds = tenantChartThresholds();
   const thresholds = $derived(suppliedThresholds ?? tenantThresholds.current);
-  const yMax = $derived(suppliedYMax ?? tenantThresholds.current.glucoseYMax);
+  const yMax = $derived(
+    suppliedYMax !== undefined
+      ? suppliedYMax
+      : glucoseAxisMax(highestGlucose(bucket.points.map((p) => p.y)))
+  );
 
   const yMin = 40;
 
@@ -79,7 +86,7 @@
         {/each}
 
         <!-- Low/high reference lines -->
-        {#each [thresholds.low, thresholds.high] as level (level)}
+        {#each thresholds ? [thresholds.low, thresholds.high] : [] as level (level)}
           <Line
             x1={0}
             x2={context.width}

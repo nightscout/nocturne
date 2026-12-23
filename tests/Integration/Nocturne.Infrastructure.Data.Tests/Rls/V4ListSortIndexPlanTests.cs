@@ -12,8 +12,8 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// <c>ix_sensor_glucose_tenant_visible_timestamp_id</c> answers by reading n index entries. The
 /// latest-before read on a snapshot table walks <c>ix_pump_snapshots_tenant_timestamp_id</c> the same
 /// way, and so does a meter glucose or calibration list. The query the repository sends is captured and
-/// explained as <c>nocturne_app</c>. The read tenant is older than four others, so walking the
-/// cross-tenant timestamp index would skip their rows.
+/// explained as <c>nocturne_app</c>. The read tenant is older than four others, so an index on
+/// the timestamp alone would be walked past their rows.
 /// <para>
 /// These tables also carry <c>ix_&lt;table&gt;_tenant_timestamp_id_any</c>, the same columns without the
 /// <c>deleted_at</c> filter. While no row is deleted the two hold the same entries and cost the same,
@@ -41,8 +41,8 @@ public class V4ListSortIndexPlanTests(RlsCompletenessFixture fx)
                 var repository = new SensorGlucoseRepository(
                     factory,
                     new Mock<IDuplicateLinker>().Object,
-                    new Mock<IAuditContext>().Object,
-                    NullLogger<SensorGlucoseRepository>.Instance);
+                    new TestAuditActor(),
+                    NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System);
                 (await repository.GetAsync(null, null, null, null, Limit, 0, descending: true))
                     .Should().HaveCount(Limit);
             });
@@ -57,7 +57,7 @@ public class V4ListSortIndexPlanTests(RlsCompletenessFixture fx)
             async (factory, now) =>
             {
                 var repository = new PumpSnapshotRepository(
-                    factory, new Mock<IAuditContext>().Object, NullLogger<PumpSnapshotRepository>.Instance);
+                    factory, new TestAuditActor(), NullLogger<PumpSnapshotRepository>.Instance);
                 (await repository.GetTimelineAsync(now, now)).Should().NotBeEmpty();
             },
             otherTenantsValues: $"gen_random_uuid(), @tid, now() - make_interval(mins => g), 'aaps', {SomeDeleted}, now(), now()");
@@ -73,7 +73,7 @@ public class V4ListSortIndexPlanTests(RlsCompletenessFixture fx)
             $"ix_{table}_tenant_timestamp_id",
             async (factory, _) =>
             {
-                var audit = new Mock<IAuditContext>().Object;
+                var audit = new TestAuditActor();
                 var listed = table == "meter_glucose"
                     ? (await new MeterGlucoseRepository(factory, audit, NullLogger<MeterGlucoseRepository>.Instance)
                         .GetAsync(null, null, null, null, Limit, 0, descending: true)).Count()
@@ -100,10 +100,7 @@ public class V4ListSortIndexPlanTests(RlsCompletenessFixture fx)
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
-        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(capture)
-            .Options) { TenantId = tenant };
+        await using var ctx = TestContexts.ContextOver(conn, tenant, capture);
 
         await read(new TestNocturneDbContextFactory(ctx), DateTime.UtcNow.AddMinutes(1));
 

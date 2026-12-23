@@ -1,5 +1,7 @@
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.V4;
@@ -13,6 +15,7 @@ namespace Nocturne.API.Services.V4;
 /// cut. Each page is read on its own and written in its own short transaction, which locks only the spans it
 /// restores. A second run finds every restored span at its end and writes nothing.
 /// </remarks>
+[WriteBackEffect(WriteBackEffect.ChangesSentDoseOrTimeLocally, "Gives back their end_timestamp to treatment override spans a device status ended early (RestoreCutTreatmentOverridesAsync, WriteOrigin.Backfill), so a span's end and duration change. No identity column.")]
 internal sealed class RestoreCutTreatmentOverridesJob(
     ILogger<RestoreCutTreatmentOverridesJob> logger, int pagesPerRun = RestoreCutTreatmentOverridesJob.PagesPerRun)
     : IScheduledJob
@@ -35,7 +38,7 @@ internal sealed class RestoreCutTreatmentOverridesJob(
         var (restored, unproven) = (0, 0);
         for (var pages = 0; pages < pagesPerRun; pages++)
         {
-            var page = await store.RestoreCutTreatmentOverridesAsync(after, TenantSweepPaging.PageSize, ct);
+            var page = await store.RestoreCutTreatmentOverridesAsync(after, TenantSweepPaging.PageSize, WriteOrigin.Backfill, ct);
             (restored, unproven) = (restored + page.Restored, unproven + page.Unproven);
             if (page.Last is not { } last)
             {
@@ -58,6 +61,6 @@ internal sealed class RestoreCutTreatmentOverridesJob(
 
         logger.LogInformation(
             "Restored the end of {Restored} treatment override span(s) a device status ended early, and left {Unproven} that end before their duration but not on a device status, for tenant {TenantId}",
-            restored, unproven, run.Tenant!.TenantId);
+            restored, unproven, run.RequiredTenant.TenantId);
     }
 }

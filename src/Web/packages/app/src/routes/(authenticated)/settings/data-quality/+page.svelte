@@ -5,7 +5,7 @@
   import { patchDataQualitySettings } from "#lib/api/generated/uiSettings.generated.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
-  import { SETTINGS_LOAD_FAILED } from "#lib/api/ui-settings-messages.js";
+  import { settingsLoadFailed } from "#lib/api/ui-settings-messages.svelte.js";
   import {
     Card,
     CardContent,
@@ -102,7 +102,7 @@
       <CardContent class="flex items-center gap-3 py-6">
         <AlertCircle class="h-5 w-5 text-destructive" />
         <p class="font-medium">
-          {remoteErrorMessage(settingsQuery.error, SETTINGS_LOAD_FAILED)}
+          {remoteErrorMessage(settingsQuery.error, settingsLoadFailed())}
         </p>
       </CardContent>
     </Card>
@@ -182,7 +182,8 @@
             id="compression-low-detection"
             checked={detectionEnabled}
             onCheckedChange={(checked: boolean) =>
-              save({ compressionLowDetection: { enabled: checked } })}
+              save({ compressionLowDetection: { enabled: checked } })
+            }
           />
         </div>
 
@@ -220,7 +221,8 @@
             id="sensor-change-detection"
             checked={sensorChangeDetectionEnabled}
             onCheckedChange={(checked: boolean) =>
-              save({ sensorChangeDetection: { enabled: checked } })}
+              save({ sensorChangeDetection: { enabled: checked } })
+            }
           />
         </div>
 

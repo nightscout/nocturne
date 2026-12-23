@@ -44,6 +44,21 @@ public class ScheduleRepositoryBatchReadTests
     }
 
     [Fact]
+    public async Task ProfileNames_AreEachNameOnceEvenWhenItHoldsManyVersions()
+    {
+        using var scope = await _fx.BeginTenantScopeAsync(Guid.NewGuid());
+        var repo = scope.ServiceProvider.GetRequiredService<IBasalScheduleRepository>();
+        await repo.BulkCreateAsync(
+        [
+            Schedule("Day", T0, "day-old"),
+            Schedule("Day", T0.AddHours(2), "day-new"),
+            Schedule("Night", T0, "night"),
+        ], WriteOrigin.Live, CancellationToken.None);
+
+        (await repo.GetProfileNamesAsync()).Should().Equal("Day", "Night");
+    }
+
+    [Fact]
     public async Task NewestByProfileNames_BreaksATimestampTieByTheGreaterId_AsTheNameLookupDoes()
     {
         using var scope = await _fx.BeginTenantScopeAsync(Guid.NewGuid());

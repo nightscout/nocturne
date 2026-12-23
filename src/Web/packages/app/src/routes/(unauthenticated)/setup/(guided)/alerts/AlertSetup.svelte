@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import { resolve } from "$app/paths";
+  import { page } from "$app/state";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import BellRing from "@lucide/svelte/icons/bell-ring";
   import Check from "@lucide/svelte/icons/check";
@@ -61,7 +62,7 @@
 
   // A test alert reaches this page the way a real alert reaches the app: as an alert on the
   // owner's account that the page raises as a system notification.
-  onMount(listenForAlertNotifications);
+  onMount(() => listenForAlertNotifications(() => page.data.effectivePermissions));
 
   const caregiver = $derived(status.routing === AlertRouting.ToYouAsCaregiver);
   const unitLabel = $derived(getUnitLabel(status.glucoseUnits === "mmol" ? "mmol" : "mg/dl"));
@@ -180,9 +181,9 @@
 {#if status.routing === AlertRouting.LeftForRecipient}
   <Alert.Root data-testid="alerts-left-for-recipient">
     <Info />
-    <Alert.Description
-      >The person you hand this over to will choose where alerts go</Alert.Description
-    >
+    <Alert.Description>
+      The person you hand this over to will choose where alerts go
+    </Alert.Description>
   </Alert.Root>
 {:else}
   <div class="flex flex-col gap-8">
@@ -274,7 +275,11 @@
         </p>
       {/if}
       {#if elsewhere}
-        <ChannelsSection bind:channels kinds={status.channelTypesOffered ?? []} />
+        <ChannelsSection
+          bind:channels
+          kinds={status.channelTypesOffered ?? []}
+          requirement={status.relayRequirement}
+        />
         <Button
           variant="link-underlined"
           size="inline"
@@ -372,7 +377,7 @@
                 {#if delivery.status === "delivered"}
                   Nocturne sent it.
                 {:else if delivery.status === "failed"}
-                  Nocturne could not send it{delivery.lastError ? ` (${delivery.lastError})` : ""}.
+                  Nocturne could not send it.
                 {:else}
                   still sending.
                 {/if}
@@ -421,8 +426,10 @@
             to set up their own way to be alerted, such as Telegram or WhatsApp, in
             <a
               class="text-primary underline underline-offset-4"
-              href={resolve("/(authenticated)/alerts")}>Alerts</a
-            >.
+              href={resolve("/(authenticated)/alerts")}
+            >
+              Alerts
+            </a>.
           </p>
         {:else}
           <p class="text-sm text-muted-foreground">

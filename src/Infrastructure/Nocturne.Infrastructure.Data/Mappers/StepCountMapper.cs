@@ -1,5 +1,4 @@
 using Nocturne.Core.Models;
-using Nocturne.Infrastructure.Data.Common;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.Mappers;
@@ -17,7 +16,7 @@ public static class StepCountMapper
         return new StepCountEntity
         {
             Id = RecordIdKey.ParseIdToGuid(stepCount.Id),
-            OriginalId = MongoIdUtils.IsValidMongoId(stepCount.Id) ? stepCount.Id : null,
+            OriginalId = MongoObjectId.IsObjectIdAnyCase(stepCount.Id) ? stepCount.Id : null,
             Timestamp = stepCount.Timestamp,
             Metric = stepCount.Metric,
             Source = stepCount.Source,

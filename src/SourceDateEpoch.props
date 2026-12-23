@@ -1,0 +1,10 @@
+<Project>
+  <!-- A build with SOURCE_DATE_EPOCH set is an image whose digest follows its contents (the digest
+       rule in .github/workflows/docker-publish.yml). The properties reach every project the image
+       publishes, since the environment does. -->
+  <PropertyGroup Condition="'$(SOURCE_DATE_EPOCH)' != ''">
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <EnableSourceLink>false</EnableSourceLink>
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+  </PropertyGroup>
+</Project>

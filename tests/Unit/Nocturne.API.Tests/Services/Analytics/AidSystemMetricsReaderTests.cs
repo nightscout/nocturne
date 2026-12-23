@@ -3,6 +3,7 @@ using Moq;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.AidDetection;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -52,6 +53,123 @@ public class AidSystemMetricsReaderTests
         metrics.AidActivePercent.Should().BeNull();
     }
 
+    [Fact]
+    public async Task ReadRecordsAsync_ReadsTheTargetRangeAtTheWindowsEnd()
+    {
+        var schedule = new TargetRangeSchedule
+        {
+            Entries = [new TargetRangeEntry { Low = 90, High = 130 }, new TargetRangeEntry { Low = 70, High = 150 }],
+        };
+        var targets = new Mock<ITargetRangeResolver>();
+        targets.Setup(r => r.FindPermanentScheduleAsync(WindowEnd.ToMills(), It.IsAny<CancellationToken>())).ReturnsAsync(schedule);
+
+        var (records, _) = await Reader(targets.Object).ReadRecordsAsync(WindowStart, WindowEnd, aidUseOnly: false, CancellationToken.None);
+
+        records.TargetLow.Should().Be(70);
+        records.TargetHigh.Should().Be(150);
+    }
+
+    [Fact]
+    public async Task ReadRecordsAsync_WithAScheduleOfNoEntries_LeavesTheTargetRangeOut()
+    {
+        var targets = new Mock<ITargetRangeResolver>();
+        targets
+            .Setup(r => r.FindPermanentScheduleAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TargetRangeSchedule());
+
+        var (records, _) = await Reader(targets.Object).ReadRecordsAsync(WindowStart, WindowEnd, aidUseOnly: false, CancellationToken.None);
+
+        records.TargetLow.Should().BeNull();
+        records.TargetHigh.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ReadRecordsAsync_WhenTheStoreFails_LeavesTheTargetRangeOut()
+    {
+        var targets = new Mock<ITargetRangeResolver>();
+        targets
+            .Setup(r => r.FindPermanentScheduleAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new Npgsql.NpgsqlException("connection refused"));
+
+        var (records, _) = await Reader(targets.Object).ReadRecordsAsync(WindowStart, WindowEnd, aidUseOnly: false, CancellationToken.None);
+
+        records.TargetLow.Should().BeNull();
+        records.TargetHigh.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(typeof(InvalidOperationException))]
+    [InlineData(typeof(OperationCanceledException))]
+    public async Task ReadRecordsAsync_WhenTheReadFailsAnotherWay_Throws(Type failure)
+    {
+        var targets = new Mock<ITargetRangeResolver>();
+        targets
+            .Setup(r => r.FindPermanentScheduleAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync((Exception)Activator.CreateInstance(failure)!);
+
+        var read = () => Reader(targets.Object).ReadRecordsAsync(WindowStart, WindowEnd, aidUseOnly: false, CancellationToken.None);
+
+        (await read.Should().ThrowAsync<Exception>()).Which.Should().BeOfType(failure);
+    }
+
+    [Fact]
+    public async Task Calculate_CountsSiteChangesAsTheSiteChangeReportDoes()
+    {
+        DeviceEvent Event(int hours, DeviceEventType type) => new() { Timestamp = WindowStart.AddHours(hours), EventType = type };
+        DeviceEvent[] events =
+        [
+            Event(0, DeviceEventType.PodChange),
+            Event(1, DeviceEventType.PodActivated),
+            Event(72, DeviceEventType.SiteChange),
+            Event(73, DeviceEventType.SiteChange),
+            Event(100, DeviceEventType.SensorStart),
+            Event(144, DeviceEventType.CannulaChange),
+        ];
+        var reader = Reader(Mock.Of<ITargetRangeResolver>());
+        var end = WindowStart.AddDays(7);
+        var (records, clock) = await reader.ReadRecordsAsync(WindowStart, end, aidUseOnly: false, CancellationToken.None);
+
+        var metrics = reader.Calculate(records with { DeviceEvents = events }, WindowStart, end, clock);
+
+        metrics.SiteChangeCount.Should().Be(3);
+        new StatisticsService(TimeProvider.System).CalculateSiteChangeImpact([], events).SiteChangeCount.Should().Be(3);
+    }
+
+    private static AidSystemMetricsReader Reader(ITargetRangeResolver targets)
+    {
+        var patientDevices = new Mock<IPatientDeviceRepository>();
+        patientDevices
+            .Setup(r => r.GetByDateRangeAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var snapshots = new Mock<IApsSnapshotRepository>();
+        snapshots
+            .Setup(r => r.GetLoopCyclesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var tempBasals = new Mock<ITempBasalRepository>();
+        tempBasals
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), It.IsAny<int>(),
+                It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var events = new Mock<IDeviceEventRepository>();
+        events
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), It.IsAny<int>(),
+                It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var glucose = new Mock<ISensorGlucoseRepository>();
+        glucose
+            .Setup(r => r.GetForAnalyticsAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), It.IsAny<int>(),
+                It.IsAny<bool>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
+                It.IsAny<CancellationToken>(), It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()))
+            .ReturnsAsync([]);
+
+        return new AidSystemMetricsReader(
+            patientDevices.Object, snapshots.Object, tempBasals.Object, events.Object, glucose.Object, targets,
+            Mock.Of<IStatisticsService>(), new AidMetricsService([new TbrBasedStrategy()]), DeviceDateClockDoubles.Utc(), Microsoft.Extensions.Logging.Abstractions.NullLogger<AidSystemMetricsReader>.Instance);
+    }
+
     private static async Task<AidSystemMetrics> ReadAsync(IReadOnlyList<TempBasal> stored)
     {
         var patientDevices = new Mock<IPatientDeviceRepository>();
@@ -98,11 +216,9 @@ public class AidSystemMetricsReaderTests
             tempBasals.Object,
             events.Object,
             glucose.Object,
-            Mock.Of<ITargetRangeScheduleRepository>(),
-            Mock.Of<IActiveProfileResolver>(),
+            Mock.Of<ITargetRangeResolver>(),
             Mock.Of<IStatisticsService>(),
             new AidMetricsService([new TbrBasedStrategy()]),
-            DeviceDateClockDoubles.Utc(),
-            TimeProvider.System).ReadAsync(WindowStart, WindowEnd, CancellationToken.None);
+            DeviceDateClockDoubles.Utc(), Microsoft.Extensions.Logging.Abstractions.NullLogger<AidSystemMetricsReader>.Instance).ReadAsync(WindowStart, WindowEnd, CancellationToken.None);
     }
 }

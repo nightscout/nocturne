@@ -15,6 +15,7 @@ using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories.Health;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Infrastructure.Data.Tests.Rls;
@@ -290,6 +291,47 @@ public class ClampedV4RecordUpsertTests(RlsCompletenessFixture fx) : IAsyncLifet
             .CorrelationId.Should().Be(batch);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SyncKey_VisibleRow_TakesAMemberOfItsGroupTheClampHidesAlong(bool batch)
+    {
+        var stored = Guid.CreateVersion7();
+        var sent = Guid.CreateVersion7();
+        var bolusAt = Truncated(DateTime.UtcNow.AddHours(-23));
+        var key = $"bolus-{batch}";
+        await using (var owner = await OwnerAsync())
+        {
+            owner.Boluses.Add(new BolusEntity
+            {
+                Id = Guid.CreateVersion7(), Timestamp = bolusAt, Insulin = 4, DataSource = "pump", SyncIdentifier = key,
+                CorrelationId = stored,
+            });
+            owner.CarbIntakes.Add(new CarbIntakeEntity
+            {
+                Id = Guid.CreateVersion7(), Timestamp = bolusAt.AddHours(-2), Carbs = 25, CorrelationId = stored,
+            });
+            await owner.SaveChangesAsync();
+        }
+        await using var scope = ClampedScope();
+        var boluses = new BolusRepository(
+            Factory(scope), Mock.Of<IDuplicateLinker>(), new SystemAuditContext(), NullLogger<BolusRepository>.Instance);
+        var again = new Bolus
+        {
+            Timestamp = bolusAt, Insulin = 4, DataSource = "pump", SyncIdentifier = key, CorrelationId = sent,
+        };
+
+        if (batch)
+            await boluses.BulkCreateAsync([again], WriteOrigin.Live);
+        else
+            await boluses.UpsertAsync(again, WriteOrigin.Live);
+
+        await using var check = await OwnerAsync();
+        (await check.Boluses.AsNoTracking().SingleAsync(b => b.SyncIdentifier == key)).CorrelationId.Should().Be(sent);
+        (await check.CarbIntakes.AsNoTracking().CountAsync(c => c.CorrelationId == sent)).Should().Be(1);
+        (await check.CarbIntakes.AsNoTracking().CountAsync(c => c.CorrelationId == stored)).Should().Be(0);
+    }
+
     [Fact]
     public async Task SyncKey_UpsertTargets_HoldTheStoredTimeOfAHiddenRowTheWriteMoves()
     {
@@ -357,12 +399,12 @@ public class ClampedV4RecordUpsertTests(RlsCompletenessFixture fx) : IAsyncLifet
         await using var scope = ClampedScope();
 
         var extras = await new DeviceStatusExtrasRepository(
-                Factory(scope), Mock.Of<IAuditContext>(), NullLogger<DeviceStatusExtrasRepository>.Instance)
+                Factory(scope), new TestAuditActor(), NullLogger<DeviceStatusExtrasRepository>.Instance)
             .BulkCreateAsync(
                 [new DeviceStatusExtras { CorrelationId = correlationId, Timestamp = timestamp, Extras = new() { ["a"] = 2 } }],
                 WriteOrigin.Live);
         var reports = await new SensorStateReportRepository(
-                Factory(scope), Mock.Of<IAuditContext>(), NullLogger<SensorStateReportRepository>.Instance, _published)
+                Factory(scope), new TestAuditActor(), NullLogger<SensorStateReportRepository>.Instance, _published)
             .BulkCreateAsync(
                 [new SensorStateReport
                 {
@@ -456,11 +498,11 @@ public class ClampedV4RecordUpsertTests(RlsCompletenessFixture fx) : IAsyncLifet
         new(value.Ticks - value.Ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
 
     private SensorGlucoseRepository SensorGlucose(AsyncServiceScope scope) => new(
-        Factory(scope), Mock.Of<IDuplicateLinker>(), Mock.Of<IAuditContext>(),
-        NullLogger<SensorGlucoseRepository>.Instance, _published, _projected);
+        Factory(scope), Mock.Of<IDuplicateLinker>(), new TestAuditActor(),
+        NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System, _published, _projected);
 
     private MeterGlucoseRepository MeterGlucose(AsyncServiceScope scope) => new(
-        Factory(scope), Mock.Of<IAuditContext>(), NullLogger<MeterGlucoseRepository>.Instance, _published, _projected);
+        Factory(scope), new TestAuditActor(), NullLogger<MeterGlucoseRepository>.Instance, _published, _projected);
 
     private ValueTask<NocturneDbContext> OwnerAsync() =>
         _provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(_tenant);

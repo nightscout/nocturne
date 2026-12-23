@@ -232,7 +232,7 @@ internal sealed class TreatmentsDataset : ReportDataset<TreatmentsParameters>
             .. records.Boluses.Select(b => new Record(b.Mills, ReportTreatmentType.Bolus, Insulin: b.Insulin, Automatic: b.Automatic,
                 Detail: b.BolusType?.ToString())),
             .. records.CarbIntakes.Select(c => new Record(c.Mills, ReportTreatmentType.Carbs, Carbs: c.Carbs)),
-            .. records.TempBasals.Select(t => new Record(t.StartMills, ReportTreatmentType.TempBasal, Rate: t.Rate,
+            .. records.TempBasals.Select(t => new Record(t.StartMills, ReportTreatmentType.TempBasal, Rate: t.DeliveredRate(),
                 DurationMinutes: Minutes(t.StartTimestamp, t.EndTimestamp), Detail: t.Origin.ToString())),
             .. records.Notes.Select(n => new Record(n.Mills, ReportTreatmentType.Note, Detail: Cut(n.Text))),
             .. records.Overrides.Select(s => new Record(s.StartMills, ReportTreatmentType.Override,
@@ -296,9 +296,8 @@ internal sealed class TreatmentsDataset : ReportDataset<TreatmentsParameters>
 
     private static double? Minutes(DateTime start, DateTime? end) => end is { } e ? (e - start).TotalMinutes : null;
 
-    private static string? Cut(string? text) =>
-        string.IsNullOrWhiteSpace(text) ? null
-        : text.Trim() is var t && t.Length > MaxDetailLength ? t[..MaxDetailLength] + "..." : text.Trim();
+    internal static string? Cut(string? text) =>
+        string.IsNullOrWhiteSpace(text) ? null : ColumnText.Cut(text.Trim(), MaxDetailLength);
 
     /// <summary>Each kind asked for, counted, with the insulin or carbs in all as the note.</summary>
     internal static IReadOnlyList<ReportFact> FactsOf(IReadOnlyList<Record> records, IReadOnlySet<ReportTreatmentType> kinds)

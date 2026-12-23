@@ -25,7 +25,7 @@ namespace Nocturne.API.Tests.Integration;
 [Trait("Category", "Integration")]
 public class NotificationsIntegrationTests : ApiIntegrationTestBase
 {
-    private const string TestType = "integration_test";
+    private const InAppNotificationType TestType = InAppNotificationType.ExternalOperator;
 
     /// <summary>The owner the api-secret client authenticates as; notifications are per subject.</summary>
     private string OwnerUserId => Fixture.OwnerSubjectId.ToString();
@@ -122,7 +122,7 @@ public class NotificationsIntegrationTests : ApiIntegrationTestBase
         // Assert
         var fetched = notifications.Should().ContainSingle(n => n.Id == created.Id).Subject;
         fetched.Title.Should().Be("Integration test notification");
-        fetched.Type.Should().Be(TestType);
+        fetched.Type.Should().Be(TestType.ToWireString());
         fetched.Urgency.Should().Be(NotificationUrgency.Warn);
     }
 
@@ -134,9 +134,9 @@ public class NotificationsIntegrationTests : ApiIntegrationTestBase
     public async Task ATypeTurnedOffLeavesTheBellButStaysListed()
     {
         var due = await WithServiceAsync(s => s.CreateNotificationAsync(
-            OwnerUserId, InAppNotificationType.MealMatchingSuggestedMatch.ToWireString(), "Change site"));
+            OwnerUserId, InAppNotificationType.MealMatchingSuggestedMatch, "Change site"));
         var approved = await WithServiceAsync(s => s.CreateNotificationAsync(
-            OwnerUserId, InAppNotificationType.MembershipApproved.ToWireString(), "Approved"));
+            OwnerUserId, InAppNotificationType.MembershipApproved, "Approved"));
         using var owner = await OwnerSessionClientAsync();
 
         var off = await owner.PutAsJsonAsync(
@@ -227,7 +227,7 @@ public class NotificationsIntegrationTests : ApiIntegrationTestBase
         (await ArchiveReasonAsync(created.Id)).Should().Be(NotificationArchiveReason.Dismissed);
     }
 
-    private const string MealMatchType = "meal_matching.suggested_match";
+    private const InAppNotificationType MealMatchType = InAppNotificationType.MealMatchingSuggestedMatch;
 
     private async Task<Guid> SeedFoodEntryAsync(
         ConnectorFoodEntryStatus status = ConnectorFoodEntryStatus.Pending,

@@ -58,7 +58,6 @@ public static class ConnectorEnvironmentVariables
     /// <summary>
     /// Glucose display unit: "mg/dl" or "mmol".
     /// </summary>
-    /// <seealso cref="ConnectorDefaults.DisplayUnits"/>
     public const string DisplayUnits = "DISPLAY_UNITS";
 
     /// <summary>
@@ -296,16 +295,6 @@ public static class ConnectorEnvironmentVariables
     public const string MyLifeEnableMealCarbConsolidation = "CONNECT_MYLIFE_ENABLE_MEAL_CARB_CONSOLIDATION";
 
     /// <summary>
-    /// When "true", consolidates rapid temp basal changes into single treatment records.
-    /// </summary>
-    public const string MyLifeEnableTempBasalConsolidation = "CONNECT_MYLIFE_ENABLE_TEMP_BASAL_CONSOLIDATION";
-
-    /// <summary>
-    /// Time window in minutes within which consecutive temp basal changes are consolidated.
-    /// </summary>
-    public const string MyLifeTempBasalConsolidationWindowMinutes = "CONNECT_MYLIFE_TEMP_BASAL_CONSOLIDATION_WINDOW_MINUTES";
-
-    /// <summary>
     /// Numeric platform identifier sent as the appPlatform argument of the MyLife Login
     /// SOAP request. Defaults to 2.
     /// </summary>
@@ -392,11 +381,6 @@ public static class ConnectorDefaults
     /// Default bind address (all interfaces).
     /// </summary>
     public const string Hostname = "0.0.0.0";
-
-    /// <summary>
-    /// Default glucose display unit.
-    /// </summary>
-    public const string DisplayUnits = "mmol";
 
     /// <summary>
     /// Default time format (24-hour clock).

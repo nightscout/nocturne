@@ -13,11 +13,9 @@ internal static class AlertPayloads
         Guid instanceId,
         TenantAlertContext? tenant,
         int activeExcursionCount,
-        DateTime now,
-        IReadOnlyList<AlertMetPoint>? metBy = null) => new()
+        DateTime now) => new()
     {
         AlertType = rule.ConditionType,
-        MetBy = metBy is { Count: > 0 } ? metBy : null,
         RuleName = rule.Name,
         GlucoseValue = context.LatestValue,
         Trend = null,
@@ -34,7 +32,8 @@ internal static class AlertPayloads
     /// <summary>
     /// The notice that a rule cannot be evaluated, or with <paramref name="kind"/>
     /// <see cref="AlertPayloadKind.PartlyUnevaluable"/> that part of it cannot: no glucose value or
-    /// trend. The condition type is null for a rule whose stored one is not a member.
+    /// trend. The condition type is null for a rule whose stored one is not a member. A
+    /// <see cref="AlertPayloadKind.ForecastOff"/> notice names the setting in <paramref name="missingSetting"/>.
     /// </summary>
     public static AlertPayload Unevaluable(
         string ruleName,
@@ -46,7 +45,8 @@ internal static class AlertPayloads
         TenantAlertContext? tenant,
         int activeExcursionCount,
         DateTime now,
-        AlertPayloadKind kind = AlertPayloadKind.Unevaluable) => new()
+        AlertPayloadKind kind = AlertPayloadKind.Unevaluable,
+        MissingTherapySetting? missingSetting = null) => new()
     {
         Kind = kind,
         AlertType = conditionType,
@@ -61,6 +61,7 @@ internal static class AlertPayloads
         SubjectName = SubjectNameOf(tenant),
         ActiveExcursionCount = activeExcursionCount,
         Severity = severity,
+        MissingSetting = missingSetting,
     };
 
     /// <summary>

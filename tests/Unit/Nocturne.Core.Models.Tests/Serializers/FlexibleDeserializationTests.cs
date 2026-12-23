@@ -117,6 +117,40 @@ public class FlexibleDeserializationTests
     // and one unrepresentable value must never fail the payload around it
     // ========================================================================
 
+    [Theory]
+    [InlineData("\"0,8\"", true)]
+    [InlineData("\"NaN\"", true)]
+    [InlineData("1e999", true)]
+    [InlineData("true", true)]
+    [InlineData("{\"a\":1}", true)]
+    [InlineData("[1]", true)]
+    [InlineData("null", false)]
+    [InlineData("\" \"", false)]
+    [InlineData("\"0.8\"", false)]
+    [InlineData("0", false)]
+    public void ARateOrDurationThatIsThereAndIsNotANumber_IsMarkedUnread(string value, bool unread)
+    {
+        var treatment = JsonSerializer.Deserialize<Treatment>($$"""{"rate":{{value}},"duration":{{value}},"notes":"after"}""")!;
+
+        (treatment.RateIsUnread, treatment.DurationIsUnread).Should().Be((unread, unread));
+        (double.IsNaN(treatment.Rate ?? 0), double.IsNaN(treatment.Duration ?? 0)).Should().Be((false, false));
+        treatment.Notes.Should().Be("after");
+    }
+
+    [Fact]
+    public void AnUnreadRateOrDuration_LeavesTheValueHeld_UntilANumberReplacesIt()
+    {
+        var treatment = new Treatment { Rate = 0.8, Duration = 30 };
+
+        treatment.Rate = double.NaN;
+        treatment.DurationOnWire = double.NaN;
+        (treatment.Rate, treatment.Duration, treatment.RateIsUnread, treatment.DurationIsUnread).Should().Be((0.8, 30d, true, true));
+
+        treatment.Rate = 1.2;
+        treatment.DurationOnWire = 45;
+        (treatment.Rate, treatment.Duration, treatment.RateIsUnread, treatment.DurationIsUnread).Should().Be((1.2, 45d, false, false));
+    }
+
     private static readonly JsonSerializerOptions NumberOptions = new()
     {
         Converters =

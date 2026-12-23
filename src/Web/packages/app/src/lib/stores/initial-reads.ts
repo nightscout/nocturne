@@ -8,6 +8,8 @@ export interface InitialReads {
 declare global {
   interface Window {
     __nocturneInitialReads?: InitialReads;
+    /** Set by the document on a share host, which may not read the current therapy state. */
+    __nocturneShareHost?: boolean;
   }
 }
 

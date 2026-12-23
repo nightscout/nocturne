@@ -4,13 +4,16 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
+using Nocturne.API.Helpers;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Tests.Infrastructure;
 using Microsoft.Extensions.Configuration;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
@@ -76,7 +79,8 @@ public sealed class ShareLinkServiceTests : IDisposable
     }
 
     /// <summary>A service over <paramref name="db"/> with the given encryption available to it.</summary>
-    private ShareLinkService CreateService(NocturneDbContext db, ISecretEncryptionService secrets)
+    private ShareLinkService CreateService(
+        NocturneDbContext db, ISecretEncryptionService secrets, ILogger<ShareLinkService>? logger = null)
     {
         var factory = new Mock<IDbContextFactory<NocturneDbContext>>();
         factory.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>()))
@@ -92,8 +96,8 @@ public sealed class ShareLinkServiceTests : IDisposable
             new PublicAccessCacheService(
                 new MemoryCache(new MemoryCacheOptions()), new TenantMembershipRepository(factory.Object.AsNocturneFactory(), AccountLinkRoutes.Off), NullLogger<PublicAccessCacheService>.Instance),
             secrets,
-            NullLogger<ShareLinkService>.Instance,
-            Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.run" }), AccountLinkRoutes.Off);
+            logger ?? NullLogger<ShareLinkService>.Instance,
+            Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.run:8443" }), AccountLinkRoutes.Off);
     }
 
     public void Dispose() => _db.Dispose();
@@ -120,7 +124,7 @@ public sealed class ShareLinkServiceTests : IDisposable
         var dto = await _service.RotateAsync(TenantId);
 
         dto.Enabled.Should().BeTrue();
-        dto.Url.Should().MatchRegex(@"^https://[0-9a-z]+\.share\.nocturne\.run$");
+        dto.Url.Should().MatchRegex(@"^https://[0-9a-z]+\.share\.nocturne\.run:8443$");
 
         // The URL carries the token; the column carries only its digest.
         var token = new Uri(dto.Url!).Host.Split('.')[0];
@@ -138,7 +142,7 @@ public sealed class ShareLinkServiceTests : IDisposable
 
         dto.Enabled.Should().BeTrue();
         dto.Url.Should().BeNull("the secret travels only when the owner asks for it");
-        dto.RedactedUrl.Should().Be("https://••••••••••••••••.share.nocturne.run");
+        dto.RedactedUrl.Should().Be("https://••••••••••••••••.share.nocturne.run:8443");
         dto.CanReveal.Should().BeTrue();
     }
 
@@ -200,6 +204,46 @@ public sealed class ShareLinkServiceTests : IDisposable
         dto.Url.Should().BeNull();
         dto.CanReveal.Should().BeFalse("only the attempt can tell this case from a healthy one");
         dto.Enabled.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Reveal_warns_once_for_a_stored_copy_that_no_longer_decrypts()
+    {
+        var logger = new Mock<ILogger<ShareLinkService>>();
+        var service = CreateService(_db, Encryption(), logger.Object);
+        await service.RotateAsync(TenantId);
+        _db.ChangeTracker.Clear();
+        var stored = await _db.Tenants.FirstAsync(t => t.Id == TenantId);
+        stored.ShareTokenEncrypted = Convert.ToBase64String(new byte[48]);
+        await _db.SaveChangesAsync();
+
+        await service.RevealAsync(TenantId);
+
+        logger.Verify(l => l.Log(
+            LogLevel.Warning, It.IsAny<EventId>(),
+            It.Is<It.IsAnyType>((state, _) => LoggedState.Text(state).Contains("Stored share token did not decrypt")),
+            null, It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(typeof(SecretEncryptionNotConfiguredException))]
+    [InlineData(typeof(System.Security.Cryptography.CryptographicException))]
+    public async Task Rotate_still_mints_a_link_and_warns_when_the_copy_cannot_be_encrypted(Type failure)
+    {
+        var secrets = new Mock<ISecretEncryptionService>();
+        secrets.SetupGet(s => s.IsConfigured).Returns(true);
+        secrets.Setup(s => s.Encrypt(It.IsAny<string>())).Throws((Exception)Activator.CreateInstance(failure)!);
+        var logger = new Mock<ILogger<ShareLinkService>>();
+        var service = CreateService(_db, secrets.Object, logger.Object);
+
+        var dto = await service.RotateAsync(TenantId);
+
+        dto.Url.Should().NotBeNull();
+        (await _db.Tenants.AsNoTracking().FirstAsync(t => t.Id == TenantId)).ShareTokenEncrypted.Should().BeNull();
+        logger.Verify(l => l.Log(
+            LogLevel.Warning, It.IsAny<EventId>(),
+            It.Is<It.IsAnyType>((state, _) => LoggedState.Text(state).Contains("Could not keep a recoverable copy")),
+            It.IsAny<Exception>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
     }
 
     [Fact]
@@ -377,6 +421,48 @@ public sealed class ShareLinkServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_link_with_full_history_reads_as_24_hours_once_off_and_starts_there_when_on_again()
+    {
+        await _service.RotateAsync(TenantId);
+        await _service.SetScopesAsync(TenantId, [Scope.GlucoseRead, Scope.TreatmentsRead]);
+        await _service.SetFullHistoryAsync(TenantId, fullHistory: true);
+
+        var off = await _service.DisableAsync(TenantId);
+        var read = await _service.GetAsync(TenantId);
+        var on = await _service.RotateAsync(TenantId);
+
+        off.FullHistory.Should().BeFalse();
+        read.FullHistory.Should().BeFalse();
+        on.FullHistory.Should().Be(read.FullHistory);
+        on.Scopes.Should().BeEquivalentTo(read.NewLinkScopes);
+        (await GetPublicMemberAsync()).LimitTo24Hours.Should().BeTrue();
+    }
+
+    /// <summary>The seeded Public subject holds the Clinician role, which reads more than a new link shares.</summary>
+    [Fact]
+    public async Task A_new_link_shares_the_default_categories_alone_when_the_public_member_held_a_role()
+    {
+        var read = await _service.GetAsync(TenantId);
+
+        var on = await _service.RotateAsync(TenantId);
+
+        on.Scopes.Should().BeEquivalentTo(read.NewLinkScopes);
+        (await GetPublicMemberAsync()).MemberRoles.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Full_history_chosen_while_the_link_is_off_does_not_reach_the_next_link()
+    {
+        await _service.RotateAsync(TenantId);
+        await _service.DisableAsync(TenantId);
+
+        (await _service.SetFullHistoryAsync(TenantId, fullHistory: true)).FullHistory.Should().BeFalse();
+
+        (await _service.RotateAsync(TenantId)).FullHistory.Should().BeFalse();
+        (await GetPublicMemberAsync()).LimitTo24Hours.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Get_reflects_disabled_state_by_default()
     {
         var dto = await _service.GetAsync(TenantId);
@@ -420,6 +506,53 @@ public sealed class ShareLinkServiceTests : IDisposable
         var dto = await _service.RotateAsync(TenantId);
 
         dto.Scopes.Should().BeEquivalentTo([Scope.GlucoseRead]);
+    }
+
+    /// <summary>Gives the Public subject a role holding <paramref name="permission"/>, beside what the link shares.</summary>
+    private async Task GivePublicMemberARoleAsync(string permission)
+    {
+        var member = await GetPublicMemberAsync();
+        var role = new TenantRoleEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            Name = "Made for the link",
+            Slug = "made-for-the-link",
+            Permissions = [permission],
+            SysCreatedAt = DateTime.UtcNow,
+            SysUpdatedAt = DateTime.UtcNow,
+        };
+        _db.TenantRoles.Add(role);
+        _db.TenantMemberRoles.Add(new TenantMemberRoleEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantMemberId = member.Id,
+            TenantRoleId = role.Id,
+        });
+        await _db.SaveChangesAsync();
+        _db.ChangeTracker.Clear();
+    }
+
+    [Fact]
+    public async Task Get_lists_the_read_a_write_permission_of_a_role_shares()
+    {
+        await _service.RotateAsync(TenantId);
+        await GivePublicMemberARoleAsync(Scope.TreatmentsReadWrite);
+
+        var dto = await _service.GetAsync(TenantId);
+
+        dto.Scopes.Should().BeEquivalentTo([Scope.GlucoseRead, Scope.TreatmentsRead]);
+    }
+
+    [Fact]
+    public async Task Get_lists_every_category_but_alerts_for_a_full_access_role()
+    {
+        await _service.RotateAsync(TenantId);
+        await GivePublicMemberARoleAsync(Scope.FullAccess);
+
+        var dto = await _service.GetAsync(TenantId);
+
+        dto.Scopes.Should().BeEquivalentTo(Scope.PublicShareScopes.Where(s => s != Scope.AlertsRead));
     }
 
     [Fact]
@@ -470,6 +603,8 @@ public sealed class ShareLinkServiceTests : IDisposable
     {
         await _service.RotateAsync(TenantId);
 
+        // The first enable deleted the seeded role row through another context.
+        _db.ChangeTracker.Clear();
         // Remove the Public membership entirely, then disable.
         var publicMember = await _db.TenantMembers.Include(m => m.MemberRoles)
             .Where(m => m.TenantId == TenantId).OfPublicSubject().FirstAsync();
@@ -643,4 +778,15 @@ public sealed class ShareLinkServiceTests : IDisposable
         appearance.GlucoseUnits.Should().Be("mmol", "a deactivated subject cannot sign in either");
     }
 
+    [Fact]
+    public async Task An_invalid_scope_is_quoted_to_one_short_line()
+    {
+        var scope = new string('s', 30) + "\n" + new string('t', 470);
+
+        var refused = await FluentActions.Awaiting(() => _service.SetScopesAsync(TenantId, [scope])).Should().ThrowAsync<ArgumentException>();
+
+        refused.Which.Message.Should().StartWith($"Invalid public share scopes: {LogText.Quote(scope)}");
+        LogText.Quote(scope).Should().HaveLength(LogText.MaxQuotedLength);
+        refused.Which.Message.Should().NotContain("\n");
+    }
 }

@@ -21,7 +21,14 @@ public interface IProfileProjectionService
     Task<Profile?> GetCurrentProfileAsync(CancellationToken ct = default);
 
     /// <summary>
-    /// The whole profile document <paramref name="id"/> resolves to through <see cref="ResolveDocumentIdAsync"/>.
+    /// The profile document a tenant with schedules and no stored document is served: assembled from the
+    /// schedules, under one id derived from the tenant, with nothing a schedule does not hold. Nothing is stored.
+    /// </summary>
+    /// <returns>The document, or <c>null</c> when any document is stored or there is no schedule.</returns>
+    Task<Profile?> GetProjectedProfileAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// The whole stored profile document <paramref name="id"/> resolves to as <see cref="ResolveDocumentIdsAsync"/> resolves it.
     /// </summary>
     /// <param name="id">Legacy MongoDB ObjectId or GUID identifier.</param>
     /// <returns>The matching profile, or <c>null</c> if not found.</returns>
@@ -43,18 +50,32 @@ public interface IProfileProjectionService
     Task<Profile?> GetStoredProfileByIdAsync(string id, CancellationToken ct = default);
 
     /// <summary>
+    /// <see cref="GetStoredProfileByIdAsync"/> for each of <paramref name="ids"/>, resolved and read in the
+    /// batches <see cref="GetProfilesByIdAsync"/> reads them in.
+    /// </summary>
+    /// <returns>The documents keyed by the id asked for; an id that names none is absent.</returns>
+    Task<IReadOnlyDictionary<string, Profile>> GetStoredProfilesByIdAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default);
+
+    /// <summary>
     /// The deleted therapy settings rows of the profile document <paramref name="id"/> names: its own
     /// rows, or a row's own key.
     /// </summary>
     Task<IReadOnlyList<StoredTombstone>> GetProfileTombstonesAsync(string id, CancellationToken ct = default);
 
     /// <summary>
-    /// The id of the stored profile document <paramref name="id"/> names: a row's legacy or own id,
-    /// a document id, or the <see cref="MongoObjectId.Coerce"/> form v3 serves it under. Reads and
-    /// writes by id resolve through this, so each reaches the document the other does.
+    /// The id of the profile document each of <paramref name="ids"/> names for a write: the stored one a row's
+    /// legacy or own id, a document id, or the <see cref="MongoObjectId.Coerce"/> form v3 serves it under answers to,
+    /// else the deleted one served under that form. A read resolves a stored document the same way, so a read
+    /// and a write reach one document, and a write under the id a deleted document was served as reaches the deleted one.
     /// </summary>
-    /// <returns>The document id, or <c>null</c> when nothing stored answers to <paramref name="id"/>.</returns>
-    Task<string?> ResolveDocumentIdAsync(string id, CancellationToken ct = default);
+    /// <remarks>
+    /// The ids stored under their own document id are read in one query, and a deleted document is looked up once
+    /// for the whole batch. Each other id costs its own lookups.
+    /// </remarks>
+    /// <returns>The document ids keyed by the id asked for; an id nothing stored or deleted answers to is absent.</returns>
+    Task<IReadOnlyDictionary<string, string>> ResolveDocumentIdsAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default);
 
     /// <summary>
     /// A page of the stored profile documents, each carrying every one of its stores: newest first

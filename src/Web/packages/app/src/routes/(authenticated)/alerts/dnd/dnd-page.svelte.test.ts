@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
@@ -14,7 +15,7 @@ let settings: TenantAlertSettingsResponse = {
 let updateImpl: () => Promise<TenantAlertSettingsResponse>;
 
 vi.mock("#lib/api/generated/tenantAlertSettings.generated.remote.js", () => ({
-  get: () => ({ current: settings }),
+  get: () => remoteQuery(() => settings),
   update: () => updateImpl(),
 }));
 
@@ -33,7 +34,7 @@ describe("alerts/dnd page", () => {
   it("shows the access-denied card for a member without alerts.readwrite", async () => {
     pageState.data = { effectivePermissions: ["alerts.read"] };
 
-    render(DndPage, {});
+    await render(DndPage, {});
 
     await expect.element(accessDenied()).toBeVisible();
     await expect.element(saveButton()).not.toBeInTheDocument();
@@ -42,7 +43,7 @@ describe("alerts/dnd page", () => {
   it("shows the settings form for a member holding alerts.readwrite", async () => {
     pageState.data = { effectivePermissions: ["alerts.readwrite"] };
 
-    render(DndPage, {});
+    await render(DndPage, {});
 
     await expect.element(saveButton()).toBeVisible();
     await expect.element(page.getByText("Do not disturb is currently")).toBeVisible();
@@ -53,7 +54,7 @@ describe("alerts/dnd page", () => {
     pageState.data = { effectivePermissions: ["alerts.readwrite"] };
     settings = { dndManualActive: false, dndScheduleEnabled: true, dndScheduleActiveNow: true };
 
-    render(DndPage, {});
+    await render(DndPage, {});
 
     await expect.element(page.getByText("Scheduled, on now")).toBeVisible();
   });
@@ -62,7 +63,7 @@ describe("alerts/dnd page", () => {
     pageState.data = { effectivePermissions: ["alerts.readwrite"] };
     settings = { dndManualActive: false, dndScheduleEnabled: true, dndScheduleActiveNow: false };
 
-    render(DndPage, {});
+    await render(DndPage, {});
 
     await expect.element(page.getByText("Scheduled", { exact: true })).toBeVisible();
     await expect.element(page.getByText("Scheduled, on now")).not.toBeInTheDocument();
@@ -71,7 +72,7 @@ describe("alerts/dnd page", () => {
   it("shows no schedule status when none is configured", async () => {
     pageState.data = { effectivePermissions: ["alerts.readwrite"] };
 
-    render(DndPage, {});
+    await render(DndPage, {});
 
     await expect.element(saveButton()).toBeVisible();
     await expect.element(page.getByText("Scheduled", { exact: true })).not.toBeInTheDocument();
@@ -87,7 +88,7 @@ describe("alerts/dnd page", () => {
         body: { message: "The schedule must end after it starts." },
       });
 
-    render(DndPage, {});
+    await render(DndPage, {});
     await saveButton().click();
 
     await expect.element(page.getByText("The schedule must end after it starts.")).toBeVisible();
@@ -101,7 +102,7 @@ describe("alerts/dnd page", () => {
         body: { message: "npgsql: connection reset" },
       });
 
-    render(DndPage, {});
+    await render(DndPage, {});
     await saveButton().click();
 
     await expect.element(page.getByText("Failed to save DND settings")).toBeVisible();

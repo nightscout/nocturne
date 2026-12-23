@@ -19,6 +19,7 @@
     CardHeader,
     CardTitle,
   } from "#lib/components/ui/card/index.js";
+  import { withSound } from "./profile-sound";
   import { vibrationPatternOptions } from "./vibration-pattern-labels.svelte";
 
   interface Props {
@@ -85,9 +86,7 @@
   </CardHeader>
   <CardContent class="space-y-6">
     {#if loadError}
-      <p class="text-sm text-destructive">
-        The default profiles did not load: {loadError}
-      </p>
+      <p class="text-sm text-destructive">The default profiles did not load: {loadError}</p>
     {/if}
     {#each rows as { profile, isDefault } (profile.id)}
       <div class="space-y-3">
@@ -118,7 +117,8 @@
               onSave({
                 ...profile,
                 visual: { ...profile.visual, showEmergencyContacts: on },
-              })}
+              })
+            }
           />
         </div>
         <div class="space-y-1">
@@ -128,8 +128,7 @@
               type="single"
               value={profile.audio?.soundId ?? ""}
               disabled={!canWrite || saving}
-              onValueChange={(soundId) =>
-                onSave({ ...profile, audio: { ...profile.audio, soundId } })}
+              onValueChange={(soundId) => onSave(withSound(profile, soundId))}
             >
               <Select.Trigger
                 id="sound-{profile.id}"

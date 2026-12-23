@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Constants;
@@ -80,13 +81,14 @@ internal static class DuplicateMatching
 
     /// <summary>
     /// A record's match criteria paired with its soft-deleted status, for a state span its
-    /// <see cref="SpanEnd"/>, the ids its source keys it by, and the <see cref="UpstreamFingerprint"/>
-    /// of the document it was written from, keyed by record id when returned from
+    /// <see cref="SpanEnd"/>, the ids its source keys it by, the <see cref="UpstreamFingerprint"/>
+    /// of the document it was written from, and whether v1 and v3 never serve it
+    /// (<see cref="DeduplicatedTable{T}.NeverServed"/>), keyed by record id when returned from
     /// <see cref="LinkedRecordTypes.LoadRecordInfoAsync"/>.
     /// </summary>
     internal sealed record RecordInfo(
         MatchCriteria Criteria, bool IsDeleted, SpanEnd Span = default, string? LegacyId = null,
-        string? SyncIdentifier = null, string? UpstreamFingerprint = null)
+        string? SyncIdentifier = null, string? UpstreamFingerprint = null, bool NeverServed = false)
     {
         /// <summary>
         /// Whether <paramref name="other"/> is this record written again: the two share a legacy id or a
@@ -163,17 +165,14 @@ internal static class DuplicateMatching
     }
 
     /// <summary>
-    /// True when a data source can establish cross-source provenance: it is present and is neither
-    /// <see cref="DeduplicationInput.UnknownDataSource"/> nor one of
-    /// <see cref="DataSources.NamesNoSingleUploader"/>. Those name no single uploader, so they cannot
-    /// distinguish a second connector's copy of a dose from a manually entered second dose.
+    /// True when a data source can establish cross-source provenance: it names one uploader
+    /// (<see cref="DataSources.NamesOneUploader"/>) and is not
+    /// <see cref="DeduplicationInput.UnknownDataSource"/>, which stands here for a row with no source. Any other
+    /// cannot distinguish a second connector's copy of a dose from a manually entered second dose.
     /// </summary>
     internal static bool CanEstablishCrossSource([NotNullWhen(true)] string? dataSource) =>
-        !string.IsNullOrEmpty(dataSource) && !NamesNoUploader(dataSource);
-
-    private static bool NamesNoUploader(string dataSource) =>
-        string.Equals(dataSource, DeduplicationInput.UnknownDataSource, StringComparison.OrdinalIgnoreCase)
-        || DataSources.NamesNoSingleUploader.Contains(dataSource);
+        DataSources.NamesOneUploader(dataSource)
+        && !string.Equals(dataSource, DeduplicationInput.UnknownDataSource, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// True when a canonical group's data sources can establish cross-source provenance: the group
@@ -374,8 +373,11 @@ internal static class DuplicateMatching
     /// <summary>
     /// The rank of a record of <paramref name="recordType"/> in its duplicate group; the lowest survives.
     /// Device events rank first by <see cref="DeviceEventPrecedence"/>. Within one precedence, and for
-    /// every other type, a relay's copy (<see cref="DataSources.IsRelay"/>) ranks below any other: a
-    /// relay is a pipe, so the record belongs to the source it would otherwise hide.
+    /// every other type, a relay's copy (<see cref="RelaysOf"/>) ranks below any other: a relay is a
+    /// pipe, so the record belongs to the source it would otherwise hide. A carb intake Google Health
+    /// wrote for a food log ranks below a relay's copy too: it is a log typed by hand, and a loop reads
+    /// only some of them (<see cref="FoodLogCarbs"/>), so the carbs a pump or loop recorded lead the
+    /// group, also when they reach Nocturne through a relay.
     /// </summary>
     /// <param name="recordType">The record's type.</param>
     /// <param name="criteria">The record's criteria, or null when it is not known.</param>
@@ -383,8 +385,17 @@ internal static class DuplicateMatching
     internal static int RankOf(RecordType recordType, MatchCriteria? criteria, string? dataSource) =>
         (recordType == RecordType.DeviceEvent && criteria is not null && TryKind(criteria, out var eventType)
             ? DeviceEventPrecedence.Rank(eventType, dataSource, criteria.Inferred)
-            : DeviceEventPrecedence.PersonsEntry) * 2
-        + (DataSources.IsRelay(dataSource) ? 1 : 0);
+            : DeviceEventPrecedence.PersonsEntry) * 3
+        + (recordType == RecordType.CarbIntake && dataSource == DataSources.GoogleHealthConnector ? 2
+            : IsRelayCopy(recordType, dataSource) ? 1
+            : 0);
+
+    /// <summary>The sources whose copy of a <paramref name="recordType"/> record ranks below any other.</summary>
+    internal static FrozenSet<string> RelaysOf(RecordType recordType) =>
+        recordType == RecordType.SensorGlucose ? DataSources.GlucoseRelayConnectors : DataSources.RelayConnectors;
+
+    private static bool IsRelayCopy(RecordType recordType, string? dataSource) =>
+        dataSource is not null && RelaysOf(recordType).Contains(dataSource);
 
     private static bool TryKind(MatchCriteria criteria, out DeviceEventType kind) =>
         Enum.TryParse(criteria.EventType, ignoreCase: true, out kind);

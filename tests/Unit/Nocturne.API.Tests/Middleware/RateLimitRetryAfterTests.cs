@@ -2,7 +2,6 @@ using System.Threading.RateLimiting;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Extensions;
@@ -17,7 +16,7 @@ public class RateLimitRetryAfterTests
     [Fact]
     public async Task A_refusal_says_when_to_retry()
     {
-        var services = new ServiceCollection().AddApiRateLimiting(new ConfigurationBuilder().Build());
+        var services = new ServiceCollection().AddApiRateLimiting();
         var options = services.BuildServiceProvider().GetRequiredService<IOptions<RateLimiterOptions>>().Value;
 
         using var limiter = new FixedWindowRateLimiter(new FixedWindowRateLimiterOptions

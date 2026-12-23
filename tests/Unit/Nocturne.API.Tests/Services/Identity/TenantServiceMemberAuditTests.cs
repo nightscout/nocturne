@@ -1,22 +1,11 @@
-using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
-using Moq;
-using Nocturne.API.Configuration;
-using Nocturne.API.Services.Auth;
-using Nocturne.API.Services.Chat;
 using Nocturne.API.Services.Identity;
-using Nocturne.Core.Contracts.Auth;
-using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
-using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Identity;
 
@@ -58,28 +47,13 @@ public sealed class TenantServiceMemberAuditTests : IDisposable
         _db.Dispose();
     }
 
-    private TenantService Service()
-    {
-        var factory = _context.AsFactory();
-        return new TenantService(
-            factory,
-            new TenantRepository(factory),
-            new TenantMembershipRepository(factory, AccountLinkRoutes.Off),
-            new SubjectRepository(factory, AccountLinkRoutes.Off),
-            new MemoryCache(new MemoryCacheOptions()),
-            Options.Create(new OperatorConfiguration()),
-            Mock.Of<IHttpClientFactory>(),
-            Mock.Of<ITenantRoleService>(),
-            new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
-            TimeProvider.System,
-            Mock.Of<ILogger<TenantService>>(), AccountLinkRoutes.Off, InertTeamStaff.Announcer());
-    }
+    private TenantService Service() => TestTenantService.Build(_context.AsFactory());
 
     [Fact]
     public async Task AddMemberAsync_AuditsEachRolePermissionAndTheClampAgainstTheMember_AttributedToTheAdmin()
     {
         var added = await Service().AddMemberAsync(
-            _tenantId, _memberSubjectId, [_roleId], [Scope.DevicesRead], limitTo24Hours: true);
+            _tenantId, _memberSubjectId, [_roleId], caller: null, [Scope.DevicesRead], limitTo24Hours: true);
 
         added.Should().BeTrue();
         var rows = await _context.AuthAuditLog.AsNoTracking().Where(a => a.TargetSubjectId == _memberSubjectId).ToListAsync();
@@ -96,10 +70,10 @@ public sealed class TenantServiceMemberAuditTests : IDisposable
     [Fact]
     public async Task RemoveMemberAsync_AuditsEachRoleAndPermissionTheMemberLoses_AttributedToTheAdmin()
     {
-        await Service().AddMemberAsync(_tenantId, _memberSubjectId, [_roleId], [Scope.DevicesRead]);
+        await Service().AddMemberAsync(_tenantId, _memberSubjectId, [_roleId], caller: null, [Scope.DevicesRead]);
         var before = await _context.AuthAuditLog.AsNoTracking().Select(a => a.Id).ToListAsync();
 
-        await Service().RemoveMemberAsync(_tenantId, _memberSubjectId);
+        await Service().RemoveMemberAsync(_tenantId, _memberSubjectId, allows: null, caller: null);
 
         var rows = await _context.AuthAuditLog.AsNoTracking().Where(a => !before.Contains(a.Id)).ToListAsync();
         rows.Should().OnlyContain(a => (a.EventType == AuthAuditEventType.RoleRemoved || a.EventType == AuthAuditEventType.MemberRemoved)
@@ -137,13 +111,42 @@ public sealed class TenantServiceMemberAuditTests : IDisposable
     }
 
     [Fact]
+    public async Task CreateAsync_MakesTheOwnerUnderTheirUsername_AttributedToTheCaller()
+    {
+        var member = await _context.Subjects.SingleAsync(s => s.Id == _memberSubjectId);
+        member.Username = "member.one";
+        await _context.SaveChangesAsync();
+
+        var created = await Service().CreateAsync("created", "Created", _memberSubjectId);
+
+        (await _context.TenantMembers.IgnoreQueryFilters().AsNoTracking()
+                .Where(m => m.TenantId == created.Id && m.SubjectId == _memberSubjectId)
+                .Select(m => m.Username).SingleAsync())
+            .Should().Be("member.one");
+        var owner = await _context.AuthAuditLog.AsNoTracking()
+            .Where(a => a.TenantId == created.Id && a.TargetSubjectId == _memberSubjectId).OrderBy(a => a.CreatedAt).ThenBy(a => a.Id).ToListAsync();
+        owner.Select(a => (a.EventType, a.DetailsJson, a.ActorSubjectId)).Should().Equal(
+            (AuthAuditEventType.MemberJoined, """{"kind":"tenant","how":"setup"}""", _adminSubjectId),
+            (AuthAuditEventType.RoleAssigned, """{"role":"owner","kind":"tenant"}""", _adminSubjectId));
+    }
+
+    [Fact]
+    public async Task CreateAsync_WhenTheOwnerMembershipIsRefused_LeavesNoTenant()
+    {
+        var act = () => Service().CreateAsync("ownerless", "Ownerless", Guid.CreateVersion7());
+
+        await act.Should().ThrowAsync<RemoteAccountAccessException>();
+        (await _context.Tenants.IgnoreQueryFilters().AsNoTracking().AnyAsync(t => t.Slug == "ownerless")).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task AddMemberAsync_ForAnExistingMember_AuditsNothing()
     {
-        await Service().AddMemberAsync(_tenantId, _memberSubjectId, [_roleId]);
+        await Service().AddMemberAsync(_tenantId, _memberSubjectId, [_roleId], caller: null);
         var before = await _context.AuthAuditLog.AsNoTracking().CountAsync();
 
         var added = await Service().AddMemberAsync(
-            _tenantId, _memberSubjectId, [_roleId], [Scope.DevicesRead], limitTo24Hours: true);
+            _tenantId, _memberSubjectId, [_roleId], caller: null, [Scope.DevicesRead], limitTo24Hours: true);
 
         added.Should().BeFalse();
         (await _context.AuthAuditLog.AsNoTracking().CountAsync()).Should().Be(before);

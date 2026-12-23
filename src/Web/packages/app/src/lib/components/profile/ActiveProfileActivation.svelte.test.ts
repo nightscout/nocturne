@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
@@ -7,12 +8,8 @@ let renew_args: unknown[];
 let end_args: unknown[];
 
 vi.mock("#lib/api/generated/profileActivations.generated.remote.js", () => ({
-  getActivationStatus: () => ({
-    current: status_current,
-    loading: false,
-    error: undefined,
-    refresh: () => Promise.resolve(),
-  }),
+  getActivationStatus: () =>
+    remoteQuery(() => status_current, { refresh: () => Promise.resolve() }),
   renewActivation: (id: unknown) => {
     renew_args.push(id);
     return Promise.resolve({});
@@ -62,7 +59,7 @@ describe("ActiveProfileActivation", () => {
       recordedSwitchesApply: true,
       recordedProfileChanged: false,
     };
-    render(ActiveProfileActivation);
+    await render(ActiveProfileActivation);
 
     await expect.element(page.getByText("Recorded by Rhys G")).toBeVisible();
     await expect.element(page.getByText("110%")).toBeVisible();
@@ -81,7 +78,7 @@ describe("ActiveProfileActivation", () => {
       recordedSwitchesApply: false,
       recordedProfileChanged: false,
     };
-    render(ActiveProfileActivation);
+    await render(ActiveProfileActivation);
 
     await expect.element(page.getByText("Uploaded by AAPS", { exact: false })).toBeVisible();
     await expect
@@ -96,7 +93,7 @@ describe("ActiveProfileActivation", () => {
       recordedSwitchesApply: true,
       recordedProfileChanged: true,
     };
-    render(ActiveProfileActivation);
+    await render(ActiveProfileActivation);
 
     await expect
       .element(page.getByText(/Rhys has changed since this switch was recorded/))
@@ -107,7 +104,7 @@ describe("ActiveProfileActivation", () => {
 
   it("says the default profile applies when no switch is active", async () => {
     status_current = { recordedSwitchesApply: true, recordedProfileChanged: false };
-    render(ActiveProfileActivation);
+    await render(ActiveProfileActivation);
 
     await expect
       .element(page.getByText("No switch is active. The default profile applies."))

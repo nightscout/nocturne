@@ -11,15 +11,17 @@ using Nocturne.Connectors.Nightscout.Tests.TestSupport;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
+using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.Connectors.Nightscout.Tests.Services.WriteBack;
 
 /// <summary>
-/// One pass over every concrete sink: the v1 endpoint it targets, whether it filters
-/// connector-sourced records, and the blast radius of the shared circuit breaker.
+/// One pass over every concrete sink: the v1 endpoint it targets, that it sends nothing a pull
+/// writes, and the blast radius of the shared circuit breaker.
 /// A wrong endpoint or a missing skip rule shows up as duplicated or missing data in
 /// the tenant's legacy instance while both systems are live.
 /// </summary>
@@ -54,8 +56,16 @@ public class NightscoutWriteBackSinkEndpointTests
     private HttpClient Client(RecordingHttpMessageHandler handler)
         => new(handler) { BaseAddress = new Uri(_config.Url) };
 
-    private NightscoutEntryWriteBackSink EntrySink(RecordingHttpMessageHandler h, NightscoutConnectorConfiguration? c = null)
-        => new(Client(h), LoaderFor(c ?? _config), _breaker, Mock.Of<ITenantAccessor>(), NullLogger<NightscoutEntryWriteBackSink>.Instance);
+    private NightscoutEntryWriteBackSink EntrySink(
+        RecordingHttpMessageHandler h, NightscoutConnectorConfiguration? c = null, Guid tenantId = default)
+        => new(Client(h), LoaderFor(c ?? _config), _breaker, TenantAccessor(tenantId), NeverRetyped.Keys(), NullLogger<NightscoutEntryWriteBackSink>.Instance);
+
+    private static ITenantAccessor TenantAccessor(Guid tenantId)
+    {
+        var accessor = new Mock<ITenantAccessor>();
+        accessor.SetupGet(a => a.TenantId).Returns(tenantId);
+        return accessor.Object;
+    }
 
     private NightscoutTreatmentWriteBackSink TreatmentSink(RecordingHttpMessageHandler h)
         => new(Client(h), LoaderFor(_config), _breaker, Mock.Of<ITenantAccessor>(), Mock.Of<IWriteBackSentRecords>(), NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
@@ -70,7 +80,7 @@ public class NightscoutWriteBackSinkEndpointTests
         => new(Client(h), LoaderFor(_config), _breaker, Mock.Of<ITenantAccessor>(), NullLogger<NightscoutFoodWriteBackSink>.Instance);
 
     private NightscoutActivityWriteBackSink ActivitySink(RecordingHttpMessageHandler h)
-        => new(Client(h), LoaderFor(_config), _breaker, Mock.Of<ITenantAccessor>(), NullLogger<NightscoutActivityWriteBackSink>.Instance);
+        => new(Client(h), LoaderFor(_config), _breaker, Mock.Of<ITenantAccessor>(), Mock.Of<IDecomposedActivityKeys>(), NullLogger<NightscoutActivityWriteBackSink>.Instance);
 
     /// <summary>
     /// A tenant may store a bare host, and one whose name opens with the scheme's letters must
@@ -164,7 +174,7 @@ public class NightscoutWriteBackSinkEndpointTests
             InnerHandler = handler,
         };
         var sink = new NightscoutEntryWriteBackSink(
-            new HttpClient(guard), LoaderFor(config), _breaker, Mock.Of<ITenantAccessor>(), NullLogger<NightscoutEntryWriteBackSink>.Instance);
+            new HttpClient(guard), LoaderFor(config), _breaker, Mock.Of<ITenantAccessor>(), NeverRetyped.Keys(), NullLogger<NightscoutEntryWriteBackSink>.Instance);
 
         await sink.OnCreatedAsync(new Entry { Id = "1", Sgv = 120, DataSource = "nocturne" });
 
@@ -237,146 +247,58 @@ public class NightscoutWriteBackSinkEndpointTests
         handler.Uris.Should().ContainSingle().Which.AbsolutePath.Should().Be("/api/v1/activity");
     }
 
-    [Fact]
-    public async Task TreatmentSink_SkipsRecordsSourcedFromTheNightscoutConnector()
-    {
-        var handler = new RecordingHttpMessageHandler();
+    public static TheoryData<string> Kinds => ["entries", "treatments", "devicestatus", "profile", "food", "activity"];
 
-        await TreatmentSink(handler).OnCreatedAsync(new Treatment
+    /// <summary>A record is created, created in a batch, and updated, each on a sink of its own kind.</summary>
+    private async Task AnnounceEachWayAsync(string kind, RecordingHttpMessageHandler handler, string? dataSource)
+    {
+        Task Through<T>(IDataEventSink<T> sink, T item) => Task.WhenAll(
+            sink.OnCreatedAsync(item), sink.OnCreatedAsync([item]), sink.OnUpdatedAsync(item));
+
+        await (kind switch
         {
-            Id = "1",
-            EventType = "Correction Bolus",
-            DataSource = DataSources.NightscoutConnector
+            "entries" => Through(EntrySink(handler), new Entry { Id = "1", Sgv = 120, DataSource = dataSource }),
+            "treatments" => Through(TreatmentSink(handler), new Treatment { Id = "1", EventType = "Note", DataSource = dataSource }),
+            "devicestatus" => Through(DeviceStatusSink(handler), new DeviceStatus { Id = "1", Device = "pump" }),
+            "profile" => Through(ProfileSink(handler), PublishedProfile("1", "Default", dataSource)),
+            "food" => Through(FoodSink(handler), new Food { Id = "1", Name = "Apple", DataSource = dataSource }),
+            _ => Through(ActivitySink(handler), new Activity { Id = "1", Type = "Exercise", DataSource = dataSource }),
         });
-
-        handler.RequestCount.Should().Be(0);
     }
 
-    [Fact]
-    public async Task DeviceStatusSink_SkipsRecordsSourcedFromTheNightscoutConnector()
-    {
-        var handler = new RecordingHttpMessageHandler();
-
-        await DeviceStatusSink(handler).OnCreatedAsync(
-            new DeviceStatus { Id = "1", Device = "pump", DataSource = DataSources.NightscoutConnector });
-
-        handler.RequestCount.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task DeviceStatusSink_SkipsAnUpdateSourcedFromTheNightscoutConnector()
-    {
-        var handler = new RecordingHttpMessageHandler();
-
-        await DeviceStatusSink(handler).OnUpdatedAsync(
-            new DeviceStatus { Id = "1", Device = "pump", DataSource = DataSources.NightscoutConnector });
-
-        handler.RequestCount.Should().Be(0);
-    }
-
+    /// <summary>Whatever source the pulled record keeps, sending it would return it to where it came from.</summary>
     [Theory]
-    [InlineData(null)]
-    [InlineData(DataSources.DexcomConnector)]
-    public async Task DeviceStatusSink_WritesBackAnUploadAndAnotherConnectorsRecords(string? dataSource)
+    [MemberData(nameof(Kinds))]
+    public async Task NoSinkSendsWhatAPullWrites(string kind)
     {
-        var handler = new RecordingHttpMessageHandler();
+        var handler = new RecordingHttpMessageHandler { Respond = _ => EmptyList() };
 
-        await DeviceStatusSink(handler).OnCreatedAsync(new[]
-        {
-            new DeviceStatus { Id = "1", Device = "pump", DataSource = dataSource },
-            new DeviceStatus { Id = "2", Device = "pump", DataSource = DataSources.NightscoutConnector },
-        });
-
-        handler.RequestCount.Should().Be(1);
-        handler.Bodies.Should().ContainSingle().Which.Should().Contain("\"identifier\":\"1\"").And.NotContain("\"identifier\":\"2\"");
-    }
-
-    [Fact]
-    public async Task ActivitySink_SkipsRecordsSourcedFromTheNightscoutConnector()
-    {
-        var handler = new RecordingHttpMessageHandler();
-        var pulled = new Activity { Id = "1", Type = "Exercise", DataSource = DataSources.NightscoutConnector };
-
-        await ActivitySink(handler).OnCreatedAsync(pulled);
-        await ActivitySink(handler).OnCreatedAsync([pulled]);
-        await ActivitySink(handler).OnUpdatedAsync(pulled);
+        using (NightscoutPull.Begin())
+            await AnnounceEachWayAsync(kind, handler, "xdrip");
 
         handler.RequestCount.Should().Be(0);
     }
 
-    [Fact]
-    public async Task FoodSink_SkipsRecordsSourcedFromTheNightscoutConnector()
-    {
-        var handler = new RecordingHttpMessageHandler();
-        var pulled = new Food { Id = "1", Name = "Apple", DataSource = DataSources.NightscoutConnector };
-
-        await FoodSink(handler).OnCreatedAsync(pulled);
-        await FoodSink(handler).OnCreatedAsync([pulled]);
-        await FoodSink(handler).OnUpdatedAsync(pulled);
-
-        handler.RequestCount.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task ProfileSink_SkipsRecordsSourcedFromTheNightscoutConnector()
-    {
-        var handler = new RecordingHttpMessageHandler();
-        var pulled = new Profile { Id = "1", DefaultProfile = "Default", DataSource = DataSources.NightscoutConnector };
-
-        await ProfileSink(handler).OnCreatedAsync(pulled);
-        await ProfileSink(handler).OnCreatedAsync([pulled]);
-        await ProfileSink(handler).OnUpdatedAsync(pulled);
-
-        handler.RequestCount.Should().Be(0);
-    }
-
+    /// <summary>A pulled record keeps its source through an edit made in Nocturne, which the upstream must still get.</summary>
     [Theory]
-    [InlineData(null)]
-    [InlineData(DataSources.DexcomConnector)]
-    public async Task ActivitySink_WritesBackAnUploadAndAnotherConnectorsRecords(string? dataSource)
+    [MemberData(nameof(Kinds))]
+    public async Task EverySinkSendsAChangedRecordWhateverItsSource(string kind)
     {
-        var handler = new RecordingHttpMessageHandler();
+        var handler = new RecordingHttpMessageHandler { Respond = _ => EmptyList() };
 
-        await ActivitySink(handler).OnCreatedAsync(new[]
-        {
-            new Activity { Id = "1", Type = "Exercise", DataSource = dataSource },
-            new Activity { Id = "2", Type = "Exercise", DataSource = DataSources.NightscoutConnector },
-        });
+        await AnnounceEachWayAsync(kind, handler, DataSources.NightscoutConnector);
 
-        handler.Bodies.Should().ContainSingle().Which.Should().Contain("\"_id\":\"1\"").And.NotContain("\"_id\":\"2\"");
+        handler.Methods.Count(m => m == HttpMethod.Post || m == HttpMethod.Put).Should().Be(3);
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData(DataSources.DexcomConnector)]
-    public async Task FoodSink_WritesBackAnUploadAndAnotherConnectorsRecords(string? dataSource)
+    private static Profile PublishedProfile(string id, string name, string? source)
     {
-        var handler = new RecordingHttpMessageHandler();
-
-        await FoodSink(handler).OnCreatedAsync(new[]
-        {
-            new Food { Id = "1", Name = "Apple", DataSource = dataSource },
-            new Food { Id = "2", Name = "Pear", DataSource = DataSources.NightscoutConnector },
-        });
-
-        handler.Bodies.Should().ContainSingle().Which.Should().Contain("Apple").And.NotContain("Pear");
+        var profile = new Profile { Id = id, DefaultProfile = name };
+        profile.PublishedBy(source);
+        return profile;
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData(DataSources.DexcomConnector)]
-    public async Task ProfileSink_WritesBackAnUploadAndAnotherConnectorsRecords(string? dataSource)
-    {
-        var handler = new RecordingHttpMessageHandler();
-
-        await ProfileSink(handler).OnCreatedAsync(new[]
-        {
-            new Profile { Id = "1", DefaultProfile = "Mine", DataSource = dataSource },
-            new Profile { Id = "2", DefaultProfile = "Pulled", DataSource = DataSources.NightscoutConnector },
-        });
-
-        handler.Bodies.Should().ContainSingle().Which.Should().Contain("Mine").And.NotContain("Pulled");
-    }
+    private static HttpResponseMessage EmptyList() => new(HttpStatusCode.OK) { Content = new StringContent("[]") };
 
     /// <summary>
     /// The breaker is a singleton shared by every sink, so failures writing one
@@ -398,23 +320,17 @@ public class NightscoutWriteBackSinkEndpointTests
             new Treatment { Id = "1", EventType = "Correction Bolus", DataSource = "nocturne" });
         await DeviceStatusSink(deviceStatus).OnCreatedAsync(new DeviceStatus { Id = "1", Device = "pump" });
 
-        _breaker.IsOpen.Should().BeTrue();
+        _breaker.IsOpen(Guid.Empty, NightscoutBreakerTraffic.WriteBack).Should().BeTrue();
         treatments.RequestCount.Should().Be(0);
         deviceStatus.RequestCount.Should().Be(0);
     }
 
-    /// <summary>
-    /// Pins current behaviour: the breaker is registered as a process-wide singleton
-    /// while the destination is per tenant, so one tenant's unreachable Nightscout
-    /// stops write-back for every other tenant on the instance. The same singleton
-    /// also gates <c>RequestForwardingService</c> (the v1 compatibility proxy), so the
-    /// blast radius covers proxied legacy reads as well as write-back.
-    /// </summary>
     [Fact]
-    public async Task OneTenantsFailures_SuspendWriteBackForADifferentTenant()
+    public async Task OneTenantsFailures_LeaveWriteBackOpenForADifferentTenant()
     {
         var tenantA = new RecordingHttpMessageHandler(HttpStatusCode.InternalServerError);
-        var sinkA = EntrySink(tenantA);
+        var tenantAId = Guid.NewGuid();
+        var sinkA = EntrySink(tenantA, tenantId: tenantAId);
 
         for (var i = 0; i < 5; i++)
             await sinkA.OnCreatedAsync(new Entry { Id = "1", Sgv = 120, DataSource = "nocturne" });
@@ -428,15 +344,11 @@ public class NightscoutWriteBackSinkEndpointTests
         };
         var tenantB = new RecordingHttpMessageHandler();
 
-        await EntrySink(tenantB, tenantBConfig)
+        await EntrySink(tenantB, tenantBConfig, Guid.NewGuid())
             .OnCreatedAsync(new Entry { Id = "2", Sgv = 130, DataSource = "nocturne" });
 
-        tenantB.RequestCount.Should().Be(
-            0,
-            "this pins CURRENT behaviour, not desired behaviour: the breaker is a "
-            + "process-wide singleton while the destination is per tenant, so one "
-            + "tenant's dead Nightscout suspends write-back (and the v1 compatibility "
-            + "proxy) for everyone. Invert once breaker state is keyed per tenant");
+        _breaker.IsOpen(tenantAId, NightscoutBreakerTraffic.WriteBack).Should().BeTrue();
+        tenantB.RequestCount.Should().Be(1);
     }
 
     /// <summary>

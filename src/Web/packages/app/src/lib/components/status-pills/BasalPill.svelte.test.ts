@@ -7,32 +7,18 @@ import BasalPill from "./BasalPill.svelte";
 
 const doseAt = new Date(2026, 0, 15, 14, 30).getTime();
 
-const pump: BasalPillData = {
-  totalBasal: 0.85,
-  scheduledBasal: 0.85,
-  isTempBasal: false,
-  isComboActive: false,
-  display: "0.850U/h",
-  info: [],
-  level: "none",
-};
+const pump: BasalPillData = { display: "0.850U/h", scheduledBasal: 0.85 };
 
 const injection = (estimatedRate?: number, insulinName?: string): BasalPillData => ({
-  totalBasal: estimatedRate ?? 0,
-  scheduledBasal: 0,
-  isTempBasal: false,
-  isComboActive: false,
   injection: { units: 18, mills: doseAt, insulinName, estimatedRate },
   display: "18 U",
-  info: [],
-  level: "none",
 });
 
 describe("BasalPill on injections", () => {
   afterEach(() => timeFormat.hydrate("12"));
 
   it("shows the last dose and how long ago it was given", async () => {
-    render(BasalPill, {
+    await render(BasalPill, {
       data: {
         ...injection(0.75, "Tresiba"),
         injection: { units: 18, mills: Date.now() - 9 * 3_600_000 },
@@ -44,7 +30,7 @@ describe("BasalPill on injections", () => {
 
   it("shows the insulin, the dose time and the estimated rate in the popover", async () => {
     timeFormat.hydrate("24");
-    render(BasalPill, { data: injection(0.75, "Tresiba") });
+    await render(BasalPill, { data: injection(0.75, "Tresiba") });
 
     await page.getByRole("button", { name: /Basal/ }).click();
     await expect.element(page.getByText("Tresiba")).toBeVisible();
@@ -55,14 +41,14 @@ describe("BasalPill on injections", () => {
 
   it("follows the 12-hour preference for the dose time", async () => {
     timeFormat.hydrate("12");
-    render(BasalPill, { data: injection(0.75, "Tresiba") });
+    await render(BasalPill, { data: injection(0.75, "Tresiba") });
 
     await page.getByRole("button", { name: /Basal/ }).click();
     await expect.element(page.getByText(/2:30\s?pm/i)).toBeVisible();
   });
 
   it("omits the estimated rate once no dose covers now", async () => {
-    const { container } = render(BasalPill, { data: injection(undefined, "Tresiba") });
+    const { container } = await render(BasalPill, { data: injection(undefined, "Tresiba") });
 
     await page.getByRole("button", { name: /Basal/ }).click();
     await expect.element(page.getByText("Tresiba")).toBeVisible();
@@ -77,7 +63,7 @@ describe("BasalPill dose time", () => {
     timeFormat.hydrate("24");
     const today = new Date();
     today.setHours(0, 5, 0, 0);
-    render(BasalPill, {
+    await render(BasalPill, {
       data: { ...injection(0.75), injection: { units: 18, mills: today.getTime() } },
     });
 
@@ -87,7 +73,7 @@ describe("BasalPill dose time", () => {
 
   it("adds the date for a dose given on an earlier day, in the time preference", async () => {
     timeFormat.hydrate("24");
-    render(BasalPill, { data: injection(0.75) });
+    await render(BasalPill, { data: injection(0.75) });
 
     await page.getByRole("button", { name: /Basal/ }).click();
     await expect.element(page.getByText(/Jan.*14:30/)).toBeVisible();
@@ -96,10 +82,9 @@ describe("BasalPill dose time", () => {
 
 describe("BasalPill on a pump", () => {
   it("labels the profile rate in the popover per hour", async () => {
-    render(BasalPill, {
+    await render(BasalPill, {
       data: {
         ...pump,
-        isTempBasal: true,
         tempBasal: { rate: 1.2, duration: 30, remaining: 20, startTime: doseAt },
       },
     });
@@ -108,8 +93,39 @@ describe("BasalPill on a pump", () => {
     await expect.element(page.getByText("0.850 U/h")).toBeVisible();
   });
 
+  it("labels a suspended pump as suspended", async () => {
+    const { container } = await render(BasalPill, {
+      data: { display: "0.000U/h", scheduledBasal: 0.85, suspension: { startTime: doseAt } },
+    });
+
+    await page.getByRole("button", { name: /Suspended/ }).click();
+    await expect.element(page.getByText("Suspended since")).toBeVisible();
+    await expect.element(page.getByText("0.850 U/h")).toBeVisible();
+    expect(container.textContent).not.toContain("Temp basal");
+  });
+
+  it("leaves out what is not known of a temp basal", async () => {
+    await render(BasalPill, {
+      data: { display: "0.000U/h", tempBasal: { rate: 0, startTime: doseAt } },
+    });
+
+    await page.getByRole("button", { name: /Temp basal/ }).click();
+    await expect.element(page.getByText("Active temp basal start")).toBeVisible();
+    for (const row of ["duration", "remaining"]) {
+      expect(page.getByText(`Active temp basal ${row}`).elements()).toHaveLength(0);
+    }
+    expect(page.getByText("Basal profile value").elements()).toHaveLength(0);
+  });
+
+  it("shows an unknown rate as unknown, not as zero", async () => {
+    const { container } = await render(BasalPill, { data: null });
+
+    await expect.element(page.getByText("---U/h")).toBeVisible();
+    expect(container.textContent).not.toMatch(/\d/);
+  });
+
   it("shows the rate per hour and no dose rows", async () => {
-    const { container } = render(BasalPill, { data: pump });
+    const { container } = await render(BasalPill, { data: pump });
 
     await expect.element(page.getByText("0.850U/h")).toBeVisible();
     expect(container.textContent).not.toContain("·");

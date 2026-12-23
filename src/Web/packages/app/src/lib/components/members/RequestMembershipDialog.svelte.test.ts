@@ -35,7 +35,7 @@ beforeEach(() => {
 
 describe("RequestMembershipDialog", () => {
   it("sends the name and message through the passkey ceremony, then says the owner must approve", async () => {
-    render(RequestMembershipDialog, { open: true });
+    await render(RequestMembershipDialog, { open: true });
     await expect.element(page.getByLabelText("Your name")).toHaveFocus();
 
     await page.getByLabelText("Your name").fill("  Sam Smith ");
@@ -57,7 +57,7 @@ describe("RequestMembershipDialog", () => {
   });
 
   it("cannot send without a name", async () => {
-    render(RequestMembershipDialog, { open: true });
+    await render(RequestMembershipDialog, { open: true });
     await expect.element(page.getByLabelText("Your name")).toHaveFocus();
     const name = page.getByLabelText("Your name");
     const send = page.getByRole("button", { name: "Send request" });
@@ -80,7 +80,7 @@ describe("RequestMembershipDialog", () => {
         body: { message: "A pending access request with this name already exists" },
       })
     );
-    render(RequestMembershipDialog, { open: true });
+    await render(RequestMembershipDialog, { open: true });
     await expect.element(page.getByLabelText("Your name")).toHaveFocus();
 
     await page.getByLabelText("Your name").fill("Sam Smith");
@@ -88,7 +88,7 @@ describe("RequestMembershipDialog", () => {
 
     await expect
       .element(page.getByRole("alert"))
-      .toHaveTextContent(/pending access request with this name/);
+      .toMatchTextContent(/pending access request with this name/);
     expect(state.startRegistration).not.toHaveBeenCalled();
     expect(state.accessRequestComplete).not.toHaveBeenCalled();
     await expect.element(page.getByText("Request sent")).not.toBeInTheDocument();
@@ -98,19 +98,19 @@ describe("RequestMembershipDialog", () => {
     state.startRegistration.mockRejectedValue(
       Object.assign(new Error("cancelled"), { name: "NotAllowedError" })
     );
-    render(RequestMembershipDialog, { open: true });
+    await render(RequestMembershipDialog, { open: true });
     await expect.element(page.getByLabelText("Your name")).toHaveFocus();
 
     await page.getByLabelText("Your name").fill("Sam Smith");
     await page.getByRole("button", { name: "Send request" }).click();
 
-    await expect.element(page.getByRole("alert")).toHaveTextContent(/No passkey was created/);
+    await expect.element(page.getByRole("alert")).toMatchTextContent(/No passkey was created/);
     expect(state.accessRequestComplete).not.toHaveBeenCalled();
   });
 
   it("says up front that this browser cannot send a request when it has no passkey support", async () => {
     state.supported = false;
-    render(RequestMembershipDialog, { open: true });
+    await render(RequestMembershipDialog, { open: true });
 
     await expect.element(page.getByText(/This browser cannot make a passkey/)).toBeInTheDocument();
     await expect.element(page.getByLabelText("Message to the owner")).not.toBeInTheDocument();

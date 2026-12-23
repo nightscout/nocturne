@@ -8,12 +8,14 @@ using Moq;
 using Nocturne.API.Configuration;
 using Nocturne.API.Controllers.V4.Platform;
 using Nocturne.API.Extensions;
+using Nocturne.API.Models.Compatibility;
 using Nocturne.API.Services.Compatibility;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data.Abstractions;
 using Xunit;
 using Nocturne.Tests.Shared.Logging;
@@ -81,9 +83,9 @@ public class CompatibilityManualTestTests
         };
         var forwarding = new RequestForwardingService(
             factory.Object,
-            Options.Create(new CompatibilityProxyConfiguration()),
             nightscoutConfig ?? new NightscoutConnectorConfiguration(),
-            new NightscoutCircuitBreaker(),
+            new NightscoutCircuitBreaker(TimeProvider.System),
+            Mock.Of<ITenantAccessor>(),
             Mock.Of<ICorrelationService>(),
             CredentialRouteRedactor.Create(),
             new ListLogger<RequestForwardingService>());
@@ -178,12 +180,30 @@ public class CompatibilityManualTestTests
 
         response.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<ManualTestResult>()
-            .Which.NocturneError.Should().NotBeNull("the Nocturne side was tried and its failure logged");
+            .Which.NocturneFailed.Should().BeTrue("the Nocturne side was tried and its failure logged");
         logger.Properties.Should().Contain(p => p.ContainsKey("NocturneUrl"))
             .Which["NocturneUrl"].Should().Be($"http://{Unanswered}/api/v1/entries.json");
         logger.Properties.Should().Contain(p => p.ContainsKey("Url"))
             .Which["Url"].Should().Be($"http://{Unanswered}/api/v1/entries.json");
         logger.Text.Should().NotBeEmpty().And.OnlyContain(line => !line.Contains("synthetic-value"));
+    }
+
+    [Theory]
+    [InlineData(null, "/api/v1/status", CompatibilityProblemCodes.UrlMissing)]
+    [InlineData("  ", "/api/v1/status", CompatibilityProblemCodes.UrlMissing)]
+    [InlineData("http://ns.example", null, CompatibilityProblemCodes.PathMissing)]
+    [InlineData("http://ns.example", " ", CompatibilityProblemCodes.PathMissing)]
+    public async Task A_request_missing_its_url_or_path_is_refused_with_a_code(string? url, string? path, string code)
+    {
+        var response = await Test(new ListLogger<CompatibilityController>(), new ManualTestRequest
+        {
+            NightscoutUrl = url!,
+            QueryPath = path!,
+        });
+
+        var problem = response.Result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        problem.Value.Should().BeOfType<ProblemDetails>().Which.Extensions["code"].Should().Be(code);
     }
 
     [Fact]
@@ -195,9 +215,9 @@ public class CompatibilityManualTestTests
             QueryPath = "/api/v1/status",
         });
 
-        var problem = response.Result.Should().BeOfType<ObjectResult>().Subject;
-        problem.StatusCode.Should().Be(400);
-        problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Be(NightscoutAddress.InvalidUrlMessage);
+        response.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<ManualTestResult>()
+            .Which.Should().Match<ManualTestResult>(r => r.NightscoutFailure == ForwardingFailure.InvalidUrl && r.Refused);
     }
 
     [Theory]
@@ -229,9 +249,9 @@ public class CompatibilityManualTestTests
             QueryPath = queryPath,
         }, nightscout: nightscout);
 
-        var problem = response.Result.Should().BeOfType<ObjectResult>().Subject;
-        problem.StatusCode.Should().Be(400);
-        problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Be(NightscoutAddress.OutsideBaseMessage);
+        response.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<ManualTestResult>()
+            .Which.Should().Match<ManualTestResult>(r => r.NightscoutFailure == ForwardingFailure.OutsideBase && r.Refused);
         logger.Entries.Should().BeEmpty("nothing is fetched");
         nightscout.Requests.Should().BeEmpty();
     }
@@ -254,10 +274,9 @@ public class CompatibilityManualTestTests
             QueryPath = queryPath,
         }, nightscout: nightscout);
 
-        var problem = response.Result.Should().BeOfType<ObjectResult>().Subject;
-        problem.StatusCode.Should().Be(400);
-        problem.Value.Should().BeOfType<ProblemDetails>()
-            .Which.Detail.Should().Be(CredentialPathRedactor.CredentialRouteMessage);
+        response.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<ManualTestResult>()
+            .Which.Should().Match<ManualTestResult>(r => r.NightscoutFailure == ForwardingFailure.CredentialRoute && r.Refused);
         logger.Entries.Should().BeEmpty("nothing is fetched");
         nightscout.Requests.Should().BeEmpty();
     }
@@ -356,6 +375,49 @@ public class CompatibilityManualTestTests
     }
 
     [Fact]
+    public async Task The_nocturne_request_carries_the_typed_secret_and_the_json_body_and_nothing_else()
+    {
+        var nocturne = new RecordingHandler();
+
+        await Test(new ListLogger<CompatibilityController>(), new ManualTestRequest
+        {
+            NightscoutUrl = $"http://{Unanswered}",
+            QueryPath = "api/v1/treatments?count=1&token=x",
+            Method = "post",
+            RequestBody = "{\"notes\":\"é\"}",
+            ApiSecret = "typed-secret",
+        }, nocturne: nocturne);
+
+        var sent = nocturne.Requests.Should().ContainSingle().Subject;
+        sent.Method.Should().Be(HttpMethod.Post);
+        sent.RequestUri!.AbsoluteUri.Should().Be($"http://{Unanswered}/api/v1/treatments?count=1&token=x");
+        sent.Headers.Select(h => h.Key).Should().Equal("api-secret");
+        sent.Headers.GetValues("api-secret").Should().Equal("typed-secret");
+        sent.Content!.Headers.ContentType!.ToString().Should().Be("application/json; charset=utf-8");
+        nocturne.Sent.Should().Equal("{\"notes\":\"é\"}");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task No_api_secret_is_sent_to_either_side_when_none_is_typed(string? apiSecret)
+    {
+        var nightscout = new RecordingHandler();
+        var nocturne = new RecordingHandler();
+
+        await Test(new ListLogger<CompatibilityController>(), new ManualTestRequest
+        {
+            NightscoutUrl = $"http://{Unanswered}",
+            QueryPath = "/api/v1/status",
+            ApiSecret = apiSecret,
+        }, nightscout: nightscout, nocturne: nocturne);
+
+        nightscout.Requests.Should().ContainSingle().Which.Headers.Contains("api-secret").Should().BeFalse();
+        nocturne.Requests.Should().ContainSingle().Which.Headers.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_nightscout_that_cannot_be_reached_is_reported_and_nocturne_is_still_read()
     {
         var nocturne = new RecordingHandler();
@@ -367,7 +429,9 @@ public class CompatibilityManualTestTests
         }, nightscout: new RecordingHandler { Unreachable = true }, nocturne: nocturne);
 
         var result = response.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<ManualTestResult>().Subject;
-        result.NightscoutError.Should().StartWith("Failed to connect: ");
+        result.NightscoutFailure.Should().Be(ForwardingFailure.Failed);
+        result.Refused.Should().BeFalse();
+        System.Text.Json.JsonSerializer.Serialize(result).Should().NotContain("unreachable");
         result.NightscoutStatusCode.Should().BeNull();
         result.NocturneStatusCode.Should().Be(200);
         nocturne.Requests.Should().ContainSingle();
@@ -383,9 +447,10 @@ public class CompatibilityManualTestTests
         }, nocturne: new RecordingHandler { Unreachable = true });
 
         var result = response.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<ManualTestResult>().Subject;
-        result.NocturneError.Should().StartWith("Failed to connect: ");
+        result.NocturneFailed.Should().BeTrue();
+        result.Refused.Should().BeFalse();
         result.NightscoutStatusCode.Should().Be(200);
-        result.NightscoutError.Should().BeNull();
+        result.NightscoutFailure.Should().BeNull();
     }
 
     [Fact]

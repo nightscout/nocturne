@@ -4,7 +4,7 @@
 use water_ui_core::domain::{Palette, Paper, PigmentRole, Point, Scene, SizeHint};
 
 use super::geometry::Frame;
-use super::{Painting, SQUARE, Style, brush, role, tapered, water};
+use super::{Painting, SQUARE, Style, brush, circle_outline, role, tapered, wash_stroke, water};
 
 pub(super) const TAB: SizeHint = SizeHint {
     width: 512,
@@ -47,13 +47,12 @@ pub(super) fn avatar_wash(style: &Style, palette: &Palette) -> Scene {
         angle + std::f32::consts::PI + stream.next_signed() * 0.6,
         0.14 + stream.next_f32() * 0.06,
     );
-    let (y0, y1) = (0.15, 0.79);
     let rows = if style.fine() { 7 } else { 5 };
     let mut p = Painting::new(style.ticks(320));
     p.mask(0.0, frame.circle(0.47, 0.47, 0.32, 48), 0.02);
     // The stencil owns the silhouette; the body only has to deliver pigment
-    // inside it. Pre-wet the footprint, then hatch the pigment in so the
-    // reveal has a path to pace. The turns sit outside the mask.
+    // inside it. Pre-wet the footprint, then work the pigment outward from
+    // the middle so the reveal has a path to pace.
     p.at(
         0.0,
         water(
@@ -65,11 +64,13 @@ pub(super) fn avatar_wash(style: &Style, palette: &Palette) -> Scene {
     );
     p.at(
         0.0,
-        brush(
-            frame.hatch(0.0, 1.0, y0, y1, rows),
-            frame.hatch_radius(y0, y1, rows),
+        wash_stroke(
+            &frame,
+            style,
+            &circle_outline(0.47, 0.47, 0.32),
+            rows,
             base,
-            style.conc(0.3),
+            style.conc(0.38),
             style.water(0.42),
             0.75,
         ),
@@ -98,7 +99,10 @@ pub(super) fn avatar_wash(style: &Style, palette: &Palette) -> Scene {
             ),
         );
     }
-    if style.full() {
+    // A drop of clean water blooms a pale flower into the wash. On a dark
+    // ground the paper it bares is not light but the ground showing through,
+    // a grey hole in the disc, so it is left out there.
+    if style.full() && !style.dark() {
         p.at(
             0.2,
             water(vec![frame.pt(0.5, 0.56)], 0.08, style.water(0.8), 0.6),

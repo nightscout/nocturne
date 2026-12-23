@@ -1,31 +1,38 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { GlycemicVariabilityStatus, TimeZoneUnavailableReason } from "#lib/api/index.js";
+import { deferredQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
+import { page as pageState } from "$app/state";
 import { reactiveFields } from "#lib/test-stubs/reactive-fields.svelte.js";
 
-const statistics = vi.hoisted(() => ({ resolve: (_stats: unknown) => {} }));
+const statistics = vi.hoisted(() => ({
+  resolve: (_stats: unknown) => {},
+  failure: undefined as unknown,
+  reads: 0,
+}));
 const store = reactiveFields({});
 
 vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
-  const { resolveChartThresholds } = await import("@nocturne/charts/core");
+  const { tenantThresholds } = await import("#lib/test-stubs/tenant-thresholds.js");
   return {
     getRealtimeStore: () => store,
     tryGetRealtimeStore: () => store,
-    tenantChartThresholds: () => ({
-      get current() {
-        return resolveChartThresholds();
-      },
-    }),
+    tenantChartThresholds: tenantThresholds(),
   };
 });
 vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
-  getMultiPeriodStatistics: () =>
-    new Promise((resolve) => {
-      statistics.resolve = resolve;
-    }),
+  getMultiPeriodStatistics: () => {
+    statistics.reads++;
+    if (statistics.failure) return remoteQueryError(statistics.failure);
+    const held = deferredQuery<unknown>();
+    statistics.resolve = held.settle;
+    return held.query;
+  },
 }));
 
+import { afterHydration } from "#lib/utils/after-hydration.js";
+import { ARRIVAL_LIMIT_MS } from "#lib/utils/served-with-document.js";
 import WithTooltipProvider from "#lib/test-stubs/WithTooltipProvider.test-stub.svelte";
 import WidgetContainerHarness from "./WidgetContainerHarness.test.svelte";
 import TirChartWidget from "./TirChartWidget.svelte";
@@ -92,6 +99,71 @@ const cellHeight = (container: HTMLElement) =>
   container.querySelector("section")!.getBoundingClientRect().height;
 
 describe("stat widgets", () => {
+  afterEach(() => {
+    statistics.failure = undefined;
+    statistics.reads = 0;
+    pageState.data = {};
+  });
+
+  describe("in a document that came with statistics", () => {
+    const show = async (served: unknown, servedAt = Date.now()) => {
+      pageState.data = { statistics: served, servedAt };
+      await render(WidgetContainerHarness, { props: { component: TddWidget, wide: true } });
+    };
+    const total = () => page.getByText("40.0", { exact: true });
+
+    it("shows them and reads none", async () => {
+      await show(stats);
+
+      await expect.element(total()).toBeVisible();
+      expect(statistics.reads).toBe(0);
+    });
+
+    it("waits for the ones still on their way", async () => {
+      let arrive: (stats: unknown) => void = () => {};
+      await show(new Promise((resolve) => (arrive = resolve)));
+      expect(total().elements()).toHaveLength(0);
+
+      arrive(stats);
+
+      await expect.element(total()).toBeVisible();
+      expect(statistics.reads).toBe(0);
+    });
+
+    it.each([
+      ["the server could not read them", () => Promise.resolve(null)],
+      ["the stream failed", () => Promise.reject(new Error("cut"))],
+    ])("reads them when %s", async (_name, served) => {
+      await show(served());
+      await vi.waitFor(() => expect(statistics.reads).toBe(1));
+
+      statistics.resolve(stats);
+
+      await expect.element(total()).toBeVisible();
+    });
+
+    it("reads them when the connection dropped before they came", async () => {
+      // Work an earlier test left queued would get a fake timer and hold the queue for good.
+      await new Promise<void>((resolve) => afterHydration(resolve));
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        await show(new Promise(() => {}));
+        await vi.advanceTimersByTimeAsync(ARRIVAL_LIMIT_MS);
+
+        expect(statistics.reads).toBe(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("replaces the ones of an old document, as a restored tab shows", async () => {
+      await show(stats, Date.now() - 86_400_000);
+
+      await vi.waitFor(() => expect(statistics.reads).toBe(1));
+      expect(total().elements()).toHaveLength(0);
+    });
+  });
+
   it.each([
     ["Time in range", TirChartWidget, "in range", stats],
     ["Total daily dose", TddWidget, "Basal", stats],
@@ -104,7 +176,7 @@ describe("stat widgets", () => {
         [375, false],
       ] as const) {
         await page.viewport(width, 900);
-        const { container, unmount } = render(WidgetContainerHarness, {
+        const { container, unmount } = await render(WidgetContainerHarness, {
           props: { component: Widget, wide },
         });
         const skeletonHeight = cellHeight(container);
@@ -124,32 +196,37 @@ describe("stat widgets", () => {
       [375, false],
     ] as const) {
       await page.viewport(width, 900);
-      const { container, unmount } = render(WidgetContainerHarness, {
+      const { container, unmount } = await render(WidgetContainerHarness, {
         props: { component: TirChartWidget, wide },
       });
       statistics.resolve(stats);
       await expect.element(page.getByText("in range", { exact: true })).toBeVisible();
 
-      const heights = [...container.querySelectorAll("svg")]
-        .filter((svg) => svg.checkVisibility())
-        .map((svg) => svg.getBoundingClientRect().height);
-      expect(heights.length).toBeGreaterThan(0);
-      const tallest = Math.max(...heights);
-      if (wide) expect(tallest).toBeLessThanOrEqual(24);
-      else expect(tallest).toBeGreaterThan(100);
-      expect(
-        page
-          .getByText("1% Very low")
-          .elements()
-          .some((el) => el.checkVisibility())
-      ).toBe(!wide);
+      // The chart hydrates after the text beside it.
+      const tallest = () =>
+        Math.max(
+          0,
+          ...[...container.querySelectorAll("svg")]
+            .filter((svg) => svg.checkVisibility())
+            .map((svg) => svg.getBoundingClientRect().height)
+        );
+      await expect.poll(tallest).toBeGreaterThan(wide ? 0 : 100);
+      if (wide) expect(tallest()).toBeLessThanOrEqual(24);
+      await expect
+        .poll(() =>
+          page
+            .getByText("1% Very low")
+            .elements()
+            .some((el) => el.checkVisibility())
+        )
+        .toBe(!wide);
       unmount();
     }
   });
 
   it("Total Daily Dose shows an Auto row only for accounts with automatic boluses", async () => {
     await page.viewport(1440, 900);
-    const { unmount } = render(TddWidget);
+    const { unmount } = await render(TddWidget);
     statistics.resolve(stats);
     await expect.element(page.getByText("Basal", { exact: true })).toBeVisible();
     expect(
@@ -160,7 +237,7 @@ describe("stat widgets", () => {
     ).toHaveLength(0);
     unmount();
 
-    render(TddWidget);
+    await render(TddWidget);
     statistics.resolve(withMicroboluses);
     await expect.element(page.getByText("Auto", { exact: true })).toBeVisible();
   });
@@ -172,7 +249,7 @@ describe("stat widgets", () => {
     "%s says days are UTC days only for the period whose data has no time zone",
     async (_name, Widget) => {
       await page.viewport(1440, 900);
-      render(WithTooltipProvider, { props: { component: Widget } });
+      await render(WithTooltipProvider, { props: { component: Widget } });
       statistics.resolve(withoutZone);
 
       await expect.element(page.getByRole("button", { name: "Counted on UTC days" })).toBeVisible();
@@ -191,7 +268,7 @@ describe("stat widgets", () => {
 
   it("Total Daily Dose labels its 24-hour view Last 24h", async () => {
     await page.viewport(1440, 900);
-    render(TddWidget);
+    await render(TddWidget);
     statistics.resolve(stats);
 
     await expect.element(page.getByRole("button", { name: "Last 24h" })).toBeVisible();
@@ -200,7 +277,7 @@ describe("stat widgets", () => {
 
   it("Total Daily Dose shows the backend's per-day figures as given, without dividing them", async () => {
     await page.viewport(1440, 900);
-    render(TddWidget);
+    await render(TddWidget);
     statistics.resolve(stats);
 
     await expect.element(page.getByText("18.0 U", { exact: true })).toBeVisible();
@@ -218,7 +295,7 @@ describe("stat widgets", () => {
   it("Last 24h summary keeps its height when its statistics arrive, in three columns and in one", async () => {
     for (const width of [1440, 375]) {
       await page.viewport(width, 900);
-      const { container, unmount } = render(DailySummaryWidget);
+      const { container, unmount } = await render(DailySummaryWidget);
       const skeletonHeight = cellHeight(container);
 
       statistics.resolve(stats);
@@ -231,7 +308,7 @@ describe("stat widgets", () => {
 
   it("Last 24h summary shows the backend's figures as given, with no figure of its own", async () => {
     await page.viewport(1440, 900);
-    render(DailySummaryWidget);
+    await render(DailySummaryWidget);
     statistics.resolve(stats);
 
     await expect.element(page.getByText("144", { exact: true })).toBeVisible();
@@ -248,7 +325,7 @@ describe("stat widgets", () => {
     [GlycemicVariabilityStatus.Variable, 55, "Variable (55% CV)"],
   ])("Last 24h summary renders the served %s variability status", async (status, cv, text) => {
     await page.viewport(1440, 900);
-    render(DailySummaryWidget);
+    await render(DailySummaryWidget);
     statistics.resolve({
       lastDay: {
         ...stats.lastDay,
@@ -264,7 +341,7 @@ describe("stat widgets", () => {
 
   it("Last 24h summary shows the served status even when it disagrees with the figure", async () => {
     await page.viewport(1440, 900);
-    render(DailySummaryWidget);
+    await render(DailySummaryWidget);
     statistics.resolve({
       lastDay: {
         ...stats.lastDay,
@@ -283,9 +360,49 @@ describe("stat widgets", () => {
 
   it("Last 24h summary says so when the last 24 hours hold no readings", async () => {
     await page.viewport(1440, 900);
-    render(DailySummaryWidget);
+    await render(DailySummaryWidget);
     statistics.resolve({ lastDay: { entryCount: 0, analytics: { basicStats: { count: 0 } } } });
 
     await expect.element(page.getByText("No data in the last 24h")).toBeVisible();
   });
+
+  it.each([
+    ["Time in range", TirChartWidget, "Could not load the time in range."],
+    ["Total daily dose", TddWidget, "Could not load the total daily dose."],
+    ["Last 24h summary", DailySummaryWidget, "Could not load the daily summary."],
+  ])("%s says what did not load when its statistics failed", async (_name, Widget, message) => {
+    statistics.failure = new Error("down");
+    await render(Widget);
+
+    await expect
+      .element(page.getByRole("status"))
+      .toMatchTextContent(`${message} Reload the page to try again.`);
+  });
+
+  it.each([
+    ["Time in range", TirChartWidget],
+    ["Total daily dose", TddWidget],
+    ["Last 24h summary", DailySummaryWidget],
+  ])("%s reports no failure to a viewer whose access has no statistics", async (_name, Widget) => {
+    statistics.failure = { status: 403, body: { message: "Forbidden" } };
+    await render(Widget);
+
+    await expect.element(page.getByText("Not available with your access")).toBeVisible();
+    expect(page.getByRole("status").elements()).toHaveLength(0);
+  });
+
+  it.each([
+    ["Time in range", TirChartWidget, "No data available"],
+    ["Total daily dose", TddWidget, "No data in the last 24h"],
+    ["Last 24h summary", DailySummaryWidget, "No data in the last 24h"],
+  ])(
+    "%s shows its empty state, not an error, when the statistics hold nothing",
+    async (_name, Widget, empty) => {
+      await render(Widget);
+      statistics.resolve({ lastDay: { entryCount: 0 } });
+
+      await expect.element(page.getByText(empty)).toBeVisible();
+      expect(page.getByRole("status").elements()).toHaveLength(0);
+    }
+  );
 });

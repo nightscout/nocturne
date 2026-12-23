@@ -1,6 +1,8 @@
 <script lang="ts">
   import { ACCENT_DURATION_MS, type ArtworkOptions, type FitMode, type Surface } from '../types';
-  import { type PlayerReadyCallback, artworkOptionsFrom, mountPlayer } from './helpers';
+  import { getPresentation, subscribePresentation } from '../api/presentation';
+  import { type PlayerReadyCallback, artworkOptionsFrom, mountPlayer, paintsStillFirst } from './helpers';
+  import Still from './Still.svelte';
 
   let {
     active = false,
@@ -28,6 +30,12 @@
 
   let frame: HTMLSpanElement | undefined = $state();
   let canvas: HTMLCanvasElement | undefined = $state();
+  let still: ReturnType<typeof Still> | undefined = $state();
+
+  let presentation = $state(getPresentation());
+  $effect(() => subscribePresentation((value) => (presentation = value)));
+  /** These options draw the baked still first on a fresh page, so the server renders it; see `paintsStillFirst`. */
+  const stillFirst = $derived(paintsStillFirst({ mode, seed, intensity, releaseAfterFinish: true }, presentation));
 
   $effect(() => {
     if (!active || !frame || !canvas) return;
@@ -40,6 +48,7 @@
         fit: fit ?? 'fill',
         surface,
         releaseAfterFinish: true,
+        paintedStill: still?.onScreen(),
         onReady: onready,
       },
     );
@@ -52,6 +61,7 @@
   class="pointer-events-none absolute {side === 'left' ? 'inset-y-0 left-0 w-4' : 'inset-x-0 top-0 h-4'} {className}"
 >
   {#if active}
-    <canvas bind:this={canvas} class="block h-full w-full"></canvas>
+    <Still bind:this={still} id="selection-edge" {palette} {surface} eligible={stillFirst} fit={fit ?? 'fill'} />
+    <canvas bind:this={canvas} class="block h-full w-full" style:visibility="hidden"></canvas>
   {/if}
 </span>

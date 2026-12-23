@@ -26,6 +26,32 @@ public class ProfileStoreTimelineTests
         new(id, false, store, At(at), isDefault);
 
     [Fact]
+    public void ADocumentRecordingADefaultItDoesNotHold_StillReadsItsOwnStoreForTherapy()
+    {
+        var timeline = ProfileStoreTimeline.From(
+        [
+            Document("doc", 0, "Alpha", documentDefault: "Missing"),
+            Document("doc", 0, "Beta", documentDefault: "Missing"),
+        ]);
+
+        timeline.DefaultAt(T0).Should().Be("Alpha");
+        timeline.DocumentDefaultIsChosen("doc").Should().BeFalse();
+    }
+
+    [Fact]
+    public void ANewestDocumentTakingTheTenantsChosenDefault_ReportsItAsChosen()
+    {
+        var timeline = ProfileStoreTimeline.From(
+        [
+            Document("doc", 0, "Alpha", documentDefault: "Missing"),
+            Document("doc", 0, "Beta", isDefault: true, documentDefault: "Missing"),
+        ]);
+
+        timeline.DefaultAt(T0).Should().Be("Beta");
+        timeline.DocumentDefaultIsChosen("doc").Should().BeTrue();
+    }
+
+    [Fact]
     public void WithNoDocument_DefaultIsReadAndASwitchReadsTheStoreItNames()
     {
         var timeline = ProfileStoreTimeline.From([]);
@@ -179,10 +205,10 @@ public class ProfileStoreTimelineTests
 
         timeline.DependentsOf("first").Should().BeEquivalentTo(
             ["exercise", "day", "sick", "newest"], "it holds the default row the newest and the next document read");
-        timeline.DependentsOf("exercise").Should().BeEquivalentTo("day", "sick");
-        timeline.DependentsOf("day").Should().BeEquivalentTo(
-            ["sick"], "the next document replaces the store set, but reads its default off the one before it");
-        timeline.DependentsOf("second").Should().BeEquivalentTo("sick", "newest");
+        timeline.DependentsOf("exercise").Should().BeEquivalentTo("day");
+        timeline.DependentsOf("day").Should().BeEmpty(
+            "the next document replaces the store set, and it and the rows after it read the chosen default");
+        timeline.DependentsOf("second").Should().BeEquivalentTo("exercise", "day", "sick", "newest");
         timeline.DependentsOf("newest").Should().BeEquivalentTo("sick");
         timeline.HasRowsWrittenThroughV4.Should().BeTrue();
         ProfileStoreTimeline.From([Document("a", -1, "Day")]).HasRowsWrittenThroughV4.Should().BeFalse();
@@ -203,5 +229,138 @@ public class ProfileStoreTimelineTests
         timeline.DependentsOf("day1").Should().BeEquivalentTo("night1", "day2", "night2", "ex");
         timeline.JoinersOf("day1").Should().BeEmpty("a newer row holds its store before any row joins it");
         timeline.JoinersOf("day2").Should().BeEquivalentTo("night2", "ex");
+    }
+
+    [Fact]
+    public void RowsAfterTheNewestUpload_KeepTheChosenDefault_AndAreDependentsOfTheNextUpload_WhichEndsThat()
+    {
+        var timeline = ProfileStoreTimeline.From(
+        [
+            V4Row("night", -5 * Hour, "Night", isDefault: true),
+            Document("legacy", -4 * Hour, "Day", documentDefault: "Day"),
+            V4Row("ex", -3 * Hour, "Ex"),
+            V4Row("a", -2 * Hour, "A"),
+            V4Row("b", -1 * Hour, "B"),
+        ]);
+
+        foreach (var id in new[] { "legacy", "ex", "a", "b" })
+            timeline.DocumentDefaultOf(id).Should().Be("Night", "a row that only adds its store does not change the time before it");
+
+        var uploaded = ProfileStoreTimeline.From(
+        [
+            V4Row("night", -5 * Hour, "Night", isDefault: true),
+            Document("legacy", -4 * Hour, "Day", documentDefault: "Day"),
+            V4Row("ex", -3 * Hour, "Ex"),
+            V4Row("a", -2 * Hour, "A"),
+            Document("next", -1 * Hour, "Day", documentDefault: "Day"),
+        ]);
+        uploaded.DocumentDefaultOf("ex").Should().Be("Day");
+        uploaded.DependentsOf("next").Should().Contain(["a", "ex"]);
+
+        // The upload takes the default mark, so the rows it changed read the chosen default, whatever follows it.
+        ProfileStoreRow[] marked =
+        [
+            V4Row("night", -5 * Hour, "Night"),
+            Document("legacy", -4 * Hour, "Day", documentDefault: "Day"),
+            V4Row("ex", -3 * Hour, "Ex"),
+            V4Row("a", -2 * Hour, "A"),
+            Document("next", -1 * Hour, "Day", isDefault: true, documentDefault: "Day"),
+        ];
+        foreach (var later in new ProfileStoreRow[][] { [], [V4Row("b", 0, "B")], [Document("last", 0, "Day", documentDefault: "Day")] })
+            ProfileStoreTimeline.From([.. marked, .. later]).DependentsOf("next").Should().Contain(["a", "ex"]);
+    }
+
+    [Fact]
+    public void AnEditOfTheChosenProfile_AfterAnUploadThatRecordsAnother_KeepsTheDefaultOfTheTimeSinceThatUpload()
+    {
+        ProfileStoreRow[] before =
+        [
+            V4Row("mine1", -5 * Hour, "Mine", isDefault: true),
+            Document("upload", -4 * Hour, "Loop", documentDefault: "Loop"),
+        ];
+
+        var edited = ProfileStoreTimeline.From([.. before, V4Row("mine2", -1 * Hour, "Mine")]);
+
+        foreach (var hours in new[] { -5, -4, -2, 0 })
+            edited.DefaultAt(T0 + hours * Hour).Should().Be(ProfileStoreTimeline.From(before).DefaultAt(T0 + hours * Hour)).And.Be("Mine");
+    }
+
+    [Fact]
+    public void ACopyThatBecomesTheDefault_LeavesTheTimeOfTheUploadBeforeIt()
+    {
+        var timeline = ProfileStoreTimeline.From(
+        [
+            Document("upload", -4 * Hour, "Loop", documentDefault: "Loop"),
+            V4Row("copy", -1 * Hour, "Mine", isDefault: true),
+        ]);
+
+        timeline.DefaultAt(T0 - 2 * Hour).Should().Be("Loop");
+        timeline.DefaultAt(T0).Should().Be("Mine");
+    }
+
+    [Fact]
+    public void ARowReadingTheDefaultRowsStore_IsNotADependentOfTheRowAfterIt()
+    {
+        var timeline = ProfileStoreTimeline.From(
+        [
+            V4Row("night", -5 * Hour, "Night", isDefault: true),
+            Document("legacy", -4 * Hour, "Day", documentDefault: "Night"),
+            Document("legacy", -4 * Hour, "Night", documentDefault: "Night"),
+            V4Row("ex", -3 * Hour, "Ex"),
+            V4Row("a", -2 * Hour, "A"),
+            V4Row("b", -1 * Hour, "B"),
+        ]);
+
+        timeline.DocumentDefaultOf("ex").Should().Be("Night");
+        timeline.DependentsOf("a").Should().NotContain("ex", "it reads the same default and stores as the newest");
+    }
+
+    [Fact]
+    public void WithoutALegacyDocument_ARowReadingAnotherDefaultThanTheDefaultRow_IsNotADependentOfTheRowAfterIt()
+    {
+        var timeline = ProfileStoreTimeline.From(
+        [
+            V4Row("night", -3 * Hour, "Night"),
+            V4Row("day", -2 * Hour, "Day"),
+            V4Row("ex", -1 * Hour, "Ex", isDefault: true),
+        ]);
+
+        timeline.DocumentDefaultOf("day").Should().Be("Night");
+        timeline.DependentsOf("ex").Should().BeEquivalentTo(
+            ["night", "day"], "the default row's write is what changes the default of the rows before it");
+        timeline.DependentsOf("day").Should().NotContain("night");
+    }
+
+    [Fact]
+    public void WithoutALegacyDocument_ALaterRowReadingAnotherDefaultThanTheDefaultRow_IsNotADependentOfTheRowAfterIt()
+    {
+        var timeline = ProfileStoreTimeline.From(
+        [
+            V4Row("night", -5 * Hour, "Night"),
+            V4Row("day", -4 * Hour, "Day"),
+            V4Row("ex", -3 * Hour, "Ex"),
+            V4Row("flag", -2 * Hour, "Weekend", isDefault: true),
+            V4Row("b", -1 * Hour, "B"),
+        ]);
+
+        timeline.DocumentDefaultOf("day").Should().Be("Night");
+        timeline.DependentsOf("ex").Should().NotContain(
+            "day", "as the newest it read the default row's store only before that row was written, whose write re-sends it");
+    }
+
+    [Fact]
+    public void WithoutADefaultRow_ARowAfterALegacyDocument_IsNotADependentOfTheRowAfterIt()
+    {
+        var timeline = ProfileStoreTimeline.From(
+        [
+            Document("legacy", -4 * Hour, "Day", documentDefault: "Day"),
+            V4Row("ex", -3 * Hour, "Ex"),
+            V4Row("a", -2 * Hour, "A"),
+            V4Row("b", -1 * Hour, "B"),
+        ]);
+
+        timeline.DocumentDefaultOf("ex").Should().Be("Day");
+        timeline.DependentsOf("a").Should().NotContain(
+            "ex", "with no default row the newest reads the default before it, as the older rows do");
     }
 }

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Jobs;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -245,7 +246,7 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
     }
 
     [Fact]
-    public async Task A_connectors_suspend_and_resume_in_the_window_open_no_span()
+    public async Task A_connectors_suspend_with_no_id_and_a_mirrored_one_in_the_window_open_no_span()
     {
         var tenant = await HistoryAsync(Stored.AheadEndingAtItsStart);
         await using (var scope = TenantJobScope.Open(Fixture.Services, tenant, "test:connector"))
@@ -254,14 +255,15 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
             await events.CreateAsync(
                 ConnectorEvent(DeviceEventType.PumpSuspend, T0.AddMinutes(10), legacyId: null), WriteOrigin.Backfill);
             await events.CreateAsync(
-                ConnectorEvent(DeviceEventType.PumpResume, T0.AddMinutes(20), legacyId: "tandem-resume"), WriteOrigin.Backfill);
+                ConnectorEvent(DeviceEventType.PumpSuspend, T0.AddMinutes(20), legacyId: "mirrored", DataSources.NocturneRemoteConnector),
+                WriteOrigin.Backfill);
         }
 
         await RunJobAsync(tenant);
 
         await AssertRebuiltAsync(tenant);
-        (await AllSpansAsync(tenant)).Should().NotContain(s => s.Key == PumpSuspensionSpanKeys.TreatmentPrefix)
-            .And.NotContain(s => s.Key == PumpSuspensionSpanKeys.OfTreatment("tandem-resume"));
+        (await AllSpansAsync(tenant)).Should().NotContain(s => s.Key == PumpSuspensionSpanKeys.DeviceEventPrefix)
+            .And.NotContain(s => s.Key == PumpSuspensionSpanKeys.OfDeviceEvent("mirrored"));
     }
 
     /// <summary>
@@ -499,9 +501,9 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
             var treatments = scope.ServiceProvider.GetRequiredService<ITreatmentService>();
             var from = Suspend.AddMinutes(-5);
             await statuses.ReplayPumpModesAsync(
-                [.. (await statuses.GetPumpSuspensionInputsAsync(from, null, int.MaxValue)).Select(i => i.Id)]);
+                [.. (await statuses.GetPumpSuspensionInputsAsync(from, null, int.MaxValue)).Select(i => i.Id)], WriteOrigin.Live);
             await treatments.ReplayPumpSuspensionsAsync(
-                [.. (await treatments.GetPumpSuspensionInputsAsync(from, null, int.MaxValue)).Select(i => i.Id)]);
+                [.. (await treatments.GetPumpSuspensionInputsAsync(from, null, int.MaxValue)).Select(i => i.Id)], WriteOrigin.Live);
         }
 
         (await AllSpansAsync(tenant)).Should().Equal(before);
@@ -586,6 +588,8 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
     [InlineData("late-resume-inside-a-suspension-a-later-resume-ended")]
     [InlineData("late-suspend-inside-the-cut-of-a-late-resume")]
     [InlineData("late-suspend-before-a-stored-resume-with-a-suspension-open-after-it")]
+    [InlineData("late-resume-before-a-suspend-the-suspension-covered")]
+    [InlineData("late-suspend-and-resume-at-one-instant")]
     public async Task A_rebuild_of_pump_events_stored_out_of_order_rebuilds_the_spans_their_folds_stored(string sequence)
     {
         var tenant = await NewTenantAsync();
@@ -601,6 +605,10 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
                 [[Suspend("suspend", 0)], [Resume("resume", 120)], [Resume("resume-late", 60)]],
             "late-suspend-before-a-stored-resume-with-a-suspension-open-after-it" =>
                 [[Resume("resume", 60)], [Suspend("next", 120)], [Suspend("suspend", 0)]],
+            "late-resume-before-a-suspend-the-suspension-covered" =>
+                [[Suspend("suspend", 0)], [Resume("resume", 120)], [Suspend("suspend-again", 90)], [Resume("resume-late", 60)]],
+            "late-suspend-and-resume-at-one-instant" =>
+                [[Suspend("suspend", 0)], [Resume("resume", 120)], [Suspend("suspend-late", 60), Resume("resume-late", 60)]],
             _ =>
                 [[Suspend("suspend", 0)], [Resume("resume", 120)], [Resume("resume-late", 60)],
                     [Suspend("suspend-late", 90)]],
@@ -608,7 +616,9 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
         List<(DateTime, DateTime?)> expected = sequence switch
         {
             "late-suspend-uploaded-with-a-later-suspension" => [(t, t.AddMinutes(60)), (t.AddMinutes(120), t.AddMinutes(180))],
-            "late-suspend-inside-the-cut-of-a-late-resume" => [(t, t.AddMinutes(60)), (t.AddMinutes(90), t.AddMinutes(120))],
+            "late-suspend-inside-the-cut-of-a-late-resume" or "late-resume-before-a-suspend-the-suspension-covered" =>
+                [(t, t.AddMinutes(60)), (t.AddMinutes(90), t.AddMinutes(120))],
+            "late-suspend-and-resume-at-one-instant" => [(t, t.AddMinutes(60)), (t.AddMinutes(60), t.AddMinutes(120))],
             "late-suspend-before-a-stored-resume-with-a-suspension-open-after-it" =>
                 [(t, t.AddMinutes(60)), (t.AddMinutes(120), null)],
             _ => [(t, t.AddMinutes(60))],
@@ -727,13 +737,13 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
         EnteredBy = "AndroidAPS",
     };
 
-    private static V4Models.DeviceEvent ConnectorEvent(DeviceEventType type, DateTime at, string? legacyId) => new()
+    private static V4Models.DeviceEvent ConnectorEvent(DeviceEventType type, DateTime at, string? legacyId, string source = DataSources.TConnectSyncConnector) => new()
     {
         EventType = type,
         Timestamp = at,
         LegacyId = legacyId,
-        DataSource = "tandem-connector",
-        Device = "tandem-connector",
+        DataSource = source,
+        Device = source,
     };
 
     private async Task StoreTreatmentsAsync(TenantContext tenant, params Treatment[] treatments)

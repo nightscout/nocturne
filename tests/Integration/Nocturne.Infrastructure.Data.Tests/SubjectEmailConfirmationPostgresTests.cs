@@ -32,7 +32,7 @@ public class SubjectEmailConfirmationPostgresTests
         await using var provider = TestContexts.BuildProvider(_fx.AppConnectionString);
         var id = await SeedAsync(provider, "a@example.test");
         await using var db = await ContextAsync(provider);
-        var repository = new SubjectRepository(DbUnitOfWork.Own(db), AccountLinkRoutes.Off);
+        var repository = new SubjectRepository(DbUnitOfWork.Own(db), AccountLinkRoutes.Off, time: TimeProvider.System);
         var withTicks = First.AddTicks(1234567);
 
         var first = (await repository.ConfirmEmailAsync(id, " A@Example.TEST", withTicks, CancellationToken.None))
@@ -54,7 +54,7 @@ public class SubjectEmailConfirmationPostgresTests
         await using var provider = TestContexts.BuildProvider(_fx.AppConnectionString);
         var id = await SeedAsync(provider, stored);
         await using var db = await ContextAsync(provider);
-        var repository = new SubjectRepository(DbUnitOfWork.Own(db), AccountLinkRoutes.Off);
+        var repository = new SubjectRepository(DbUnitOfWork.Own(db), AccountLinkRoutes.Off, time: TimeProvider.System);
 
         (await repository.ConfirmEmailAsync(id, named, First, CancellationToken.None))
             .Should().BeOfType<EmailConfirmation.AddressMismatch>();
@@ -68,7 +68,7 @@ public class SubjectEmailConfirmationPostgresTests
         await using var provider = TestContexts.BuildProvider(_fx.AppConnectionString);
         var id = await SeedAsync(provider, "a@example.test");
         await using var db = await ContextAsync(provider);
-        var repository = new SubjectRepository(DbUnitOfWork.Own(db), AccountLinkRoutes.Off);
+        var repository = new SubjectRepository(DbUnitOfWork.Own(db), AccountLinkRoutes.Off, time: TimeProvider.System);
 
         (await repository.ConfirmEmailAsync(id, "b@example.test", First, CancellationToken.None))
             .Should().BeOfType<EmailConfirmation.AddressMismatch>();
@@ -83,10 +83,10 @@ public class SubjectEmailConfirmationPostgresTests
         var id = await SeedAsync(provider, "a@example.test");
         await using var admin = await ContextAsync(provider);
         await using var confirming = await ContextAsync(provider);
-        await new SubjectRepository(DbUnitOfWork.Own(admin), AccountLinkRoutes.Off).UpdateProfileAsync(
+        await new SubjectRepository(DbUnitOfWork.Own(admin), AccountLinkRoutes.Off, time: TimeProvider.System).UpdateProfileAsync(
             id, new SubjectProfile("Person", "z@example.test", null), CancellationToken.None);
 
-        (await new SubjectRepository(DbUnitOfWork.Own(confirming), AccountLinkRoutes.Off).ConfirmEmailAsync(
+        (await new SubjectRepository(DbUnitOfWork.Own(confirming), AccountLinkRoutes.Off, time: TimeProvider.System).ConfirmEmailAsync(
                 id, "a@example.test", First, CancellationToken.None))
             .Should().BeOfType<EmailConfirmation.Confirmed>();
         await admin.SaveChangesAsync();
@@ -103,7 +103,7 @@ public class SubjectEmailConfirmationPostgresTests
         var id = await SeedAsync(provider, email: null);
         await using var db = await ContextAsync(provider);
 
-        (await new SubjectRepository(DbUnitOfWork.Own(db), AccountLinkRoutes.Off).SetConfirmedEmailAsync(
+        (await new SubjectRepository(DbUnitOfWork.Own(db), AccountLinkRoutes.Off, time: TimeProvider.System).SetConfirmedEmailAsync(
                 id, "a@example.test", First, EmailReplacement.Empty, CancellationToken.None))
             .Should().Be(new EmailConfirmation.Confirmed(First, JustNow: true));
 
@@ -118,11 +118,11 @@ public class SubjectEmailConfirmationPostgresTests
         await using var provider = TestContexts.BuildProvider(_fx.AppConnectionString);
         var id = await SeedAsync(provider, "a@example.test");
         await using (var confirming = await ContextAsync(provider))
-            await new SubjectRepository(DbUnitOfWork.Own(confirming), AccountLinkRoutes.Off)
+            await new SubjectRepository(DbUnitOfWork.Own(confirming), AccountLinkRoutes.Off, time: TimeProvider.System)
                 .ConfirmEmailAsync(id, "a@example.test", First.AddTicks(1234567), CancellationToken.None);
         await using var db = await ContextAsync(provider);
 
-        (await new SubjectRepository(DbUnitOfWork.Own(db), AccountLinkRoutes.Off).SetConfirmedEmailAsync(
+        (await new SubjectRepository(DbUnitOfWork.Own(db), AccountLinkRoutes.Off, time: TimeProvider.System).SetConfirmedEmailAsync(
                 id, "b@example.test", First.AddDays(1), EmailReplacement.Any, CancellationToken.None))
             .Should().Be(new EmailConfirmation.Confirmed(First.AddDays(1), JustNow: true, ReplacedConfirmed: true));
 
@@ -145,7 +145,7 @@ public class SubjectEmailConfirmationPostgresTests
         });
         await using var db = TestContexts.Context(_fx.AppConnectionString, Guid.NewGuid(), [hook]);
 
-        (await new SubjectRepository(DbUnitOfWork.Own(db), AccountLinkRoutes.Off).SetConfirmedEmailAsync(
+        (await new SubjectRepository(DbUnitOfWork.Own(db), AccountLinkRoutes.Off, time: TimeProvider.System).SetConfirmedEmailAsync(
                 id, "provider@example.test", First.AddDays(1), EmailReplacement.Empty, CancellationToken.None))
             .Should().BeOfType<EmailConfirmation.AddressMismatch>();
 
@@ -169,7 +169,7 @@ public class SubjectEmailConfirmationPostgresTests
         });
         await using var db = TestContexts.Context(_fx.AppConnectionString, Guid.NewGuid(), [hook]);
 
-        (await new SubjectRepository(DbUnitOfWork.Own(db), AccountLinkRoutes.Off).SetConfirmedEmailAsync(
+        (await new SubjectRepository(DbUnitOfWork.Own(db), AccountLinkRoutes.Off, time: TimeProvider.System).SetConfirmedEmailAsync(
                 id, "new@example.test", First, EmailReplacement.Any, CancellationToken.None))
             .Should().BeOfType<EmailConfirmation.Contended>();
 

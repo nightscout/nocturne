@@ -38,6 +38,10 @@ export function glucoseBucketLabel(bucket: GlucoseBucket): string {
   }
 }
 
+export function unnamedLabel(): string {
+  return "Unnamed";
+}
+
 export function forecastCurveLabel(curve: ForecastCurve): string {
   switch (curve) {
     case ForecastCurve.Default:
@@ -168,6 +172,8 @@ export function stateSpanCategoryLabel(category: StateSpanCategory): string {
       return "Temporary target";
     case StateSpanCategory.Motion:
       return "Motion";
+    case StateSpanCategory.LoopSuspension:
+      return "Loop suspension";
     default:
       return unknownValue(category);
   }

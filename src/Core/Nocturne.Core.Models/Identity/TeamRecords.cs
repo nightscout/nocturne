@@ -507,7 +507,11 @@ public sealed record TenantTeamAccess(
     DateTime GivenAt,
     string StaffRule,
     string StaffReach,
-    IReadOnlyList<TenantTeamStaff> Staff);
+    IReadOnlyList<TenantTeamStaff> Staff)
+{
+    /// <summary>Whether the caller the access was read for is not an owner of the site, so may not stop it. False when read for no caller.</summary>
+    public bool OnlyOwnersMayStop { get; init; }
+}
 
 /// <summary>A staff member of a team with access to a site, as the site reads them.</summary>
 /// <param name="Status">Whether the site approved them, a <see cref="TeamSiteStaffStatus"/> value.</param>

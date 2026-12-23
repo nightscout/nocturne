@@ -11,7 +11,14 @@
     SettingsEvidenceDiaSpan,
     SettingsEvidenceInsulinAction,
   } from "#lib/api/index.js";
-  import { bg, bgLabel, formatLocale, formatWeekdayDate, time } from "#lib/utils/formatting.js";
+  import {
+    bgLabel,
+    formatLocale,
+    formatWeekdayDate,
+    time,
+    bgText,
+    wholePercent,
+  } from "#lib/utils/formatting.js";
   import { startOfDay } from "#lib/utils/date-range.js";
   import { plural } from "#lib/utils/plural.js";
   import Info from "@lucide/svelte/icons/info";
@@ -77,8 +84,11 @@
           {plural(meals.loggedMeals ?? 0, ["# logged meal", "# logged meals"])} and
           {plural(rises, ["# rise with no logged carbs", "# rises with no logged carbs"])}.
           {#if rises === 1}
-            {#if withBolus === 1}The rise has a manual bolus near its start.{:else}The rise has no
-              manual bolus near its start.{/if}
+            {#if withBolus === 1}
+              The rise has a manual bolus near its start.
+            {:else}
+              The rise has no manual bolus near its start.
+            {/if}
           {:else if rises > 1}
             {plural(withBolus, [
               "# of these rises has a manual bolus near its start.",
@@ -87,31 +97,23 @@
           {/if}
           {#if meals.loggedMealsPerDay != null && meals.unannouncedRisesPerDay != null}
             Logged meals each day: {oneDecimal(meals.loggedMealsPerDay)}. Rises with no logged carbs
-            each day:
-            {oneDecimal(meals.unannouncedRisesPerDay)}.
+            each day: {oneDecimal(meals.unannouncedRisesPerDay)}.
           {/if}
           {#if rules}
             <span class="block text-xs">
               A logged meal has {rules.minimumMealGrams} g of carbs or more. Carb entries
-              {plural(minutes(rules.mealMergeMs), ["# minute or less", "# minutes or less"])} after the
-              first entry of a meal are part of that meal. A rise with no logged carbs is an increase
-              of {bg(rules.riseMgdl ?? 0)}
-              {bgLabel()} or more in
-              {plural(minutes(rules.riseWindowMs), ["# minute", "# minutes"])} after glucose stays steady
-              for
-              {plural(minutes(rules.stableMs), ["# minute", "# minutes"])}. No carbs are logged from
-              {plural(hours(rules.carbsBeforeMs), ["# hour", "# hours"])} before the rise to
-              {plural(minutes(rules.carbsAfterMs), ["# minute", "# minutes"])} after it, and no carbs
-              are on board.
+              {plural(minutes(rules.mealMergeMs), ["# minute or less", "# minutes or less"])} after
+              the first entry of a meal are part of that meal. A rise with no logged carbs is an
+              increase of {bgText(rules.riseMgdl ?? 0)} {bgLabel()} or more in
+              {plural(minutes(rules.riseWindowMs), ["# minute", "# minutes"])} after glucose stays
+              steady for {plural(minutes(rules.stableMs), ["# minute", "# minutes"])}. No carbs are
+              logged from {plural(hours(rules.carbsBeforeMs), ["# hour", "# hours"])} before the
+              rise to {plural(minutes(rules.carbsAfterMs), ["# minute", "# minutes"])} after it, and
+              no carbs are on board.
               {#if corroboratedOnly}The page counts only rises with extra loop insulin.{/if}
-              A manual bolus is near the start of a rise from {plural(
-                minutes(rules.bolusBeforeRiseMs),
-                ["# minute", "# minutes"]
-              )}
-              before the rise to {plural(minutes(rules.bolusAfterRiseMs), [
-                "# minute",
-                "# minutes",
-              ])} after it.
+              A manual bolus is near the start of a rise from
+              {plural(minutes(rules.bolusBeforeRiseMs), ["# minute", "# minutes"])} before the rise
+              to {plural(minutes(rules.bolusAfterRiseMs), ["# minute", "# minutes"])} after it.
             </span>
           {/if}
         </span>
@@ -120,7 +122,7 @@
     {#if cgmActivePercent != null}
       <li class="flex items-start gap-2" data-testid="loop-analysis-cgm-coverage">
         <Info class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-        <span>CGM readings cover {Math.round(cgmActivePercent)}% of this range.</span>
+        <span>CGM readings cover {wholePercent(cgmActivePercent)} of this range.</span>
       </li>
     {/if}
     {#if action && showDia}
@@ -134,10 +136,8 @@
                 their insulin on board:
                 {#each ownDias as own (own.hours)}
                   <span class="block">
-                    {plural(own.hours ?? 0, ["# hour", "# hours"])}: {plural(own.boluses ?? 0, [
-                      "# bolus",
-                      "# boluses",
-                    ])} and
+                    {plural(own.hours ?? 0, ["# hour", "# hours"])}:
+                    {plural(own.boluses ?? 0, ["# bolus", "# boluses"])} and
                     {plural(own.tempBasals ?? 0, ["# temp basal", "# temp basals"])}
                   </span>
                 {/each}
@@ -146,16 +146,16 @@
             <span class="block" data-testid="loop-analysis-dia-settings">
               For insulin with no DIA of its own, Nocturne uses the DIA from your settings.
               {plural(noOwnDiaBoluses, ["This range has # bolus", "This range has # boluses"])} and
-              {plural(noOwnDiaTempBasals, ["# temp basal", "# temp basals"])} with no DIA of their own.
+              {plural(noOwnDiaTempBasals, ["# temp basal", "# temp basals"])} with no DIA of their
+              own.
               {#if singleSettingsDia}
                 DIA from your settings in this range: {@render spanDia(singleSettingsDia)}.
               {:else if settingsDias.length > 1}
                 DIA from your settings in this range:
                 {#each settingsDias as span (span.from)}
                   <span class="block">
-                    {localAt(span.fromDate, span.fromTime)} to {localAt(span.toDate, span.toTime)}: {@render spanDia(
-                      span
-                    )}
+                    {localAt(span.fromDate, span.fromTime)} to {localAt(span.toDate, span.toTime)}:
+                    {@render spanDia(span)}
                   </span>
                 {/each}
               {/if}

@@ -1,7 +1,6 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Moq;
-using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
@@ -48,7 +47,7 @@ public class SourceOwnedDataRepositoryTests : IDisposable
     public void Dispose() => _db.Dispose();
 
     private SourceOwnedDataRepository Repository() =>
-        new(new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), new UserAuditContext(), _changes.Object);
+        new(new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), User(), Mock.Of<IStatusOverrideKeeper>(), _changes.Object);
 
     private NocturneDbContext Context() => _db.CreateContext(_tenant);
 
@@ -140,6 +139,167 @@ public class SourceOwnedDataRepositoryTests : IDisposable
         span.Handle.Should().BeNull("a state span's Source names neither handle in particular");
     }
 
+    private void SeedDeviceStatus(string source, Guid? correlation, params Type[] parts)
+    {
+        using var db = Context();
+        foreach (var part in parts)
+        {
+            if (part == typeof(ApsSnapshotEntity))
+                db.ApsSnapshots.Add(new ApsSnapshotEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = source, Timestamp = Now, CorrelationId = correlation, AidAlgorithm = "Loop" });
+            else if (part == typeof(PumpSnapshotEntity))
+                db.PumpSnapshots.Add(new PumpSnapshotEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = source, Timestamp = Now, CorrelationId = correlation });
+            else if (part == typeof(UploaderSnapshotEntity))
+                db.UploaderSnapshots.Add(new UploaderSnapshotEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = source, Timestamp = Now, CorrelationId = correlation });
+            else
+                db.SensorStateReports.Add(new SensorStateReportEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = source, Timestamp = Now, CorrelationId = correlation, ReportedField = "sensorState", ReportedValue = "stopped" });
+        }
+
+        db.SaveChanges();
+    }
+
+    private void SeedStore(string source, string name, string? legacyId, Guid? correlation, bool settings = true)
+    {
+        using var db = Context();
+        T Row<T>() where T : V4TimeSeriesEntityBase, new() => new()
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = _tenant,
+            DataSource = source,
+            Timestamp = Now,
+            LegacyId = legacyId,
+            CorrelationId = correlation,
+        };
+
+        if (settings)
+        {
+            var therapy = Row<TherapySettingsEntity>(); therapy.ProfileName = name;
+            db.TherapySettings.Add(therapy);
+        }
+
+        var basal = Row<BasalScheduleEntity>(); basal.ProfileName = name;
+        var carbRatio = Row<CarbRatioScheduleEntity>(); carbRatio.ProfileName = name;
+        var sensitivity = Row<SensitivityScheduleEntity>(); sensitivity.ProfileName = name;
+        var targetRange = Row<TargetRangeScheduleEntity>(); targetRange.ProfileName = name;
+        db.BasalSchedules.Add(basal);
+        db.CarbRatioSchedules.Add(carbRatio);
+        db.SensitivitySchedules.Add(sensitivity);
+        db.TargetRangeSchedules.Add(targetRange);
+        db.SaveChanges();
+    }
+
+    private async Task<long> ProfilesAsync(string source) =>
+        (await Repository().CountsBySourceAsync(source, CancellationToken.None)).GetValueOrDefault(SourceDataTypes.Profiles);
+
+    [Fact]
+    public async Task ADecomposedStoreCountsOnceByItsSharedLegacyId()
+    {
+        SeedStore(Source, "Day", "doc1:Day", Guid.CreateVersion7());
+        (await ProfilesAsync(Source)).Should().Be(1);
+
+        SeedStore(Source, "Night", "doc1:Night", Guid.CreateVersion7());
+        SeedStore(Other, "Day", "doc2:Day", null);
+
+        (await ProfilesAsync(Source)).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task ANativeStoreCountsOnceByItsCorrelationAndName()
+    {
+        var correlation = Guid.CreateVersion7();
+        SeedStore(Source, "Day", null, correlation);
+        (await ProfilesAsync(Source)).Should().Be(1);
+
+        SeedStore(Source, "Night", null, correlation);
+
+        (await ProfilesAsync(Source)).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task DecomposedStoresOfOneNameCountSeparatelyByLegacyId()
+    {
+        SeedStore(Source, "Day", "doc1:Day", null);
+        SeedStore(Source, "Day", "doc2:Day", null);
+
+        (await ProfilesAsync(Source)).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task NativeStoresOfOneNameUnderDifferentCorrelationsCountSeparately()
+    {
+        SeedStore(Source, "Day", null, Guid.CreateVersion7());
+        SeedStore(Source, "Day", null, Guid.CreateVersion7());
+        SeedStore(Source, "Day", null, null);
+        SeedStore(Source, "Day", null, null);
+        SeedStore(Source, "Night", null, null);
+
+        (await ProfilesAsync(Source)).Should().Be(4);
+    }
+
+    [Fact]
+    public async Task AScheduleWhoseSettingsRowIsGoneStillCountsAndIsFound()
+    {
+        SeedStore(Source, "Day", null, null);
+        using (var db = Context())
+            db.TherapySettings.ExecuteUpdate(s => s.SetProperty(e => e.DeletedAt, Now));
+
+        var repository = Repository();
+
+        (await ProfilesAsync(Source)).Should().Be(1);
+        (await repository.HoldsRowsAsync(Source, CancellationToken.None)).Should().BeTrue();
+        (await repository.HoldsRowsAsync(Other, CancellationToken.None)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task HoldsRowsReadsEitherHandle()
+    {
+        SeedBolus(null, Source, Now, "device-only");
+
+        (await Repository().HoldsRowsAsync(Source, CancellationToken.None)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task DeletingReportsAProfileStoreOnceAndADeviceStatusByItsRows()
+    {
+        SeedStore(Source, "Day", "doc1:Day", Guid.CreateVersion7());
+        SeedDeviceStatus(Source, Guid.CreateVersion7(), AllStatusParts);
+
+        var result = await Repository().SoftDeleteAsync(RecordSelector.ForSource(Source), CancellationToken.None);
+
+        result.DeletedCounts.Should().BeEquivalentTo(new Dictionary<string, long>
+        {
+            [SourceDataTypes.DeviceStatus] = 4,
+            [SourceDataTypes.Profiles] = 1,
+        });
+        (await Repository().HoldsRowsAsync(Source, CancellationToken.None)).Should().BeFalse("every table's rows went");
+    }
+
+    private static readonly Type[] AllStatusParts =
+        [typeof(ApsSnapshotEntity), typeof(PumpSnapshotEntity), typeof(UploaderSnapshotEntity), typeof(SensorStateReportEntity)];
+
+    [Fact]
+    public async Task ADeviceStatusIsOneBucketWhateverNumberOfSnapshotsItBecame()
+    {
+        SeedDeviceStatus(Source, Guid.CreateVersion7(), AllStatusParts);
+
+        var buckets = await Repository().BucketsAsync(Now.AddDays(-30), Now.AddHours(-24), CancellationToken.None);
+
+        buckets.Single(b => b.DataType == SourceDataTypes.DeviceStatus).Count.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task OneProfileStoreCountsOnceAndAStoreEachForTwo()
+    {
+        SeedProfile(Source, "Day");
+        var counts = await Repository().CountsBySourceAsync(Source, CancellationToken.None);
+        counts[SourceDataTypes.Profiles].Should().Be(1);
+
+        SeedProfile(Source, "Night");
+        SeedProfile(Other, "Other");
+
+        counts = await Repository().CountsBySourceAsync(Source, CancellationToken.None);
+        counts[SourceDataTypes.Profiles].Should().Be(2);
+    }
+
     [Fact]
     public async Task CountsBySourceSumEveryTableOfAType()
     {
@@ -155,7 +315,7 @@ public class SourceOwnedDataRepositoryTests : IDisposable
         {
             [SourceDataTypes.Boluses] = 2,
             [SourceDataTypes.StateSpans] = 1,
-            [SourceDataTypes.Profiles] = 2,
+            [SourceDataTypes.Profiles] = 1,
         });
     }
 
@@ -208,7 +368,7 @@ public class SourceOwnedDataRepositoryTests : IDisposable
         {
             [SourceDataTypes.Boluses] = 1,
             [SourceDataTypes.StateSpans] = 1,
-            [SourceDataTypes.Profiles] = 2,
+            [SourceDataTypes.Profiles] = 1,
         });
 
         await using var db = Context();
@@ -242,6 +402,36 @@ public class SourceOwnedDataRepositoryTests : IDisposable
         rows.Single(r => r.LegacyId == "mine").ByUser.Should().BeFalse();
         rows.Single(r => r.LegacyId == "theirs").ByUser.Should().BeTrue();
         (await db.MutationAuditLog.CountAsync(a => a.Action == "allow_reimport")).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ALongNameCountsPurgesAndReleasesTheSpansStoredUnderItsCut()
+    {
+        var device = "loop://".PadRight(80, 'x');
+        SeedSpan(device[..50], Now);
+        SeedSpan(Other, Now);
+        await using (var seed = Context())
+        {
+            seed.RecreationBlocks.Add(new RecreationBlockEntity
+            {
+                TenantId = _tenant,
+                RecordTable = seed.Model.FindEntityType(typeof(StateSpanEntity))!.GetTableName()!,
+                KeyKind = RecreationBlockKind.LegacyId,
+                Key = "erased",
+                DataSource = device[..50],
+                DeletedAt = Now,
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        var counts = await Repository().CountsBySourceAsync(device, CancellationToken.None);
+        await Repository().SoftDeleteAsync(RecordSelector.ForSource(device), CancellationToken.None);
+        await Repository().AllowReimportAsync(RecordSelector.ForSource(device), CancellationToken.None);
+
+        counts[SourceDataTypes.StateSpans].Should().Be(1);
+        await using var db = Context();
+        (await db.StateSpans.Select(s => s.Source).ToListAsync()).Should().Equal(Other);
+        (await db.RecreationBlocks.AnyAsync()).Should().BeFalse();
     }
 
     [Fact]
@@ -337,15 +527,5 @@ public class SourceOwnedDataRepositoryTests : IDisposable
         _reports.Should().BeEmpty();
     }
 
-    private sealed class UserAuditContext : IAuditContext
-    {
-        public Guid? SubjectId => Guid.Empty;
-        public string? SubjectName => "tester";
-        public string? AuthType => "SessionCookie";
-        public string? IpAddress => "127.0.0.1";
-        public Guid? TokenId => null;
-        public string? TraceId => null;
-        public string? Endpoint => "DELETE /api/v4/data-sources";
-        public bool IsSystem => false;
-    }
+    private static TestAuditActor User() => new() { SubjectName = "tester" };
 }

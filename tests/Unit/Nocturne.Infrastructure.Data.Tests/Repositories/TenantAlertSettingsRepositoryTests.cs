@@ -8,6 +8,7 @@ using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Mocks;
+using Npgsql;
 using Xunit;
 
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
@@ -95,6 +96,49 @@ public class TenantAlertSettingsRepositoryTests
         await repo.GetOrCreateAsync(default);
 
         changes.Changes.Select(c => c.RecordType).Should().Equal(typeof(TenantAlertSettingsSnapshot));
+    }
+
+    [Fact]
+    public async Task AReadThatLosesTheCreateRaceReturnsTheRowTheWinnerCreated()
+    {
+        var changes = new RecordingRecordChanges();
+        var losing = Options().AddInterceptors(new LoseCreateRace(() => Db(), Settings)).Options;
+        var repo = new TenantAlertSettingsRepository(new TestNocturneDbContextFactory(Db(losing)), _clock, changes);
+
+        var read = await repo.GetOrCreateAsync(default);
+
+        read.Should().Be(Settings);
+        changes.Changes.Should().BeEmpty("the read that lost the race created nothing");
+        await using var db = Db();
+        (await db.TenantAlertSettings.CountAsync()).Should().Be(1);
+    }
+
+    /// <summary>Stores a concurrent read's row, then refuses this save as the unique index would.</summary>
+    private sealed class LoseCreateRace(Func<NocturneDbContext> other, TenantAlertSettingsSnapshot winner)
+        : SaveChangesInterceptor
+    {
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken ct = default)
+        {
+            if (!eventData.Context!.ChangeTracker.Entries<TenantAlertSettingsEntity>().Any())
+                return await base.SavingChangesAsync(eventData, result, ct);
+
+            await using (var db = other())
+            {
+                db.TenantAlertSettings.Add(new TenantAlertSettingsEntity
+                {
+                    TenantId = Tenant,
+                    DndScheduleEnabled = winner.DndScheduleEnabled,
+                    DndScheduleStart = winner.DndScheduleStart,
+                    DndScheduleEnd = winner.DndScheduleEnd,
+                });
+                await db.SaveChangesAsync(ct);
+            }
+
+            throw new DbUpdateException(
+                "duplicate",
+                new PostgresException("duplicate key", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation));
+        }
     }
 
     private sealed class RefuseSettingsSave : SaveChangesInterceptor

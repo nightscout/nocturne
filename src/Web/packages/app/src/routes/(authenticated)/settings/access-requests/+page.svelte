@@ -1,5 +1,6 @@
 <script lang="ts">
-  import SuccessBanner from "#lib/forms/SuccessBanner.svelte";
+  import { createMessageState } from "#lib/hooks/message-state.svelte.js";
+  import MessageBanner from "#lib/forms/MessageBanner.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
@@ -61,16 +62,9 @@
   // Loading states
   let approvingId = $state<string | null>(null);
   let denyingId = $state<string | null>(null);
-  let successMessage = $state<{ text: string; wash: boolean } | null>(null);
-  let errorMessage = $state<string | null>(null);
   let approveFailure = $state<{ subjectId: string; message: string } | null>(null);
 
-  function clearMessages() {
-    setTimeout(() => {
-      successMessage = null;
-      errorMessage = null;
-    }, 3000);
-  }
+  const message = createMessageState({ clearAfterMs: 3000 });
 
   async function handleApprove(subjectId: string) {
     approvingId = subjectId;
@@ -86,8 +80,7 @@
           limitTo24Hours: limitTo24Hours[subjectId] ?? false,
         },
       });
-      successMessage = { text: "Access request approved.", wash: true };
-      clearMessages();
+      message.success("Access request approved.", { wash: true });
     } catch (err) {
       approveFailure = {
         subjectId,
@@ -100,14 +93,12 @@
 
   async function handleDeny(subjectId: string) {
     denyingId = subjectId;
-    errorMessage = null;
+    message.clear();
     try {
       await deny(subjectId);
-      successMessage = { text: "Access request denied.", wash: false };
-      clearMessages();
+      message.success("Access request denied.", { wash: false });
     } catch (err) {
-      errorMessage = describeSubmitError(err, "Failed to deny request. Try again.");
-      clearMessages();
+      message.error(describeSubmitError(err, "Failed to deny request. Try again."));
     } finally {
       denyingId = null;
     }
@@ -129,18 +120,7 @@
     </div>
   </div>
 
-  {#if errorMessage}
-    <div
-      class="flex items-start gap-3 rounded-md border border-destructive/20 bg-destructive/5 p-3"
-    >
-      <XCircle class="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-      <p class="text-sm text-destructive">{errorMessage}</p>
-    </div>
-  {/if}
-
-  {#if successMessage}
-    <SuccessBanner wash={successMessage.wash}>{successMessage.text}</SuccessBanner>
-  {/if}
+  <MessageBanner message={message.current} />
 
   {#if requests.length === 0}
     <EmptyState
@@ -255,8 +235,10 @@
             <div class="flex items-center gap-3">
               <Button
                 size="sm"
-                disabled={approvingId === subjectId ||
-                  (getRoleIds(subjectId).length === 0 && getPermissions(subjectId).length === 0)}
+                disabled={
+                  approvingId === subjectId ||
+                  (getRoleIds(subjectId).length === 0 && getPermissions(subjectId).length === 0)
+                }
                 onclick={() => handleApprove(subjectId)}
               >
                 {#if approvingId === subjectId}
@@ -288,8 +270,13 @@
                   </Button>
                 {/snippet}
                 {#snippet description()}
-                  Deny the access request from {request.name ?? "this user"}? They will not be
-                  granted access to your data.
+                  {#if request.name}
+                    Deny the access request from {request.name}? They will not be granted access to
+                    your data.
+                  {:else}
+                    Deny the access request from this user? They will not be granted access to your
+                    data.
+                  {/if}
                 {/snippet}
               </ConfirmDialog>
             </div>

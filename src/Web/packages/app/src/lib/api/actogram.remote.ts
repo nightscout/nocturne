@@ -44,6 +44,7 @@ async function readActogram(
       mills: p.time ?? 0,
       sgv,
       color: getGlucoseColor(sgv, thresholds),
+      startsRun: p.startsRun,
     };
   });
 
@@ -79,6 +80,7 @@ async function readActogram(
     timeZoneUnavailableReason: data.timeZoneUnavailableReason,
     heartRates,
     glucoseData,
+    glucoseMax: data.glucoseMax ?? null,
     sleepSpans,
     thresholds,
   };

@@ -66,6 +66,9 @@ public static class ParityDivergences
     private const string NoInsulinActionTime =
         "(F) Nightscout 15.0.9 reads insulin on board at a 3 hour DIA when no profile sets one; with no insulin action time, Nocturne leaves iob out and the bolus wizard reports the missing IOB as a second error beside the missing profile, as Nightscout does with its iob plugin off, where Nightscout lists only the missing profile. The bwp display fields are omitted on that error too (E: see BwpWizardError).";
 
+    private const string ProfileNothingToWrite =
+        "(C) Nightscout 15.0.9 refuses the payload (missing app/date/body, 400); Nocturne does not require app or date, and refuses a single document with no store to write instead (400, NIGHTSCOUT-COMPAT, #6107), so both answer 400 with different error bodies.";
+
     private const string UndatedDeviceIob =
         "(E) NIGHTSCOUT-COMPAT safety departure: Nightscout 15.0.9 dates a device IOB with no time of its own at the time of the request (moment(undefined) in fromDeviceStatus of lib/plugins/iob.js), so an undated IOB of an old status sorts as the newest and looks current; Nocturne dates it by its status, as Nightscout already dates an undated COB, so the dated IOB of a newer status holds.";
 
@@ -174,8 +177,8 @@ public static class ParityDivergences
         new("V3.EntriesParityTests.Create_WithAllFields_ReturnsSameShape", "POST /api/v3/entries", 201, JsonValueKind.Object, V3Tolerant),
         new("V3.EntriesParityTests.Search_InvalidSkip_ReturnsSameShape", "GET /api/v3/entries", 200, JsonValueKind.Object, V3TolerantSkip),
         new("V3.EntriesParityTests.Update_NotFound_ReturnsSameShape", "PUT /api/v3/entries/nonexistent123456789012", 404, JsonValueKind.Object, V3Tolerant),
-        new("V3.ProfileParityTests.Create_Empty_ReturnsSameShape", "POST /api/v3/profile", 201, JsonValueKind.Object, V3Tolerant),
-        new("V3.ProfileParityTests.Create_MissingStore_ReturnsSameShape", "POST /api/v3/profile", 201, JsonValueKind.Object, V3Tolerant),
+        new("V3.ProfileParityTests.Create_Empty_ReturnsSameShape", "POST /api/v3/profile", 400, JsonValueKind.Object, ProfileNothingToWrite),
+        new("V3.ProfileParityTests.Create_MissingStore_ReturnsSameShape", "POST /api/v3/profile", 400, JsonValueKind.Object, ProfileNothingToWrite),
         new("V3.ProfileParityTests.Create_Simple_ReturnsSameShape", "POST /api/v3/profile", 201, JsonValueKind.Object, V3Tolerant),
         new("V3.ProfileParityTests.Create_WithMmol_ReturnsSameShape", "POST /api/v3/profile", 201, JsonValueKind.Object, V3Tolerant),
         new("V3.ProfileParityTests.Create_WithMultipleTimePeriods_ReturnsSameShape", "POST /api/v3/profile", 201, JsonValueKind.Object, V3Tolerant),

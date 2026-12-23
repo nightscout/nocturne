@@ -5,19 +5,13 @@ import type { PunchCardDay } from "#lib/api/index.js";
 import CalendarDayCellHarness from "./CalendarDayCellHarness.test.svelte";
 
 vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
-  const { resolveChartThresholds } = await import("@nocturne/charts/core");
-  return {
-    tenantChartThresholds: () => ({
-      get current() {
-        return resolveChartThresholds({ glucoseYMax: 400 });
-      },
-    }),
-  };
+  const { tenantThresholds } = await import("#lib/test-stubs/tenant-thresholds.js");
+  return { tenantChartThresholds: tenantThresholds() };
 });
 
 const noop = () => {};
 
-function renderCell(
+async function renderCell(
   day: PunchCardDay | { empty: true; dayNumber: number },
   showTirPercent: boolean,
   viewMode: "tir" | "profile" = "tir"
@@ -35,8 +29,8 @@ function renderCell(
     unitLabel: "mg/dL",
     handleDayClick: noop,
     getDefinition: () => undefined,
-    getTrackerLevel: () => "none",
-    getTrackerTone: () => "none",
+    getTrackerLevel: () => "none" as const,
+    getTrackerTone: () => "text-muted-foreground",
     formatTrackerStartTime: () => null,
     openCompletionDialog: noop,
   });
@@ -55,32 +49,32 @@ const dayWithData = (inRangePercent: number): PunchCardDay => ({
 
 describe("CalendarDayCell TIR percentage", () => {
   it("prints the served in-range percentage, rounded, when shown", async () => {
-    const { container } = renderCell(dayWithData(72.4), true);
+    const { container } = await renderCell(dayWithData(72.4), true);
 
     const label = container.querySelector("[data-testid='tir-percent']");
     expect(label?.textContent?.trim()).toBe("72%");
   });
 
   it("rounds to the nearest whole percent", async () => {
-    const { container } = renderCell(dayWithData(84.6), true);
+    const { container } = await renderCell(dayWithData(84.6), true);
 
     expect(container.querySelector("[data-testid='tir-percent']")?.textContent?.trim()).toBe("85%");
   });
 
   it("prints nothing when the toggle is off", async () => {
-    const { container } = renderCell(dayWithData(72.4), false);
+    const { container } = await renderCell(dayWithData(72.4), false);
 
     expect(container.querySelector("[data-testid='tir-percent']")).toBeNull();
   });
 
   it("prints nothing for a day with no readings", async () => {
-    const { container } = renderCell({ ...dayWithData(0), totalReadings: 0 }, true);
+    const { container } = await renderCell({ ...dayWithData(0), totalReadings: 0 }, true);
 
     expect(container.querySelector("[data-testid='tir-percent']")).toBeNull();
   });
 
   it("prints nothing for a day without data", async () => {
-    const { container } = renderCell({ empty: true, dayNumber: 3 }, true);
+    const { container } = await renderCell({ empty: true, dayNumber: 3 }, true);
 
     expect(container.querySelector("[data-testid='tir-percent']")).toBeNull();
   });
@@ -102,7 +96,7 @@ describe("CalendarDayCell profile day domain", () => {
   });
 
   async function lineRightEdge(day: PunchCardDay) {
-    const { container } = renderCell(day, false, "profile");
+    const { container } = await renderCell(day, false, "profile");
     await expect.poll(() => container.querySelector("svg path.lc-area-line")).not.toBeNull();
     const box = (container.querySelector("svg path.lc-area-line") as SVGGraphicsElement).getBBox();
     const plotWidth = container.querySelector("svg")!.getBoundingClientRect().width - 2;
@@ -137,8 +131,8 @@ describe("CalendarDayCell profile day domain", () => {
 });
 
 describe("CalendarDayCell summary", () => {
-  it("gives a day with data a text summary of its figures, for a screen reader", () => {
-    const { container } = renderCell(dayWithData(72.4), false);
+  it("gives a day with data a text summary of its figures, for a screen reader", async () => {
+    const { container } = await renderCell(dayWithData(72.4), false);
 
     const summary = container.querySelector("[data-testid='chart-summary']");
     expect(summary?.className).toContain("sr-only");
@@ -147,15 +141,15 @@ describe("CalendarDayCell summary", () => {
     expect(summary?.textContent).toContain("mg/dL");
   });
 
-  it("states the day's percentages once in the bar view", () => {
-    const { container } = renderCell(dayWithData(72.4), false);
+  it("states the day's percentages once in the bar view", async () => {
+    const { container } = await renderCell(dayWithData(72.4), false);
 
     expect(container.querySelectorAll("[data-testid='chart-summary']")).toHaveLength(2);
     expect(container.textContent?.match(/in range/g)).toHaveLength(1);
   });
 
-  it("gives a day without data no summary", () => {
-    const { container } = renderCell({ empty: true, dayNumber: 3 }, false);
+  it("gives a day without data no summary", async () => {
+    const { container } = await renderCell({ empty: true, dayNumber: 3 }, false);
 
     expect(container.querySelector("[data-testid='chart-summary']")).toBeNull();
   });
@@ -165,12 +159,12 @@ describe("CalendarDayCell day buttons", () => {
   it.each(["tir", "profile"] as const)(
     "names each %s day button for its own day",
     async (viewMode) => {
-      renderCell(
+      await renderCell(
         { ...dayWithData(72), entries: [{ mills: 1749513600000, mgdl: 120 }] },
         false,
         viewMode
       );
-      renderCell(
+      await renderCell(
         {
           ...dayWithData(60),
           date: "2025-06-11",
@@ -197,8 +191,8 @@ describe("CalendarDayCell day buttons", () => {
 describe("CalendarDayCell coverage", () => {
   it.each(["tir", "profile"] as const)(
     "washes out a %s day the server marks low coverage, and says why",
-    (viewMode) => {
-      const { container } = renderCell(
+    async (viewMode) => {
+      const { container } = await renderCell(
         { ...dayWithData(72), isLowCoverage: true, coveragePercent: 33.3 },
         false,
         viewMode
@@ -211,8 +205,8 @@ describe("CalendarDayCell coverage", () => {
     }
   );
 
-  it("does not wash out a day with enough data", () => {
-    const { container } = renderCell(
+  it("does not wash out a day with enough data", async () => {
+    const { container } = await renderCell(
       { ...dayWithData(72), isLowCoverage: false, coveragePercent: 95 },
       false
     );
@@ -225,8 +219,8 @@ describe("CalendarDayCell coverage", () => {
 });
 
 describe("CalendarDayCell coverage figures", () => {
-  it("does not round a low day up to the 70% it falls short of", () => {
-    const { container } = renderCell(
+  it("does not round a low day up to the 70% it falls short of", async () => {
+    const { container } = await renderCell(
       { ...dayWithData(72), isLowCoverage: true, coveragePercent: 69.6 },
       false
     );
@@ -236,8 +230,8 @@ describe("CalendarDayCell coverage figures", () => {
     );
   });
 
-  it("keeps the in-range figure out of the wash-out", () => {
-    const { container } = renderCell(
+  it("keeps the in-range figure out of the wash-out", async () => {
+    const { container } = await renderCell(
       { ...dayWithData(72), isLowCoverage: true, coveragePercent: 33.3 },
       true
     );

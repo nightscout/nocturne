@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
@@ -13,7 +14,7 @@ vi.mock("#lib/api/generated/profileActivations.generated.remote.js", () => ({
     create_args.push(args);
     return create_impl();
   },
-  getActivationStatus: () => ({ current: status_current, loading: false, error: undefined }),
+  getActivationStatus: () => remoteQuery(() => status_current),
 }));
 
 import ProfileSwitchDialog from "./ProfileSwitchDialog.svelte";
@@ -22,7 +23,7 @@ import { words } from "#lib/test-utils/words.js";
 // The dialog focuses its first field a frame after it opens. A `fill` of another field that
 // lands before that frame has its text typed into the first field instead.
 async function open_dialog() {
-  render(ProfileSwitchDialog, { props: { open: true, profileName: "Rhys" } });
+  await render(ProfileSwitchDialog, { props: { open: true, profileName: "Rhys" } });
   await expect.element(page.getByLabelText("Percentage")).toHaveFocus();
 }
 

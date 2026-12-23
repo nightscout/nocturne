@@ -65,6 +65,32 @@ across a budget of `paint_spread * paint_end`, paced by path length, so the
 pen draws one mark after another. `choreograph_scene_with` plus
 `by_id_for_unchoreographed` are the seam for tuning.
 
+The same choke point bounds what a reveal costs, in two places.
+
+- **The brushwork** has to be simulated in the frames its wall clock gives it.
+  A default 3 s reveal paints in its first fifth, 36 frames at 60 Hz, and
+  `Playback` runs at most `DEFAULT_TICK_BUDGET` (6) ticks a frame, so the paint
+  phase affords 216 ticks; one that asks for more slips and draws slow on every
+  machine. Choreography leaves the last stroke about half-way through the
+  authored ticks (0.52 at most), so `Style::ticks` holds every artwork to
+  `MAX_AUTHORED_TICKS` (410) whatever its detail level's tick scale. The wide
+  scenes are authored at that length; `ExtraLarge` (tick scale 1.25) would take
+  most artworks past it and is held there instead.
+- **The tail** (every tick after the last stroke) is cut to `MAX_TAIL_TICKS`
+  (96) by `reveal::trim_tail`, and the settle is then sized for what is left
+  (`settle_after_last_stroke`: 2.5 e-foldings of the film over the tail,
+  whatever its length), so the sheet still takes the whole of the tail's wall
+  clock to dry. The tail used to be 55 % of every timeline and grew with the
+  detail level; past a hundred or so ticks the extra ones barely move the
+  picture, and the wide scenes spent a third of theirs on a sheet that was
+  already dry. Events after the cut land on the new last tick in their order,
+  so the closing `DryAll` still ends the timeline.
+
+A staged artwork (`choreograph_stages`) keeps its stage windows: a host seeks
+between them linearly, so they are equal by construction and not trimmed. A
+caller that passes a settle fraction to `choreograph_scene_with` gets the
+authored length with a fixed-fraction tail, for tuning.
+
 ## Progress curves
 
 `Playback` maps wall-clock progress `p in 0..1` to simulation ticks through
@@ -79,6 +105,11 @@ one of three `ProgressCurve`s (`application/playback.rs`):
 `Reveal` separates wall-clock from simulation ticks because the paint phase
 needs many ticks inside its ~600 ms while drying needs few over the ~2.4 s
 tail; running the whole tail at paint tick rate would blow the frame budget.
+For the catalogue at the default 3 s that is up to 5.9 ticks a frame while
+painting (at most 211 ticks in 36 frames, `footprints` at `ExtraLarge`) and
+0.67 a frame over the tail (at most 96 ticks in 144 frames), so one tail frame
+in three has no tick to run; a host that wants the frames between ticks
+interpolated turns on tick blending (`Playback::tick_blend`).
 `wall_split` defaults to `DEFAULT_PAINT_WALL_FRACTION` (0.2); `tick_split` is
 read off the scene by `ProgressCurve::reveal_for` as the tick of the scene's
 **last stroke event** — the moment the pen leaves the paper — so the wall-clock
@@ -121,7 +152,11 @@ and makes a checkpoint a single `copy_buffer_to_buffer`. A pass that reads a
 field at its neighbours writes the result to the other buffer, so no pass
 reads its own output; the next reader takes the field from there, and the
 last writer of the tick puts it back in `state`, which holds every field
-between ticks. A tick therefore needs no buffer copies, and a batch of ticks
+between ticks: the solve leaves the projected velocity in `scratch`, where
+advection and `transfer` read it, and `transfer` writes it back with the
+water and the suspended pigment; the saturation `transfer` leaves goes to
+`scratch`, where `capillary` reads it at each neighbour before writing the
+cell's own into `state`. A tick therefore needs no buffer copies, and a batch of ticks
 is one compute pass (each dispatch is its own usage scope, so WebGPU orders
 its storage writes before the next dispatch's reads).
 The composite mode travels in the state header (`StateLayout::pack` writes
@@ -146,27 +181,74 @@ integer hash, a pure function of (cell corner, tick, seed). The tick and the
 swirl seed (`SimulationGrid::tick`, `swirl_seed`, derived from the scene seed)
 sit in the state header, so a checkpoint restores the swirl's phase with the
 rest of the state and a seek replays it exactly; the GPU advances its tick
-in the step's last dispatch (`capillary_wet`, cell 0). Both backends
+in the step's last dispatch (`capillary`, cell 0). Both backends
 stop counting at `grid::MAX_TICK` (`2^24`, the largest integer the `f32`
 header slot holds exactly), where the swirl's phase freezes. Every division
 the swirl needs is done once on the host (`swirl::Geometry`) and passed in the
 uniform, so the shader's stream function uses only hashing, `floor`,
-addition and multiplication; the host skips the swirl passes when
-`swirl_speed` is `0` or it knows the sheet is dry (after load or `DryAll`).
+addition and multiplication.
+
+**Tick plan.** With the shipped parameters a wet tick is seven dispatches in
+one compute pass: `velocity_solve`, `solve_tail`, `swirl_distance_h`,
+`swirl_stream`, `blur_advect`, `transfer`, `capillary`. The swirl is not a
+transport pass of its own: its two dispatches only leave the tapered stream
+function in scratch, and `blur_advect` adds the current to the velocity that
+carries suspended pigment (the technique is sudoaquarelle's; see
+[pigment-and-compositing.md](pigment-and-compositing.md)). The host skips
+those two when `swirl_speed` is `0` or it knows the sheet is dry (after load
+or `DryAll`), which leaves five; the gather reads the stream function only at
+wet cells, so a stale one is never used.
 
 **Lucide icons.** A Lucide icon is a 24-grid element list (`[tag, attrs]`
 pairs: `path`, `circle`, `rect`, `line`, `ellipse`, `polyline`, `polygon`).
 `authoring/svg.rs` flattens each element to subpaths tagged closed/open (the
 path grammar `M L H V C S Q T A Z` absolute and relative, cubic/quadratic
 subdivision, arcs sampled via the endpoint-to-centre parametrisation), maps
-the 24 grid into `0.1..0.9` of the square frame, and paints the hand-authored
-pattern: closed subpaths stencilled and filled as `BaseWash` bodies, open ones
-laid wet-on-dry as `Shadow` marks at the Lucide stroke radius. An icon with no
-closed subpath lays its longest open one as a fat body wash instead. Per-icon
-hints (`fill`, `markRadius`, `smallMarks`, `holes`, `bodyRole`, `markRole`)
-tune that mapping where the generic one fails - open silhouettes that never
-fill, and too many marks at 48 px; `IconHints::default()` is the untuned
-behaviour and the TypeScript `ICON_HINTS` table ships the tuned entries. The
+the 24 grid into `0.1..0.9` of the square frame, and paints it as ink and
+wash. Lucide icons are stroke-only and carry no fill semantics, so nothing is
+made solid by guessing from topology (the first mapping stencilled every
+closed subpath as a body and laid open ones as fat marks, which left most
+icons unrecognisable). Instead every subpath, closed or open alike, is a
+`Shadow` brush line along its own path at about the Lucide stroke width,
+longest first; a `DryAll`; then one loose, pale underwash in `BaseWash`
+flooded over the set lines and left wet. A closed subpath is an outline. The
+one solidity derived from geometry is a closed subpath wholly inside a larger
+closed one and at most half its area (a chip's core): it takes a second tint
+in `Accent` between lines and wash.
+
+A line is a thin translucent body stroke (0.66 of the true half-width, a
+glaze rather than near-black) with tapered pool strokes over it wherever a
+brush dwells - the landing, the lift, both sides of a sharp turn, and a
+reload part-way along a long run - each starting at nearly full width and
+tapering to a point, so the line swells and darkens there and runs lighter
+and thinner between. `RadiusProfile` is linear, so the pressure profile is
+built from these overlapping strokes rather than one stroke's radius. A line
+shorter than a pool is a single dab, and at `Small` each line is one denser
+stroke with no pools (a 96-cell grid cannot hold them and the line must stay
+legible at 48 px).
+
+The wash is laid from the inside out (`Frame::wash`) within a soft stencil that follows the icon's silhouette
+loosely: on a coarse grid, the cells near any stroke or inside any closed
+subpath are dilated until neighbouring parts join, eroded back a little
+further than they grew (so a lone line such as a flag's pole or a sprout's
+stem keeps no wash), and the largest region's boundary is traced, smoothed,
+shifted and wobbled by the seed so it misses the lines a little. The convex
+hull it replaced put colour in the empty space of concave icons; the hull
+blob remains only as the fallback for an icon whose silhouette region is too
+small to hold a wash (a single line).
+
+The `inkFirst` hint (default `true`) can be set `false` for the opposite
+order: wash, `DryAll`, tint, lines. The wash must then be bone dry under the
+lines - a line laid into a damp wash feathers and a 48 px icon is lost -
+which leaves only the thin lines to settle, so a wash-first icon is dry at
+about 0.6 of its ticks where an ink-first one, like a catalogue icon, is wet
+until 0.98. The finished pictures are much the same. Per-icon
+hints (`fill`, `markRadius`, `smallMarks`, `holes`, `bodyRole`, `markRole`,
+`tintRole`, `wash`, `washScale`, `tint`, `inkFirst`) tune the mapping;
+`IconHints::default()` is the untuned behaviour and the TypeScript
+`ICON_HINTS` table ships the few built-in entries. Every line is drawn at
+every detail level: at 48 px the output pixels, not the 96-cell grid, limit
+legibility (a `Small` render at 160 or 256 cells is indistinguishable). The
 JSON crosses the wasm boundary at `iconScene`: the TypeScript side serialises
 the element list and the merged hints and passes them to the binding,
 `parse_icon_elements` / `parse_icon_hints` parse them, `svg_icon_scene` authors
@@ -177,11 +259,11 @@ returns for the engine to load.
 
 | Shader | Entry points | Rule (CPU reference) | Deviation from CPU reference |
 |---|---|---|---|
-| `velocity.wgsl` | `velocity_divergence` | Curtis UpdateVelocities (`sim::pass_velocity`) and the divergence of `pass_divergence`, per 16x16 tile with a one-cell ring in workgroup memory | none |
-| `pressure.wgsl` | `jacobi_pair_a`, `jacobi_pair_b`, `jacobi_a`, `jacobi_b`, `project`, `project_q2` | Curtis RelaxDivergence (`pass_jacobi` x 8 ping-pong, two iterations per tiled dispatch, `pass_project`) | none (`project_q2` reads the correction from `q2` when the dispatch count is odd) |
-| `flow.wgsl` | `blur` (or `blur_h`, `blur_v` past `BLUR_MAX_RADIUS`), `advect`, `swirl_distance_h`, `swirl_distance_v`, `swirl_stream`, `swirl_from_scratch`, `swirl_from_state` | Curtis FlowOutward + MovePigment (`pass_blur_h/v`, `pass_advect`), the standing-water swirl (`sim::swirl_tick`: `pass_swirl_distance_h/v`, `pass_swirl_stream`, `pass_swirl` x `swirl::Geometry::substeps`) and the tick counter `step` advances | none (`swirl::Geometry` reaches the shader through the uniform) |
-| `transfer.wgsl` | `transfer`, `transfer_g_scratch` | Curtis TransferPigment + evaporation, capillary absorption, drying (`pass_transfer`) | none |
-| `capillary.wgsl` | `capillary`, `capillary_wet` | Curtis SimulateCapillaryFlow (`pass_capillary`) | none |
+| `velocity.wgsl` | `velocity_solve` (or `velocity_divergence`) | Curtis UpdateVelocities (`sim::pass_velocity`), the divergence of `pass_divergence` and the first two `pass_jacobi` iterations, per 32x32 tile with a two-cell ring in workgroup memory; `velocity_divergence` (16x16 tile, no iterations) when the iteration count is under 2 or over 8 | none |
+| `pressure.wgsl` | `solve_tail` (or `jacobi_pair_a`, `jacobi_pair_b`, `jacobi_a`, `jacobi_b`, `project`, `project_q2`) | Curtis RelaxDivergence: the remaining `pass_jacobi` iterations (6 of the shipped 8) and `pass_project` in one dispatch, per 32x32 tile with a halo of one cell per iteration in workgroup memory. Past that halo: two iterations per tiled dispatch, then the projection | none (`project_q2` reads the correction from `q2` when the dispatch count is odd) |
+| `flow.wgsl` | `blur_advect` (or `blur_h`, `blur_v`, `advect` past `BLUR_MAX_RADIUS`), `swirl_distance_h`, `swirl_stream` | Curtis FlowOutward + MovePigment (`pass_blur_h/v`, `pass_pigment_share`, `pass_advect`, one tiled dispatch: the blurred mask and each cell's pigment share go through workgroup memory), the stream function of the standing-water swirl (`sim::swirl_stream_tick`: `pass_swirl_distance_h`, then `pass_swirl_distance_v` and `pass_swirl_stream` in one tiled dispatch), which the gather reads as `sim::swirl_faces`, and the tick counter `step` advances | none (`swirl::Geometry` reaches the shader through the uniform) |
+| `transfer.wgsl` | `transfer` | Curtis TransferPigment + evaporation, capillary absorption, drying (`pass_transfer`) | none |
+| `capillary.wgsl` | `capillary` | Curtis SimulateCapillaryFlow (`pass_capillary`), exchange and bloom in one dispatch | none |
 | `apply.wgsl` | `apply_brush`, `apply_water`, `apply_lift`, `dry_all` | `paint::apply_*`, `sim::dry_all`; uploaded stroke stamps or analytic dab coverage | f32 coverage rounding for dabs |
 | `render.wgsl` | `presence_taps`, `render`, `fs_render` | `optics::render`: cubic B-spline reconstruction (16 taps, ~4× the cell reads of bilinear; each tap position's presence and inside share computed once per frame by `presence_taps`), granulation, mixed KM layer, premultiplied conversion in the mode read from the state header | f32 transcendental precision only |
 
@@ -320,6 +402,36 @@ watchdog Windows resets the display driver at:
   module unusable. The f32 readback frame and its staging buffer are created
   on first readback, so a presenting instance never holds either: `present`
   shades each pixel straight into the swapchain texture (`fs_render`).
+- **Pipelines are built in two tiers** (`infra/src/gpu/pipelines.rs`). The
+  engine is created with what a first frame runs: the simulation passes,
+  `presence_taps`, `generate_paper` and, in the browser, the present pipeline
+  in the canvas format. `DEFERRED_ENTRY_POINTS` (the `render` compute pass of
+  the readback and export path) are held as `LazyCompute`s, and the present
+  pipeline per format and the tick blend sit in caches; all of them compile on
+  first use and are shared by the template engine's forks. A frame that needs
+  one before it exists creates it synchronously, so it waits on the compile
+  rather than drawing without it, and a failed create is an uncaptured error
+  that `GpuContext::check` reports.
+- **The browser compiles off the presenting thread** (`infra/src/gpu/warm.rs`).
+  wgpu 30 has no asynchronous pipeline creation and cannot adopt a
+  `GPUComputePipeline` made outside it, so each tier is first requested from
+  the raw `GPUDevice` with `create*PipelineAsync`, and wgpu's synchronous
+  creates then hit Dawn's cache, each in a task of its own (a
+  `MessageChannel` message; `setTimeout` is clamped to 4 ms once nested). The
+  deferred tier is requested in the background once the engine is up. The
+  requests go out display pipeline first and the compute passes in reverse plan
+  order: Dawn's workers take them in order, there are fewer workers than
+  pipelines, and the slowest compile asked for last finished last.
+- **The browser boot's stages overlap** (`packages/water-ui/src/api/engine-host.ts`).
+  The module is fetched as soon as `navigator.gpu` is seen, while the adapter
+  is asked for; the device is asked for by the host as soon as the adapter is in
+  hand, and both are handed to the engine, which asks WebGPU for each and is
+  answered with the one already requested. A host can start all of it before
+  hydration (`water-ui/prewarm`; see "Booting early" in `public-api.md`).
+- **A native context opens the platform's first-choice backend alone**
+  (`GpuContext::try_new`: Vulkan, or Metal), and every backend only when that
+  offers no discrete or integrated GPU or `WGPU_BACKEND` is set. Enumerating
+  D3D12 and OpenGL as well was most of a native cold start.
 
 ## Future native integration points
 

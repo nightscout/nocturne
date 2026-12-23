@@ -1,16 +1,15 @@
+using Nocturne.Core.Models.Services;
+using Nocturne.API.Models;
 using System.Reflection;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Moq;
 using Nocturne.API.Controllers.V4.Platform;
-using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Tests.Connectors;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Core.Contracts.Connectors;
-using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.Platform;
@@ -51,6 +50,21 @@ public class ServicesControllerSyncStatusTests
     }
 
     [Fact]
+    public async Task GetConnectorSyncStatus_AnswersTheStatusEverySurfaceShows()
+    {
+        var health = new Mock<IConnectorHealthService>();
+        health.Setup(h => h.GetConnectorStatusesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ConnectorStatusDto { Id = "dexcom", Name = "dexcom", Status = ConnectionStatus.Quiet }]);
+
+        var result = await CreateController(Mock.Of<IDataSourceService>(), health.Object)
+            .GetConnectorSyncStatus("dexcom", CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<ConnectorSyncStatus>()
+            .Which.Status.Should().Be(ConnectionStatus.Quiet);
+    }
+
+    [Fact]
     public async Task GetConnectorSyncStatus_UnknownConnector_Returns404()
     {
         var dataSources = new Mock<IDataSourceService>(MockBehavior.Strict);
@@ -61,13 +75,12 @@ public class ServicesControllerSyncStatusTests
         result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(404);
     }
 
-    private static ServicesController CreateController(IDataSourceService dataSources) =>
+    private static ServicesController CreateController(
+        IDataSourceService dataSources, IConnectorHealthService? health = null) =>
         new(
             dataSources,
             Mock.Of<IConnectionService>(),
-            Mock.Of<IConnectorHealthService>(),
+            health ?? Mock.Of<IConnectorHealthService>(),
             Mock.Of<IConnectorSyncService>(),
-            Mock.Of<ILogger<ServicesController>>(),
-            new SettableTenantAccessor(),
-            Options.Create(new BaseDomainOptions()));
+            Mock.Of<ILogger<ServicesController>>());
 }

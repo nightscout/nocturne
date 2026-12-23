@@ -134,7 +134,7 @@
           data-testid="device-hardware-warning"
         >
           <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span> Hardware actuators on a non-critical alert can be disruptive. </span>
+          <span>Hardware actuators on a non-critical alert can be disruptive.</span>
         </div>
       {/if}
     </div>

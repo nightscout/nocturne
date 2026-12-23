@@ -61,7 +61,7 @@ public sealed class NotificationBell(
                     type,
                     template.Category,
                     template.AlwaysInBell,
-                    template.AlwaysInBell is not null || !muted.Contains(template.Type));
+                    template.AlwaysInBell is not null || !muted.Contains(type.ToWireString()));
             }),
         ];
     }
@@ -77,12 +77,13 @@ public sealed class NotificationBell(
         if (template.AlwaysInBell is not null)
             return false;
 
-        await mutes.SetMutedAsync(subjectId, template.Type, !shownInBell, cancellationToken);
+        var wireType = type.ToWireString();
+        await mutes.SetMutedAsync(subjectId, wireType, !shownInBell, cancellationToken);
 
         var userId = subjectId.ToString();
-        foreach (var notification in await ActiveNotificationsAsync(userId, template.Type, cancellationToken))
+        foreach (var notification in await ActiveNotificationsAsync(userId, wireType, cancellationToken))
         {
-            if (notification.Type == template.Type)
+            if (notification.Type == wireType)
                 await broadcast.BroadcastNotificationUpdatedAsync(
                     userId, notification.ToDto(shownInBell, template.RaisedOnDevice));
         }
@@ -117,7 +118,7 @@ public sealed class NotificationBell(
             return new HashSet<string>();
 
         var muted = await mutes.GetMutedTypesAsync(subjectId, cancellationToken);
-        return muted.Where(type => templates.GetTemplate(type)?.AlwaysInBell is null).ToHashSet();
+        return muted.Where(type => templates.GetStoredTemplate(type)?.AlwaysInBell is null).ToHashSet();
     }
 
     /// <inheritdoc />
@@ -129,10 +130,10 @@ public sealed class NotificationBell(
 
     /// <inheritdoc />
     public async Task<bool> ShowsAsync(string userId, string type, CancellationToken cancellationToken = default) =>
-        templates.GetTemplate(type)?.AlwaysInBell is not null
+        templates.GetStoredTemplate(type)?.AlwaysInBell is not null
         || (await ForRecipientAsync(userId, cancellationToken))(type);
 
     private NotificationTemplate TemplateOf(InAppNotificationType type) =>
-        templates.GetTemplate(type.ToWireString())
+        templates.GetTemplate(type)
         ?? throw new InvalidOperationException($"No template is registered for '{type.ToWireString()}'.");
 }

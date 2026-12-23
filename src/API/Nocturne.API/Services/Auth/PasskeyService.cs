@@ -5,6 +5,7 @@ using Fido2NetLib.Serialization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Nocturne.API.Helpers;
 using Nocturne.API.Multitenancy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
@@ -31,6 +32,7 @@ public class PasskeyService : IPasskeyService
 
     /// <summary>Why an assertion by a credential whose holder is not a member of the tenant is refused.</summary>
     internal const string OwnerNotAMemberMessage = "Credential owner is not a member of this tenant.";
+    internal const string RemovedDuringSignInMessage = "Credential was removed during the sign-in.";
 
     private readonly IPasskeyCredentialRepository _passkeys;
     private readonly ISpentPasskeyChallengeRepository _spentChallenges;
@@ -102,7 +104,7 @@ public class PasskeyService : IPasskeyService
             return null;
 
         return $"Passkeys on this server are set up for '{_fido2Config.RPID}', but this "
-            + $"page is served from '{requestHost}'. A browser will only create or use a passkey "
+            + $"page is served from '{LogText.Quote(requestHost)}'. A browser will only create or use a passkey "
             + "when those match. Whoever runs this server needs to set "
             + $"{BaseDomainOptions.ConfigKey} to the address people browse to, then restart it.";
     }
@@ -203,7 +205,7 @@ public class PasskeyService : IPasskeyService
 
         if (subjectId != expectedSubjectId)
         {
-            throw new InvalidOperationException(
+            throw new PasskeyRefusedException(
                 "Registration challenge was not issued for the enrolling subject.");
         }
 
@@ -215,7 +217,7 @@ public class PasskeyService : IPasskeyService
         await SpendChallengeAsync(originalOptions.Challenge, cookie.ExpiresAt);
 
         var attestationResponse = JsonSerializer.Deserialize<AuthenticatorAttestationRawResponse>(attestationResponseJson)
-            ?? throw new InvalidOperationException("Failed to deserialize attestation response.");
+            ?? throw new PasskeyRefusedException("Failed to deserialize attestation response.");
 
         var verifier = VerifierFor(attestationResponse.Response?.ClientDataJson);
         RegisteredPublicKeyCredential credential;
@@ -245,7 +247,7 @@ public class PasskeyService : IPasskeyService
 
         if (existingCount >= MaxCredentialsPerSubject)
         {
-            throw new InvalidOperationException(
+            throw new PasskeyRefusedException(
                 $"Maximum of {MaxCredentialsPerSubject} passkey credentials per user has been reached.");
         }
 
@@ -277,7 +279,7 @@ public class PasskeyService : IPasskeyService
         {
             return ReadRegistrationChallengeToken(challengeToken, flow).SubjectId;
         }
-        catch (InvalidOperationException)
+        catch (PasskeyRefusedException)
         {
             return null;
         }
@@ -304,7 +306,7 @@ public class PasskeyService : IPasskeyService
     public async Task<PasskeyAssertionOptions> GenerateAssertionOptionsAsync(string username, Guid tenantId)
     {
         var subject = await _subjects.FindMemberByUsernameAsync(tenantId, username, activeOnly: true, _time.GetUtcNow().UtcDateTime, CancellationToken.None)
-            ?? throw new InvalidOperationException($"No active subject found with username '{username}' in this tenant.");
+            ?? throw new PasskeyRefusedException($"No active subject found with username '{LogText.Quote(username)}' in this tenant.");
 
         var credentials = (await _passkeys.GetCredentialIdsAsync(subject.Id, CancellationToken.None))
             .Select(id => new PublicKeyCredentialDescriptor(id))
@@ -335,19 +337,19 @@ public class PasskeyService : IPasskeyService
         await SpendChallengeAsync(originalOptions.Challenge, cookie.ExpiresAt);
 
         var assertionResponse = JsonSerializer.Deserialize<AuthenticatorAssertionRawResponse>(assertionResponseJson)
-            ?? throw new InvalidOperationException("Failed to deserialize assertion response.");
+            ?? throw new PasskeyRefusedException("Failed to deserialize assertion response.");
 
         // Find the credential in the database by raw credential ID bytes
         var stored = await _passkeys.FindByCredentialIdAsync(assertionResponse.RawId, CancellationToken.None)
-            ?? throw new InvalidOperationException("Credential not found.");
+            ?? throw new PasskeyRefusedException("Credential not found.");
 
         // Verify the credential's subject is a member of the current tenant
         // (the membership read excludes revoked memberships).
         if (!await _members.IsMemberAsync(stored.Credential.SubjectId, tenantId))
-            throw new InvalidOperationException(OwnerNotAMemberMessage);
+            throw new PasskeyRefusedException(OwnerNotAMemberMessage);
 
         if (!stored.Holder.IsActive)
-            throw new InvalidOperationException("Credential owner is not active.");
+            throw new PasskeyRefusedException("Credential owner is not active.");
 
         // Fido2 refuses a response with no authenticator response part.
         var result = await VerifierFor(assertionResponse.Response?.ClientDataJson).MakeAssertionAsync(new MakeAssertionParams
@@ -368,7 +370,7 @@ public class PasskeyService : IPasskeyService
             "Passkey assertion completed for subject {SubjectId} in tenant {TenantId}",
             subject.Id, tenantId);
 
-        return new PasskeyAssertionResult(subject.Id, subject.Username ?? subject.Name, subject.Name);
+        return new PasskeyAssertionResult(subject.Id, subject.Username ?? subject.Name, subject.Name, stored.Credential.Id);
     }
 
     public async Task<List<PasskeyCredentialInfo>> GetCredentialsAsync(Guid subjectId)
@@ -377,16 +379,6 @@ public class PasskeyService : IPasskeyService
         return credentials
             .Select(c => new PasskeyCredentialInfo(c.Id, c.Label, c.CreatedAt, c.LastUsedAt, c.AaGuid))
             .ToList();
-    }
-
-    public async Task RemoveCredentialAsync(Guid credentialId, Guid subjectId, Guid tenantId)
-    {
-        if (!await _passkeys.RemoveAsync(credentialId, subjectId, CancellationToken.None))
-            throw new InvalidOperationException("Credential not found.");
-
-        _logger.LogInformation(
-            "Passkey credential {CredentialId} removed for subject {SubjectId} in tenant {TenantId}",
-            credentialId, subjectId, tenantId);
     }
 
     public Task<int> GetCredentialCountAsync(Guid subjectId, Guid tenantId) =>
@@ -418,23 +410,23 @@ public class PasskeyService : IPasskeyService
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to decrypt challenge token");
-            throw new InvalidOperationException("Invalid or tampered challenge token.", ex);
+            throw new PasskeyRefusedException("Invalid or tampered challenge token.", ex);
         }
 
         var payload = JsonSerializer.Deserialize<ChallengeCookiePayload>(json)
-            ?? throw new InvalidOperationException("Failed to deserialize challenge token payload.");
+            ?? throw new PasskeyRefusedException("Failed to deserialize challenge token payload.");
 
         // Registration and assertion tokens share one protector, so the purpose is checked
         // here: an assertion token is bound to the subject named in the login request, and
         // without this check it could be redeemed as a registration challenge for that subject.
         if (payload.Purpose != expectedPurpose)
         {
-            throw new InvalidOperationException("Challenge token was issued for a different ceremony.");
+            throw new PasskeyRefusedException("Challenge token was issued for a different ceremony.");
         }
 
         if (payload.ExpiresAt < DateTime.UtcNow)
         {
-            throw new InvalidOperationException("Challenge token has expired. Please restart the authentication flow.");
+            throw new PasskeyRefusedException("Challenge token has expired. Please restart the authentication flow.");
         }
 
         return payload;
@@ -455,13 +447,13 @@ public class PasskeyService : IPasskeyService
     {
         if (challenge is not { Length: > 0 })
         {
-            throw new InvalidOperationException("Challenge token carries no challenge. Please restart the authentication flow.");
+            throw new PasskeyRefusedException("Challenge token carries no challenge. Please restart the authentication flow.");
         }
 
         if (!await _spentChallenges.TrySpendAsync(
                 System.Buffers.Text.Base64Url.EncodeToString(challenge), expiresAt, CancellationToken.None))
         {
-            throw new InvalidOperationException("Challenge token has already been presented. Please restart the authentication flow.");
+            throw new PasskeyRefusedException("Challenge token has already been presented. Please restart the authentication flow.");
         }
     }
 
@@ -474,7 +466,7 @@ public class PasskeyService : IPasskeyService
     {
         var payload = ReadChallengeToken(challengeToken, ChallengePurpose.Registration);
         if (payload.Flow != flow)
-            throw new InvalidOperationException("Registration challenge was issued for a different flow.");
+            throw new PasskeyRefusedException("Registration challenge was issued for a different flow.");
 
         return payload;
     }

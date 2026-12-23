@@ -41,7 +41,7 @@ public class DeviceEventRepositoryReactorTests : IDisposable
         _repo = new DeviceEventRepository(
             new TestNocturneDbContextFactory(_context),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<DeviceEventRepository>.Instance,
             changes: null,
             reactor: _reactor);
@@ -110,7 +110,7 @@ public class DeviceEventRepositoryReactorTests : IDisposable
         var repo = new DeviceEventRepository(
             new TestNocturneDbContextFactory(_context),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<DeviceEventRepository>.Instance,
             changes: null,
             reactor: new ThrowingReactor());
@@ -131,7 +131,7 @@ public class DeviceEventRepositoryReactorTests : IDisposable
         var repo = new DeviceEventRepository(
             new TestNocturneDbContextFactory(_context),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<DeviceEventRepository>.Instance);
 
         var model = NewEvent();
@@ -186,7 +186,7 @@ public class DeviceEventRepositoryReactorTests : IDisposable
         var repo = new DeviceEventRepository(
             new TestNocturneDbContextFactory(_context),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<DeviceEventRepository>.Instance,
             changes: null,
             reactor: new ThrowingReactor());
@@ -234,7 +234,7 @@ public class DeviceEventRepositoryReactorTests : IDisposable
         var repo = new DeviceEventRepository(
             new TestNocturneDbContextFactory(_context),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<DeviceEventRepository>.Instance,
             publisher.Object,
             _reactor);
@@ -284,6 +284,12 @@ public class DeviceEventRepositoryReactorTests : IDisposable
             return Task.CompletedTask;
         }
 
+        public Task OnRepickedAsync(IReadOnlyList<DeviceEvent> survivors, CancellationToken ct = default) =>
+            Task.CompletedTask;
+
+        public Task<IReadOnlySet<Guid>> GetReactedAsync(IReadOnlyCollection<Guid> eventIds, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
+
         public Task<IReadOnlySet<Guid>> GetFollowedAsync(IReadOnlyCollection<Guid> eventIds, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
     }
@@ -297,6 +303,12 @@ public class DeviceEventRepositoryReactorTests : IDisposable
             throw new InvalidOperationException("tracker repository unavailable");
 
         public Task OnReplayedAsync(IReadOnlyList<DeviceEvent> events, CancellationToken ct = default) =>
+            throw new InvalidOperationException("tracker repository unavailable");
+
+        public Task OnRepickedAsync(IReadOnlyList<DeviceEvent> survivors, CancellationToken ct = default) =>
+            throw new InvalidOperationException("tracker repository unavailable");
+
+        public Task<IReadOnlySet<Guid>> GetReactedAsync(IReadOnlyCollection<Guid> eventIds, CancellationToken ct = default) =>
             throw new InvalidOperationException("tracker repository unavailable");
 
         public Task<IReadOnlySet<Guid>> GetFollowedAsync(IReadOnlyCollection<Guid> eventIds, CancellationToken ct = default) =>

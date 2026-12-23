@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { wholePercent } from "#lib/utils/formatting.js";
   import { oneOfOr } from "#lib/utils/type-guards.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -48,9 +49,7 @@
   <h5 class="text-sm font-medium">Text style</h5>
 
   <div class="space-y-2">
-    <Label>
-      Size: {element.size || info?.defaultSize || 20}
-    </Label>
+    <Label>Size: {element.size || info?.defaultSize || 20}</Label>
     <Slider
       type="single"
       value={element.size || info?.defaultSize || 20}
@@ -105,7 +104,8 @@
       onValueChange={(v) =>
         onUpdateStyle({
           color: v === CUSTOM_COLOR_OPTION ? customColor : v,
-        })}
+        })
+      }
     >
       <Select.Trigger>
         {colorLabel(colorOption)}
@@ -125,7 +125,8 @@
           oninput={(e) =>
             onUpdateStyle({
               color: e.currentTarget.value,
-            })}
+            })
+          }
           class="h-9 w-12 shrink-0 cursor-pointer rounded border"
         />
         <Input
@@ -134,7 +135,8 @@
           oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
             onUpdateStyle({
               color: e.currentTarget.value,
-            })}
+            })
+          }
           placeholder={DEFAULT_ELEMENT_COLOR}
           class="min-w-0 flex-1"
         />
@@ -143,9 +145,7 @@
   </div>
 
   <div class="space-y-2">
-    <Label>
-      Opacity: {Math.round((element.style?.opacity ?? 1.0) * 100)}%
-    </Label>
+    <Label>Opacity: {wholePercent((element.style?.opacity ?? 1.0) * 100)}</Label>
     <Slider
       type="single"
       value={Math.round((element.style?.opacity ?? 1.0) * 100)}
@@ -177,15 +177,16 @@
                 onUpdateCustomStyle(newKey, value);
               }
             }}
-            placeholder="property"
+            placeholder={/* @wc-include */ "property"}
             class="min-w-0 flex-1"
           />
           <Input
             type="text"
             {value}
             oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-              onUpdateCustomStyle(key, e.currentTarget.value)}
-            placeholder="value"
+              onUpdateCustomStyle(key, e.currentTarget.value)
+            }
+            placeholder={/* @wc-include */ "value"}
             class="min-w-0 flex-1"
           />
           <Button
@@ -203,13 +204,13 @@
     <div class="flex min-w-0 gap-2">
       <Input
         type="text"
-        placeholder="property"
+        placeholder={/* @wc-include */ "property"}
         id="new-css-prop-{element._id}"
         class="min-w-0 flex-1"
       />
       <Input
         type="text"
-        placeholder="value"
+        placeholder={/* @wc-include */ "value"}
         id="new-css-val-{element._id}"
         class="min-w-0 flex-1"
       />

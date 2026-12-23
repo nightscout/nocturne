@@ -46,21 +46,26 @@ export {
   convertFromDisplayUnits,
   convertRateToDisplayUnits,
   convertRateFromDisplayUnits,
-  formatGlucoseValue,
-  formatGlucoseDelta,
   getUnitLabel,
   isGlucoseUnits,
 } from "@nocturne/ui/glucose";
 export { toDate } from "@nocturne/ui/relative-time";
 import {
   convertToDisplayUnits,
+  formatDisplayGlucoseText,
+  formatGlucoseDelta as formatUiGlucoseDelta,
   formatGlucoseEdges,
   formatGlucoseRangeText,
   formatGlucoseText,
   formatGlucoseValue,
-  formatGlucoseDelta,
   getUnitLabel,
 } from "@nocturne/ui/glucose";
+import {
+  formatPercent,
+  formatPercentFigure,
+  type PercentFigure,
+  formatPercentRange,
+} from "@nocturne/ui/percent";
 
 /**
  * Format a glucose range for display
@@ -98,6 +103,55 @@ export function bgText(mgdl: number, units: GlucoseUnits = glucoseUnits.current)
   return formatGlucoseText(mgdl, units, formatLocale());
 }
 
+/** A whole percentage as text in the viewer's regional format: "7%", "7 %" in German. */
+export function wholePercent(value: number): string {
+  return formatPercent(value, formatLocale(), { digits: 0 });
+}
+
+/** A percentage to one place as text in the viewer's regional format: "7.1%", "7,1 %" in German. */
+export function onePlacePercent(value: number, signed = false): string {
+  return formatPercent(value, formatLocale(), { digits: 1, signed });
+}
+
+/** A percentage to a fixed number of places as text in the viewer's regional format. */
+export function fixedPercent(value: number, digits: number): string {
+  return formatPercent(value, formatLocale(), { digits });
+}
+
+/** A percentage rounded to at most `places` places, with no trailing zeros. */
+export function roundedPercent(value: number, places: number): string {
+  return formatPercent(value, formatLocale(), { digits: { upTo: places } });
+}
+
+/** A percentage with the places it has, no rounding. */
+export function typedPercent(value: number, signed = false): string {
+  return formatPercent(value, formatLocale(), { digits: "typed", signed });
+}
+
+/** A percentage in two texts, for a design that sets the sign smaller than the number. */
+export function percentFigure(value: number, digits: number | "typed"): PercentFigure {
+  return formatPercentFigure(value, formatLocale(), { digits });
+}
+
+/** {@link percentFigure}, or `placeholder` when there is no figure. */
+export function percentOrDash(
+  value: number | null | undefined,
+  digits: number,
+  placeholder = "\u2013"
+): string | PercentFigure {
+  return value == null ? placeholder : percentFigure(value, digits);
+}
+
+/** Two percentages as a range to a fixed number of places in the viewer's regional format. */
+export function fixedPercentRange(low: number, high: number, digits: number): string {
+  return formatPercentRange(low, high, formatLocale(), { digits });
+}
+
+/** Two whole percentages as a range in the viewer's regional format. */
+export function wholePercentRange(low: number, high: number): string {
+  return fixedPercentRange(low, high, 0);
+}
+
 /**
  * Format a glucose delta using the global unit preference
  *
@@ -112,6 +166,50 @@ export function bgDelta(
   units: GlucoseUnits = glucoseUnits.current
 ): string {
   return formatGlucoseDelta(deltaMgdl, units, includeSign);
+}
+
+/**
+ * A glucose delta as text in the viewer's regional format, with a sign on a rise unless
+ * `includeSign` is false.
+ */
+export function formatGlucoseDelta(
+  deltaMgdl: number | null | undefined,
+  units: GlucoseUnits,
+  includeSign: boolean = true
+): string {
+  return formatUiGlucoseDelta(deltaMgdl, units, formatLocale(), includeSign);
+}
+
+/**
+ * What a layerchart tooltip gives a glucose row: a number, or the pair of an area's two edges. A
+ * pair is written as a range, low end first, and one text when both ends read the same.
+ */
+export function glucoseTooltipText(
+  value: unknown,
+  units: GlucoseUnits = glucoseUnits.current
+): string {
+  if (Array.isArray(value)) {
+    const edges = value
+      .filter((edge): edge is number => typeof edge === "number")
+      .sort((a, b) => a - b);
+    if (edges.length > 0) {
+      const low = displayGlucoseText(edges[0], units);
+      const high = displayGlucoseText(edges[edges.length - 1], units);
+      return low === high ? low : `${low}–${high}`;
+    }
+  }
+  return typeof value === "number" ? displayGlucoseText(value, units) : String(value ?? "");
+}
+
+/**
+ * A glucose value already in display units as text in the viewer's regional format, to the places
+ * of `units`.
+ */
+export function displayGlucoseText(
+  value: number,
+  units: GlucoseUnits = glucoseUnits.current
+): string {
+  return formatDisplayGlucoseText(value, units, formatLocale());
 }
 
 /**
@@ -301,8 +399,7 @@ export function formatFileSize(bytes: number): string {
 
 /**
  * The regional format's own numeric date, e.g. "31/12/2026" or "12/31/2026". The shape is the
- * locale's; use {@link formatShortDate} or {@link formatMediumDate} where a named month reads
- * better.
+ * locale's; use {@link formatShortDate} or {@link formatMediumDate} where a named month reads better.
  */
 export function formatNumericDate(date: Date | string | number): string {
   const d = date instanceof Date ? date : new Date(date);
@@ -467,9 +564,9 @@ export function formatClock(
 /**
  * Day and time with no year, e.g. "30 Aug, 00:05".
  *
- * Follows the locale's hour cycle, not the 12/24 preference; sibling surfaces
- * ({@link formatDateTimeCompact}) follow the preference. Unifying them needs a "follow the locale"
- * value in the preference itself.
+ * Follows the locale's hour cycle, not the 12/24 preference; sibling surfaces ({@link
+ * formatDateTimeCompact}) follow the preference. Unifying them needs a "follow the locale" value in
+ * the preference itself.
  */
 export function formatDayTime(date: Date | string | number | undefined): string {
   if (date == null) return "—";

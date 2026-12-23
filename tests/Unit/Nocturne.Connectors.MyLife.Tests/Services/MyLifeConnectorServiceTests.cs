@@ -5,6 +5,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.MyLife.Configurations;
 using Nocturne.Connectors.MyLife.Models;
 using Nocturne.Connectors.MyLife.Services;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Outbound;
 using Xunit;
 
@@ -62,10 +63,8 @@ public class MyLifeConnectorServiceTests
         var result = await service.SyncDataAsync(request, config, CancellationToken.None);
 
         result.Success.Should().BeFalse("a failed login must surface as an unhealthy sync");
-        tokenProvider.SignInFailureReason.Should().Contain("did not accept this sign-in");
-        result.Message.Should().Be(tokenProvider.SignInFailureReason,
+        result.Reason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused,
             "the tenant is told what to fix, not to read the connector logs");
-        result.Errors.Should().ContainSingle().Which.Should().Be(tokenProvider.SignInFailureReason);
         sessionCache.Get(tenantId).Should().BeNull("no session must be cached when login fails");
     }
 
@@ -91,6 +90,7 @@ public class MyLifeConnectorServiceTests
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle()
             .Which.Should().Be("MyLife authentication failed; see connector logs for the failing step");
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
     }
 
     /// <summary>
@@ -99,10 +99,10 @@ public class MyLifeConnectorServiceTests
     /// return other statuses for reasons that say nothing about the token.
     /// </summary>
     [Theory]
-    [InlineData(HttpStatusCode.Unauthorized, true)]
-    [InlineData(HttpStatusCode.InternalServerError, false)]
+    [InlineData(HttpStatusCode.Unauthorized, true, ConnectorSyncReason.AccessRefused)]
+    [InlineData(HttpStatusCode.InternalServerError, false, ConnectorSyncReason.SourceUnavailable)]
     public async Task SyncDataAsync_DropsTheCachedToken_OnlyWhenMyLifeRejectsIt(
-        HttpStatusCode syncStatus, bool expectTokenDropped)
+        HttpStatusCode syncStatus, bool expectTokenDropped, ConnectorSyncReason expectedReason)
     {
         var tenantId = Guid.NewGuid();
         using var http = new HttpClient(new SoapStubHandler(loginSucceeds: true, syncStatus: syncStatus));
@@ -116,9 +116,10 @@ public class MyLifeConnectorServiceTests
         };
         var request = new SyncRequest { DataTypes = [SyncDataType.Glucose] };
 
-        await service.SyncDataAsync(request, config, CancellationToken.None);
+        var result = await service.SyncDataAsync(request, config, CancellationToken.None);
 
         tokenProvider.IsTokenExpired.Should().Be(expectTokenDropped);
+        result.Reason.Should().Be(expectedReason);
     }
 
     [Fact]

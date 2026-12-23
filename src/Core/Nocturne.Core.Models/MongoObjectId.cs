@@ -15,15 +15,28 @@ namespace Nocturne.Core.Models;
 /// </summary>
 public static class MongoObjectId
 {
-    /// <summary>The 24-character lowercase-hex shape AAPS's <c>isObjectId()</c> accepts.</summary>
-    public static bool IsObjectId(string? value)
+    /// <summary>
+    /// The 24-character lowercase-hex shape AAPS's <c>isObjectId()</c> accepts. For an id Nocturne
+    /// puts on the wire or sends upstream; an upstream id of another case is matched with
+    /// <see cref="IsObjectIdAnyCase"/>.
+    /// </summary>
+    public static bool IsObjectId(string? value) => IsHex24(value, lowerOnly: true);
+
+    /// <summary>
+    /// The 24-character hex shape in either case, for matching an id an upstream Nightscout or an
+    /// imported document holds, which may be upper or mixed case. An id sent to AAPS is held to
+    /// <see cref="IsObjectId"/>.
+    /// </summary>
+    public static bool IsObjectIdAnyCase(string? value) => IsHex24(value, lowerOnly: false);
+
+    private static bool IsHex24(string? value, bool lowerOnly)
     {
         if (value is null || value.Length != 24)
             return false;
 
         foreach (var c in value)
         {
-            var isHex = c is >= '0' and <= '9' or >= 'a' and <= 'f';
+            var isHex = c is >= '0' and <= '9' or >= 'a' and <= 'f' || (!lowerOnly && c is >= 'A' and <= 'F');
             if (!isHex)
                 return false;
         }
@@ -48,6 +61,23 @@ public static class MongoObjectId
     public static string NewObjectId() => string.Create(24, Guid.CreateVersion7(), static (chars, guid) =>
     {
         FromGuid(guid).AsSpan().CopyTo(chars);
+        chars[12] = '0';
+    });
+
+    /// <summary>
+    /// The ObjectId a record uploaded without an id is stored under when every upload of the same
+    /// record must land on the same id, in any process and on any replica: the first 24 hex chars of
+    /// the SHA-256 of <paramref name="key"/>, its version nibble zeroed as <see cref="NewObjectId"/>
+    /// zeroes it.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="string.GetHashCode()"/> is seeded per process, so an id built from it names another
+    /// record after a restart.
+    /// </remarks>
+    public static string Derive(string key) => string.Create(24, key, static (chars, key) =>
+    {
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(key));
+        Convert.ToHexStringLower(hash.AsSpan(0, 12)).AsSpan().CopyTo(chars);
         chars[12] = '0';
     });
 

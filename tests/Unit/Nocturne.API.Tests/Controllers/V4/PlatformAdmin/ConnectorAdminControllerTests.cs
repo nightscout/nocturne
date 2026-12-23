@@ -1,3 +1,9 @@
+using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Models;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Services;
+using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
@@ -23,7 +29,7 @@ namespace Nocturne.API.Tests.Controllers.V4.PlatformAdmin;
 /// </summary>
 public class ConnectorAdminControllerTests
 {
-    private readonly Guid _targetTenantId = Guid.CreateVersion7();
+    private static readonly Guid _targetTenantId = Guid.CreateVersion7();
 
     private NocturneDbContext CreateDb()
     {
@@ -58,6 +64,7 @@ public class ConnectorAdminControllerTests
                 ConnectorName = "dexcom",
                 IsHealthy = false,
                 LastErrorMessage = "boom",
+                LastErrorReason = ConnectorSyncReason.Failed,
             });
 
         db.SaveChanges();
@@ -70,8 +77,27 @@ public class ConnectorAdminControllerTests
         new(service, jobService ?? Mock.Of<IConnectorCursorResetJobService>(),
             Mock.Of<ILogger<ConnectorAdminController>>());
 
+    /// <summary>A request scope on no tenant, whose child scopes answer the statuses of the tenant they are opened on.</summary>
+    private static IServiceProvider Scope()
+    {
+        var services = new ServiceCollection();
+        services.AddScoped<ITenantAccessor>(_ => new SettableTenantAccessor());
+        services.AddScoped<ICategoryReadContext>(_ => new CategoryReadContext());
+        services.AddScoped(provider =>
+        {
+            var statuses = new Mock<IConnectorHealthService>();
+            statuses.Setup(s => s.GetConnectorStatusesAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => provider.GetRequiredService<ITenantAccessor>().TenantId == _targetTenantId
+                    ? [new ConnectorStatusDto { Id = "nightscout", Name = "nightscout", Status = ConnectionStatus.Quiet }]
+                    : []);
+            return statuses.Object;
+        });
+        return services.BuildServiceProvider().CreateScope().ServiceProvider;
+    }
+
     private static ConnectorCursorResetService Engine(NocturneDbContext db) =>
-        new(new ConnectorConfigurationRepository(new TestNocturneDbContextFactory(db)), new TenantRepository(new TestNocturneDbContextFactory(db)), Mock.Of<IConnectorSyncService>(), new SettableTenantAccessor(),
+        new(new ConnectorConfigurationRepository(new TestNocturneDbContextFactory(db), time: TimeProvider.System), new TenantRepository(new TestNocturneDbContextFactory(db)), Mock.Of<IConnectorSyncService>(), new SettableTenantAccessor(),
+            Scope(),
             TimeProvider.System,
             Mock.Of<ILogger<ConnectorCursorResetService>>());
 
@@ -216,7 +242,7 @@ public class ConnectorAdminControllerTests
     }
 
     [Fact]
-    public async Task GetTenantConnectors_ReturnsConfiguredConnectorsWithHealth()
+    public async Task GetTenantConnectors_ReturnsConfiguredConnectorsWithTheStatusTheTenantSees()
     {
         var db = CreateDb();
         var controller = CreateController(Engine(db));
@@ -227,7 +253,10 @@ public class ConnectorAdminControllerTests
         var payload = ok.Value.Should().BeOfType<TenantConnectorsDto>().Subject;
         payload.TenantSlug.Should().Be("erik");
         payload.Connectors.Should().HaveCount(2);
-        payload.Connectors.Should().Contain(c => c.ConnectorName == "dexcom" && !c.IsHealthy && c.LastErrorMessage == "boom");
+        payload.Connectors.Single(c => c.ConnectorName == "nightscout").Status.Should().Be(ConnectionStatus.Quiet);
+        var unlisted = payload.Connectors.Single(c => c.ConnectorName == "dexcom");
+        unlisted.Status.Should().Be(ConnectionStatus.Disabled);
+        unlisted.LastErrorReason.Should().Be(ConnectorSyncReason.Failed);
     }
 
     [Fact]

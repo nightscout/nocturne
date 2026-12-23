@@ -76,8 +76,8 @@ vi.mock("#lib/api/generated/trackers.generated.remote.js", async () => {
   };
 });
 
-vi.mock("$app/navigation", async (original) => ({
-  ...(await original<typeof import("$app/navigation")>()),
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
   goto,
 }));
 
@@ -98,18 +98,18 @@ describe("new tracker wizard", () => {
   });
 
   it("starts by asking what to track, and lists the types it has copy for", async () => {
-    show();
+    await show();
 
     await expect
       .element(page.getByRole("heading", { name: "What do you want to track?" }))
       .toBeVisible();
-    await expect.element(page.getByTestId("tracker-type-sensor")).toHaveTextContent("CGM sensor");
+    await expect.element(page.getByTestId("tracker-type-sensor")).toMatchTextContent("CGM sensor");
     expect(document.querySelectorAll('[data-testid^="tracker-type-"]')).toHaveLength(4);
     await expect.element(next()).not.toBeInTheDocument();
   });
 
   it("opens the settings of the chosen type with what the template has", async () => {
-    show();
+    await show();
 
     await page.getByTestId("tracker-type-sensor").click();
 
@@ -118,13 +118,13 @@ describe("new tracker wizard", () => {
     await expect.element(page.getByLabelText("How long it lasts")).toHaveValue("240");
     await expect
       .element(page.getByTestId("tracker-restart-summary"))
-      .toHaveTextContent("Sensor start, Sensor change");
+      .toMatchTextContent("Sensor start, Sensor change");
     await expect.element(page.getByTestId("tracker-triggers")).not.toBeVisible();
   });
 
   it("creates the tracker of a template in three steps, and hands it over to be started", async () => {
     createDefinition.mockResolvedValueOnce({ id: "new-id" });
-    show();
+    await show();
 
     await page.getByTestId("tracker-type-sensor").click();
     await next().click();
@@ -153,7 +153,7 @@ describe("new tracker wizard", () => {
   });
 
   it("moves the thresholds at the end of the lifespan with it", async () => {
-    show();
+    await show();
 
     await page.getByTestId("tracker-type-sensor").click();
     await page.getByLabelText("How long it lasts").fill("14d");
@@ -168,7 +168,7 @@ describe("new tracker wizard", () => {
   });
 
   it("does not go on without a name, and says why", async () => {
-    show();
+    await show();
 
     await page.getByTestId("tracker-type-appointment").click();
 
@@ -181,7 +181,7 @@ describe("new tracker wizard", () => {
   });
 
   it("does not leave the settings on a lifespan it cannot read", async () => {
-    show();
+    await show();
 
     await page.getByTestId("tracker-type-sensor").click();
     await page.getByLabelText("How long it lasts").fill("1.5");
@@ -191,7 +191,7 @@ describe("new tracker wizard", () => {
   });
 
   it("goes to the next step on Enter in a field", async () => {
-    show();
+    await show();
 
     await page.getByTestId("tracker-type-sensor").click();
     await page.getByLabelText("Name").click();
@@ -204,7 +204,7 @@ describe("new tracker wizard", () => {
   });
 
   it("does not create a tracker with a reminder before the end of no lifespan, and says why", async () => {
-    show();
+    await show();
 
     await page.getByTestId("tracker-type-sensor").click();
     await userEvent.clear(page.getByLabelText("How long it lasts"));
@@ -223,7 +223,7 @@ describe("new tracker wizard", () => {
   });
 
   it("offers the low reservoir alert for a tracker that holds insulin", async () => {
-    show();
+    await show();
 
     await page.getByTestId("tracker-type-reservoir").click();
 
@@ -231,7 +231,7 @@ describe("new tracker wizard", () => {
   });
 
   it("lets a tracker with no template choose how it counts", async () => {
-    show();
+    await show();
 
     await page.getByTestId("tracker-type-custom").click();
     await page.getByLabelText("Name").fill("Dentist");
@@ -249,7 +249,7 @@ describe("new tracker wizard", () => {
   });
 
   it("keeps the events that restart a tracker behind More settings", async () => {
-    show();
+    await show();
 
     await page.getByTestId("tracker-type-sensor").click();
     await page.getByTestId("tracker-more-settings").click();
@@ -257,7 +257,7 @@ describe("new tracker wizard", () => {
 
     await expect
       .element(page.getByTestId("tracker-restart-summary"))
-      .toHaveTextContent("one of these events: Sensor start.");
+      .toMatchTextContent("one of these events: Sensor start.");
   });
 
   it("shows why the server refused the tracker, and stays on the last step", async () => {
@@ -265,7 +265,7 @@ describe("new tracker wizard", () => {
       status: 400,
       body: { message: "Negative threshold -300 exceeds tracker lifespan of 240 hours" },
     });
-    show();
+    await show();
 
     await page.getByTestId("tracker-type-sensor").click();
     await next().click();
@@ -273,7 +273,7 @@ describe("new tracker wizard", () => {
 
     await expect
       .element(page.getByRole("alert"))
-      .toHaveTextContent("Negative threshold -300 exceeds tracker lifespan of 240 hours");
+      .toMatchTextContent("Negative threshold -300 exceeds tracker lifespan of 240 hours");
     await expect.element(create()).toBeVisible();
     expect(goto).not.toHaveBeenCalledWith("/trackers", expect.anything());
   });

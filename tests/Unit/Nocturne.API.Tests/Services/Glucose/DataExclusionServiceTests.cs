@@ -1,6 +1,7 @@
 using Moq;
 using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.V4;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Glucose;
@@ -15,11 +16,12 @@ public class DataExclusionServiceTests
 
     public DataExclusionServiceTests()
     {
-        _spans.Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((StateSpan span, CancellationToken _) => span);
-        _spans.Setup(s => s.UpdateStateSpanAsync(It.IsAny<string>(), It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string _, StateSpan span, CancellationToken _) => span);
-        _spans.Setup(s => s.DeleteStateSpanAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _spans.Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((StateSpan span, WriteOrigin _, CancellationToken _) => span);
+        _spans.Setup(s => s.UpdateStateSpanAsync(It.IsAny<string>(), It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, StateSpan span, WriteOrigin _, CancellationToken _) => span);
+        _spans.Setup(s => s.DeleteStateSpanAsync(It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new StateSpan()]);
         _service = new DataExclusionService(_spans.Object);
     }
 
@@ -27,7 +29,7 @@ public class DataExclusionServiceTests
     public async Task A_mark_is_a_data_exclusion_span_of_its_state_over_the_period()
     {
         var span = await _service.MarkAsync(
-            DataExclusionState.UserMarked, Start, End, "erroneous-readings", new Dictionary<string, object> { ["k"] = 1 });
+            DataExclusionState.UserMarked, Start, End, "erroneous-readings", WriteOrigin.Live, new Dictionary<string, object> { ["k"] = 1 });
 
         span.Should().BeEquivalentTo(new
         {
@@ -43,7 +45,7 @@ public class DataExclusionServiceTests
     [Fact]
     public async Task A_mark_without_metadata_carries_none()
     {
-        var span = await _service.MarkAsync(DataExclusionState.UserMarked, Start, End, "erroneous-readings");
+        var span = await _service.MarkAsync(DataExclusionState.UserMarked, Start, End, "erroneous-readings", WriteOrigin.Live);
 
         span.Metadata.Should().BeNull();
     }
@@ -53,9 +55,9 @@ public class DataExclusionServiceTests
     [InlineData(End, Start)]
     public async Task A_period_that_does_not_end_after_it_starts_is_refused_unwritten(long start, long end)
     {
-        await _service.Invoking(s => s.MarkAsync(DataExclusionState.UserMarked, start, end, "x"))
+        await _service.Invoking(s => s.MarkAsync(DataExclusionState.UserMarked, start, end, "x", WriteOrigin.Live))
             .Should().ThrowAsync<ArgumentException>();
-        await _service.Invoking(s => s.UpdateMarkAsync("m", start, end))
+        await _service.Invoking(s => s.UpdateMarkAsync("m", start, end, WriteOrigin.Live))
             .Should().ThrowAsync<ArgumentException>();
 
         _spans.VerifyNoOtherCalls();
@@ -66,11 +68,11 @@ public class DataExclusionServiceTests
     {
         Stored("m", nameof(DataExclusionState.UserMarked));
 
-        var moved = await _service.UpdateMarkAsync("m", Start + 60_000, End + 60_000);
+        var moved = await _service.UpdateMarkAsync("m", Start + 60_000, End + 60_000, WriteOrigin.Live);
 
         moved!.StartMills.Should().Be(Start + 60_000);
         moved.EndMills.Should().Be(End + 60_000);
-        _spans.Verify(s => s.UpdateStateSpanAsync("m", It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()), Times.Once);
+        _spans.Verify(s => s.UpdateStateSpanAsync("m", It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Theory]
@@ -80,11 +82,11 @@ public class DataExclusionServiceTests
     {
         Stored("m", state);
 
-        (await _service.UpdateMarkAsync("m", Start, End)).Should().BeNull();
-        (await _service.DeleteMarkAsync("m")).Should().BeFalse();
+        (await _service.UpdateMarkAsync("m", Start, End, WriteOrigin.Live)).Should().BeNull();
+        (await _service.DeleteMarkAsync("m", WriteOrigin.Live)).Should().BeFalse();
 
-        _spans.Verify(s => s.UpdateStateSpanAsync(It.IsAny<string>(), It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()), Times.Never);
-        _spans.Verify(s => s.DeleteStateSpanAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _spans.Verify(s => s.UpdateStateSpanAsync(It.IsAny<string>(), It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+        _spans.Verify(s => s.DeleteStateSpanAsync(It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -97,7 +99,7 @@ public class DataExclusionServiceTests
             State = nameof(DataExclusionState.UserMarked),
         });
 
-        (await _service.DeleteMarkAsync("m")).Should().BeFalse();
+        (await _service.DeleteMarkAsync("m", WriteOrigin.Live)).Should().BeFalse();
     }
 
     [Fact]
@@ -105,10 +107,19 @@ public class DataExclusionServiceTests
     {
         Stored("m", nameof(DataExclusionState.UserMarked));
 
-        (await _service.DeleteMarkAsync("m")).Should().BeTrue();
-        (await _service.DeleteMarkAsync("other")).Should().BeFalse();
+        (await _service.DeleteMarkAsync("m", WriteOrigin.Live)).Should().BeTrue();
+        (await _service.DeleteMarkAsync("other", WriteOrigin.Live)).Should().BeFalse();
 
-        _spans.Verify(s => s.DeleteStateSpanAsync("m", It.IsAny<CancellationToken>()), Times.Once);
+        _spans.Verify(s => s.DeleteStateSpanAsync("m", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_delete_that_removes_no_span_is_not_found()
+    {
+        Stored("m", nameof(DataExclusionState.UserMarked));
+        _spans.Setup(s => s.DeleteStateSpanAsync("m", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+
+        (await _service.DeleteMarkAsync("m", WriteOrigin.Live)).Should().BeFalse();
     }
 
     private void Stored(string id, string state) =>

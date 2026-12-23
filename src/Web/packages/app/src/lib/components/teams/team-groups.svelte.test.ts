@@ -23,7 +23,10 @@ vi.mock("#lib/api/generated/teams.generated.remote.js", () => ({
   removeGroupStaff: (arg: unknown) => remoteCommand(mocks.removeGroupStaff)(arg),
 }));
 
-vi.mock("$app/navigation", () => ({ goto: (...args: unknown[]) => mocks.goto(...args) }));
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
+  goto: (...args: unknown[]) => mocks.goto(...args),
+}));
 
 import TeamGroupsList from "./TeamGroupsList.svelte";
 import TeamGroupDetail from "./TeamGroupDetail.svelte";
@@ -59,7 +62,7 @@ beforeEach(() => {
 describe("TeamGroupsList", () => {
   it("offers a new group from the empty state and opens it once added", async () => {
     mocks.createGroup.mockResolvedValue({ id: "g9" });
-    render(TeamGroupsList, { teamId, groups: [] });
+    await render(TeamGroupsList, { teamId, groups: [] });
 
     await page.getByRole("button", { name: "New group" }).click();
     await expect.element(page.getByLabelText("Group name")).toHaveFocus();
@@ -75,16 +78,16 @@ describe("TeamGroupsList", () => {
   });
 
   it("lists each group as a link with its counts", async () => {
-    render(TeamGroupsList, { teamId, groups: [cabin] });
+    await render(TeamGroupsList, { teamId, groups: [cabin] });
 
     const link = page.getByRole("link", { name: /Cabin 4/ });
     await expect.element(link).toHaveAttribute("href", `/people/teams/${teamId}/groups/g1`);
-    await expect.element(link).toHaveTextContent("1 person · 1 staff member");
+    await expect.element(link).toMatchTextContent("1 person · 1 staff member");
   });
 
   it("keeps the form open with the reason when adding fails", async () => {
     mocks.createGroup.mockRejectedValue({ status: 500, body: {} });
-    render(TeamGroupsList, { teamId, groups: [cabin] });
+    await render(TeamGroupsList, { teamId, groups: [cabin] });
 
     await page.getByRole("button", { name: "New group" }).click();
     await page.getByLabelText("Group name").fill("Cabin 5");
@@ -92,7 +95,7 @@ describe("TeamGroupsList", () => {
 
     await expect
       .element(page.getByRole("alert"))
-      .toHaveTextContent("Could not add the group. Try again.");
+      .toMatchTextContent("Could not add the group. Try again.");
     expect(mocks.goto).not.toHaveBeenCalled();
   });
 });
@@ -114,7 +117,7 @@ describe("TeamGroupDetail", () => {
 
   it("renames the group in place", async () => {
     mocks.renameGroup.mockResolvedValue(undefined);
-    render(TeamGroupDetail, props());
+    await render(TeamGroupDetail, props());
 
     await page.getByRole("button", { name: "Rename" }).click();
     await page.getByLabelText("Group name").fill("Cabin Four");
@@ -131,13 +134,13 @@ describe("TeamGroupDetail", () => {
 
   it("removes the group after the confirmation and goes back to the groups", async () => {
     mocks.deleteGroup.mockResolvedValue(undefined);
-    render(TeamGroupDetail, props());
+    await render(TeamGroupDetail, props());
 
     await page.getByRole("button", { name: "Remove group" }).click();
     const dialog = page.getByRole("alertdialog");
     await expect
       .element(dialog)
-      .toHaveTextContent("Its staff stop seeing its people through the team");
+      .toMatchTextContent("Its staff stop seeing its people through the team");
     await dialog.getByRole("button", { name: "Remove group" }).click();
 
     await vi.waitFor(() =>
@@ -151,7 +154,7 @@ describe("TeamGroupDetail", () => {
   it("removes a person and a staff member from the group", async () => {
     mocks.removeGroupPerson.mockResolvedValue(undefined);
     mocks.removeGroupStaff.mockResolvedValue(undefined);
-    render(TeamGroupDetail, props());
+    await render(TeamGroupDetail, props());
 
     await page.getByRole("button", { name: "Remove Sam's site from Cabin 4" }).click();
     await vi.waitFor(() =>
@@ -173,7 +176,7 @@ describe("TeamGroupDetail", () => {
 
   it("offers only current people who are not in the group yet, and adds the chosen ones in one change", async () => {
     mocks.addGroupMembers.mockResolvedValue(undefined);
-    render(TeamGroupDetail, props());
+    await render(TeamGroupDetail, props());
 
     await page.getByRole("button", { name: "Add people" }).click();
     const dialog = page.getByRole("dialog");
@@ -185,7 +188,7 @@ describe("TeamGroupDetail", () => {
     await expect.element(submit).toBeDisabled();
     await dialog.getByLabelText("Lee's site").click();
     await dialog.getByLabelText("Kim's site").click();
-    await expect.element(submit).toHaveTextContent("Add 2 people");
+    await expect.element(submit).toMatchTextContent("Add 2 people");
     await submit.click();
 
     await vi.waitFor(() =>
@@ -201,7 +204,7 @@ describe("TeamGroupDetail", () => {
 
   it("adds no one on a failure, says so, and stays open", async () => {
     mocks.addGroupMembers.mockRejectedValue({ status: 500, body: {} });
-    render(TeamGroupDetail, props());
+    await render(TeamGroupDetail, props());
 
     await page.getByRole("button", { name: "Add staff" }).click();
     const dialog = page.getByRole("dialog");
@@ -210,7 +213,7 @@ describe("TeamGroupDetail", () => {
 
     await expect
       .element(dialog.getByRole("alert"))
-      .toHaveTextContent("Could not add the staff. No one was added. Try again.");
+      .toMatchTextContent("Could not add the staff. No one was added. Try again.");
     expect(mocks.addGroupMembers).toHaveBeenCalledWith({
       teamId,
       groupId: "g1",
@@ -220,7 +223,7 @@ describe("TeamGroupDetail", () => {
   });
 
   it("says why nothing can be added once everyone is in the group", async () => {
-    render(
+    await render(
       TeamGroupDetail,
       props({ sites: [site("t-sam", "Sam's site")], staff: [member("jo", "Jo")] })
     );

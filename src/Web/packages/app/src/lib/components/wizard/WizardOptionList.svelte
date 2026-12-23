@@ -1,10 +1,10 @@
 <script lang="ts" generics="Id extends string">
   import type { Snippet } from "svelte";
-  import { DropGroup, DropSurface } from "water-ui";
+  import { DropGroup, DropSurface, SelectionEdge } from "water-ui";
   import { itemVariants } from "#lib/components/ui/item/index.js";
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
   import { cn } from "#lib/utils/index.js";
-  import { stillArtwork } from "#lib/watercolour-deferral.svelte.js";
+  import { incidentalWatercolour } from "#lib/watercolour-deferral.svelte.js";
   import Check from "@lucide/svelte/icons/check";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
 
@@ -36,8 +36,7 @@
   // The padding is on the content, which sits above the paint.
   const ROW = cn(itemVariants({ variant: "row", interactive: true }), "p-0");
 
-  // Absolutely positioned over the row, so the list lays out the same before it arrives.
-  const selectionEdge = stillArtwork(() => import("#lib/watercolour/selection-edge.js"));
+  const selectionEdge = incidentalWatercolour();
 
   const PLACEHOLDERS = [0, 1, 2, 3];
 </script>
@@ -88,8 +87,8 @@
               <ChevronRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             {/if}
           </DropSurface>
-          {#if selectionEdge.component}
-            <selectionEdge.component active={isSelected} />
+          {#if selectionEdge.shown}
+            <SelectionEdge active={isSelected} class="watercolour-incidental" />
           {/if}
         </li>
       {/each}

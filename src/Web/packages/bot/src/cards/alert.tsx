@@ -1,10 +1,11 @@
 import { Card, CardText, Fields, Field, Actions, Button } from "chat";
 import { AlertConditionType, AlertPayloadKind, AlertRuleSeverity, type ActiveExcursionResponse } from "@nocturne/api-client";
-import type { AlertPayload } from "../types.js";
+import type { AlertPayload, AlertRecipient } from "../types.js";
 import { formatGlucose, timeAgo, trendArrow } from "../lib/format.js";
 import { encodeActionValue } from "../lib/action-value.js";
 import { SEVERITY_TITLES, isKnownSeverity } from "../lib/severity.js";
-import { CARD_TEXT } from "../lib/alert-card-text.js";
+import { CARD_TEXT, ruleNoticeText } from "../lib/alert-card-text.js";
+import { UNKNOWN_RECIPIENT, forecastOffText } from "../lib/missing-setting-text.js";
 import { describeHeldFacts } from "../lib/held-facts.js";
 import { describeMetBy } from "../lib/met-by.js";
 
@@ -19,18 +20,24 @@ const NO_READING_KINDS: ReadonlySet<string> = new Set<AlertConditionType>([
 
 export function AlertCard(props: {
   payload: AlertPayload;
+  recipient?: AlertRecipient;
   unit?: "mg/dL" | "mmol/L";
 }) {
-  const { payload, unit = "mg/dL" } = props;
-  if (payload.kind === AlertPayloadKind.Unevaluable) return UnevaluableCard({ payload, text: CARD_TEXT.unevaluable });
+  const { payload, recipient = UNKNOWN_RECIPIENT, unit = "mg/dL" } = props;
+  if (payload.kind === AlertPayloadKind.Unevaluable) {
+    return UnevaluableCard({ payload, text: ruleNoticeText("unevaluable", recipient) });
+  }
   if (payload.kind === AlertPayloadKind.PartlyUnevaluable) {
-    return UnevaluableCard({ payload, text: CARD_TEXT.partlyUnevaluable });
+    return UnevaluableCard({ payload, text: ruleNoticeText("partlyUnevaluable", recipient) });
   }
   if (payload.kind === AlertPayloadKind.RepeatUnevaluable) {
-    return UnevaluableCard({ payload, text: CARD_TEXT.repeatUnevaluable });
+    return UnevaluableCard({ payload, text: ruleNoticeText("repeatUnevaluable", recipient) });
   }
   if (payload.kind === AlertPayloadKind.NoLevelZeroChannel) {
-    return UnevaluableCard({ payload, text: CARD_TEXT.noLevelZeroChannel });
+    return UnevaluableCard({ payload, text: ruleNoticeText("noLevelZeroChannel", recipient) });
+  }
+  if (payload.kind === AlertPayloadKind.ForecastOff) {
+    return UnevaluableCard({ payload, text: forecastOffText(payload.missingSetting, recipient) });
   }
   if (payload.kind === AlertPayloadKind.Held || payload.kind === AlertPayloadKind.HeldClosed) {
     return HeldCard({ payload, closed: payload.kind === AlertPayloadKind.HeldClosed });

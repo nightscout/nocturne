@@ -8,6 +8,9 @@ public static class ConnectorRunLimits
     /// </summary>
     public const int DefaultInitialSyncMonths = 6;
 
+    /// <summary>Where a first sync that stores nothing yet starts, counted back from <paramref name="now"/>.</summary>
+    public static DateTime InitialSyncFloor(DateTime now) => now.AddMonths(-DefaultInitialSyncMonths);
+
     /// <summary>
     ///     The longest one tenant's background sync may run before it is cancelled. Bounds how long one
     ///     stuck or failing tenant — a hung network call, an auth-retry storm against bad credentials —

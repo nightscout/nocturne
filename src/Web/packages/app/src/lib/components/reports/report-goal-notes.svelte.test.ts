@@ -14,7 +14,12 @@ import {
 } from "@nocturne/api-client";
 import { applyPreferences } from "#lib/stores/appearance-store.svelte.js";
 import { formatMediumDateRange } from "#lib/utils/formatting.js";
-import { deferredQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
+import {
+  contextQuery,
+  deferredQuery,
+  remoteQuery,
+  remoteQueryError,
+} from "#lib/test-stubs/remote-resource.js";
 import { getGoals } from "#lib/api/generated/goals.generated.remote.js";
 import { makeGoal } from "./goal-fixtures.js";
 import { figurePin } from "./goal-note.svelte.js";
@@ -47,7 +52,7 @@ const report = vi.hoisted(() => ({
 
 vi.mock("#lib/api/reports.remote.js", () => ({
   getReadingCount: vi.fn(),
-  getReportsAnalysis: vi.fn(),
+  getReportRange: vi.fn(),
   getReportSubject: vi.fn(),
 }));
 vi.mock("#lib/api/generated/goals.generated.remote.js", () => ({ getGoals: vi.fn() }));
@@ -56,37 +61,38 @@ vi.mock("#lib/hooks/date-params.svelte.js", () => ({
 }));
 vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
   useResourceContext: () => {},
-  contextResource: () => ({
-    date: report.date,
-    current: {
-      readingCount: 4000,
-      averagedStats: [],
-      analysis: {
-        basicStats: { mean: 154 },
-        glycemicVariability: { coefficientOfVariation: 31.6, coefficientOfVariationTarget: 36 },
-        clinicalAssessment: { targets: report.targets },
-        timeInRange: {
-          thresholds: {
-            veryLow: 54,
-            low: 70,
-            targetBottom: 70,
-            targetTop: 180,
-            high: 180,
-            veryHigh: 250,
-          },
-          percentages: {
-            target: 68,
-            low: 3,
-            veryLow: 1,
-            belowRange: 4,
-            high: 22,
-            veryHigh: 6,
-            aboveRange: 28,
+  contextResource: () =>
+    contextQuery(
+      () => ({
+        readingCount: 4000,
+        averagedStats: [],
+        analysis: {
+          basicStats: { mean: 154 },
+          glycemicVariability: { coefficientOfVariation: 31.6, coefficientOfVariationTarget: 36 },
+          clinicalAssessment: { targets: report.targets },
+          timeInRange: {
+            thresholds: {
+              veryLow: 54,
+              low: 70,
+              targetBottom: 70,
+              targetTop: 180,
+              high: 180,
+              veryHigh: 250,
+            },
+            percentages: {
+              target: 68,
+              low: 3,
+              veryLow: 1,
+              belowRange: 4,
+              high: 22,
+              veryHigh: 6,
+              aboveRange: 28,
+            },
           },
         },
-      },
-    },
-  }),
+      }),
+      { date: report.date }
+    ),
 }));
 
 import ExecutiveSummary from "../../../routes/(authenticated)/reports/executive-summary/+page.svelte";
@@ -149,7 +155,7 @@ describe.each([{ name: "executive summary", report: ExecutiveSummary as Componen
   "the $name figure strip",
   ({ report: Report }) => {
     it("reads the goals' terms only, with no progress", async () => {
-      render(Report);
+      await render(Report);
 
       await showsNote("Target: ≥70%");
       expect(getGoals).toHaveBeenCalledWith({ progress: false });
@@ -157,7 +163,7 @@ describe.each([{ name: "executive summary", report: ExecutiveSummary as Componen
 
     it("states the goal in place of the consensus target over the default range, the goal's window", async () => {
       withGoals(makeGoal({ value: 60, days: 14 }));
-      render(Report);
+      await render(Report);
 
       await showsNote("Goal: at least 60%, last 14 days");
       await showsNoNote(/^Target: ≥70%$/);
@@ -167,7 +173,7 @@ describe.each([{ name: "executive summary", report: ExecutiveSummary as Componen
     it("states the report's dates over a past range of the goal's days", async () => {
       report.date = PAST_RANGE;
       withGoals(makeGoal({ value: 60, days: 14 }));
-      render(Report);
+      await render(Report);
 
       const dates = formatMediumDateRange(PAST_RANGE.from, PAST_RANGE.to);
       await showsNote(`Goal: at least 60%, last 14 days. This report shows ${dates}.`);
@@ -178,7 +184,7 @@ describe.each([{ name: "executive summary", report: ExecutiveSummary as Componen
       withGoals(
         makeGoal({ field: "timeBelow", comparison: GoalComparison.AtMost, value: 3, days: 14 })
       );
-      render(Report);
+      await render(Report);
 
       const dates = formatMediumDateRange(LONGER_RANGE.from, LONGER_RANGE.to);
       await showsNote(`Goal: at most 3%, last 14 days. This report shows ${dates}.`);
@@ -188,7 +194,7 @@ describe.each([{ name: "executive summary", report: ExecutiveSummary as Componen
 
     it("pins the goal under its figure, with no judgement of the report's range", async () => {
       withGoals(makeGoal({ value: 60, scaleMax: 100 }));
-      render(Report);
+      await render(Report);
 
       await showsNote("Goal: at least 60%, last 14 days");
       const pins = page.getByTestId("goal-pin");
@@ -200,18 +206,18 @@ describe.each([{ name: "executive summary", report: ExecutiveSummary as Componen
 
     it("opens the goal on the Goals page from its note and pin", async () => {
       withGoals(makeGoal({ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", value: 60, scaleMax: 100 }));
-      render(Report);
+      await render(Report);
 
       const link = page.getByTestId("figure-goal-link");
       await expect
         .element(link)
         .toHaveAttribute("href", "/goals?goal=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
-      await expect.element(link).toHaveTextContent("Goal: at least 60%, last 14 days");
+      await expect.element(link).toMatchTextContent("Goal: at least 60%, last 14 days");
       await expect.element(link.getByTestId("goal-pin")).toBeInTheDocument();
     });
 
     it("pins no goal under a figure with none in force", async () => {
-      render(Report);
+      await render(Report);
 
       await showsNote("Target: ≥70%");
       await expect.element(page.getByTestId("goal-pin")).not.toBeInTheDocument();
@@ -219,7 +225,7 @@ describe.each([{ name: "executive summary", report: ExecutiveSummary as Componen
 
     it("pins no goal that is only proposed", async () => {
       withGoals(makeGoal({ state: GoalState.Proposed, scaleMax: 100 }));
-      render(Report);
+      await render(Report);
 
       await showsNote("Target: ≥70%");
       await expect.element(page.getByTestId("goal-pin")).not.toBeInTheDocument();
@@ -233,7 +239,7 @@ describe.each([{ name: "executive summary", report: ExecutiveSummary as Componen
       { reason: GoalUncheckableReason.HistoryLimited, missingScope: undefined },
     ])("pins no goal the reader cannot check ($reason)", async ({ reason, missingScope }) => {
       withGoals(makeGoal({ uncheckable: reason, missingScope, scaleMax: 100 }));
-      render(Report);
+      await render(Report);
 
       await showsNote("Target: ≥70%");
       await expect.element(page.getByTestId("goal-pin")).not.toBeInTheDocument();
@@ -241,7 +247,7 @@ describe.each([{ name: "executive summary", report: ExecutiveSummary as Componen
 
     it("shows the pin when the report prints", async () => {
       withGoals(makeGoal({ value: 60, scaleMax: 100 }));
-      render(ReportPrintHarness, { report: Report });
+      await render(ReportPrintHarness, { report: Report });
       await printContexts[0].prepare();
       await cdp().send("Emulation.setEmulatedMedia", { media: "print" });
 
@@ -249,7 +255,7 @@ describe.each([{ name: "executive summary", report: ExecutiveSummary as Componen
     });
 
     it("keeps every consensus target with no goal", async () => {
-      render(Report);
+      await render(Report);
 
       await showsNote("Target: ≥70%");
       await showsNote("Target: <4%");
@@ -260,24 +266,26 @@ describe.each([{ name: "executive summary", report: ExecutiveSummary as Componen
 
     it("states the consensus targets of the person's target group, and none where the group has no goal", async () => {
       report.targets = { targetTIR: 50, maxTBR: 1 };
-      render(Report);
+      await render(Report);
 
       await showsNote("Target: ≥50%");
       await showsNote("Target: <1%");
       await showsNoNote(/^Target: <25%$/);
       await showsNoNote(/^Target: ≥70%$/);
       await expect
-        .element(page.getByText(/^Target for time below 70\s+mg\/dL is under 1%\.$/))
+        .element(page.getByText("Target for time below 70 mg/dL is under 1%.", { exact: true }))
         .toBeVisible();
       await expect
-        .element(page.getByText(/^Time spent below 70\s+mg\/dL\s*\(target: <1%\)$/))
+        .element(page.getByText("Time spent below 70 mg/dL (target: <1%)", { exact: true }))
         .toBeVisible();
-      await expect.element(page.getByText(/^Time spent above 180\s+mg\/dL\s*$/)).toBeVisible();
+      await expect
+        .element(page.getByText("Time spent above 180 mg/dL", { exact: true }))
+        .toBeVisible();
     });
 
     it("keeps the consensus target for a goal that is only proposed", async () => {
       withGoals(makeGoal({ state: GoalState.Proposed }));
-      render(Report);
+      await render(Report);
 
       await showsNote("Target: ≥70%");
       await showsNoNote(/^Goal:/);
@@ -290,7 +298,7 @@ describe.each([{ name: "executive summary", report: ExecutiveSummary as Componen
       "gives no goal note to a reader who cannot see the figure ($reason)",
       async ({ reason, missingScope }) => {
         withGoals(makeGoal({ uncheckable: reason, missingScope }));
-        render(Report);
+        await render(Report);
 
         await showsNote("Target: ≥70%");
         await showsNoNote(/^Goal:/);
@@ -306,7 +314,7 @@ describe.each([{ name: "executive summary", report: ExecutiveSummary as Componen
     ])("reads no goals for a reader $reader", async ({ data }) => {
       pageState.data = data;
       withGoals(makeGoal());
-      render(Report);
+      await render(Report);
 
       await showsNote("Target: ≥70%");
       await showsNoNote(/^Goal:/);
@@ -316,7 +324,7 @@ describe.each([{ name: "executive summary", report: ExecutiveSummary as Componen
     it("keeps the consensus targets when the goals cannot be read", async () => {
       vi.mocked(getGoals).mockImplementation((() =>
         remoteQueryError(new Error("Forbidden"))) as unknown as typeof getGoals);
-      render(Report);
+      await render(Report);
 
       await showsNote("Target: ≥70%");
       await showsNoNote(/^Goal:/);
@@ -333,14 +341,14 @@ describe.each([{ name: "executive summary", report: ExecutiveSummary as Componen
           glucose: FlagFactGlucose.Level,
         })
       );
-      render(Report);
+      await render(Report);
 
       await showsNote("Goal: at most 8.5 mmol/L, last 14 days");
     });
 
     it("shows no consensus target while the goals are read, then the goal", async () => {
       const pending = withPending();
-      render(Report);
+      await render(Report);
 
       await expect.element(page.getByText("Time in range", { exact: true }).first()).toBeVisible();
       await showsNoNote(/^Target:/);
@@ -354,7 +362,7 @@ describe.each([{ name: "executive summary", report: ExecutiveSummary as Componen
 
     it("prints the goal note once the goals are read", async () => {
       const pending = withPending();
-      render(ReportPrintHarness, { report: Report });
+      await render(ReportPrintHarness, { report: Report });
 
       let prepared = false;
       const preparing = printContexts[0].prepare().then(() => (prepared = true));

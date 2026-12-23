@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.V4;
+using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.V4;
@@ -34,8 +36,8 @@ public class ActivityDecomposerBatchTests : IDisposable
         _stateSpanRepoMock = new Mock<IStateSpanRepository>();
         _stateSpanRepoMock
             .Setup(x => x.CreateActivitiesAsStateSpansAsync(
-                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<StateSpan> spans, CancellationToken _) => spans);
+                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<StateSpan> spans, WriteOrigin _, CancellationToken _) => [.. spans]);
 
         _sleepServiceMock = new Mock<ISleepService>();
         _sleepServiceMock
@@ -46,10 +48,10 @@ public class ActivityDecomposerBatchTests : IDisposable
                 return session;
             });
 
-        _decomposer = new ActivityDecomposer(
+        _decomposer = ActivityDecomposerDoubles.Build(
             new ActivityRecordRepository(_context.AsFactory(), TimeProvider.System),
             _stateSpanRepoMock.Object,
-            _sleepServiceMock.Object, new FakeTimeProvider(ReceivedAt), NullLogger<ActivityDecomposer>.Instance);
+            _sleepServiceMock.Object, time: new FakeTimeProvider(ReceivedAt));
     }
 
     public void Dispose()
@@ -78,7 +80,7 @@ public class ActivityDecomposerBatchTests : IDisposable
 
         _stateSpanRepoMock.Verify(
             x => x.CreateActivitiesAsStateSpansAsync(
-                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<CancellationToken>()),
+                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -144,7 +146,7 @@ public class ActivityDecomposerBatchTests : IDisposable
 
         _stateSpanRepoMock.Verify(
             x => x.CreateActivitiesAsStateSpansAsync(
-                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<CancellationToken>()),
+                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -171,7 +173,7 @@ public class ActivityDecomposerBatchTests : IDisposable
 
         _stateSpanRepoMock.Verify(
             x => x.CreateActivitiesAsStateSpansAsync(
-                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<CancellationToken>()),
+                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -189,9 +191,9 @@ public class ActivityDecomposerBatchTests : IDisposable
         List<StateSpan>? written = null;
         _stateSpanRepoMock
             .Setup(x => x.CreateActivitiesAsStateSpansAsync(
-                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<CancellationToken>()))
-            .Callback((IEnumerable<StateSpan> spans, CancellationToken _) => written = spans.ToList())
-            .ReturnsAsync((IEnumerable<StateSpan> spans, CancellationToken _) => spans);
+                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((IEnumerable<StateSpan> spans, WriteOrigin _, CancellationToken _) => written = spans.ToList())
+            .ReturnsAsync((IEnumerable<StateSpan> spans, WriteOrigin _, CancellationToken _) => [.. spans]);
 
         await _decomposer.DecomposeBatchAsync(activities, WriteOrigin.Backfill);
 
@@ -217,6 +219,7 @@ public class ActivityDecomposerBatchTests : IDisposable
         _stateSpanRepoMock.Verify(
             x => x.CreateActivitiesAsStateSpansAsync(
                 It.Is<IEnumerable<StateSpan>>(spans => spans.Count() == 1),
+                It.IsAny<WriteOrigin>(),
                 It.IsAny<CancellationToken>()),
             Times.Once);
 
@@ -236,7 +239,7 @@ public class ActivityDecomposerBatchTests : IDisposable
         _context.StepCounts.Should().BeEmpty();
         _stateSpanRepoMock.Verify(
             x => x.CreateActivitiesAsStateSpansAsync(
-                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<CancellationToken>()),
+                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
 
         result.CreatedRecords.Should().BeEmpty();
@@ -264,6 +267,7 @@ public class ActivityDecomposerBatchTests : IDisposable
         _stateSpanRepoMock.Verify(
             x => x.CreateActivitiesAsStateSpansAsync(
                 It.Is<IEnumerable<StateSpan>>(spans => spans.Count() == 1),
+                It.IsAny<WriteOrigin>(),
                 It.IsAny<CancellationToken>()),
             Times.Once);
 
@@ -291,12 +295,42 @@ public class ActivityDecomposerBatchTests : IDisposable
             Times.Once);
         _stateSpanRepoMock.Verify(
             x => x.CreateActivitiesAsStateSpansAsync(
-                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<CancellationToken>()),
+                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
         var stored = result.CreatedRecords.Should().ContainSingle().Which.Should().BeOfType<Activity>().Subject;
         stored.Type.Should().Be(type);
         stored.Mills.Should().Be(activity.Mills);
         result.Wrote.Should().Equal(true);
+    }
+
+    private const string SessionUuid = "0190f3a2-1b2c-7d3e-8f40-5a6b7c8d9e0f";
+
+    /// <summary>
+    /// Write-back sends a session no source record names under its uuid, as its <c>identifier</c> and, where
+    /// Nightscout keeps it, its <c>_id</c>. Only a pull's copy names the session that way.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "6650f3a2b1c4d5e6f7a8b9c0", SessionUuid, SessionUuid)]
+    [InlineData(true, SessionUuid, null, SessionUuid)]
+    [InlineData(true, "6650f3a2b1c4d5e6f7a8b9c0", null, null)]
+    [InlineData(false, SessionUuid, null, null)]
+    [InlineData(false, "6650f3a2b1c4d5e6f7a8b9c0", SessionUuid, null)]
+    public async Task APulledSleepCopy_IsWrittenOntoTheSessionItsUuidNames(
+        bool pull, string id, string? identifier, string? session)
+    {
+        var activity = CreateRegularActivity(id, "sleep");
+        activity.Duration = 420;
+        activity.UpstreamIdentifier = identifier;
+        var written = new List<string?>();
+        _sleepServiceMock
+            .Setup(x => x.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()))
+            .Callback((SleepSession s, CancellationToken _) => written.Add(s.Id))
+            .ReturnsAsync((SleepSession s, CancellationToken _) => s);
+
+        using (pull ? NightscoutPull.Begin() : null)
+            await _decomposer.DecomposeBatchAsync([activity], WriteOrigin.Live);
+
+        written.Should().Equal(session);
     }
 
     [Fact]
@@ -323,7 +357,7 @@ public class ActivityDecomposerBatchTests : IDisposable
         _context.HeartRates.Should().ContainSingle();
         _stateSpanRepoMock.Verify(
             x => x.CreateActivitiesAsStateSpansAsync(
-                It.Is<IEnumerable<StateSpan>>(spans => spans.Count() == 1), It.IsAny<CancellationToken>()),
+                It.Is<IEnumerable<StateSpan>>(spans => spans.Count() == 1), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -379,16 +413,82 @@ public class ActivityDecomposerBatchTests : IDisposable
         activity.UtcOffset.Should().BeNull();
     }
 
-    [Fact]
-    public async Task DecomposeBatchAsync_HeartRateWithoutAnyTime_IsStoredAtReceipt()
+    [Theory]
+    [InlineData(WriteOrigin.Live)]
+    [InlineData(WriteOrigin.Backfill)]
+    public async Task DecomposeBatchAsync_AHeartRateWithoutAnyTimeOutsideAnImport_IsStoredAtReceipt(WriteOrigin origin)
     {
         var activity = System.Text.Json.JsonSerializer.Deserialize<Activity>(
             """{"_id":"hr-no-time","type":"hr-bpm","bpm":64}""")!;
 
-        await _decomposer.DecomposeBatchAsync([activity], WriteOrigin.Backfill);
+        var result = await _decomposer.DecomposeBatchAsync([activity], origin);
 
         _context.HeartRates.Should().ContainSingle().Which.Timestamp
             .Should().Be(ReceivedAt.UtcDateTime);
+        result.SkippedUndated.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task DecomposeBatchAsync_AnImportedActivityWithoutAnyTime_IsSkippedAndCounted()
+    {
+        IEnumerable<StateSpan>? written = null;
+        _stateSpanRepoMock
+            .Setup(x => x.CreateActivitiesAsStateSpansAsync(
+                It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((IEnumerable<StateSpan> spans, WriteOrigin _, CancellationToken _) => written = [.. spans])
+            .ReturnsAsync((IEnumerable<StateSpan> spans, WriteOrigin _, CancellationToken _) => [.. spans]);
+        Activity Read(string json) => System.Text.Json.JsonSerializer.Deserialize<Activity>(json)!;
+
+        using var import = NightscoutImport.Begin();
+        var result = await _decomposer.DecomposeBatchAsync(
+        [
+            Read("""{"_id":"exercise-no-time","type":"Exercise"}"""),
+            Read("""{"_id":"hr-no-time","type":"hr-bpm","bpm":64}"""),
+            Read("""{"type":"steps-total","steps":1200}"""),
+            Read("""{"_id":"sleep-no-time","type":"sleep","duration":420}"""),
+            Read("""{"_id":"exercise-dated","type":"Exercise","created_at":"2026-10-01T10:00:00Z"}"""),
+        ], WriteOrigin.Backfill);
+
+        result.SkippedUndated.Should().Be(4);
+        written.Should().ContainSingle().Which.OriginalId.Should().Be("exercise-dated");
+        result.CreatedRecords.Should().ContainSingle();
+        _context.HeartRates.Should().BeEmpty();
+        _context.StepCounts.Should().BeEmpty();
+        _sleepServiceMock.Verify(
+            x => x.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("""{"_id":"a","type":"Exercise","mills":1780000000000}""")]
+    [InlineData("""{"_id":"a","type":"Exercise","timestamp":1780000000000}""")]
+    [InlineData("""{"_id":"a","type":"Exercise","timeStamp":1780000000000}""")]
+    [InlineData("""{"_id":"a","type":"Exercise","created_at":"2026-05-28T20:26:40Z"}""")]
+    [InlineData("""{"_id":"a","type":"Exercise","created_at":"Thu May 28 2026 22:26:40 GMT+0200 (Central European Summer Time)"}""")]
+    [InlineData("""{"_id":"a","type":"Exercise","created_at":"2026-05-28T22:26:40+02:00[Europe/Berlin]"}""")]
+    public async Task DecomposeBatchAsync_AnImportedActivityWithATimeOfItsOwn_IsStoredAtIt(string json)
+    {
+        var activity = System.Text.Json.JsonSerializer.Deserialize<Activity>(json)!;
+
+        using var import = NightscoutImport.Begin();
+        var result = await _decomposer.DecomposeBatchAsync([activity], WriteOrigin.Backfill);
+
+        result.SkippedUndated.Should().Be(0);
+        result.CreatedRecords.Should().ContainSingle().Which.Should().BeOfType<Activity>()
+            .Which.Mills.Should().Be(1_780_000_000_000);
+    }
+
+    [Theory]
+    [InlineData("""{"_id":"a","type":"Exercise","created_at":"soon"}""")]
+    [InlineData("""{"_id":"a","type":"Exercise","created_at":"1970-01-01T00:00:00Z"}""")]
+    public async Task DecomposeBatchAsync_AnImportedActivityWhoseOnlyTimeIsUnusable_IsSkipped(string json)
+    {
+        var activity = System.Text.Json.JsonSerializer.Deserialize<Activity>(json)!;
+
+        using var import = NightscoutImport.Begin();
+        var result = await _decomposer.DecomposeBatchAsync([activity], WriteOrigin.Backfill);
+
+        result.SkippedUndated.Should().Be(1);
+        result.CreatedRecords.Should().BeEmpty();
     }
 
     #endregion

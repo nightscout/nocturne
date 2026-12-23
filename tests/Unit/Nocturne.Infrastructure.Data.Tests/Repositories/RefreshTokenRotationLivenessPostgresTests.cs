@@ -1,4 +1,3 @@
-using System.Data.Common;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -22,29 +21,6 @@ public class RefreshTokenRotationLivenessPostgresTests(RefreshTokenRotationLiven
     : IClassFixture<RefreshTokenRotationLivenessPostgresTests.Database>
 {
     public sealed class Database() : MigratedDatabase("refresh_token_rotation_liveness");
-
-    /// <summary>
-    /// Holds the transaction open once the statement that revokes a refresh token has run, until
-    /// the test releases it.
-    /// </summary>
-    private sealed class AfterTheRevoke : DbCommandInterceptor
-    {
-        public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public override async ValueTask<int> NonQueryExecutedAsync(
-            DbCommand command, CommandExecutedEventData eventData, int result, CancellationToken cancellationToken = default)
-        {
-            if (command.CommandText.Contains("UPDATE", StringComparison.OrdinalIgnoreCase)
-                && command.CommandText.Contains("refresh_tokens", StringComparison.Ordinal))
-            {
-                Reached.TrySetResult();
-                await Release.Task.WaitAsync(Eventually.DefaultPatience, cancellationToken);
-            }
-
-            return result;
-        }
-    }
 
     private SuppliedContextFactory Contexts(params IInterceptor[] interceptors) =>
         new(() => TestContexts.Context(database.AppConnectionString, null, interceptors));
@@ -70,12 +46,12 @@ public class RefreshTokenRotationLivenessPostgresTests(RefreshTokenRotationLiven
     [Fact]
     public async Task A_session_reads_live_from_another_connection_between_the_revoke_and_the_successor()
     {
-        var subjectId = await new SubjectRepository(Contexts(), AccountLinkRoutes.Off)
+        var subjectId = await new SubjectRepository(Contexts(), AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject($"rotating-{Guid.NewGuid():N}"), CancellationToken.None);
         var sessionId = Guid.CreateVersion7().ToString();
         var presented = Token(subjectId, sessionId);
         await Tokens().CreateAsync(presented);
-        var gate = new AfterTheRevoke();
+        var gate = new HoldAfterStatement(BeforeStatement.UpdateOf("refresh_tokens"));
 
         var rotation = Tokens(gate).TryRotateAsync(presented.Id, Token(subjectId, sessionId));
         await gate.Reached.Task.WaitAsync(Eventually.DefaultPatience);

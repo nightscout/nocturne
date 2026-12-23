@@ -1,18 +1,54 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { page as pageState } from "$app/state";
 import RuleBuilder from "./RuleBuilder.svelte";
-import { defaultPayload, ensureCompositeRoot, type RulePurpose } from "./types";
+import { defaultPayload, ensureCompositeRoot, type ConditionNode, type RulePurpose } from "./types";
+import { addLeaf } from "./ruleTree";
 
-function renderLow(purpose: RulePurpose) {
+const forecast = vi.hoisted(() => ({
+  missingSetting: null as string | null,
+  use: "none" as string,
+  asked: [] as unknown[],
+}));
+
+vi.mock("#lib/api/predictions.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getPredictionStatus: () =>
+      remoteQuery(() => ({
+        available: true,
+        source: "OrefWasm",
+        missingSetting: forecast.missingSetting,
+      })),
+  };
+});
+
+vi.mock("#lib/api/generated/profileActivations.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  const profileInUse = { name: "Default", source: "Entered" };
+  return { getActivationStatus: () => remoteQuery(() => ({ profileInUse })) };
+});
+
+vi.mock("#lib/api/generated/alertRules.generated.remote.js", async () => {
+  const { remoteCommand } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    classifyForecastUse: remoteCommand((request) => {
+      forecast.asked.push(request);
+      return { forecastUse: forecast.use };
+    }),
+  };
+});
+
+async function renderLow(purpose: RulePurpose) {
   const node = $state(ensureCompositeRoot(defaultPayload("threshold")));
-  render(RuleBuilder, { props: { node, purpose } });
+  await render(RuleBuilder, { props: { node, purpose } });
   return node.composite!.conditions[0];
 }
 
 describe("RuleBuilder clear margin", () => {
   it("offers a clear margin in the conditions that start the alert, and removes it", async () => {
-    const leaf = renderLow("notify");
+    const leaf = await renderLow("notify");
 
     await page.getByRole("button", { name: "Condition actions" }).click();
     await page.getByRole("menuitem", { name: "Add a clear margin" }).click();
@@ -28,7 +64,7 @@ describe("RuleBuilder clear margin", () => {
   });
 
   it("removes the margin when “for at least” is added, and offers none inside it", async () => {
-    const leaf = renderLow("notify");
+    const leaf = await renderLow("notify");
     leaf.threshold!.clear_margin = 5;
 
     await page.getByRole("button", { name: "Condition actions" }).click();
@@ -50,7 +86,7 @@ describe("RuleBuilder clear margin", () => {
     const node = $state(
       ensureCompositeRoot({ type: "iob", iob: { operator: "==", value: 2, clear_margin: 1 } })
     );
-    render(RuleBuilder, { props: { node, purpose: "notify" } });
+    await render(RuleBuilder, { props: { node, purpose: "notify" } });
     const leaf = node.composite!.conditions[0];
 
     await expect
@@ -62,7 +98,7 @@ describe("RuleBuilder clear margin", () => {
   });
 
   it("does not offer one in auto-resolve conditions, which read none", async () => {
-    renderLow("resolve");
+    await renderLow("resolve");
 
     await page.getByRole("button", { name: "Condition actions" }).click();
     await expect
@@ -71,5 +107,104 @@ describe("RuleBuilder clear margin", () => {
     await expect
       .element(page.getByRole("menuitem", { name: "Add a clear margin" }))
       .not.toBeInTheDocument();
+  });
+});
+
+describe("RuleBuilder with the forecast off", () => {
+  beforeEach(() => {
+    pageState.data = { effectivePermissions: ["*"] };
+  });
+  afterEach(() => {
+    pageState.data = {};
+    forecast.missingSetting = null;
+    forecast.use = "none";
+    forecast.asked = [];
+  });
+
+  async function renderWith(
+    kinds: ("predicted" | "trend")[],
+    purpose: RulePurpose = "notify"
+  ): Promise<void> {
+    const node: ConditionNode = $state(ensureCompositeRoot(defaultPayload("threshold")));
+    for (const kind of kinds) addLeaf(node, kind);
+    await render(RuleBuilder, { props: { node, purpose } });
+  }
+
+  it("says a rule that needs the forecast does not fire, naming the missing setting and where to set it", async () => {
+    forecast.missingSetting = "sensitivity";
+    forecast.use = "required";
+    await renderWith(["predicted"]);
+
+    const warning = page.getByTestId("rule-forecast-off");
+    await expect
+      .element(warning)
+      .toMatchTextContent("This rule does not fire while the forecast is off.");
+    await expect
+      .element(warning.getByTestId("forecast-off"))
+      .toMatchTextContent("Forecast off: no insulin sensitivity set.");
+    await expect
+      .element(
+        warning.getByRole("link", { name: "Set the insulin sensitivity in the therapy profile." })
+      )
+      .toHaveAttribute("href", expect.stringMatching(/\/settings\/profile\?name=Default$/));
+    expect(JSON.stringify(forecast.asked.at(-1))).toContain('"predicted"');
+  });
+
+  it("says only the forecast conditions stop when the rule can fire on the others", async () => {
+    forecast.missingSetting = "sensitivity";
+    forecast.use = "partly";
+    await renderWith(["predicted"]);
+
+    await expect
+      .element(page.getByTestId("rule-forecast-off"))
+      .toMatchTextContent(
+        "While the forecast is off, only the forecast conditions stop. The other conditions still work."
+      );
+  });
+
+  it("says conditions that close an alert are not true when they need the forecast", async () => {
+    forecast.missingSetting = "sensitivity";
+    forecast.use = "required";
+    await renderWith(["predicted"], "resolve");
+
+    await expect
+      .element(page.getByTestId("rule-forecast-off"))
+      .toMatchTextContent("These conditions are not true while the forecast is off.");
+  });
+
+  it("does not warn over a rule the server says does not read the forecast", async () => {
+    forecast.missingSetting = "sensitivity";
+    await renderWith(["trend"]);
+
+    await vi.waitFor(() => expect(forecast.asked).toHaveLength(1));
+    expect(page.getByTestId("rule-forecast-off").elements()).toHaveLength(0);
+  });
+
+  it("asks once after a run of edits, not once per edit", async () => {
+    forecast.missingSetting = "sensitivity";
+    forecast.use = "required";
+    const node: ConditionNode = $state(ensureCompositeRoot(defaultPayload("threshold")));
+    addLeaf(node, "predicted");
+    await render(RuleBuilder, { props: { node, purpose: "notify" } });
+    await vi.waitFor(() => expect(forecast.asked).toHaveLength(1));
+
+    for (let edit = 0; edit < 3; edit++) {
+      addLeaf(node, "trend");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+
+    await vi.waitFor(() => expect(forecast.asked).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(forecast.asked).toHaveLength(2);
+    expect(JSON.stringify(forecast.asked.at(-1)).match(/"type":"trend"/g)).toHaveLength(3);
+  });
+
+  it("does not ask or warn while the forecast runs", async () => {
+    forecast.use = "required";
+    await renderWith(["predicted"]);
+
+    await expect.element(page.getByText("Notify when")).toBeVisible();
+    expect(page.getByTestId("rule-forecast-off").elements()).toHaveLength(0);
+    expect(forecast.asked).toHaveLength(0);
   });
 });

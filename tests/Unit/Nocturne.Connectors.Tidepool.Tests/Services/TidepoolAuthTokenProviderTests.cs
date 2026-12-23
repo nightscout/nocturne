@@ -7,6 +7,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Tidepool.Configurations;
 using Nocturne.Connectors.Tidepool.Services;
+using Nocturne.Core.Models.Connectors;
 using Xunit;
 using Nocturne.Tests.Shared.Connectors;
 
@@ -34,11 +35,11 @@ public class TidepoolAuthTokenProviderTests
 
         var provider = new TidepoolAuthTokenProvider(
             httpClient,
-            new ConnectorTokenCache(),
+            new ConnectorTokenCache(TimeProvider.System),
             new ConnectorServerResolver<TidepoolConnectorConfiguration>(null, null, "api.tidepool.org"),
             tenantAccessor,
             NullLogger<TidepoolAuthTokenProvider>.Instance,
-            retryDelay.Object);
+            retryDelay.Object, timeProvider: TimeProvider.System);
 
         var config = new TidepoolConnectorConfiguration { Username = "wrong@example.com", Password = "nope" };
 
@@ -49,6 +50,44 @@ public class TidepoolAuthTokenProviderTests
             "a non-retryable 401 must fail fast, not burn three attempts with backoff");
         retryDelay.Verify(r => r.ApplyRetryDelayAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never,
             "no backoff delay should be applied for a non-retryable error");
+    }
+
+    /// <summary>The bodies are those Tidepool's server sends; see <c>TidepoolAuthTokenProvider.LoginAsync</c>.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, "No user matched the given details", ConnectorSyncReason.SignInCredentialsRefused)]
+    [InlineData(HttpStatusCode.Forbidden, "The user hasn't verified this account yet", ConnectorSyncReason.SignInAccountActionRequired)]
+    [InlineData(HttpStatusCode.Unauthorized, "Error finding user", ConnectorSyncReason.SignInUnavailable)]
+    [InlineData(HttpStatusCode.BadRequest, "Missing id and/or password", ConnectorSyncReason.SignInUnavailable)]
+    public async Task ARefusedSignIn_IsSentOnce_AndNamesWhatTidepoolSaid(
+        HttpStatusCode status, string reason, ConnectorSyncReason expected) =>
+        await RefusedSignInNamesAsync(status, $"{{\"code\":{(int)status},\"reason\":\"{reason}\"}}", expected);
+
+    /// <summary>Tidepool's sign-in has one 403, for an account that is not verified.</summary>
+    [Theory]
+    [InlineData("<html><body>403 Forbidden</body></html>")]
+    [InlineData("")]
+    public async Task A403FromSomethingInFrontOfTidepool_IsSentOnce_AndDoesNotBlameTheCredentials(string body) =>
+        await RefusedSignInNamesAsync(HttpStatusCode.Forbidden, body, ConnectorSyncReason.SignInUnavailable);
+
+    private static async Task RefusedSignInNamesAsync(HttpStatusCode status, string body, ConnectorSyncReason expected)
+    {
+        var handler = new FakeHttpHandler(_ => FakeHttpHandler.Status(status, body));
+        var provider = new TidepoolAuthTokenProvider(
+            new HttpClient(handler),
+            new ConnectorTokenCache(TimeProvider.System),
+            new ConnectorServerResolver<TidepoolConnectorConfiguration>(null, null, "api.tidepool.org"),
+            ResolvedTenant.Accessor(),
+            NullLogger<TidepoolAuthTokenProvider>.Instance,
+            Mock.Of<IRetryDelayStrategy>(),
+            TimeProvider.System);
+
+        var token = await provider.GetValidTokenAsync(
+            new TidepoolConnectorConfiguration { Username = "someone@example.com", Password = "hunter2" },
+            CancellationToken.None);
+
+        token.Should().BeNull();
+        handler.Requests.Should().ContainSingle();
+        provider.SignInFailureReason.Should().Be(expected);
     }
 
     [Fact]

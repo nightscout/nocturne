@@ -82,6 +82,14 @@ export function timelineEntryText(
       return `Acknowledged by ${actor}`;
     case AlertTimelineEntryKind.Muted:
       return `Muted by ${actor}, for that person only`;
+    case AlertTimelineEntryKind.AcknowledgementEnded:
+      return "There was no data for more than 30 minutes, and the alert was still active. The acknowledgement ended.";
+    case AlertTimelineEntryKind.Superseded:
+      return entry.supersededBy
+        ? `Silenced because "${entry.supersededBy}" was active`
+        : "Silenced because an alert that replaces this one was active";
+    case AlertTimelineEntryKind.SupersessionEnded:
+      return "The silence ended. The alert was still active.";
     default:
       return `Seen by ${actor}`;
   }

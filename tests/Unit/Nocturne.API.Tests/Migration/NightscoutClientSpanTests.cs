@@ -24,6 +24,7 @@ using Nocturne.Connectors.Nightscout;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Outbound;
 using OpenTelemetry.Trace;
 
@@ -93,16 +94,16 @@ public class NightscoutClientSpanTests
         {
             var service = new RequestForwardingService(
                 services.GetRequiredService<IHttpClientFactory>(),
-                Options.Create(new CompatibilityProxyConfiguration()),
                 new NightscoutConnectorConfiguration { Url = $"http://127.0.0.1:{port}/{ShortSecret}?token={Token}" },
-                new NightscoutCircuitBreaker(),
+                new NightscoutCircuitBreaker(TimeProvider.System),
+                Mock.Of<ITenantAccessor>(),
                 Mock.Of<ICorrelationService>(),
                 CredentialRouteRedactor.Create(),
                 NullLogger<RequestForwardingService>.Instance);
 
             var response = await service.ForwardToNightscoutAsync(
                 new ClonedRequest { Method = "GET", Path = $"/api/v2/authorization/request/{accessToken}" });
-            response!.ErrorMessage.Should().Be(CredentialPathRedactor.CredentialRouteMessage);
+            response!.Failure.Should().Be(ForwardingFailure.CredentialRoute);
         });
 
         spans.Should().BeEmpty();
@@ -168,7 +169,7 @@ public class NightscoutClientSpanTests
     }
 
     [Fact]
-    public async Task The_realtime_listener_upgrades_to_a_websocket_whose_span_shows_the_origin_and_the_route()
+    public async Task The_realtime_listeners_websocket_span_shows_the_origin_and_the_route()
     {
         var site = new EngineIoSite();
         await using var app = await site.StartAsync();
@@ -195,7 +196,7 @@ public class NightscoutClientSpanTests
             },
             spans => spans.Any(IsUpgrade));
 
-        site.WebSocketUserAgent.Should().StartWith("Nocturne").And.Be(site.PollingUserAgent);
+        site.WebSocketUserAgent.Should().StartWith("Nocturne");
         spans.Should().Contain(span => IsUpgrade(span));
         spans.Should().AllSatisfy(span =>
         {

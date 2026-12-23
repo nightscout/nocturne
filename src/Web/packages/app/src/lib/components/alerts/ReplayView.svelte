@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { unnamedLabel } from "./alert-labels.svelte";
   import { onDestroy, untrack } from "svelte";
   import { expoOut } from "svelte/easing";
   import { prefersReducedMotion } from "svelte/motion";
@@ -17,17 +18,9 @@
   import { indexBy } from "#lib/utils/collections.js";
   import { time } from "#lib/utils/formatting.js";
   import type { ChartDataView } from "@nocturne/charts";
-  import GlucoseChartShell from "#lib/components/dashboard/glucose-chart/GlucoseChartShell.svelte";
-  import {
-    GlucoseTrack,
-    BasalTrack,
-    IobCobTrack,
-    ThresholdRules,
-    ChartTooltip,
-  } from "@nocturne/charts";
   import { severityVar } from "./severity";
   import { severityLabel } from "./severityLabel.svelte";
-  import ReplayOverlay from "./ReplayOverlay.svelte";
+  import ReplayChartPlot from "./ReplayChartPlot.svelte";
   import PlaybackStrip from "./PlaybackStrip.svelte";
   import RuleSidebar from "./RuleSidebar.svelte";
   import { LeafTransitionLog, assignLeafIds } from "./leafEval";
@@ -43,10 +36,13 @@
     editingRuleId?: string;
     /** Stands in for the saved tree of `editingRuleId`, so unsaved rows show in the sidebar. */
     editingTree?: ConditionNode;
-    /** Builds the chart for the replay window; called again when the window changes. */
+    /**
+     * Builds the chart for the replay window; called again when the window changes. Call
+     * `onSettled` once the read finishes, with data or with an error.
+     */
     chartEngine: (options: {
       range: { from: Date; to: Date };
-      onDataReady: () => void;
+      onSettled: () => void;
     }) => ChartDataView;
     onSelectionChange?: (domain: [Date, Date] | null) => void;
     /** Draw glucose and only the series the rules read, rather than every series. */
@@ -208,7 +204,7 @@
 
   // A new window plays from its start once its chart has data, so the playhead
   // never sweeps ahead of the trace. A new result over the same window keeps
-  // the playhead where it is.
+  // the playhead where it is. A failed read stops playback and rewinds: the chart shows its error.
   let readyWindow = $state<string | null>(null);
   $effect(() => {
     if (readyWindow === windowKey && windowKey) {
@@ -265,7 +261,7 @@
   {#each nearby as m, i (`${m.ev.ruleId ?? "x"}:${m.tMs}:${m.ev.kind ?? ""}:${i}`)}
     <Tooltip.Item
       label={kindLabel(m.ev)}
-      value={m.ev.ruleName ?? "(unnamed rule)"}
+      value={m.ev.ruleName ?? unnamedLabel()}
       color={severityVar(m.ev.severity)}
       class="font-medium"
     />
@@ -281,22 +277,19 @@
       <div class="rounded-md border bg-background p-1">
         {#key windowKey}
           {@const key = windowKey}
-          {@const engine = chartEngine({
-            range: { from: xDomain[0], to: xDomain[1] },
-            onDataReady: () => (readyWindow = key),
-          })}
-          <GlucoseChartShell {engine} {legend} heightClass="h-[280px]" {onSelectionChange}>
-            {#snippet tracks()}
-              <BasalTrack />
-              <ThresholdRules />
-              <GlucoseTrack />
-              <IobCobTrack />
-              <ReplayOverlay {firedMarkers} {currentDate} highlightRuleId={editingRuleId} />
-            {/snippet}
-            {#snippet overlays()}
-              <ChartTooltip tooltipExtras={replayTooltipExtras} {onTimeClick} />
-            {/snippet}
-          </GlucoseChartShell>
+          <ReplayChartPlot
+            range={{ from: xDomain[0], to: xDomain[1] }}
+            {chartEngine}
+            heightClass="h-[280px]"
+            onSettled={(failed) => {
+              if (failed) resetPlayback();
+              else readyWindow = key;
+            }}
+            {legend}
+            {onSelectionChange}
+            overlay={{ firedMarkers, currentDate, highlightRuleId: editingRuleId }}
+            tooltip={{ tooltipExtras: replayTooltipExtras, onTimeClick }}
+          />
         {/key}
       </div>
 
@@ -376,7 +369,7 @@
                 {kindLabel(m.ev)}
               </Badge>
               <span class="flex-1 min-w-0 truncate">
-                {m.ev.ruleName ?? "(unnamed rule)"}
+                {m.ev.ruleName ?? unnamedLabel()}
               </span>
               {#if isEditing}
                 <Badge>This alert</Badge>

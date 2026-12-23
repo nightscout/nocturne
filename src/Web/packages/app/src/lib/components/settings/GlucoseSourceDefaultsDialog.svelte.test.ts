@@ -10,7 +10,7 @@ const stored = (): GlucoseProcessingSourceDefault[] => [
 
 describe("GlucoseSourceDefaultsDialog", () => {
   it("keeps the rules being edited when the stored rules are read again", async () => {
-    const view = render(GlucoseSourceDefaultsDialog, {
+    const view = await render(GlucoseSourceDefaultsDialog, {
       open: true,
       rules: stored(),
       onSave: vi.fn(),
@@ -24,5 +24,28 @@ describe("GlucoseSourceDefaultsDialog", () => {
     await view.rerender({ rules: stored() });
 
     expect(page.getByPlaceholder("Prefix to match...").elements()).toHaveLength(2);
+  });
+
+  it("cannot save until each rule has a prefix", async () => {
+    const onSave = vi.fn();
+    await render(GlucoseSourceDefaultsDialog, {
+      open: true,
+      rules: stored(),
+      onSave,
+      onCancel: vi.fn(),
+    });
+    const save = page.getByRole("button", { name: "Save" });
+    await expect.element(save).toBeEnabled();
+
+    await page.getByRole("button", { name: /add rule/i }).click();
+    await expect.element(save).toBeDisabled();
+    await expect.element(page.getByText("Enter a prefix for each rule.")).toBeVisible();
+
+    await page.getByPlaceholder("Prefix to match...").nth(1).fill("Loop");
+    await save.click();
+    expect(onSave).toHaveBeenCalledWith([
+      ...stored(),
+      { match: "Loop", field: "device", processing: GlucoseProcessing.Smoothed },
+    ]);
   });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { PLATFORMS, channelTarget, defaultLinkSetting, platformName, resolvePlatforms } from "./registry.js";
+import { platformName } from "./display-names.js";
+import { PLATFORMS, channelTarget, defaultLinkSetting, resolvePlatforms } from "./registry.js";
 
 describe("the platform registry", () => {
   it("delivers each alert channel type on one platform", () => {
@@ -14,11 +15,17 @@ describe("the platform registry", () => {
   it("names a platform as its users know it, and an unknown one by its adapter name", () => {
     expect(platformName("whatsapp")).toBe("WhatsApp");
     expect(platformName("matrix")).toBe("Matrix");
+    expect(PLATFORMS.map((p) => platformName(p.name))).toEqual(PLATFORMS.map((p) => p.displayName));
   });
 
-  it("points to a default-link setting only where there is a page for it", () => {
-    expect(defaultLinkSetting("discord")).toContain("Settings → Integrations → Discord");
-    expect(defaultLinkSetting("telegram")).toBeNull();
+  it("points to the default-link setting on every platform that takes commands, and on no other", () => {
+    const pointed = PLATFORMS.filter((p) =>
+      defaultLinkSetting(p.name)?.includes("Settings → Integrations → Chat accounts"),
+    );
+
+    expect(pointed.map((p) => p.name)).toEqual(["discord", "slack", "telegram", "whatsapp"]);
+    expect(defaultLinkSetting("resend")).toBeNull();
+    expect(defaultLinkSetting("matrix")).toBeNull();
   });
 
   it("takes Meta's GET verification only on the WhatsApp webhook", () => {
@@ -83,6 +90,33 @@ describe("resolvePlatforms", () => {
       telegram: true,
       whatsapp: false,
       resend: false,
+    });
+  });
+
+  describe("with Discord offered through Nocturne Relay", () => {
+    const relay = { discord: { applicationId: "1100000000000000001", send: async () => ({ ok: true }) } };
+
+    it("runs Discord through the relay when nothing here configures it", () => {
+      expect(resolvePlatforms([], {}, relay).discord).toEqual({ relay: relay.discord });
+    });
+
+    it("keeps Discord on the server's own bot when the environment configures one", () => {
+      expect(resolvePlatforms([], env, relay).discord).toBe(true);
+    });
+
+    it("keeps Discord on the stored bot, and off when the stored settings turn it off", () => {
+      const stored = { category: "discord", enabled: true, fields: { botToken: "t", publicKey: "k", applicationId: "a" } };
+
+      expect(resolvePlatforms([stored], {}, relay).discord).toMatchObject({ botToken: "t" });
+      expect(resolvePlatforms([{ ...stored, enabled: false }], {}, relay).discord).toBe(false);
+    });
+
+    it("does not use the relay when the stored settings could not be read", () => {
+      expect(resolvePlatforms(null, {}, relay).discord).toBe(false);
+    });
+
+    it("offers the relay to no platform it does not carry", () => {
+      expect(resolvePlatforms([], {}, { ...relay, telegram: relay.discord }).telegram).toBe(false);
     });
   });
 });

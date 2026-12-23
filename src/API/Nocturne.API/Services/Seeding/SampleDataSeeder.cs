@@ -26,6 +26,7 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Services.Demo.Configuration;
 using Nocturne.Services.Demo.Services;
 using Nocturne.Infrastructure.Data.Services;
@@ -118,7 +119,7 @@ internal sealed class SampleDataSeeder
     private const int MaxAlarmEpisodes = 40;
 
     /// <summary>Most recent alarm episodes to mirror as in-app notifications.</summary>
-    private const int MaxAlarmNotifications = 6;
+    internal const int MaxAlarmNotifications = 6;
 
     /// <summary>The names the demo gave its rules before they carried a starter kind, which a re-seed finds them by.</summary>
     private static readonly IReadOnlyDictionary<StarterAlertKind, IReadOnlyList<string>> PreStarterNames =
@@ -749,33 +750,7 @@ internal sealed class SampleDataSeeder
             if (!rulesByKind.TryGetValue(episode.Kind, out var ruleId))
                 continue;
 
-            var rng = DayScenarios.RngFor(episode.StartUtc.Date, $"ack:{episode.Kind}");
-            var acknowledged = rng.NextDouble() < 0.7;
-            var acknowledgedAt = acknowledged
-                ? episode.StartUtc.AddMinutes(rng.Next(2, 12))
-                : (DateTime?)null;
-
-            var excursion = new AlertExcursionEntity
-            {
-                Id = Guid.CreateVersion7(),
-                TenantId = tenantId,
-                AlertRuleId = ruleId,
-                StartedAt = episode.StartUtc,
-                EndedAt = episode.EndUtc,
-                AcknowledgedAt = acknowledgedAt,
-                AcknowledgedBy = acknowledged ? "demo" : null,
-            };
-            excursion.Instances.Add(new AlertInstanceEntity
-            {
-                Id = Guid.CreateVersion7(),
-                TenantId = tenantId,
-                AlertExcursionId = excursion.Id,
-                Status = "resolved",
-                TriggeredAt = episode.StartUtc,
-                ResolvedAt = episode.EndUtc,
-                // The engine's wire reason for a threshold clearing naturally.
-                ResolutionReason = "hysteresis",
-            });
+            var excursion = ExcursionOf(episode, tenantId, ruleId);
             db.AlertExcursions.Add(excursion);
             excursionsCreated++;
         }
@@ -784,6 +759,56 @@ internal sealed class SampleDataSeeder
 
         return (rulesCreated, excursionsCreated);
     }
+
+    internal static AlertExcursionEntity ExcursionOf(DemoAlertSeeds.GlucoseEpisode episode, Guid tenantId, Guid ruleId)
+    {
+        var acknowledgedAt = episode.AcknowledgedAtUtc;
+        var excursion = new AlertExcursionEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenantId,
+            AlertRuleId = ruleId,
+            StartedAt = episode.StartUtc,
+            EndedAt = episode.EndUtc,
+            AcknowledgedAt = acknowledgedAt,
+            AcknowledgedBy = acknowledgedAt is null ? null : "demo",
+            SilencedAt = episode.SilencedAtClose,
+        };
+        excursion.Instances.Add(new AlertInstanceEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenantId,
+            AlertExcursionId = excursion.Id,
+            Status = "resolved",
+            TriggeredAt = episode.StartUtc,
+            ResolvedAt = episode.EndUtc,
+            // The engine's wire reason for a threshold clearing naturally.
+            ResolutionReason = "hysteresis",
+        });
+        return excursion;
+    }
+
+    internal static IReadOnlyList<InAppNotification> AlarmNotificationsOf(
+        IReadOnlyList<DemoAlertSeeds.GlucoseEpisode> episodes, string userId) =>
+        episodes
+            .Where(e => e.NotifiedAtUtc.HasValue)
+            .OrderByDescending(e => e.NotifiedAtUtc)
+            .Take(MaxAlarmNotifications)
+            .Select(episode => new InAppNotification
+            {
+                Id = Guid.CreateVersion7(),
+                UserId = userId,
+                Type = InAppNotificationType.AlertFiring.ToWireString(),
+                Category = NotificationCategory.Alert,
+                Urgency = AlarmUrgencyOf(episode.Kind),
+                Icon = "bell",
+                Source = SeededNotificationSource,
+                Title = StarterAlertRules.Of(episode.Kind).Name,
+                Subtitle = $"Resolved after {(episode.EndUtc - episode.StartUtc).TotalMinutes:0} minutes",
+                CreatedAt = episode.NotifiedAtUtc!.Value,
+                ReadAt = episode.AcknowledgedAtUtc,
+            })
+            .ToList();
 
     internal static FoodEntity BuildFood(DemoLifestyleSeeds.FoodSeed seed, Guid tenantId, int position) => new()
     {
@@ -956,6 +981,7 @@ internal sealed class SampleDataSeeder
                 Source = dataSource,
                 Metadata = seed.Metadata?.ToDictionary(pair => pair.Key, pair => pair.Value),
             }).ToList(),
+            WriteOrigin.Backfill,
             ct);
 
         return spans.Count;
@@ -966,12 +992,15 @@ internal sealed class SampleDataSeeder
         string Manufacturer,
         string Model,
         Nocturne.Core.Models.V4.AidAlgorithm? Aid,
-        string? Serial);
+        string? Serial,
+        int? Rank = null);
 
     internal static readonly DeviceSeed[] DeviceRoster =
     [
-        new(Nocturne.Core.Models.V4.DeviceCategory.CGM, "Dexcom", "G7", null, DemoCoverageSeeds.PrimaryCgmSerial),
-        new(Nocturne.Core.Models.V4.DeviceCategory.CGM, "Dexcom", "G6", null, DemoCoverageSeeds.ComparisonCgmSerial),
+        // Stryker disable once String : display data; no rule reads a seeded device's manufacturer or model
+        new(Nocturne.Core.Models.V4.DeviceCategory.CGM, "Dexcom", "G7", null, DemoCoverageSeeds.PrimaryCgmSerial, Rank: 0),
+        // Stryker disable once String : display data; no rule reads a seeded device's manufacturer or model
+        new(Nocturne.Core.Models.V4.DeviceCategory.CGM, "Dexcom", "G6", null, DemoCoverageSeeds.ComparisonCgmSerial, Rank: 1),
         new(Nocturne.Core.Models.V4.DeviceCategory.InsulinPump, "Insulet", "Omnipod DASH",
             Nocturne.Core.Models.V4.AidAlgorithm.Trio, null),
         new(Nocturne.Core.Models.V4.DeviceCategory.GlucoseMeter, "Ascensia", "Contour Next One", null, null),
@@ -987,13 +1016,14 @@ internal sealed class SampleDataSeeder
 
     internal static PatientDeviceEntity BuildDevice(DeviceSeed seed, Guid tenantId, DateOnly today) => new()
     {
-        Id = Guid.CreateVersion7(),
+        Id = Nocturne.Core.Models.V4.PatientDeviceIds.Next(),
         TenantId = tenantId,
         DeviceCategory = seed.Category.ToString(),
         Manufacturer = seed.Manufacturer,
         Model = seed.Model,
         SerialNumber = seed.Serial,
         AidAlgorithm = seed.Aid?.ToString(),
+        Rank = seed.Rank,
         StartDate = today.AddMonths(-8),
         IsCurrent = true,
     };
@@ -1003,7 +1033,8 @@ internal sealed class SampleDataSeeder
     /// the current insulin — the /settings/patient page and device attribution
     /// context. Only unset fields are filled. A report read during seeding
     /// creates an empty record through the API's get-or-create, and a re-seed
-    /// must not overwrite the user's own edits.
+    /// must not overwrite the user's own edits. A CGM given a rank by a re-seed
+    /// requests the glucose stream's history walk.
     /// </summary>
     private async Task SeedPatientProfileAsync(
         NocturneDbContext db, SeedingClock clock, DemoArchetype? archetype, CancellationToken ct)
@@ -1020,14 +1051,23 @@ internal sealed class SampleDataSeeder
         record.DateOfBirth ??= new DateOnly(1992, 4, 17);
         record.Timezone ??= clock.ZoneId;
 
+        var cgmReranked = false;
         foreach (var seed in DevicesFor(archetype))
         {
             var existing = await db.PatientDevices
                 .FirstOrDefaultAsync(d => d.Manufacturer == seed.Manufacturer && d.Model == seed.Model, ct);
             if (existing is null)
                 db.PatientDevices.Add(BuildDevice(seed, db.TenantId, DateOnly.FromDateTime(clock.LocalToday)));
-            else if (existing.SerialNumber is null && seed.Serial is not null)
-                existing.SerialNumber = seed.Serial;
+            else
+            {
+                if (existing.SerialNumber is null && seed.Serial is not null)
+                    existing.SerialNumber = seed.Serial;
+                if (existing.Rank is null && seed.Rank is not null)
+                {
+                    existing.Rank = seed.Rank;
+                    cgmReranked |= seed.Category == Nocturne.Core.Models.V4.DeviceCategory.CGM;
+                }
+            }
         }
 
         if (!await db.PatientInsulins.AnyAsync(ct))
@@ -1048,7 +1088,13 @@ internal sealed class SampleDataSeeder
             });
         }
 
-        await db.SaveChangesAsync(ct);
+        await db.ExecuteInTransactionAsync(async token =>
+        {
+            // Stryker disable once Statement : a later save of this context writes the same rows, so no test can tell this save apart
+            await db.SaveChangesAsync(token);
+            if (cgmReranked)
+                await JobLedgerRepository.RequestInTransactionAsync(db, ISensorGlucoseRepository.RecomputeStreamsRequestedJob, token);
+        }, ct);
     }
 
     /// <summary>
@@ -1311,27 +1357,7 @@ internal sealed class SampleDataSeeder
             return 0;
 
         var userId = owner.ToString();
-        var seeded = new List<InAppNotification>();
-        foreach (var episode in episodes.OrderByDescending(e => e.StartUtc).Take(MaxAlarmNotifications))
-        {
-            var rng = DayScenarios.RngFor(episode.StartUtc.Date, $"ack:{episode.Kind}");
-            var acknowledged = rng.NextDouble() < 0.7;
-
-            seeded.Add(new InAppNotification
-            {
-                Id = Guid.CreateVersion7(),
-                UserId = userId,
-                Type = InAppNotificationType.AlertFiring.ToWireString(),
-                Category = NotificationCategory.Alert,
-                Urgency = AlarmUrgencyOf(episode.Kind),
-                Icon = "bell",
-                Source = SeededNotificationSource,
-                Title = StarterAlertRules.Of(episode.Kind).Name,
-                Subtitle = $"Resolved after {(episode.EndUtc - episode.StartUtc).TotalMinutes:0} minutes",
-                CreatedAt = episode.StartUtc,
-                ReadAt = acknowledged ? episode.StartUtc.AddMinutes(rng.Next(2, 12)) : null,
-            });
-        }
+        var seeded = AlarmNotificationsOf(episodes, userId);
 
         await _notifications.ReplaceBySourceAsync(userId, SeededNotificationSource, seeded, ct);
         return seeded.Count;

@@ -2,11 +2,13 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { Chat } from "chat";
 import { WhatsAppApiError } from "@chat-adapter/whatsapp";
 import { NocturneWhatsAppAdapter } from "../adapters/nocturne-whatsapp.js";
+import { RelayDiscordError } from "../adapters/relay-discord.js";
 import { WINDOW_CLOSED_REASON, WhatsAppWindow } from "../whatsapp/window.js";
 import { AlertDeliveryHandler } from "./deliver.js";
 import { parseChatAlertDispatch } from "./parse-dispatch.js";
 import type { ChatAlertDispatch, BotApiClient } from "../types.js";
-import { cardButtons } from "../cards/card.test-utils.js";
+import { cardButtons, cardTexts } from "../cards/card.test-utils.js";
+import { MissingTherapySetting } from "@nocturne/api-client";
 import { encodeActionValue } from "../lib/action-value.js";
 import { currentAlertAccent } from "../lib/severity.js";
 import { createMemoryState, type MemoryStateAdapter } from "@chat-adapter/state-memory";
@@ -79,6 +81,7 @@ function createEvent(
       readingTimestamp: "2026-01-01T00:00:00.000Z",
       severity: "critical",
     } as ChatAlertDispatch["payload"],
+    recipient: { canSetTherapy: false, canChangeRule: false, hasFullAccess: false },
   };
 }
 
@@ -197,6 +200,46 @@ describe("AlertDeliveryHandler adapter routing", () => {
   });
 });
 
+describe("AlertDeliveryHandler and a missing therapy setting", () => {
+  it.each([
+    [true, " Set the insulin sensitivity in the therapy profile."],
+    [false, ""],
+  ])("gives the instruction only to a recipient who can set it: %s", async (canSetTherapy, instruction) => {
+    const bits = createBot();
+    const event = createEvent("discord_dm", "123456789012345678");
+
+    await new AlertDeliveryHandler(bits.bot, createApi().api).deliver({
+      ...event,
+      payload: { ...event.payload, kind: "forecast_off", missingSetting: MissingTherapySetting.Sensitivity },
+      recipient: { canSetTherapy, canChangeRule: false, hasFullAccess: false, profileSource: "Entered" },
+    });
+
+    expect(cardTexts(bits.post.mock.calls[0]?.[0])).toEqual([
+      `This rule uses the glucose forecast. Forecast off: no insulin sensitivity set.${instruction}`,
+    ]);
+  });
+});
+
+describe("AlertDeliveryHandler and a rule that cannot run", () => {
+  it.each([
+    [true, " Open the rule, check its settings, and save it."],
+    [false, ""],
+  ])("gives the instruction only to a recipient who can change the rule: %s", async (canChangeRule, instruction) => {
+    const bits = createBot();
+    const event = createEvent("discord_dm", "123456789012345678");
+
+    await new AlertDeliveryHandler(bits.bot, createApi().api).deliver({
+      ...event,
+      payload: { ...event.payload, kind: "unevaluable" },
+      recipient: { canSetTherapy: false, canChangeRule, hasFullAccess: false },
+    });
+
+    expect(cardTexts(bits.post.mock.calls[0]?.[0])).toEqual([
+      `This rule cannot run as set, so it sends no alerts.${instruction}`,
+    ]);
+  });
+});
+
 describe("AlertDeliveryHandler and a dispatch from a newer API", () => {
   it("delivers a payload with a field and enum members this build does not know", async () => {
     const bits = createBot();
@@ -289,6 +332,50 @@ describe("AlertDeliveryHandler outcome reporting", () => {
     expect(apiBits.markDelivered).not.toHaveBeenCalled();
     expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
       error: "channel_not_found",
+    });
+  });
+
+  it("tells the API the relay failed the send, so the alert falls back", async () => {
+    const bits = createBot();
+    bits.post.mockRejectedValue(new RelayDiscordError({ ok: false, error: "discord_unavailable", relayFault: true }));
+    const apiBits = createApi();
+
+    await new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(createEvent("discord_dm", "123456789012345678"));
+
+    expect(apiBits.markDelivered).not.toHaveBeenCalled();
+    expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
+      error: expect.stringContaining("discord_unavailable"),
+      relayError: "discord_unavailable",
+      relayFault: true,
+    });
+  });
+
+  it("does not call a refusal by the destination the relay's fault", async () => {
+    const bits = createBot();
+    bits.post.mockRejectedValue(
+      new RelayDiscordError({ ok: false, error: "discord_refused", status: 403, code: 50007, relayFault: false }),
+    );
+    const apiBits = createApi();
+
+    await new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(createEvent("discord_dm", "123456789012345678"));
+
+    expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
+      error: expect.stringContaining("discord_refused"),
+      relayError: "discord_refused",
+    });
+    expect(apiBits.markFailed.mock.calls[0]?.[1]).not.toHaveProperty("relayFault");
+  });
+
+  it("names an account the relay holds no link for, and how the person links it again", async () => {
+    const bits = createBot();
+    bits.post.mockRejectedValue(new RelayDiscordError({ ok: false, error: "not_linked", relayFault: false }));
+    const apiBits = createApi();
+
+    await new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(createEvent("discord_dm", "123456789012345678"));
+
+    expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
+      error: expect.stringContaining("must run /connect"),
+      relayError: "not_linked",
     });
   });
 

@@ -4,16 +4,6 @@ import { ApiClient, RustValidationIssue, UserDisplayPreferences } from "#lib/api
 import type { LastSignIn } from "#lib/components/auth/last-sign-in.js";
 import type { MintedSession } from "#lib/server/demo-session.js";
 
-export interface ServerSettings {
-  name: string;
-  version: string;
-  head: string;
-  apiEnabled: boolean;
-  runtimeState: string;
-  settings: Record<string, unknown>;
-  authorized?: Record<string, unknown>;
-}
-
 /** Authenticated user information available in locals */
 export interface AuthUser {
   subjectId: string;
@@ -59,6 +49,8 @@ declare global {
       isWrappedHost: boolean;
       /** A share or wrapped host: no credential is read, forwarded or rotated on it. */
       isAnonymousHost: boolean;
+      /** The X-Forwarded-Host API calls name. See setupHostHandle. */
+      effectiveHost: string | null;
       /**
        * The tenant owner's presentation for a share or guest viewer, set by the root layout's load,
        * which runs before the page chunk the root classes are written into. Unset where the layout
@@ -141,18 +133,7 @@ declare global {
 
     // Fields any page's data may carry, all optional; each route's own load types the rest.
     interface PageData {
-      loading?: boolean;
-      loadingMessage?: string;
       error?: string;
-      serverSettings?: ServerSettings | null;
-      entries?: Entry[];
-      treatments?: Treatment[];
-      deviceStatus?: DeviceStatus[];
-      initialData?: {
-        now: number;
-        history: number;
-        focusHours: number;
-      };
       /** Resolved by the root layout from the hint cookie the API writes. */
       lastSignIn?: LastSignIn | null;
       /** The viewer's granted scopes, resolved by the root layout. */

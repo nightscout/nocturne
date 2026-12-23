@@ -1,6 +1,9 @@
 using Microsoft.Extensions.Options;
 using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.Extensions.DependencyInjection;
 using System.Diagnostics.Metrics;
 using Microsoft.Extensions.Diagnostics.Metrics;
@@ -8,6 +11,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.BackgroundServices;
+using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Jobs;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Models;
@@ -80,6 +84,55 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
         (await RunDueAsync(third)).Should().Be(0);
         again.Pages.Should().BeEmpty("a row the job finished is never due again");
         (await RowAsync(PagingJob.JobName, tenant)).NextDueAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task The_address_backfill_enrols_a_tenant_whose_v1_job_already_finished()
+    {
+        const string previousJob = "connector-address-encryption-backfill";
+        var tenant = await SeedTenantAsync();
+        var ledger = Ledger();
+        await ledger.EnrolPerTenantAsync(previousJob, Start, TimeSpan.Zero, default);
+        var claimed = await ledger.ClaimDueAsync(
+            "previous", new Dictionary<string, int> { [previousJob] = 1 }, NoGroups, NoActiveOnly,
+            1, Start, Start + JobScheduler.LeaseLength, default);
+        await ledger.CompleteAsync(claimed.Single(), Start, null, nextDueAt: null, default);
+        (await RowAsync(previousJob, tenant)).NextDueAt.Should().BeNull();
+        var job = new ConnectorAddressBackfillJob(NullLogger<ConnectorAddressBackfillJob>.Instance);
+
+        await Scheduler(job).EnrolAsync(default);
+
+        var enrolled = await RowAsync(job.Name, tenant);
+        enrolled.NextDueAt.Should().Be(Start);
+        enrolled.Id.Should().NotBe(claimed.Single().Id);
+        (await RowAsync(previousJob, tenant)).NextDueAt.Should().BeNull();
+        await Scheduler(job).EnrolAsync(default);
+        (await RowAsync(job.Name, tenant)).Id.Should().Be(enrolled.Id);
+    }
+
+    [Fact]
+    public async Task The_address_backfill_retirement_migration_removes_only_the_v1_ledger_rows()
+    {
+        const string previousJob = "connector-address-encryption-backfill";
+        var tenant = await SeedTenantAsync();
+        var ledger = Ledger();
+        await ledger.EnrolPerTenantAsync(previousJob, Start, TimeSpan.Zero, default);
+        await ledger.EnrolPerTenantAsync(ConnectorAddressBackfillJob.JobName, Start, TimeSpan.Zero, default);
+        var options = new DbContextOptionsBuilder<NocturneDbContext>()
+            .UseNpgsql(_migrator, o => o.MigrationsAssembly("Nocturne.Infrastructure.Data.Migrations")).Options;
+        await using var db = TestDbContextFactory.ForOptions(options).CreateDbContext();
+        var migrations = db.GetService<IMigrationsAssembly>();
+        var migrationType = migrations.Migrations.Single(m => m.Key.EndsWith("_RetireConnectorAddressBackfillJobV1")).Value;
+        var migration = migrations.CreateMigration(migrationType, db.Database.ProviderName!);
+        var sql = migration.UpOperations.Should().ContainSingle().Which.Should().BeOfType<SqlOperation>().Subject.Sql;
+        await using var conn = new NpgsqlConnection(_migrator);
+        await conn.OpenAsync();
+
+        await using var command = new NpgsqlCommand(sql, conn);
+        await command.ExecuteNonQueryAsync();
+
+        (await ledger.FindAsync(previousJob, tenant, default)).Should().BeNull();
+        (await RowAsync(ConnectorAddressBackfillJob.JobName, tenant)).NextDueAt.Should().Be(Start);
     }
 
     [Fact]
@@ -668,7 +721,7 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
         (await RowAsync(PagingJob.JobName, tenant)).NextDueAt.Should().Be(Start + TimeSpan.FromSeconds(5));
     }
 
-    [ConnectorRegistration("JobLedgerTest", "job-ledger-test", "JOBLEDGERTEST", "JobLedgerTest")]
+    [ConnectorRegistration("JobLedgerTest", "job-ledger-test", "JOBLEDGERTEST", "JobLedgerTest", Manufacturer = null, Relay = false)]
     private sealed class TestConnectorConfiguration : BaseConnectorConfiguration;
 
     [Fact]

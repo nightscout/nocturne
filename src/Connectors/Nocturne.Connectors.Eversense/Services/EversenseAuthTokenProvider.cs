@@ -5,6 +5,7 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Eversense.Configurations;
 using Nocturne.Connectors.Eversense.Models;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.Eversense.Services;
 
@@ -19,11 +20,11 @@ public class EversenseAuthTokenProvider(
     ITenantAccessor tenantAccessor,
     ILogger<EversenseAuthTokenProvider> logger,
     IRetryDelayStrategy retryDelayStrategy,
-    TimeProvider? timeProvider = null)
+    TimeProvider timeProvider)
     : AuthTokenProviderBase<EversenseConnectorConfiguration>(
         httpClient, tokenCache, serverResolver, tenantAccessor, logger, retryDelayStrategy)
 {
-    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly TimeProvider _timeProvider = timeProvider;
 
     protected override int TokenLifetimeBufferMinutes => 5;
 
@@ -91,7 +92,7 @@ public class EversenseAuthTokenProvider(
                 return (null, shouldRetry);
 
             _logger.LogError("Eversense locked the account after repeated refused sign-ins");
-            RecordLoginAnswer(credentialsRefused: true);
+            RecordLoginAnswer(ConnectorSyncReason.SignInAccountLocked);
             return (null, false);
         }
 

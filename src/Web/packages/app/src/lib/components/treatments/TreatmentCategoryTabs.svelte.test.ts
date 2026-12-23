@@ -21,7 +21,7 @@ describe("TreatmentCategoryTabs", () => {
   });
 
   it("shows every category as a tile with its count", async () => {
-    render(TreatmentCategoryTabs, {
+    await render(TreatmentCategoryTabs, {
       activeCategory: "all",
       categoryCounts: counts,
       onChange: () => {},
@@ -33,12 +33,12 @@ describe("TreatmentCategoryTabs", () => {
       "tiles"
     );
     expect(getComputedStyle(tabs[0]).flexDirection).toBe("column");
-    await expect.element(page.getByRole("tab", { name: /Insulin/ })).toHaveTextContent("4");
+    await expect.element(page.getByRole("tab", { name: /Insulin/ })).toMatchTextContent("4");
   });
 
   it("keeps every tile inside the page at phone width", async () => {
     await page.viewport(360, 780);
-    render(TreatmentCategoryTabs, {
+    await render(TreatmentCategoryTabs, {
       activeCategory: "all",
       categoryCounts: counts,
       onChange: () => {},
@@ -53,7 +53,7 @@ describe("TreatmentCategoryTabs", () => {
 
   it("reports the category the user picks", async () => {
     const onChange = vi.fn();
-    render(TreatmentCategoryTabs, {
+    await render(TreatmentCategoryTabs, {
       activeCategory: "all",
       categoryCounts: counts,
       onChange,

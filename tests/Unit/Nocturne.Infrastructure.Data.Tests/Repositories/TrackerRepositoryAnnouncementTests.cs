@@ -116,7 +116,7 @@ public class TrackerRepositoryAnnouncementTests : IDisposable
     }
 
     private TrackerRepository Repository(IRecordChangePublisher changes) =>
-        new(_db.ContextFactory.AsNocturneFactory(), changes: changes);
+        new(_db.ContextFactory.AsNocturneFactory(), changes: changes, timeProvider: TimeProvider.System);
 
     private Guid AddDefinition(string name)
     {

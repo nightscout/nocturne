@@ -7,9 +7,11 @@ using Nocturne.API.Controllers.V4.Base;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Extensions;
 using Nocturne.API.Middleware.Handlers;
+using Nocturne.API.Multitenancy;
 using Nocturne.API.RateLimiting;
 using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Controllers.V4.Identity;
@@ -67,22 +69,30 @@ public class GuestLinkController : ControllerBase
             return this.CallerAccessFromTeamProblem();
 
         var effectiveSubjectId = auth.EffectiveSubjectId!.Value;
-        var baseUrl = $"{Request.PublicScheme()}://{Request.Host}";
+        var baseUrl = HttpContext.PublicSiteOrigin();
 
         try
         {
             var result = await _guestLinkService.CreateGuestLinkAsync(
                 effectiveSubjectId,
-                auth.SubjectId.Value,
+                new CredentialMaker(auth.SubjectId.Value, ceiling.AccessEndsAt, HttpContext.IsCallerMember()),
                 request.Label,
                 baseUrl,
                 ceiling.Scopes,
-                ceiling.AccessEndsAt,
+                HttpContext.MemberCaller(),
                 request.Scopes,
                 limitTo24Hours: ceiling.HistoryClamped,
                 ct: ct);
 
             return Ok(result);
+        }
+        catch (CallerAccessLoweredException lowered)
+        {
+            return await this.JudgeAgainAsync(lowered, Scope.SharingGuest, () => CreateGuestLink(request, ct));
+        }
+        catch (MemberAccessChangedException)
+        {
+            return this.CallerAccessChangedProblem();
         }
         catch (GrantCeilingViolationException ex)
         {
@@ -90,14 +100,6 @@ public class GuestLinkController : ControllerBase
                 detail: ex.Violation.Description,
                 statusCode: StatusCodes.Status403Forbidden,
                 title: ex.Violation.Code);
-        }
-        catch (ArgumentException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
-        }
-        catch (InvalidOperationException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
         }
     }
 

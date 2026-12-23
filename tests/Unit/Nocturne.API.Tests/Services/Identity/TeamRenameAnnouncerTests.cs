@@ -63,26 +63,26 @@ public class TeamRenameAnnouncerTests
                 .Select(n => new InAppNotificationDto { Type = n.Type, SourceId = n.Source, Metadata = n.Metadata })
                 .ToList());
             notifications.Setup(n => n.ArchiveBySourceAsync(
-                    It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<NotificationArchiveReason>(),
+                    It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(), It.IsAny<NotificationArchiveReason>(),
                     It.IsAny<CancellationToken>()))
-                .ReturnsAsync((string user, string type, string source, NotificationArchiveReason reason, CancellationToken _) =>
+                .ReturnsAsync((string user, InAppNotificationType type, string source, NotificationArchiveReason reason, CancellationToken _) =>
                 {
-                    var live = Live.FirstOrDefault(n => n.Tenant == Tenant() && n.User == user && n.Type == type && n.Source == source);
+                    var live = Live.FirstOrDefault(n => n.Tenant == Tenant() && n.User == user && n.Type == type.ToWireString() && n.Source == source);
                     if (live is null)
                         return false;
                     live.Archived = reason;
                     return true;
                 });
             notifications.Setup(n => n.CreateNotificationUnlessActiveAsync(
-                    It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                    It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(), It.IsAny<string>(),
                     It.IsAny<NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                     It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((string user, string type, string title, string source, NotificationCategory? _, string? _,
+                .ReturnsAsync((string user, InAppNotificationType type, string title, string source, NotificationCategory? _, string? _,
                     string? _, Dictionary<string, object>? metadata, CancellationToken _) =>
                 {
-                    if (Live.Any(n => n.Tenant == Tenant() && n.User == user && n.Type == type && n.Source == source))
+                    if (Live.Any(n => n.Tenant == Tenant() && n.User == user && n.Type == type.ToWireString() && n.Source == source))
                         return false;
-                    _notices.Add(new Notice(Tenant(), user, type, source, title, metadata));
+                    _notices.Add(new Notice(Tenant(), user, type.ToWireString(), source, title, metadata));
                     return true;
                 });
             return notifications.Object;

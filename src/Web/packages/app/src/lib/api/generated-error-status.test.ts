@@ -1,7 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, it, expect } from "vitest";
-import { transformWithEsbuild } from "vite";
 import { error, isHttpError } from "@sveltejs/kit";
 import config from "@nocturne/web-test-sources/remote-codegen-config";
 import {
@@ -14,6 +13,8 @@ import {
 } from "../forms/submit-error";
 import { missingItemError, rateLimitedError } from "../forms/submit-messages.svelte";
 import { remoteErrorMessage } from "./remote-error";
+import { isApiOutage } from "#lib/api/api-outage.js";
+import { compileArm } from "#lib/test-utils/compile-arm.js";
 import { signInLocals } from "#lib/test-utils/sign-in-locals.js";
 import { parseCode, parseErrorBody, parseFieldErrors, parseIssues } from "./error-body";
 import {
@@ -28,36 +29,33 @@ import {
   TOTP_SETUP_START_FALLBACK,
 } from "../components/account/totp-errors";
 
+type FlattenArm = (
+  err: unknown,
+  status: unknown,
+  error: typeof import("@sveltejs/kit").error,
+  parseErrorBody: typeof import("./error-body").parseErrorBody,
+  parseIssues: typeof import("./error-body").parseIssues,
+  parseCode: typeof import("./error-body").parseCode,
+  parseFieldErrors: typeof import("./error-body").parseFieldErrors,
+  logged: unknown[]
+) => never;
+
+const flatten = await compileArm<FlattenArm>(
+  "err, status, error, parseErrorBody, parseIssues, parseCode, parseFieldErrors, logged",
+  config.errorHandling.on500("get invite info", "logged.push(status)")
+);
+
 /**
  * What a failed API call looks like by the time a page sees it.
  *
  * Every generated remote function ends in the catch block openapi-remote-codegen writes: the status
  * is read off the thrown value, 401 and 403 get a line each, and everything else falls to
- * {@link config.errorHandling.on500} — which is ours. A status `on500` does not name is flattened to
- * a 500 and never reaches the browser, so a page cannot tell "you were throttled" from "this
- * failed". These run the real `on500` source, compiled the way the build compiles the generated
- * file, over the shape NSwag actually throws — not a hand-built `{ status }`.
+ * {@link config.errorHandling.on500}, which is ours. A 5xx or a failure with no status is flattened
+ * to a 500 and never reaches the browser, so a page that got one cannot tell "you were throttled"
+ * from "this failed". These run the real `on500` source, compiled the way the build compiles the
+ * generated file, over the shape NSwag actually throws, not a hand-built `{ status }`.
  */
 async function crossTheBoundary(thrown: unknown, logged: unknown[] = []): Promise<unknown> {
-  const compiled = await transformWithEsbuild(
-    `(err, status, error, parseErrorBody, parseIssues, parseCode, parseFieldErrors, logged) => { ${config.errorHandling.on500("get invite info", "logged.push(status)")}; }`,
-    "on500.ts",
-    { loader: "ts" }
-  );
-  const source = compiled.code.trim().replace(/;$/, "");
-
-  // The helpers are passed in because the real arm reaches them by import.
-  const flatten: (
-    err: unknown,
-    status: unknown,
-    error: typeof import("@sveltejs/kit").error,
-    parseErrorBody: typeof import("./error-body").parseErrorBody,
-    parseIssues: typeof import("./error-body").parseIssues,
-    parseCode: typeof import("./error-body").parseCode,
-    parseFieldErrors: typeof import("./error-body").parseFieldErrors,
-    logged: unknown[]
-  ) => never = new Function(`return ${source}`)();
-
   try {
     flatten(
       thrown,
@@ -189,13 +187,56 @@ describe("the status a generated remote function lets through", () => {
 
   it("logs only an error it flattens to a 500, not a status it forwards", async () => {
     const forwarded: unknown[] = [];
-    for (const status of [400, 404, 409, 429])
+    for (const status of [400, 404, 409, 410, 422, 429])
       await crossTheBoundary(problemDetails(status, "Refused"), forwarded);
     expect(forwarded).toEqual([]);
 
     const flattened: unknown[] = [];
     await crossTheBoundary(nswagApiException(500, ""), flattened);
-    expect(flattened).toEqual([500]);
+    await crossTheBoundary(nswagApiException(503, ""), flattened);
+    await crossTheBoundary(new TypeError("fetch failed"), flattened);
+    expect(flattened).toEqual([500, 503, undefined]);
+  });
+
+  it.each([410, 422, 499])(
+    "forwards a %i it does not name with its own status, not as an outage",
+    async (status) => {
+      const crossed = await crossTheBoundary(
+        problemDetails(status, "This share link has ended.", "Gone")
+      );
+
+      expect(isHttpError(crossed) && crossed.status).toBe(status);
+      expect(isApiOutage(crossed)).toBe(false);
+    }
+  );
+
+  it("carries the reason and code of a 4xx it does not name", async () => {
+    const crossed = await crossTheBoundary({
+      ...problemDetails(410, "This share link has ended.", "Gone"),
+      code: "share_link_ended",
+    });
+
+    expect(errorMessage(crossed)).toBe("This share link has ended.");
+    expect(errorCode(crossed)).toBe("share_link_ended");
+  });
+
+  it("gives a 4xx it does not name a message of its own when the body carries none", async () => {
+    const crossed = await crossTheBoundary({ status: 410 });
+
+    expect(errorStatus(crossed)).toBe(410);
+    expect(errorMessage(crossed)).toBe("Request failed (410)");
+  });
+
+  it.each([
+    ["a 500", nswagApiException(500, "")],
+    ["a 503", nswagApiException(503, "")],
+    ["a 302", { status: 302 }],
+    ["an unreachable API", new TypeError("fetch failed")],
+  ])("flattens %s to a 500 that reads as an outage", async (_name, thrown) => {
+    const crossed = await crossTheBoundary(thrown);
+
+    expect(errorStatus(crossed)).toBe(500);
+    expect(isApiOutage(crossed)).toBe(true);
   });
 
   it("forwards a 404 rather than flattening it to a 500", async () => {
@@ -418,28 +459,29 @@ describe("the problem code a generated remote function forwards", () => {
   });
 });
 
+type OperationKind = "query" | "command" | "form";
+type UnauthorizedArm = (getRequestEvent: () => { locals: object }, err: typeof error) => never;
+
+const compile401 = (kind: OperationKind) =>
+  compileArm<UnauthorizedArm>("getRequestEvent, error", config.errorHandling.on401(kind));
+const unauthorizedArms: Record<OperationKind, UnauthorizedArm> = {
+  query: await compile401("query"),
+  command: await compile401("command"),
+  form: await compile401("form"),
+};
+
 /**
  * What a generated function's 401 arm does, run the way the build compiles it, with the locals the
  * hooks leave on a signed-out request to the given host, from a browser whose guest link has ended
  * or not.
  */
 async function answerTo401(
-  kind: string,
+  kind: OperationKind,
   isShareHost: boolean,
   guestLinkExpired = false
 ): Promise<unknown> {
-  const compiled = await transformWithEsbuild(
-    `(getRequestEvent, error) => { ${config.errorHandling.on401(kind)}; }`,
-    "on401.ts",
-    { loader: "ts" }
-  );
-  const source = compiled.code.trim().replace(/;$/, "");
-  const arm: (getRequestEvent: () => { locals: object }, err: typeof error) => never = new Function(
-    `return ${source}`
-  )();
-
   try {
-    arm(
+    unauthorizedArms[kind](
       () => ({
         locals: signInLocals(isShareHost, "/people/wall", guestLinkExpired),
       }),
@@ -467,7 +509,7 @@ describe("a generated function refused as unauthenticated", () => {
     expect(thrown).not.toHaveProperty("location");
   });
 
-  it.each(["command", "form"])(
+  it.each(["command", "form"] as const)(
     "fails a %s with a plain 401 for the browser to send the person to sign in",
     async (kind) => {
       const thrown = await answerTo401(kind, false);
@@ -477,7 +519,7 @@ describe("a generated function refused as unauthenticated", () => {
     }
   );
 
-  it.each(["query", "command", "form"])(
+  it.each(["query", "command", "form"] as const)(
     "tells a browser whose guest link has ended that it expired, from a %s",
     async (kind) => {
       const thrown = await answerTo401(kind, false, true);

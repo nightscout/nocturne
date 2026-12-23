@@ -4,8 +4,9 @@ namespace Nocturne.Core.Models;
 
 /// <summary>
 /// Carries the fields an uploader sends on a temp basal into the V4 record, so the projected treatment
-/// returns them as uploaded: those of <see cref="UploadedAppFields"/> and <see cref="UploadedPumpFields"/>
-/// and <c>duration</c> from AAPS, <c>enteredBy</c>, and the <c>reason</c> Loop sends on a suspend.
+/// returns them as uploaded: those of <see cref="UploadedAppFields"/>, <see cref="UploadedPumpFields"/> and
+/// <see cref="UploadedSyncIdentifier"/>, and <c>duration</c> from AAPS, <c>enteredBy</c>, and the <c>reason</c>
+/// Loop sends on a suspend.
 /// </summary>
 /// <remarks>
 /// The uploader fields are kept apart from <see cref="V4RecordBase.Device"/> by
@@ -21,6 +22,7 @@ public static class TempBasalUploadedFields
     {
         record = UploadedPumpFields.Keep(record, treatment);
         record = UploadedAppFields.KeepAll(record, treatment);
+        record = UploadedSyncIdentifier.Keep(record, treatment);
         record = KeptField.Add(record, ReasonKey, treatment.Reason);
         return KeptField.Add(
             record,
@@ -32,6 +34,7 @@ public static class TempBasalUploadedFields
     {
         treatment.Reason = KeptField.String(tempBasal.AdditionalProperties, ReasonKey);
         UploadedPumpFields.Restore(treatment, tempBasal.AdditionalProperties, tempBasal.PumpRecordId);
+        UploadedSyncIdentifier.Restore(treatment, tempBasal.AdditionalProperties, tempBasal.SyncIdentifier);
         UploadedAppFields.RestoreAll(
             treatment, tempBasal.AdditionalProperties, tempBasal.App, V4ClientApp(tempBasal), tempBasal.Device);
     }
@@ -73,6 +76,14 @@ public static class TempBasalUploadedFields
 
         return record;
     }
+
+    /// <summary>
+    /// Takes the duration of <paramref name="tempBasal"/> as Nocturne's own, as <see cref="Treatment.DisownDuration"/>
+    /// does for a treatment: a connector's copy of another server's record serves whole, not with the
+    /// fraction its uploader sent.
+    /// </summary>
+    public static void DisownDuration(TempBasal tempBasal) =>
+        tempBasal.AdditionalProperties?.Remove(StateSpanMetadataExtensions.UploadedDurationKey);
 
     /// <summary>The <c>duration</c> in minutes the uploader sent, when the record kept it.</summary>
     public static double? UploadedDuration(IReadOnlyDictionary<string, object?>? record) =>

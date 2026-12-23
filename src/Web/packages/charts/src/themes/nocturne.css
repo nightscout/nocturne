@@ -20,11 +20,11 @@
   --glucose-very-high-foreground: oklch(0.985 0.002 247.839);
 
   /* OpenAPS Prediction Lines */
-  --pred-iob: oklch(0.6 0.18 258);       /* blue, was #1e88e5 */
-  --pred-cob: oklch(0.7 0.18 50);        /* orange, was #FB8C00 */
-  --pred-acob: oklch(0.7 0.18 50);       /* orange, was #FB8C00 */
-  --pred-zt: oklch(0.75 0.15 195);       /* teal, was #00d2d2 */
-  --pred-uam: oklch(0.75 0.12 85);       /* yellow-green, was #c9bd60 */
+  --pred-iob: oklch(0.6 0.18 258); /* blue, was #1e88e5 */
+  --pred-cob: oklch(0.7 0.18 50); /* orange, was #FB8C00 */
+  --pred-acob: oklch(0.7 0.18 50); /* orange, was #FB8C00 */
+  --pred-zt: oklch(0.75 0.15 195); /* teal, was #00d2d2 */
+  --pred-uam: oklch(0.75 0.12 85); /* yellow-green, was #c9bd60 */
   /* The combined prediction the loop acts on, drawn over or instead of the per-input lines. */
   --pred-main: oklch(0.714 0.203 305.504);
 
@@ -43,6 +43,8 @@
   --insulin-temp-basal: oklch(0.75 0.134 248.6 / 0.85);
   --insulin-scheduled-basal: oklch(0.87 0.055 248.6);
   --insulin-additional-basal: var(--basal);
+  /* No known basal rate. Neutral, so it does not read as a delivery. */
+  --insulin-basal-unknown: oklch(0.55 0.02 264);
 
   /* Carbohydrates. Fills; --entry-carbs is the text grade. */
   --carbs: oklch(0.769 0.188 70.08);
@@ -55,19 +57,13 @@
 
   /* Pump Mode States */
   --pump-mode-automatic: oklch(0.6 0.118 184.704); /* Green - full automation */
-  --pump-mode-limited: oklch(
-    0.7 0.12 220
-  ); /* Light blue - partial automation */
+  --pump-mode-limited: oklch(0.7 0.12 220); /* Light blue - partial automation */
   --pump-mode-manual: oklch(0.6 0.03 270); /* Gray - open loop */
   --pump-mode-boost: oklch(0.7 0.2 50); /* Orange - aggressive delivery */
-  --pump-mode-ease-off: oklch(
-    0.65 0.15 100
-  ); /* Yellow-green - reduced delivery */
+  --pump-mode-ease-off: oklch(0.65 0.15 100); /* Yellow-green - reduced delivery */
   --pump-mode-sleep: oklch(0.5 0.1 280); /* Purple - sleep mode */
   --pump-mode-exercise: oklch(0.65 0.18 140); /* Teal - activity mode */
-  --pump-mode-suspended: oklch(
-    0.6 0.22 30
-  ); /* Red-orange - insulin suspended */
+  --pump-mode-suspended: oklch(0.6 0.22 30); /* Red-orange - insulin suspended */
   --pump-mode-off: oklch(0.4 0.05 270); /* Dark gray - pump off */
   --pump-mode-liberty: oklch(0.65 0.13 200); /* Cyan - liberty mode */
 
@@ -86,19 +82,20 @@
 }
 
 @media not print {
-.dark {
-  /* Insulin Types - Dark Mode - need higher opacity for visibility. Scheduled basal
+  .dark {
+    /* Insulin Types - Dark Mode - need higher opacity for visibility. Scheduled basal
      recedes toward the page here, so its pale step is darker, not lighter. */
-  --insulin-basal: oklch(0.75 0.134 248.6 / 0.35);
-  --insulin-temp-basal: oklch(0.75 0.134 248.6 / 0.9);
-  --insulin-manual-temp-basal: rgba(30, 150, 252, 0.9);
-  --insulin-scheduled-basal: oklch(0.52 0.07 248.6);
+    --insulin-basal: oklch(0.75 0.134 248.6 / 0.35);
+    --insulin-temp-basal: oklch(0.75 0.134 248.6 / 0.9);
+    --insulin-manual-temp-basal: rgba(30, 150, 252, 0.9);
+    --insulin-scheduled-basal: oklch(0.52 0.07 248.6);
+    --insulin-basal-unknown: oklch(0.72 0.02 264);
 
-  /* IOB - Dark Mode - more saturated for contrast */
-  --iob-basal: rgba(60, 160, 255, 0.8);
-  --iob-bolus: rgba(30, 150, 252, 1);
-  --iob-temporary: rgba(60, 215, 200, 0.9);
-}
+    /* IOB - Dark Mode - more saturated for contrast */
+    --iob-basal: rgba(60, 160, 255, 0.8);
+    --iob-bolus: rgba(30, 150, 252, 1);
+    --iob-temporary: rgba(60, 215, 200, 0.9);
+  }
 }
 
 /* Tailwind theme integration */
@@ -133,6 +130,7 @@
   --color-insulin-manual-temp-basal: var(--insulin-manual-temp-basal);
   --color-insulin-scheduled-basal: var(--insulin-scheduled-basal);
   --color-insulin-additional-basal: var(--insulin-additional-basal);
+  --color-insulin-basal-unknown: var(--insulin-basal-unknown);
 
   /* Carbohydrates */
   --color-carbs: var(--carbs);

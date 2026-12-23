@@ -15,7 +15,7 @@
   import Repeat from "@lucide/svelte/icons/repeat";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { profileActivationSource } from "#lib/utils/profile-activation-label.js";
-  import { formatDateTimeCompact } from "#lib/utils/formatting.js";
+  import { formatDateTimeCompact, typedPercent } from "#lib/utils/formatting.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { describeSubmitError } from "#lib/forms/index.js";
 
@@ -53,7 +53,7 @@
 {#snippet badges(activation: ProfileActivationDto)}
   <span class="font-medium">{activation.baseProfileName}</span>
   {#if activation.percentage != null && activation.percentage !== 100}
-    <Badge variant="secondary">{activation.percentage}%</Badge>
+    <Badge variant="secondary">{typedPercent(activation.percentage)}</Badge>
   {/if}
   {#if activation.timeshiftHours}
     <Badge variant="secondary">
@@ -63,16 +63,30 @@
 {/snippet}
 
 {#snippet provenance(activation: ProfileActivationDto)}
+  {@const source = profileActivationSource(activation)}
+  {@const uploader = source ?? activation.enteredBy}
   <p class="text-xs text-muted-foreground flex flex-wrap items-center gap-1">
     {#if activation.origin === ProfileActivationOrigin.User}
       <User class="h-3 w-3" />
-      Recorded by {activation.enteredBy ?? "a person"}
+      {#if activation.enteredBy}
+        Recorded by {activation.enteredBy}
+      {:else}
+        Recorded by a person
+      {/if}
     {:else if activation.origin === ProfileActivationOrigin.Connector}
       <Plug class="h-3 w-3" />
-      Reported by {profileActivationSource(activation) ?? "a connector"}
+      {#if source}
+        Reported by {source}
+      {:else}
+        Reported by a connector
+      {/if}
     {:else}
       <Smartphone class="h-3 w-3" />
-      Uploaded by {profileActivationSource(activation) ?? activation.enteredBy ?? "an uploader"}
+      {#if uploader}
+        Uploaded by {uploader}
+      {:else}
+        Uploaded by an uploader
+      {/if}
     {/if}
     &middot; Since {formatDateTimeCompact(activation.startMills)}
     {#if activation.endMills != null}
@@ -111,14 +125,20 @@
       {/if}
 
       {#if ignored}
+        {@const reporter = profileActivationSource(status.reported)}
         <Alert.Root variant="warning">
           <TriangleAlert class="h-4 w-4" />
           <Alert.Title>
             <span class="flex flex-wrap items-center gap-2">{@render badges(ignored)}</span>
           </Alert.Title>
           <Alert.Description>
-            This switch is recorded, but Nocturne's calculations follow the profile
-            {profileActivationSource(status.reported) ?? "your AID system"} reports while it does.
+            {#if reporter}
+              This switch is recorded, but Nocturne's calculations follow the profile
+              {reporter} reports while it does.
+            {:else}
+              This switch is recorded, but Nocturne's calculations follow the profile your AID
+              system reports while it does.
+            {/if}
           </Alert.Description>
         </Alert.Root>
       {/if}
@@ -127,8 +147,8 @@
         {@const id = recorded.id}
         {#if status.recordedProfileChanged}
           <p class="text-sm text-muted-foreground">
-            {recorded.baseProfileName} has changed since this switch was recorded. The switch keeps the
-            schedules it was recorded with.
+            {recorded.baseProfileName} has changed since this switch was recorded. The switch keeps
+            the schedules it was recorded with.
           </p>
         {/if}
         <div class="flex flex-wrap gap-2">

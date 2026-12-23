@@ -1,7 +1,5 @@
 using Nocturne.Core.Models;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
-using Nocturne.API.Extensions;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.NotificationActionHandlers;
 using Nocturne.Core.Contracts.Alerts;
@@ -15,8 +13,8 @@ namespace Nocturne.API.Tests.Services.NotificationActionHandlers;
 
 /// <summary>
 /// The Acknowledge action on an in-app alert notification reaches the one acknowledgement decision
-/// with the request's own authority, so it cannot acknowledge for everyone on behalf of a member who
-/// could only mute from the HTTP endpoint.
+/// with the authority the run was admitted with, so it cannot acknowledge for everyone on behalf of a
+/// member who could only mute from the HTTP endpoint.
 /// </summary>
 [Trait("Category", "Unit")]
 public class AlertActionHandlerTests
@@ -24,83 +22,80 @@ public class AlertActionHandlerTests
     private static readonly Guid Tenant = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
 
     private readonly Mock<IAlertAcknowledgementService> _acknowledgement = new();
-    private readonly Mock<IHttpContextAccessor> _httpContextAccessor = new();
 
-    private AlertActionHandler CreateHandler() => new(
+    private AlertActionHandler CreateHandler(ITenantAccessor? tenant = null) => new(
         _acknowledgement.Object,
-        SettableTenantAccessor.Resolved(Tenant),
-        _httpContextAccessor.Object,
+        tenant ?? SettableTenantAccessor.Resolved(Tenant),
         NullLogger<AlertActionHandler>.Instance);
 
-    private void CallerIs(Guid subjectId, params string[] grantedScopes)
-    {
-        var httpContext = new DefaultHttpContext();
-        httpContext.SetAuthContext(new AuthContext { IsAuthenticated = true, SubjectId = subjectId });
-        httpContext.SetGrantedScopes(grantedScopes.ToHashSet());
-        _httpContextAccessor.SetupGet(a => a.HttpContext).Returns(httpContext);
-    }
+    private static AlertAcknowledgementAuthority Caller(Guid subjectId, params string[] grantedScopes) =>
+        new(subjectId, grantedScopes.ToHashSet());
 
     [Theory]
     [InlineData(AlertAcknowledgementOutcome.Muted, Scope.DeviceNotify)]
     [InlineData(AlertAcknowledgementOutcome.Acknowledged, Scope.AlertsReadWrite)]
-    public async Task Ack_passes_the_callers_authority_to_the_decision(
+    public async Task Ack_passes_the_admitted_authority_to_the_decision(
         AlertAcknowledgementOutcome decided, string grantedScope)
     {
         var excursionId = Guid.NewGuid();
         var subjectId = Guid.NewGuid();
-        CallerIs(subjectId, grantedScope);
+        var caller = Caller(subjectId, grantedScope);
         _acknowledgement
             .Setup(s => s.AcknowledgeExcursionAsync(
                 Tenant, excursionId, It.IsAny<string>(), It.IsAny<AlertAcknowledgementAuthority>(), true,
-                It.IsAny<CancellationToken>()))
+                It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()))
             .ReturnsAsync(decided);
 
         var result = await CreateHandler().HandleAsync(
-            Guid.NewGuid(), NotificationActionId.Ack.ToWireString(), subjectId.ToString(), excursionId.ToString(), null);
+            Guid.NewGuid(), NotificationActionId.Ack.ToWireString(), subjectId.ToString(), caller,
+            excursionId.ToString(), null);
 
         result.Should().Be(NotificationActionResult.Completed);
         _acknowledgement.Verify(
-            s => s.AcknowledgeExcursionAsync(
-                Tenant,
-                excursionId,
-                $"user:{subjectId}",
-                It.Is<AlertAcknowledgementAuthority>(a =>
-                    a.SubjectId == subjectId && a.GrantedScopes.SetEquals(new[] { grantedScope })),
-                true,
-                It.IsAny<CancellationToken>()),
+            s => s.AcknowledgeExcursionAsync(Tenant, excursionId, $"user:{subjectId}", caller, true, It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()),
             Times.Once);
     }
 
     [Fact]
-    public async Task Ack_without_a_request_is_not_handled_rather_than_acknowledged_for_everyone()
+    public async Task Ack_without_a_request_acknowledges_with_the_admitted_authority()
     {
-        _httpContextAccessor.SetupGet(a => a.HttpContext).Returns((HttpContext?)null);
+        var subjectId = Guid.NewGuid();
+        var excursionId = Guid.NewGuid();
+        var caller = Caller(subjectId, Scope.DeviceNotify);
 
         var result = await CreateHandler().HandleAsync(
-            Guid.NewGuid(), NotificationActionId.Ack.ToWireString(), Guid.NewGuid().ToString(), Guid.NewGuid().ToString(), null);
+            Guid.NewGuid(), NotificationActionId.Ack.ToWireString(), subjectId.ToString(), caller,
+            excursionId.ToString(), null);
+
+        result.Should().Be(NotificationActionResult.Completed);
+        _acknowledgement.Verify(
+            s => s.AcknowledgeExcursionAsync(Tenant, excursionId, $"user:{subjectId}", caller, true, It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task Ack_without_a_tenant_is_not_handled()
+    {
+        var subjectId = Guid.NewGuid();
+
+        var result = await CreateHandler(Mock.Of<ITenantAccessor>()).HandleAsync(
+            Guid.NewGuid(), NotificationActionId.Ack.ToWireString(), subjectId.ToString(),
+            Caller(subjectId, Scope.AlertsReadWrite), Guid.NewGuid().ToString(), null);
 
         result.Should().Be(NotificationActionResult.NotHandled);
-        _acknowledgement.Verify(
-            s => s.AcknowledgeExcursionAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<AlertAcknowledgementAuthority>(),
-                It.IsAny<bool>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _acknowledgement.VerifyNoOtherCalls();
     }
 
     [Fact]
     public async Task Dismiss_archives_without_acknowledging()
     {
         var subjectId = Guid.NewGuid();
-        CallerIs(subjectId, Scope.AlertsReadWrite);
 
         var result = await CreateHandler().HandleAsync(
-            Guid.NewGuid(), NotificationActionId.Dismiss.ToWireString(), subjectId.ToString(), Guid.NewGuid().ToString(), null);
+            Guid.NewGuid(), NotificationActionId.Dismiss.ToWireString(), subjectId.ToString(),
+            Caller(subjectId, Scope.AlertsReadWrite), Guid.NewGuid().ToString(), null);
 
         result.Should().Be(NotificationActionResult.Dismissed);
-        _acknowledgement.Verify(
-            s => s.AcknowledgeExcursionAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<AlertAcknowledgementAuthority>(),
-                It.IsAny<bool>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _acknowledgement.VerifyNoOtherCalls();
     }
 }

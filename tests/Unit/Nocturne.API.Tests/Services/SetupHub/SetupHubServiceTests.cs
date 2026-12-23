@@ -5,6 +5,7 @@ using Nocturne.Core.Constants;
 using Nocturne.API.Services.SetupHub;
 using Nocturne.API.Services.SetupHub.Items;
 using Nocturne.Core.Contracts.SetupHub;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.SetupHub;
@@ -19,12 +20,12 @@ using Xunit;
 
 namespace Nocturne.API.Tests.Services.SetupHub;
 
-public class SetupHubServiceTests
+public class SetupHubServiceTests : IDisposable
 {
     private static readonly Guid TenantId = Guid.CreateVersion7();
     private static readonly Guid OtherTenantId = Guid.CreateVersion7();
 
-    private readonly string _database = $"setup_hub_{Guid.NewGuid()}";
+    private readonly SqliteTestDatabase _sqlite = TestDbContextFactory.CreateSqlite();
     private readonly NocturneDbContext _db;
 
     public SetupHubServiceTests()
@@ -38,9 +39,13 @@ public class SetupHubServiceTests
 
     private NocturneDbContext ContextFor(Guid tenantId)
     {
-        var db = TestDbContextFactory.CreateInMemoryContext(_database);
-        db.TenantId = tenantId;
-        return db;
+        return _sqlite.CreateContext(tenantId);
+    }
+
+    public void Dispose()
+    {
+        _db.Dispose();
+        _sqlite.Dispose();
     }
 
     /// <summary>The items stored per tenant, in hub order; every key but the lasting one.</summary>
@@ -64,7 +69,7 @@ public class SetupHubServiceTests
         {
             // Registered out of order on purpose: the key decides the hub order.
             new AboutItem(factory), new SharingItem(factory, new TenantRepository(factory), new TenantMembershipRepository(factory, AccountLinkRoutes.Off), new MemberInviteRepository(factory), new OAuthGrantRepository(factory), TimeProvider.System), new TherapyItem(factory),
-            DevicesItemOver(db), new AlertsItem(factory, new TenantRepository(factory), new AlertRuleRepository(factory, TimeProvider.System)), new ConnectDataItem(factory, new ConnectorConfigurationRepository(factory)),
+            DevicesItemOver(db), new AlertsItem(factory, new TenantRepository(factory), new AlertRuleRepository(factory, TimeProvider.System)), new ConnectDataItem(factory, new ConnectorConfigurationRepository(factory, time: TimeProvider.System)),
         }, gaps ?? NoGaps());
     }
 
@@ -75,8 +80,8 @@ public class SetupHubServiceTests
         var factory = new TestNocturneDbContextFactory(db);
         return new DevicesItem(
             factory,
-            new PatientDeviceRepository(factory, NullLogger<PatientDeviceRepository>.Instance),
-            new PatientInsulinRepository(factory, NullLogger<PatientInsulinRepository>.Instance));
+            new PatientDeviceRepository(factory, NullLogger<PatientDeviceRepository>.Instance, time: TimeProvider.System),
+            new PatientInsulinRepository(factory, NullLogger<PatientInsulinRepository>.Instance, time: TimeProvider.System));
     }
 
     private static SensorGlucoseEntity Reading(Guid tenantId) => new()
@@ -248,19 +253,33 @@ public class SetupHubServiceTests
         return subject.Id;
     }
 
-    private void AddGrant(string grantType, DateTime? expiresAt = null, DateTime? revokedAt = null) =>
+    private void AddGrant(string grantType, DateTime? expiresAt = null, DateTime? revokedAt = null)
+    {
+        var subject = new SubjectEntity { Id = Guid.CreateVersion7(), Name = "Grantee" };
+        _db.Subjects.Add(subject);
         _db.OAuthGrants.Add(new OAuthGrantEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, SubjectId = Guid.CreateVersion7(), GrantType = grantType,
-            ExpiresAt = expiresAt, RevokedAt = revokedAt,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            SubjectId = subject.Id,
+            GrantType = grantType,
+            ExpiresAt = expiresAt,
+            RevokedAt = revokedAt,
         });
+    }
 
     /// <summary>An invite <paramref name="maker"/> made; one is live only while its maker is a member in force.</summary>
     private void AddInvite(Guid maker, DateTime expiresAt, DateTime? revokedAt = null, int useCount = 0) =>
         _db.MemberInvites.Add(new MemberInviteEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, CreatedBySubjectId = maker, TokenHash = "hash", ExpiresAt = expiresAt,
-            RevokedAt = revokedAt, MaxUses = 1, UseCount = useCount,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            CreatedBySubjectId = maker,
+            TokenHash = Guid.NewGuid().ToString(),
+            ExpiresAt = expiresAt,
+            RevokedAt = revokedAt,
+            MaxUses = 1,
+            UseCount = useCount,
         });
 
     private async Task<SetupHubItemState> SharingStateAsync() =>
@@ -532,7 +551,7 @@ public class SetupHubServiceTests
         await Service.Invoking(s => s.SetStateAsync(null, SetupHubItemKey.Alerts, SetupHubItemState.Done, CancellationToken.None))
             .Should().ThrowAsync<ArgumentException>();
         await Service.Invoking(s => s.SetStateAsync(null, SetupHubItemKey.Devices, SetupHubItemState.NotForMe, CancellationToken.None))
-            .Should().ThrowAsync<InvalidOperationException>();
+            .Should().ThrowAsync<ConflictRefusedException>().WithMessage("A done item stays done.");
         await Service.Invoking(s => s.SetStateAsync(null, SetupHubItemKey.ConnectData, SetupHubItemState.NotForMe, CancellationToken.None))
             .Should().ThrowAsync<KeyNotFoundException>();
     }

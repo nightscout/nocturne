@@ -1,13 +1,9 @@
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { TimeZoneUnavailableReason } from "#lib/api/index.js";
 import DailyProfileBody from "./DailyProfileBody.svelte";
 import { profileResponse } from "./daily-profile.test-fixtures";
-
-vi.mock("#lib/stores/realtime-store.svelte.js", async (importOriginal) =>
-  (await import("#lib/test-stubs/tenant-thresholds.js")).withGlucoseCeiling(await importOriginal())
-);
 
 const focused = () => document.activeElement?.getAttribute("aria-label");
 
@@ -41,7 +37,7 @@ const negativeIob = {
 
 describe("DailyProfileBody", () => {
   it("lays every series out on the shared time-of-day axis with the summary strip", async () => {
-    render(DailyProfileBody, {
+    await render(DailyProfileBody, {
       props: {
         response: profileResponse(),
         insulinDeliveryHref: "/reports/insulin-delivery?days=14",
@@ -77,7 +73,7 @@ describe("DailyProfileBody", () => {
   });
 
   it("describes each panel's slider by its unit and the keys it takes, with no region per panel", async () => {
-    render(DailyProfileBody, { props: { response: profileResponse() } });
+    await render(DailyProfileBody, { props: { response: profileResponse() } });
 
     const slider = page.getByRole("slider", { name: "Glucose", exact: true });
     await expect.element(slider).toBeVisible();
@@ -92,7 +88,7 @@ describe("DailyProfileBody", () => {
   });
 
   it("is one tab stop, and the arrows move between panels keeping the slot", async () => {
-    render(DailyProfileBody, { props: { response: profileResponse() } });
+    await render(DailyProfileBody, { props: { response: profileResponse() } });
 
     const sliders = page.getByRole("slider").elements();
     expect(sliders.filter((s) => s.getAttribute("tabindex") === "0")).toHaveLength(1);
@@ -119,7 +115,7 @@ describe("DailyProfileBody", () => {
   });
 
   it("reads the slot's headline value and n as the slider's value", async () => {
-    render(DailyProfileBody, { props: { response: profileResponse() } });
+    await render(DailyProfileBody, { props: { response: profileResponse() } });
 
     await hoverSlot("Insulin on board", 1);
     await expect
@@ -128,7 +124,7 @@ describe("DailyProfileBody", () => {
   });
 
   it("goes to either end of the day with Home and End", async () => {
-    render(DailyProfileBody, { props: { response: profileResponse() } });
+    await render(DailyProfileBody, { props: { response: profileResponse() } });
     const slider = page.getByRole("slider", { name: "Glucose" });
 
     await hoverSlot("Glucose", 1);
@@ -139,7 +135,7 @@ describe("DailyProfileBody", () => {
   });
 
   it("opens the day list on a click without moving focus, so the page does not scroll", async () => {
-    render(DailyProfileBody, { props: { response: profileResponse() } });
+    await render(DailyProfileBody, { props: { response: profileResponse() } });
 
     await page.getByRole("slider", { name: "Glucose" }).click();
     const heading = page.getByRole("heading", { name: /^Days for/ });
@@ -148,7 +144,7 @@ describe("DailyProfileBody", () => {
   });
 
   it("moves focus to the day list it opens, and back to the panel when Escape closes it", async () => {
-    render(DailyProfileBody, { props: { response: profileResponse() } });
+    await render(DailyProfileBody, { props: { response: profileResponse() } });
 
     await hoverSlot("Carbs on board", 3);
     await userEvent.keyboard("{Enter}");
@@ -161,7 +157,7 @@ describe("DailyProfileBody", () => {
   });
 
   it("shows the slot's percentiles and n in the tooltip", async () => {
-    render(DailyProfileBody, { props: { response: profileResponse() } });
+    await render(DailyProfileBody, { props: { response: profileResponse() } });
 
     const tooltip = await hoverSlot("Insulin on board", 1);
     await expect.element(tooltip).toBeVisible();
@@ -173,7 +169,7 @@ describe("DailyProfileBody", () => {
   });
 
   it("marks sparse slots as too thin to read as a pattern", async () => {
-    render(DailyProfileBody, { props: { response: profileResponse({ sparse: true }) } });
+    await render(DailyProfileBody, { props: { response: profileResponse({ sparse: true }) } });
 
     const tooltip = await hoverSlot("Glucose", 1);
     await expect.element(tooltip.getByText("Too few days to show a pattern")).toBeVisible();
@@ -181,7 +177,7 @@ describe("DailyProfileBody", () => {
   });
 
   it("draws the comparison and reads it beside the primary range", async () => {
-    render(DailyProfileBody, { props: { response: profileResponse({ comparison: true }) } });
+    await render(DailyProfileBody, { props: { response: profileResponse({ comparison: true }) } });
 
     await expect
       .element(
@@ -194,7 +190,7 @@ describe("DailyProfileBody", () => {
   });
 
   it("lists the days behind a picked slot, each linking to Day in Review at that time", async () => {
-    render(DailyProfileBody, { props: { response: profileResponse({ comparison: true }) } });
+    await render(DailyProfileBody, { props: { response: profileResponse({ comparison: true }) } });
 
     await hoverSlot("Glucose", 8);
     await userEvent.keyboard("{Enter}");
@@ -211,19 +207,19 @@ describe("DailyProfileBody", () => {
     const response = profileResponse({ comparison: true });
     response.primary!.days!.at(-1)!.complete = false;
     response.comparison!.days!.at(-1)!.complete = false;
-    render(DailyProfileBody, { props: { response } });
+    await render(DailyProfileBody, { props: { response } });
 
     await hoverSlot("Glucose", 8);
     await userEvent.keyboard("{Enter}");
 
     const links = page.getByRole("link");
-    await expect.element(links.nth(13)).toHaveTextContent("Part of the day");
-    await expect.element(links.nth(27)).toHaveTextContent("Part of the day");
+    await expect.element(links.nth(13)).toMatchTextContent("Part of the day");
+    await expect.element(links.nth(27)).toMatchTextContent("Part of the day");
     expect(page.getByText("Part of the day").elements()).toHaveLength(2);
   });
 
   it("hides every series the response withholds from a caller with glucose access only", async () => {
-    render(DailyProfileBody, {
+    await render(DailyProfileBody, {
       props: { response: profileResponse({ scopes: ["glucose.read", "reports.read"] }) },
     });
 
@@ -255,10 +251,33 @@ describe("DailyProfileBody", () => {
     await expect.element(page.getByRole("switch", { name: "Manual temp" })).toBeDisabled();
   });
 
+  it("keeps the glucose panel, and says the range has no readings", async () => {
+    const response = profileResponse();
+    for (const slot of response.primary!.slots!) slot.glucose = undefined;
+    await render(DailyProfileBody, { props: { response } });
+
+    await expect
+      .element(page.getByTestId("loop-analysis-panel-glucose"))
+      .toMatchTextContent("No glucose readings in this range");
+    await expect.element(page.getByRole("slider", { name: "Basal", exact: true })).toBeVisible();
+  });
+
+  it("keeps the glucose panel, and says the access does not include it", async () => {
+    await render(DailyProfileBody, {
+      props: {
+        response: profileResponse({ scopes: ["treatments.read", "therapy.read", "reports.read"] }),
+      },
+    });
+
+    await expect
+      .element(page.getByTestId("loop-analysis-panel-glucose"))
+      .toMatchTextContent("Hidden: your access does not include this data");
+  });
+
   it("reads an unknown count of net loop correction days as no count, not as 0 days", async () => {
     const response = profileResponse();
     response.primary!.summary!.netLoopCorrectionDays = undefined;
-    render(DailyProfileBody, { props: { response } });
+    await render(DailyProfileBody, { props: { response } });
 
     await expect.element(page.getByText("32% of total insulin", { exact: true })).toBeVisible();
     expect(page.getByText(/over 0 days/).elements()).toHaveLength(0);
@@ -267,13 +286,13 @@ describe("DailyProfileBody", () => {
   it("names the days alone when the share of total insulin is unknown, and nothing when both are", async () => {
     const response = profileResponse();
     response.primary!.summary!.netLoopCorrectionTddPercent = undefined;
-    const { unmount } = render(DailyProfileBody, { props: { response } });
+    const { unmount } = await render(DailyProfileBody, { props: { response } });
 
     await expect.element(page.getByText("Over 14 days", { exact: true })).toBeVisible();
     unmount();
 
     response.primary!.summary!.netLoopCorrectionDays = undefined;
-    render(DailyProfileBody, { props: { response } });
+    await render(DailyProfileBody, { props: { response } });
 
     await expect
       .element(page.getByText("Net loop correction", { exact: true }).first())
@@ -282,7 +301,7 @@ describe("DailyProfileBody", () => {
   });
 
   it("keeps treatment series but hides the schedule without therapy access", async () => {
-    render(DailyProfileBody, {
+    await render(DailyProfileBody, {
       props: {
         response: profileResponse({ scopes: ["glucose.read", "treatments.read", "reports.read"] }),
       },
@@ -298,7 +317,7 @@ describe("DailyProfileBody", () => {
   });
 
   it("explains a missing time zone instead of drawing anything", async () => {
-    render(DailyProfileBody, {
+    await render(DailyProfileBody, {
       props: {
         response: {
           primary: { slots: [], days: [] },
@@ -317,7 +336,9 @@ describe("DailyProfileBody", () => {
   });
 
   it("says the ranges were clamped to the last 24 hours", async () => {
-    render(DailyProfileBody, { props: { response: profileResponse({ historyClamped: true }) } });
+    await render(DailyProfileBody, {
+      props: { response: profileResponse({ historyClamped: true }) },
+    });
 
     await expect
       .element(page.getByText(/This page uses only the data from the last 24 hours/))
@@ -325,7 +346,7 @@ describe("DailyProfileBody", () => {
   });
 
   it("says a range that ends before the last 24 hours has no data", async () => {
-    render(DailyProfileBody, {
+    await render(DailyProfileBody, {
       props: {
         response: { ...profileResponse({ historyClamped: true }), rangeOutsideHistory: true },
       },
@@ -338,7 +359,7 @@ describe("DailyProfileBody", () => {
   });
 
   it("names the filters the caller's access made the API ignore", async () => {
-    render(DailyProfileBody, {
+    await render(DailyProfileBody, {
       props: {
         response: { ...profileResponse(), ignoredFilters: ["profileName", "excludeOpenLoop"] },
       },
@@ -349,7 +370,7 @@ describe("DailyProfileBody", () => {
   });
 
   it("tells a keyboard user what Enter and Escape do on this page", async () => {
-    render(DailyProfileBody, { props: { response: profileResponse() } });
+    await render(DailyProfileBody, { props: { response: profileResponse() } });
 
     await expect
       .element(page.getByRole("slider", { name: "Glucose" }))
@@ -361,13 +382,13 @@ describe("DailyProfileBody", () => {
   it("extends the IOB axis below zero to the lowest band", async () => {
     const response = profileResponse();
     for (const slot of response.primary!.slots!) slot.iob = { ...negativeIob };
-    render(DailyProfileBody, { props: { response } });
+    await render(DailyProfileBody, { props: { response } });
 
     expect(Math.min(...(await iobTickValues()))).toBeLessThanOrEqual(-1.5);
   });
 
   it("starts the IOB axis at zero when no band goes below it", async () => {
-    render(DailyProfileBody, { props: { response: profileResponse() } });
+    await render(DailyProfileBody, { props: { response: profileResponse() } });
 
     expect(Math.min(...(await iobTickValues()))).toBe(0);
   });

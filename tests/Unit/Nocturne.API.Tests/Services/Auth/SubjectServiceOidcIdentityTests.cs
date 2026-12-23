@@ -29,9 +29,10 @@ public class SubjectServiceOidcIdentityTests : IDisposable
     {
         _db = TestDbContextFactory.CreateInMemoryContext();
         _service = new SubjectService(
-            new SubjectRepository(_db.AsFactory(), AccountLinkRoutes.Off),
+            new SubjectRepository(_db.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             _audit.Object,
             Mock.Of<IRecoveryCodeService>(),
+            new NoProviderGrants(),
             NullLogger<SubjectService>.Instance,
             _time, Mock.Of<IEmailConfirmedNotifier>()
         );
@@ -130,6 +131,24 @@ public class SubjectServiceOidcIdentityTests : IDisposable
 
     [Fact]
     [Trait("Category", "Unit")]
+    public async Task AttachOidcIdentityAsync_StoresTheIssuerInItsStoredFormSoTheLinkIsFoundByIt()
+    {
+        var subjectId = await SeedSubjectAsync();
+        var providerId = await SeedProviderAsync();
+
+        var (outcome, _) = await _service.AttachOidcIdentityAsync(
+            subjectId, providerId, "ext-sub-1", "https://issuer.example/", null, emailVerified: false);
+
+        outcome.Should().Be(OidcLinkOutcome.Created);
+        (await _service.FindFromOidcAsync("ext-sub-1", "https://issuer.example"))!.Id.Should().Be(subjectId);
+        var again = await _service.AttachOidcIdentityAsync(
+            subjectId, providerId, "ext-sub-1", " https://issuer.example// ", null, emailVerified: false);
+        again.Outcome.Should().Be(OidcLinkOutcome.AlreadyLinkedToSelf);
+        (await _db.SubjectOidcIdentities.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
     public async Task AttachOidcIdentityAsync_WhenAlreadyLinkedToSameSubject_ReturnsIdempotent()
     {
         var subjectId = await SeedSubjectAsync();
@@ -146,6 +165,7 @@ public class SubjectServiceOidcIdentityTests : IDisposable
         row.LastUsedAt.Should().NotBeNull();
         row.Email.Should().Be("new@x");
 
+        (await _db.AuthAuditLog.CountAsync()).Should().Be(0, "the link was there already");
         var count = await _db.SubjectOidcIdentities.CountAsync();
         count.Should().Be(1);
     }
@@ -168,6 +188,82 @@ public class SubjectServiceOidcIdentityTests : IDisposable
         var rows = await _db.SubjectOidcIdentities.AsNoTracking().ToListAsync();
         rows.Should().HaveCount(1);
         rows[0].SubjectId.Should().Be(subjectA);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task AttachOidcIdentityAsync_RecordsTheLinkOnTheTenantAndWithTheMethodItIsGiven()
+    {
+        var subjectId = await SeedSubjectAsync();
+        var providerId = await SeedProviderAsync();
+        var tenantId = Guid.CreateVersion7();
+
+        var (_, identityId) = await _service.AttachOidcIdentityAsync(
+            subjectId, providerId, "ext-sub-1", "https://issuer.example", null, emailVerified: false,
+            audit: new OidcLinkAudit(tenantId, OidcIdentityAuditMethod.Recovery));
+
+        ShouldRecordTheLink(await _db.AuthAuditLog.AsNoTracking().SingleAsync(), subjectId, tenantId, identityId, providerId);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task TakeUnclaimedOidcIdentityAsync_RecordsTheLinkOnTheTenantAndWithTheMethodItIsGiven()
+    {
+        // The take opens a serializable transaction, which the InMemory provider has not.
+        using var sqlite = TestDbContextFactory.CreateSqliteWithTenant(Guid.CreateVersion7());
+        var (holder, taker, providerId, tenantId) =
+            (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        await using (var seed = sqlite.CreateContext())
+        {
+            seed.Subjects.Add(new SubjectEntity { Id = holder, Name = "Holder", IsActive = true });
+            seed.Subjects.Add(new SubjectEntity { Id = taker, Name = "Taker", IsActive = true });
+            seed.OidcProviders.Add(new OidcProviderEntity
+            {
+                Id = providerId,
+                Name = "Keycloak",
+                IssuerUrl = "https://issuer.example",
+                ClientId = "nocturne",
+                IsEnabled = true,
+            });
+            seed.SubjectOidcIdentities.Add(new SubjectOidcIdentityEntity
+            {
+                Id = Guid.CreateVersion7(),
+                SubjectId = holder,
+                ProviderId = providerId,
+                OidcSubjectId = "ext-sub-1",
+                Issuer = "https://issuer.example",
+                LinkedAt = DateTime.UtcNow,
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        await using var context = sqlite.CreateContext();
+        var service = new SubjectService(
+            new SubjectRepository(context.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
+            _audit.Object,
+            Mock.Of<IRecoveryCodeService>(),
+            new NoProviderGrants(),
+            NullLogger<SubjectService>.Instance,
+            _time, Mock.Of<IEmailConfirmedNotifier>());
+
+        var takenId = await service.TakeUnclaimedOidcIdentityAsync(
+            taker, "ext-sub-1", "https://issuer.example", null, emailVerified: false,
+            new OidcLinkAudit(tenantId, OidcIdentityAuditMethod.Recovery));
+
+        takenId.Should().NotBeNull();
+        await using var db = sqlite.CreateContext();
+        ShouldRecordTheLink(
+            await db.AuthAuditLog.AsNoTracking().SingleAsync(a => a.EventType == AuthAuditEventType.OidcIdentityLinked), taker, tenantId, takenId, providerId);
+    }
+
+    private static void ShouldRecordTheLink(
+        AuthAuditLogEntity row, Guid subjectId, Guid tenantId, Guid? identityId, Guid providerId)
+    {
+        row.EventType.Should().Be(AuthAuditEventType.OidcIdentityLinked);
+        row.TargetSubjectId.Should().Be(subjectId);
+        row.TenantId.Should().Be(tenantId);
+        row.DetailsJson.Should().Be(
+            $$"""{"identityId":"{{identityId}}","providerId":"{{providerId}}","method":"recovery"}""");
     }
 
     // -- AttachSetupOwnerOidcIdentityAsync ---------------------------------------
@@ -200,6 +296,27 @@ public class SubjectServiceOidcIdentityTests : IDisposable
         outcome.Should().Be(OidcLinkOutcome.Created);
         (await _db.SubjectOidcIdentities.AsNoTracking().SingleAsync()).SubjectId.Should().Be(subjectId);
         (await SetupOwnerRecordAsync(tenantId)).Should().BeNull();
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task AttachSetupOwnerOidcIdentityAsync_WithAVerifiedEmail_ConfirmsItOnTheSubject()
+    {
+        var subjectId = Guid.CreateVersion7();
+        var tenantId = Guid.CreateVersion7();
+        var subjects = new Mock<ISubjectRepository>();
+        subjects.Setup(s => s.AddSetupOwnerOidcIdentityAsync(tenantId, It.IsAny<NewSubjectOidcIdentity>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Guid.CreateVersion7());
+        var service = new SubjectService(
+            subjects.Object, _audit.Object, Mock.Of<IRecoveryCodeService>(), Mock.Of<IOidcProviderGrantService>(), NullLogger<SubjectService>.Instance,
+            _time, Mock.Of<IEmailConfirmedNotifier>());
+
+        var outcome = await service.AttachSetupOwnerOidcIdentityAsync(
+            tenantId, subjectId, Guid.CreateVersion7(), "ext-sub-1", "https://issuer.example", "owner@example.test", emailVerified: true);
+
+        outcome.Should().Be(OidcLinkOutcome.Created);
+        subjects.Verify(s => s.SetConfirmedEmailAsync(
+            subjectId, "owner@example.test", It.IsAny<DateTime>(), EmailReplacement.None, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

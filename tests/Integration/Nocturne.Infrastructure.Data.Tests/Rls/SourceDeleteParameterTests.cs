@@ -30,10 +30,7 @@ public class SourceDeleteParameterTests(RlsCompletenessFixture fx)
         await conn.PinTenantAsync(tenant);
 
         var recorder = new ParameterRecorder();
-        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(recorder)
-            .Options) { TenantId = tenant };
+        await using var ctx = TestContexts.ContextOver(conn, tenant, recorder);
         (await ctx.LinkedRecords.CountAsync(l => l.IsPrimary && l.DataSource == "source-a")).Should().Be(Groups);
         recorder.Statements.Clear();
 
@@ -104,8 +101,12 @@ public class SourceDeleteParameterTests(RlsCompletenessFixture fx)
             return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
         }
 
+        /// <remarks>The audit summary's insert binds one parameter per column, whatever the source's size.</remarks>
         private void Record(DbCommand command)
         {
+            if (command.CommandText.Contains("INSERT INTO mutation_audit_log"))
+                return;
+
             Statements.Add(command.CommandText);
             MaxParameters = Math.Max(MaxParameters, command.Parameters.Count);
         }

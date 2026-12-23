@@ -11,7 +11,6 @@
     CardTitle,
   } from "#lib/components/ui/card/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
-  import { Badge } from "#lib/components/ui/badge/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
@@ -32,6 +31,7 @@
     cancelResetJob,
   } from "#lib/api/generated/connectorAdmins.generated.remote.js";
   import {
+    ConnectionStatus,
     ConnectorResetConnectorState,
     ConnectorResetJobState,
     type TenantDto,
@@ -39,6 +39,8 @@
     type ConnectorResetJobStatus,
   } from "#lib/api/index.js";
   import { fresh } from "#lib/api/fresh-query.js";
+  import ConnectionStatusLabel from "#lib/components/connectors/ConnectionStatusLabel.svelte";
+  import { syncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
 
   // Tenant list (platform admin)
   let tenants = $state<TenantDto[]>([]);
@@ -375,11 +377,7 @@
               <div class="flex items-center justify-between">
                 <div class="flex items-center gap-2 font-medium">
                   {c.connectorName}
-                  {#if c.isHealthy}
-                    <Badge variant="secondary">Healthy</Badge>
-                  {:else}
-                    <Badge variant="destructive">Unhealthy</Badge>
-                  {/if}
+                  <ConnectionStatusLabel status={c.status} />
                 </div>
                 {#if progress}
                   {#if progress.state === ConnectorResetConnectorState.Succeeded}
@@ -409,11 +407,11 @@
                   {formatTimestamp(c.lastSyncAttempt)}
                 </div>
               </div>
-              {#if c.lastErrorMessage}
-                <p class="mt-1 text-xs text-destructive">{c.lastErrorMessage}</p>
+              {#if c.lastErrorReason || c.status === ConnectionStatus.Error}
+                <p class="mt-1 text-xs text-destructive">{syncReasonText(c.lastErrorReason)}</p>
               {/if}
-              {#if progress?.message}
-                <p class="mt-1 text-xs">{progress.message}</p>
+              {#if progress?.reason}
+                <p class="mt-1 text-xs">{syncReasonText(progress.reason)}</p>
               {/if}
             </div>
           {/each}

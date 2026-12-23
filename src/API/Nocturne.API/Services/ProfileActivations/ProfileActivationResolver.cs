@@ -46,6 +46,14 @@ internal sealed class ProfileActivationResolver : IProfileActivationResolver
             : null;
     }
 
+    public async Task<ResolvedProfileActivation?> GetPermanentAtAsync(long timeMills, CancellationToken ct = default)
+    {
+        var eligible = await EligibleAsync(timeMills, timeMills, ct);
+        return ProfileActivationSelection.At([.. eligible.Where(a => !a.IsTemporary)], timeMills) is { } active
+            ? await ResolveAsync(active, timeMills, ct)
+            : null;
+    }
+
     /// <inheritdoc />
     /// <remarks>
     /// A read that returns <see cref="MaxActivationsPerRead"/> rows may have dropped the oldest, so its

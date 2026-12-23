@@ -3,6 +3,8 @@ using Nocturne.Core.Clinical.Schedules;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Profiles.Resolvers;
 
@@ -54,6 +56,10 @@ internal sealed class TargetRangeResolver : ITargetRangeResolver
         => ResolveRangeAsync(timeMills, specProfile, ct);
 
     public async Task<(double Low, double High)?> FindBGTargetRangeAsync(
+        long timeMills, string? specProfile = null, CancellationToken ct = default) =>
+        await FindBGTargetEntryAsync(timeMills, specProfile, ct) is { } entry ? (entry.Low, entry.High) : null;
+
+    public async Task<TargetRangeEntry?> FindBGTargetEntryAsync(
         long timeMills, string? specProfile = null, CancellationToken ct = default)
     {
         var schedule = await ActiveSchedule.ResolveAsync(
@@ -61,7 +67,51 @@ internal sealed class TargetRangeResolver : ITargetRangeResolver
             s => s.Entries, s => s.Targets, _therapyRepo, _patientRecordRepo, ct);
         return schedule is null
             ? null
-            : ScheduleResolution.FindRangeAtTime(schedule.Entries, schedule.SecondsFromMidnight);
+            : ScheduleResolution.FindRangeEntryAtTime(schedule.Entries, schedule.SecondsFromMidnight);
+    }
+
+    public async Task<DateTime> BGTargetHoldsUntilAsync(DateTime at, CancellationToken ct = default)
+    {
+        var from = at.ToMills();
+        var until = from + MaxHoldMills;
+        if ((await _activeProfileResolver.GetProfileSpansForRangeAsync(from, until, ct)).FirstOrDefault() is not { } span)
+            return until.ToUtcDateTime();
+        until = Math.Min(until, span.EndMills ?? until);
+
+        var settings = await _versions.GetVersionsAsync(_therapyRepo, span.ProfileName, ct);
+        until = FirstCut(settings, from, until);
+        TargetRangeSchedule? stored = null;
+        if (span.Schedules is null)
+        {
+            var schedules = await _versions.GetVersionsAsync(_repo, span.ProfileName, ct);
+            until = FirstCut(schedules, from, until);
+            stored = ProfileVersionCache.ActiveAt(schedules, from.ToUtcDateTime());
+        }
+
+        if (ActiveSchedule.EntriesOf(span.Schedules, stored, s => s.Entries, s => s.Targets) is not { Count: > 1 } entries)
+            return until.ToUtcDateTime();
+
+        var shift = ActiveSchedule.ShiftedMills(0, span.Adjustment);
+        var timezone = ActiveSchedule.TimezoneAt(
+            await _versions.GetPatientTimezoneAsync(_patientRecordRepo, ct), span.Schedules?.Timezone, settings, from);
+        return (ScheduleResolution.RangeEntryHoldsUntil(
+            entries, from + shift, until + shift, TimeZoneHelper.GetTimeZoneInfoFromId(timezone)) - shift).ToUtcDateTime();
+    }
+
+    private const long MaxHoldMills = TimeSpan.MillisecondsPerDay;
+
+    private static long FirstCut<TRecord>(TRecord[] versions, long from, long until)
+        where TRecord : class, IV4Record =>
+        ProfileVersionCache.Slice(versions, from, until).Select(slice => slice.EndMills).DefaultIfEmpty(until).First();
+
+    public async Task<TargetRangeSchedule?> FindPermanentScheduleAsync(long timeMills, CancellationToken ct = default)
+    {
+        var (profileName, active) = await _activeProfileResolver.GetPermanentActiveAtAsync(timeMills, ct);
+        var entries = await ActiveSchedule.EntriesAsync(
+            timeMills.ToUtcDateTime(), profileName, active?.Schedules, _repo, _versions, s => s.Entries, s => s.Targets, ct);
+        return entries is { Count: > 0 }
+            ? new TargetRangeSchedule { ProfileName = profileName, Entries = ActiveSchedule.Shifted(entries, active?.Scaling) }
+            : null;
     }
 
     private async Task<(double Low, double High)> ResolveRangeAsync(

@@ -58,14 +58,14 @@ public class SleepSessionAnnouncementTests : IDisposable
     {
         var app = matches ? App : OtherApp;
         var changes = new ReadAtPublishRecordChanges<int>(LiveSessions);
-        var repository = new SleepSessionRepository(_db.ContextFactory.AsNocturneFactory(), changes: changes);
+        var repository = new SleepSessionRepository(_db.ContextFactory.AsNocturneFactory(), changes: changes, time: TimeProvider.System);
 
         var written = write switch
         {
             "purge" => await repository.PurgeSourceAppAsync(SleepSource.Google, app),
             "retire" => await repository.RetireAsync(SleepSource.Google, app, [_session], End),
             "delete" => await repository.DeleteSourceAppAsync(
-                SleepSource.Google, app, new Mock<IAuditContext>().Object, "data_source=google-health-connector"),
+                SleepSource.Google, app, new TestAuditActor(), "data_source=google-health-connector"),
             _ => throw new ArgumentOutOfRangeException(nameof(write)),
         };
 

@@ -8,20 +8,23 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// Repository for <see cref="BasalInjection"/> records representing discrete basal insulin doses.
 /// </summary>
 /// <remarks>
-/// Extends <see cref="IV4Repository{T}"/> with sync-identifier lookup and deletion to support
+/// Extends <see cref="ILegacyKeyedRepository{TRecord}"/> with sync-identifier lookup and deletion to support
 /// idempotent ingestion of records originating from external data sources.
 /// </remarks>
 /// <seealso cref="BasalInjection"/>
-/// <seealso cref="IV4Repository{T}"/>
+/// <seealso cref="ILegacyKeyedRepository{TRecord}"/>
 public interface IBasalInjectionRepository
-    : IV4Repository<BasalInjection>, IDeviceAttributedRepository<BasalInjection>,
-      IBulkCreateRepository<BasalInjection>, ISyncKeyedRepository<BasalInjection>
+    : ILegacyKeyedRepository<BasalInjection>, IDeviceAttributedRepository<BasalInjection>,
+      ISyncKeyedRepository<BasalInjection>
 {
     /// <summary>Delete <see cref="BasalInjection"/> records matching the given data source and sync identifier.</summary>
     /// <param name="dataSource">The external data source name.</param>
     /// <param name="syncIdentifier">The external sync identifier (e.g., UUID from the uploading system).</param>
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>As <see cref="DeleteBySyncIdentifierAsync"/>: basal injections are not deduplicated, so no copy is linked to one.</summary>
+    Task<int> WithdrawBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>Find a single <see cref="BasalInjection"/> matching the given data source and sync identifier.</summary>
     /// <param name="dataSource">The external data source name.</param>

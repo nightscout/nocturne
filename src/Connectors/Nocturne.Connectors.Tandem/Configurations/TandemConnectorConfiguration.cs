@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Constants;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Constants;
@@ -19,6 +20,7 @@ namespace Nocturne.Connectors.Tandem.Configurations;
     ConnectorCategory.Pump,
     "Import t:slim X2 / Mobi pump data (boluses, basal, CGM, alarms, profiles) from Tandem Source",
     "Tandem Source",
+    Manufacturer = "tandem", Relay = false,
     SupportsHistoricalSync = true,
     SupportsManualSync = true,
     DefaultActiveThresholdMinutes = 180,
@@ -84,4 +86,14 @@ public class TandemConnectorConfiguration : BaseConnectorConfiguration
     /// </summary>
     [ConnectorProperty(ConnectorPropertyKey.TimeZoneId)]
     public string? TimeZoneId { get; set; }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Only with no zone or offset of its own (<see cref="EventParser.TandemTimeResolver.NeedsTenantZone"/>),
+    /// from where a first sync starts.
+    /// </remarks>
+    public override DateTime? TimelineReadFrom(DateTime now) =>
+        EventParser.TandemTimeResolver.NeedsTenantZone(TimezoneOffset, TimeZoneId)
+            ? ConnectorRunLimits.InitialSyncFloor(now)
+            : null;
 }

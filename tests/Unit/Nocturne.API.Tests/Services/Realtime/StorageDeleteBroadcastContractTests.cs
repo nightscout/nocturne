@@ -123,7 +123,7 @@ public class StorageDeleteBroadcastContractTests
         var capture = new StorageBroadcastCapture();
 
         await CreateTreatmentSink(capture)
-            .OnDeletedAsync(new Treatment { Id = RecordGuid, EventType = "Meal Bolus" }, CancellationToken.None);
+            .OnServedChangedAsync([], [], [new Treatment { Id = RecordGuid, EventType = "Meal Bolus" }], CancellationToken.None);
 
         Identifier(capture.Delete).Should().Be(MongoObjectId.Coerce(RecordGuid));
         capture
@@ -141,8 +141,8 @@ public class StorageDeleteBroadcastContractTests
         var capture = new StorageBroadcastCapture();
         var sink = CreateTreatmentSink(capture);
 
-        await sink.OnCreatedAsync(treatment, CancellationToken.None);
-        await sink.OnDeletedAsync(treatment, CancellationToken.None);
+        await sink.OnServedChangedAsync([treatment], [], [], CancellationToken.None);
+        await sink.OnServedChangedAsync([], [], [treatment], CancellationToken.None);
 
         Identifier(capture.Delete)
             .Should()
@@ -159,7 +159,7 @@ public class StorageDeleteBroadcastContractTests
         var treatment = new Treatment { Id = RecordGuid, EventType = "Meal Bolus" };
 
         var capture = new StorageBroadcastCapture();
-        await CreateTreatmentSink(capture).OnDeletedAsync(treatment, CancellationToken.None);
+        await CreateTreatmentSink(capture).OnServedChangedAsync([], [], [treatment], CancellationToken.None);
 
         Identifier(capture.Delete).Should().Be(RestIdentifier(treatment));
     }
@@ -227,7 +227,7 @@ public class StorageDeleteBroadcastContractTests
         var capture = new StorageBroadcastCapture();
 
         await CreateTreatmentSink(capture)
-            .OnCreatedAsync(new Treatment { Id = RecordGuid, EventType = "Meal Bolus", Carbs = 30 }, CancellationToken.None);
+            .OnServedChangedAsync([new Treatment { Id = RecordGuid, EventType = "Meal Bolus", Carbs = 30 }], [], [], CancellationToken.None);
 
         var doc = capture.Create.GetProperty("doc");
         doc.GetProperty("carbs").GetDouble().Should().Be(30);
@@ -394,10 +394,6 @@ public class StorageDeleteBroadcastContractTests
         public string? CreatedAt { get; set; }
         public long Mills { get; set; }
         public int? UtcOffset { get; set; }
-
-        public Dictionary<string, string?> GetSanitizableFields() => [];
-
-        public void SetSanitizedField(string fieldName, string? sanitizedValue) { }
     }
 
     [Fact]
@@ -453,12 +449,12 @@ public class StorageDeleteBroadcastContractTests
             .Setup(s => s.GetActivityByIdAsync(RecordGuid, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Activity { Id = RecordGuid, Type = "exercise" });
         stateSpans
-            .Setup(s => s.DeleteActivityAsync(RecordGuid, It.IsAny<CancellationToken>()))
+            .Setup(s => s.DeleteActivityAsync(RecordGuid, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<string>)[RecordGuid]);
 
         var capture = new StorageBroadcastCapture();
         await CreateActivityService(capture, stateSpans, new Mock<ISleepService>())
-            .DeleteActivityAsync(RecordGuid, CancellationToken.None);
+            .DeleteActivityAsync(RecordGuid, WriteOrigin.Live, CancellationToken.None);
 
         capture.Delete.GetProperty("colName").GetString().Should().Be("activity");
         Identifier(capture.Delete).Should().Be(RecordGuid);
@@ -477,7 +473,7 @@ public class StorageDeleteBroadcastContractTests
 
         var capture = new StorageBroadcastCapture();
         await CreateActivityService(capture, new Mock<IStateSpanService>(), sleep)
-            .DeleteActivityAsync(RecordGuid, CancellationToken.None);
+            .DeleteActivityAsync(RecordGuid, WriteOrigin.Live, CancellationToken.None);
 
         capture.Delete.GetProperty("colName").GetString().Should().Be("activity");
         Identifier(capture.Delete).Should().Be(RecordGuid);

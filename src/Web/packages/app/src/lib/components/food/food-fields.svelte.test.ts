@@ -67,7 +67,7 @@ function crushedToggles(form: Element) {
 describe("food form fields", () => {
   it("the composer renders every field and edits its draft", async () => {
     const onadd = vi.fn();
-    render(FoodStateHost, {
+    await render(FoodStateHost, {
       Form: Composer,
       formProps: { onadd, onclose: vi.fn() },
     });
@@ -97,7 +97,7 @@ describe("food form fields", () => {
 
   it("the inline editor renders every field and edits its draft", async () => {
     const onsave = vi.fn();
-    render(FoodStateHost, {
+    await render(FoodStateHost, {
       Form: InlineEditor,
       formProps: { food, onsave, oncancel: vi.fn() },
     });
@@ -133,7 +133,7 @@ describe("food energy", () => {
   it("shows stored kilojoules in kilocalories and stores an entry as kilojoules", async () => {
     energyUnit.current = "kcal";
     const onsave = vi.fn();
-    render(FoodStateHost, {
+    await render(FoodStateHost, {
       Form: InlineEditor,
       formProps: { food: { ...food, energy: 1046 }, onsave, oncancel: vi.fn() },
     });
@@ -151,7 +151,7 @@ describe("food energy", () => {
   it("keeps what is typed while the field has focus", async () => {
     energyUnit.current = "kcal";
     const onsave = vi.fn();
-    render(FoodStateHost, {
+    await render(FoodStateHost, {
       Form: InlineEditor,
       formProps: { food: { ...food, energy: 1046 }, onsave, oncancel: vi.fn() },
     });
@@ -170,7 +170,7 @@ describe("food energy", () => {
   it("shows and stores kilojoules unchanged for a kilojoule user", async () => {
     energyUnit.current = "kJ";
     const onsave = vi.fn();
-    render(FoodStateHost, {
+    await render(FoodStateHost, {
       Form: InlineEditor,
       formProps: { food: { ...food, energy: 1046 }, onsave, oncancel: vi.fn() },
     });
@@ -188,7 +188,7 @@ describe("food energy", () => {
   it("saves an energy the user did not touch exactly as stored", async () => {
     energyUnit.current = "kcal";
     const onsave = vi.fn();
-    render(FoodStateHost, {
+    await render(FoodStateHost, {
       Form: InlineEditor,
       formProps: { food: { ...food, energy: 1500 }, onsave, oncancel: vi.fn() },
     });
@@ -209,7 +209,7 @@ describe("add food dialog", () => {
 
   it("renders the food fields once and updates an existing food in kilojoules", async () => {
     energyUnit.current = "kcal";
-    render(AddFoodDialog, {
+    await render(AddFoodDialog, {
       open: true,
       onOpenChange: vi.fn(),
       initialFood: { ...food, energy: 418.4 },
@@ -235,7 +235,7 @@ describe("add food dialog", () => {
   });
 
   it("creates a new food", async () => {
-    render(AddFoodDialog, {
+    await render(AddFoodDialog, {
       open: true,
       onOpenChange: vi.fn(),
       categories: {},
@@ -263,7 +263,7 @@ describe("food form layout", () => {
 
   for (const width of containerWidths) {
     it(`the composer fits a ${width}px container`, async () => {
-      render(FoodStateHost, {
+      await render(FoodStateHost, {
         Form: Composer,
         formProps: { onadd: vi.fn(), onclose: vi.fn() },
         width,
@@ -277,7 +277,7 @@ describe("food form layout", () => {
     });
 
     it(`the inline editor fits a ${width}px container`, async () => {
-      render(FoodStateHost, {
+      await render(FoodStateHost, {
         Form: InlineEditor,
         formProps: { food, onsave: vi.fn(), oncancel: vi.fn() },
         width,

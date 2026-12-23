@@ -86,6 +86,8 @@
 
   function windowDates(status: WrappedAvailability) {
     return {
+      from: dayMonthYearText(parseIsoDate(status.from)),
+      to: dayMonthYearText(parseIsoDate(status.to)),
       opens: dayMonthYearText(parseIsoDate(status.opensOn)),
       closes: dayMonthYearText(parseIsoDate(status.closesOn)),
     };
@@ -101,11 +103,16 @@
     {@const dates = windowDates(status)}
     <WrappedNotice title="Your year in review is not open">
       <p>Your {status.year} review opens on {dates.opens} and stays open until {dates.closes}.</p>
+      <p>It shows your data from {dates.from} to {dates.to}.</p>
     </WrappedNotice>
   {:else if reason === WrappedUnavailableReason.NotEnoughData}
     <WrappedNotice title="Not enough data for a year in review">
-      {#if status.year}
-        <p>A year in review needs at least seven days of glucose readings from {status.year}.</p>
+      {#if status.from && status.to}
+        {@const dates = windowDates(status)}
+        <p>
+          A year in review needs at least seven days of glucose readings from {dates.from} to
+          {dates.to}.
+        </p>
       {:else}
         <p>
           A year in review needs at least seven days of glucose readings from the year it covers.

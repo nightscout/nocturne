@@ -28,7 +28,8 @@ const live = vi.hoisted(() => ({
   fault: () => {},
 }));
 
-vi.mock("$app/navigation", () => ({
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
   goto: vi.fn((url: string) => {
     pageState.url = new URL(url) as typeof pageState.url;
     return Promise.resolve();
@@ -66,7 +67,7 @@ vi.mock("water-ui", async (importOriginal) => {
       ],
     },
   });
-  const module = { catalogueScene: () => donor } as unknown as WasmModule;
+  const module = { catalogueScene: () => donor, defaultSeed: () => 1610 } as unknown as WasmModule;
   const player = {
     get state() {
       return { mode: "live", motion: live.motion } as PlayerState;
@@ -171,7 +172,7 @@ describe("packing list suitcase", () => {
   });
 
   it("replays what is already packed and leaves the reveal to the player", async () => {
-    render(PackingListPage, {});
+    await render(PackingListPage, {});
     await expect.poll(() => live.scenes.length).toBe(1);
     expect(replayedBands(0)).toBe(1);
     expect(hasHardware(sceneEvents(0))).toBe(false);
@@ -183,14 +184,14 @@ describe("packing list suitcase", () => {
       { c: "Supplies", l: "Test strips", q: 2, p: 1 },
       { c: "Clothes", l: "Socks", q: 3, p: 1 },
     ]);
-    render(PackingListPage, {});
+    await render(PackingListPage, {});
     await expect.poll(() => live.scenes.length).toBe(1);
     expect(replayedBands(0)).toBe(2);
     expect(hasHardware(sceneEvents(0))).toBe(true);
   });
 
   it("paints a band for each pack and lifts the lowest on an unpack, on the suitcase's clock", async () => {
-    render(PackingListPage, {});
+    await render(PackingListPage, {});
     await packed("Pen needles").click();
     await expect.poll(() => live.paints.length).toBe(1);
     expect(kinds(lastPaint())).toContain("brush");
@@ -203,7 +204,7 @@ describe("packing list suitcase", () => {
   });
 
   it("puts the hardware on when the list is complete, by packing or by removing what is left", async () => {
-    render(PackingListPage, {});
+    await render(PackingListPage, {});
     await packed("Pen needles").click();
     await packed("Socks").click();
     await expect.poll(() => live.paints.length).toBe(2);
@@ -217,7 +218,7 @@ describe("packing list suitcase", () => {
   });
 
   it("lifts a band when a packed item is removed, and paints nothing when an unpacked one is", async () => {
-    render(PackingListPage, {});
+    await render(PackingListPage, {});
     await removeButton("Pen needles").click();
     await expect.element(removeButton("Pen needles")).not.toBeInTheDocument();
     expect(live.paints).toEqual([]);
@@ -228,7 +229,7 @@ describe("packing list suitcase", () => {
   });
 
   it("glazes the full suitcase for an item added and packed after it was complete", async () => {
-    render(PackingListPage, {});
+    await render(PackingListPage, {});
     await packed("Pen needles").click();
     await packed("Socks").click();
     await expect.poll(() => live.paints.length).toBe(2);
@@ -244,7 +245,7 @@ describe("packing list suitcase", () => {
 
   it("replays a pack made before the scene was built, rather than painting it", async () => {
     live.autoBuild = false;
-    render(PackingListPage, {});
+    await render(PackingListPage, {});
     await packed("Pen needles").click();
     await expect.element(packed("Pen needles")).toBeChecked();
     live.build();
@@ -254,7 +255,7 @@ describe("packing list suitcase", () => {
 
   it("hands over packs made while the player was getting ready once it is", async () => {
     live.autoReady = false;
-    render(PackingListPage, {});
+    await render(PackingListPage, {});
     await expect.poll(() => live.scenes.length).toBe(1);
     await packed("Pen needles").click();
     await expect.element(packed("Pen needles")).toBeChecked();
@@ -266,7 +267,7 @@ describe("packing list suitcase", () => {
   });
 
   it("rebuilds from what is still packed, without painting it twice", async () => {
-    render(PackingListPage, {});
+    await render(PackingListPage, {});
     await packed("Pen needles").click();
     await packed("Pen needles").click();
     await expect.poll(() => live.paints.length).toBe(2);
@@ -282,7 +283,7 @@ describe("packing list suitcase", () => {
 
   it("finishes each paint at once when the player's motion is reduced", async () => {
     live.motion = "reduced";
-    render(PackingListPage, {});
+    await render(PackingListPage, {});
     await expect.poll(() => live.scenes.length).toBe(1);
     await packed("Pen needles").click();
     await expect.poll(() => live.calls).toEqual(["paint", "finishImmediately"]);
@@ -294,7 +295,7 @@ describe("packing list suitcase", () => {
 
     it("seeks the catalogue suitcase's reveal by the share packed, and plays the settle when complete", async () => {
       live.mode = "none";
-      render(PackingListPage, {});
+      await render(PackingListPage, {});
       await expect.poll(() => seeks().at(-1)).toBeCloseTo(PAINT_END / 3, 10);
       await packed("Pen needles").click();
       await expect.poll(() => seeks().at(-1)).toBeCloseTo((PAINT_END * 2) / 3, 10);
@@ -305,7 +306,7 @@ describe("packing list suitcase", () => {
     });
 
     it("takes over at the packed share when the live suitcase fails mid-session, and paints nothing more live", async () => {
-      render(PackingListPage, {});
+      await render(PackingListPage, {});
       await packed("Pen needles").click();
       await expect.poll(() => live.paints.length).toBe(1);
 
@@ -318,7 +319,7 @@ describe("packing list suitcase", () => {
 
     it("shows the plain icon when the catalogue suitcase cannot paint either", async () => {
       live.mode = "none";
-      render(PackingListPage, {});
+      await render(PackingListPage, {});
       await expect.poll(() => spyPlayer.seekTo.mock.calls.length).toBeGreaterThan(0);
       await expect.element(page.getByTestId("packing-icon")).not.toBeInTheDocument();
 
@@ -330,7 +331,7 @@ describe("packing list suitcase", () => {
 
   it("shows the plain icon for an empty list", async () => {
     pageState.url = listUrl([]);
-    render(PackingListPage, {});
+    await render(PackingListPage, {});
 
     await expect.element(page.getByTestId("packing-icon")).toBeInTheDocument();
     // The empty state paints a suitcase of its own; the header's is the one that must go.

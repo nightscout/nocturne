@@ -18,7 +18,7 @@ const props = {
 
 describe("SecurityCredentialCard", () => {
   it("keeps the title as written and does not repeat it in the empty state", async () => {
-    render(SecurityCredentialCard, { ...props, credentials: [] });
+    await render(SecurityCredentialCard, { ...props, credentials: [] });
 
     await expect.element(page.getByText("Authenticator apps")).toBeVisible();
     await expect
@@ -27,18 +27,32 @@ describe("SecurityCredentialCard", () => {
   });
 
   it("names a credential that has no label without the title", async () => {
-    render(SecurityCredentialCard, { ...props, credentials: [{ id: "a" }] });
+    await render(SecurityCredentialCard, { ...props, credentials: [{ id: "a" }] });
 
     await expect.element(page.getByText("Unnamed credential")).toBeVisible();
   });
 
   it("states the maximum once it is reached", async () => {
-    render(SecurityCredentialCard, {
+    await render(SecurityCredentialCard, {
       ...props,
       credentials: [{ id: "a", label: "One" }],
       maxCredentials: 1,
     });
 
     await expect.element(page.getByText("The maximum is 1. You cannot add more.")).toBeVisible();
+  });
+
+  it("gives the reason it was handed for a credential that cannot be removed", async () => {
+    await render(SecurityCredentialCard, {
+      ...props,
+      credentials: [{ id: "a", label: "One" }],
+      canRemove: false,
+      cannotRemoveReason: "Keep at least one passkey.",
+    });
+
+    await expect.element(page.getByText("Keep at least one passkey.")).toBeVisible();
+    await expect
+      .element(page.getByText("You cannot remove your only credential", { exact: false }))
+      .not.toBeInTheDocument();
   });
 });

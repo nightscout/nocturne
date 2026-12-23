@@ -48,7 +48,7 @@ public class TreatmentDecomposerProfileActivationTests : IDisposable
             .ReturnsAsync((Guid?)null);
 
         _decomposer = TreatmentDecomposerDoubles.Stored(
-            _context.AsFactory(), Mock.Of<IDuplicateLinker>(), Mock.Of<IAuditContext>(),
+            _context.AsFactory(), Mock.Of<IDuplicateLinker>(), new TestAuditActor(),
             tempBasal: new Mock<ITempBasalRepository>().AnswersBatchFormsPerRecord().Object,
             devices: deviceService.Object);
     }

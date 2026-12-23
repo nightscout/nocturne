@@ -193,12 +193,14 @@ describe('packingSuitcaseScene', () => {
       calls.push(args);
       return donor;
     },
+    defaultSeed: () => 4242,
   };
   type Doc = { timeline: { total_ticks: number; events: { at_tick: number; op: unknown }[] } };
 
-  it('borrows the catalogue suitcase in dusk', () => {
-    packingSuitcaseScene(module, 120, 120, { packed: ['clothes'], unpacked: 2 });
-    expect(calls.at(-1)?.slice(0, 3)).toEqual(['suitcase', 0, 'dusk']);
+  it('borrows the catalogue suitcase in dusk, on the engine default seed', () => {
+    const { sceneJson } = packingSuitcaseScene(module, 120, 120, { packed: ['clothes'], unpacked: 2 });
+    expect(calls.at(-1)?.slice(0, 3)).toEqual(['suitcase', 4242, 'dusk']);
+    expect((JSON.parse(sceneJson) as { id: string }).id).toBe('packing-suitcase-4242-1');
   });
 
   it('sizes the grid to the canvas, up to the grid the strokes were tuned on', () => {
@@ -240,7 +242,7 @@ describe('packingSuitcaseScene', () => {
   });
 
   it('refuses a donor without the pigments it paints with', () => {
-    const noShadow = { catalogueScene: () => donor.replace('"shadow"', '"other"') };
+    const noShadow = { catalogueScene: () => donor.replace('"shadow"', '"other"'), defaultSeed: () => 4242 };
     expect(() => packingSuitcaseScene(noShadow, 120, 120, { packed: [], unpacked: 1 })).toThrow(/shadow/);
   });
 

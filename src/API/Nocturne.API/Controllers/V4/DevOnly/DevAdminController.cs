@@ -19,6 +19,7 @@ using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -265,8 +266,7 @@ public class DevAdminController : ControllerBase
                     Dictionary<string, string>? plaintext = null;
                     try
                     {
-                        var encrypted = JsonSerializer.Deserialize<Dictionary<string, string>>(
-                            c.SecretsJson, JsonOptions) ?? [];
+                        var encrypted = SecretMap.Parse(c.SecretsJson);
                         if (encrypted.Count > 0 && _encryption.IsConfigured)
                             plaintext = _encryption.DecryptSecrets(encrypted);
                         else if (encrypted.Count > 0)
@@ -274,10 +274,10 @@ public class DevAdminController : ControllerBase
                                 "Encryption not configured; skipping secret decryption for connector {Id}",
                                 c.Id);
                     }
-                    catch (Exception ex)
+                    catch (JsonException ex)
                     {
                         _logger.LogWarning(ex,
-                            "Failed to decrypt secrets for connector config {Id}", c.Id);
+                            "Stored secrets for connector config {Id} are not valid JSON", c.Id);
                     }
 
                     return new ConnectorConfigSnapshotDto
@@ -286,7 +286,7 @@ public class DevAdminController : ControllerBase
                         TenantId = c.TenantId,
                         ConnectorName = c.ConnectorName,
                         ConfigurationJson = ConnectorAddressStore
-                            .Reveal(_encryption, c.ConfigurationJson, c.EncryptedAddressesJson, out _).RootElement.GetRawText(),
+                            .Reveal(_encryption, ConnectorAddresses.Of(c.ConnectorName), c.ConfigurationJson, c.EncryptedAddressesJson, out _).RootElement.GetRawText(),
                         SecretsPlaintext = plaintext,
                         SchemaVersion = c.SchemaVersion,
                         LastModified = c.LastModified,
@@ -296,6 +296,7 @@ public class DevAdminController : ControllerBase
                         LastSyncAttempt = c.LastSyncAttempt,
                         LastSuccessfulSync = c.LastSuccessfulSync,
                         LastErrorMessage = c.LastErrorMessage,
+                        LastErrorReason = c.LastErrorReason,
                         LastErrorAt = c.LastErrorAt,
                         IsHealthy = c.IsHealthy,
                     };
@@ -346,6 +347,12 @@ public class DevAdminController : ControllerBase
             var allPasskeyDtos = snapshot.Tenants.SelectMany(t => t.PasskeyCredentials).ToList();
             var allSubjectIds = allSubjectDtos.Select(s => s.Id).Distinct().ToList();
             var allPasskeyIds = allPasskeyDtos.Select(p => p.Id).Distinct().ToList();
+
+            await DevSnapshotMemberships.LockMembersAsync(
+                db,
+                snapshot.Tenants.Select(t => t.Tenant.Id),
+                snapshot.Tenants.SelectMany(t => t.Members).Select(m => (m.TenantId, m.SubjectId)),
+                token);
 
             // Phase 1: Per-tenant scoped cleanup (must happen before subject deletion to avoid FK violations)
             foreach (var ts in snapshot.Tenants)
@@ -548,18 +555,23 @@ public class DevAdminController : ControllerBase
                         }
                     }
 
+                    using var configuration = JsonDocument.Parse(c.ConfigurationJson);
+                    var (configurationJson, encryptedAddressesJson) = ConnectorAddressStore.Seal(
+                        _encryption, ConnectorAddresses.Of(c.ConnectorName), configuration);
                     db.ConnectorConfigurations.Add(new()
                     {
                         Id = c.Id,
                         TenantId = c.TenantId,
                         ConnectorName = c.ConnectorName,
-                        ConfigurationJson = c.ConfigurationJson,
+                        ConfigurationJson = configurationJson,
+                        EncryptedAddressesJson = encryptedAddressesJson,
                         SecretsJson = secretsJson,
                         SchemaVersion = c.SchemaVersion,
                         ModifiedBy = c.ModifiedBy,
                         LastSyncAttempt = c.LastSyncAttempt,
                         LastSuccessfulSync = c.LastSuccessfulSync,
                         LastErrorMessage = c.LastErrorMessage,
+                        LastErrorReason = c.LastErrorReason,
                         LastErrorAt = c.LastErrorAt,
                         IsHealthy = c.IsHealthy,
                     });
@@ -698,7 +710,8 @@ public class DevAdminController : ControllerBase
                     c.ConnectorName,
                     c.IsHealthy,
                     c.LastSuccessfulSync,
-                    c.LastErrorMessage))
+                    c.LastErrorMessage,
+                    c.LastErrorReason))
                 .ToListAsync(ct);
 
             var latestEntry = await db.SensorGlucose
@@ -808,6 +821,7 @@ public class DevAdminController : ControllerBase
             // Phase 1: Clean existing scoped data for this tenant
             await db.PinTenantAsync(id, token);
 
+            await DevSnapshotMemberships.LockMembersAsync(db, [id], snapshot.Members.Select(m => (id, m.SubjectId)), token);
             await DevSnapshotMemberships.RemoveMembersOfTenantAsync(db, id, token);
 
             var existingRoles = await db.TenantRoles.Where(r => r.TenantId == id).ToListAsync(token);
@@ -963,13 +977,20 @@ public class DevAdminController : ControllerBase
                     }
                 }
 
+                using var configuration = JsonDocument.Parse(c.ConfigurationJson);
+                var (configurationJson, encryptedAddressesJson) = ConnectorAddressStore.Seal(
+                    _encryption, ConnectorAddresses.Of(c.ConnectorName), configuration);
                 db.ConnectorConfigurations.Add(new()
                 {
                     Id = Guid.CreateVersion7(), TenantId = id, ConnectorName = c.ConnectorName,
-                    ConfigurationJson = c.ConfigurationJson, SecretsJson = secretsJson,
+                    ConfigurationJson = configurationJson, EncryptedAddressesJson = encryptedAddressesJson,
+                    SecretsJson = secretsJson,
                     SchemaVersion = c.SchemaVersion, ModifiedBy = c.ModifiedBy,
                     LastSyncAttempt = c.LastSyncAttempt, LastSuccessfulSync = c.LastSuccessfulSync,
-                    LastErrorMessage = c.LastErrorMessage, LastErrorAt = c.LastErrorAt, IsHealthy = c.IsHealthy,
+                    LastErrorMessage = c.LastErrorMessage,
+                    LastErrorReason = c.LastErrorReason,
+                    LastErrorAt = c.LastErrorAt,
+                    IsHealthy = c.IsHealthy,
                 });
             }
 
@@ -1091,14 +1112,8 @@ public class DevAdminController : ControllerBase
         var tokens = await sessionService.IssueSessionAsync(
             subjectResult.Subject.Id, sessionContext, ct);
 
-        var baseDomain = baseDomainOptions.Value.BaseDomain;
-        string? url = null;
-        string? loginLink = null;
-        if (!string.IsNullOrEmpty(baseDomain))
-        {
-            url = $"https://{tenant.Slug}.{baseDomain}";
-            loginLink = $"{url}/api/v4/dev-only/auth/login?redirect=%2F";
-        }
+        var url = baseDomainOptions.Value.TenantOrigin(tenant.Slug);
+        var loginLink = LoginLink(url);
 
         return Ok(new DevSeedTenantResponse(
             tenant.Id,
@@ -1113,6 +1128,9 @@ public class DevAdminController : ControllerBase
             seeded?.SleepSessions ?? 0,
             seeded));
     }
+
+    internal static string? LoginLink(string? tenantOrigin) =>
+        tenantOrigin is null ? null : $"{tenantOrigin}/api/v4/dev-only/auth/login?redirect=%2F";
 
     // ── Sample data ─────────────────────────────────────────────────────────
 
@@ -1257,7 +1275,7 @@ public class DevAdminController : ControllerBase
     /// </summary>
     private async Task EnsureMemberAsync(
         Guid tenantId, Guid subjectId, List<Guid> roleIds, string? label, CancellationToken ct) =>
-        _ = await _tenantService.AddMemberAsync(tenantId, subjectId, roleIds, label: label, ct: ct);
+        _ = await _tenantService.AddMemberAsync(tenantId, subjectId, roleIds, caller: null, label: label, ct: ct);
 
     /// <summary>
     /// 400 for a rejected slug, with up to three valid alternatives so callers
@@ -1332,4 +1350,5 @@ public record DevConnectorSummaryDto(
     string Name,
     bool IsHealthy,
     DateTime? LastSuccessfulSync,
-    string? LastError);
+    string? LastError,
+    ConnectorSyncReason? LastErrorReason);

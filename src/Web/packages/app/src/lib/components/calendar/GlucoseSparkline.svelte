@@ -12,27 +12,32 @@
   import { Axis, Chart, Rect, Svg } from "layerchart";
   import { scaleTime } from "d3-scale";
   import { partialView, setGlucoseChartContext } from "@nocturne/charts";
-  import { computeTrackLayout } from "@nocturne/charts/core";
+  import { computeTrackLayout, glucoseAxisMax, highestGlucose } from "@nocturne/charts/core";
   import { GlucoseTrack, ThresholdRules } from "@nocturne/charts";
   import { ChartAreaMode, ChartColorMode, type ChartThresholdsDto } from "@nocturne/api-client";
   import { resolveChartThresholds } from "@nocturne/charts/core";
   import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
+  import type { SparklineEntry } from "#lib/components/calendar/sparkline-entry.js";
   import { hourLabel } from "#lib/utils/formatting.js";
 
   interface Props {
-    /** Glucose entries for the day: { mills, mgdl } */
-    entries: Array<{ mills: number; mgdl: number }>;
+    /** Glucose entries for the day */
+    entries: SparklineEntry[];
     /**
      * The calendar day in Unix milliseconds: its start and its exclusive end, the next local
      * midnight
      */
     day?: { startMills: number; endMills: number };
     /**
-     * Overrides the realtime store's tenant thresholds; the glucose cut-points fall back to the
-     * shared set when neither is present. A ceiling it lacks is the tenant's, and no curve is drawn
-     * until there is one.
+     * Overrides the realtime store's tenant thresholds. While neither is known the trace draws in
+     * one neutral colour, with no range and no threshold lines.
      */
     thresholds?: ChartThresholdsDto | null;
+    /**
+     * The top of the glucose axis in mg/dL, for a parent that draws several of these on one scale.
+     * Absent, it is `glucoseAxisMax` over `entries` and the very-high cut.
+     */
+    ceiling?: number | null;
     /**
      * Adds the glucose axis, the time axis and the threshold lines, for a trace read on its own
      * rather than as a thumbnail.
@@ -42,22 +47,24 @@
     rangeBand?: boolean;
   }
 
-  let { entries, day, thresholds: supplied, detailed = false, rangeBand = false }: Props = $props();
+  let {
+    entries,
+    day,
+    thresholds: supplied,
+    ceiling,
+    detailed = false,
+    rangeBand = false,
+  }: Props = $props();
 
   const tenantThresholds = tenantChartThresholds();
   const thresholds = $derived(
-    supplied
-      ? {
-          ...resolveChartThresholds(supplied),
-          glucoseYMax: supplied.glucoseYMax || tenantThresholds.current.glucoseYMax,
-        }
-      : tenantThresholds.current
+    supplied ? resolveChartThresholds(supplied) : tenantThresholds.current
   );
 
   const glucoseData = $derived(
     entries
       .filter((e) => e.mgdl > 0)
-      .map((e) => ({ time: new Date(e.mills), sgv: e.mgdl, color: "" }))
+      .map((e) => ({ time: new Date(e.mills), sgv: e.mgdl, startsRun: e.startsRun, color: "" }))
       .sort((a, b) => a.time.getTime() - b.time.getTime())
   );
 
@@ -88,7 +95,11 @@
     },
   });
 
-  const glucoseYMax = $derived(thresholds.glucoseYMax);
+  const glucoseYMax = $derived(
+    ceiling !== undefined
+      ? ceiling
+      : glucoseAxisMax(highestGlucose(glucoseData.map((p) => p.sgv)), thresholds?.veryHigh)
+  );
 
   const layout = $derived(
     glucoseYMax === null
@@ -111,7 +122,7 @@
       },
       get layout() {
         if (layout === null) {
-          throw new Error("The sparkline has no layout until the glucose ceiling arrives");
+          throw new Error("The sparkline has no layout without readings");
         }
         return layout;
       },
@@ -129,15 +140,17 @@
       xScale={scaleTime()}
       {xDomain}
       yDomain={[0, glucoseYMax]}
-      padding={detailed
-        ? { top: 8, bottom: 20, left: 32, right: 8 }
-        : { top: 1, bottom: 1, left: 1, right: 1 }}
+      padding={
+        detailed
+          ? { top: 8, bottom: 20, left: 32, right: 8 }
+          : { top: 1, bottom: 1, left: 1, right: 1 }
+      }
     >
       {#snippet children({ context })}
         {((chartHeight = context.height), "")}
         <Svg>
           {#if chartHeight > 0}
-            {#if rangeBand}
+            {#if rangeBand && thresholds}
               {@const top = context.yScale(layout.glucose.scale(thresholds.high))}
               <Rect
                 x={0}

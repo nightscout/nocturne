@@ -1,4 +1,5 @@
 import {
+  ConnectorSyncReason,
   GoogleHealthCategoryKind,
   GoogleHealthFound,
   GoogleHealthSyncPhase,
@@ -6,63 +7,75 @@ import {
   type GoogleHealthDataTypeStatus,
   type GoogleHealthStatus,
 } from "#lib/api/index.js";
+import { knownSyncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
 import { plural } from "#lib/utils/plural.js";
 import {
   isGoogleHealthErrorCode,
   type GoogleHealthErrorCode,
 } from "#lib/connectors/google-health-error-codes.js";
 
-const errorMessages: Record<GoogleHealthErrorCode, string> = {
-  configure_first: "Connect Google Health first.",
-  platform_not_configured: "Google Health is not enabled on this Nocturne server.",
-  client_changed:
-    "This server's Google client has changed since you connected. Connect Google Health again. Nocturne keeps your imported data.",
+/** The sentences for the codes a page or request check raises, which no health write ever stores. */
+const pageErrorMessages = {
   invalid_configuration: "Check the import start date.",
-  invalid_callback:
-    "Google rejected this server's redirect URI. Ask your Nocturne operator to check the Google Health setup.",
-  invalid_client_credentials:
-    "Google rejected this server's Google client. Ask your Nocturne operator to check the Google Health setup.",
-  oauth_scope_configuration: "Google rejected a requested Health scope.",
-  oauth_request_invalid: "Google rejected the OAuth request.",
-  invalid_token_response: "Google did not return a usable session.",
   preview_required: "Review and save the available data types before importing.",
   no_types_selected: "Select at least one data type before starting an import.",
   disconnect_first: "Disconnect Google Health first.",
-  account_mismatch: "This is a different Google account. Purge the old import before switching.",
-  expired_signin: "The sign-in attempt expired. Start again.",
-  offline_access_required: "Google did not grant background access. Revoke access and reconnect.",
-  partial_consent: "Not every requested permission was granted.",
-  permission_denied: "Google denied access.",
-  reconnect_required: "Google access expired or was revoked. Reconnect.",
-  rate_limited: "Google's request limit was reached. Nocturne will retry later.",
-  google_unavailable: "Google is temporarily unavailable. Existing data was preserved.",
   already_running:
     "Another Google Health import is already running. The inventory will be available when it finishes. Refresh this page after that.",
-  account_not_linked: "This Google account is not linked to Fitbit.",
-  invalid_google_request: "Google rejected the data request.",
-  preview_access_denied: "This account cannot access this API version.",
-  google_resource_not_found: "This data type is unavailable for this account.",
-  data_access_denied: "Google does not permit this data type to be read.",
-  invalid_time_range: "Google rejected this date range. Choose a later start date.",
-  invalid_filter_operator: "Google rejected Nocturne's time filter.",
-  invalid_google_filter: "Google rejected the filter for this data type.",
-  invalid_google_data_type: "Google did not recognize this data type.",
-  invalid_source_family: "Google could not reconcile the sources.",
-  invalid_google_response: "Google returned an incomplete response.",
   stored_google_configuration_unreadable:
     "The saved connection cannot be read. Configure it again.",
-  unsupported_type: "The saved selection contains an unsupported type.",
-  revoke_in_google: "Disconnected locally. Revoke the app in Google as well.",
-  history_too_large:
-    "Google exceeded the pagination safety limit. Try a later start date, or report the technical code if this persists.",
-  invalid_google_data: "Google returned an unexpected data format.",
-  pagination_failed: "Nocturne could not retrieve every page.",
-  internal_sync:
-    "Nocturne could not complete the import. Check the server log for the technical code and stage.",
-  internal_sync_native_write:
-    "Nocturne downloaded the data, but could not store it locally. Retry the same range. If the problem continues, use the technical stage from the server log.",
-  activation_failed:
-    "Google Health is connected, but Nocturne could not finish the set-up. Imports continue. Check the server log if this message stays.",
+} satisfies Partial<Record<GoogleHealthErrorCode, string>>;
+
+const pageErrorMessageByCode: ReadonlyMap<string, string> = new Map(
+  Object.entries(pageErrorMessages)
+);
+
+/**
+ * The reason a code travels as in a health write, or null for a code that is only ever a request
+ * error.
+ */
+const codeReasons: Record<GoogleHealthErrorCode, ConnectorSyncReason | null> = {
+  configure_first: ConnectorSyncReason.GoogleHealthNotConnected,
+  platform_not_configured: ConnectorSyncReason.GoogleHealthNoClient,
+  client_changed: ConnectorSyncReason.GoogleHealthClientChanged,
+  invalid_configuration: null,
+  invalid_callback: ConnectorSyncReason.GoogleHealthInvalidCallback,
+  invalid_client_credentials: ConnectorSyncReason.GoogleHealthInvalidClientCredentials,
+  oauth_scope_configuration: ConnectorSyncReason.GoogleHealthOauthScopeConfiguration,
+  oauth_request_invalid: ConnectorSyncReason.GoogleHealthOauthRequestInvalid,
+  invalid_token_response: ConnectorSyncReason.GoogleHealthInvalidTokenResponse,
+  preview_required: null,
+  no_types_selected: null,
+  disconnect_first: null,
+  account_mismatch: ConnectorSyncReason.GoogleHealthAccountMismatch,
+  expired_signin: ConnectorSyncReason.GoogleHealthExpiredSignin,
+  offline_access_required: ConnectorSyncReason.GoogleHealthOfflineAccessRequired,
+  partial_consent: ConnectorSyncReason.GoogleHealthPartialConsent,
+  permission_denied: ConnectorSyncReason.GoogleHealthPermissionDenied,
+  reconnect_required: ConnectorSyncReason.GoogleHealthReconnectRequired,
+  rate_limited: ConnectorSyncReason.GoogleHealthRateLimited,
+  google_unavailable: ConnectorSyncReason.GoogleHealthGoogleUnavailable,
+  already_running: null,
+  account_not_linked: ConnectorSyncReason.GoogleHealthAccountNotLinked,
+  invalid_google_request: ConnectorSyncReason.GoogleHealthInvalidGoogleRequest,
+  preview_access_denied: ConnectorSyncReason.GoogleHealthPreviewAccessDenied,
+  google_resource_not_found: ConnectorSyncReason.GoogleHealthGoogleResourceNotFound,
+  data_access_denied: ConnectorSyncReason.GoogleHealthDataAccessDenied,
+  invalid_time_range: ConnectorSyncReason.GoogleHealthInvalidTimeRange,
+  invalid_filter_operator: ConnectorSyncReason.GoogleHealthInvalidFilterOperator,
+  invalid_google_filter: ConnectorSyncReason.GoogleHealthInvalidGoogleFilter,
+  invalid_google_data_type: ConnectorSyncReason.GoogleHealthInvalidGoogleDataType,
+  invalid_source_family: ConnectorSyncReason.GoogleHealthInvalidSourceFamily,
+  invalid_google_response: ConnectorSyncReason.GoogleHealthInvalidGoogleResponse,
+  stored_google_configuration_unreadable: null,
+  unsupported_type: ConnectorSyncReason.GoogleHealthUnsupportedType,
+  revoke_in_google: ConnectorSyncReason.GoogleHealthRevokeInGoogle,
+  history_too_large: ConnectorSyncReason.GoogleHealthHistoryTooLarge,
+  invalid_google_data: ConnectorSyncReason.GoogleHealthInvalidGoogleData,
+  pagination_failed: ConnectorSyncReason.GoogleHealthPaginationFailed,
+  internal_sync: ConnectorSyncReason.GoogleHealthInternalSync,
+  internal_sync_native_write: ConnectorSyncReason.GoogleHealthInternalSyncNativeWrite,
+  activation_failed: ConnectorSyncReason.GoogleHealthActivationFailed,
 };
 
 /** The sentence for a server error code, or a generic one for a code this page does not know. */
@@ -71,7 +84,10 @@ export function errorMessage(code: string): string {
 }
 
 export function knownErrorMessage(code: string): string | undefined {
-  return isGoogleHealthErrorCode(code) ? errorMessages[code] : undefined;
+  if (!isGoogleHealthErrorCode(code)) return undefined;
+  const pageMessage = pageErrorMessageByCode.get(code);
+  if (pageMessage !== undefined) return pageMessage;
+  return knownSyncReasonText(codeReasons[code]);
 }
 
 const notices = {
@@ -87,7 +103,7 @@ const notices = {
     "Import settings saved. Imports are paused because no data types are selected. Previously imported data is kept.",
   statusUnavailable: "Import status is temporarily unavailable. Retrying.",
   disconnected: "Google Health is disconnected. Nocturne kept your imported data.",
-  alreadyRunning: errorMessages.already_running,
+  alreadyRunning: pageErrorMessages.already_running,
 };
 
 export type NoticeKey = keyof typeof notices;
@@ -141,8 +157,8 @@ const dataTypeLabels: Record<string, string> = {
   exercise: "Workouts",
   bodyfat: "Body fat",
   height: "Height",
-  nutritionlog: "Nutrition log",
-  hydrationlog: "Hydration",
+  nutritionlog: "Meals and nutrition",
+  hydrationlog: "Fluid intake",
   bloodglucose: "Blood glucose",
   oxygensaturation: "Oxygen saturation",
   heartratevariability: "Heart rate variability",
@@ -171,6 +187,8 @@ const destinationLabels: Record<string, string> = {
   heartrates: "Heart-rate history",
   bodyweights: "Weight history",
   sleepsessions: "Sleep history",
+  meals: "Meals",
+  fluidintakes: "Fluid intake history",
 };
 
 export function destinationLabel(destination: string | null | undefined): string {

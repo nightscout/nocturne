@@ -46,7 +46,8 @@
     "carbs_required",
     "glucose_change",
     "glucose_count",
-    "glucose_extreme"
+    "glucose_extreme",
+    "time_since_last_fluid"
   ],
   "AlertWeekday": [
     "sunday",
@@ -87,7 +88,8 @@
     "Travel",
     "DataExclusion",
     "TemporaryTarget",
-    "Motion"
+    "Motion",
+    "LoopSuspension"
   ],
   "TempBasalMetric": [
     "rate",
@@ -299,6 +301,10 @@
       "operator"
     ],
     "time_since_last_carb": [
+      "minutes",
+      "operator"
+    ],
+    "time_since_last_fluid": [
       "minutes",
       "operator"
     ],

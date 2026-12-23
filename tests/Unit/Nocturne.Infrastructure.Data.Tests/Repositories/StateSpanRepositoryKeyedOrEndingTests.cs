@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
@@ -54,6 +55,19 @@ public class StateSpanRepositoryKeyedOrEndingTests : IDisposable
         read.Select(s => s.OriginalId).Should().BeEquivalentTo(["ahead-3"]);
     }
 
+    [Fact]
+    public async Task PastTheClamp_AWriterItDoesNotLimitReadsTheSameSpans()
+    {
+        await SeedAheadChainAsync();
+
+        var keyed = await _spans.GetStateSpansKeyedOrEndingPastClampAsync(StateSpanCategory.PumpMode, ["ahead-3"], [], []);
+        var around = await _spans.GetStateSpansAroundPastClampAsync(StateSpanCategory.PumpMode, At(0), At(160), [], 0);
+
+        keyed.Select(s => s.OriginalId).Should().BeEquivalentTo(["ahead-3"]);
+        around.Should().NotBeEmpty().And.BeEquivalentTo(
+            await _spans.GetStateSpansAroundAsync(StateSpanCategory.PumpMode, At(0), At(160), [], 0));
+    }
+
     /// <summary>
     /// Asked for ends, the read takes the spans ending there that start no earlier than the first end, then the
     /// spans the store ended where one of those starts, back to the first end: one that starts at it, and none
@@ -73,7 +87,7 @@ public class StateSpanRepositoryKeyedOrEndingTests : IDisposable
                 EndTimestamp = At(160),
                 OriginalId = "other-category",
             },
-        ]);
+        ], WriteOrigin.Live);
 
         var read = await _spans.GetStateSpansKeyedOrEndingAsync(StateSpanCategory.PumpMode, ["real"], [At(120), At(160)], []);
 
@@ -88,14 +102,14 @@ public class StateSpanRepositoryKeyedOrEndingTests : IDisposable
     public async Task AskedForTheFirstSuspensionAfterEachTime_ReadsOnlyThat()
     {
         for (var i = 0; i < 12; i++)
-            await _spans.BulkUpsertAsync([Mode($"mode-{i}", i % 2 == 0 ? "Automatic" : "Manual", At(5 + 10 * i), At(15 + 10 * i))]);
+            await _spans.BulkUpsertAsync([Mode($"mode-{i}", i % 2 == 0 ? "Automatic" : "Manual", At(5 + 10 * i), At(15 + 10 * i))], WriteOrigin.Live);
         await _spans.BulkUpsertAsync(
         [
             Mode("before", "Suspended", At(-20), At(-10)),
             Mode("ended", "suspended", At(150), At(160)),
             Mode("later", "Suspended", At(170), At(180)),
             Mode("open", "Suspended", At(300)),
-        ]);
+        ], WriteOrigin.Live);
 
         var read = await _spans.GetStateSpansKeyedOrEndingAsync(
             StateSpanCategory.PumpMode, [], [], [At(0), At(170), At(400)]);
@@ -120,8 +134,8 @@ public class StateSpanRepositoryKeyedOrEndingTests : IDisposable
     [Fact]
     public async Task AskedForTheFirstSuspensionAfterOneStarts_ReadsTheOneTheStoreEndedThere()
     {
-        await _spans.BulkUpsertAsync([Mode("first", "Suspended", At(100))]);
-        await _spans.BulkUpsertAsync([Mode("next", "Suspended", At(120))]);
+        await _spans.BulkUpsertAsync([Mode("first", "Suspended", At(100))], WriteOrigin.Live);
+        await _spans.BulkUpsertAsync([Mode("next", "Suspended", At(120))], WriteOrigin.Live);
 
         var read = await _spans.GetStateSpansKeyedOrEndingAsync(StateSpanCategory.PumpMode, [], [], [At(100)]);
 
@@ -131,7 +145,7 @@ public class StateSpanRepositoryKeyedOrEndingTests : IDisposable
     [Fact]
     public async Task OfSuspensionsThatStartTogether_ReadsTheLowerIdFirst()
     {
-        await _spans.BulkUpsertAsync([Mode("a", "Suspended", At(30), At(40)), Mode("b", "Suspended", At(30), At(40))]);
+        await _spans.BulkUpsertAsync([Mode("a", "Suspended", At(30), At(40)), Mode("b", "Suspended", At(30), At(40))], WriteOrigin.Live);
         var lower = (await _context.StateSpans.AsNoTracking().ToListAsync()).MinBy(s => s.Id)!.LegacyId;
 
         var read = await _spans.GetStateSpansKeyedOrEndingAsync(StateSpanCategory.PumpMode, [], [], [At(0)]);
@@ -144,9 +158,9 @@ public class StateSpanRepositoryKeyedOrEndingTests : IDisposable
     /// <summary>A real Automatic span, then four spans dated ahead that the store ends each at the next one's start.</summary>
     private async Task SeedAheadChainAsync()
     {
-        await _spans.BulkUpsertAsync([Mode("real", "Automatic", At(0))]);
+        await _spans.BulkUpsertAsync([Mode("real", "Automatic", At(0))], WriteOrigin.Live);
         for (var i = 0; i < 4; i++)
-            await _spans.BulkUpsertAsync([Mode($"ahead-{i}", i % 2 == 0 ? "Manual" : "Automatic", At(100 + 20 * i))]);
+            await _spans.BulkUpsertAsync([Mode($"ahead-{i}", i % 2 == 0 ? "Manual" : "Automatic", At(100 + 20 * i))], WriteOrigin.Live);
     }
 
     private static StateSpan Mode(string originalId, string state, DateTime start, DateTime? end = null) => new()

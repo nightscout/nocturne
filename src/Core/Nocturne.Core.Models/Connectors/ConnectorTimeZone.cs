@@ -1,3 +1,4 @@
+using System.Runtime.Serialization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -9,22 +10,22 @@ namespace Nocturne.Core.Models.Connectors;
 public enum ConnectorTimeZoneSource
 {
     /// <summary>The connector's own zone setting.</summary>
-    [JsonStringEnumMemberName("connectorZone")] ConnectorZone,
+    [EnumMember(Value = "connectorZone"), JsonStringEnumMemberName("connectorZone")] ConnectorZone,
 
     /// <summary>The connector's fixed offset setting.</summary>
-    [JsonStringEnumMemberName("connectorOffset")] ConnectorOffset,
+    [EnumMember(Value = "connectorOffset"), JsonStringEnumMemberName("connectorOffset")] ConnectorOffset,
 
     /// <summary>The tenant's time zone, because the connector has neither setting.</summary>
-    [JsonStringEnumMemberName("tenantZone")] TenantZone,
+    [EnumMember(Value = "tenantZone"), JsonStringEnumMemberName("tenantZone")] TenantZone,
 
     /// <summary>
     /// The tenant's time zone history, because the connector has neither setting. The zone is the one
     /// in effect at the end of the run.
     /// </summary>
-    [JsonStringEnumMemberName("tenantTimeline")] TenantTimeline,
+    [EnumMember(Value = "tenantTimeline"), JsonStringEnumMemberName("tenantTimeline")] TenantTimeline,
 
     /// <summary>No setting and no tenant zone, so no shift.</summary>
-    [JsonStringEnumMemberName("utc")] Utc,
+    [EnumMember(Value = "utc"), JsonStringEnumMemberName("utc")] Utc,
 }
 
 /// <summary>The zone a connector read its source's timestamps in on its last sync.</summary>
@@ -42,6 +43,17 @@ public class ConnectorTimeZone
         try { return stored?.Deserialize<ConnectorTimeZone>(); }
         catch (JsonException) { return null; }
     }
+
+    /// <summary>A zone <paramref name="source"/> named, under its IANA id where it has one.</summary>
+    public static ConnectorTimeZone Of(string zoneId, ConnectorTimeZoneSource source) =>
+        new() { Id = TimeZoneHelper.ToIanaIdOrNull(zoneId) ?? zoneId, Source = source };
+
+    /// <summary>The connector's fixed offset setting.</summary>
+    public static ConnectorTimeZone OfOffset(TimeSpan offset) => new()
+    {
+        Id = $"UTC{(offset < TimeSpan.Zero ? '-' : '+')}{offset.Duration():hh':'mm}",
+        Source = ConnectorTimeZoneSource.ConnectorOffset,
+    };
 
     /// <summary>An IANA zone id, or <c>UTC+05:30</c> for a fixed offset.</summary>
     [JsonPropertyName("id")]

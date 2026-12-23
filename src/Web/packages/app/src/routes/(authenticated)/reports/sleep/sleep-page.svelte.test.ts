@@ -3,6 +3,7 @@ import { page } from "vitest/browser";
 import { TimeZoneUnavailableReason } from "#lib/api/index.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { servedDays } from "#lib/test-stubs/actogram-days.js";
+import { contextQuery } from "#lib/test-stubs/remote-resource.js";
 
 const CHATHAM_MINUTES = 13 * 60 + 45;
 
@@ -17,24 +18,15 @@ vi.mock("#lib/hooks/actogram-report.svelte.js", () => ({
       dateRangeInput: {},
       dayCount: 1,
     },
-    resource: {
-      get current() {
-        return { sleepSpans: hoisted.sleepSpans, glucoseData: [] };
-      },
-    },
+    resource: contextQuery(() => ({ sleepSpans: hoisted.sleepSpans, glucoseData: [] })),
     days: servedDays("2026-01-10", 3, CHATHAM_MINUTES).reverse(),
     rangeDayCount: 3,
+    sent: { over: (_name: string, query: unknown) => query },
   }),
 }));
 vi.mock("#lib/api/reports.remote.js", () => ({ getSleepTrends: vi.fn() }));
 vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
-  contextResource: () => ({
-    get current() {
-      return hoisted.trends;
-    },
-    loading: false,
-    error: null,
-  }),
+  contextResource: () => contextQuery(() => hoisted.trends),
 }));
 vi.mock("runed/kit", () => ({
   useSearchParams: () => ({ source: null }),
@@ -73,7 +65,7 @@ describe("sleep report page", () => {
       summary: { nightCount: 1 },
     };
 
-    const { container } = render(SleepPage);
+    const { container } = await render(SleepPage);
 
     await expect.poll(() => compositionColumns(container).length).toBe(3);
   });
@@ -95,7 +87,7 @@ describe("sleep report page", () => {
       summary: { nightCount: 2 },
     };
 
-    const { container } = render(SleepPage);
+    const { container } = await render(SleepPage);
 
     await expect.poll(() => compositionColumns(container).length).toBe(3);
     const chartLinks = compositionColumns(container).map(
@@ -133,7 +125,7 @@ describe("sleep report page", () => {
       timeZoneUnavailableReason: TimeZoneUnavailableReason.NotConfigured,
     };
 
-    render(SleepPage);
+    await render(SleepPage);
 
     await expect.element(page.getByText(NOTE)).toBeVisible();
     await expect.element(page.getByText(words("do not have a time zone"))).toBeVisible();
@@ -156,7 +148,7 @@ describe("sleep report page", () => {
       summary: { nightCount: 1 },
     };
 
-    render(SleepPage);
+    await render(SleepPage);
 
     await expect.element(page.getByText("Nights tracked")).toBeVisible();
     await expect.element(page.getByText(NOTE)).not.toBeInTheDocument();
@@ -170,7 +162,7 @@ describe("sleep report page", () => {
     ];
     hoisted.trends = { days: ["2026-01-10"], nights: [], weeks: [], summary: { nightCount: 0 } };
 
-    const { container } = render(SleepPage);
+    const { container } = await render(SleepPage);
 
     await expect
       .poll(() =>
@@ -193,7 +185,7 @@ describe("sleep report page", () => {
     hoisted.sleepSpans = [{ startMills: day, endMills: day + 86_400_000, state: "asleep" }];
     hoisted.trends = { days: ["2026-01-10"], nights: [], weeks: [], summary: { nightCount: 0 } };
 
-    render(SleepPage);
+    await render(SleepPage);
 
     await expect.element(page.getByText("Asleep (unstaged)", { exact: true })).toBeVisible();
     expect(page.getByText("Unspecified", { exact: true }).elements()).toHaveLength(0);

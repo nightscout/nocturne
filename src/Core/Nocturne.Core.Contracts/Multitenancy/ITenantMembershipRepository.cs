@@ -72,8 +72,21 @@ public interface ITenantMembershipRepository
     /// <summary>Whether a membership of <paramref name="tenantId"/> has per-tenant username <paramref name="username"/>.</summary>
     Task<bool> UsernameExistsAsync(Guid tenantId, string username, CancellationToken ct);
 
+    /// <summary>
+    /// Whether any membership of <paramref name="tenantId"/>, in force or not, holds
+    /// <paramref name="username"/>, on the membership or on its subject, the two places sign-in
+    /// resolves a username from. Not <see cref="UsernameExistsAsync"/>, which reads the membership alone.
+    /// The rows of <paramref name="exceptSubjectId"/>, on either side, do not count.
+    /// </summary>
+    Task<bool> MemberHoldsUsernameAsync(Guid tenantId, string username, CancellationToken ct, Guid? exceptSubjectId = null);
+
     /// <summary>The tenant's membership held by the Public system subject, with its roles; null when there is none.</summary>
     Task<TenantMemberRecord?> FindPublicMemberAsync(Guid tenantId, CancellationToken ct);
+
+    /// <summary>
+    /// Whether <paramref name="member"/> is the Public member of a tenant whose share link is off; false for anyone else.
+    /// </summary>
+    Task<bool> IsShareLinkOffAsync(TenantMemberRecord member, CancellationToken ct);
 
     /// <summary>
     /// What membership <paramref name="memberId"/> grants, keyed on the membership alone, which is
@@ -145,10 +158,21 @@ public interface ITenantMembershipRepository
     Task<bool> SetDirectPermissionsAsync(Guid tenantId, Guid memberId, IReadOnlyList<string>? permissions, DateTime now, CancellationToken ct);
 
     /// <summary>
+    /// <see cref="SetDirectPermissionsAsync"/> for an edit judged on an earlier read: under the
+    /// membership's lock, applies to the stored permissions only the change from
+    /// <paramref name="read"/> to <paramref name="wanted"/> (<see cref="PermissionEdit.Onto"/>).
+    /// Refused when that leaves the direct reason with neither a role nor a permission.
+    /// </summary>
+    Task<DirectPermissionEditOutcome> EditDirectPermissionsAsync(
+        Guid tenantId, Guid memberId, IReadOnlyList<string>? read, IReadOnlyList<string>? wanted, DateTime now,
+        CancellationToken ct);
+
+    /// <summary>
     /// Sets the 24-hour history limit of the membership's direct reason and stamps it updated at
     /// <paramref name="now"/>; false when there is no such membership or it holds no direct reason.
     /// </summary>
-    Task<bool> SetLimitTo24HoursAsync(Guid tenantId, Guid memberId, bool limitTo24Hours, DateTime now, CancellationToken ct);
+    Task<bool> SetLimitTo24HoursAsync(
+        Guid tenantId, Guid memberId, bool limitTo24Hours, DateTime now, CancellationToken ct);
 
     /// <summary>Sets the membership's per-tenant sign-in name.</summary>
     Task<bool> SetUsernameAsync(Guid tenantId, Guid memberId, string? username, CancellationToken ct);
@@ -158,7 +182,7 @@ public interface ITenantMembershipRepository
     /// <paramref name="addedRoleIds"/>, and stamps it updated at <paramref name="now"/>, in one save;
     /// false when there is no such membership or it holds no direct reason.
     /// </summary>
-    /// <remarks>Does not check for the last owner. For a membership a person holds, use <see cref="ITenantService.ReplaceMemberRolesAsync"/>.</remarks>
+    /// <remarks>Does not check for the last owner. For a membership a person holds, use <see cref="ITenantService.ChangeMemberAsync"/>.</remarks>
     Task<bool> ReplaceRolesAsync(
         Guid tenantId, Guid memberId, IReadOnlyCollection<Guid> removedRoleIds, IReadOnlyCollection<Guid> addedRoleIds,
         DateTime now, CancellationToken ct);
@@ -268,7 +292,9 @@ public interface ITenantMembershipRepository
     /// site's owners lock and team access lock. Each holder's row is projected from its reasons in force
     /// at <paramref name="now"/>.
     /// </summary>
-    Task<RoleChangeOutcome> DeleteRoleAsync(Guid tenantId, Guid roleId, DateTime now, CancellationToken ct);
+    /// <exception cref="CallerAccessLoweredException"><paramref name="caller"/> holds less than the deletion was judged on.</exception>
+    Task<RoleChangeOutcome> DeleteRoleAsync(
+        Guid tenantId, Guid roleId, CallerStanding? caller, DateTime now, CancellationToken ct);
 
     /// <summary>Stores the tenant's seed roles whose slugs it does not have yet.</summary>
     Task SeedRolesAsync(Guid tenantId, CancellationToken ct);

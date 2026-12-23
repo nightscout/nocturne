@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { enumValue } from "#lib/components/ui/enum-value.js";
   import { untrack } from "svelte";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -34,6 +35,8 @@
       localRules = untrack(() => rules).map((r) => ({ ...r }));
     }
   });
+
+  const missingPrefix = $derived(localRules.some((rule) => !rule.match?.trim()));
 
   function addRule() {
     localRules = [
@@ -138,9 +141,7 @@
                 type="single"
                 value={rule.processing}
                 onValueChange={(value) => {
-                  localRules[index].processing = Object.values(GlucoseProcessing).find(
-                    (p) => p === value
-                  );
+                  localRules[index].processing = enumValue(GlucoseProcessing, value);
                 }}
               >
                 <SelectTrigger>
@@ -169,11 +170,23 @@
         <Plus class="h-4 w-4 mr-2" />
         Add rule
       </Button>
+
+      {#if missingPrefix}
+        <p id="source-default-missing-prefix" class="text-sm text-muted-foreground">
+          Enter a prefix for each rule.
+        </p>
+      {/if}
     </div>
 
     <Dialog.Footer>
       <Button variant="outline" onclick={onCancel}>Cancel</Button>
-      <Button onclick={handleSave}>Save</Button>
+      <Button
+        onclick={handleSave}
+        disabled={missingPrefix}
+        aria-describedby={missingPrefix ? "source-default-missing-prefix" : undefined}
+      >
+        Save
+      </Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

@@ -6,7 +6,8 @@
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import CircleDashed from "@lucide/svelte/icons/circle-dashed";
   import Info from "@lucide/svelte/icons/info";
-  import { getHourlyPatterns } from "#lib/api/reports.remote.js";
+  import { getHourlyPatterns } from "#lib/api/generated/statistics.generated.remote.js";
+  import { readOverReportRange } from "#lib/hooks/report-range-read.js";
   import {
     HourlyClockBasis,
     HourlyComparison,
@@ -15,14 +16,16 @@
   } from "#lib/api/index.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import {
-    bg,
     bgEdges,
     bgLabel,
     bgRange,
     formatList,
     formatNumber,
     formatShortDate,
+    bgText,
+    fixedPercent,
   } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import HourlyRangeBars from "#lib/components/reports/hourly-patterns/HourlyRangeBars.svelte";
@@ -32,10 +35,19 @@
 
   const reportsParams = requireDateParamsContext(14);
 
-  const patternsResource = contextResource(() => getHourlyPatterns(reportsParams.dateRangeInput), {
-    errorTitle: "Error loading hourly patterns",
-    dateParams: reportsParams,
-  });
+  const sent = documentAnswers();
+  const patternsResource = contextResource(
+    () =>
+      readOverReportRange(
+        reportsParams.dateRangeInput,
+        sent.over("getHourlyPatterns", getHourlyPatterns),
+        { sent }
+      ),
+    {
+      errorTitle: "Error loading hourly patterns",
+      dateParams: reportsParams,
+    }
+  );
 
   const report = $derived(patternsResource.current);
   const hours = $derived(report?.hours ?? []);
@@ -61,7 +73,7 @@
     `${formatShortDate(patternsResource.date.from, true)} – ${formatShortDate(patternsResource.date.to, true)}`
   );
 
-  const percent = (value: number | undefined, digits = 0) => `${(value ?? 0).toFixed(digits)}%`;
+  const percent = (value: number | undefined, digits = 0) => fixedPercent(value ?? 0, digits);
 
   const hourList = (list: HourlyPattern[]) => formatList(list.map((h) => hourSpan(h.hour ?? 0)));
 </script>
@@ -165,22 +177,22 @@
                         {percent(hour.aboveRange, 1)}
                       </Table.Cell>
                       <Table.Cell class="text-right tabular-nums">
-                        {bg(hour.median ?? 0)}
+                        {bgText(hour.median ?? 0)}
                       </Table.Cell>
                       <Table.Cell class="text-right tabular-nums whitespace-nowrap">
                         {bgEdges(hour.percentiles?.p25 ?? 0, hour.percentiles?.p75 ?? 0)}
                       </Table.Cell>
                     {:else}
-                      <Table.Cell colspan={5} variant="muted" class="text-center"
-                        >No readings</Table.Cell
-                      >
+                      <Table.Cell colspan={5} variant="muted" class="text-center">
+                        No readings
+                      </Table.Cell>
                     {/if}
-                    <Table.Cell class="text-right tabular-nums"
-                      >{formatNumber(hour.count)}</Table.Cell
-                    >
-                    <Table.Cell class="text-right tabular-nums"
-                      >{formatNumber(hour.dayCount)}</Table.Cell
-                    >
+                    <Table.Cell class="text-right tabular-nums">
+                      {formatNumber(hour.count)}
+                    </Table.Cell>
+                    <Table.Cell class="text-right tabular-nums">
+                      {formatNumber(hour.dayCount)}
+                    </Table.Cell>
                   </Table.Row>
                 {/each}
               </Table.Body>
@@ -197,9 +209,8 @@
               {#if edges}
                 <p class="text-muted-foreground">
                   In range is {bgRange(edges.low, edges.targetTop)}, the international consensus
-                  target. Below range is under {bg(edges.low)}
-                  {bgLabel()}, and very low is under {bg(edges.veryLow)}
-                  {bgLabel()}. Tight range,
+                  target. Below range is under {bgText(edges.low)} {bgLabel()}, and very low is
+                  under {bgText(edges.veryLow)} {bgLabel()}. Tight range,
                   {bgRange(edges.low, edges.tightTop)}, is a narrower part of the target that some
                   people and care teams also look at.
                 </p>
@@ -219,10 +230,10 @@
               <h3 class="font-semibold">Which hours are compared</h3>
               <p class="text-muted-foreground">
                 An hour is only compared with the others once it has readings on at least
-                {minimumDays} different days, and at least {minimumReadings} readings in all. With less
-                data, a single unusual day can make an hour look much better or worse than it usually
-                is. Those hours still appear in the chart and table. Best and worst hours are only named
-                when they differ by at least {spread}
+                {minimumDays} different days, and at least {minimumReadings} readings in all. With
+                less data, a single unusual day can make an hour look much better or worse than it
+                usually is. Those hours still appear in the chart and table. Best and worst hours
+                are only named when they differ by at least {spread}
                 percentage points of time in range.
               </p>
             </div>

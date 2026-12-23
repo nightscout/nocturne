@@ -6,23 +6,19 @@
     formatGlucoseValue,
     getUnitLabel,
     glucoseTileVariant,
-    trendAngle,
+    isReadingStale,
     type GlucoseUnits,
   } from "@nocturne/ui/glucose";
   import { relativeAge } from "@nocturne/ui/relative-time";
   import { formatCarbDisplay, formatInsulinDisplay } from "@nocturne/charts/core";
-  import ArrowRight from "@lucide/svelte/icons/arrow-right";
+  import TrendArrow from "@nocturne/ui/ui/trend-arrow.svelte";
   import type { V4SummaryResponse } from "@nocturne/api-client";
 
   let { summary, units, now }: { summary: V4SummaryResponse; units: GlucoseUnits; now: number } = $props();
 
-  // The web app's staleness threshold, so both agree on "old".
-  const STALE_THRESHOLD_MS = 10 * 60 * 1000;
-
   const reading = $derived(summary.current);
-  const isStale = $derived(reading?.mills == null || now - reading.mills > STALE_THRESHOLD_MS);
-  const delta = $derived(reading?.delta ?? 0);
-  const direction = $derived(reading?.direction ?? "Flat");
+  const isStale = $derived(isReadingStale(reading?.mills, now, summary.staleAfterMills));
+  const direction = $derived(reading?.direction);
 </script>
 
 {#if reading?.sgv != null && reading.mills != null}
@@ -36,8 +32,8 @@
       />
       {#if !isStale}
         <div class="flex items-center gap-1 {deltaColorClass(direction)}">
-          <ArrowRight class="size-6 rotate-(--trend-angle)" style="--trend-angle: {trendAngle(delta)}deg" />
-          <span class="text-xl font-medium">{formatGlucoseDelta(delta, units)}</span>
+          {#if direction}<span class="inline-flex items-center"><TrendArrow {direction} size={24} /></span>{/if}
+          <span class="text-xl font-medium">{formatGlucoseDelta(reading.delta, units, "en")}</span>
         </div>
       {/if}
     </div>

@@ -10,19 +10,27 @@
   import * as Select from "#lib/components/ui/select/index.js";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import GitCompareArrows from "@lucide/svelte/icons/git-compare-arrows";
-  import { getCgmComparison, getReportsAnalysis } from "#lib/api/reports.remote.js";
+  import { getCgmComparison } from "#lib/api/reports.remote.js";
+  import { getRangeAnalytics } from "#lib/api/generated/statistics.generated.remote.js";
+  import { readOverReportRange } from "#lib/hooks/report-range-read.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import PairedGlucoseScatter from "#lib/components/reports/cgm-comparison/PairedGlucoseScatter.svelte";
-  import { bg, bgDelta, bgLabel } from "#lib/utils/formatting.js";
+  import { bgDelta, bgLabel, bgText, onePlacePercent } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
 
   const params = requireDateParamsContext(14);
 
-  const resource = contextResource(() => getReportsAnalysis(params.dateRangeInput), {
-    errorTitle: "Error loading CGM comparison",
-  });
+  const sent = documentAnswers();
+  const readAnalytics = sent.over("getRangeAnalytics", getRangeAnalytics);
+  const resource = contextResource(
+    () => readOverReportRange(params.dateRangeInput, readAnalytics, { sent }),
+    {
+      errorTitle: "Error loading CGM comparison",
+    }
+  );
 
   // The unattributed bucket carries no device id, so it can never be a comparison side.
   const devices = $derived(
@@ -69,7 +77,7 @@
 
   const toleranceOptions = [5, 10, 15];
   const percent = (value: number | undefined) =>
-    value === undefined ? "-" : `${value.toFixed(1)}%`;
+    value === undefined ? "-" : onePlacePercent(value);
 </script>
 
 {#if resource.current}
@@ -97,7 +105,8 @@
     {#if devices.length < 2}
       <Card>
         <CardContent variant="muted" class="pt-6">
-          Two registered CGMs need readings in this range to compare. This range has {devices.length}.
+          Two registered CGMs need readings in this range to compare. This range has
+          {devices.length}.
         </CardContent>
       </Card>
     {:else}
@@ -173,8 +182,7 @@
             <CardTitle class="text-base">Agreement</CardTitle>
             <CardDescription>
               {comparison.deviceAName} against the reference {comparison.deviceBName}, readings
-              matched within
-              {comparison.toleranceMinutes} minutes.
+              matched within {comparison.toleranceMinutes} minutes.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -189,7 +197,7 @@
                     Mean absolute difference ({bgLabel()})
                   </dt>
                   <dd class="text-xl font-semibold tabular-nums">
-                    {bg(metrics.meanAbsoluteDifferenceMgdl ?? 0)}
+                    {bgText(metrics.meanAbsoluteDifferenceMgdl ?? 0)}
                   </dd>
                 </div>
                 <div>
@@ -204,8 +212,7 @@
                 </div>
                 <div>
                   <dt class="text-xs text-muted-foreground">
-                    Within {bg(15)}
-                    {bgLabel()} or 15%
+                    Within {bgText(15)} {bgLabel()} or 15%
                   </dt>
                   <dd class="text-xl font-semibold tabular-nums">
                     {percent(metrics.within15Percent)}
@@ -218,14 +225,10 @@
               </p>
             {/if}
             <p class="mt-4 text-xs text-muted-foreground">
-              {comparison.deviceAName}: {plural(comparison.readingCountA ?? 0, [
-                "# reading",
-                "# readings",
-              ])}, {comparison.unpairedCountA}
-              unpaired. {comparison.deviceBName}: {plural(comparison.readingCountB ?? 0, [
-                "# reading",
-                "# readings",
-              ])},
+              {comparison.deviceAName}:
+              {plural(comparison.readingCountA ?? 0, ["# reading", "# readings"])},
+              {comparison.unpairedCountA} unpaired. {comparison.deviceBName}:
+              {plural(comparison.readingCountB ?? 0, ["# reading", "# readings"])},
               {comparison.unpairedCountB} unpaired.
             </p>
           </CardContent>

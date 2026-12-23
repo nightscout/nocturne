@@ -27,7 +27,7 @@
     type ErroneousReadingEpisode,
     type ErroneousReadingsDay,
   } from "#lib/api/index.js";
-  import { bg, bgLabel, formatLocale, time } from "#lib/utils/formatting.js";
+  import { bgEdges, bgLabel, formatLocale, time, bgText } from "#lib/utils/formatting.js";
   import ReportGlucoseChart from "#lib/components/reports/ReportGlucoseChart.svelte";
   import SelectedRange from "#lib/components/reports/SelectedRange.svelte";
   import { BgCheckMarkers, BgCheckSwatch } from "@nocturne/charts";
@@ -211,7 +211,7 @@
   function values(episode: ErroneousReadingEpisode): string {
     const { minMgdl: low, maxMgdl: high } = episode;
     if (low == null || high == null) return "-";
-    return low === high ? String(bg(low)) : `${bg(low)}–${bg(high)}`;
+    return low === high ? bgText(low) : bgEdges(low, high);
   }
 
   function withoutReadings(episode: ErroneousReadingEpisode): string {
@@ -255,12 +255,14 @@
         to={new Date(day.toMills ?? 0)}
         insulin={false}
         selectionDomain={editing?.domain ?? null}
-        onSelectionChange={editing
-          ? (domain) => {
-              if (editing && domain) editing.domain = domain;
-            }
-          : undefined}
-        onDataReady={() => onChartReady?.(true)}
+        onSelectionChange={
+          editing
+            ? (domain) => {
+                if (editing && domain) editing.domain = domain;
+              }
+            : undefined
+        }
+        onSettled={() => onChartReady?.(true)}
       >
         {#snippet under()}
           <EpisodeBands {spans} />
@@ -342,14 +344,13 @@
               {#if episode.kind === ErroneousEpisodeKind.Readings}
                 <Table.Cell class="text-right tabular-nums">
                   {episode.invalidCount}{#if (episode.uncertainCount ?? 0) > 0}
-                    <span class="text-muted-foreground">
-                      · {episode.uncertainCount} uncertain</span
-                    >{/if}
+                    <span class="text-muted-foreground">· {episode.uncertainCount} uncertain</span>
+                  {/if}
                 </Table.Cell>
                 <Table.Cell class="text-right tabular-nums">{values(episode)}</Table.Cell>
-                <Table.Cell class="text-right tabular-nums"
-                  >{minutes(episode.excludedMinutes ?? 0)}</Table.Cell
-                >
+                <Table.Cell class="text-right tabular-nums">
+                  {minutes(episode.excludedMinutes ?? 0)}
+                </Table.Cell>
               {:else if episode.kind === ErroneousEpisodeKind.Marked}
                 <Table.Cell colspan={2} variant="muted">Marked as not accurate</Table.Cell>
                 <Table.Cell class="text-right tabular-nums">
@@ -375,7 +376,8 @@
                           startMarking(id, [
                             new Date(episode.startMills ?? 0),
                             new Date(episode.endMills ?? episode.startMills ?? 0),
-                          ])}
+                          ])
+                        }
                       >
                         <Pencil class="h-4 w-4" />
                       </Button>

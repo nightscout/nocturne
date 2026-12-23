@@ -61,9 +61,7 @@
 
     {#if isStale}
       <div class="fixed bottom-8 left-1/2 z-20 -translate-x-1/2">
-        <Badge variant="overlay" size="lg">
-          Data is {timeSince} old
-        </Badge>
+        <Badge variant="overlay" size="lg">Data is {timeSince} old</Badge>
       </div>
     {/if}
   {/if}

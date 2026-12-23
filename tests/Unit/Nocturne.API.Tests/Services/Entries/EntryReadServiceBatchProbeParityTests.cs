@@ -42,17 +42,17 @@ public class EntryReadServiceBatchProbeParityTests : IDisposable
         _context = _db.CreateContext();
 
         var factory = new TestNocturneDbContextFactory(_context);
-        var audit = new Mock<IAuditContext>().Object;
+        var audit = new TestAuditActor();
         var demoMode = new Mock<IDemoModeService>();
         demoMode.Setup(d => d.IsEnabled).Returns(false);
 
         _sut = new EntryReadService(
             new SensorGlucoseRepository(
                 factory, new Mock<IDuplicateLinker>().Object, audit,
-                NullLogger<SensorGlucoseRepository>.Instance),
+                NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System),
             new MeterGlucoseRepository(factory, audit, NullLogger<MeterGlucoseRepository>.Instance),
             new CalibrationRepository(factory, audit, NullLogger<CalibrationRepository>.Instance),
-            new DemoReadScope(demoMode.Object, new SettableTenantAccessor()),
+            new DemoReadScope(demoMode.Object, new SettableTenantAccessor()), Mock.Of<IDecomposedEntryKeys>(),
             NullLogger<EntryReadService>.Instance);
     }
 

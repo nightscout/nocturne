@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { page as pageState } from "$app/state";
-import { remoteCommand } from "#lib/test-stubs/remote-resource.js";
+import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import type { TeamStaffInviteDetails } from "@nocturne/api-client";
 
 const mocks = vi.hoisted(() => ({
@@ -19,16 +19,9 @@ const live = $state({
 vi.mock("#lib/api/generated/teams.generated.remote.js", () => ({
   getStaffInviteInfo: (token: string) => {
     mocks.getStaffInviteInfo(token);
-    return {
-      get current() {
-        return live.error === undefined ? live.info : undefined;
-      },
-      get error() {
-        return live.error;
-      },
-      loading: false,
-      ready: true,
-    };
+    return remoteQuery(() => (live.error === undefined ? live.info : undefined), {
+      error: () => live.error,
+    });
   },
   acceptStaffInvite: (arg: unknown) => remoteCommand(mocks.acceptStaffInvite)(arg),
 }));
@@ -80,7 +73,7 @@ describe("team staff join page", () => {
   });
 
   it("names the team, who made the link and what joining gives", async () => {
-    render(JoinStaffPage);
+    await render(JoinStaffPage);
 
     await expect.element(page.getByText("Sam", { exact: true })).toBeVisible();
     await expect.element(page.getByText("Clinic", { exact: true })).toBeVisible();
@@ -89,8 +82,8 @@ describe("team staff join page", () => {
       .toBeVisible();
     const access = page.getByText("No more than the role Viewer", { exact: false });
     await expect.element(access).toBeVisible();
-    await expect.element(access).toHaveTextContent("Only the last 24 hours");
-    await expect.element(access).toHaveTextContent("Access ends");
+    await expect.element(access).toMatchTextContent("Only the last 24 hours");
+    await expect.element(access).toMatchTextContent("Access ends");
     await expect
       .element(
         page.getByText(
@@ -109,7 +102,7 @@ describe("team staff join page", () => {
 
   it("says the staff member gets everything the team has when the link sets no ceiling", async () => {
     live.info = { ...live.info!, narrowing: { limitTo24Hours: false } };
-    render(JoinStaffPage);
+    await render(JoinStaffPage);
 
     await expect.element(page.getByText("Everything the team has", { exact: false })).toBeVisible();
     expect(page.getByText("Only the last 24 hours", { exact: false }).elements()).toHaveLength(0);
@@ -118,7 +111,7 @@ describe("team staff join page", () => {
 
   it("accepts with the token from the link and opens the team", async () => {
     mocks.acceptStaffInvite.mockResolvedValue({ teamId });
-    render(JoinStaffPage);
+    await render(JoinStaffPage);
 
     await acceptButton().click();
 
@@ -133,7 +126,7 @@ describe("team staff join page", () => {
       await new Promise<void>((resolve) => (finish = resolve));
       return { teamId };
     });
-    render(JoinStaffPage);
+    await render(JoinStaffPage);
 
     await acceptButton().click();
     await vi.waitFor(() => expect(mocks.acceptStaffInvite).toHaveBeenCalled());
@@ -161,7 +154,7 @@ describe("team staff join page", () => {
     "words a refused accept for a link that %s and does not leave the page",
     async (_case, code, sentence) => {
       mocks.acceptStaffInvite.mockRejectedValue(refused(400, code));
-      render(JoinStaffPage);
+      await render(JoinStaffPage);
 
       await acceptButton().click();
 
@@ -173,7 +166,7 @@ describe("team staff join page", () => {
 
   it("says a member is already in the team and links to it with no accept control", async () => {
     live.info = { ...live.info!, alreadyMember: true };
-    render(JoinStaffPage);
+    await render(JoinStaffPage);
 
     await expect.element(page.getByText("You are already a member", { exact: true })).toBeVisible();
     await expect
@@ -212,7 +205,7 @@ describe("team staff join page", () => {
     "words a link that %s from its code, with no accept control",
     async (_case, code, sentence) => {
       live.error = refused(400, code);
-      render(JoinStaffPage);
+      await render(JoinStaffPage);
 
       await expect.element(page.getByText("Invite unavailable")).toBeVisible();
       await expect.element(page.getByText(sentence)).toBeVisible();
@@ -223,7 +216,7 @@ describe("team staff join page", () => {
 
   it("says a link the API does not know is not valid", async () => {
     live.error = refused(404);
-    render(JoinStaffPage);
+    await render(JoinStaffPage);
 
     await expect
       .element(page.getByText("This invite link is not valid.", { exact: false }))
@@ -233,7 +226,7 @@ describe("team staff join page", () => {
 
   it("does not call a refused sign-in a bad link", async () => {
     live.error = refused(403);
-    render(JoinStaffPage);
+    await render(JoinStaffPage);
 
     await expect.element(page.getByText("Your sign-in cannot join a team.")).toBeVisible();
     expect(acceptButton().elements()).toHaveLength(0);
@@ -241,7 +234,7 @@ describe("team staff join page", () => {
 
   it("keeps the sign-in-again sentence for a session that started from a sign-in link", async () => {
     live.error = refused(403, "sign_in_required");
-    render(JoinStaffPage);
+    await render(JoinStaffPage);
 
     await expect
       .element(page.getByText("Sign in again to do this.", { exact: false }))
@@ -250,7 +243,7 @@ describe("team staff join page", () => {
 
   it("shows one sentence, and asks the API for nothing, for the demo visitor", async () => {
     pageState.data = { refusedAsDemoSubject: true };
-    render(JoinStaffPage);
+    await render(JoinStaffPage);
 
     await expect.element(page.getByText("Teams are not available in the demo.")).toBeVisible();
     expect(mocks.getStaffInviteInfo).not.toHaveBeenCalled();
@@ -258,7 +251,7 @@ describe("team staff join page", () => {
 
   it("says so, and asks for nothing, when the link has no token", async () => {
     openLink("");
-    render(JoinStaffPage);
+    await render(JoinStaffPage);
 
     await expect
       .element(page.getByText("This link has no invite token.", { exact: false }))

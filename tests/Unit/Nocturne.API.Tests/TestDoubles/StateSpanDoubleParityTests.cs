@@ -5,6 +5,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Mappers;
@@ -29,7 +30,9 @@ public class StateSpanDoubleParityTests : IDisposable
 
     private sealed record Write(bool Update, params StateSpan[] Spans);
 
-    private sealed record Scenario(Write[] Writes, Dictionary<string, (DateTime? End, string? SupersededBy)> Expected);
+    /// <param name="Stored">Spans stored as given before the writes.</param>
+    private sealed record Scenario(
+        Write[] Writes, Dictionary<string, (DateTime? End, string? SupersededBy)> Expected, params StateSpan[] Stored);
 
     private static DateTime At(int minutes) => Start.AddMinutes(minutes);
 
@@ -91,6 +94,83 @@ public class StateSpanDoubleParityTests : IDisposable
                 ["target-a"] = (At(30), "target-c"),
                 ["target-c"] = (null, null),
             }),
+        ["one update batch moves a chain and its ends by one offset"] = new(
+            [
+                new(false, Target("target-a", 0)),
+                new(false, Target("target-b", 30)),
+                new(false, Target("target-c", 60)),
+                new(true, Target("target-a", 10, 40), Target("target-b", 40, 70), Target("target-c", 70)),
+            ],
+            new()
+            {
+                ["target-a"] = (At(40), null),
+                ["target-b"] = (At(70), null),
+                ["target-c"] = (null, null),
+            }),
+        ["one update batch moves a chain and hands back its stored ends"] = new(
+            [
+                new(false, Target("target-a", 0)),
+                new(false, Target("target-b", 30)),
+                new(false, Target("target-c", 60)),
+                new(true, Target("target-a", 10, 30), Target("target-b", 40, 60), Target("target-c", 70)),
+            ],
+            new()
+            {
+                ["target-a"] = (At(40), "target-b"),
+                ["target-b"] = (At(70), "target-c"),
+                ["target-c"] = (null, null),
+            }),
+        ["one upsert batch moves an open chain"] = new(
+            [
+                new(false, Target("target-a", 0)),
+                new(false, Target("target-b", 30)),
+                new(false, Target("target-c", 60)),
+                new(false, Target("target-a", 10), Target("target-b", 40), Target("target-c", 70)),
+            ],
+            new()
+            {
+                ["target-a"] = (At(40), "target-b"),
+                ["target-b"] = (At(70), "target-c"),
+                ["target-c"] = (null, null),
+            }),
+        ["an update hands back an open span beside a later one unchanged"] = new(
+            [new(true, Target("target-a", 0))],
+            new()
+            {
+                ["target-a"] = (null, null),
+                ["target-b"] = (null, null),
+            },
+            Target("target-a", 0), Target("target-b", 30)),
+        ["an upsert sends an open span beside a later one unchanged"] = new(
+            [new(false, Target("target-a", 0))],
+            new()
+            {
+                ["target-a"] = (null, null),
+                ["target-b"] = (null, null),
+            },
+            Target("target-a", 0), Target("target-b", 30)),
+        ["an update moves a superseder to the other pump-mode line"] = new(
+            [
+                new(false, Mode("mode-a", 0)),
+                new(false, Mode("mode-b", 60)),
+                new(true, Span("mode-b", StateSpanCategory.PumpMode, "Suspended", 60)),
+            ],
+            new()
+            {
+                ["mode-a"] = (null, null),
+                ["mode-b"] = (null, null),
+            }),
+        ["an upsert moves a superseder to the other pump-mode line"] = new(
+            [
+                new(false, Mode("mode-a", 0)),
+                new(false, Mode("mode-b", 60)),
+                new(false, Span("mode-b", StateSpanCategory.PumpMode, "Suspended", 60)),
+            ],
+            new()
+            {
+                ["mode-a"] = (null, null),
+                ["mode-b"] = (null, null),
+            }),
     };
 
     public static TheoryData<string> ScenarioNames()
@@ -112,19 +192,25 @@ public class StateSpanDoubleParityTests : IDisposable
             s => (s.EndTimestamp, SupersededBy: all.FirstOrDefault(o => RecordIdKey.ParseIdToGuid(o.Id).ToString() == s.SupersededById)?.OriginalId));
     }
 
-    private async Task<Dictionary<string, (DateTime? End, string? SupersededBy)>> InTheStore(Write[] writes)
+    private async Task<Dictionary<string, (DateTime? End, string? SupersededBy)>> InTheStore(Scenario scenario)
     {
+        await using (var seed = _db.CreateContext())
+        {
+            seed.StateSpans.AddRange(scenario.Stored.Select(StateSpanMapper.ToEntity));
+            await seed.SaveChangesAsync();
+        }
+
         var repository = new StateSpanRepository(
-            _db.CreateContext().AsFactory(), Mock.Of<IDuplicateLinker>(), Mock.Of<IAuditContext>(), Mock.Of<ILogger<StateSpanRepository>>());
-        foreach (var write in writes)
+            _db.CreateContext().AsFactory(), Mock.Of<IDuplicateLinker>(), new TestAuditActor(), Mock.Of<ILogger<StateSpanRepository>>());
+        foreach (var write in scenario.Writes)
         {
             if (write.Update)
             {
-                await repository.UpdateStateSpansAsync(write.Spans);
+                await repository.UpdateStateSpansAsync(write.Spans, WriteOrigin.Live);
             }
             else
             {
-                await repository.BulkUpsertAsync(write.Spans);
+                await repository.BulkUpsertAsync(write.Spans, WriteOrigin.Live);
             }
         }
 
@@ -132,19 +218,19 @@ public class StateSpanDoubleParityTests : IDisposable
         return Outcome(context.StateSpans.AsEnumerable().Select(StateSpanMapper.ToDomainModel));
     }
 
-    private static async Task<Dictionary<string, (DateTime? End, string? SupersededBy)>> InTheDouble(Write[] writes)
+    private static async Task<Dictionary<string, (DateTime? End, string? SupersededBy)>> InTheDouble(Scenario scenario)
     {
         var service = new Mock<IStateSpanService>();
-        var rows = service.BacksWith([]);
-        foreach (var write in writes)
+        var rows = service.BacksWith([.. scenario.Stored]);
+        foreach (var write in scenario.Writes)
         {
             if (write.Update)
             {
-                await service.Object.UpdateStateSpansAsync(write.Spans);
+                await service.Object.UpdateStateSpansAsync(write.Spans, WriteOrigin.Live);
             }
             else
             {
-                await service.Object.UpsertStateSpansAsync(write.Spans);
+                await service.Object.UpsertStateSpansAsync(write.Spans, WriteOrigin.Live);
             }
         }
 
@@ -155,8 +241,8 @@ public class StateSpanDoubleParityTests : IDisposable
     [MemberData(nameof(ScenarioNames))]
     public async Task TheDoubleEndsAndReleasesEverySpanAsTheStoreDoes(string name)
     {
-        var store = await InTheStore(Scenarios[name].Writes);
-        var fake = await InTheDouble(Scenarios[name].Writes);
+        var store = await InTheStore(Scenarios[name]);
+        var fake = await InTheDouble(Scenarios[name]);
 
         fake.Should().BeEquivalentTo(store);
     }
@@ -165,7 +251,7 @@ public class StateSpanDoubleParityTests : IDisposable
     [MemberData(nameof(ScenarioNames))]
     public async Task TheStoreEndsAndReleasesTheSequenceAsTheRuleSays(string name)
     {
-        var store = await InTheStore(Scenarios[name].Writes);
+        var store = await InTheStore(Scenarios[name]);
 
         store.Should().BeEquivalentTo(Scenarios[name].Expected);
     }

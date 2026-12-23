@@ -2,6 +2,7 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Reports;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Glucose;
+using Nocturne.API.Services.Monitoring;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
@@ -35,6 +36,7 @@ public class ClockFaceChart
 /// </summary>
 public sealed class ClockFaceDataService(
     IIobCobReader iobCob,
+    CurrentBasalReader currentBasal,
     IChartDataService charts,
     ISensorGlucoseRepository glucose,
     IStatisticsService statistics,
@@ -47,12 +49,6 @@ public sealed class ClockFaceDataService(
     private const long MinuteMs = 60 * 1000;
 
     private const long HourMs = 60 * MinuteMs;
-
-    /// <summary>Pumps step basal in hundredths of a unit per hour.</summary>
-    private const int BasalRateDigits = 2;
-
-    /// <summary>How far back the basal series is read to find the rate in force now.</summary>
-    private const int BasalLookbackHours = 6;
 
     /// <summary>Readings in a day at one every five minutes, with room for a faster sensor.</summary>
     private const int MaxSummaryReadings = 24 * 60;
@@ -77,20 +73,14 @@ public sealed class ClockFaceDataService(
                 data.Cob = onBoard.Carbs;
         }
 
-        if (types.Contains("basal"))
+        if (types.Contains("basal") && await currentBasal.ReadAsync(nowMills, ct) is { } basal)
         {
-            var series = await charts.GetBasalSeriesAsync(nowMills - BasalLookbackHours * HourMs, nowMills, ct);
-            if (series.Where(p => p.Timestamp <= nowMills).MaxBy(p => p.Timestamp) is { } current)
+            data.Basal = new ClockBasalDto
             {
-                data.Basal = new ClockBasalDto
-                {
-                    Rate = ScaledRounding.Round(current.Rate, BasalRateDigits),
-                    ScheduledRate = current.ScheduledRate is { } scheduled
-                        ? ScaledRounding.Round(scheduled, BasalRateDigits)
-                        : null,
-                    Origin = current.Origin,
-                };
-            }
+                Rate = basal.Rate,
+                ScheduledRate = basal.ScheduledRate,
+                Origin = basal.Origin,
+            };
         }
 
         var minutesAhead = elements.Where(e => e.Type == "forecast")
@@ -112,7 +102,6 @@ public sealed class ClockFaceDataService(
             data.Trackers =
             [
                 .. TrackerStatusCondenser.All(running, now.UtcDateTime)
-                    .Where(s => trackerElements.Any(e => Shows(e, s.Status)))
                     .Select(s => new ClockTrackerDto
                     {
                         DefinitionId = s.Status.DefinitionId,
@@ -120,7 +109,9 @@ public sealed class ClockFaceDataService(
                         Category = s.Status.Category,
                         Urgency = s.Status.Urgency,
                         HoursLeft = s.HoursLeft,
-                    }),
+                        ShownFrom = ShownFromByThreshold(trackerElements, s),
+                    })
+                    .Where(t => t.ShownFrom.Count > 0),
             ];
         }
 
@@ -283,7 +274,8 @@ public sealed class ClockFaceDataService(
             [
                 .. read.DeviceEventMarkers.Select(m => new DeviceEventMarkerDto
                 {
-                    Time = m.Time, EventType = m.EventType, Color = m.Color, IsInferred = m.IsInferred,
+                    Time = m.Time, EventType = m.EventType, Color = m.Color, Renewal = m.Renewal,
+                    IsInferred = m.IsInferred,
                 }),
             ];
         }
@@ -321,32 +313,35 @@ public sealed class ClockFaceDataService(
     };
 
     /// <summary>
-    /// The urgency a tracker element's visibility threshold asks for, as the editor offers it;
-    /// null for "always" and for a threshold it does not offer.
+    /// For each threshold a tracker element selecting <paramref name="tracker"/> has, when the tracker
+    /// starts showing at it (<see cref="TrackerSchedule.ShownFrom"/>); a threshold it never shows at has no entry.
     /// </summary>
-    private static readonly Dictionary<string, NotificationUrgency> ThresholdUrgency = new(StringComparer.Ordinal)
+    private static Dictionary<string, DateTime> ShownFromByThreshold(
+        IEnumerable<ClockElement> trackerElements, TrackerStatusCondenser.TrackerStatusNow tracker)
     {
-        ["info"] = NotificationUrgency.Info,
-        ["warn"] = NotificationUrgency.Warn,
-        ["hazard"] = NotificationUrgency.Hazard,
-        ["urgent"] = NotificationUrgency.Urgent,
-    };
+        var shown = new Dictionary<string, DateTime>(StringComparer.Ordinal);
+        foreach (var element in trackerElements.Where(e => Selects(e, tracker.Status)))
+        {
+            var key = element.VisibilityThreshold ?? string.Empty;
+            if (!shown.ContainsKey(key)
+                && TrackerSchedule.ShownFrom(tracker.Instance, DashboardVisibilities.Read(key)) is { } from)
+            {
+                shown[key] = from;
+            }
+        }
+
+        return shown;
+    }
 
     /// <summary>
-    /// Whether a tracker element shows a running tracker: the one it names, or one in its categories
-    /// (every category when it names none), at or above its visibility threshold.
+    /// Whether a tracker element reads a running tracker: the one it names, or one in its categories
+    /// (every category when it names none).
     /// </summary>
-    internal static bool Shows(ClockElement element, V4TrackerStatus tracker)
-    {
-        var chosen = element.Type == "tracker"
+    internal static bool Selects(ClockElement element, V4TrackerStatus tracker) =>
+        element.Type == "tracker"
             ? element.DefinitionId == tracker.DefinitionId
             : element.Categories is not { Count: > 0 } categories
               || categories.Contains(tracker.Category.ToString(), StringComparer.Ordinal);
-        return chosen
-            && (element.VisibilityThreshold is not { } threshold
-                || !ThresholdUrgency.TryGetValue(threshold, out var least)
-                || tracker.Urgency >= least);
-    }
 
     private static IEnumerable<ClockElement> Served(ClockFaceConfig config, IReadOnlySet<string> held) =>
         config.Rows.SelectMany(r => r.Elements).Where(e => ClockFaceReadScopes.Allows(held, e));

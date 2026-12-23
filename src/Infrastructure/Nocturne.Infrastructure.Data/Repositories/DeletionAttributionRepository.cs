@@ -35,6 +35,7 @@ public class DeletionAttributionRepository(INocturneDbContextFactory contexts) :
                 WHERE a.entity_type = @type
                   AND ((a.action = 'delete' AND a.entity_id = r.id)
                     OR (a.action = 'bulk_delete' AND a.entity_id IS NULL
+                        AND a.auth_type IS DISTINCT FROM '{SystemAuditContext.SystemAuthType}'
                         AND a.created_at BETWEEN r.deleted_at - interval '1 minute' AND r.deleted_at + interval '1 minute')
                     OR (a.action = 'allow_reimport' AND a.created_at >= r.deleted_at - interval '1 minute'))),
               @since::timestamptz IS NULL OR r.deleted_at >= @since::timestamptz + interval '1 minute',

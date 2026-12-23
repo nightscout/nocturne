@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Platform;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -89,6 +91,23 @@ public class StatusController : ControllerBase
             );
         }
     }
+
+    /// <summary>
+    /// Whether this server answers, readable from any origin
+    /// </summary>
+    /// <remarks>
+    /// The documentation site calls it from the reader's browser to test the reader's own server.
+    /// See <see cref="StatusProbeCorsPolicy"/>.
+    /// </remarks>
+    [HttpGet("probe")]
+    [AllowDuringSetup]
+    [ProducesResponseType(typeof(StatusProbeResponse), 200)]
+    public ActionResult<StatusProbeResponse> GetProbe() =>
+        Ok(new StatusProbeResponse
+        {
+            Name = "Nocturne",
+            Version = AppVersion.Current,
+        });
 
     /// <summary>
     /// Get a simple health check status

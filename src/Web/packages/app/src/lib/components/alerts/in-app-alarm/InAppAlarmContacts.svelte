@@ -84,7 +84,8 @@
             checked={contact.enabled ?? true}
             disabled={!canWrite || saving || !!editing}
             onCheckedChange={(on: boolean) =>
-              onChange(contacts.map((c, i) => (i === index ? { ...c, enabled: on } : c)))}
+              onChange(contacts.map((c, i) => (i === index ? { ...c, enabled: on } : c)))
+            }
           />
           {#if canWrite}
             {#if contact.id}

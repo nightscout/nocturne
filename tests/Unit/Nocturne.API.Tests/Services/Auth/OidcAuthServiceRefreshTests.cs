@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Relay;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -10,6 +11,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Configuration;
 using Xunit;
 using Subject = Nocturne.Core.Models.Authorization.Subject;
+using Nocturne.API.Tests.TestDoubles;
 
 namespace Nocturne.API.Tests.Services.Auth;
 
@@ -97,6 +99,9 @@ public class OidcAuthServiceRefreshTests
             Mock.Of<ITenantRepository>(),
             new SignInCompletion(Mock.Of<ITotpService>(), Mock.Of<ITenantMemberService>(),
                 Mock.Of<ISessionService>(), _subjectService.Object, Mock.Of<IAuthAuditService>()),
+            new NoProviderGrants(),
+            Mock.Of<IRelaySignIn>(),
+            PendingIdentityLinks.OfferingNothing(),
             new EphemeralDataProtectionProvider(),
             Options.Create(new OidcOptions { Session = new() { RotateRefreshTokens = rotate } }),
             Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example.com" }),

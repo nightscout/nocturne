@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { beforeEach, describe, it, expect, vi } from "vitest";
 import type { ChartThresholdsDto } from "@nocturne/api-client";
-import { FALLBACK_GLUCOSE_THRESHOLDS } from "@nocturne/charts/core";
+import { FALLBACK_GLUCOSE_THRESHOLDS, GLUCOSE_NEUTRAL_COLOR } from "@nocturne/charts/core";
 import Harness from "./GlucoseSparklineHarness.test.svelte";
 
 const realtime = vi.hoisted(() => ({
@@ -19,14 +19,23 @@ vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
   };
 });
 
+/** What the server sends for a tenant with no profile. */
+const NO_CUTS_SERVED = { veryLow: 0, low: 0, high: 0, veryHigh: 0 };
+
+const neutralTrace = (container: HTMLElement) =>
+  container.querySelector(`path[stroke="${GLUCOSE_NEUTRAL_COLOR}"]`);
+
 const dayStartMills = Date.UTC(2026, 9, 6);
 const entries = [90, 140, 200].map((mgdl, i) => ({
   mills: dayStartMills + i * 3_600_000,
   mgdl,
 }));
 
-async function veryLowBoundaryOffset(thresholds?: ChartThresholdsDto): Promise<number> {
-  const { container } = render(Harness, { entries, thresholds });
+async function veryLowBoundaryOffset(
+  thresholds?: ChartThresholdsDto,
+  ceiling?: number | null
+): Promise<number> {
+  const { container } = await render(Harness, { entries, thresholds, ceiling });
   await expect.poll(() => container.querySelectorAll("linearGradient").length).toBeGreaterThan(0);
   const stops = container.querySelector("linearGradient")!.querySelectorAll("stop");
   const veryLowStop = [...stops].find(
@@ -35,9 +44,16 @@ async function veryLowBoundaryOffset(thresholds?: ChartThresholdsDto): Promise<n
   return Number.parseFloat(veryLowStop?.getAttribute("offset") ?? "NaN");
 }
 
-const fallbackOffset = (veryLow: number, glucoseYMax: number) => 1 - veryLow / glucoseYMax;
+const boundaryOffset = (veryLow: number, ceiling: number) => 1 - veryLow / ceiling;
+
+const HIGHEST = 200;
+const fallbackCeiling = Math.max(FALLBACK_GLUCOSE_THRESHOLDS.veryHigh, HIGHEST) * 1.05;
 
 describe("GlucoseSparkline day domain", () => {
+  beforeEach(() => {
+    realtime.chartThresholds = NO_CUTS_SERVED;
+  });
+
   const hour = 3_600_000;
   const berlinDays = [
     { name: "25 hour day", start: 1792879200000, end: 1792969200000 },
@@ -48,10 +64,9 @@ describe("GlucoseSparkline day domain", () => {
     readings: Array<{ mills: number; mgdl: number }>,
     day: { startMills: number; endMills: number }
   ) {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       entries: readings,
       day,
-      thresholds: { glucoseYMax: 400 },
     });
     await expect.poll(() => container.querySelector("svg path.lc-area-line")).not.toBeNull();
     const box = (container.querySelector("svg path.lc-area-line") as SVGGraphicsElement).getBBox();
@@ -87,83 +102,105 @@ describe("GlucoseSparkline day domain", () => {
   }
 });
 
-describe("GlucoseSparkline thresholds", () => {
+describe("GlucoseSparkline while the thresholds are not known", () => {
   beforeEach(() => {
     realtime.chartThresholds = null;
   });
 
-  it("draws no curve until the server sends a glucose ceiling", async () => {
-    const { container } = render(Harness, { entries });
+  it("draws the trace in one neutral colour, with no range and no threshold lines", async () => {
+    const { container } = await render(Harness, { entries, detailed: true, rangeBand: true });
 
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(container.querySelector("svg")).toBeNull();
-    expect(container.querySelector("path.lc-area-line")).toBeNull();
+    await expect.poll(() => neutralTrace(container)).not.toBeNull();
+    expect(container.querySelectorAll("linearGradient")).toHaveLength(0);
+    expect(container.querySelector('[data-testid="sparkline-range-band"]')).toBeNull();
+    expect(container.innerHTML).not.toContain("glucose-");
   });
 
-  it("falls back to the shared cut-points when only the ceiling is supplied", async () => {
-    const offset = await veryLowBoundaryOffset({ glucoseYMax: 400 });
+  it("draws the supplied thresholds all the same", async () => {
+    const offset = await veryLowBoundaryOffset({ veryLow: 80, low: 100, high: 160, veryHigh: 300 });
 
-    expect(offset).toBeCloseTo(fallbackOffset(FALLBACK_GLUCOSE_THRESHOLDS.veryLow, 400), 2);
+    expect(offset).toBeCloseTo(boundaryOffset(80, 300 * 1.05), 2);
+  });
+});
+
+describe("GlucoseSparkline thresholds", () => {
+  beforeEach(() => {
+    realtime.chartThresholds = NO_CUTS_SERVED;
   });
 
-  it("takes the tenant's ceiling when the supplied thresholds carry none", async () => {
-    realtime.chartThresholds = { glucoseYMax: 400 };
+  it("sizes its axis to its own readings above the shared very-high cut", async () => {
+    const offset = await veryLowBoundaryOffset();
 
+    expect(offset).toBeCloseTo(
+      boundaryOffset(FALLBACK_GLUCOSE_THRESHOLDS.veryLow, fallbackCeiling),
+      2
+    );
+  });
+
+  it("rises above the very-high cut for a reading above it", async () => {
+    const { container } = await render(Harness, {
+      entries: [...entries, { mills: dayStartMills + 5 * 3_600_000, mgdl: 400 }],
+    });
+    await expect.poll(() => container.querySelectorAll("linearGradient").length).toBeGreaterThan(0);
+    const stops = container.querySelector("linearGradient")!.querySelectorAll("stop");
+    const veryLow = [...stops].find(
+      (s) => s.getAttribute("stop-color") === "var(--glucose-very-low)"
+    );
+
+    expect(Number.parseFloat(veryLow!.getAttribute("offset")!)).toBeCloseTo(
+      boundaryOffset(FALLBACK_GLUCOSE_THRESHOLDS.veryLow, 400 * 1.05),
+      2
+    );
+  });
+
+  it("takes a supplied very-high cut as the floor of its axis", async () => {
     const offset = await veryLowBoundaryOffset({
       veryLow: 80,
       low: 100,
       high: 160,
-      veryHigh: 220,
+      veryHigh: 300,
     });
 
-    expect(offset).toBeCloseTo(fallbackOffset(80, 400), 2);
+    expect(offset).toBeCloseTo(boundaryOffset(80, 300 * 1.05), 2);
   });
 
-  it("honours a supplied cut-point and axis ceiling", async () => {
-    const offset = await veryLowBoundaryOffset({
-      veryLow: 80,
-      low: 100,
-      high: 160,
-      veryHigh: 220,
-      glucoseYMax: 240,
-    });
+  it("draws against a ceiling its parent shares", async () => {
+    const tall = await veryLowBoundaryOffset(undefined, 400);
+    const short = await veryLowBoundaryOffset(undefined, 300);
 
-    expect(offset).toBeCloseTo(fallbackOffset(80, 240), 2);
-  });
-
-  it("moves the boundary when only the axis ceiling differs", async () => {
-    const base = { ...FALLBACK_GLUCOSE_THRESHOLDS, glucoseYMax: 400 };
-    const tall = await veryLowBoundaryOffset(base);
-    const short = await veryLowBoundaryOffset({ ...base, glucoseYMax: 200 });
-
+    expect(tall).toBeCloseTo(boundaryOffset(FALLBACK_GLUCOSE_THRESHOLDS.veryLow, 400), 2);
     expect(short).toBeLessThan(tall);
   });
 
-  it("reads the tenant's thresholds from the realtime store", async () => {
-    realtime.chartThresholds = {
-      veryLow: 80,
-      low: 100,
-      high: 160,
-      veryHigh: 220,
-      glucoseYMax: 240,
-    };
+  it("draws no curve when its parent shares no ceiling", async () => {
+    const { container } = await render(Harness, { entries, ceiling: null });
+
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(container.querySelector("path.lc-area-line")).toBeNull();
+  });
+
+  it("reads the tenant's cut-points from the realtime store", async () => {
+    realtime.chartThresholds = { veryLow: 80, low: 100, high: 160, veryHigh: 220 };
 
     const offset = await veryLowBoundaryOffset();
 
-    expect(offset).toBeCloseTo(fallbackOffset(80, 240), 2);
+    expect(offset).toBeCloseTo(boundaryOffset(80, 220 * 1.05), 2);
   });
 });
 
 describe("GlucoseSparkline range band", () => {
+  beforeEach(() => {
+    realtime.chartThresholds = NO_CUTS_SERVED;
+  });
+
   it("shades the range from the low to the high threshold behind the trace", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       entries,
       thresholds: {
         veryLow: 54,
         low: 70,
         high: 180,
         veryHigh: 250,
-        glucoseYMax: 300,
       },
       rangeBand: true,
     });
@@ -176,14 +213,47 @@ describe("GlucoseSparkline range band", () => {
       .getBoundingClientRect();
     const plot = container.querySelector("svg")!.getBoundingClientRect();
     const plotHeight = plot.height - 2;
-    expect(band.top - plot.top - 1).toBeCloseTo(plotHeight * (1 - 180 / 300), 0);
-    expect(band.height).toBeCloseTo(plotHeight * ((180 - 70) / 300), 0);
+    expect(band.top - plot.top - 1).toBeCloseTo(plotHeight * (1 - 180 / fallbackCeiling), 0);
+    expect(band.height).toBeCloseTo(plotHeight * ((180 - 70) / fallbackCeiling), 0);
   });
 
   it("shades nothing unless asked", async () => {
-    const { container } = render(Harness, { entries });
+    const { container } = await render(Harness, { entries });
 
     await expect.poll(() => container.querySelectorAll("linearGradient").length).toBeGreaterThan(0);
     expect(container.querySelector('[data-testid="sparkline-range-band"]')).toBeNull();
+  });
+});
+
+describe("GlucoseSparkline with readings missing", () => {
+  it("breaks the trace before a reading that starts a run, and draws a lone one as a dot", async () => {
+    realtime.chartThresholds = null;
+    const at = (hour: number, startsRun = false) => ({
+      mills: dayStartMills + hour * 3_600_000,
+      mgdl: 120,
+      startsRun,
+    });
+    const { container } = await render(Harness, {
+      entries: [at(1), at(2), at(10, true), at(11), at(20, true)],
+    });
+
+    await expect.poll(() => neutralTrace(container)?.getAttribute("d")).toMatch(/M.*M/);
+    expect(container.querySelectorAll("circle")).toHaveLength(1);
+  });
+});
+
+describe("GlucoseSparkline threshold lines", () => {
+  it("draws the low limit in the low colour, not in the very-low one", async () => {
+    realtime.chartThresholds = NO_CUTS_SERVED;
+    const { container } = await render(Harness, {
+      entries,
+      detailed: true,
+      thresholds: { veryLow: 54, low: 70, high: 180, veryHigh: 250 },
+    });
+
+    await expect
+      .poll(() => container.querySelector('[class*="stroke-glucose-low/50"]'))
+      .not.toBeNull();
+    expect(container.querySelector('[class*="stroke-glucose-very-low"]')).toBeNull();
   });
 });

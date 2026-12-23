@@ -20,7 +20,7 @@
   } from "@nocturne/charts";
   import { ChartColorMode, PredictionDisplayMode, type ClockChartConfig } from "#lib/api/index.js";
   import { getClockFaceDataSource, type ClockDefaults } from "./clock-face-data.svelte";
-  import { isStringEnumMember } from "#lib/components/alerts/types.js";
+  import { isStringEnumMember } from "#lib/utils/type-guards.js";
 
   interface Props {
     chartConfig: ClockChartConfig | undefined;
@@ -58,6 +58,11 @@
   const showPredictions = $derived(
     (chartConfig?.showPredictions ?? defaults.chart.showPredictions) && source.predictions !== null
   );
+  const predictions = $derived({
+    show: showPredictions,
+    displayMode: predictionDisplayMode ?? PredictionDisplayMode.Cone,
+    enabled: true,
+  });
   const displayDateRange = $derived({
     from: new Date(nowMinute - lookbackHours * HOUR_MS),
     to: new Date(nowMinute),
@@ -83,9 +88,9 @@
       return source.predictions;
     },
     predictionError: null,
-    chartDataError: null,
-    get predictionServiceAvailable() {
-      return source.predictions !== null;
+    // Not over a chart that is drawn: a failed poll keeps the last answer on screen.
+    get chartDataError() {
+      return source.chart === null ? source.chartError : null;
     },
     get predictionAvailability() {
       return source.predictions !== null ? "available" : "unavailable";
@@ -132,27 +137,34 @@
     expandedPumpModes: false,
     toggle() {},
   });
+  const showAxes = $derived(!chartConfig?.asBackground);
   const drawsOnBoard = $derived(legend.bolus || legend.carbs || legend.iob || legend.cob);
 </script>
 
-<GlucoseChartShell engine={view} {legend} heightClass="h-full" {glucoseUnits}>
+<GlucoseChartShell
+  engine={view}
+  {legend}
+  {predictions}
+  heightClass="h-full"
+  {glucoseUnits}
+  errorPlacement={chartConfig?.asBackground ? "bottom" : "center"}
+  showTimeAxis={showAxes}
+>
   {#snippet tracks()}
     {#if legend.basal}
-      <BasalTrack />
+      <BasalTrack showAxis={showAxes} />
     {/if}
     <ThresholdRules />
-    <GlucoseTrack showPoints={false} {lineColorMode} {lineColor} />
-    {#if showPredictions}
-      <PredictionTrack displayMode={predictionDisplayMode} enabled />
-    {/if}
+    <GlucoseTrack showAxis={showAxes} showPoints={false} {lineColorMode} {lineColor} />
+    <PredictionTrack />
     {#if drawsOnBoard}
-      <IobCobTrack />
+      <IobCobTrack showAxis={showAxes} />
     {/if}
     {#if legend.deviceEvents}
       <DeviceEventMarkers />
     {/if}
     {#if legend.scheduledTrackers}
-      <TrackerMarkers />
+      <TrackerMarkers showTime={showAxes} />
     {/if}
   {/snippet}
 </GlucoseChartShell>

@@ -15,7 +15,6 @@ public class InsulinCatalogControllerTests
         var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
         var formulations = okResult.Value.Should().BeAssignableTo<IReadOnlyList<InsulinFormulation>>().Subject;
         formulations.Should().NotBeEmpty();
-        formulations.Should().NotContain(f => f.Id == InsulinCatalog.CustomId);
     }
 
     [Fact]
@@ -26,6 +25,32 @@ public class InsulinCatalogControllerTests
         var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
         var formulations = okResult.Value.Should().BeAssignableTo<IReadOnlyList<InsulinFormulation>>().Subject;
         formulations.Should().OnlyContain(f => f.Category == InsulinCategory.RapidActing);
-        formulations.Should().NotContain(f => f.Id == InsulinCatalog.CustomId);
+    }
+
+    [Theory]
+    [InlineData("Humalog", "humalog")]
+    [InlineData("novolog kwikpen", "novorapid")]
+    public void GetNameMatch_ShouldReturnTheFormulationTheNameHolds(string name, string id)
+    {
+        var result = new InsulinCatalogController().GetNameMatch(name);
+
+        var match = result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<InsulinNameMatch>().Subject;
+        match.Formulation.Should().NotBeNull();
+        match.Formulation!.Id.Should().Be(id);
+    }
+
+    [Theory]
+    [InlineData("My diluted insulin")]
+    [InlineData("Humalog Mix 75/25")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void GetNameMatch_ShouldReturnNoFormulationForANameTheCatalogueDoesNotHold(string? name)
+    {
+        var result = new InsulinCatalogController().GetNameMatch(name);
+
+        var match = result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<InsulinNameMatch>().Subject;
+        match.Formulation.Should().BeNull();
     }
 }

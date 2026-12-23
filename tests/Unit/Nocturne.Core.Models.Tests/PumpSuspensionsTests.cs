@@ -244,4 +244,14 @@ public class PumpSuspensionsTests
     {
         PumpSuspensions.None.Until(long.MaxValue).Should().BeEmpty();
     }
+
+    [Fact]
+    public void RecordedChanges_HoldWhatThePumpReported_AndNotAnInferredEnd()
+    {
+        var suspensions = PumpSuspensions.Of([Span(1, 2), Span(5, null)])
+            .ResumedBy([], [new Bolus { Timestamp = Start.AddHours(7), Insulin = 1 }]);
+
+        Hours(suspensions.Until(T0 + 24 * Hour)).Should().Equal((1, 2), (5, 7));
+        suspensions.RecordedChanges.Select(at => (at - T0) / (double)Hour).Should().BeEquivalentTo([1.0, 2.0, 5.0]);
+    }
 }

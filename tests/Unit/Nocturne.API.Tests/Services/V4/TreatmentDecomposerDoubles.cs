@@ -11,14 +11,21 @@ using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.API.Tests.Services.V4;
 
 internal static partial class TreatmentDecomposerDoubles
 {
+    /// <summary>A logger that keeps what the decomposer logs.</summary>
+    public static ListLogger<TreatmentDecomposer> Logger() => new();
+
     /// <summary>
     /// A decomposer over <paramref name="contexts"/> whose every other collaborator is a loose double unless
     /// the test names it. The profile activation store and the keys are real, over <paramref name="contexts"/>.
@@ -45,30 +52,34 @@ internal static partial class TreatmentDecomposerDoubles
         IAuditContext? audit = null,
         ILogger<TreatmentDecomposer>? logger = null,
         TimeProvider? time = null,
-        IRecordChangePublisher? changes = null)
+        IRecordChangePublisher? changes = null,
+        FoodLogCarbHolds? foodLogHolds = null,
+        ISitePlacementRepository? sitePlacements = null,
+        SkippedTreatmentMemo? skipped = null)
     {
         time ??= TimeProvider.System;
         profileActivations ??= ProfileActivationTestDeps.Repository(contexts);
+        carbIntake ??= Mock.Of<ICarbIntakeRepository>();
+        audit ??= new TestAuditActor();
         return new TreatmentDecomposer(
             contexts,
             keys ?? new DecomposedTreatmentKeys(contexts, time),
-            bolus ?? Mock.Of<IBolusRepository>(),
-            tempBasal ?? Mock.Of<ITempBasalRepository>(),
-            carbIntake ?? Mock.Of<ICarbIntakeRepository>(),
-            bgCheck ?? Mock.Of<IBGCheckRepository>(),
-            note ?? Mock.Of<INoteRepository>(),
-            deviceEvent ?? Mock.Of<IDeviceEventRepository>(),
-            bolusCalculation ?? Mock.Of<IBolusCalculationRepository>(),
+            TestLegacyRepositories.Of(
+                bolus, carbIntake, bgCheck, note, deviceEvent, tempBasal, bolusCalculation, profileActivations, sitePlacements),
             stateSpans ?? Mock.Of<IStateSpanService>(),
-            profileActivations,
             profileActivationWriter ?? ProfileActivationTestDeps.Writer(profileActivations),
             foods ?? Mock.Of<ITreatmentFoodService>(),
+            foodLogHolds ?? new FoodLogCarbHolds(
+                carbIntake, new TreatmentFoodRepository(contexts),
+                new ConnectorFoodEntryRepository(contexts, NullLogger<ConnectorFoodEntryRepository>.Instance, time: TimeProvider.System), audit),
             devices ?? new UnresolvedDevices(),
             stamper ?? Mock.Of<IPatientDeviceStamper>(),
             activeProfiles ?? new Mock<IActiveProfileResolver>().AnswersInsulinContexts(_ => null).Object,
             insulin ?? Mock.Of<IPatientInsulinRepository>(),
             relativeTempBasalRates ?? TempBasalTestDeps.Unscheduled(),
-            audit ?? Mock.Of<IAuditContext>(),
+            audit,
+            SettableTenantAccessor.Resolved(),
+            skipped ?? new SkippedTreatmentMemo(),
             new ServiceCollection().BuildServiceProvider(),
             logger ?? NullLogger<TreatmentDecomposer>.Instance,
             time,
@@ -95,7 +106,10 @@ internal static partial class TreatmentDecomposerDoubles
         IRecordChangePublisher? changes = null,
         TimeProvider? time = null,
         ILogger<TreatmentDecomposer>? logger = null,
-        IDeviceEventRepository? deviceEvents = null)
+        IDeviceEventRepository? deviceEvents = null,
+        IDecomposedTreatmentKeys? keys = null,
+        ICarbIntakeRepository? carbIntakes = null,
+        SkippedTreatmentMemo? skipped = null)
     {
         if (foods is null)
         {
@@ -108,9 +122,10 @@ internal static partial class TreatmentDecomposerDoubles
 
         return Build(
             contexts,
+            keys: keys,
             bolus: new BolusRepository(contexts, dedup, audit, NullLogger<BolusRepository>.Instance),
             tempBasal: tempBasal ?? new TempBasalRepository(contexts, dedup, audit, NullLogger<TempBasalRepository>.Instance),
-            carbIntake: new CarbIntakeRepository(contexts, dedup, audit, NullLogger<CarbIntakeRepository>.Instance),
+            carbIntake: carbIntakes ?? new CarbIntakeRepository(contexts, dedup, audit, NullLogger<CarbIntakeRepository>.Instance),
             bgCheck: new BGCheckRepository(contexts, dedup, audit, NullLogger<BGCheckRepository>.Instance),
             note: new NoteRepository(contexts, dedup, audit, NullLogger<NoteRepository>.Instance),
             deviceEvent: deviceEvents ?? new DeviceEventRepository(
@@ -126,6 +141,16 @@ internal static partial class TreatmentDecomposerDoubles
             audit: audit,
             changes: changes,
             logger: logger,
-            time: time);
+            time: time,
+            skipped: skipped);
+    }
+
+    /// <summary>Uploads treatments live through <see cref="Stored"/>, each call one upload.</summary>
+    public static Func<IReadOnlyList<Treatment>, Task> StoredUploads(
+        INocturneDbContextFactory contexts, IDuplicateLinker dedup, IAuditContext audit, IStateSpanService stateSpans,
+        TimeProvider time)
+    {
+        var decomposer = Stored(contexts, dedup, audit, stateSpans: stateSpans, time: time);
+        return treatments => decomposer.DecomposeBatchAsync(treatments, WriteOrigin.Live);
     }
 }

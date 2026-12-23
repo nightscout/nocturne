@@ -25,7 +25,8 @@ namespace Nocturne.API.Tests.Services.Alerts;
 /// after an evaluation loaded the rule and read its tracker state, and before the evaluation takes
 /// the rule's transition lock. The evaluation's decision was made on the old rule, so it writes
 /// nothing, and in particular sets no re-arm hold the edit cleared (docs/alerts/engine-semantics.md §6.3)
-/// and no sustained timer the old tree set.
+/// and no sustained timer the old tree set. So does a decision made from timers another replica has
+/// moved, which is then made again.
 /// </summary>
 [Trait("Category", "Integration")]
 public class StaleRuleDecisionPostgresTests(StaleRuleDecisionPostgresTests.Database database)
@@ -303,6 +304,49 @@ public class StaleRuleDecisionPostgresTests(StaleRuleDecisionPostgresTests.Datab
 
         evaluation.Transition.Type.Should().Be(ExcursionTransitionType.None);
         (await TimersAsync(tenant)).Should().BeEmpty();
+        (await StoredAsync(tenant)).Should().Be(("idle", (Guid?)null, false, 0));
+    }
+
+    /// <summary>
+    /// Two processes evaluate one rule: this one read a run old enough to open on, and before its write
+    /// the other found the child false and ended that run, without moving the tracker state.
+    /// </summary>
+    [NativeFact]
+    public async Task An_evaluation_whose_run_another_process_ended_opens_nothing()
+    {
+        var (tenant, rule, _) = await SeedAsync(active: false, AlertConditionType.Sustained, SustainedBody);
+        await using (var seed = Context(tenant))
+        {
+            seed.AlertConditionTimers.Add(new AlertConditionTimerEntity
+            {
+                TenantId = tenant,
+                AlertRuleId = rule.Id,
+                ConditionPath = "sustained",
+                FirstTrueAt = Now.UtcDateTime.AddMinutes(-10),
+            });
+            seed.AlertTrackerState.Add(new AlertTrackerStateEntity
+            {
+                AlertRuleId = rule.Id,
+                TenantId = tenant,
+                State = "idle",
+                UpdatedAt = Now.UtcDateTime.AddMinutes(-10),
+            });
+            await seed.SaveChangesAsync();
+        }
+        await using var db = Context(tenant);
+        var otherProcess = async () =>
+        {
+            await using var other = Context(tenant);
+            await Engine(new EditBeforeLockRepository(other, () => Task.CompletedTask))
+                .EvaluateRuleAsync(rule, Glucose(120), AlertEngineOptions.Default, CancellationToken.None);
+        };
+
+        var evaluation = await Engine(new EditBeforeLockRepository(db, otherProcess))
+            .EvaluateRuleAsync(rule, Glucose(60), AlertEngineOptions.Default, CancellationToken.None);
+
+        evaluation.Transition.Type.Should().Be(ExcursionTransitionType.None);
+        (await TimersAsync(tenant)).Should().Equal(
+            new Dictionary<string, DateTime> { ["sustained"] = Now.UtcDateTime }, "the low starts a new run");
         (await StoredAsync(tenant)).Should().Be(("idle", (Guid?)null, false, 0));
     }
 

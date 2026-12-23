@@ -1,3 +1,4 @@
+using Nocturne.Core.Models.Connectors;
 using System.Net;
 using System.Text;
 using FluentAssertions;
@@ -74,6 +75,33 @@ public class LibreConnectorServiceTests
             .Should().Contain(m => m!.Contains("The connections lookup was not sent"));
         logger.Invocations.Any(i => i.Arguments[0] is LogLevel.Error && i.Arguments[3] is Exception)
             .Should().BeFalse("a refusal is not logged with a stack trace");
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests, ConnectorSyncReason.RateLimited)]
+    [InlineData(HttpStatusCode.NotFound, ConnectorSyncReason.FetchFailed)]
+    public async Task SyncDataAsync_WhenTheConnectionsLookupFails_NamesItsCause(
+        HttpStatusCode status, ConnectorSyncReason expected)
+    {
+        var fixture = new ServiceFixture(connectionsStatus: status);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenTheConnectionsLookupGetsNoAnswer_SaysSo()
+    {
+        var fixture = new ServiceFixture(
+            connectionsFault: new HttpRequestException(HttpRequestError.ConnectionError));
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnreachable);
     }
 
     /// <summary>
@@ -355,11 +383,11 @@ public class LibreConnectorServiceTests
 
     private sealed class FakeLibreAuthTokenProvider(string? tokenToReturn) : LibreLinkAuthTokenProvider(
         new HttpClient(),
-        new ConnectorTokenCache(),
+        new ConnectorTokenCache(TimeProvider.System),
         new ConnectorServerResolver<LibreLinkUpConnectorConfiguration>(null, null, null),
         ResolvedTenant.Accessor(),
         NullLogger<LibreLinkAuthTokenProvider>.Instance,
-        Mock.Of<IRetryDelayStrategy>())
+        Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System)
     {
         protected override Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
             LibreLinkUpConnectorConfiguration config, CancellationToken cancellationToken) =>
@@ -379,6 +407,7 @@ public class LibreConnectorServiceTests
             string? connectionsJson = null,
             string? graphJson = null,
             Exception? connectionsFault = null,
+            HttpStatusCode? connectionsStatus = null,
             Func<CancellationToken, Task>? onGraph = null,
             TimeProvider? clock = null,
             IConnectorPublisher? publisher = null,
@@ -402,6 +431,8 @@ public class LibreConnectorServiceTests
                 });
             if (connectionsJson != null)
                 handler.On(LibreLinkUpConstants.ApiPaths.Connections, FakeHttpHandler.Json(connectionsJson));
+            if (connectionsStatus is { } status)
+                handler.On(LibreLinkUpConstants.ApiPaths.Connections, _ => FakeHttpHandler.Status(status));
             if (connectionsFault != null)
                 handler.On(LibreLinkUpConstants.ApiPaths.Connections, _ => throw connectionsFault);
 
@@ -422,8 +453,8 @@ public class LibreConnectorServiceTests
                 logger ?? NullLogger<LibreConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
                 tokenProvider,
-                publisher ?? Publisher.Object,
-                clock);
+                clock ?? TimeProvider.System,
+                publisher ?? Publisher.Object);
         }
     }
 }

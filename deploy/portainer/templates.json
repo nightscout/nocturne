@@ -48,6 +48,11 @@
           "description": "Minimum 32 characters: used for JWT signing and service authentication"
         },
         {
+          "name": "DATA_PROTECTION_KEY",
+          "label": "Data protection key",
+          "description": "Encrypts the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key. Keep a copy apart from database backups: without it, Nocturne does not start"
+        },
+        {
           "name": "BASE_DOMAIN",
           "label": "Base domain",
           "description": "The hostname tenant subdomains hang off, e.g. example.com or nocturne.example.com. At least two labels; not an IP address."
@@ -89,6 +94,11 @@
           "name": "NOCTURNE_WEB_IMAGE",
           "label": "Web image",
           "default": "ghcr.io/nightscout/nocturne/nocturne-web:latest"
+        },
+        {
+          "name": "GATEWAY_IMAGE",
+          "label": "Gateway image",
+          "default": "ghcr.io/nightscout/nocturne/nocturne-gateway:latest"
         },
         {
           "name": "WATCHTOWER_API_TOKEN",

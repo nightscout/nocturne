@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
+  import type { UnreadableBasalProgram } from "@nocturne/api-client";
   import { plural } from "#lib/utils/plural.js";
 
   interface Props {
@@ -7,12 +8,44 @@
     deleted?: number;
     /** Records of a kind Nocturne does not store. */
     unsupported?: number;
+    /** Doses with no insulin and no carbs. */
+    emptyDoses?: number;
+    /**
+     * Doses an import left out because the source holds the amount in a form Nocturne does not
+     * read.
+     */
+    dosesNotTaken?: number;
+    /** Records an import left out because they carry no time of their own. */
+    undated?: number;
     /** Records with a value Nocturne could not store, kept as rejected uploads. */
     refused?: number;
+    /** Records the source holds in a form Nocturne could not read. */
+    unreadable?: number;
+    /**
+     * Doses a sync did not add or update because the source holds the amount in a form Nocturne
+     * does not read.
+     */
+    dosesUnreadable?: number;
+    /** Basal programs left out because Nocturne could not read a rate in them. */
+    unreadableBasalPrograms?: UnreadableBasalProgram[];
+    /** Records not added because a record from another source uses their ID. */
+    heldByAnotherSource?: number;
     class?: string;
   }
 
-  const { deleted = 0, unsupported = 0, refused = 0, class: className = "" }: Props = $props();
+  const {
+    deleted = 0,
+    unsupported = 0,
+    emptyDoses = 0,
+    dosesNotTaken = 0,
+    undated = 0,
+    refused = 0,
+    unreadable = 0,
+    dosesUnreadable = 0,
+    unreadableBasalPrograms = [],
+    heldByAnotherSource = 0,
+    class: className = "",
+  }: Props = $props();
 </script>
 
 {#if deleted > 0}
@@ -31,6 +64,65 @@
     ])}
   </p>
 {/if}
+{#if emptyDoses > 0}
+  <p class={className}>
+    {plural(emptyDoses, [
+      "# dose was not added because it has no insulin and no carbs.",
+      "# doses were not added because they have no insulin and no carbs.",
+    ])}
+  </p>
+{/if}
+{#if dosesNotTaken > 0}
+  <p class={className}>
+    {plural(dosesNotTaken, [
+      "# dose was left out because Nocturne could not read the amount from Nightscout.",
+      "# doses were left out because Nocturne could not read the amounts from Nightscout.",
+    ])}
+  </p>
+{/if}
+{#if undated > 0}
+  <p class={className}>
+    {plural(undated, [
+      "# record was not added because it has no date or time.",
+      "# records were not added because they have no date or time.",
+    ])}
+  </p>
+{/if}
+{#if unreadable > 0}
+  <p class={className}>
+    {plural(unreadable, [
+      "# record was not added because Nocturne could not read it. A copy from an earlier sync stays.",
+      "# records were not added because Nocturne could not read them. Copies from earlier syncs stay.",
+    ])}
+  </p>
+{/if}
+{#if dosesUnreadable > 0}
+  <p class={className}>
+    {plural(dosesUnreadable, [
+      "# dose was not added or updated because Nocturne could not read the amount. If Nocturne already has an amount for it, that amount does not change.",
+      "# doses were not added or updated because Nocturne could not read the amounts. If Nocturne already has an amount for a dose, that amount does not change.",
+    ])}
+  </p>
+{/if}
+{#each unreadableBasalPrograms as program, i (i)}
+  <p class={className}>
+    {#if program.keepsEarlierVersion}
+      Nocturne could not read a rate in the basal program "{program.name}" and did not update it.
+      The last version that Nocturne could read stays in use.
+    {:else}
+      Nocturne could not read a rate in the basal program "{program.name}" and has no earlier
+      version of it. There is no basal rate for this program.
+    {/if}
+  </p>
+{/each}
+{#if heldByAnotherSource > 0}
+  <p class={className}>
+    {plural(heldByAnotherSource, [
+      "# record was not added because a record from another source has the same ID. Nocturne keeps the record from the other source.",
+      "# records were not added because records from another source have the same IDs. Nocturne keeps the records from the other source.",
+    ])}
+  </p>
+{/if}
 {#if refused > 0}
   <p class={className}>
     {plural(refused, [
@@ -38,8 +130,9 @@
       "# records could not be stored. They are listed under",
     ])}
 
-    <a href={resolve("reports/data-quality/rejected-uploads")} class="underline">Rejected uploads</a
-    >
+    <a href={resolve("reports/data-quality/rejected-uploads")} class="underline">
+      Rejected uploads
+    </a>
 
     .
   </p>

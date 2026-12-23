@@ -8,13 +8,20 @@
   import { resolveChartColor } from "../colors.js";
   import { isChartColor } from "../enums.js";
   import type { ChartFormat } from "../format.js";
+  import { formatDisplayGlucoseText } from "@nocturne/ui/glucose";
+  import { formatPercent } from "@nocturne/ui/percent";
   import ComparisonRow from "./ComparisonRow.svelte";
   import StackedBar, { type StackedBarSegment } from "./StackedBar.svelte";
   import StaticComparison from "./static/StaticComparison.svelte";
   import type { StaticRender } from "../theme/static-theme.js";
   import { GLUCOSE_PATTERNS } from "./bar-layout.js";
   import { comparisonBar } from "./comparison.js";
-  import type { ComparisonFigureText, ReportPanel, ReportRow } from "./types.js";
+  import {
+    glucoseUnitsOf,
+    type ComparisonFigureText,
+    type ReportPanel,
+    type ReportRow,
+  } from "./types.js";
 
   interface Props {
     panel: ReportPanel;
@@ -24,33 +31,57 @@
     static?: StaticRender;
     /** In an image, the host's words for how many figures did not fit. */
     moreRows?: (count: number) => string;
-    /** The host's words for a figure's values and change, where it writes them in its viewer's terms. */
+    /**
+     * The host's words for a figure's values and change, where it writes them in its viewer's
+     * terms.
+     */
     figureText?: ComparisonFigureText;
   }
 
   let { panel, format, emptyText, static: still, moreRows, figureText }: Props = $props();
 
   const label = (name: string) => panel.fields.find((f) => f.name === name)?.label ?? name;
-  const text = (row: ReportRow, name: string) => (typeof row[name] === "string" ? String(row[name]) : "");
-  const num = (row: ReportRow, name: string) => (typeof row[name] === "number" ? Number(row[name]) : null);
+  const text = (row: ReportRow, name: string) =>
+    typeof row[name] === "string" ? String(row[name]) : "";
+  const num = (row: ReportRow, name: string) =>
+    typeof row[name] === "number" ? Number(row[name]) : null;
 
   function withUnit(value: number, unit: string): string {
-    const shown = new Intl.NumberFormat(format.locale, { maximumFractionDigits: 2 }).format(value);
-    return unit === "" ? shown : unit === "%" ? `${shown}%` : `${shown} ${unit}`;
+    const glucose = glucoseUnitsOf({ unit });
+    const shown = glucose
+      ? formatDisplayGlucoseText(value, glucose, format.locale)
+      : new Intl.NumberFormat(format.locale, { maximumFractionDigits: 2 }).format(value);
+    return unit === ""
+      ? shown
+      : unit === "%"
+        ? formatPercent(value, format.locale, { digits: { upTo: 2 } })
+        : `${shown} ${unit}`;
   }
 
-
-  /** One period's time in each range, from the rows whose colour names a glucose range, in their order. */
+  /**
+   * One period's time in each range, from the rows whose colour names a glucose range, in their
+   * order.
+   */
   function bands(side: "a" | "b"): StackedBarSegment[] {
     return panel.rows.flatMap((row) => {
       const color = row.color;
       const value = num(row, side);
       if (!isChartColor(color) || value === null) return [];
-      return [{ key: text(row, "metric"), label: text(row, "label"), value, color: resolveChartColor(color), pattern: GLUCOSE_PATTERNS[color] ?? null }];
+      return [
+        {
+          key: text(row, "metric"),
+          label: text(row, "label"),
+          value,
+          color: resolveChartColor(color),
+          pattern: GLUCOSE_PATTERNS[color] ?? null,
+        },
+      ];
     });
   }
 
-  const sides = $derived((["a", "b"] as const).map((side) => ({ side, name: label(side), segments: bands(side) })));
+  const sides = $derived(
+    (["a", "b"] as const).map((side) => ({ side, name: label(side), segments: bands(side) }))
+  );
 
   const groups = $derived.by(() => {
     const found: { name: string; rows: ReportRow[] }[] = [];
@@ -69,11 +100,16 @@
     const b = num(row, "b");
     const delta = num(row, "delta");
     const change = num(row, "changePercent");
-    const verdict: "better" | "worse" | null = row.verdict === "better" ? "better" : row.verdict === "worse" ? "worse" : null;
+    const verdict: "better" | "worse" | null =
+      row.verdict === "better" ? "better" : row.verdict === "worse" ? "worse" : null;
     // A change in a percentage is in percentage points, not a percent of A (that is the bar's).
     const deltaUnit = unit === "%" ? "pp" : unit;
     const deltaText =
-      delta === null ? "–" : delta === 0 ? `±${withUnit(0, deltaUnit)}` : `${delta > 0 ? "+" : "−"}${withUnit(Math.abs(delta), deltaUnit)}`;
+      delta === null
+        ? "–"
+        : delta === 0
+          ? `±${withUnit(0, deltaUnit)}`
+          : `${delta > 0 ? "+" : "−"}${withUnit(Math.abs(delta), deltaUnit)}`;
     const own = figureText?.({ metric: text(row, "metric"), unit, a, b, delta });
     return {
       label: text(row, "label"),
@@ -88,6 +124,7 @@
 
 {#if still}
   <StaticComparison
+    locale={format.locale}
     {still}
     title={panel.title ?? ""}
     context={panel.context}
@@ -106,7 +143,13 @@
         <div class="flex flex-col gap-2" data-testid="comparison-side" data-side={side.side}>
           <p class="text-sm font-semibold">{side.name}</p>
           {#if side.segments.length > 0}
-            <StackedBar segments={side.segments} orientation="horizontal" keyOnScreen compact />
+            <StackedBar
+              locale={format.locale}
+              segments={side.segments}
+              orientation="horizontal"
+              keyOnScreen
+              compact
+            />
           {:else}
             <p class="text-xs text-muted-foreground">{emptyText}</p>
           {/if}
@@ -115,7 +158,9 @@
     </div>
 
     <div class="divide-y divide-border">
-      <div class="hidden gap-4 px-3 pb-1 text-xs font-medium text-muted-foreground @2xl:grid @2xl:[grid-template-columns:minmax(140px,1fr)_90px_90px_minmax(120px,2fr)_100px]">
+      <div
+        class="hidden gap-4 px-3 pb-1 text-xs font-medium text-muted-foreground @2xl:grid @2xl:[grid-template-columns:minmax(140px,1fr)_90px_90px_minmax(120px,2fr)_100px]"
+      >
         <div>{label("label")}</div>
         <div class="text-right">{label("a")}</div>
         <div class="text-right">{label("b")}</div>
@@ -123,7 +168,11 @@
         <div class="text-right">{label("delta")}</div>
       </div>
       {#each groups as group (group.name)}
-        <div role="heading" aria-level={4} class="px-3 pt-4 pb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        <div
+          role="heading"
+          aria-level={4}
+          class="px-3 pt-4 pb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+        >
           {group.name}
         </div>
         {#each group.rows as row (text(row, "metric"))}

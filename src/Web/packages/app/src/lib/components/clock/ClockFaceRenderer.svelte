@@ -31,7 +31,7 @@
     getFontWeightClass,
   } from "#lib/clock-builder/index.js";
   import { faceUnits, renderClockElementValue } from "#lib/components/clock/element-value.js";
-  import TrendArrow from "#lib/components/clock/TrendArrow.svelte";
+  import TrendArrow from "@nocturne/ui/ui/trend-arrow.svelte";
   import ClockChart from "#lib/components/clock/ClockChart.svelte";
   import ClockTrackers from "#lib/components/clock/ClockTrackers.svelte";
   import {
@@ -50,7 +50,7 @@
   } from "#lib/components/clock/screensaver-math.js";
   import ScreensaverPulse from "#lib/components/clock/ScreensaverPulse.svelte";
   import { isClockReadingStale } from "#lib/components/clock/staleness.js";
-  import { currentGlucoseStatus } from "#lib/stores/current-glucose-status.svelte.js";
+  import { summaryReads } from "#lib/stores/current-glucose-status.svelte.js";
   import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
 
   interface Props {
@@ -81,7 +81,7 @@
 
   // Live glucose source: the realtime store in authenticated previews, or the
   // polling PublicClockStore on an anonymous public clock link.
-  const glucose = getClockGlucoseSource(currentGlucoseStatus);
+  const glucose = getClockGlucoseSource(summaryReads);
   // Everything else the elements show: IOB, COB, basal, forecast, time in range, trackers, charts.
   const faceData = getClockFaceDataSource();
   // What an element draws for a setting it does not name; none until the API has served them.
@@ -104,7 +104,12 @@
 
   const readingText = $derived(
     glucoseReadingText(
-      { value: currentBG, direction, status: faceStatus },
+      {
+        value: currentBG,
+        outsideSensorRange: glucose.outsideSensorRange,
+        direction,
+        status: faceStatus,
+      },
       faceUnits(config?.settings),
       !isStale
     )
@@ -286,7 +291,7 @@
     <div
       class="overflow-hidden rounded {showCharts ? '' : 'border border-current/10'}"
       style="width: {(element.width || 400) * scale}px; height: {(element.height || 200) *
-        scale}px;"
+      scale}px;"
     >
       {#if showCharts && defaults}
         <ClockChart
@@ -303,12 +308,12 @@
     <div
       class="flex items-center"
       style="color: {getElementColor(element, faceStatus)}; opacity: {element.style?.opacity ??
-        1.0};{customCss ? ` ${customCss}` : ''}"
+      1.0};{customCss ? ` ${customCss}` : ''}"
     >
       <TrendArrow {direction} {size} />
     </div>
   {:else if element.type === "tracker" || element.type === "trackers"}
-    {@const trackers = visibleTrackers(element, faceData.data)}
+    {@const trackers = visibleTrackers(element, faceData.data, clock.current)}
     {@const customCss = buildCustomCssString(element)}
     {#if editor && trackers.length === 0}
       {@render placeholder(element)}
@@ -319,7 +324,7 @@
         size={elementSize(element) * scale}
         class="{getFontClass(element.style?.font)} {getFontWeightClass(element.style?.fontWeight)}"
         style="color: {getElementColor(element, faceStatus)}; opacity: {element.style?.opacity ??
-          1.0};{customCss ? ` ${customCss}` : ''}"
+        1.0};{customCss ? ` ${customCss}` : ''}"
       />
     {/if}
   {:else}

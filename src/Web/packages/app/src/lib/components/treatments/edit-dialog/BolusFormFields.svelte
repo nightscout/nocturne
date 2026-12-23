@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { enumValue } from "#lib/components/ui/enum-value.js";
   import { BolusType, InsulinRole, type PatientInsulin } from "#lib/api/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -6,7 +7,7 @@
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { Checkbox } from "#lib/components/ui/checkbox/index.js";
   import Syringe from "@lucide/svelte/icons/syringe";
-  import { insulinCategoryLabels } from "#lib/components/patient/labels.js";
+  import { insulinCategoryLabels } from "#lib/components/patient/labels.svelte.js";
 
   interface Props {
     form: {
@@ -70,7 +71,7 @@
       type="single"
       value={form.bolusType ?? ""}
       onValueChange={(v) => {
-        form.bolusType = Object.values(BolusType).find((t) => t === v);
+        form.bolusType = enumValue(BolusType, v);
       }}
     >
       <Select.Trigger>
@@ -125,9 +126,7 @@
   <Label>Insulin</Label>
   {#if form.insulinType && !form.patientInsulinId}
     <div class="mb-1.5">
-      <Badge variant="secondary">
-        {form.insulinType} (unlinked)
-      </Badge>
+      <Badge variant="secondary">{form.insulinType} (unlinked)</Badge>
     </div>
   {/if}
   <Select.Root
@@ -149,7 +148,7 @@
             <div>{insulin.name}</div>
             <div class="text-xs text-muted-foreground">
               {(insulin.insulinCategory
-                ? insulinCategoryLabels[insulin.insulinCategory]
+                ? insulinCategoryLabels()[insulin.insulinCategory]
                 : undefined) ?? insulin.insulinCategory}
             </div>
           </div>

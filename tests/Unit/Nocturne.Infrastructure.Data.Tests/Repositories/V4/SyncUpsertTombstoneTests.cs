@@ -88,21 +88,21 @@ public class SyncUpsertTombstoneTests : IDisposable
     private BolusRepository NewBolusRepository(RecordingV4RecordBroadcaster<Bolus> broadcaster) =>
         new(new TestNocturneDbContextFactory(_context),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<BolusRepository>.Instance,
             broadcaster);
 
     private ApsSnapshotRepository NewApsSnapshotRepository(
         RecordingV4RecordBroadcaster<ApsSnapshot> broadcaster) =>
         new(new TestNocturneDbContextFactory(_context),
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<ApsSnapshotRepository>.Instance,
             broadcaster);
 
     private MeterGlucoseRepository NewMeterGlucoseRepository(
         RecordingV4RecordBroadcaster<MeterGlucose> broadcaster) =>
         new(new TestNocturneDbContextFactory(_context),
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<MeterGlucoseRepository>.Instance,
             broadcaster);
 
@@ -171,8 +171,8 @@ public class SyncUpsertTombstoneTests : IDisposable
         var repo = new SensorGlucoseRepository(
             new TestNocturneDbContextFactory(_context),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
-            NullLogger<SensorGlucoseRepository>.Instance,
+            new TestAuditActor(),
+            NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System,
             broadcaster);
 
         var result = await repo.BulkCreateAsync(
@@ -349,7 +349,7 @@ public class SyncUpsertTombstoneTests : IDisposable
         var broadcaster = new RecordingV4RecordBroadcaster<PumpSnapshot>();
         var repository = new PumpSnapshotRepository(
             new TestNocturneDbContextFactory(_context),
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<PumpSnapshotRepository>.Instance,
             broadcaster);
 
@@ -374,7 +374,7 @@ public class SyncUpsertTombstoneTests : IDisposable
         var broadcaster = new RecordingV4RecordBroadcaster<UploaderSnapshot>();
         var repository = new UploaderSnapshotRepository(
             new TestNocturneDbContextFactory(_context),
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<UploaderSnapshotRepository>.Instance,
             broadcaster);
 
@@ -566,7 +566,7 @@ public class SyncUpsertTombstoneTests : IDisposable
     }
 
     private DeviceStatusExtrasRepository NewExtrasRepository() =>
-        new(new TestNocturneDbContextFactory(_context), new Mock<IAuditContext>().Object,
+        new(new TestNocturneDbContextFactory(_context), new TestAuditActor(),
             NullLogger<DeviceStatusExtrasRepository>.Instance);
 
     private Guid SeedExtrasRow(Guid correlationId, DateTime? deletedAt, bool deletedByUser)

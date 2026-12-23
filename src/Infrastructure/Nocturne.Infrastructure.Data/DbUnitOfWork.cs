@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
@@ -69,7 +70,7 @@ public sealed class DbUnitOfWork : IAsyncDisposable
         Func<T, CancellationToken, Task<bool>>? verifySucceeded = null,
         Func<object, bool>? detachBeforeEachAttempt = null,
         CancellationToken ct = default) =>
-        Context.ExecuteInTransactionAsync(work, verifySucceeded, detachBeforeEachAttempt, ct);
+        Context.ExecuteInTransactionAsync(work, verifySucceeded, detachBeforeEachAttempt, ct: ct);
 
     /// <summary>
     /// <see cref="CommitAsync{T}"/> judged by the transaction itself
@@ -80,20 +81,42 @@ public sealed class DbUnitOfWork : IAsyncDisposable
         Func<CancellationToken, Task<T>> work,
         Func<T, bool> standsWithoutCheck,
         CancellationToken ct = default) =>
-        Context.ExecuteInTransactionJudgedByCommitAsync(work, standsWithoutCheck, ct);
+        Context.ExecuteInTransactionJudgedByCommitAsync(work, standsWithoutCheck, ct: ct);
 
     /// <inheritdoc cref="CommitAsync{T}"/>
     public Task CommitAsync(Func<CancellationToken, Task> work, CancellationToken ct = default) =>
         Context.ExecuteInTransactionAsync(work, ct);
 
     /// <summary>
-    /// Holds the subject's row <c>FOR KEY SHARE</c> to the commit
-    /// (<see cref="TenantOwnerLock.LockSubjectRowSharedAsync"/>): what a unit that may insert a row naming
-    /// the subject takes before any lock <see cref="MembershipLock"/> orders. Called inside the work.
+    /// Holds the subjects' rows <c>FOR KEY SHARE</c> to the commit
+    /// (<see cref="TenantOwnerLock.LockSubjectRowsSharedAsync"/>): what a unit that may insert rows naming
+    /// them takes, all in one call, before any lock <see cref="MembershipLock"/> orders. Called inside the work.
     /// </summary>
     /// <exception cref="InvalidOperationException">No transaction is open on the context.</exception>
-    public Task LockSubjectRowSharedAsync(Guid subjectId, CancellationToken ct) =>
-        Context.LockSubjectRowSharedAsync(subjectId, ct);
+    public Task LockSubjectRowsSharedAsync(
+        IEnumerable<Guid> subjectIds, CancellationToken ct,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) =>
+        Context.LockSubjectRowsSharedAsync(subjectIds, ct, file, line);
+
+    /// <summary>
+    /// Holds the membership's lock to the commit (<see cref="MembershipLock"/>), for a unit that reads what the
+    /// member made before a writer on the unit takes the lock itself. Taken after every lock that order puts first.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No transaction is open on the context.</exception>
+    public Task LockMembershipAsync(
+        Guid tenantId, Guid subjectId, CancellationToken ct,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) =>
+        Context.LockMembershipAsync(tenantId, subjectId, ct, file, line);
+
+    /// <summary>
+    /// <see cref="LockMembershipAsync"/> for each of <paramref name="subjectIds"/>, for a unit whose writers take
+    /// them one at a time: each writer then asks for a lock the unit holds, whatever order they run in.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No transaction is open on the context.</exception>
+    public Task LockMembershipsAsync(
+        Guid tenantId, IEnumerable<Guid> subjectIds, CancellationToken ct,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) =>
+        Context.LockMembershipsAsync(subjectIds.Select(subjectId => (tenantId, subjectId)), ct, file, line);
 
     /// <summary>
     /// Records that a writer in the unit wrote <paramref name="recordType"/>, for the owner to announce

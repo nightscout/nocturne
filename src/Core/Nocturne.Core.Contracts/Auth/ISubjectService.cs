@@ -22,6 +22,14 @@ public interface ISubjectService
     /// <param name="issuer">OIDC issuer URL</param>
     Task<Subject?> FindFromOidcAsync(string oidcSubjectId, string issuer);
 
+    /// <summary>
+    /// The id of the OIDC identity while it is linked to <paramref name="subjectId"/>, or null.
+    /// </summary>
+    /// <param name="subjectId">The subject a sign-in with the identity is for.</param>
+    /// <param name="oidcSubjectId">OIDC subject identifier (sub claim)</param>
+    /// <param name="issuer">OIDC issuer URL</param>
+    Task<Guid?> FindOidcIdentityIdAsync(Guid subjectId, string oidcSubjectId, string issuer);
+
     /// <param name="oidcSubjectId">OIDC subject identifier (sub claim)</param>
     /// <param name="issuer">OIDC issuer URL</param>
     /// <param name="email">
@@ -33,6 +41,8 @@ public interface ISubjectService
     /// <param name="emailVerified">Whether the provider asserted <paramref name="email"/> as verified.</param>
     /// <param name="name">Name from OIDC claims</param>
     /// <param name="defaultRoles">Default roles to assign if creating</param>
+    /// <param name="accountName">What the identity's account is called at the provider, recorded on its link.</param>
+    /// <param name="upstreamProvider">For Nocturne Relay, the account provider it signed the person in with.</param>
     /// <returns>Found or created subject</returns>
     Task<Subject> FindOrCreateFromOidcAsync(
         Guid providerId,
@@ -41,7 +51,9 @@ public interface ISubjectService
         string? email = null,
         bool emailVerified = false,
         string? name = null,
-        IEnumerable<string>? defaultRoles = null);
+        IEnumerable<string>? defaultRoles = null,
+        OidcAccountName? accountName = null,
+        string? upstreamProvider = null);
 
     Task<IReadOnlyList<SubjectOidcIdentity>> GetLinkedOidcIdentitiesAsync(Guid subjectId);
 
@@ -58,9 +70,13 @@ public interface ISubjectService
     /// Whether the provider asserted <paramref name="email"/> as verified. When it did and the
     /// email is the subject's own address, the address is confirmed; linking never changes it.
     /// </param>
+    /// <param name="accountName">What the identity's account is called at the provider, recorded on its link.</param>
+    /// <param name="upstreamProvider">For Nocturne Relay, the account provider it signed the person in with.</param>
+    /// <param name="audit">What the link's audit row records beyond the identity. An identity already linked writes no row.</param>
     Task<(OidcLinkOutcome Outcome, Guid? IdentityId)> AttachOidcIdentityAsync(
         Guid subjectId, Guid providerId, string oidcSubjectId, string issuer, string? email,
-        bool emailVerified);
+        bool emailVerified, OidcAccountName? accountName = null, string? upstreamProvider = null,
+        OidcLinkAudit? audit = null);
 
     /// <summary>
     /// For a setup caller who has just proved the identity: links it to <paramref name="subjectId"/>,
@@ -76,7 +92,7 @@ public interface ISubjectService
     /// </returns>
     Task<OidcLinkOutcome?> AttachSetupOwnerOidcIdentityAsync(
         Guid tenantId, Guid subjectId, Guid providerId, string oidcSubjectId, string issuer, string? email,
-        bool emailVerified);
+        bool emailVerified, OidcAccountName? accountName = null);
 
     /// <summary>
     /// For a setup caller who has just proved the identity: makes the subject holding it the one
@@ -93,7 +109,8 @@ public interface ISubjectService
     /// </summary>
     /// <remarks>The address is handled as <see cref="AttachOidcIdentityAsync"/> handles it.</remarks>
     Task<Guid?> TakeUnclaimedOidcIdentityAsync(
-        Guid subjectId, string oidcSubjectId, string issuer, string? email, bool emailVerified);
+        Guid subjectId, string oidcSubjectId, string issuer, string? email, bool emailVerified,
+        OidcLinkAudit? audit = null);
 
     /// <summary>
     /// For a provider sign-in that has completed: confirms the address the provider asserted as
@@ -128,14 +145,30 @@ public interface ISubjectService
     /// (at least one factor counted by <see cref="CountPrimaryAuthFactorsAsync"/> must remain).
     /// The check and the delete run inside a serializable transaction to prevent TOCTOU races.
     /// </summary>
-    Task<FactorRemovalResult> TryRemoveOidcIdentityAsync(Guid subjectId, Guid identityId);
+    /// <param name="subjectId">The subject who holds the identity.</param>
+    /// <param name="identityId">The identity to remove.</param>
+    /// <param name="auditTenantId">
+    /// The tenant the removal is recorded on. Defaults to the request's; pass one for a removal made for another tenant.
+    /// </param>
+    Task<FactorRemovalResult> TryRemoveOidcIdentityAsync(Guid subjectId, Guid identityId, Guid? auditTenantId = null);
 
     /// <summary>
     /// Atomically remove a passkey credential from a subject, enforcing the primary-factor rule
     /// (at least one factor counted by <see cref="CountPrimaryAuthFactorsAsync"/> must remain).
     /// The check and the delete run inside a serializable transaction to prevent TOCTOU races.
     /// </summary>
-    Task<FactorRemovalResult> TryRemovePasskeyCredentialAsync(Guid subjectId, Guid credentialId);
+    /// <param name="subjectId">The subject who holds the passkey.</param>
+    /// <param name="credentialId">The passkey's row.</param>
+    /// <param name="auditTenantId">
+    /// The tenant the removal is recorded on. Defaults to the request's; pass one for a removal made for another tenant.
+    /// </param>
+    Task<FactorRemovalResult> TryRemovePasskeyCredentialAsync(Guid subjectId, Guid credentialId, Guid? auditTenantId = null);
+
+    /// <inheritdoc cref="ISubjectRepository.GetRelayPasskeyStandingAsync"/>
+    Task<RelayPasskeyStanding> GetRelayPasskeyStandingAsync(Guid subjectId);
+
+    /// <inheritdoc cref="ISubjectRepository.ListWorkingRelayUpstreamsAsync"/>
+    Task<IReadOnlyList<string?>> ListWorkingRelayUpstreamsAsync();
 
     /// <summary>
     /// Returns the total number of primary authentication factors for a subject: passkeys plus
@@ -218,6 +251,12 @@ public enum FactorRemovalResult
     /// Removing the factor would leave the subject with zero primary auth factors.
     /// </summary>
     LastPrimaryFactor,
+
+    /// <summary>
+    /// The subject owns a site, and without the factor its only way in would be Nocturne Relay
+    /// (<see cref="RelayPasskeyStanding.KeepsLastPasskey"/>, <see cref="RelayPasskeyStanding.KeepsWorkingIdentity"/>).
+    /// </summary>
+    OwnerPasskeyRequired,
 }
 
 public class SubjectCreationResult

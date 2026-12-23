@@ -2,11 +2,11 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { error } from "@sveltejs/kit";
-import { remoteFormFields, remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { remoteCommand, remoteFormFields, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const state = vi.hoisted(() => ({
   url: new URL("https://acme.nocturne.example/auth/recovery/passkey?username=alex"),
-  providers: [] as { id: string; name: string }[],
+  providers: [] as { id: string; name: string; isNocturneRelay?: boolean }[],
   emailRecoveryOffered: false,
   registerComplete: vi.fn(),
   loginOptions: vi.fn(),
@@ -31,10 +31,6 @@ vi.mock("$app/state", () => ({
     data: {},
   },
 }));
-vi.mock("$app/navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("$app/navigation")>()),
-  invalidateAll: vi.fn(async () => {}),
-}));
 vi.mock("#lib/navigation/return-url.js", () => ({
   goToReturnUrl: (url: string, options?: unknown) => state.goToReturnUrl(url, options),
 }));
@@ -44,29 +40,32 @@ vi.mock("@simplewebauthn/browser", async (importOriginal) => ({
   startAuthentication: (...args: unknown[]) => state.startAuthentication(...args),
 }));
 vi.mock("#lib/api/generated/passkeys.generated.remote.js", () => ({
-  registerOptions: async () => ({ options: "{}", challengeToken: "reg-token" }),
-  registerComplete: (request: unknown) => state.registerComplete(request),
+  registerOptions: remoteCommand(async () => ({ options: "{}", challengeToken: "reg-token" })),
+  registerComplete: remoteCommand((request) => state.registerComplete(request)),
   getAuthStatus: () => remoteQuery(() => ({ emailRecoveryOffered: state.emailRecoveryOffered })),
-  loginOptions: (request: unknown) => state.loginOptions(request),
-  discoverableLoginOptions: async () => ({ options: "{}", challengeToken: "login-token" }),
-  loginComplete: (request: unknown) => state.loginComplete(request),
+  loginOptions: remoteCommand((request) => state.loginOptions(request)),
+  discoverableLoginOptions: remoteCommand(async () => ({
+    options: "{}",
+    challengeToken: "login-token",
+  })),
+  loginComplete: remoteCommand((request) => state.loginComplete(request)),
 }));
 vi.mock("#lib/api/generated/oidcs.generated.remote.js", () => ({
-  startRecoveryLink: (request: unknown) => state.startRecoveryLink(request),
+  startRecoveryLink: remoteCommand((request) => state.startRecoveryLink(request)),
 }));
 vi.mock("#lib/api/generated/totps.generated.remote.js", () => ({
-  getTrustedDevicePolicy: () => ({ current: { days: 0 } }),
+  getTrustedDevicePolicy: () => remoteQuery(() => ({ days: 0 })),
 }));
 vi.mock("#routes/(unauthenticated)/auth/auth.remote.js", async () => ({
-  getOidcProviders: () => ({
-    loading: false,
-    get current() {
-      return { enabled: state.providers.length > 0, providers: state.providers };
-    },
-  }),
-  setAuthCookies: vi.fn(async () => ({ success: true })),
+  getOidcProviders: () =>
+    remoteQuery(() => ({
+      enabled: state.providers.length > 0,
+      providers: state.providers,
+    })),
+  setAuthCookies: remoteCommand(async () => ({ success: true })),
   signInWithAuthenticator: {
     pending: 0,
+    result: { recoveryCodes: [] as string[] },
     enhance: (callback: NonNullable<typeof state.authenticatorEnhance>) => {
       state.authenticatorEnhance = callback;
       return {};
@@ -107,7 +106,7 @@ describe("Recovery enrolment page", () => {
   });
 
   it("states what the screen allows and for how long", async () => {
-    render(EnrolPage);
+    await render(EnrolPage);
 
     await expect
       .element(
@@ -123,7 +122,7 @@ describe("Recovery enrolment page", () => {
 
   it("reads correctly when the code named no username", async () => {
     state.url = new URL("https://acme.nocturne.example/auth/recovery/passkey?username=");
-    render(EnrolPage);
+    await render(EnrolPage);
 
     await expect
       .element(
@@ -133,7 +132,7 @@ describe("Recovery enrolment page", () => {
   });
 
   it("offers no provider choice when none is configured", async () => {
-    render(EnrolPage);
+    await render(EnrolPage);
 
     await expect
       .element(page.getByRole("button", { name: "Create a passkey" }))
@@ -145,7 +144,7 @@ describe("Recovery enrolment page", () => {
 
   it("posts the chosen provider with a return URL and navigates to the address it returns", async () => {
     state.providers = [{ id: "7c1d2e3f-0000-4000-8000-000000000001", name: "Acme ID" }];
-    render(EnrolPage);
+    await render(EnrolPage);
 
     await page.getByRole("button", { name: "Continue with Acme ID" }).click();
 
@@ -156,10 +155,25 @@ describe("Recovery enrolment page", () => {
     });
   });
 
+  it("does not offer Nocturne Relay, since an owner recovers with a passkey", async () => {
+    state.providers = [
+      { id: "7c1d2e3f-0000-4000-8000-000000000001", name: "Acme ID" },
+      { id: "7c1d2e3f-0000-4000-8000-000000000002", name: "Nocturne Relay", isNocturneRelay: true },
+    ];
+    await render(EnrolPage);
+
+    await expect
+      .element(page.getByRole("button", { name: "Continue with Acme ID" }))
+      .toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Continue with Nocturne Relay" }))
+      .not.toBeInTheDocument();
+  });
+
   it("shows a refused provider link and leaves the passkey choice usable", async () => {
     state.providers = [{ id: "7c1d2e3f-0000-4000-8000-000000000001", name: "Acme ID" }];
     state.startRecoveryLink.mockImplementation(async () => error(400, "Bad Request"));
-    render(EnrolPage);
+    await render(EnrolPage);
 
     await page.getByRole("button", { name: "Continue with Acme ID" }).click();
 
@@ -170,7 +184,7 @@ describe("Recovery enrolment page", () => {
   });
 
   it("signs in with the new passkey and lands on settings naming it", async () => {
-    render(EnrolPage);
+    await render(EnrolPage);
 
     await page.getByRole("button", { name: "Create a passkey" }).click();
 
@@ -187,7 +201,7 @@ describe("Recovery enrolment page", () => {
       "https://acme.nocturne.example/auth/recovery/passkey?username=Alex%20Display"
     );
     state.loginOptions.mockRejectedValue(new Error("no account"));
-    render(EnrolPage);
+    await render(EnrolPage);
 
     await page.getByRole("button", { name: "Create a passkey" }).click();
 
@@ -200,7 +214,7 @@ describe("Recovery enrolment page", () => {
     state.startAuthentication.mockRejectedValueOnce(
       new DOMException("cancelled", "NotAllowedError")
     );
-    render(EnrolPage);
+    await render(EnrolPage);
 
     await page.getByRole("button", { name: "Create a passkey" }).click();
 
@@ -230,7 +244,7 @@ describe("Recovery enrolment page", () => {
       accessToken: "t",
       recoveryCodes: ["AAAAA-BBBBB", "CCCCC-DDDDD"],
     }));
-    render(EnrolPage);
+    await render(EnrolPage);
 
     await page.getByRole("button", { name: "Create a passkey" }).click();
 
@@ -264,7 +278,7 @@ describe("Recovery enrolment page", () => {
       totpRequired: true,
       stepUpToken: "step-up",
     }));
-    render(EnrolPage);
+    await render(EnrolPage);
 
     await page.getByRole("button", { name: "Create a passkey" }).click();
 
@@ -286,7 +300,7 @@ describe("Recovery enrolment page", () => {
   it("points to a new link, not the spent code, when the recovery session has ended", async () => {
     state.emailRecoveryOffered = true;
     state.registerComplete.mockImplementation(async () => error(401, "Unauthorized"));
-    render(EnrolPage);
+    await render(EnrolPage);
 
     await page.getByRole("button", { name: "Create a passkey" }).click();
 
@@ -301,20 +315,20 @@ describe("Recovery enrolment page", () => {
 
   it("points to an administrator when the session has ended and email recovery is not offered", async () => {
     state.registerComplete.mockImplementation(async () => error(401, "Unauthorized"));
-    render(EnrolPage);
+    await render(EnrolPage);
 
     await page.getByRole("button", { name: "Create a passkey" }).click();
 
     await expect
       .element(page.getByTestId("recovery-code-next-step"))
-      .toHaveTextContent("Ask an administrator for a new code.");
+      .toMatchTextContent("Ask an administrator for a new code.");
   });
 
   it("keeps the choices usable when enrolment is refused", async () => {
     state.registerComplete.mockImplementation(async () =>
       error(400, "Passkey registration failed")
     );
-    render(EnrolPage);
+    await render(EnrolPage);
 
     await page.getByRole("button", { name: "Create a passkey" }).click();
 

@@ -1,4 +1,3 @@
-using Nocturne.API.Tests.TestDoubles;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -13,6 +12,7 @@ using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.Services.V4;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Events;
@@ -95,20 +95,34 @@ public class TreatmentServicePreBolusSplitTests : IDisposable
             audit: caller);
 
         var projection = new V4ToLegacyProjectionService(
-            bolusRepo, carbRepo, bgCheckRepo, noteRepo, deviceEventRepo,
-            tempBasalRepo, bolusCalcRepo,
-            ProfileActivationTestDeps.Repository(_context),
+            TestLegacyRepositories.Of(
+                boluses: bolusRepo,
+                carbIntakes: carbRepo,
+                bgChecks: bgCheckRepo,
+                notes: noteRepo,
+                deviceEvents: deviceEventRepo,
+                tempBasals: tempBasalRepo,
+                bolusCalculations: bolusCalcRepo,
+                profileActivations: ProfileActivationTestDeps.Repository(_context)),
             foods.Object,
             _context.AsFactory(),
             NullLogger<V4ToLegacyProjectionService>.Instance);
 
 
         var store = new TreatmentReadService(
-            projection, decomposer,
-            tempBasalRepo, bolusRepo, carbRepo, bgCheckRepo, noteRepo, deviceEventRepo, bolusCalcRepo,
-            ProfileActivationTestDeps.Repository(_context),
+            projection,
+            decomposer,
+            TestLegacyRepositories.Of(
+                tempBasals: tempBasalRepo,
+                boluses: bolusRepo,
+                carbIntakes: carbRepo,
+                bgChecks: bgCheckRepo,
+                notes: noteRepo,
+                deviceEvents: deviceEventRepo,
+                bolusCalculations: bolusCalcRepo,
+                profileActivations: ProfileActivationTestDeps.Repository(_context)),
             Mock.Of<IStateSpanService>(),
-            new NeverSentUpstream(),
+            new NothingSentRecords(),
             NullLogger<TreatmentReadService>.Instance);
 
         _service = new TreatmentService(
@@ -429,6 +443,19 @@ public class TreatmentServicePreBolusSplitTests : IDisposable
         _events.Verify(e => e.OnCreatedAsync(
             It.Is<IReadOnlyList<Treatment>>(c => c.Count == 1 && c[0].Carbs == 30.0 && c[0].Insulin == null),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>The carbs half takes the meal's sync key, which the carbs it replaces still hold.</summary>
+    [Fact]
+    public async Task A_v1_put_of_a_sync_keyed_meal_stored_before_the_split_keeps_one_carb_intake_under_the_carbs_id()
+    {
+        var stored = Parse(MealWithId);
+        (stored.DataSource, stored.SyncIdentifier) = ("aaps", "sync-1");
+        await _service.CreateTreatmentsAsync([stored]);
+
+        await PutAsync(MealWithId);
+
+        await OneSplitMealAsync("6a1f000000000000000000dd");
     }
 
     [Fact]

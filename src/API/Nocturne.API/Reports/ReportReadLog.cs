@@ -28,6 +28,7 @@ internal static class ReportReadCategory
     public const string Trackers = "trackers";
     public const string HeartRate = "heart_rates";
     public const string StepCount = "step_counts";
+    public const string FluidIntake = "fluid_intakes";
     public const string BodyWeight = "body_weights";
     public const string Sleep = "sleep";
     public const string SleepSession = "sleep_sessions";
@@ -45,7 +46,8 @@ internal static class ReportReadCategory
         StateSpanCategory.Profile => Profiles,
         StateSpanCategory.DataExclusion => DataExclusions,
         StateSpanCategory.Exercise or StateSpanCategory.Illness or StateSpanCategory.Travel => StateSpans,
-        StateSpanCategory.Override or StateSpanCategory.TemporaryTarget or StateSpanCategory.Motion => Treatments,
+        StateSpanCategory.Override or StateSpanCategory.TemporaryTarget or StateSpanCategory.Motion
+            or StateSpanCategory.LoopSuspension => Treatments,
         _ => throw new ArgumentOutOfRangeException(nameof(category), category, null),
     };
 }

@@ -2,7 +2,16 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { sourceFiles } from "../test-utils/source-files";
+import {
+  codeRoots,
+  forEachCodeNode,
+  readBarrel,
+  remoteUses,
+  type CodeRoot,
+  type RemoteBarrel,
+} from "../test-utils/source-parse";
 import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
 
 /**
@@ -19,102 +28,112 @@ import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
  * itself by reappearing — and those say why in a comment on the first line of the catch. That is
  * all this asks for, and it is worth knowing the limits:
  *
- * - It reads text, pairing a bare `catch` with the nearest `try` by brace depth, so a brace inside a
- *   string or comment can mispair it, and a `}` inside a string ends the catch body early.
- * - Whether a binding is read is a word match over that body text, so naming it in a string or a
- *   comment counts — `catch (e)` beside copy containing a standalone "e", or a `// TODO surface
- *   err`, passes without surfacing anything. A destructured binding, `catch ({ status })`, is not
- *   matched at all and so is never asked. Closing these needs an AST, which this is deliberately
- *   not.
+ * - It reads the syntax tree, so a comment or a string holding a `catch`, an import or a call is not
+ *   code. A destructured binding, `catch ({ status })`, is not asked.
  * - A comment satisfies it. It cannot tell a reason from an excuse; a site that keeps its fixed copy
  *   and adds a comment passes, and only review catches that.
- * - It sees calls to names imported from a `*.generated.remote` module, plus `fresh()`, `.run()` and
- *   `.refresh()`. A remote call reached any other way is invisible.
+ * - It sees calls to names imported from a `*.generated.remote` module, directly or through the
+ *   generated barrel, plus `fresh()`, `.run()` and `.refresh()`. A remote call reached any other
+ *   way is invisible.
  */
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
 
+let cachedBarrel: RemoteBarrel | undefined;
+const barrel = () => (cachedBarrel ??= readBarrel(`${SRC}lib/api/generated`));
+
 /** Names imported from a generated remote module, which a `try` may be awaiting. */
-function remoteImports(source: string): string[] {
-  const names = new Set<string>();
-
-  for (const match of source.matchAll(
-    /import\s*(?:\*\s*as\s*(\w+)|\{([^}]*)\})\s*from\s*["'][^"']*generated\.remote[^"']*["']/g
-  )) {
-    const [, namespace, clause] = match;
-    if (namespace) {
-      names.add(namespace);
-      continue;
-    }
-    for (const entry of clause.split(",")) {
-      const name = entry
-        .trim()
-        .split(/\s+as\s+/)
-        .pop()
-        ?.trim();
-      if (name) names.add(name);
-    }
-  }
-
-  return [...names];
+function remoteImports(roots: CodeRoot[]): string[] {
+  const { uses, namespaces } = remoteUses(roots, barrel());
+  return [
+    ...new Set([
+      ...uses.flatMap(({ local }) => (local ? [local] : [])),
+      ...namespaces.map(({ local }) => local),
+    ]),
+  ];
 }
 
-/** The body of the `try` a bare `catch` at `catchIndex` belongs to. */
-function tryBlockBefore(source: string, catchIndex: number): string {
-  let depth = 0;
+const isCallOf = (node: ts.Node, names: readonly string[]) =>
+  ts.isCallExpression(node) &&
+  ts.isIdentifier(node.expression) &&
+  names.includes(node.expression.text);
 
-  for (let i = catchIndex - 1; i >= 0; i--) {
-    const char = source[i];
-    if (char === "}") depth++;
-    else if (char === "{") {
-      if (depth === 0) return source.slice(i, catchIndex);
-      depth--;
-    }
-  }
+/** Whether `node` is the receiver or the callee of its parent, as in `name(...)` or `name.member`. */
+const isUsedThrough = (node: ts.Node) =>
+  (ts.isCallExpression(node.parent) && node.parent.expression === node) ||
+  (ts.isPropertyAccessExpression(node.parent) && node.parent.expression === node);
 
-  return source.slice(0, catchIndex);
-}
+function callsRemote(block: ts.Node, imported: readonly string[]): boolean {
+  const visit = (node: ts.Node): boolean =>
+    isCallOf(node, ["fresh"]) ||
+    (ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      ["run", "refresh"].includes(node.expression.name.text)) ||
+    (ts.isIdentifier(node) && imported.includes(node.text) && isUsedThrough(node)) ||
+    ts.forEachChild(node, (child) => visit(child) || undefined) === true;
 
-function callsRemote(block: string, imported: string[]): boolean {
-  if (/\.(run|refresh)\s*\(|\bfresh\s*\(/.test(block)) return true;
-  return imported.some((name) => new RegExp(`\\b${name}\\s*[(.]`).test(block));
-}
-
-/** The catch body at `catchIndex`, without its braces. */
-function catchBody(source: string, catchIndex: number): string {
-  const open = source.indexOf("{", catchIndex);
-  let depth = 0;
-
-  for (let i = open; i < source.length; i++) {
-    const char = source[i];
-    if (char === "{") depth++;
-    else if (char === "}") {
-      depth--;
-      if (depth === 0) return source.slice(open + 1, i);
-    }
-  }
-
-  return source.slice(open + 1);
+  return visit(block);
 }
 
 /** Whether the catch body opens with a comment explaining the silence. */
-function explainsItself(source: string, catchIndex: number): boolean {
-  return /^\s*(\/\/|\/\*)/.test(catchBody(source, catchIndex));
+function explainsItself(clause: ts.CatchClause): boolean {
+  const scanner = ts.createScanner(
+    ts.ScriptTarget.Latest,
+    false,
+    ts.LanguageVariant.Standard,
+    clause.getSourceFile().text
+  );
+  scanner.resetTokenState(clause.block.statements.pos);
+
+  let kind = scanner.scan();
+  while (kind === ts.SyntaxKind.WhitespaceTrivia || kind === ts.SyntaxKind.NewLineTrivia) {
+    kind = scanner.scan();
+  }
+
+  return (
+    kind === ts.SyntaxKind.SingleLineCommentTrivia || kind === ts.SyntaxKind.MultiLineCommentTrivia
+  );
+}
+
+const isConsoleCall = (node: ts.Node) =>
+  ts.isCallExpression(node) &&
+  ts.isPropertyAccessExpression(node.expression) &&
+  ts.isIdentifier(node.expression.expression) &&
+  node.expression.expression.text === "console";
+
+const isMemberName = (node: ts.Node) =>
+  (ts.isPropertyAccessExpression(node.parent) && node.parent.name === node) ||
+  (ts.isPropertyAssignment(node.parent) && node.parent.name === node);
+
+/**
+ * Whether `name` is read under `node`, the arguments of a `console` call aside when
+ * `ignoreConsole`.
+ */
+function reads(node: ts.Node, name: string, ignoreConsole: boolean): boolean {
+  if (ignoreConsole && isConsoleCall(node)) return false;
+  if (ts.isIdentifier(node)) return node.text === name && !isMemberName(node);
+  return ts.forEachChild(node, (child) => reads(child, name, ignoreConsole) || undefined) === true;
+}
+
+/** Whether any string is written under `node`, the arguments of a `console` call aside. */
+function writesString(node: ts.Node): boolean {
+  if (isConsoleCall(node)) return false;
+  if (
+    ts.isStringLiteral(node) ||
+    ts.isNoSubstitutionTemplateLiteral(node) ||
+    ts.isTemplateExpression(node)
+  ) {
+    return true;
+  }
+  return ts.forEachChild(node, (child) => writesString(child) || undefined) === true;
 }
 
 /**
  * A binding the body never reads discards the reason exactly as a bare `catch` does, and costs a
  * grep for `catch {` nothing to miss. Both forms are held to the same rule below.
  */
-function readsBinding(source: string, catchIndex: number, binding: string): boolean {
-  return new RegExp(`\\b${binding}\\b`).test(catchBody(source, catchIndex));
+function readsBinding(clause: ts.CatchClause, binding: string): boolean {
+  return reads(clause.block, binding, false);
 }
-
-/**
- * A `console` call whose arguments nest at most one level of parentheses. An unbalanced parenthesis
- * inside a string it logs, as in `console.error("oops (", err)`, stops the match, so that call's
- * read of the binding is counted as a display.
- */
-const CONSOLE_CALL = /\bconsole\.\w+\((?:[^()]|\([^()]*\))*\)/g;
 
 /**
  * A reason handed only to `console` reaches the developer, not the person who asked, so a body that
@@ -123,12 +142,9 @@ const CONSOLE_CALL = /\bconsole\.\w+\((?:[^()]|\([^()]*\))*\)/g;
  * quiet retry out of it. Limits: a sentence held in a constant is not seen, and a string used for
  * something other than display is.
  */
-function onlyLogsReason(source: string, catchIndex: number, binding: string): boolean {
-  const shown = catchBody(source, catchIndex).replace(CONSOLE_CALL, "");
-  return !new RegExp(`\\b${binding}\\b`).test(shown) && /["'`]/.test(shown);
+function onlyLogsReason(clause: ts.CatchClause, binding: string): boolean {
+  return !reads(clause.block, binding, true) && writesString(clause.block);
 }
-
-const CATCH = /\}\s*catch\s*(?:\(\s*(\w+)[^)]*\)\s*)?\{/g;
 
 interface Offence {
   file: string;
@@ -144,8 +160,8 @@ let cachedSources: SourceFile[] | undefined;
 
 /**
  * Every source file under `src/` with its text. Walking the tree and reading ~800 files
- * synchronously is the entire cost of this file — the pattern matching below is milliseconds — so
- * both guards share one pass rather than each taking its own.
+ * synchronously is the entire cost of this file; the matching below is milliseconds. So both guards
+ * share one pass rather than each taking its own.
  */
 function sources(): SourceFile[] {
   cachedSources ??= sourceFiles(SRC, {
@@ -161,6 +177,9 @@ function sources(): SourceFile[] {
   return cachedSources;
 }
 
+const lineOf = (source: string, root: CodeRoot, node: ts.Node) =>
+  source.slice(0, root.origin + node.getStart(root.file)).split("\n").length;
+
 function offences(files: SourceFile[] = sources()): {
   found: Offence[];
   scanned: number;
@@ -169,30 +188,43 @@ function offences(files: SourceFile[] = sources()): {
   let scanned = 0;
 
   for (const { file, source } of files) {
-    const imported = remoteImports(source);
+    if (!source.includes("generated")) continue;
+    const roots = codeRoots(file, source);
+    const imported = remoteImports(roots);
     if (imported.length === 0) continue;
     scanned++;
 
-    for (const match of source.matchAll(CATCH)) {
-      const index = match.index!;
-      const binding = match[1];
-      if (
-        binding &&
-        readsBinding(source, index, binding) &&
-        !onlyLogsReason(source, index, binding)
-      )
-        continue;
-      if (!callsRemote(tryBlockBefore(source, index), imported)) continue;
-      if (explainsItself(source, index)) continue;
+    forEachCodeNode(roots, (node, root) => {
+      if (!ts.isCatchClause(node)) return;
+      const binding = node.variableDeclaration?.name;
+      if (binding && !ts.isIdentifier(binding)) return;
+      if (binding && readsBinding(node, binding.text) && !onlyLogsReason(node, binding.text))
+        return;
+      if (!callsRemote((node.parent as ts.TryStatement).tryBlock, imported)) return;
+      if (explainsItself(node)) return;
 
-      found.push({
-        file,
-        line: source.slice(0, index).split("\n").length,
-      });
-    }
+      found.push({ file, line: lineOf(source, root, node) });
+    });
   }
 
   return { found, scanned };
+}
+
+/**
+ * Whether `node`, or the chain of binary right operands it ends, is the left side of a `??` or
+ * `||`. `a || errorMessage(e) || "x"` groups as `(a || errorMessage(e)) || "x"`, so the call is the
+ * right side of the inner operator.
+ */
+function isDefaulted(node: ts.Node): boolean {
+  let child = node;
+  while (ts.isBinaryExpression(child.parent) && child.parent.right === child) child = child.parent;
+  const parent = child.parent;
+  return (
+    ts.isBinaryExpression(parent) &&
+    parent.left === child &&
+    (parent.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken ||
+      parent.operatorToken.kind === ts.SyntaxKind.BarBarToken)
+  );
 }
 
 /**
@@ -206,22 +238,19 @@ function offences(files: SourceFile[] = sources()): {
  * Reading the value for something other than display — matching it against a closed set of failure
  * codes, as `totp-errors` does — is not this shape and is not asked about.
  *
- * Limits: the argument may nest one level of parentheses; a value bound on one line and defaulted
- * on the next, or defaulted through a ternary, is not seen.
+ * Limits: a value bound on one line and defaulted on the next, or defaulted through a ternary, is
+ * not seen.
  */
-const RAW_FALLBACK = /\berrorMessage\((?:[^()]|\([^()]*\))*\)\s*(?:\?\?|\|\|)/g;
-
-function rawFallbacks(): { found: Offence[]; scanned: number } {
+function rawFallbacks(files: SourceFile[] = sources()): { found: Offence[]; scanned: number } {
   const found: Offence[] = [];
-  const files = sources();
 
   for (const { file, source } of files) {
-    for (const match of source.matchAll(RAW_FALLBACK)) {
-      found.push({
-        file,
-        line: source.slice(0, match.index!).split("\n").length,
-      });
-    }
+    if (!source.includes("errorMessage")) continue;
+
+    forEachCodeNode(codeRoots(file, source), (node, root) => {
+      if (!isCallOf(node, ["errorMessage"]) || !isDefaulted(node)) return;
+      found.push({ file, line: lineOf(source, root, node) });
+    });
   }
 
   return { found, scanned: files.length };
@@ -241,18 +270,61 @@ describe("fallbacks beside a remote call's reason", () => {
 
   it("still recognises a raw fallback when it sees one", () => {
     const lossy = `oidcError = errorMessage(err) ?? "Failed to delete provider.";`;
+    const nested = `shown = errorMessage(wrap(err, "a (b")) || "Failed.";`;
 
-    expect([...lossy.matchAll(RAW_FALLBACK)]).toHaveLength(1);
+    expect(rawFallbacks([{ file: "a.ts", source: lossy }]).found).toHaveLength(1);
+    expect(rawFallbacks([{ file: "a.ts", source: nested }]).found).toHaveLength(1);
+  });
+
+  it("recognises a raw fallback that is the right side of an earlier operand", () => {
+    for (const source of [
+      `shown = p || errorMessage(err) || "Failed.";`,
+      `shown = a ?? errorMessage(err) ?? "Failed.";`,
+      `shown = ok && errorMessage(err) || "Failed.";`,
+    ]) {
+      expect(rawFallbacks([{ file: "a.ts", source }]).found, source).toHaveLength(1);
+    }
+  });
+
+  it("leaves a call that nothing defaults alone", () => {
+    for (const source of [
+      `shown = (ok && errorMessage(err)) || "Failed.";`,
+      `shown = p || errorMessage(err);`,
+      `shown = a ?? errorMessage(err);`,
+    ]) {
+      expect(rawFallbacks([{ file: "a.ts", source }]).found, source).toEqual([]);
+    }
+  });
+
+  it("finds a raw fallback in a handler in markup, on its line", () => {
+    const source = `<script lang="ts">let a;</script>\n<button onclick={() => (e = errorMessage(err) ?? "x")} />`;
+
+    expect(rawFallbacks([{ file: "a.svelte", source }]).found).toEqual([
+      { file: "a.svelte", line: 2 },
+    ]);
   });
 
   it("leaves a read that is not a fallback alone", () => {
     const matching = `const body = errorMessage(err)?.trim();`;
     const wrapped = `return remoteErrorMessage(err, "Failed to load.");`;
 
-    expect([...matching.matchAll(RAW_FALLBACK)]).toHaveLength(0);
-    expect([...wrapped.matchAll(RAW_FALLBACK)]).toHaveLength(0);
+    expect(rawFallbacks([{ file: "a.ts", source: matching }]).found).toEqual([]);
+    expect(rawFallbacks([{ file: "a.ts", source: wrapped }]).found).toEqual([]);
+  });
+
+  it("does not count a fallback written in a comment or a string", () => {
+    const comment = `// shown = errorMessage(err) ?? "x";\nconst a = 1;`;
+    const string = `const code = 'errorMessage(err) ?? "x"';`;
+
+    expect(rawFallbacks([{ file: "a.ts", source: comment }]).found).toEqual([]);
+    expect(rawFallbacks([{ file: "a.ts", source: string }]).found).toEqual([]);
   });
 });
+
+const IMPORT = (name: string) =>
+  `import { ${name} } from "#lib/api/generated/things.generated.remote.js";`;
+
+const found = (source: string, file = "a.ts") => offences([{ file, source }]).found;
 
 describe("catches around generated remote calls", () => {
   it(
@@ -270,10 +342,8 @@ describe("catches around generated remote calls", () => {
   );
 
   it("still recognises a discarded reason when it sees one", () => {
-    // The guard is only worth its cost if it fails on the shape it exists to
-    // catch, so exercise its parts on that shape directly.
     const lossy = `
-      import { createRole } from "#lib/api/generated/roles.generated.remote.js";
+      ${IMPORT("createRole")}
       async function handle() {
         try {
           await createRole({ name });
@@ -283,15 +353,12 @@ describe("catches around generated remote calls", () => {
       }
     `;
 
-    const index = lossy.indexOf("} catch {");
-    expect(remoteImports(lossy)).toContain("createRole");
-    expect(callsRemote(tryBlockBefore(lossy, index), ["createRole"])).toBe(true);
-    expect(explainsItself(lossy, index)).toBe(false);
+    expect(found(lossy)).toEqual([{ file: "a.ts", line: 6 }]);
   });
 
   it("recognises a bound reason the body never reads", () => {
     const lossy = `
-      import { revoke } from "#lib/api/generated/sessions.generated.remote.js";
+      ${IMPORT("revoke")}
       async function handle() {
         try {
           await revoke(id);
@@ -301,17 +368,27 @@ describe("catches around generated remote calls", () => {
       }
     `;
 
-    const index = lossy.indexOf("} catch (err) {");
-    const [match] = [...lossy.matchAll(CATCH)];
+    expect(found(lossy)).toHaveLength(1);
+  });
 
-    expect(match[1]).toBe("err");
-    expect(readsBinding(lossy, index, "err")).toBe(false);
-    expect(callsRemote(tryBlockBefore(lossy, index), ["revoke"])).toBe(true);
+  it("reads a namespace import and a renamed import as the remote call", () => {
+    const body = `async function h() { try { await %CALL%; } catch { msg = "Try again."; } }`;
+    const namespace = `import * as roles from "./roles.generated.remote.js";\n${body.replace("%CALL%", "roles.create(1)")}`;
+    const renamed = `import { create as make } from "./roles.generated.remote.js";\n${body.replace("%CALL%", "make(1)")}`;
+
+    expect(found(namespace)).toHaveLength(1);
+    expect(found(renamed)).toHaveLength(1);
+  });
+
+  it("recognises a lossy catch in a handler in markup", () => {
+    const source = `<script lang="ts">\n  ${IMPORT("revoke")}\n</script>\n<button onclick={async () => {\n  try { await revoke(id); } catch { msg = "Try again."; }\n}} />`;
+
+    expect(found(source, "a.svelte")).toEqual([{ file: "a.svelte", line: 5 }]);
   });
 
   it("leaves a bound reason the body reads alone", () => {
     const routed = `
-      import { revoke } from "#lib/api/generated/sessions.generated.remote.js";
+      ${IMPORT("revoke")}
       async function handle() {
         try {
           await revoke(id);
@@ -321,14 +398,44 @@ describe("catches around generated remote calls", () => {
       }
     `;
 
-    const index = routed.indexOf("} catch (err) {");
-    expect(readsBinding(routed, index, "err")).toBe(true);
-    expect(onlyLogsReason(routed, index, "err")).toBe(false);
+    expect(found(routed)).toEqual([]);
+  });
+
+  it("does not read a property or a property name as the binding", () => {
+    const lossy = (body: string) => `
+      ${IMPORT("revoke")}
+      async function handle() {
+        try {
+          await revoke(id);
+        } catch (err) {
+          ${body}
+        }
+      }
+    `;
+
+    expect(found(lossy('msg = state.err ?? "Try again.";'))).toHaveLength(1);
+    expect(found(lossy('msg = { err: 1 }; other = "Try again.";'))).toHaveLength(1);
+    expect(found(lossy('msg = { err }; other = "Try again.";'))).toEqual([]);
+  });
+
+  it("leaves a destructured binding alone", () => {
+    const destructured = `
+      ${IMPORT("revoke")}
+      async function handle() {
+        try {
+          await revoke(id);
+        } catch ({ status }) {
+          errorMessage = "Try again.";
+        }
+      }
+    `;
+
+    expect(found(destructured)).toEqual([]);
   });
 
   it("recognises a reason that only reaches the console", () => {
     const lossy = `
-      import { getTenants } from "#lib/api/generated/tenants.generated.remote.js";
+      ${IMPORT("getTenants")}
       async function load() {
         try {
           tenants = await fresh(getTenants());
@@ -339,76 +446,76 @@ describe("catches around generated remote calls", () => {
       }
     `;
 
-    const index = lossy.indexOf("} catch (err) {");
-    expect(readsBinding(lossy, index, "err")).toBe(true);
-    expect(onlyLogsReason(lossy, index, "err")).toBe(true);
+    expect(found(lossy)).toEqual([{ file: "a.ts", line: 6 }]);
   });
 
-  it("reports a reason that only reaches the console as an offence", () => {
+  it("reads a console call whose arguments nest and hold an unbalanced bracket", () => {
     const lossy = `
-      import { getAll } from "#lib/api/generated/tenants.generated.remote.js";
+      ${IMPORT("getTenants")}
       async function load() {
         try {
-          tenants = await fresh(getAll());
+          tenants = await fresh(getTenants());
         } catch (err) {
-          console.error("Failed to load tenants:", err);
+          console.error("Failed (to load:", wrap(String(err), (a) => a));
           loadError = "Failed to load tenants.";
         }
       }
     `;
 
-    const { found } = offences([{ file: "tenants.svelte", source: lossy }]);
-
-    expect(found).toEqual([{ file: "tenants.svelte", line: 6 }]);
+    expect(found(lossy)).toHaveLength(1);
   });
 
   it("leaves a logged reason that is also shown alone", () => {
     const routed = `
-      try {
-        tenants = await fresh(getTenants());
-      } catch (err) {
-        console.error("Failed to load tenants:", err);
-        loadError = remoteErrorMessage(err, "Failed to load tenants.");
-      }
-    `;
-
-    const index = routed.indexOf("} catch (err) {");
-    expect(onlyLogsReason(routed, index, "err")).toBe(false);
-  });
-
-  it("leaves a logged reason with no copy beside it alone", () => {
-    const quiet = `
-      try {
-        await getStatus().refresh();
-      } catch (err) {
-        console.error("Failed to poll:", err);
-        polling = false;
-      }
-    `;
-
-    const index = quiet.indexOf("} catch (err) {");
-    expect(onlyLogsReason(quiet, index, "err")).toBe(false);
-  });
-
-  it("passes a swallow that explains itself", () => {
-    const deliberate = `
-      import { getStatus } from "#lib/api/generated/jobs.generated.remote.js";
-      async function poll() {
+      ${IMPORT("getTenants")}
+      async function load() {
         try {
-          await getStatus().refresh();
-        } catch {
-          // One failed poll says nothing; the next one runs in two seconds.
+          tenants = await fresh(getTenants());
+        } catch (err) {
+          console.error("Failed to load tenants:", err);
+          loadError = remoteErrorMessage(err, "Failed to load tenants.");
         }
       }
     `;
 
-    const index = deliberate.indexOf("} catch {");
-    expect(explainsItself(deliberate, index)).toBe(true);
+    expect(found(routed)).toEqual([]);
+  });
+
+  it("leaves a logged reason with no copy beside it alone", () => {
+    const quiet = `
+      ${IMPORT("getStatus")}
+      async function poll() {
+        try {
+          await getStatus().refresh();
+        } catch (err) {
+          console.error("Failed to poll:", err);
+          polling = false;
+        }
+      }
+    `;
+
+    expect(found(quiet)).toEqual([]);
+  });
+
+  it("passes a swallow that explains itself", () => {
+    const deliberate = (comment: string) => `
+      ${IMPORT("getStatus")}
+      async function poll() {
+        try {
+          await getStatus().refresh();
+        } catch {${comment}
+        }
+      }
+    `;
+
+    expect(found(deliberate("\n          // One failed poll says nothing."))).toEqual([]);
+    expect(found(deliberate(" /* the next poll runs in two seconds */"))).toEqual([]);
+    expect(found(deliberate(""))).toHaveLength(1);
   });
 
   it("ignores a catch that has nothing to do with a remote call", () => {
     const local = `
-      import { getStatus } from "#lib/api/generated/jobs.generated.remote.js";
+      ${IMPORT("getStatus")}
       function parse(raw: string) {
         try {
           return JSON.parse(raw);
@@ -418,7 +525,37 @@ describe("catches around generated remote calls", () => {
       }
     `;
 
-    const index = local.indexOf("} catch {");
-    expect(callsRemote(tryBlockBefore(local, index), ["getStatus"])).toBe(false);
+    expect(found(local)).toEqual([]);
+  });
+
+  it("does not count an import, a call, a binding read or a catch that sits in a comment or a string", () => {
+    const lossy = (before: string, call: string, body: string) => `
+      ${before}
+      async function handle() {
+        try {
+          ${call}
+        } catch (err) {
+          ${body}
+        }
+      }
+    `;
+    const real = IMPORT("revoke");
+
+    expect(found(lossy(`// ${real}`, "await revoke(id);", 'msg = "Try again.";'))).toEqual([]);
+    expect(
+      found(lossy(`const t = '${real}';`, "await revoke(id);", 'msg = "Try again.";'))
+    ).toEqual([]);
+    expect(
+      found(lossy(real, '// await revoke(id);\n await other("revoke(id)");', 'msg = "x";'))
+    ).toEqual([]);
+    expect(found(lossy(real, "await revoke(id);", 'msg = "Failed: err"; // err'))).toHaveLength(1);
+    expect(
+      found(lossy(real, "await revoke(id);", 'console.error("err");\n msg = "Try again.";'))
+    ).toHaveLength(1);
+    expect(
+      found(
+        `${real}\n// } catch {\n// msg = "x";\nconst a = 'try { revoke(1) } catch { m = "x" }';`
+      )
+    ).toEqual([]);
   });
 });

@@ -9,6 +9,8 @@
   import { Input } from "#lib/components/ui/input/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
+  import { Label } from "#lib/components/ui/label/index.js";
+  import { Switch } from "#lib/components/ui/switch/index.js";
   import AppLogo from "#lib/components/ui/AppLogo.svelte";
   import ConfirmDialog from "#lib/components/ui/confirm-dialog/confirm-dialog.svelte";
   import {
@@ -45,12 +47,22 @@
   import GoogleHealthCategoryTable from "./GoogleHealthCategoryTable.svelte";
   import GoogleHealthSyncProgress from "./GoogleHealthSyncProgress.svelte";
   import { fresh } from "#lib/api/fresh-query.js";
+  import { knownSyncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
   import { formatList } from "#lib/utils/formatting.js";
 
   let status = $state<GoogleHealthStatus | null>(null);
   let importFrom = $state(""),
     historyDays = $state(7);
-  let selected = $state<string[]>(["steps", "heart-rate", "weight", "sleep"]),
+  let selected = $state<string[]>([
+      "steps",
+      "heart-rate",
+      "weight",
+      "sleep",
+      "nutrition-log",
+      "hydration-log",
+    ]),
+    nutritionAsCarbs = $state(false),
+    nutritionToLoops = $state(false),
     busy = $state(true),
     inventoryBusy = $state(false),
     message = $state(""),
@@ -70,6 +82,8 @@
     historyDays,
     importFrom: importFrom ? `${importFrom}T00:00:00.000Z` : null,
     previewOnly,
+    nutritionAsCarbs: selected.includes("nutrition-log") && nutritionAsCarbs,
+    nutritionToLoops: selected.includes("nutrition-log") && nutritionAsCarbs && nutritionToLoops,
   });
 
   async function run(
@@ -94,6 +108,8 @@
     selected = status.configured ? (status.selectedTypes ?? []) : selected;
     historyDays = status.historyDays ?? 7;
     importFrom = day(status.importFrom);
+    nutritionAsCarbs = status.nutritionAsCarbs ?? false;
+    nutritionToLoops = status.nutritionToLoops ?? false;
   }
 
   async function loadPreview() {
@@ -211,12 +227,16 @@
   });
 </script>
 
-<svelte:head><title>Google Health · Connectors & apps</title></svelte:head>
+<svelte:head>
+  <title>Google Health · Connectors & apps</title>
+</svelte:head>
 <section class="mx-auto max-w-5xl space-y-6 p-6">
   <a
     class="inline-flex items-center gap-2 text-sm text-muted-foreground"
-    href={resolve("settings/connectors")}><ArrowLeft class="h-4 w-4" />Connectors & apps</a
+    href={resolve("settings/connectors")}
   >
+    <ArrowLeft class="h-4 w-4" />Connectors & apps
+  </a>
 
   <header class="flex items-start justify-between gap-4">
     <div class="flex items-center gap-3">
@@ -249,7 +269,7 @@
   {/if}
   {#if status?.errorCode && !status.isSyncing}
     <div role="status" class="rounded-lg border p-4">
-      <p>{errorMessage(status.errorCode)}</p>
+      <p>{knownSyncReasonText(status.errorReason) ?? errorMessage(status.errorCode)}</p>
       <p class="mt-2 text-sm text-muted-foreground">
         Technical code: <code>{status.errorCode}</code>
         {status.errorDataTypes?.length
@@ -321,15 +341,43 @@
         <p class="text-sm text-muted-foreground">
           Change the import start date and selection below without reconnecting.
         </p>
+        {#if status.accessMissing}
+          <p class="text-sm text-muted-foreground">
+            Google Health does not give Nocturne access to all the data that Nocturne can import. To
+            give access to more data, sign in to Google again. You do not have to disconnect.
+          </p>
+          <Button
+            variant="outline"
+            disabled={busy || disconnecting || status.isSyncing}
+            onclick={() => void connect()}
+          >
+            Give access to more data
+          </Button>
+        {:else if status.accessDeclined}
+          <p class="text-sm text-muted-foreground">
+            You did not give Nocturne access to some data when you signed in to Google. To give
+            access now, sign in to Google again. You do not have to disconnect.
+          </p>
+          <Button
+            variant="link"
+            size="inline"
+            disabled={busy || disconnecting || status.isSyncing}
+            onclick={() => void connect()}
+          >
+            Give access to more data
+          </Button>
+        {/if}
         <div class="flex gap-2">
           <Button
             variant="outline"
-            disabled={busy ||
+            disabled={
+              busy ||
               disconnecting ||
               paused ||
               status.isSyncing ||
               status.previewRequired ||
-              !status.selectedTypes?.length}
+              !status.selectedTypes?.length
+            }
             onclick={() => void run("sync", syncNow)}
           >
             <RefreshCw class="mr-2 h-4 w-4" />Sync now
@@ -353,8 +401,10 @@
           </p>
           <a
             class="inline-flex items-center rounded-md border px-3 py-2 text-sm font-medium underline-offset-4 hover:underline"
-            href={resolve("settings/admin/connector-cursors")}>Open connector reset</a
+            href={resolve("settings/admin/connector-cursors")}
           >
+            Open connector reset
+          </a>
         </div>
       {/if}
     </CardContent>
@@ -399,9 +449,11 @@
           <p class="text-sm text-muted-foreground">
             A date requests a one-time import of older data shared with Google Health, back to that
             day. Choose an earlier date and save to request more history. The field clears once the
-            requested history is complete. {lookbackSentence(status.historyDays)} Automatic sync does
-            not re-import that period each time, and an empty field does not remove older records. Empty
-            results are not errors. To pause imports, clear all selections and save. Data that was already
+            requested history is complete. {lookbackSentence(status.historyDays)} Automatic sync
+            does not import that period again each time, and an empty field does not remove older
+            records. Each automatic sync reads your meals and drinks from today and yesterday again.
+            Thus, Nocturne gets the changes that you make to them in Google Health. Empty results
+            are not errors. To pause imports, clear all selections and save. Data that was already
             imported is kept.
           </p>
           {#if inventoryBusy}
@@ -421,6 +473,60 @@
               {/each}
             </div>
           {/if}
+          {#if selected.includes("nutrition-log")}
+            <div class="space-y-2 rounded-lg border p-4">
+              <div class="flex items-center justify-between gap-4">
+                <Label for="google-health-nutrition-as-carbs">Count meals as carbs</Label>
+                <Switch
+                  id="google-health-nutrition-as-carbs"
+                  checked={nutritionAsCarbs}
+                  disabled={busy || disconnecting || status.isSyncing}
+                  onCheckedChange={(checked: boolean) => (nutritionAsCarbs = checked)}
+                />
+              </div>
+              <p class="text-sm text-muted-foreground">
+                When this is off, Nocturne suggests each Google Health meal as a match to carbs from
+                your pump or loop at about the same time. These suggestions show on the Meals page.
+              </p>
+              <p class="text-sm text-muted-foreground">
+                When this is on, Nocturne records each meal from Google Health as a carb entry at
+                the time that you ate it. These carbs count toward carbs on board in Nocturne. Turn
+                this on only if you record your carbs only in Google Health. If you use a pump or a
+                loop that also records your carbs, the carbs can count two times.
+              </p>
+              {#if nutritionAsCarbs}
+                <div class="space-y-2 border-t pt-3">
+                  <div class="flex items-center justify-between gap-4">
+                    <Label for="google-health-nutrition-to-loops">
+                      Send Google Health meals to my loop
+                    </Label>
+                    <Switch
+                      id="google-health-nutrition-to-loops"
+                      checked={nutritionToLoops}
+                      disabled={busy || disconnecting || status.isSyncing}
+                      onCheckedChange={(checked: boolean) => (nutritionToLoops = checked)}
+                    />
+                  </div>
+                  <p class="text-sm text-muted-foreground">
+                    When this is off, a loop or a follower app that reads your treatments from
+                    Nocturne does not get Google Health meals. The carbs of these meals still count
+                    in Nocturne.
+                  </p>
+                  <p class="text-sm text-muted-foreground">
+                    When this is on, the loop gets a meal only if Nocturne imports it not more than
+                    30 minutes after you ate it. A loop does not get a meal that you record later.
+                    If you change or delete a meal after a loop got it, Nocturne removes that meal
+                    from what the loop reads. The loop does not get the changed meal.
+                  </p>
+                  <p class="text-sm text-muted-foreground">
+                    If you also enter the carbs of a meal in your loop, the loop can count that meal
+                    two times. When you turn this off, Nocturne removes the meals that a loop got
+                    from what the loop reads.
+                  </p>
+                </div>
+              {/if}
+            </div>
+          {/if}
           <div class="flex flex-wrap gap-2">
             <Button
               type="submit"
@@ -432,11 +538,9 @@
             <Button
               type="submit"
               value="sync"
-              disabled={busy ||
-                disconnecting ||
-                paused ||
-                status.isSyncing ||
-                selected.length === 0}
+              disabled={
+                busy || disconnecting || paused || status.isSyncing || selected.length === 0
+              }
             >
               Save selection and import
             </Button>
@@ -456,7 +560,8 @@
             <li>Save selection and import: confirms the selection and requests an import now.</li>
 
             <li>
-              Save import settings: confirms the selection without requesting an import. {paused
+              Save import settings: confirms the selection without requesting an import.
+              {paused
                 ? "Imports resume when your Nocturne operator turns Google Health back on."
                 : "Automatic sync imports it on its next scheduled run."}
             </li>
@@ -469,8 +574,12 @@
   {#if status?.configured && !status.connected}
     <ConfirmDialog
       bind:open={purgeDialogOpen}
+      onOpenChange={(open) => {
+        if (open) message = "";
+      }}
       title="Delete imported Google Health data?"
       confirmLabel="Delete imported data"
+      confirmationPhrase="DELETE"
       destructive
       {busy}
       onConfirm={() =>
@@ -478,12 +587,16 @@
           await purgeGoogleHealth();
           purgeDialogOpen = false;
           await refresh();
-        })}
+        })
+      }
     >
       {#snippet description()}
-        Measurements imported through Google Health will be deleted from Nocturne. Data stored by
-        Google is unchanged.
+        Measurements, meals and fluid intake imported through Google Health will be deleted from
+        Nocturne. Data stored by Google is unchanged. You cannot undo this action.
       {/snippet}
+      {#if message}
+        <p role="alert" class="text-sm text-destructive">{message}</p>
+      {/if}
       {#snippet trigger(props)}
         <Button variant="destructive" disabled={busy || disconnecting} {...props}>
           Delete imported Google Health data

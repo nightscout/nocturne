@@ -67,7 +67,11 @@
         The alert goes to each place in this list at the same time.
       </p>
     </div>
-    <ChannelsSection bind:channels={editor.channels} severity={editor.severity} />
-    <OpenOnlyWarning channels={editor.channels} />
+    <ChannelsSection
+      bind:channels={editor.channels}
+      severity={editor.severity}
+      condition={editor.condition}
+    />
+    <OpenOnlyWarning channels={editor.channels} canEdit />
   </section>
 </div>

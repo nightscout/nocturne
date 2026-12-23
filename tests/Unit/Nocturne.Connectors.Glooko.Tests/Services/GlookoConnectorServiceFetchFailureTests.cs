@@ -5,6 +5,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Xunit;
 
@@ -49,6 +50,7 @@ public class GlookoConnectorServiceFetchFailureTests
         // The whole batch is fetched before anything publishes, so a publish rejection can never be
         // the failure that named the run.
         result.Message.Should().Be("Sync failed while fetching data");
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnavailable);
         result.Errors
             .Where(error => error.StartsWith("Failed to fetch ", StringComparison.Ordinal))
             .Should().BeEquivalentTo(
@@ -70,6 +72,7 @@ public class GlookoConnectorServiceFetchFailureTests
             Request(SyncDataType.Glucose, SyncDataType.StateSpans),
             GlookoSyncHarness.Config(useV3Api: false), CancellationToken.None);
 
+        result.Reason.Should().Be(ConnectorSyncReason.AnswerUnreadable);
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle().Which.Should().Be("Failed to fetch Glucose");
         service.Published.Should().Contain(PublishKind.StateSpans);
@@ -111,6 +114,7 @@ public class GlookoConnectorServiceFetchFailureTests
 
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle().Which.Should().Be("Failed to fetch Profiles");
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnavailable);
         service.Published.Should().NotContain(PublishKind.Profiles);
         service.Published.Should().Contain(PublishKind.StateSpans);
     }
@@ -132,6 +136,23 @@ public class GlookoConnectorServiceFetchFailureTests
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle().Which.Should().Be("Failed to fetch CarbIntake");
         result.Message.Should().Be("Sync failed while fetching data");
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnavailable);
+    }
+
+    /// <summary>Glooko answers 422 where another source answers 429.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SyncDataAsync_WhenGlookoLimitsTheRate_SaysSo(bool useV3Api)
+    {
+        var service = GlookoSyncHarness.Service(new GlookoEndpointHandler(
+            failingPaths: useV3Api ? [GlookoConstants.V3GraphDataPath] : [GlookoConstants.CgmReadingsPath],
+            failingStatus: System.Net.HttpStatusCode.UnprocessableEntity));
+
+        var result = await service.SyncDataAsync(
+            Request(SyncDataType.Glucose, SyncDataType.Boluses), GlookoSyncHarness.Config(useV3Api), CancellationToken.None);
+
+        result.Reason.Should().Be(ConnectorSyncReason.RateLimited);
     }
 
     /// <summary>

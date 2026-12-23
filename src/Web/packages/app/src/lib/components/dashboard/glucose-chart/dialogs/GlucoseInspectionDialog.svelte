@@ -1,11 +1,21 @@
 <script lang="ts">
   import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.svelte.js";
-  import type { MissingTherapySetting } from "@nocturne/charts/core";
+  import type { GlucoseThresholds, MissingTherapySetting } from "@nocturne/charts/core";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { BasalDeliveryOrigin } from "@nocturne/charts/core";
-  import { bg, bgDelta, bgLabel, formatList, formatLocale, time } from "#lib/utils/formatting.js";
-  import { getDataSourceDisplayName } from "#lib/utils/data-source-display.js";
+  import {
+    bgDelta,
+    bgLabel,
+    formatList,
+    formatLocale,
+    time,
+    bgText,
+  } from "#lib/utils/formatting.js";
+  import { rangeSideOf, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
+  import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
+  import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
+  import { chartSpanStateLabel } from "../chart-labels.svelte";
   import { useApsPrediction } from "./aps-prediction.svelte";
   import InspectionChart from "./InspectionChart.svelte";
   import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -17,14 +27,22 @@
     timestamp: Date;
     glucoseValue: number;
     glucoseColor: string;
+    /** The side of the sensor's range the reading was past, so the value is a stand-in. */
+    outsideSensorRange?: string;
     /** The sensor marked the reading invalid: it has no range and no delta. */
     invalid?: boolean;
     direction?: string;
     previousGlucoseValue?: number;
     dataSource?: string;
-    glucoseData: { time: Date; sgv: number; color: string; startsRun?: boolean }[];
-    highThreshold: number;
-    lowThreshold: number;
+    glucoseData: {
+      time: Date;
+      sgv: number;
+      color: string;
+      startsRun?: boolean;
+      outsideSensorRange?: string;
+    }[];
+    /** Null while the person's are not known. */
+    thresholds: GlucoseThresholds | null;
     iob?: number;
     noInsulinActionTime?: boolean;
     cob?: number;
@@ -48,13 +66,13 @@
     timestamp,
     glucoseValue,
     glucoseColor,
+    outsideSensorRange,
     invalid = false,
     direction,
     previousGlucoseValue,
     dataSource,
     glucoseData,
-    highThreshold,
-    lowThreshold,
+    thresholds,
     iob,
     noInsulinActionTime = false,
     cob,
@@ -74,6 +92,7 @@
     glucoseUnits,
   }: Props = $props();
 
+  const side = $derived(rangeSideOf(outsideSensorRange));
   const sourceDisplayName = $derived(getDataSourceDisplayName(dataSource));
 
   const aps = useApsPrediction(
@@ -83,18 +102,10 @@
 
   // Determine range status (at-threshold is "In range", matching getGlucoseColor)
   const rangeStatus = $derived.by(() => {
-    if (glucoseValue > highThreshold) return "High";
-    if (glucoseValue < lowThreshold) return "Low";
+    if (!thresholds) return null;
+    if (glucoseValue > thresholds.high) return "High";
+    if (glucoseValue < thresholds.low) return "Low";
     return "In range";
-  });
-
-  // eslint-disable-next-line shadcn/require-static-classes -- the only badge tinted by glucose range; a Badge variant per range would serve this one call site.
-  const rangeBadgeClass = $derived.by(() => {
-    if (glucoseValue > highThreshold)
-      return "bg-glucose-high/20 text-glucose-high border-glucose-high/30";
-    if (glucoseValue < lowThreshold)
-      return "bg-glucose-very-low/20 text-glucose-very-low border-glucose-very-low/30";
-    return "bg-glucose-in-range/20 text-glucose-in-range border-glucose-in-range/30";
   });
 
   // Delta from previous reading
@@ -118,9 +129,9 @@
     <Dialog.Header>
       <Dialog.Title class="flex items-center gap-3">
         {#if invalid}
-          <span class="text-3xl font-bold text-muted-foreground"
-            >{bg(glucoseValue, glucoseUnits)}</span
-          >
+          <span class="text-3xl font-bold text-muted-foreground">
+            {bgText(glucoseValue, glucoseUnits)}
+          </span>
           <span class="text-sm text-muted-foreground">{bgLabel(glucoseUnits)}</span>
           <Badge variant="outline">Sensor error</Badge>
         {:else}
@@ -128,15 +139,25 @@
             class="text-3xl font-bold text-(--glucose-color)"
             style:--glucose-color={glucoseColor}
           >
-            {bg(glucoseValue, glucoseUnits)}
+            {shownGlucose(glucoseValue, side, glucoseUnits)}
           </span>
-          <span class="text-sm text-muted-foreground">{bgLabel(glucoseUnits)}</span>
-          <Badge variant="outline" class={rangeBadgeClass}>
-            {rangeStatus}
-          </Badge>
+          {#if !side}
+            <span class="text-sm text-muted-foreground">{bgLabel(glucoseUnits)}</span>
+          {/if}
+          {#if rangeStatus}
+            <!-- eslint-disable shadcn/no-restyle -- the only badge tinted by the reading's own color; a Badge variant would serve this one call site. -->
+            <Badge
+              variant="outline"
+              class="border-(--glucose-color)/30 bg-(--glucose-color)/20 text-(--glucose-color)"
+              style="--glucose-color: {glucoseColor}"
+            >
+              {rangeStatus}
+            </Badge>
+            <!-- eslint-enable shadcn/no-restyle -->
+          {/if}
         {/if}
         {#if direction}
-          <span class="text-muted-foreground text-sm">{direction}</span>
+          <span class="text-muted-foreground text-sm">{getDirectionInfo(direction).label}</span>
         {/if}
       </Dialog.Title>
       <Dialog.Description>
@@ -153,8 +174,9 @@
     <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm py-3">
       {#if delta != null}
         <span class="text-muted-foreground">Delta</span>
-        <span class="font-medium">{bgDelta(delta, true, glucoseUnits)} {bgLabel(glucoseUnits)}</span
-        >
+        <span class="font-medium">
+          {bgDelta(delta, true, glucoseUnits)} {bgLabel(glucoseUnits)}
+        </span>
       {/if}
 
       {#if iob != null}
@@ -162,7 +184,7 @@
         <span class="font-medium">{iob.toFixed(1)} U</span>
       {:else if noInsulinActionTime}
         <span class="text-muted-foreground">IOB</span>
-        <span class="font-medium">No insulin action time</span>
+        <span class="font-medium">{missingSettingLabels(["insulin_action_time"])}</span>
       {/if}
 
       {#if cob != null && cob > 0}
@@ -182,12 +204,12 @@
 
       {#if pumpMode}
         <span class="text-muted-foreground">Pump mode</span>
-        <span class="font-medium">{pumpMode}</span>
+        <span class="font-medium">{chartSpanStateLabel(pumpMode)}</span>
       {/if}
 
       {#if overrideState}
         <span class="text-muted-foreground">Override</span>
-        <span class="font-medium">{overrideState}</span>
+        <span class="font-medium">{chartSpanStateLabel(overrideState)}</span>
       {/if}
 
       {#if profileName}
@@ -197,7 +219,7 @@
 
       {#if activityStates && activityStates.length > 0}
         <span class="text-muted-foreground">Activities</span>
-        <span class="font-medium">{formatList(activityStates)}</span>
+        <span class="font-medium">{formatList(activityStates.map(chartSpanStateLabel))}</span>
       {/if}
 
       {#if sourceDisplayName}
@@ -211,8 +233,7 @@
       {glucoseData}
       centerTime={timestamp}
       predictionData={aps.predictionData}
-      {highThreshold}
-      {lowThreshold}
+      {thresholds}
       beforeMs={15 * 60 * 1000}
       afterMs={3 * 60 * 60 * 1000}
     />

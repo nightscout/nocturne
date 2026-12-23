@@ -138,6 +138,20 @@ public interface ITrackerRepository
         IReadOnlyCollection<string> startTreatmentIds,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The runs, running or ended and of any definition, whose <see cref="TrackerInstance.StartTreatmentId"/> is one
+    /// of <paramref name="startTreatmentIds"/>, newest start first.
+    /// </summary>
+    Task<IReadOnlyList<TrackerInstance>> GetStartedByAsync(
+        IReadOnlyCollection<string> startTreatmentIds,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The other records of the change the device event <paramref name="eventId"/> stands for, or null when another
+    /// record of its duplicate group stands for it. Reads in the caller's unit, so a start can ask under its lock.
+    /// </summary>
+    Task<IReadOnlyList<Guid>?> GetDeviceEventCopiesAsync(Guid eventId, CancellationToken cancellationToken = default);
+
     /// <summary>Whether a run of <paramref name="definitionId"/> was completed after <paramref name="at"/>.</summary>
     Task<bool> HasRunEndedAfterAsync(
         Guid definitionId,
@@ -151,10 +165,18 @@ public interface ITrackerRepository
     /// since been replaced is history and is left as it is. Call it under the definition's lock
     /// (<see cref="ExecuteUnderDefinitionLockAsync{T}"/>).
     /// </summary>
-    /// <returns>What was undone, or null when no running instance was started by the id.</returns>
+    /// <param name="definitionId">The definition of the run.</param>
+    /// <param name="startTreatmentId">The id the run was started by.</param>
+    /// <param name="completedAt">
+    /// Undoes the run that ended then instead of the running one, for a caller that knows the end was another start
+    /// of the same change.
+    /// </param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>What was undone, or null when there is no such run.</returns>
     Task<TrackerStartRevert?> RevertStartAsync(
         Guid definitionId,
         string startTreatmentId,
+        DateTime? completedAt = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -182,14 +204,19 @@ public interface ITrackerRepository
     /// writers succeeding one tracker's run take turns.
     /// </summary>
     /// <remarks>
-    /// <paramref name="work"/> can run more than once when the store retries a transient failure.
-    /// <paramref name="verifySucceeded"/> judges, after a commit that reported failure, whether the
-    /// result the attempt returned landed anyway.
+    /// <paramref name="work"/> can run more than once when the store retries a transient failure. It
+    /// must be a compare-and-set write: it re-checks under the lock what it read, so a replay of an
+    /// attempt that committed finds that changed and writes nothing. A commit that reported failure is
+    /// judged by whether the attempt's own transaction committed, which no later writer can change.
     /// </remarks>
+    /// <param name="standsWithoutCheck">
+    /// Whether the result is one a replay would return again, such as an attempt that found nothing to
+    /// change, so it stands without asking whether the commit landed.
+    /// </param>
     Task<T> ExecuteUnderDefinitionLockAsync<T>(
         Guid definitionId,
         Func<ITrackerRepository, CancellationToken, Task<T>> work,
-        Func<ITrackerRepository, T, CancellationToken, Task<bool>>? verifySucceeded = null,
+        Func<T, bool> standsWithoutCheck,
         CancellationToken cancellationToken = default);
 
     /// <summary>Acknowledges a run's notification and snoozes it for <paramref name="snoozeMins"/>.</summary>

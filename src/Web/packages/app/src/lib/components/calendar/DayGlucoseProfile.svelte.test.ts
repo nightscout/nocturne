@@ -4,14 +4,8 @@ import { describe, it, expect, vi } from "vitest";
 import DayGlucoseProfile from "./DayGlucoseProfile.svelte";
 
 vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
-  const { resolveChartThresholds } = await import("@nocturne/charts/core");
-  return {
-    tenantChartThresholds: () => ({
-      get current() {
-        return resolveChartThresholds({ glucoseYMax: 400 });
-      },
-    }),
-  };
+  const { tenantThresholds } = await import("#lib/test-stubs/tenant-thresholds.js");
+  return { tenantChartThresholds: tenantThresholds() };
 });
 
 const hour = 3_600_000;
@@ -23,7 +17,7 @@ const readings = [
 ];
 
 async function lineRightEdge(props: Parameters<typeof render<typeof DayGlucoseProfile>>[1]) {
-  const { container } = render(DayGlucoseProfile, props);
+  const { container } = await render(DayGlucoseProfile, props);
   await expect.poll(() => container.querySelector("svg path.lc-area-line")).not.toBeNull();
   const box = (container.querySelector("svg path.lc-area-line") as SVGGraphicsElement).getBBox();
   const plotWidth = container.querySelector("svg")!.getBoundingClientRect().width - 2;
@@ -55,14 +49,16 @@ describe("DayGlucoseProfile", () => {
   });
 
   it("says there is no data when there are no readings", async () => {
-    render(DayGlucoseProfile, { props: { entries: [], day: longDay, date: "Tuesday, Jun 10" } });
+    await render(DayGlucoseProfile, {
+      props: { entries: [], day: longDay, date: "Tuesday, Jun 10" },
+    });
 
     await expect.element(page.getByText("No data")).toBeVisible();
   });
 
   it("calls onclick when the day is clicked", async () => {
     let clicks = 0;
-    render(DayGlucoseProfile, {
+    await render(DayGlucoseProfile, {
       props: { entries: readings, day: longDay, date: "Tuesday, Jun 10", onclick: () => clicks++ },
     });
 
@@ -74,7 +70,7 @@ describe("DayGlucoseProfile", () => {
 
 describe("DayGlucoseProfile summary", () => {
   it("names what the trace opens, and counts its readings", async () => {
-    const { container } = render(DayGlucoseProfile, {
+    const { container } = await render(DayGlucoseProfile, {
       props: { entries: readings, day: longDay, date: "Tuesday, Jun 10" },
     });
 
@@ -86,5 +82,23 @@ describe("DayGlucoseProfile summary", () => {
     );
     expect(texts).toContain("Open the report for Tuesday, Jun 10.");
     expect(texts).toContain("Glucose trace of 2 readings.");
+  });
+});
+
+describe("DayGlucoseProfile ceiling", () => {
+  async function lineHeight(ceiling: number) {
+    const { container } = await render(DayGlucoseProfile, {
+      props: { entries: readings, day: longDay, date: "Tuesday, Jun 10", ceiling },
+    });
+    await expect.poll(() => container.querySelector("svg path.lc-area-line")).not.toBeNull();
+    return (container.querySelector("svg path.lc-area-line") as SVGGraphicsElement).getBBox()
+      .height;
+  }
+
+  it("draws against the ceiling its month shares", async () => {
+    const tall = await lineHeight(300);
+    const short = await lineHeight(600);
+
+    expect(tall / short).toBeCloseTo(2, 1);
   });
 });

@@ -28,6 +28,7 @@ using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
+using Nocturne.Services.Demo.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
@@ -95,7 +96,7 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
         return new SampleDataSeeder(
             tenant,
             contexts,
-            new SubjectRepository(contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             entries.Object,
             treatments.Object,
             sleep.Object,
@@ -133,7 +134,7 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
     {
         var seeded = await InsertTenantAsync();
         var other = await InsertTenantAsync();
-        var otherTrackers = new TrackerRepository(Contexts(other));
+        var otherTrackers = new TrackerRepository(Contexts(other), timeProvider: TimeProvider.System);
         var otherDefinition = await otherTrackers.CreateDefinitionAsync(
             TrackerDefinition.Create(
                 new TrackerDefinitionDraft
@@ -197,6 +198,84 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
         written.TrackerInstances.Should().BePositive("the trackers are current before the older history");
         written.PumpModeSpans.Should().BePositive("the pump mode is current before the older history");
         written.AlertRules.Should().BePositive("the alert rules are in before the older history");
+    }
+
+    private async Task<bool> WalkRequestedAsync(Guid tenant)
+    {
+        await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = new NpgsqlCommand(
+            $"SELECT count(*) FROM job_ledger WHERE job = '{ISensorGlucoseRepository.RecomputeStreamsRequestedJob}' AND tenant_id = '{tenant}' AND next_due_at IS NOT NULL", conn);
+        return (long)(await cmd.ExecuteScalarAsync())! > 0;
+    }
+
+    private async Task ClearWalkRequestAsync(Guid tenant)
+    {
+        await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = new NpgsqlCommand(
+            $"DELETE FROM job_ledger WHERE job = '{ISensorGlucoseRepository.RecomputeStreamsRequestedJob}' AND tenant_id = '{tenant}'", conn);
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    private async Task SetCgmRanksAsync(Guid tenant, int? primary, int? comparison, string? ownSerialSuffix = "", bool clearSerials = false)
+    {
+        await using var db = Context(tenant);
+        foreach (var device in await db.PatientDevices.Where(d => d.DeviceCategory == nameof(DeviceCategory.CGM)).ToListAsync())
+        {
+            device.Rank = device.SerialNumber == DemoCoverageSeeds.PrimaryCgmSerial ? primary : comparison;
+            if (clearSerials)
+                device.SerialNumber = null;
+            else
+                device.SerialNumber += ownSerialSuffix;
+        }
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<Dictionary<string, int?>> CgmRanksAsync(Guid tenant)
+    {
+        await using var db = Context(tenant);
+        return await db.PatientDevices.AsNoTracking()
+            .Where(d => d.DeviceCategory == nameof(DeviceCategory.CGM))
+            .ToDictionaryAsync(d => d.SerialNumber!, d => d.Rank);
+    }
+
+    [Fact]
+    public async Task A_re_seed_fills_a_missing_cgm_rank_and_requests_the_stream_walk()
+    {
+        var tenant = await InsertTenantAsync();
+        var context = new TenantContext(tenant, "rank-fill", "Rank fill", true, false);
+        await CreateSeeder(tenant).SeedAsync(context, days: 1, ownerSubjectId: Guid.NewGuid());
+        await SetCgmRanksAsync(tenant, primary: null, comparison: null, clearSerials: true);
+        await ClearWalkRequestAsync(tenant);
+
+        await CreateSeeder(tenant).SeedAsync(context, days: 1, ownerSubjectId: Guid.NewGuid());
+
+        (await CgmRanksAsync(tenant)).Should().BeEquivalentTo(new Dictionary<string, int?>
+        {
+            [DemoCoverageSeeds.PrimaryCgmSerial] = 0,
+            [DemoCoverageSeeds.ComparisonCgmSerial] = 1,
+        });
+        (await WalkRequestedAsync(tenant)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_re_seed_leaves_a_set_cgm_rank_alone_and_requests_no_stream_walk()
+    {
+        var tenant = await InsertTenantAsync();
+        var context = new TenantContext(tenant, "rank-keep", "Rank keep", true, false);
+        await CreateSeeder(tenant).SeedAsync(context, days: 1, ownerSubjectId: Guid.NewGuid());
+        await SetCgmRanksAsync(tenant, primary: 5, comparison: 3, ownSerialSuffix: "-own");
+        await ClearWalkRequestAsync(tenant);
+
+        await CreateSeeder(tenant).SeedAsync(context, days: 1, ownerSubjectId: Guid.NewGuid());
+
+        (await CgmRanksAsync(tenant)).Should().BeEquivalentTo(new Dictionary<string, int?>
+        {
+            [DemoCoverageSeeds.PrimaryCgmSerial + "-own"] = 5,
+            [DemoCoverageSeeds.ComparisonCgmSerial + "-own"] = 3,
+        });
+        (await WalkRequestedAsync(tenant)).Should().BeFalse();
     }
 
     private static readonly (StarterAlertKind Kind, string OldName)[] OldDemoRules =
@@ -374,5 +453,41 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
         var kindsByName = Enum.GetValues<StarterAlertKind>().ToDictionary(k => StarterAlertRules.Of(k).Name);
         notifications.Should().OnlyContain(n => kindsByName.ContainsKey(n.Title));
         notifications.Should().OnlyContain(n => n.Urgency == SampleDataSeeder.AlarmUrgencyOf(kindsByName[n.Title]));
+    }
+
+    [Fact]
+    public async Task Seeded_alarm_history_holds_silence_inside_each_excursion_and_acknowledges_each_notified_alarm_after_its_notification()
+    {
+        var tenant = await InsertTenantAsync();
+
+        await SeedAsync(tenant);
+
+        await using var db = Context(tenant);
+        var excursions = await db.AlertExcursions.ToListAsync();
+        var rules = await db.AlertRules.ToDictionaryAsync(r => r.Id, r => r.StarterKind);
+        var notifications = await db.InAppNotifications.OrderByDescending(n => n.CreatedAt).ToListAsync();
+        var kindsByName = Enum.GetValues<StarterAlertKind>().ToDictionary(k => StarterAlertRules.Of(k).Name);
+
+        excursions.Should().OnlyContain(e =>
+            e.SilencedAt == null || (e.SilencedAt >= e.StartedAt && e.SilencedAt <= e.EndedAt));
+
+        notifications.Should().HaveCountLessThanOrEqualTo(SampleDataSeeder.MaxAlarmNotifications);
+        foreach (var excursion in excursions.Where(e => e.AcknowledgedAt != null))
+        {
+            var kind = rules[excursion.AlertRuleId];
+            var notification = notifications.SingleOrDefault(n =>
+                kindsByName[n.Title] == kind && n.CreatedAt >= excursion.StartedAt && n.CreatedAt <= excursion.EndedAt);
+            if (notification is null)
+                continue;
+            excursion.AcknowledgedAt.Should().BeAfter(notification.CreatedAt);
+            notification.ReadAt.Should().Be(excursion.AcknowledgedAt);
+        }
+        foreach (var notification in notifications)
+        {
+            var excursion = excursions.Single(e =>
+                rules[e.AlertRuleId] == kindsByName[notification.Title]
+                && notification.CreatedAt >= e.StartedAt && notification.CreatedAt <= e.EndedAt);
+            (excursion.SilencedAt == excursion.StartedAt).Should().BeFalse("an episode that opened silent and stayed silent is never notified");
+        }
     }
 }

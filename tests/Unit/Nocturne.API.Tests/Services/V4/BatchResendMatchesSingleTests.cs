@@ -32,7 +32,7 @@ public class BatchResendMatchesSingleTests : IDisposable
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _context;
     private readonly TestNocturneDbContextFactory _factory;
-    private readonly IAuditContext _audit = Mock.Of<IAuditContext>();
+    private readonly IAuditContext _audit = new TestAuditActor();
     private readonly IDuplicateLinker _dedup = Mock.Of<IDuplicateLinker>();
 
     public BatchResendMatchesSingleTests()
@@ -53,7 +53,7 @@ public class BatchResendMatchesSingleTests : IDisposable
     public async Task Entry_BatchResend_UpdatesSensorMeterAndCalibrationRows()
     {
         var decomposer = EntryDecomposerDoubles.Build(
-            sensorGlucose: new SensorGlucoseRepository(_factory, _dedup, _audit, NullLogger<SensorGlucoseRepository>.Instance),
+            sensorGlucose: new SensorGlucoseRepository(_factory, _dedup, _audit, NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System),
             meterGlucose: new MeterGlucoseRepository(_factory, _audit, NullLogger<MeterGlucoseRepository>.Instance),
             calibration: new CalibrationRepository(_factory, _audit, NullLogger<CalibrationRepository>.Instance),
             audit: _audit);
@@ -263,8 +263,8 @@ public class BatchResendMatchesSingleTests : IDisposable
     [Fact]
     public async Task Activity_BatchResend_UpdatesTheHeartRateRow()
     {
-        var decomposer = new ActivityDecomposer(
-            new ActivityRecordRepository(_context.AsFactory(), TimeProvider.System), Mock.Of<IStateSpanRepository>(), Mock.Of<ISleepService>(), TimeProvider.System, NullLogger<ActivityDecomposer>.Instance);
+        var decomposer = ActivityDecomposerDoubles.Build(
+            new ActivityRecordRepository(_context.AsFactory(), TimeProvider.System));
 
         Activity HeartRate(int bpm) => new()
         {

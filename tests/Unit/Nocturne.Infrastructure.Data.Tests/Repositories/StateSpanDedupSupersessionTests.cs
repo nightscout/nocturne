@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models;
@@ -43,7 +43,7 @@ public class StateSpanDedupSupersessionTests : IDisposable
         _dedup = DeduplicationModules.Reconciler(dedupContext.AsFactory());
 
         _repository = new StateSpanRepository(
-            _context.AsFactory(), DeduplicationModules.Linker(dedupContext.AsFactory()), new Mock<IAuditContext>().Object,
+            _context.AsFactory(), DeduplicationModules.Linker(dedupContext.AsFactory()), new TestAuditActor(),
             NullLogger<StateSpanRepository>.Instance);
     }
 
@@ -87,7 +87,7 @@ public class StateSpanDedupSupersessionTests : IDisposable
     private async Task UpsertInOrderAsync(IEnumerable<StateSpan> spans)
     {
         foreach (var span in spans)
-            await _repository.UpsertStateSpanAsync(span);
+            await _repository.UpsertStateSpanAsync(span, WriteOrigin.Live);
     }
 
     /// <summary>
@@ -150,7 +150,7 @@ public class StateSpanDedupSupersessionTests : IDisposable
     [Fact]
     public async Task AThreeCopyChainInOneBatch_LeavesOneOpenPrimary()
     {
-        await _repository.BulkUpsertAsync([PumpMode("pm-0", 0), PumpMode("pm-25", 25), PumpMode("pm-50", 50)]);
+        await _repository.BulkUpsertAsync([PumpMode("pm-0", 0), PumpMode("pm-25", 25), PumpMode("pm-50", 50)], WriteOrigin.Live);
 
         await TheOneOpenSpanAsync(StateSpanCategory.PumpMode, PumpModeState.Automatic.ToString());
     }
@@ -276,7 +276,7 @@ public class StateSpanDedupSupersessionTests : IDisposable
         var resumedAt = T.AddMinutes(20);
 
         shown.EndTimestamp = resumedAt;
-        await _repository.UpdateStateSpansAsync([shown]);
+        await _repository.UpdateStateSpansAsync([shown], WriteOrigin.Live);
 
         (await _context.StateSpans.AsNoTracking().Select(s => s.EndTimestamp).ToListAsync())
             .Should().Equal(resumedAt, resumedAt);
@@ -301,7 +301,7 @@ public class StateSpanDedupSupersessionTests : IDisposable
             .Single(s => s.OriginalId != "suspend-before");
 
         shown.EndTimestamp = T;
-        await _repository.UpdateStateSpansAsync([shown]);
+        await _repository.UpdateStateSpansAsync([shown], WriteOrigin.Live);
 
         var rows = await _context.StateSpans.AsNoTracking().ToDictionaryAsync(s => s.LegacyId!);
         rows["suspend-a"].EndTimestamp.Should().Be(T);
@@ -322,7 +322,7 @@ public class StateSpanDedupSupersessionTests : IDisposable
         foreach (var copy in copies)
             copy.EndTimestamp = copy.OriginalId == "suspend-a" ? T.AddMinutes(25) : T.AddMinutes(20);
 
-        await _repository.UpdateStateSpansAsync(copies);
+        await _repository.UpdateStateSpansAsync(copies, WriteOrigin.Live);
 
         (await _context.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == "suspend-c"))
             .EndTimestamp.Should().Be(T.AddMinutes(20));
@@ -340,7 +340,7 @@ public class StateSpanDedupSupersessionTests : IDisposable
             .Single(s => s.OriginalId == "suspend-a");
 
         shown.EndTimestamp = T;
-        await _repository.UpdateStateSpansAsync([shown]);
+        await _repository.UpdateStateSpansAsync([shown], WriteOrigin.Live);
 
         var rows = await _context.StateSpans.AsNoTracking().ToDictionaryAsync(s => s.LegacyId!);
         rows["suspend-a"].EndTimestamp.Should().Be(T);
@@ -368,11 +368,11 @@ public class StateSpanDedupSupersessionTests : IDisposable
         {
             var open = copies.Single(c => c.OriginalId == "devicestatus-1");
             open.EndTimestamp = end;
-            await _repository.UpdateStateSpansAsync([open]);
+            await _repository.UpdateStateSpansAsync([open], WriteOrigin.Live);
         }
         else
         {
-            await _repository.UpsertStateSpanAsync(LoopOverrideTreatment(planned));
+            await _repository.UpsertStateSpanAsync(LoopOverrideTreatment(planned), WriteOrigin.Live);
         }
 
         var rows = await _context.StateSpans.AsNoTracking().ToDictionaryAsync(s => s.LegacyId!);
@@ -387,7 +387,7 @@ public class StateSpanDedupSupersessionTests : IDisposable
             Suspension("suspend-a", "uploader-a"), Suspension("suspend-b", "uploader-b"),
             LoopOverrideTreatment(null), LoopOverrideDeviceStatus(null)]);
 
-        var deleted = await _repository.DeleteStateSpanAsync("suspend-a");
+        var deleted = await _repository.DeleteStateSpanAsync("suspend-a", WriteOrigin.Live);
 
         deleted.Select(s => s.OriginalId).Should().BeEquivalentTo(["suspend-a", "suspend-b"]);
         (await _context.StateSpans.AsNoTracking().Where(s => s.DeletedAt == null).Select(s => s.LegacyId).ToListAsync())
@@ -403,7 +403,7 @@ public class StateSpanDedupSupersessionTests : IDisposable
         var resumedAt = T.AddMinutes(20);
 
         shown.EndTimestamp = resumedAt;
-        await _repository.UpdateStateSpanAsync(shown.Id!, shown);
+        await _repository.UpdateStateSpanAsync(shown.Id!, shown, WriteOrigin.Live);
 
         (await _context.StateSpans.AsNoTracking().Select(s => s.EndTimestamp).ToListAsync())
             .Should().Equal(resumedAt, resumedAt);
@@ -421,7 +421,7 @@ public class StateSpanDedupSupersessionTests : IDisposable
             .Single(c => c.OriginalId == "pm-0");
         edited.EndTimestamp = T.AddSeconds(50).AddTicks(5_000);
 
-        await _repository.UpdateStateSpanAsync(edited.Id!, edited);
+        await _repository.UpdateStateSpanAsync(edited.Id!, edited, WriteOrigin.Live);
 
         (await _context.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == "pm-0"))
             .Should().BeEquivalentTo(new { EndTimestamp = (DateTime?)T.AddSeconds(50), SupersededById = (Guid?)superseder.Id });
@@ -438,7 +438,7 @@ public class StateSpanDedupSupersessionTests : IDisposable
             .Single(c => c.OriginalId == "suspend-a");
 
         ended.EndTimestamp = T.AddMinutes(20);
-        await _repository.UpdateStateSpansAsync([ended]);
+        await _repository.UpdateStateSpansAsync([ended], WriteOrigin.Live);
 
         (await _context.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == "suspend-b"))
             .EndTimestamp.Should().BeNull();
@@ -454,12 +454,12 @@ public class StateSpanDedupSupersessionTests : IDisposable
         await UpsertInOrderAsync([Override("override-a", "uploader-a", "N Night"), Override("override-b", "uploader-b", "N Night")]);
         (await _context.LinkedRecords.AsNoTracking().Select(l => l.CanonicalId).Distinct().ToListAsync())
             .Should().ContainSingle();
-        await _repository.UpsertStateSpanAsync(Override("override-b", "uploader-b", "S Sport"));
+        await _repository.UpsertStateSpanAsync(Override("override-b", "uploader-b", "S Sport"), WriteOrigin.Live);
         var ended = (await _repository.GetAllCopiesAsync(StateSpanCategory.Override, T.AddMinutes(-1), T.AddMinutes(1)))
             .Single(c => c.OriginalId == "override-a");
 
         ended.EndTimestamp = T.AddMinutes(20);
-        await _repository.UpdateStateSpansAsync([ended]);
+        await _repository.UpdateStateSpansAsync([ended], WriteOrigin.Live);
 
         (await _context.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == "override-b"))
             .EndTimestamp.Should().BeNull();
@@ -485,10 +485,10 @@ public class StateSpanDedupSupersessionTests : IDisposable
             .Should().ContainSingle().Subject;
         var resumedAt = T.AddMinutes(20);
         shown.EndTimestamp = resumedAt;
-        await _repository.UpdateStateSpansAsync([shown]);
+        await _repository.UpdateStateSpansAsync([shown], WriteOrigin.Live);
         var hidden = sources.Single(s => s.Key != shown.OriginalId);
 
-        await _repository.UpsertStateSpanAsync(Suspension(hidden.Key, hidden.Value));
+        await _repository.UpsertStateSpanAsync(Suspension(hidden.Key, hidden.Value), WriteOrigin.Live);
 
         (await _context.StateSpans.AsNoTracking().Select(s => s.EndTimestamp).ToListAsync())
             .Should().Equal(resumedAt, resumedAt);
@@ -504,16 +504,45 @@ public class StateSpanDedupSupersessionTests : IDisposable
             .Should().ContainSingle().Subject;
         var resumedAt = T.AddMinutes(20);
         shown.EndTimestamp = resumedAt;
-        await _repository.UpdateStateSpansAsync([shown]);
+        await _repository.UpdateStateSpansAsync([shown], WriteOrigin.Live);
         var hidden = (await _repository.GetAllCopiesAsync(StateSpanCategory.PumpMode, T.AddMinutes(-1), T.AddMinutes(1)))
             .Single(c => c.Id != shown.Id);
 
         hidden.EndTimestamp = null;
-        var edited = await _repository.UpdateStateSpanAsync(hidden.Id!, hidden);
+        var edited = await _repository.UpdateStateSpanAsync(hidden.Id!, hidden, WriteOrigin.Live);
 
         edited!.EndTimestamp.Should().Be(resumedAt);
         (await _context.StateSpans.AsNoTracking().Select(s => s.EndTimestamp).ToListAsync())
             .Should().Equal(resumedAt, resumedAt);
+    }
+
+    /// <summary>
+    /// Another mode ended the hidden copy between the two reports of one mode. The edit moves the copy past that
+    /// end, so the shown copy does not hold it there.
+    /// </summary>
+    [Fact]
+    public async Task AnEditMovingAHiddenCopyPastItsStoredEnd_DoesNotGetThatEndBack()
+    {
+        var between = PumpMode("pm-between", 5);
+        between.State = PumpModeState.Manual.ToString();
+        await UpsertInOrderAsync([PumpMode("pm-hidden", 0), PumpMode("pm-shown", 10), between]);
+        var copies = (await _repository.GetAllCopiesAsync(StateSpanCategory.PumpMode, T.AddMinutes(-1), T.AddMinutes(1)))
+            .ToDictionary(c => c.OriginalId!);
+        copies["pm-shown"].EndTimestamp = T.AddMinutes(20);
+        await _repository.UpdateStateSpansAsync([copies["pm-shown"]], WriteOrigin.Live);
+        var before = await _context.StateSpans.AsNoTracking().ToDictionaryAsync(s => s.LegacyId!);
+        before["pm-shown"].IsDuplicate.Should().BeFalse();
+        before["pm-hidden"].IsDuplicate.Should().BeTrue();
+        before["pm-hidden"].EndTimestamp.Should().Be(T.AddSeconds(5));
+
+        var moved = copies["pm-hidden"];
+        moved.StartTimestamp = T.AddSeconds(7);
+        moved.EndTimestamp = T.AddSeconds(5);
+        await _repository.UpdateStateSpanAsync(moved.Id!, moved, WriteOrigin.Live);
+
+        var row = await _context.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == "pm-hidden");
+        row.StartTimestamp.Should().Be(T.AddSeconds(7));
+        row.EndTimestamp.Should().Be(T.AddSeconds(10), "it opens, and ends at the next span on its line");
     }
 
     /// <summary>
@@ -535,7 +564,7 @@ public class StateSpanDedupSupersessionTests : IDisposable
         string[] hidden = [.. sources.Keys.Where(k => k != shown.OriginalId)];
         await StoreAsync(hidden, u => u.SetProperty(s => s.EndTimestamp, T.AddMinutes(20)));
 
-        await _repository.UpsertStateSpanAsync(Suspension(hidden[0], sources[hidden[0]]));
+        await _repository.UpsertStateSpanAsync(Suspension(hidden[0], sources[hidden[0]]), WriteOrigin.Live);
 
         var rows = await _context.StateSpans.AsNoTracking().ToDictionaryAsync(s => s.LegacyId!);
         rows[hidden[0]].EndTimestamp.Should().BeNull();
@@ -556,10 +585,10 @@ public class StateSpanDedupSupersessionTests : IDisposable
         var treatment = (await _repository.GetStateSpansAsync(category: StateSpanCategory.Override))
             .Should().ContainSingle().Subject;
         treatment.EndTimestamp = T.AddMinutes(30);
-        await _repository.UpdateStateSpansAsync([treatment]);
+        await _repository.UpdateStateSpansAsync([treatment], WriteOrigin.Live);
         await StoreAsync(["devicestatus-1"], u => u.SetProperty(s => s.EndTimestamp, T.AddMinutes(40)));
 
-        await _repository.UpsertStateSpanAsync(LoopOverrideDeviceStatus(null));
+        await _repository.UpsertStateSpanAsync(LoopOverrideDeviceStatus(null), WriteOrigin.Live);
 
         (await _context.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == "devicestatus-1"))
             .EndTimestamp.Should().BeNull();
@@ -577,15 +606,15 @@ public class StateSpanDedupSupersessionTests : IDisposable
         var sources = new Dictionary<string, string> { ["suspend-a"] = "uploader-a", ["suspend-b"] = "uploader-b" };
         await UpsertInOrderAsync([.. sources.Select(s => Suspension(s.Key, s.Value))]);
         var hidden = (await _context.StateSpans.AsNoTracking().SingleAsync(s => s.IsDuplicate)).LegacyId!;
-        await _repository.UpsertStateSpanAsync(Automatic(20));
+        await _repository.UpsertStateSpanAsync(Automatic(20), WriteOrigin.Live);
         var shown = (await _repository.GetStateSpansAsync(category: StateSpanCategory.PumpMode))
             .Single(s => s.OriginalId != "automatic");
         shown.EndTimestamp = T.AddMinutes(20);
-        await _repository.UpdateStateSpansAsync([shown]);
+        await _repository.UpdateStateSpansAsync([shown], WriteOrigin.Live);
         var automatic = await _context.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == "automatic");
         await StoreAsync([hidden], u => u.SetProperty(s => s.SupersededById, automatic.Id));
 
-        await _repository.BulkUpsertAsync([Automatic(30), Suspension(hidden, sources[hidden])]);
+        await _repository.BulkUpsertAsync([Automatic(30), Suspension(hidden, sources[hidden])], WriteOrigin.Live);
 
         (await _context.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == hidden))
             .Should().BeEquivalentTo(new { EndTimestamp = (DateTime?)T.AddMinutes(20), SupersededById = (Guid?)null });
@@ -610,7 +639,7 @@ public class StateSpanDedupSupersessionTests : IDisposable
         var later = LaterSuspension();
         later.StartTimestamp = T.AddMinutes(-10);
 
-        await _repository.UpsertStateSpanAsync(later);
+        await _repository.UpsertStateSpanAsync(later, WriteOrigin.Live);
 
         await TheCopiesEndAtAndThePumpReadsResumedAsync(T.AddMinutes(15));
     }
@@ -625,7 +654,7 @@ public class StateSpanDedupSupersessionTests : IDisposable
         await ALinkedSuspensionEndedByALaterOneAndResumedBeforeItAsync();
         var later = await _context.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == "suspend-later");
 
-        (await _repository.DeleteStateSpanAsync(later.Id.ToString())).Should().ContainSingle();
+        (await _repository.DeleteStateSpanAsync(later.Id.ToString(), WriteOrigin.Live)).Should().ContainSingle();
 
         await TheCopiesEndAtAndThePumpReadsResumedAsync(T.AddMinutes(15));
     }
@@ -650,7 +679,7 @@ public class StateSpanDedupSupersessionTests : IDisposable
         var later = LaterSuspension();
         later.StartTimestamp = T.AddMinutes(-10);
 
-        await _repository.BulkUpsertAsync([later, resumed]);
+        await _repository.BulkUpsertAsync([later, resumed], WriteOrigin.Live);
 
         await TheCopiesEndAtAndThePumpReadsResumedAsync(T.AddMinutes(resumedAfter));
     }
@@ -667,7 +696,7 @@ public class StateSpanDedupSupersessionTests : IDisposable
         var later = LaterSuspension();
         later.EndTimestamp = later.StartTimestamp;
 
-        var answered = await _repository.BulkUpsertAsync([Suspension(hidden, $"uploader-{hidden[^1]}"), later]);
+        var answered = await _repository.BulkUpsertAsync([Suspension(hidden, $"uploader-{hidden[^1]}"), later], WriteOrigin.Live);
 
         answered[0].Span.EndTimestamp.Should().Be(T.AddMinutes(20));
         (await _context.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == hidden))
@@ -694,7 +723,7 @@ public class StateSpanDedupSupersessionTests : IDisposable
         if (laterEndsNothing)
             later.EndTimestamp = later.StartTimestamp;
 
-        await _repository.BulkUpsertAsync([later, Suspension(hidden, $"uploader-{hidden[^1]}")]);
+        await _repository.BulkUpsertAsync([later, Suspension(hidden, $"uploader-{hidden[^1]}")], WriteOrigin.Live);
 
         var laterId = (await _context.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == "suspend-later")).Id;
         var copyEnd = laterStartsAfter > 0 && !laterEndsNothing
@@ -723,13 +752,13 @@ public class StateSpanDedupSupersessionTests : IDisposable
             Preset(StateSpanCategory.Override, "override-later", 30 * 60, "W Workout")]);
         var later = await _context.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == "override-later");
         var endedByLater = new { EndTimestamp = (DateTime?)T.AddMinutes(30), SupersededById = (Guid?)later.Id };
-        await _repository.UpsertStateSpanAsync(LoopOverrideTreatment(T.AddMinutes(20)));
+        await _repository.UpsertStateSpanAsync(LoopOverrideTreatment(T.AddMinutes(20)), WriteOrigin.Live);
         var rows = await _context.StateSpans.AsNoTracking().ToDictionaryAsync(s => s.LegacyId!);
         rows["treatment-1"].Should().BeEquivalentTo(new { EndTimestamp = (DateTime?)T.AddMinutes(20), IsDuplicate = false });
         rows["devicestatus-1"].Should().BeEquivalentTo(endedByLater);
         rows["devicestatus-1"].IsDuplicate.Should().BeTrue();
 
-        (await _repository.DeleteStateSpanAsync(later.Id.ToString())).Should().ContainSingle();
+        (await _repository.DeleteStateSpanAsync(later.Id.ToString(), WriteOrigin.Live)).Should().ContainSingle();
 
         (await _context.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == "devicestatus-1"))
             .EndTimestamp.Should().BeNull();
@@ -754,7 +783,7 @@ public class StateSpanDedupSupersessionTests : IDisposable
         var resume = Suspension(shown, $"uploader-{shown[^1]}");
         resume.EndTimestamp = T.AddMinutes(15);
 
-        await _repository.UpsertStateSpanAsync(resume);
+        await _repository.UpsertStateSpanAsync(resume, WriteOrigin.Live);
 
         var hidden = shown == "suspend-a" ? "suspend-b" : "suspend-a";
         rows = await _context.StateSpans.AsNoTracking().ToDictionaryAsync(s => s.LegacyId!);
@@ -814,7 +843,7 @@ public class StateSpanDedupSupersessionTests : IDisposable
         var end = T.AddMinutes(30);
 
         copy.EndTimestamp = end;
-        await _repository.UpdateStateSpansAsync([copy]);
+        await _repository.UpdateStateSpansAsync([copy], WriteOrigin.Live);
 
         var rows = await _context.StateSpans.AsNoTracking().ToDictionaryAsync(s => s.LegacyId!);
         rows[ended].EndTimestamp.Should().Be(end);

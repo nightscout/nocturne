@@ -26,7 +26,7 @@ public class ResendKeepsCorrelationIdTests : IDisposable
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _context;
     private readonly TestNocturneDbContextFactory _factory;
-    private readonly IAuditContext _audit = Mock.Of<IAuditContext>();
+    private readonly IAuditContext _audit = new TestAuditActor();
     private readonly IDuplicateLinker _dedup = Mock.Of<IDuplicateLinker>();
 
     public ResendKeepsCorrelationIdTests()
@@ -105,7 +105,7 @@ public class ResendKeepsCorrelationIdTests : IDisposable
     public async Task Entry_UnchangedResend_KeepsTheStoredIdAndWritesNothing(bool batch)
     {
         var decomposer = EntryDecomposerDoubles.Build(
-            sensorGlucose: new SensorGlucoseRepository(_factory, _dedup, _audit, NullLogger<SensorGlucoseRepository>.Instance),
+            sensorGlucose: new SensorGlucoseRepository(_factory, _dedup, _audit, NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System),
             meterGlucose: new MeterGlucoseRepository(_factory, _audit, NullLogger<MeterGlucoseRepository>.Instance),
             calibration: new CalibrationRepository(_factory, _audit, NullLogger<CalibrationRepository>.Instance),
             audit: _audit);

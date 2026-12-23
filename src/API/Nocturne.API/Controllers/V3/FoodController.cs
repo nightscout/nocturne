@@ -5,6 +5,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
@@ -91,7 +92,7 @@ public class FoodController : BaseV3Controller<Food>
 
         if (lastModified.HasValue && ShouldReturn304(lastModified.Value, parameters))
         {
-            return StatusCode(304);
+            return this.NotModified();
         }
 
         _logger.LogDebug(
@@ -234,9 +235,9 @@ public class FoodController : BaseV3Controller<Food>
             "gte" => CompareValues(fieldValue, filter.Value) >= 0,
             "lt" => CompareValues(fieldValue, filter.Value) < 0,
             "lte" => CompareValues(fieldValue, filter.Value) <= 0,
-            "in" => filter.Value is string s && s.Split(',').Contains(fieldValue.ToString()),
-            "nin" => filter.Value is string s2 && !s2.Split(',').Contains(fieldValue.ToString()),
-            "re" => regex?.IsMatch(fieldValue.ToString() ?? "") == true,
+            "in" => filter.Value is string s && s.Split(',').Contains(KeptField.LenientString(fieldValue)),
+            "nin" => filter.Value is string s2 && !s2.Split(',').Contains(KeptField.LenientString(fieldValue)),
+            "re" => regex?.IsMatch(KeptField.LenientString(fieldValue) ?? "") == true,
             _ => true,
         };
     }
@@ -282,16 +283,11 @@ public class FoodController : BaseV3Controller<Food>
     private int CompareValues(object a, object b)
     {
         // Try numeric comparison
-        if (
-            double.TryParse(a.ToString(), out var numA)
-            && double.TryParse(b.ToString(), out var numB)
-        )
-        {
+        if (SourceNumber.Of(a) is { } numA && SourceNumber.Of(b) is { } numB)
             return numA.CompareTo(numB);
-        }
 
         // String comparison (case-insensitive)
-        return string.Compare(a.ToString(), b.ToString(), StringComparison.OrdinalIgnoreCase);
+        return string.Compare(KeptField.LenientString(a), KeptField.LenientString(b), StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -303,6 +299,7 @@ public class FoodController : BaseV3Controller<Food>
     [HttpGet("{id}")]
     [NightscoutEndpoint("/api/v3/food/{id}")]
     [ProducesResponseType(typeof(V3Envelope<object>), 200)]
+    [ProducesResponseType(304)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
     [ProducesResponseType(410)]
     [ProducesResponseType(500)]
@@ -324,7 +321,10 @@ public class FoodController : BaseV3Controller<Food>
         if (food == null)
             return await FoodMissingAsync(id, cancellationToken);
 
-        var parameters = ParseV3QueryParameters(readSort: false); // Apply field selection if specified
+        if (DocumentNotModified(food.SrvModified) is { } notModified)
+            return notModified;
+
+        var parameters = ParseV3QueryParameters(isSearch: false); // Apply field selection if specified
         var result = ApplyFieldSelection(new[] { ToV3Document(food, food.Id) }, parameters.Fields)
             .FirstOrDefault();
 
@@ -341,6 +341,7 @@ public class FoodController : BaseV3Controller<Food>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>The <see cref="V3CreateResponse"/> for one document; the created records for an array.</returns>
     [HttpPost]
+    [V3UploadDate]
     [Authorize]
     [RequireScope(Scope.FoodReadWrite)]
     [NightscoutEndpoint("/api/v3/food")]
@@ -431,11 +432,14 @@ public class FoodController : BaseV3Controller<Food>
     /// <param name="foodData">Updated food data as JSON</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns><c>{"status": 200, "lastModified": ...}</c> on success</returns>
+    /// <response code="400">The body is invalid, or changes a field the client may not modify, such as <c>isValid</c>.</response>
     [HttpPut("{id}")]
+    [V3UploadDate]
     [Authorize]
     [RequireScope(Scope.FoodReadWrite)]
     [NightscoutEndpoint("/api/v3/food/{id}")]
     [ProducesResponseType(200)]
+    [ProducesResponseType(412)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
     [ProducesResponseType(410)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
@@ -481,14 +485,20 @@ public class FoodController : BaseV3Controller<Food>
             );
         }
 
-        if (food.IsValid == false)
-            return IsValidImmutable();
+        var stored = await _foods.GetFoodByIdAsync(id, cancellationToken);
+        if (stored is null && food.IsValid == false)
+            return ImmutableFieldRefusal("isValid");
+
+        if (stored is not null
+            && UnwrittenUpdateAnswer(V3Collection.Food, foodData, ToV3Document(stored, stored.Id), id, replace: true) is { } changed)
+            return changed;
 
         if (ProcessFoodForCreation(food) is { } refused)
         {
             return refused;
         }
 
+        _documentProcessingService.PurifyDocument(food);
         var updatedFood = await _foodService.UpdateFoodAsync(id, food, FoodWriteMode.Legacy, cancellationToken);
 
         if (updatedFood == null)
@@ -566,60 +576,25 @@ public class FoodController : BaseV3Controller<Food>
         V3MissingAsync(_foods.GetFoodTombstonesAsync(id, ct), "Food not found", $"Food with ID '{id}' was not found");
 
     /// <summary>
-    /// Process food record for creation/update (date parsing, validation, etc.)
-    /// Follows the legacy API v3 behavior exactly
+    /// Fills what a v3 create or replace of a food may leave out, the id and the type.
     /// </summary>
     /// <param name="food">Food record to process</param>
     /// <returns>The 400 to answer when the record has no name; null otherwise</returns>
     private ActionResult? ProcessFoodForCreation(Food food)
     {
-        // Generate identifier if not present (legacy behavior)
         if (string.IsNullOrEmpty(food.Id))
         {
-            food.Id = GenerateIdentifier(food);
+            food.Id = MongoObjectId.NewObjectId();
         }
 
-        // Validate food type (food or quickpick)
         if (string.IsNullOrEmpty(food.Type))
         {
-            food.Type = "food"; // Default to "food" type
+            food.Type = "food";
         }
 
-        // Ensure food name is present
         return string.IsNullOrEmpty(food.Name)
             ? CreateV3ErrorResponse(400, "Invalid request data", "Food name is required")
             : null;
-    }
-
-    /// <summary>
-    /// Generate identifier for food record following legacy API v3 logic
-    /// Uses food name for food deduplication fallback
-    /// </summary>
-    /// <param name="food">Food record</param>
-    /// <returns>Generated identifier</returns>
-    private string GenerateIdentifier(Food food)
-    {
-        // Legacy API v3 uses food name for food deduplication
-        var identifierParts = new List<string>();
-
-        // Add food name for identification
-        if (!string.IsNullOrEmpty(food.Name))
-        {
-            identifierParts.Add(food.Name.Replace(" ", "-"));
-        }
-
-        // Add timestamp for uniqueness
-        identifierParts.Add(IsoTimestamp.Format(DateTime.UtcNow));
-
-        // If we have identifying parts, create a hash-based identifier
-        if (identifierParts.Any())
-        {
-            var combined = string.Join("-", identifierParts);
-            return $"food-{combined.GetHashCode():X}";
-        }
-
-        // Fallback to GUID for unique identification
-        return Guid.CreateVersion7().ToString();
     }
 
     /// <summary>

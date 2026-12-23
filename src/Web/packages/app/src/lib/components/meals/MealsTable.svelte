@@ -15,6 +15,7 @@
   import MealSuggestionRow from "./MealSuggestionRow.svelte";
   import CarbBreakdownBar from "#lib/components/treatments/CarbBreakdownBar.svelte";
   import FoodEntryDetails from "#lib/components/treatments/FoodEntryDetails.svelte";
+  import ConnectorEntryNutrients from "./ConnectorEntryNutrients.svelte";
   import { getMealNameForTime } from "#lib/constants/meal-time-labels.svelte.js";
   import { formatList, time } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
@@ -176,9 +177,7 @@
 
               {#if isDateCollapsed}
                 <Table.Cell class="text-right py-2">
-                  <span class="ml-auto tabular-nums text-muted-foreground">
-                    {dayTotalCarbs}g
-                  </span>
+                  <span class="ml-auto tabular-nums text-muted-foreground">{dayTotalCarbs}g</span>
                 </Table.Cell>
                 <Table.Cell class="text-right py-2">
                   {#if dayTotalInsulin > 0}
@@ -192,7 +191,9 @@
             </Table.Row>
 
             {#if !isDateCollapsed}
-              {#each day.meals as meal, mealIndex (`${day.date}-${mealIndex}-${meal.carbIntakes?.[0]?.id}`)}
+              {#each
+                day.meals as meal, mealIndex (`${day.date}-${mealIndex}-${meal.carbIntakes?.[0]?.id}`)
+              }
                 {@const isExpanded = expandedRows.has(meal.carbIntakes?.[0]?.id ?? "")}
                 {@const hasFoods = (meal.foods?.length ?? 0) > 0}
                 {@const totalCarbs = meal.totalCarbs ?? 0}
@@ -231,10 +232,11 @@
                   <Table.Cell class="py-3">
                     <div class="flex items-center gap-2">
                       <PaintedMoment
-                        count={matched.carbIntakeId &&
-                        matched.carbIntakeId === meal.carbIntakes?.[0]?.id
-                          ? matched.count
-                          : 0}
+                        count={
+                          matched.carbIntakeId && matched.carbIntakeId === meal.carbIntakes?.[0]?.id
+                            ? matched.count
+                            : 0
+                        }
                         artwork="linked-rings"
                         holdMs={2500}
                         artClass="-m-1 size-6"
@@ -263,9 +265,7 @@
                           seedKey={meal.carbIntakes?.[0]?.id}
                         />
                       </div>
-                      <span class="text-lg font-semibold tabular-nums">
-                        {totalCarbs}g
-                      </span>
+                      <span class="text-lg font-semibold tabular-nums">{totalCarbs}g</span>
                     </div>
                   </Table.Cell>
                   <Table.Cell class="py-3 text-right">
@@ -301,7 +301,9 @@
                   <Table.Row class="bg-primary/5 hover:bg-primary/10 border-l-2 border-l-primary">
                     <Table.Cell colspan={7} class="py-2 px-4">
                       <div class="space-y-2">
-                        {#each mealSuggestions as match, matchIndex (`${match.foodEntryId}-${matchIndex}`)}
+                        {#each
+                          mealSuggestions as match, matchIndex (`${match.foodEntryId}-${matchIndex}`)
+                        }
                           <MealSuggestionRow
                             suggestion={match}
                             onAccept={onAcceptSuggestion}
@@ -321,9 +323,7 @@
                       <div class="space-y-4 px-4">
                         <!-- Food details -->
                         <div class="space-y-2">
-                          <div class="text-sm font-medium">
-                            Foods ({meal.foods?.length})
-                          </div>
+                          <div class="text-sm font-medium">Foods ({meal.foods?.length})</div>
                           <div class="grid gap-2 @xl:grid-cols-2 @4xl:grid-cols-3">
                             {#each meal.foods ?? [] as food (food.id)}
                               <div
@@ -358,14 +358,14 @@
                           </div>
                         </div>
 
+                        {#if (meal.connectorEntries?.length ?? 0) > 0}
+                          <ConnectorEntryNutrients entries={meal.connectorEntries ?? []} />
+                        {/if}
+
                         <!-- Quick stats -->
                         <div class="flex flex-wrap gap-4 text-sm text-muted-foreground">
-                          <span>
-                            Attributed: {meal.attributedCarbs ?? 0}g
-                          </span>
-                          <span>
-                            Unspecified: {meal.unspecifiedCarbs ?? 0}g
-                          </span>
+                          <span>Attributed: {meal.attributedCarbs ?? 0}g</span>
+                          <span>Unspecified: {meal.unspecifiedCarbs ?? 0}g</span>
                         </div>
                       </div>
                     </Table.Cell>

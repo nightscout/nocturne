@@ -63,10 +63,6 @@ public class SetupHubController(ISetupHubService setupHub) : ControllerBase
         {
             return NotFound();
         }
-        catch (InvalidOperationException)
-        {
-            return Problem(detail: "A done item stays done.", statusCode: 409, title: "Conflict");
-        }
     }
 
     /// <summary>Marks the About step done because the owner saved it, whatever they filled in.</summary>
@@ -87,10 +83,6 @@ public class SetupHubController(ISetupHubService setupHub) : ControllerBase
         catch (KeyNotFoundException)
         {
             return NotFound();
-        }
-        catch (InvalidOperationException ex)
-        {
-            return Problem(detail: ex.Message, statusCode: 409, title: "Conflict");
         }
     }
 

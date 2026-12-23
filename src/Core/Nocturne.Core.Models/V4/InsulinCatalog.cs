@@ -7,9 +7,6 @@ namespace Nocturne.Core.Models.V4;
 /// </summary>
 public static partial class InsulinCatalog
 {
-    /// <summary>The entry a person picks for an insulin the catalogue does not hold; it names no formulation.</summary>
-    public const string CustomId = "custom";
-
     private static readonly IReadOnlyList<InsulinFormulation> _formulations =
     [
         // Rapid-acting
@@ -44,23 +41,13 @@ public static partial class InsulinCatalog
         new() { Id = "tresiba",      Name = "Tresiba (Insulin Degludec)",      Category = InsulinCategory.UltraLongActing, DefaultDia = 42.0, DefaultPeak = 660, Curve = "bilinear", Concentration = 100 },
         new() { Id = "tresiba-u200", Name = "Tresiba U200 (Insulin Degludec)", Category = InsulinCategory.UltraLongActing, DefaultDia = 42.0, DefaultPeak = 660, Curve = "bilinear", Concentration = 200 },
         new() { Id = "toujeo",       Name = "Toujeo (Insulin Glargine)",       Category = InsulinCategory.UltraLongActing, DefaultDia = 36.0, DefaultPeak = 720, Curve = "bilinear", Concentration = 300 },
-
-        // Custom
-        new() { Id = CustomId, Name = "Custom", Category = InsulinCategory.RapidActing, DefaultDia = 4.0, DefaultPeak = 75, Curve = "rapid-acting", Concentration = 100 },
     ];
-
-    private static readonly IReadOnlyList<InsulinFormulation> _named = [.. _formulations.Where(f => f.Id != CustomId)];
 
     /// <summary>
     /// Returns all known insulin formulations across all categories.
     /// </summary>
     /// <returns>A read-only list of all <see cref="InsulinFormulation"/> records.</returns>
     public static IReadOnlyList<InsulinFormulation> GetAll() => _formulations;
-
-    /// <summary>
-    /// The formulations a person can pick: every entry but <see cref="CustomId"/>, which names none.
-    /// </summary>
-    public static IReadOnlyList<InsulinFormulation> GetNamed() => _named;
 
     /// <summary>
     /// Looks up an insulin formulation by its unique identifier.
@@ -71,12 +58,12 @@ public static partial class InsulinCatalog
         _formulations.FirstOrDefault(f => f.Id == id);
 
     /// <summary>
-    /// Returns the pickable formulations (see <see cref="GetNamed"/>) that belong to the specified <see cref="InsulinCategory"/>.
+    /// Returns the formulations that belong to the specified <see cref="InsulinCategory"/>.
     /// </summary>
     /// <param name="category">The pharmacokinetic category to filter by.</param>
     /// <returns>A read-only list of <see cref="InsulinFormulation"/> records in the given category.</returns>
     public static IReadOnlyList<InsulinFormulation> GetByCategory(InsulinCategory category) =>
-        _named.Where(f => f.Category == category).ToList();
+        _formulations.Where(f => f.Category == category).ToList();
 
     /// <summary>
     /// The formulation a free-text insulin name ("Tresiba®U100", "NovoLog®", "Basaglar KwikPen")
@@ -85,7 +72,7 @@ public static partial class InsulinCatalog
     /// "Insulin" is in every generic name and "Humulin" is both Humulin R and Humulin N. Ids are tried
     /// before aliases, the longest id first, so "HumalogU200" is Humalog U200 and not Humalog. A premix
     /// ("Humalog Mix75/25", "Novolog 70/30") holds its rapid-acting brand's name but not its curve, so
-    /// a name holding "mix" or a ratio of two numbers matches nothing, as does <see cref="CustomId"/>.
+    /// a name holding "mix" or a ratio of two numbers matches nothing.
     /// </summary>
     /// <returns>The formulation, or <c>null</c> when the catalogue holds none for the name.</returns>
     public static InsulinFormulation? MatchName(string? name)
@@ -102,7 +89,6 @@ public static partial class InsulinCatalog
     private static readonly IReadOnlyList<(InsulinFormulation Formulation, string[] Words)> _namings =
     [
         .. _formulations
-            .Where(f => f.Id != CustomId)
             .OrderByDescending(f => f.Id.Length)
             .Select(f => (f, f.Id.Split('-'))),
         .. _formulations

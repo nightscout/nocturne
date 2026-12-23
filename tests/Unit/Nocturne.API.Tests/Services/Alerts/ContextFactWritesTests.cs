@@ -73,7 +73,7 @@ public class ContextFactWritesTests
             .Should().BeEquivalentTo(
                 [ContextFactWrites.Glucose, ContextFactWrites.Aps, ContextFactWrites.Uploader, ContextFactWrites.Transmitter,
                  ContextFactWrites.SensorState, ContextFactWrites.ApsDetermination, ContextFactWrites.DeviceAges,
-                 ContextFactWrites.GlucoseSeries]);
+                 ContextFactWrites.GlucoseSeries, ContextFactWrites.Fluid]);
 
     [Fact]
     public void EveryWriteAnnouncesForEveryFactButInsulinAndTheActiveAlerts() =>
@@ -98,9 +98,23 @@ public class ContextFactWritesTests
     [InlineData(typeof(TargetRangeSchedule))]
     [InlineData(typeof(ProfileActivation))]
     [InlineData(typeof(TherapySettings))]
+    [InlineData(typeof(PatientRecord))]
     public void EachWriteThatMovesTheTargetRangeAnnouncesIt(Type recordType) =>
         ContextFactWrites.MovedIn(RecordsChanged.Written([recordType])).Facts
             .Should().Contain(ContextFactWrites.TargetRange);
+
+    [Fact]
+    public void APatientRecordWriteMovesTheTimeZoneTheTargetRangeEntryAndTheDoNotDisturbScheduleReadInIt() =>
+        ContextFactWrites.MovedIn(RecordsChanged.Written([typeof(PatientRecord)])).Facts
+            .Should().BeEquivalentTo([ContextFactWrites.TimeZone, ContextFactWrites.TargetRange, ContextFactWrites.DoNotDisturb]);
+
+    [Theory]
+    [InlineData(typeof(ProfileActivation))]
+    [InlineData(typeof(TherapySettings))]
+    [InlineData(typeof(PatientRecord))]
+    public void EachWriteThatMovesTheTimeZoneMovesTheDoNotDisturbScheduleReadInIt(Type recordType) =>
+        ContextFactWrites.MovedIn(RecordsChanged.Written([recordType])).Facts
+            .Should().Contain([ContextFactWrites.TimeZone, ContextFactWrites.DoNotDisturb]);
 
     [Fact]
     public void ASensorStateReportWriteMovesOnlyTheSensorState() =>
@@ -149,15 +163,20 @@ public class ContextFactWritesTests
     }
 
     [Theory]
-    [InlineData(typeof(StateSpan), ContextFactWrites.StateSpans)]
     [InlineData(typeof(TrackerDefinition), ContextFactWrites.Trackers)]
     [InlineData(typeof(TrackerInstance), ContextFactWrites.Trackers)]
     [InlineData(typeof(SleepSession), ContextFactWrites.Sleep)]
+    [InlineData(typeof(FluidIntake), ContextFactWrites.Fluid)]
     [InlineData(typeof(AlertExcursion), ContextFactWrites.ActiveAlerts)]
     [InlineData(typeof(DndWindowRecord), ContextFactWrites.DoNotDisturb)]
     [InlineData(typeof(TenantAlertSettingsSnapshot), ContextFactWrites.DoNotDisturb)]
     public void AWriteOfAStoreWithNoV4RecordMovesOnlyItsFact(Type recordType, string fact) =>
         ContextFactWrites.MovedIn(RecordsChanged.Written([recordType])).Facts.Should().BeEquivalentTo([fact]);
+
+    [Fact]
+    public void AStateSpanWriteAlsoMovesTheTempBasalASuspensionIs() =>
+        ContextFactWrites.MovedIn(RecordsChanged.Written([typeof(StateSpan)])).Facts
+            .Should().BeEquivalentTo([ContextFactWrites.StateSpans, ContextFactWrites.Insulin]);
 
     [Fact]
     public void AnUnknownFactIsNeverWaitedFor() =>

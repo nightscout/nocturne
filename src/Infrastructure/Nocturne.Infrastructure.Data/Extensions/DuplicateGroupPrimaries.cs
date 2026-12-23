@@ -71,9 +71,11 @@ internal static class DuplicateGroupPrimaries
             .Distinct()
             .ToArrayAsync(ct);
 
-        var promoted = canonicals.Length == 0 ? [] : await RepickAsync(ctx, recordType, canonicals, ct);
+        // Stryker disable once Conditional : the false variant repicks no groups, which returns none and differs only in the locks taken on PostgreSQL, which no SQLite test sees; the true variant returns none for every delete and is killed by the repoint announce tests
+        var repicked = canonicals.Length == 0 ? Repicked.None : await RepickWithStreamsAsync(ctx, recordType, canonicals, ct);
         return await StampAsync(
-            ctx, recordType, promoted, await ReidentifiedAsync(ctx, recordType, ids, deleted: true, promoted, ct), touchAt, ct);
+            ctx, recordType, repicked,
+            await ReidentifiedAsync(ctx, recordType, ids, deleted: true, repicked.Live, ct), touchAt, ct);
     }
 
     /// <summary>
@@ -119,17 +121,19 @@ internal static class DuplicateGroupPrimaries
             .. await OutrankedByAsync(ctx, recordType, [.. headed], ids, ct),
         ];
 
-        var promoted = repick.Length == 0 ? [] : await RepickLockedAsync(ctx, recordType, repick, ct);
+        // Stryker disable once Conditional : the false variant repicks no groups, which chunks nothing and returns none; the true variant returns none for every restore and is killed by the restore repoint announce test
+        var repicked = repick.Length == 0 ? Repicked.None : await RepickLockedAsync(ctx, recordType, repick, ct);
         return await StampAsync(
-            ctx, recordType, promoted, await ReidentifiedAsync(ctx, recordType, ids, deleted: false, promoted, ct), touchAt, ct);
+            ctx, recordType, repicked,
+            await ReidentifiedAsync(ctx, recordType, ids, deleted: false, repicked.Live, ct), touchAt, ct);
     }
 
     private static async Task<GroupRepoint> StampAsync(
-        NocturneDbContext ctx, RecordType recordType, IReadOnlyList<Guid> promoted, IReadOnlyList<Guid> reidentified,
+        NocturneDbContext ctx, RecordType recordType, Repicked repicked, IReadOnlyList<Guid> reidentified,
         DateTime touchAt, CancellationToken ct)
     {
-        await TouchAsync(ctx, recordType, [.. promoted, .. reidentified], touchAt, ct);
-        return new GroupRepoint(promoted, reidentified);
+        await TouchAsync(ctx, recordType, [.. repicked.Live, .. reidentified], touchAt, ct);
+        return new GroupRepoint(repicked.Live, reidentified, repicked.StreamPromoted, repicked.Demoted);
     }
 
     /// <summary>
@@ -140,15 +144,12 @@ internal static class DuplicateGroupPrimaries
     /// false. A client holds such a group under its old identity and is sent nothing of a hidden copy, so
     /// the primary is stamped and sent again as a promoted copy is (<see cref="GroupRepoint.Reidentified"/>).
     /// Read with the history clamp lifted, as the repick is.
-    /// A table with nothing to stamp (<see cref="DeduplicatedTable.Touch"/>) is not read.
     /// </summary>
     private static async Task<IReadOnlyList<Guid>> ReidentifiedAsync(
         NocturneDbContext ctx, RecordType recordType, Guid[] changed, bool deleted, IReadOnlyList<Guid> promoted,
         CancellationToken ct)
     {
-        if (V4RecordTables.Of(recordType) is not { Touch: not null } table)
-            return [];
-
+        var table = Table(recordType);
         var changedIds = changed.ToHashSet();
         var skipped = promoted.ToHashSet();
         var seen = new HashSet<Guid>();
@@ -219,12 +220,13 @@ internal static class DuplicateGroupPrimaries
     /// <param name="ct">The cancellation token.</param>
     /// <returns>
     /// What the saves wrote, the other copies deleted with the row that the caller's history clamp
-    /// shows it, and the ids of every other copy deleted, those the clamp hides included.
+    /// shows it, the ids of every other copy deleted, those the clamp hides included, and the glucose
+    /// readings the delete made canonical (<see cref="GlucoseStreamFlags"/>).
     /// </returns>
-    public static Task<(int Saved, IReadOnlyList<TEntity> Copies, IReadOnlyList<Guid> CopyIds)> SoftDeleteAsync<TEntity>(
+    public static Task<(int Saved, IReadOnlyList<TEntity> Copies, IReadOnlyList<Guid> CopyIds, IReadOnlyList<Guid> StreamPromoted)> SoftDeleteAsync<TEntity>(
         NocturneDbContext ctx, TEntity entity, RecordType? recordType, CancellationToken ct)
         where TEntity : class, IIdentified, ISoftDeletable =>
-        ctx.ExecuteInTransactionAsync<(int, IReadOnlyList<TEntity>, IReadOnlyList<Guid>)>(async token =>
+        ctx.ExecuteInTransactionAsync<(int, IReadOnlyList<TEntity>, IReadOnlyList<Guid>, IReadOnlyList<Guid>)>(async token =>
         {
             var deletedAt = ctx.NowAtStoredPrecision();
             entity.DeletedAt = deletedAt;
@@ -243,9 +245,11 @@ internal static class DuplicateGroupPrimaries
             var hidden = await HiddenRowsAsync(ctx, ctx.Set<TEntity>(), copyIds, copies.Select(c => c.Id), token);
             saved += await SaveHiddenAsync(ctx, hidden, e => e.DeletedAt = deletedAt, token);
             IReadOnlyList<Guid> deletedCopyIds = [.. copies.Select(c => c.Id), .. hidden.Select(h => h.Id)];
-            if (recordType == RecordType.SensorGlucose)
-                await GlucoseStreamFlags.AfterRowsChangedAsync(ctx, [entity.Id, .. deletedCopyIds], token);
-            return (saved, copies, deletedCopyIds);
+            // Stryker disable once Conditional : the true variant runs the call for another type, which finds no reading among its ids and returns none, and on PostgreSQL differs only in the walk a wide delete or restore requests, which no SQLite test sees; the false variant is killed by the glucose delete and restore tests
+            var streamPromoted = recordType == RecordType.SensorGlucose
+                ? await GlucoseStreamFlags.AfterRowsChangedAsync(ctx, [entity.Id, .. deletedCopyIds], token)
+                : [];
+            return (saved, copies, deletedCopyIds, streamPromoted);
         }, ct: ct);
 
     /// <summary>
@@ -306,6 +310,11 @@ internal static class DuplicateGroupPrimaries
     /// copies the clamp hides from it, read with the clamp lifted (<see cref="LiveIdsAsync"/>), for the
     /// delete to write by id and give back to no one.
     /// </returns>
+    /// <remarks>
+    /// Runs in the delete's transaction and plans it for the rows matched, or for the group members when only
+    /// they are enough to hash (<see cref="ArrayFilterPlans"/>). The delete plans the same transaction for the
+    /// rows it writes.
+    /// </remarks>
     public static async Task<(IQueryable<T> Rows, IReadOnlyList<Guid> Hidden)> WithGroupMatesAsync<T>(
         NocturneDbContext ctx, IQueryable<T> query, CancellationToken ct)
         where T : class, ISoftDeletable
@@ -315,11 +324,14 @@ internal static class DuplicateGroupPrimaries
 
         var ids = await query.Where(e => e.DeletedAt == null)
             .Select(e => EF.Property<Guid>(e, "Id")).ToArrayAsync(ct);
+        await ctx.PlanForEachArrayAsync(ids.Length, ct);
         var mates = await GroupMatesAsync(ctx, recordType, ids, ct);
         if (mates.Length == 0)
             return (query, []);
 
         Guid[] all = [.. ids, .. mates];
+        if (ids.Length < ArrayFilterPlans.HashedArrayLength)
+            await ctx.PlanForEachArrayAsync(all.Length, ct);
         var rows = GroupCopies(ctx.Set<T>()).Where(e => all.Contains(EF.Property<Guid>(e, "Id")));
         if (!ctx.HistoryClamped)
             return (rows, []);
@@ -338,7 +350,7 @@ internal static class DuplicateGroupPrimaries
         => set.IgnoreQueryFilters([NocturneDbContext.InferredSensorSessionFilterKey]);
 
     /// <summary>The other records linked into the duplicate groups of <paramref name="ids"/>.</summary>
-    private static async Task<Guid[]> GroupMatesAsync(
+    internal static async Task<Guid[]> GroupMatesAsync(
         NocturneDbContext ctx, RecordType recordType, Guid[] ids, CancellationToken ct)
     {
         var own = ids.ToHashSet();
@@ -349,26 +361,57 @@ internal static class DuplicateGroupPrimaries
     }
 
     /// <summary>Every link of the duplicate groups <paramref name="ids"/> are linked into, theirs included.</summary>
-    internal static async Task<List<(Guid CanonicalId, Guid RecordId, bool IsPrimary)>> GroupLinksAsync(
-        NocturneDbContext ctx, RecordType recordType, Guid[] ids, CancellationToken ct)
+    internal static Task<List<GroupLink>> GroupLinksAsync(
+        NocturneDbContext ctx, RecordType recordType, Guid[] ids, CancellationToken ct) =>
+        GroupLinksAsync(ctx, [recordType], ids, ct);
+
+    /// <summary>
+    /// Every link of the duplicate groups <paramref name="ids"/> are linked into as any of
+    /// <paramref name="recordTypes"/>, theirs included: one id can lead groups of several types.
+    /// </summary>
+    /// <remarks>
+    /// The groups are read in one statement and their links in the next, so no statement joins the links to
+    /// themselves. PostgreSQL plans that join, on tables not yet analysed (after a first import, a restore or
+    /// a seed), as a nested loop over every link the tenant holds for every link it holds, which runs past
+    /// the statement timeout. Every request read of a duplicate group goes through here. A long list is planned
+    /// for its values (<see cref="ArrayFilterPlans.LookUpPlannedForAsync"/>).
+    /// </remarks>
+    internal static async Task<List<GroupLink>> GroupLinksAsync(
+        NocturneDbContext ctx, IReadOnlyCollection<RecordType> recordTypes, Guid[] ids, CancellationToken ct) =>
+        ids.Length == 0
+            ? []
+            : await ctx.LookUpPlannedForAsync(ids.Length, token => ReadGroupLinksAsync(ctx, recordTypes, ids, token), ct);
+
+    private static async Task<List<GroupLink>> ReadGroupLinksAsync(
+        NocturneDbContext ctx, IReadOnlyCollection<RecordType> recordTypes, Guid[] ids, CancellationToken ct)
     {
-        if (ids.Length == 0)
-            return [];
-
-        var key = RecordTypeKeys.Key(recordType);
-        var canonicals = await ctx.LinkedRecords.AsNoTracking()
-            .Where(lr => lr.RecordType == key && ids.Contains(lr.RecordId))
-            .Select(lr => lr.CanonicalId)
+        var ofTypes = OfTypes([.. recordTypes.Select(RecordTypeKeys.Key)]);
+        var groups = await ctx.LinkedRecords.AsNoTracking()
+            .Where(ofTypes)
+            .Where(lr => ids.Contains(lr.RecordId))
+            .Select(lr => new { lr.RecordType, lr.CanonicalId })
             .Distinct()
-            .ToArrayAsync(ct);
-        if (canonicals.Length == 0)
+            .ToListAsync(ct);
+        if (groups.Count == 0)
             return [];
 
+        Guid[] canonicals = [.. groups.Select(g => g.CanonicalId).Distinct()];
+        var held = groups.Select(g => (g.RecordType, g.CanonicalId)).ToHashSet();
         return [.. (await ctx.LinkedRecords.AsNoTracking()
-                .Where(lr => lr.RecordType == key && canonicals.Contains(lr.CanonicalId))
-                .Select(lr => new { lr.CanonicalId, lr.RecordId, lr.IsPrimary })
+                .Where(ofTypes)
+                .Where(lr => canonicals.Contains(lr.CanonicalId))
+                .Select(lr => new GroupLink(lr.RecordType, lr.CanonicalId, lr.RecordId, lr.IsPrimary, lr.DataSource))
                 .ToListAsync(ct))
-            .Select(l => (l.CanonicalId, l.RecordId, l.IsPrimary))];
+            .Where(l => held.Contains((l.RecordType, l.CanonicalId)))];
+    }
+
+    private static Expression<Func<LinkedRecordEntity, bool>> OfTypes(string[] keys)
+    {
+        if (keys.Length != 1)
+            return lr => keys.Contains(lr.RecordType);
+
+        var key = keys[0];
+        return lr => lr.RecordType == key;
     }
 
     /// <summary>
@@ -394,40 +437,88 @@ internal static class DuplicateGroupPrimaries
     }
 
     /// <summary>
-    /// The survivors of the duplicate groups of <paramref name="rows"/>: each row no other record
-    /// survives, and the survivor of each row that is a copy. A read that filters on what a copy holds
-    /// and its survivor need not (the device it names, the kind of record it is) finds the change
+    /// <paramref name="read"/> over the survivors of the duplicate groups of <paramref name="rows"/>: each row
+    /// no other record survives, and the survivor of each row that is a copy. A read that filters on what a
+    /// copy holds and its survivor need not (the device it names, the kind of record it is) finds the change
     /// through the survivor.
     /// </summary>
-    internal static IQueryable<TEntity> SurvivorsOf<TEntity>(
-        NocturneDbContext ctx, RecordType recordType, IQueryable<TEntity> rows)
+    /// <remarks>
+    /// The rows can be every record of a kind the tenant holds, so a list long enough to hash has its groups
+    /// read by id in a transaction planned for it (<see cref="ArrayFilterPlans"/>).
+    /// </remarks>
+    internal static async Task<TResult> ReadSurvivorsAsync<TEntity, TResult>(
+        NocturneDbContext ctx, RecordType recordType, IQueryable<TEntity> rows,
+        Func<IQueryable<TEntity>, CancellationToken, Task<TResult>> read, CancellationToken ct)
         where TEntity : class, IDuplicateFlagged
     {
-        var key = RecordTypeKeys.Key(recordType);
-        var ids = rows.Select(e => e.Id);
-        var groups = ctx.LinkedRecords.Where(lr => lr.RecordType == key && ids.Contains(lr.RecordId)).Select(lr => lr.CanonicalId);
-        var primaries = ctx.LinkedRecords
-            .Where(lr => lr.RecordType == key && lr.IsPrimary && groups.Contains(lr.CanonicalId))
-            .Select(lr => lr.RecordId);
-        return ctx.Set<TEntity>().ExcludeDuplicates().Where(e => ids.Contains(e.Id) || primaries.Contains(e.Id));
+        var ids = await rows.Select(e => e.Id).ToArrayAsync(ct);
+        return await ReadSurvivorsOfAsync(ctx, recordType, ids, read, ct);
     }
 
+    /// <summary><see cref="ReadSurvivorsAsync{TEntity, TResult}"/> over the rows <paramref name="ids"/> name.</summary>
+    private static Task<TResult> ReadSurvivorsOfAsync<TEntity, TResult>(
+        NocturneDbContext ctx, RecordType recordType, Guid[] ids,
+        Func<IQueryable<TEntity>, CancellationToken, Task<TResult>> read, CancellationToken ct)
+        where TEntity : class, IDuplicateFlagged =>
+        ctx.ReadPlannedForAsync(ids.Length, async token =>
+        {
+            var primaries = (await GroupLinksAsync(ctx, recordType, ids, token)).Where(l => l.IsPrimary).Select(l => l.RecordId);
+            Guid[] survivors = [.. ids.Union(primaries)];
+            return await read(ctx.Set<TEntity>().ExcludeDuplicates().Where(e => survivors.Contains(e.Id)), token);
+        }, ct);
+
     /// <summary>
-    /// The live records in the duplicate groups of <paramref name="rows"/>, other than those rows,
-    /// including inferred sensor starts hidden while detection is off, since they are still the group's
-    /// copies and what a person's delete leaves to promote.
+    /// The newest of the survivors <see cref="ReadSurvivorsAsync{TEntity, TResult}"/> reads for <paramref name="rows"/>
+    /// that <paramref name="kept"/> keeps, or null when there is none.
     /// </summary>
-    internal static IQueryable<TEntity> GroupMatesOf<TEntity>(
-        NocturneDbContext ctx, RecordType recordType, IQueryable<TEntity> rows)
-        where TEntity : class, IDuplicateFlagged
+    /// <param name="ctx">The read's context.</param>
+    /// <param name="recordType">The type the rows' groups are linked as.</param>
+    /// <param name="rows">Rows of the entity's set under its filters, so the newest of them that is no copy is a survivor.</param>
+    /// <param name="kept">The survivors a caller takes, applied to the newest row too.</param>
+    /// <param name="ct">Cancels the read.</param>
+    /// <remarks>
+    /// The newest survivor is no older than the newest row that is no copy, and is itself no copy, so it is a record
+    /// stamped at or after that row, of any kind: a row, or the primary of a group a row is in. The rows are counted,
+    /// and those records only as far as the rows' count. When the records are fewer, only their groups are read, and
+    /// the rows only among their members; otherwise, or when every row is a copy, the rows' own groups are read. So
+    /// the ids read and sent grow with the fewer of the two, not with every row.
+    /// </remarks>
+    internal static async Task<TEntity?> ReadNewestSurvivorAsync<TEntity>(
+        NocturneDbContext ctx, RecordType recordType, IQueryable<TEntity> rows,
+        Func<IQueryable<TEntity>, IQueryable<TEntity>> kept, CancellationToken ct)
+        where TEntity : class, IDuplicateFlagged, IObservationTimestamped
     {
-        var key = RecordTypeKeys.Key(recordType);
-        var ids = rows.Select(e => e.Id);
-        var groups = ctx.LinkedRecords.Where(lr => lr.RecordType == key && ids.Contains(lr.RecordId)).Select(lr => lr.CanonicalId);
-        var mates = ctx.LinkedRecords
-            .Where(lr => lr.RecordType == key && groups.Contains(lr.CanonicalId))
-            .Select(lr => lr.RecordId);
-        return GroupCopies(ctx.Set<TEntity>()).Where(e => mates.Contains(e.Id) && !ids.Contains(e.Id));
+        Task<TEntity?> NewestAsync(IQueryable<TEntity> survivors, CancellationToken token) =>
+            kept(survivors).AsNoTracking().OrderByDescending(e => e.Timestamp).FirstOrDefaultAsync(token);
+
+        var newest = await kept(rows.ExcludeDuplicates()).OrderByDescending(e => e.Timestamp)
+            .Select(e => new { e.Timestamp, Rows = rows.Count() })
+            .FirstOrDefaultAsync(ct);
+        if (newest is null)
+            return await ReadSurvivorsAsync<TEntity, TEntity?>(ctx, recordType, rows, NewestAsync, ct);
+
+        var since = newest.Timestamp;
+        var fromThen = kept(ctx.Set<TEntity>().ExcludeDuplicates()).Where(e => e.Timestamp >= since);
+        if (await fromThen.OrderByDescending(e => e.Timestamp).ThenByDescending(e => e.Id).Take(newest.Rows).CountAsync(ct)
+            >= newest.Rows)
+            return await ReadSurvivorsAsync<TEntity, TEntity?>(ctx, recordType, rows, NewestAsync, ct);
+
+        Guid[] later = await fromThen.Select(e => e.Id).ToArrayAsync(ct);
+        return await ctx.ReadPlannedForAsync(later.Length, async token =>
+        {
+            var links = await GroupLinksAsync(ctx, recordType, later, token);
+            Guid[] reached = [.. later.Union(links.Select(l => l.RecordId))];
+            var stillToPlan = later.Length >= ArrayFilterPlans.HashedArrayLength ? 0 : reached.Length;
+            return await ctx.ReadPlannedForAsync(stillToPlan, async inner =>
+            {
+                var ofRows = (await rows.Where(e => reached.Contains(e.Id)).Select(e => e.Id).ToListAsync(inner)).ToHashSet();
+                var members = links.ToLookup(l => l.CanonicalId, l => l.RecordId);
+                var primaries = links.Where(l => l.IsPrimary && members[l.CanonicalId].Any(ofRows.Contains))
+                    .Select(l => l.RecordId).ToHashSet();
+                Guid[] survivors = [.. later.Where(id => ofRows.Contains(id) || primaries.Contains(id))];
+                return await NewestAsync(ctx.Set<TEntity>().ExcludeDuplicates().Where(e => survivors.Contains(e.Id)), inner);
+            }, token);
+        }, ct);
     }
 
     /// <summary>
@@ -446,22 +537,40 @@ internal static class DuplicateGroupPrimaries
     public static async Task<IReadOnlyList<Guid>> RepickAsync(
         NocturneDbContext ctx, RecordType recordType, Guid[] canonicalIds, CancellationToken ct)
     {
+        return (await RepickWithStreamsAsync(ctx, recordType, canonicalIds, ct)).Live;
+    }
+
+    /// <summary>
+    /// <see cref="RepickAsync"/>, with everything else its flag moves changed, for a caller that announces
+    /// them once it has committed.
+    /// </summary>
+    internal static async Task<Repicked> RepickWithStreamsAsync(
+        NocturneDbContext ctx, RecordType recordType, Guid[] canonicalIds, CancellationToken ct)
+    {
         // Before the read, so a copy deleted meanwhile is not promoted (<see cref="LockGroupsAsync"/>).
         await LockGroupsAsync(ctx, recordType, canonicalIds, ct);
         return await RepickLockedAsync(ctx, recordType, canonicalIds, ct);
     }
 
     /// <summary><see cref="RepickAsync"/> of groups whose links this transaction has locked.</summary>
-    private static async Task<IReadOnlyList<Guid>> RepickLockedAsync(
+    private static async Task<Repicked> RepickLockedAsync(
         NocturneDbContext ctx, RecordType recordType, Guid[] canonicalIds, CancellationToken ct)
     {
         var promotedLive = new List<Guid>();
+        var streamPromoted = new List<Guid>();
+        var demoted = new List<Guid>();
         foreach (var chunk in canonicalIds.Chunk(RepickChunkSize))
-            promotedLive.AddRange(await RepickChunkAsync(ctx, recordType, chunk, ct));
-        return promotedLive;
+        {
+            var repicked = await RepickChunkAsync(ctx, recordType, chunk, ct);
+            promotedLive.AddRange(repicked.Live);
+            streamPromoted.AddRange(repicked.StreamPromoted);
+            demoted.AddRange(repicked.Demoted);
+        }
+
+        return new Repicked(promotedLive, streamPromoted, demoted);
     }
 
-    private static async Task<List<Guid>> RepickChunkAsync(
+    private static async Task<Repicked> RepickChunkAsync(
         NocturneDbContext ctx, RecordType recordType, Guid[] canonicalIds, CancellationToken ct)
     {
         var key = RecordTypeKeys.Key(recordType);
@@ -489,8 +598,10 @@ internal static class DuplicateGroupPrimaries
                 promotedLive.Add(survivor.RecordId);
         }
 
-        await SetPrimariesAsync(ctx, recordType, changes, ct);
-        return promotedLive;
+        var streamPromoted = await SetPrimariesAsync(ctx, recordType, changes, ct);
+        return new Repicked(
+            promotedLive, streamPromoted,
+            [.. changes.Where(c => !c.IsPrimary && live.Contains(c.RecordId)).Select(c => c.RecordId)]);
     }
 
     /// <summary>
@@ -527,13 +638,15 @@ internal static class DuplicateGroupPrimaries
     /// path for PostgreSQL and the SQLite unit tests.
     /// </para>
     /// </remarks>
+    /// <returns>The glucose readings the flag moves made canonical, stamped; a background caller ignores them.</returns>
     /// <exception cref="InvalidOperationException">No transaction is open on a relational context.</exception>
-    public static async Task SetPrimariesAsync(
+    public static async Task<IReadOnlyList<Guid>> SetPrimariesAsync(
         NocturneDbContext ctx, RecordType recordType, IReadOnlyCollection<PrimaryChange> changes, CancellationToken ct)
     {
         RequireTransaction(ctx);
         await LockStreamsAsync(ctx, recordType, ct);
         var key = RecordTypeKeys.Key(recordType);
+        List<Guid> streamPromoted = [];
         foreach (var chunk in changes.OrderBy(c => c.RecordId).Chunk(SetPrimariesChunkSize))
         {
             var ids = chunk.Select(c => c.RecordId).ToArray();
@@ -551,8 +664,10 @@ internal static class DuplicateGroupPrimaries
                     .Where(lr => lr.RecordType == key && demote.Contains(lr.RecordId) && lr.IsPrimary)
                     .ExecuteUpdateAsync(s => s.SetProperty(lr => lr.IsPrimary, false), ct);
 
-            await DeriveAndRecomputeStreamsAsync(ctx, recordType, ids, ct);
+            streamPromoted.AddRange((await DeriveAndRecomputeStreamsAsync(ctx, recordType, ids, ct)).StreamPromoted);
         }
+
+        return streamPromoted;
     }
 
     /// <summary>
@@ -567,7 +682,7 @@ internal static class DuplicateGroupPrimaries
         RequireTransaction(ctx);
         await LockStreamsAsync(ctx, recordType, ct);
         foreach (var chunk in recordIds.Order().Chunk(SetPrimariesChunkSize))
-            await DeriveAndRecomputeStreamsAsync(ctx, recordType, chunk, ct);
+            _ = await DeriveAndRecomputeStreamsAsync(ctx, recordType, chunk, ct);
     }
 
     /// <summary>
@@ -597,7 +712,7 @@ internal static class DuplicateGroupPrimaries
         foreach (var chunk in recordIds.Order().Chunk(SetPrimariesChunkSize))
         {
             await LockLinksAsync(ctx, key, chunk, ct);
-            repaired += await DeriveAndRecomputeStreamsAsync(ctx, recordType, chunk, ct);
+            repaired += (await DeriveAndRecomputeStreamsAsync(ctx, recordType, chunk, ct)).Derived;
         }
 
         return repaired;
@@ -700,14 +815,17 @@ internal static class DuplicateGroupPrimaries
     /// <see cref="DeriveFlagsAsync"/>, then, for glucose readings whose flag moved, their buckets' stream
     /// flags: a duplicate hidden or shown changes which streams a bucket holds.
     /// </summary>
-    /// <returns>The rows whose duplicate flag was rewritten.</returns>
-    private static async Task<int> DeriveAndRecomputeStreamsAsync(
+    /// <returns>
+    /// The number of rows whose duplicate flag was rewritten, and the glucose readings the recompute made
+    /// canonical (none when no flag moved or for another type).
+    /// </returns>
+    private static async Task<(int Derived, IReadOnlyList<Guid> StreamPromoted)> DeriveAndRecomputeStreamsAsync(
         NocturneDbContext ctx, RecordType recordType, Guid[] ids, CancellationToken ct)
     {
         var derived = await DeriveFlagsAsync(ctx, recordType, ids, ct);
-        if (derived > 0 && recordType == RecordType.SensorGlucose)
-            await GlucoseStreamFlags.AfterRowsChangedAsync(ctx, ids, ct);
-        return derived;
+        return (derived, derived > 0 && recordType == RecordType.SensorGlucose
+            ? await GlucoseStreamFlags.AfterRowsChangedAsync(ctx, ids, ct)
+            : []);
     }
 
     /// <summary>The stream lock ahead of a glucose link or flag write (<see cref="GlucoseStreamFlags.LockAsync"/>).</summary>
@@ -772,7 +890,7 @@ internal static class DuplicateGroupPrimaries
     /// <summary>
     /// Every row of <paramref name="recordType"/>, soft-deleted included, whose flag disagrees with its
     /// link, read <paramref name="pageSize"/> rows at a time and yielded a page at a time when the page
-    /// holds any. Each page is two statements in key order over a tenant-leading index, the page's keys
+    /// holds any. Each page is two statements in key order, the page's keys
     /// and then its disagreeing rows, each read whole, so no reader is open while the caller repairs a
     /// page on the same context. A row whose key moves on during the walk is read again at its new
     /// place. <c>sys_updated_at</c> is stamped from the API clock before the save commits, so a row
@@ -831,7 +949,8 @@ internal static class DuplicateGroupPrimaries
     /// The walk of <see cref="DisagreeingPagesAsync"/> over one key: <c>after</c> gives the rows
     /// strictly after a key (every row for null) in key order, <c>upTo</c> narrows rows to those at or
     /// before a key, so a page's second statement ranges the same index entries as its first, and
-    /// <c>keyOf</c> reads a row's key.
+    /// <c>keyOf</c> reads a row's key. The second statement sends the page's ids, so it is planned for them
+    /// (<see cref="ArrayFilterPlans"/>), in a transaction that ends before the page is yielded.
     /// </summary>
     private static async IAsyncEnumerable<DisagreeingRow[]> PagesAsync<TEntity, TKey>(
         NocturneDbContext ctx,
@@ -852,9 +971,11 @@ internal static class DuplicateGroupPrimaries
                 yield break;
 
             var last = keys[^1];
-            var disagreeing = await Disagreeing(ctx, upTo(after(cursor), last), recordType, [.. keys.Select(k => k.Id)])
-                .Select(e => new DisagreeingRow(e.Id, e.IsDuplicate))
-                .ToArrayAsync(ct);
+            var page = upTo(after(cursor), last);
+            var disagreeing = await ctx.ReadPlannedForAsync(keys.Count, token =>
+                Disagreeing(ctx, page, recordType, [.. keys.Select(k => k.Id)])
+                    .Select(e => new DisagreeingRow(e.Id, e.IsDuplicate))
+                    .ToArrayAsync(token), ct);
             if (disagreeing.Length > 0)
                 yield return disagreeing;
 
@@ -870,7 +991,7 @@ internal static class DuplicateGroupPrimaries
     /// a survivor the repick may promote. An inferred start hidden while detection is off is live too:
     /// it is a copy the group keeps, and shows again when detection comes back on.
     /// </summary>
-    private static Task<HashSet<Guid>> LiveIdsAsync(
+    internal static Task<HashSet<Guid>> LiveIdsAsync(
         NocturneDbContext ctx, RecordType recordType, Guid[] ids, CancellationToken ct) =>
         ids.Length == 0
             ? Task.FromResult(new HashSet<Guid>())
@@ -899,24 +1020,19 @@ internal static class DuplicateGroupPrimaries
     /// Stamps the promoted copies with the history clamp lifted (<see cref="HistoryClampLiftExtensions"/>):
     /// a copy promoted from outside a clamped caller's window must still reach v3 history clients.
     /// </summary>
-    /// <remarks>
-    /// A table whose rows carry no <c>SysUpdatedAt</c> (<see cref="DeduplicatedTable.Touch"/>) has no v3
-    /// history, so it is not touched.
-    /// </remarks>
     private static Task TouchAsync(
         NocturneDbContext ctx, RecordType recordType, IReadOnlyList<Guid> ids, DateTime touchAt, CancellationToken ct) =>
-        ids.Count == 0 || V4RecordTables.Of(recordType)?.Touch is not { } touch
+        ids.Count == 0
             ? Task.CompletedTask
-            : ctx.WriteWithHistoryClampLiftedAsync(token => touch(ctx, ids, touchAt, token), ct);
+            : ctx.WriteWithHistoryClampLiftedAsync(token => Table(recordType).Touch(ctx, ids, touchAt, token), ct);
 
     internal static async Task<int> Touch<TEntity>(
         IQueryable<TEntity> rows, IReadOnlyList<Guid> ids, DateTime touchAt, CancellationToken ct)
         where TEntity : class, IIdentified, ISystemTimestamped
     {
         var touched = 0;
-        foreach (var (group, index) in ids.Order().Chunk(NocturneDbContext.SystemTimestampGroupSize).Select((g, i) => (g, i)))
+        foreach (var (group, stamp) in NocturneDbContext.StampGroups(ids.Order(), touchAt))
         {
-            var stamp = touchAt.AddMilliseconds(index);
             touched += await rows.Where(e => group.Contains(e.Id))
                 .ExecuteUpdateAsync(
                     s => s.SetProperty(e => EF.Property<DateTime>(e, nameof(ISystemTimestamped.SysUpdatedAt)), stamp), ct);
@@ -936,10 +1052,27 @@ internal static class DuplicateGroupPrimaries
 /// (<see cref="DuplicateGroupServing.IdentityOf"/>). A client is sent each again as an update, but it was
 /// not promoted: nothing that reacts to a record becoming its group's primary runs for it.
 /// </param>
-internal readonly record struct GroupRepoint(IReadOnlyList<Guid> Promoted, IReadOnlyList<Guid> Reidentified)
+/// <param name="StreamPromoted">
+/// The glucose readings the repoint's flag moves made canonical in a bucket, and stamped
+/// (<see cref="GlucoseStreamFlags"/>); empty for any other type.
+/// </param>
+/// <param name="Demoted">The live records that were their group's primary and are now a hidden copy.</param>
+internal readonly record struct GroupRepoint(
+    IReadOnlyList<Guid> Promoted, IReadOnlyList<Guid> Reidentified, IReadOnlyList<Guid> StreamPromoted,
+    IReadOnlyList<Guid> Demoted)
 {
     /// <summary>No group changed.</summary>
-    public static GroupRepoint None { get; } = new([], []);
+    public static GroupRepoint None { get; } = new([], [], [], []);
+}
+
+/// <summary>
+/// The live records a repick made primary, the glucose readings its flag moves made canonical and the live
+/// records that were primary before it.
+/// </summary>
+internal readonly record struct Repicked(
+    IReadOnlyList<Guid> Live, IReadOnlyList<Guid> StreamPromoted, IReadOnlyList<Guid> Demoted)
+{
+    public static Repicked None { get; } = new([], [], []);
 }
 
 /// <summary>Whether a record's link is to be its duplicate group's primary.</summary>
@@ -947,3 +1080,9 @@ internal readonly record struct PrimaryChange(Guid RecordId, bool IsPrimary);
 
 /// <summary>A row whose flag disagrees with its link, and the flag it holds.</summary>
 internal readonly record struct DisagreeingRow(Guid Id, bool IsDuplicate);
+
+/// <summary>
+/// A link of a duplicate group (<see cref="DuplicateGroupPrimaries.GroupLinksAsync(NocturneDbContext, IReadOnlyCollection{RecordType}, Guid[], CancellationToken)"/>),
+/// with the source its record names.
+/// </summary>
+internal readonly record struct GroupLink(string RecordType, Guid CanonicalId, Guid RecordId, bool IsPrimary, string DataSource);

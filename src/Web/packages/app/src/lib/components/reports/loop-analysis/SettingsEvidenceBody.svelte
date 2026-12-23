@@ -20,7 +20,14 @@
   import * as Alert from "#lib/components/ui/alert/index.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { plural } from "#lib/utils/plural.js";
-  import { bg, bgDelta, bgLabel, convertToDisplayUnits, hourLabel } from "#lib/utils/formatting.js";
+  import {
+    bgDelta,
+    bgLabel,
+    convertToDisplayUnits,
+    hourLabel,
+    bgText,
+    wholePercent,
+  } from "#lib/utils/formatting.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import Clock from "@lucide/svelte/icons/clock";
@@ -81,7 +88,7 @@
   const rate = twoPlaces;
   const ratio = (v: number) => v.toFixed(1);
   const u = (v: number | null | undefined) => (v == null ? "–" : twoPlaces(v));
-  const glucose = (v: number | null | undefined) => (v == null ? "–" : String(bg(v)));
+  const glucose = (v: number | null | undefined) => (v == null ? "–" : bgText(v));
   const change = (v: number | null | undefined) => (v == null ? "–" : bgDelta(v));
 
   const COLOR = "var(--chart-2)";
@@ -137,7 +144,7 @@
     if (block.meanNetLoopCorrection == null) return [];
     const lines = [`The loop's mean correction: ${signed(block.meanNetLoopCorrection)} U/h`];
     if (block.consistency != null)
-      lines.push(`In the same direction on ${Math.round(block.consistency * 100)}% of days`);
+      lines.push(`In the same direction on ${wholePercent(block.consistency * 100)} of days`);
     if (block.glucoseTrend?.mean != null)
       lines.push(
         `Glucose trend across the block: ${bgDelta(block.glucoseTrend.mean)} ${bgLabel()} per hour`
@@ -251,9 +258,11 @@
 {:else}
   <div class="space-y-6">
     <div
-      {@attach clamped || withheld || primary == null
-        ? undefined
-        : loopAnalysisMark("loop-analysis-settings-evidence.observations")}
+      {@attach 
+        clamped || withheld || primary == null
+          ? undefined
+          : loopAnalysisMark("loop-analysis-settings-evidence.observations")
+      }
     >
       <Alert.Root variant="info">
         <Stethoscope />
@@ -327,9 +336,9 @@
           </div>
           <div
             class="space-y-1"
-            {@attach i === 0
-              ? loopAnalysisMark("loop-analysis-settings-evidence.chart")
-              : undefined}
+            {@attach 
+              i === 0 ? loopAnalysisMark("loop-analysis-settings-evidence.chart") : undefined
+            }
           >
             <TimeOfDayPanel
               id="settings-evidence-{section.key}-chart"
@@ -379,9 +388,12 @@
                       {#if comparing}
                         <dt class="text-muted-foreground">Compared</dt>
                         <dd class="text-right">
-                          {#if compared?.observed == null}–{:else}{section.format(
-                              compared.observed
-                            )}, n {compared.n ?? 0}, {confidenceLabel(compared.confidence)}{/if}
+                          {#if compared?.observed == null}
+                            –
+                          {:else}
+                            {section.format(compared.observed)}, n {compared.n ?? 0},
+                            {confidenceLabel(compared.confidence)}
+                          {/if}
                         </dd>
                       {/if}
                     </dl>
@@ -412,9 +424,9 @@
               class="@container rounded-md border"
               role="list"
               aria-label="{section.title} by block"
-              {@attach i === 0
-                ? loopAnalysisMark("loop-analysis-settings-evidence.blocks")
-                : undefined}
+              {@attach 
+                i === 0 ? loopAnalysisMark("loop-analysis-settings-evidence.blocks") : undefined
+              }
             >
               {#if section.key === "basal"}
                 {#each primary.basal ?? [] as block (`${block.startHour}`)}
@@ -473,9 +485,9 @@
 
       <p class="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
         <Info class="size-3.5" />
-        Hollow dots show figures with low confidence. Open a block to see the reasons, the candidates
-        that the report did not use and the episodes for the figure. Use the arrow keys to move along
-        the day and between charts.
+        Hollow dots show figures with low confidence. Open a block to see the reasons, the
+        candidates that the report did not use and the episodes for the figure. Use the arrow keys
+        to move along the day and between charts.
       </p>
     {/if}
   </div>

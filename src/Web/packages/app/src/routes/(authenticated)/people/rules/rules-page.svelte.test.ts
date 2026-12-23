@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,41 +11,33 @@ const state = vi.hoisted(() => ({
 
 vi.mock("#lib/api/generated/flagRules.generated.remote.js", async () => {
   const fixtures = await import("#lib/components/people/flag-rule-fixtures.js");
-  const read = {
-    current: { rules: [], limit: 20 },
-    error: undefined,
-    refresh: async () => {},
-  };
+  const read = () => remoteQuery(() => ({ rules: [], limit: 20 }), { refresh: async () => {} });
   return {
-    getFlagRules: () => read,
-    getFlagRuleFacts: () => ({
-      current: { presets: fixtures.FLAG_PRESETS, facts: fixtures.FLAG_FACTS },
-      error: undefined,
-      refresh: async () => {},
-    }),
+    getFlagRules: read,
+    getFlagRuleFacts: () =>
+      remoteQuery(() => ({ presets: fixtures.FLAG_PRESETS, facts: fixtures.FLAG_FACTS }), {
+        refresh: async () => {},
+      }),
     createFlagRule: async () => ({}),
     updateFlagRule: async () => ({}),
     deleteFlagRule: async () => {},
-    getTeamFlagRules: () => read,
+    getTeamFlagRules: read,
     createTeamFlagRule: async () => ({}),
     updateTeamFlagRule: async () => ({}),
     deleteTeamFlagRule: async () => {},
-    previewFlagRule: () => ({
-      current: { flagged: 0, checked: 0, pending: 0, cannotCheck: 0 },
-      error: undefined,
-      refresh: async () => {},
-    }),
+    previewFlagRule: () =>
+      remoteQuery(() => ({ flagged: 0, checked: 0, pending: 0, cannotCheck: 0 }), {
+        refresh: async () => {},
+      }),
   };
 });
 
 vi.mock("#lib/api/generated/teams.generated.remote.js", () => ({
   getMyTeams: () => {
     state.teamReads++;
-    return {
-      current: { items: state.teams, canCreate: false },
-      error: undefined,
+    return remoteQuery(() => ({ items: state.teams, canCreate: false }), {
       refresh: async () => {},
-    };
+    });
   },
 }));
 
@@ -61,7 +54,7 @@ describe("the flag rules page", () => {
   });
 
   it("lets the viewer add a rule of their own", async () => {
-    render(RulesPage);
+    await render(RulesPage);
 
     const own = page.getByTestId("flag-rules-own");
     await expect.element(own.getByRole("button", { name: "Add a rule" })).toBeEnabled();
@@ -70,14 +63,14 @@ describe("the flag rules page", () => {
 
   it("shows each team's rules first, with controls only for a team the viewer manages", async () => {
     state.teams = [ward, { ...clinic, name: "Ward 5" }];
-    render(RulesPage);
+    await render(RulesPage);
 
     const teams = page.getByTestId("flag-rules-team");
-    await expect.element(teams.first()).toHaveTextContent("Ward 4");
+    await expect.element(teams.first()).toMatchTextContent("Ward 4");
     await expect.element(teams.first().getByRole("button", { name: "Add a rule" })).toBeEnabled();
     await expect
       .element(teams.nth(1))
-      .toHaveTextContent("Only a manager of the team can change them.");
+      .toMatchTextContent("Only a manager of the team can change them.");
     expect(teams.nth(1).getByRole("button", { name: "Add a rule" }).elements()).toHaveLength(0);
   });
 
@@ -88,12 +81,12 @@ describe("the flag rules page", () => {
       refusedStaffWritesAsDemoSubject: false,
       demoPersona: "clinic",
     };
-    render(RulesPage);
+    await render(RulesPage);
 
     await expect
       .element(page.getByTestId("flag-rules-demo"))
-      .toHaveTextContent("You cannot change flag rules in the demo.");
-    await expect.element(page.getByTestId("flag-rules-team")).toHaveTextContent("Demo clinic");
+      .toMatchTextContent("You cannot change flag rules in the demo.");
+    await expect.element(page.getByTestId("flag-rules-team")).toMatchTextContent("Demo clinic");
     expect(page.getByRole("button", { name: "Add a rule" }).elements()).toHaveLength(0);
   });
 
@@ -103,7 +96,7 @@ describe("the flag rules page", () => {
       refusedStaffWritesAsDemoSubject: true,
       demoPersona: null,
     };
-    render(RulesPage);
+    await render(RulesPage);
 
     await expect.element(page.getByTestId("flag-rules-demo")).toBeVisible();
     expect(state.teamReads).toBe(0);

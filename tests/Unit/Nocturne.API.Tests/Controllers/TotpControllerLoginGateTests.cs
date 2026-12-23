@@ -12,6 +12,7 @@ using Nocturne.API.Services.Auth;
 using Nocturne.API.Multitenancy;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -28,6 +29,7 @@ public class TotpControllerLoginGateTests
 {
     private readonly Mock<ITotpService> _totpService = new();
     private readonly Mock<ITrustedDeviceService> _trustedDevices = new();
+    private readonly Mock<IRecoveryCodeService> _recoveryCodes = new();
     private readonly Mock<ISessionService> _sessionService = new();
     private readonly Mock<ISubjectService> _subjectService = new Mock<ISubjectService>().FindsLocalAccounts();
     private readonly Mock<IAuthAuditService> _auditService = new();
@@ -44,6 +46,7 @@ public class TotpControllerLoginGateTests
         => new(
             _totpService.Object,
             _trustedDevices.Object,
+            _recoveryCodes.Object,
             new SignInCompletion(
                 _totpService.Object, _tenantMemberService.Object, _sessionService.Object,
                 _subjectService.Object, _auditService.Object),
@@ -96,10 +99,13 @@ public class TotpControllerLoginGateTests
         _tenantAccessor = tenantId.HasValue ? SettableTenantAccessor.Resolved(tenantId.Value) : new SettableTenantAccessor();
     }
 
+    private static readonly SignInFactor Passkey = new SignInFactor.Passkey(Guid.CreateVersion7());
+    private readonly Guid _authenticatorId = Guid.CreateVersion7();
+
     private void TokenBoundTo(Guid subjectId, Guid? tenantId, bool admittedByInvite = false) =>
         _totpService
             .Setup(s => s.VerifyStepUpAsync("step-up", "123456"))
-            .ReturnsAsync(new TotpLoginResult(subjectId, "rhys", "Rhys", tenantId, admittedByInvite));
+            .ReturnsAsync(new TotpLoginResult(subjectId, "rhys", "Rhys", tenantId, admittedByInvite, Passkey, _authenticatorId));
 
     private void SetupMembership(Guid subjectId, Guid tenantId, bool isMember) =>
         _tenantMemberService
@@ -141,7 +147,7 @@ public class TotpControllerLoginGateTests
         var subjectId = Guid.NewGuid();
         var expiresAt = DateTime.UtcNow.AddDays(30);
         _trustedDevices
-            .Setup(t => t.TrustAsync(subjectId, "old-token", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(t => t.TrustAsync(subjectId, _authenticatorId, "refresh-token", "old-token", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TrustedDeviceGrant(Guid.NewGuid(), "device-token", expiresAt));
 
         var setCookie = await SignInAsync(subjectId, trustDevice: true,
@@ -252,6 +258,100 @@ public class TotpControllerLoginGateTests
             r => r.RevokeSessionForSubjectAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Login_AsksTheFirstCodesRuleForTheSubjectWhetherTheCallerShowsThem(bool showsRecoveryCodes)
+    {
+        var subjectId = Guid.NewGuid();
+        var tenantId = Guid.NewGuid();
+        OnHost(tenantId);
+        TokenBoundTo(subjectId, tenantId);
+        SetupMembership(subjectId, tenantId, isMember: true);
+        SetupSessionIssuance();
+        _recoveryCodes.Setup(r => r.GenerateFirstCodesForSignInAsync(subjectId, showsRecoveryCodes))
+            .ReturnsAsync(["AAAAA-BBBBB"]);
+
+        var result = await CreateController().Login(new TotpLoginRequest
+        {
+            StepUpToken = "step-up",
+            Code = "123456",
+            ShowsRecoveryCodes = showsRecoveryCodes,
+        });
+
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<TotpLoginResponse>()
+            .Which.RecoveryCodes.Should().Equal("AAAAA-BBBBB");
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task Login_WhenTheRuleGivesNoCodes_AnswersWithNone()
+    {
+        var subjectId = Guid.NewGuid();
+        var tenantId = Guid.NewGuid();
+        OnHost(tenantId);
+        TokenBoundTo(subjectId, tenantId);
+        SetupMembership(subjectId, tenantId, isMember: true);
+        SetupSessionIssuance();
+
+        var result = await CreateController().Login(new TotpLoginRequest
+        {
+            StepUpToken = "step-up",
+            Code = "123456",
+            ShowsRecoveryCodes = true,
+        });
+
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<TotpLoginResponse>()
+            .Which.RecoveryCodes.Should().BeNull();
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task Login_WhenTheSignInIsRefused_MakesNoCodes()
+    {
+        var subjectId = Guid.NewGuid();
+        var tenantId = Guid.NewGuid();
+        OnHost(tenantId);
+        TokenBoundTo(subjectId, tenantId);
+        SetupMembership(subjectId, tenantId, isMember: false);
+
+        AssertDeniedAsNotAMember(await CreateController().Login(new TotpLoginRequest
+        {
+            StepUpToken = "step-up",
+            Code = "123456",
+            ShowsRecoveryCodes = true,
+        }));
+
+        _recoveryCodes.Verify(
+            r => r.GenerateFirstCodesForSignInAsync(It.IsAny<Guid>(), It.IsAny<bool>()), Times.Never);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task Login_WhenAFactorIsRemovedMeanwhile_AsksForANewSignInAndTrustsNothing()
+    {
+        var (subjectId, tenantId) = (Guid.NewGuid(), Guid.NewGuid());
+        OnHost(tenantId);
+        TokenBoundTo(subjectId, tenantId);
+        SetupMembership(subjectId, tenantId, isMember: true);
+        _sessionService
+            .Setup(s => s.IssueSessionAsync(
+                subjectId, It.Is<SessionContext>(c => c.Proof == new SignInProof(Passkey, _authenticatorId, null)),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new SignInProofEndedException(subjectId, onlyTrustedDevice: false));
+
+        var result = await CreateController().Login(
+            new TotpLoginRequest { StepUpToken = "step-up", Code = "123456", TrustDevice = true });
+
+        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400, "the account is a member still");
+        _trustedDevices.Verify(
+            t => t.TrustAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
     [Fact]
     [Trait("Category", "Unit")]
     public async Task Login_WhenNotAskedToTrustTheDevice_TrustsNothing()
@@ -260,7 +360,7 @@ public class TotpControllerLoginGateTests
 
         setCookie.Should().NotContain(SessionCookieExtensions.TrustedDeviceCookieName);
         _trustedDevices.Verify(
-            t => t.TrustAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
+            t => t.TrustAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -270,7 +370,7 @@ public class TotpControllerLoginGateTests
     {
         var subjectId = Guid.NewGuid();
         _trustedDevices
-            .Setup(t => t.TrustAsync(subjectId, It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(t => t.TrustAsync(subjectId, It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((TrustedDeviceGrant?)null);
 
         var setCookie = await SignInAsync(subjectId, trustDevice: true);
@@ -290,7 +390,7 @@ public class TotpControllerLoginGateTests
             new TotpLoginRequest { StepUpToken = "step-up", Code = "000000", TrustDevice = true });
 
         _trustedDevices.Verify(
-            t => t.TrustAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
+            t => t.TrustAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 

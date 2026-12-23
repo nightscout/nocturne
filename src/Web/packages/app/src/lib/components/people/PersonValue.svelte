@@ -2,7 +2,7 @@
   import type { TenantOverviewItem } from "@nocturne/api-client";
   import { GlucoseValueIndicator } from "#lib/components/shared/index.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
-  import { bg } from "#lib/utils/formatting.js";
+  import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { getReadState, isShownAsCurrent } from "./read-state.js";
 
   interface Props {
@@ -18,7 +18,7 @@
 
 {#if mgdl != null}
   <GlucoseValueIndicator
-    displayValue={bg(mgdl)}
+    displayValue={shownGlucose(mgdl, person.latest?.outsideSensorRange)}
     variant={getGlucoseTileVariant(person.status)}
     isStale={!isShownAsCurrent(person, read)}
     isDisconnected={read.disconnected}

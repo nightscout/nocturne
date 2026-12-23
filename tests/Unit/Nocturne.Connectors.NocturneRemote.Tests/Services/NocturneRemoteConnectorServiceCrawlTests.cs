@@ -12,6 +12,7 @@ using Nocturne.Connectors.NocturneRemote.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
@@ -44,6 +45,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
             .Which.Should().StartWith($"Failed to sync {SyncDataType.Glucose}");
         result.ItemsSynced.Should().BeEmpty(
             "a range the sync could not read through must stay unreported rather than claim a count");
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnavailable);
         fixture.PublishedGlucose.Should().HaveCount(2);
         fixture.Marks.Should().Contain(nameof(SyncDataType.Glucose), new DateTime(2026, 1, 3, 8, 0, 0, DateTimeKind.Utc));
     }
@@ -363,6 +365,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
             Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
             NullLogger<NocturneRemoteConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
+            TimeProvider.System,
             publisher.Object);
         var config = NewConfig();
         var request = new SyncRequest { DataTypes = [SyncDataType.TempBasals, SyncDataType.BasalInjections] };
@@ -478,6 +481,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
             Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
             NullLogger<NocturneRemoteConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
+            TimeProvider.System,
             publisher.Object);
 
         var result = await service.SyncDataAsync(
@@ -525,6 +529,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
         Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
         NullLogger<NocturneRemoteConnectorService>.Instance,
         Mock.Of<IRetryDelayStrategy>(),
+        TimeProvider.System,
         new StoringConnectorPublisher())
     {
         public override List<SyncDataType> SupportedDataTypes => [.. base.SupportedDataTypes, SyncDataType.Calibrations];
@@ -612,6 +617,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
             .Which.Should().StartWith($"Failed to sync {SyncDataType.Food}")
             .And.Contain("HTTP 403 Forbidden",
                 "a refused scope is the failure a tenant can act on, and they cannot read the logs");
+        result.Reason.Should().Be(ConnectorSyncReason.AccessRefused);
         result.ItemsSynced.Should().BeEmpty(
             "a rejected fetch never reached the remote, so it cannot report that there were no foods");
     }
@@ -804,6 +810,25 @@ public class NocturneRemoteConnectorServiceCrawlTests
         activation.RequestedDurationMs.Should().Be(3_600_000);
         activation.EndMills.Should().Be(1767430800000);
         result.Errors.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_PublishesEachRemoteProfileWhole_WithEveryStoreItHolds()
+    {
+        var handler = new RemoteFakeHandler()
+            .Serve(NocturneRemoteConstants.ProfileRecords, RemoteFakeHandler.Json("""
+                {"data":[{"_id":"remote-doc","defaultProfile":"Weekday","startDate":"2026-01-01T00:00:00.000Z",
+                  "mills":1767225600000,"store":{"Weekday":{"dia":4},"Weekend":{"dia":5},"Sick":{"dia":6}}}],
+                 "pagination":{"limit":100,"offset":0,"total":1}}
+                """));
+        var fixture = new ServiceFixture(handler);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Profiles] }, fixture.Config, CancellationToken.None);
+
+        var profile = fixture.PublishedProfiles.Should().ContainSingle().Subject;
+        profile.Id.Should().Be("remote-doc");
+        profile.Store.Keys.Should().BeEquivalentTo("Weekday", "Weekend", "Sick");
     }
 
     [Fact]
@@ -1437,10 +1462,13 @@ public class NocturneRemoteConnectorServiceCrawlTests
         private readonly bool _honoursWindow;
         private readonly bool _capped;
 
-        internal IReadOnlyList<string> Ids => _records.Select(r => r.Id).ToList();
+        /// <summary>The records' ids as the mirror publishes them: under its prefix, since each is an exercise span.</summary>
+        internal IReadOnlyList<string> Ids => _records.Select(r => Mirrored(r.Id)).ToList();
 
         internal IReadOnlyList<string> IdsFrom(DateTime from) =>
-            _records.Where(r => r.At >= from).Select(r => r.Id).ToList();
+            _records.Where(r => r.At >= from).Select(r => Mirrored(r.Id)).ToList();
+
+        private static string Mirrored(string id) => $"nocturneremote_{id}";
 
         /// <summary>The time of the record at <paramref name="index"/>, one second below the one above it.</summary>
         internal static DateTime At(int index) => Newest.AddSeconds(-index);
@@ -1745,10 +1773,10 @@ public class NocturneRemoteConnectorServiceCrawlTests
             CancellationToken.None);
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Be("Authentication failed");
+        result.Reason.Should().Be(ConnectorSyncReason.SignInSecretRefused, "a 401 proves the remote refused the token");
         handler.Requests.Should().ContainSingle("the auth probe has one attempt and a 401 ends the run");
         result.Errors.Should().ContainSingle()
-            .Which.Should().Be($"Authentication failed for {DataSources.NocturneRemoteConnector}");
+            .Which.Should().Be($"Sign-in failed: {ConnectorSyncReason.SignInSecretRefused}");
         handler.Requests.Should().NotContain(url => url.Contains(NocturneRemoteConstants.Boluses),
             "a rejected credential fails the run before the enabled types are reached");
     }
@@ -1768,6 +1796,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle().Which.Should().NotContain("HTTP 503");
         result.Errors.Single().Should().Contain("invalid start");
+        result.Reason.Should().Be(ConnectorSyncReason.AnswerUnreadable);
     }
 
     [Fact]
@@ -1785,6 +1814,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
 
         result.Success.Should().BeFalse();
         result.Message.Should().Be("The remote Nocturne instance at https://remote.example did not answer: TLS handshake failed");
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnreachable);
         result.Errors.Should().ContainSingle().Which.Should().Be(result.Message);
     }
 
@@ -1943,6 +1973,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
         internal List<TempBasal> PublishedTempBasals { get; } = [];
         internal List<BasalInjection> PublishedBasalInjections { get; } = [];
         internal List<ProfileActivation> PublishedActivations { get; } = [];
+        internal List<Profile> PublishedProfiles { get; } = [];
         internal List<DeviceStatus> PublishedStatuses { get; } = [];
         internal List<Activity> PublishedActivities { get; } = [];
         internal List<int> PublishedActivityBatchSizes { get; } = [];
@@ -2040,6 +2071,13 @@ public class NocturneRemoteConnectorServiceCrawlTests
                     It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
             metadata
+                .Setup(p => p.PublishProfilesAsync(
+                    It.IsAny<IEnumerable<Profile>>(), It.IsAny<string>(),
+                    It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+                .Callback<IEnumerable<Profile>, string, WriteOrigin, CancellationToken>(
+                    (batch, _, _, _) => PublishedProfiles.AddRange(batch))
+                .ReturnsAsync(true);
+            metadata
                 .Setup(p => p.PublishProfileActivationsAsync(
                     It.IsAny<IEnumerable<ProfileActivation>>(), It.IsAny<string>(),
                     It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
@@ -2057,9 +2095,10 @@ public class NocturneRemoteConnectorServiceCrawlTests
             treatments
                 .Setup(p => p.PublishTempBasalsAsync(
                     It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(),
-                    It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<IReadOnlySet<string>?>()))
-                .Callback<IEnumerable<TempBasal>, string, WriteOrigin, CancellationToken, IReadOnlySet<string>?>(
-                    (batch, _, _, _, _) => PublishedTempBasals.AddRange(batch))
+                    It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<IReadOnlySet<string>?>(), It.IsAny<bool>(),
+                    It.IsAny<Func<string, SourcePosition?>?>()))
+                .Callback<IEnumerable<TempBasal>, string, WriteOrigin, CancellationToken, IReadOnlySet<string>?, bool, Func<string, SourcePosition?>?>(
+                    (batch, _, _, _, _, _, _) => PublishedTempBasals.AddRange(batch))
                 .ReturnsAsync(true);
             treatments
                 .Setup(p => p.PublishBasalInjectionsAsync(
@@ -2082,8 +2121,8 @@ public class NocturneRemoteConnectorServiceCrawlTests
                 Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
                 NullLogger<NocturneRemoteConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
-                publisher.Object,
-                time);
+                time ?? TimeProvider.System,
+                publisher.Object);
         }
     }
 

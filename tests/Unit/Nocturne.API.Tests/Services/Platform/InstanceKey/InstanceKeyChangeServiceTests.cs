@@ -45,6 +45,7 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
     private readonly List<(string UserId, string Type, string SourceId, NotificationArchiveReason Reason)> _archived = [];
     private readonly Dictionary<Guid, string[]> _owners = [];
     private readonly ListLogger<InstanceKeyChangeService> _log = new();
+    private readonly ListLogger<OwnerNotices> _noticeLog = new();
     private ISecretEncryptionService _key;
     private string? _failFor;
     private readonly ServiceProvider _provider;
@@ -145,7 +146,7 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
 
         var affected = _database.ContextFactory.AsNocturneFactory(Affected);
         var found = await new UndecryptableSecretScanner(
-            affected, new ConnectorConfigurationRepository(affected), new AlertRuleRepository(affected, TimeProvider.System), _newKey).ScanTenantAsync(CancellationToken.None);
+            affected, new ConnectorConfigurationRepository(affected, time: TimeProvider.System), new AlertRuleRepository(affected, TimeProvider.System), _newKey).ScanTenantAsync(CancellationToken.None);
 
         found.AlertChannels.Select(c => (c.RuleName, c.Destination)).Should().Equal(
             ("Bare", ""), ("Mixed", "a.example.com"));
@@ -170,7 +171,7 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
 
         var affected = _database.ContextFactory.AsNocturneFactory(Affected);
         var found = await new UndecryptableSecretScanner(
-            affected, new ConnectorConfigurationRepository(affected), new AlertRuleRepository(affected, TimeProvider.System), _newKey).ScanTenantAsync(CancellationToken.None);
+            affected, new ConnectorConfigurationRepository(affected, time: TimeProvider.System), new AlertRuleRepository(affected, TimeProvider.System), _newKey).ScanTenantAsync(CancellationToken.None);
 
         found.Connectors.Select(c => c.ConnectorName).Should().Equal("nightscout");
     }
@@ -215,11 +216,11 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
         await SeedPlatformAdminAsync();
         await SeedPlatformAdminAsync(inactive);
 
-        var admins = await CreateService().PlatformAdminsAsync(CancellationToken.None);
+        var admins = await Notices().PlatformAdminsAsync(CancellationToken.None);
 
-        admins.Should().ContainSingle().Which.Should().Match<InstanceKeyChangeService.PlatformAdmin>(a =>
+        admins.Should().ContainSingle().Which.Should().Match<OwnerNotices.PlatformAdmin>(a =>
             a.SubjectId == reachable && a.TenantId == Affected && a.Slug == "affected");
-        _log.Entries.Should().ContainSingle(e => e.Level == LogLevel.Warning)
+        _noticeLog.Entries.Should().ContainSingle(e => e.Level == LogLevel.Warning)
             .Which.Message.Should().StartWith("2 platform admins");
     }
 
@@ -394,11 +395,17 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
         return new InstanceKeyChangeService(
             _provider,
             new InstanceKeyCheck(root, _key),
-            new OwnerNoticeLedger(root),
+            Notices(),
             new ActiveTenantSnapshot(new TenantRepository(snapshotContexts ?? root), _snapshotClock, NullLogger<ActiveTenantSnapshot>.Instance),
-            new TenantMembershipRepository(root, AccountLinkRoutes.Off),
             _clock,
             _log);
+    }
+
+    private OwnerNotices Notices()
+    {
+        var root = _database.ContextFactory.AsNocturneFactory();
+        return new OwnerNotices(
+            _provider, new OwnerNoticeLedger(root), new TenantMembershipRepository(root, AccountLinkRoutes.Off), _noticeLog);
     }
 
     private static async Task RunAsync(InstanceKeyChangeService service)
@@ -540,7 +547,7 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
         : IInAppNotificationService
     {
         public Task<InAppNotificationDto> CreateNotificationAsync(
-            string userId, string type, string title, NotificationCategory? category = null,
+            string userId, InAppNotificationType type, string title, NotificationCategory? category = null,
             NotificationUrgency? urgency = null, string? icon = null, string? source = null, string? subtitle = null,
             string? sourceId = null, List<NotificationActionDto>? actions = null,
             ResolutionConditions? resolutionConditions = null, Dictionary<string, object>? metadata = null,
@@ -550,10 +557,10 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
                 throw new InvalidOperationException("send failed");
             lock (test._sent)
             {
-                test._sent.Add(new Sent(tenant.TenantId, userId, type, sourceId!, urgency, actions ?? [], metadata!));
+                test._sent.Add(new Sent(tenant.TenantId, userId, type.ToWireString(), sourceId!, urgency, actions ?? [], metadata!));
                 test._active.Add(new InAppNotification
                 {
-                    Id = Guid.NewGuid(), UserId = userId, Type = type, Source = InstanceKeyChangeService.Source,
+                    Id = Guid.NewGuid(), UserId = userId, Type = type.ToWireString(), Source = InstanceKeyChangeService.Source,
                     SourceId = sourceId,
                 });
             }
@@ -573,17 +580,17 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
         }
 
         public Task<bool> ArchiveBySourceAsync(
-            string userId, string type, string sourceId, NotificationArchiveReason reason,
+            string userId, InAppNotificationType type, string sourceId, NotificationArchiveReason reason,
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
         public Task<bool> ReplaceMetadataBySourceAsync(
-            string userId, string type, string sourceId, Dictionary<string, object> metadata,
+            string userId, InAppNotificationType type, string sourceId, Dictionary<string, object> metadata,
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
         public Task<bool> CreateNotificationUnlessActiveAsync(
-            string userId, string type, string title, string sourceId, NotificationCategory? category = null,
+            string userId, InAppNotificationType type, string title, string sourceId, NotificationCategory? category = null,
             string? source = null, string? subtitle = null, Dictionary<string, object>? metadata = null,
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();

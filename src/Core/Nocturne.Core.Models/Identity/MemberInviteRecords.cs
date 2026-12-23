@@ -14,6 +14,25 @@ public sealed record NewMemberInvite(
     DateTime CreatedAt,
     DateTime? AccessEndsAt);
 
+/// <summary>What storing an invite did: the id it stored, or why it stored nothing.</summary>
+public sealed record MemberInviteCreation(Guid? Id, MemberInviteCreationRefusal? Refusal);
+
+/// <summary>Why an invite was not stored.</summary>
+public enum MemberInviteCreationRefusal
+{
+    /// <summary>Its maker is not a member in force.</summary>
+    MakerNotInForce,
+
+    /// <summary>
+    /// Its maker is a member in force through a team alone. An accept tests only that they are in force, so the
+    /// invite would work; a team's access gives nothing to anyone else.
+    /// </summary>
+    MakerAccessFromTeam,
+
+    /// <summary>It gives the owner role, and the access it gives would end.</summary>
+    OwnerAccessEnds,
+}
+
 /// <summary>A stored invite. The token hash stays in the store.</summary>
 /// <param name="TenantDisplayName">Null when the tenant row was not read.</param>
 /// <param name="CreatedByName">Null when the creator's row was not read, or is gone.</param>

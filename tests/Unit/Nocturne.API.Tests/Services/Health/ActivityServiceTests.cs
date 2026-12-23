@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -6,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.API.Authorization;
 using Nocturne.API.Services.Health;
+using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Glucose;
@@ -14,6 +16,7 @@ using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Infrastructure.Data;
 using Xunit;
 using Nocturne.API.Services.Realtime;
 
@@ -38,6 +41,7 @@ public class ActivityServiceTests
         Mock.Of<Nocturne.Core.Contracts.Repositories.IActivityRecordRepository>(),
         Mock.Of<Nocturne.Core.Contracts.Repositories.IStateSpanRepository>(),
         Mock.Of<ISleepService>(),
+        Mock.Of<Nocturne.Core.Contracts.Repositories.IDecomposedActivityKeys>(),
         TimeProvider.System,
         Microsoft.Extensions.Logging.Abstractions.NullLogger<Nocturne.API.Services.V4.ActivityDecomposer>.Instance);
 
@@ -76,6 +80,7 @@ public class ActivityServiceTests
         _mockActivityDecomposer
             .Setup(d => d.Classify(It.IsAny<Activity>()))
             .Returns((Activity a) => Classifier.Classify(a));
+        _mockActivityDecomposer.OutsideAPull();
 
         _activityService = new ActivityService(
             _mockStateSpanService.Object,
@@ -112,7 +117,7 @@ public class ActivityServiceTests
             AdditionalProperties = new Dictionary<string, object> { [sensorKey] = 60 },
         };
 
-        await service.UpdateActivityAsync("abc", activity, CancellationToken.None);
+        await service.UpdateActivityAsync("abc", activity, WriteOrigin.Live, CancellationToken.None);
 
         _mockSleepService.Verify(
             s => s.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()),
@@ -299,6 +304,47 @@ public class ActivityServiceTests
         );
     }
 
+    private void StoresExcept(Activity[] stored, Activity refused) => _mockStateSpanService
+        .Setup(x => x.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+        .ReturnsAsync(new BulkWrite<Activity>(stored, 0) { Rejected = [new(0, refused, "refused")] });
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task CreateActivitiesAsync_WithOneRefused_AnswersAndAnnouncesTheRest()
+    {
+        var refused = new Activity { Id = "hidden", Type = "exercise", Mills = 1 };
+        var stored = new Activity { Id = "new", Type = "exercise", Mills = 2 };
+        StoresExcept([stored], refused);
+
+        var result = await _activityService.CreateActivitiesAsync([refused, stored], WriteOrigin.Live);
+
+        Assert.Same(stored, Assert.Single(result));
+        _mockSignalRBroadcastService.Verify(x => x.BroadcastStorageCreateAsync("activity", It.IsAny<object>()), Times.Once);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task CreateActivitiesAsync_WithEveryOneDeletedByTheUser_AnswersNoneAndIsNotRefused()
+    {
+        _mockStateSpanService
+            .Setup(x => x.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BulkWrite<Activity>([], 1));
+
+        Assert.Empty(await _activityService.CreateActivitiesAsync([new Activity { Id = "deleted", Type = "exercise", Mills = 1 }], WriteOrigin.Live));
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task CreateActivitiesAsync_WithEveryOneRefused_AnswersTheRefusal()
+    {
+        var refused = new Activity { Id = "hidden", Type = "exercise", Mills = 1 };
+        StoresExcept([], refused);
+
+        await Assert.ThrowsAsync<HistoryClampRefusalException>(
+            () => _activityService.CreateActivitiesAsync([refused], WriteOrigin.Live));
+        _mockSignalRBroadcastService.Verify(x => x.BroadcastStorageCreateAsync("activity", It.IsAny<object>()), Times.Never);
+    }
+
     [Fact]
     [Trait("Category", "Unit")]
     [Trait("Category", "Parity")]
@@ -343,11 +389,11 @@ public class ActivityServiceTests
         _mockStateSpanService
             .Setup(x =>
                 x.CreateActivitiesAsync(
-                    It.IsAny<IEnumerable<Activity>>(),
+                    It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(),
                     It.IsAny<CancellationToken>()
                 )
             )
-            .ReturnsAsync(createdActivities);
+            .ReturnsAsync(new BulkWrite<Activity>(createdActivities, 0));
 
         // Act
         var result = await _activityService.CreateActivitiesAsync(
@@ -366,7 +412,7 @@ public class ActivityServiceTests
         _mockStateSpanService.Verify(
             x =>
                 x.CreateActivitiesAsync(
-                    It.IsAny<IEnumerable<Activity>>(),
+                    It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(),
                     It.IsAny<CancellationToken>()
                 ),
             Times.Once
@@ -425,7 +471,7 @@ public class ActivityServiceTests
 
         (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(failure);
         _mockStateSpanService.Verify(
-            x => x.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<CancellationToken>()),
+            x => x.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
         _mockSignalRBroadcastService.Verify(
             x => x.BroadcastStorageCreateAsync(It.IsAny<string>(), It.IsAny<object>()),
@@ -461,7 +507,7 @@ public class ActivityServiceTests
 
         (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(failure);
         _mockStateSpanService.Verify(
-            x => x.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<CancellationToken>()),
+            x => x.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
         _mockSignalRBroadcastService.Verify(
             x => x.BroadcastStorageCreateAsync(It.IsAny<string>(), It.IsAny<object>()),
@@ -541,13 +587,13 @@ public class ActivityServiceTests
         };
 
         _mockStateSpanService
-            .Setup(x => x.UpdateActivityAsync(activityId, activity, It.IsAny<CancellationToken>()))
+            .Setup(x => x.UpdateActivityAsync(activityId, activity, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(updatedActivity);
 
         // Act
         var result = await _activityService.UpdateActivityAsync(
             activityId,
-            activity,
+            activity, WriteOrigin.Live,
             CancellationToken.None
         );
 
@@ -557,7 +603,7 @@ public class ActivityServiceTests
         Assert.Equal("Jogging", result.Description);
         Assert.Equal(45, result.Duration);
         _mockStateSpanService.Verify(
-            x => x.UpdateActivityAsync(activityId, activity, It.IsAny<CancellationToken>()),
+            x => x.UpdateActivityAsync(activityId, activity, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Once
         );
         _mockSignalRBroadcastService.Verify(
@@ -578,9 +624,9 @@ public class ActivityServiceTests
             """)!;
         Activity? stored = null;
         _mockStateSpanService
-            .Setup(x => x.UpdateActivityAsync(activityId, It.IsAny<Activity>(), It.IsAny<CancellationToken>()))
-            .Callback<string, Activity, CancellationToken>((_, a, _) => stored = a)
-            .ReturnsAsync((string _, Activity a, CancellationToken _) => a);
+            .Setup(x => x.UpdateActivityAsync(activityId, It.IsAny<Activity>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<string, Activity, WriteOrigin, CancellationToken>((_, a, _, _) => stored = a)
+            .ReturnsAsync((string _, Activity a, WriteOrigin _, CancellationToken _) => a);
         var service = new ActivityService(
             _mockStateSpanService.Object,
             _mockSleepService.Object,
@@ -595,7 +641,7 @@ public class ActivityServiceTests
             _mockLogger.Object
         );
 
-        await service.UpdateActivityAsync(activityId, activity, CancellationToken.None);
+        await service.UpdateActivityAsync(activityId, activity, WriteOrigin.Live, CancellationToken.None);
 
         stored.Should().NotBeNull();
         stored!.Notes.Should().NotContain("<script").And.Contain("ran");
@@ -618,20 +664,20 @@ public class ActivityServiceTests
         };
 
         _mockStateSpanService
-            .Setup(x => x.UpdateActivityAsync(activityId, activity, It.IsAny<CancellationToken>()))
+            .Setup(x => x.UpdateActivityAsync(activityId, activity, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Activity?)null);
 
         // Act
         var result = await _activityService.UpdateActivityAsync(
             activityId,
-            activity,
+            activity, WriteOrigin.Live,
             CancellationToken.None
         );
 
         // Assert
         Assert.Null(result);
         _mockStateSpanService.Verify(
-            x => x.UpdateActivityAsync(activityId, activity, It.IsAny<CancellationToken>()),
+            x => x.UpdateActivityAsync(activityId, activity, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Once
         );
         _mockSignalRBroadcastService.Verify(
@@ -656,12 +702,12 @@ public class ActivityServiceTests
         };
 
         _mockStateSpanService
-            .Setup(x => x.UpdateActivityAsync(activityId, activity, It.IsAny<CancellationToken>()))
+            .Setup(x => x.UpdateActivityAsync(activityId, activity, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new Exception("Database error"));
 
         // Act & Assert
         await Assert.ThrowsAsync<Exception>(() =>
-            _activityService.UpdateActivityAsync(activityId, activity, CancellationToken.None)
+            _activityService.UpdateActivityAsync(activityId, activity, WriteOrigin.Live, CancellationToken.None)
         );
     }
 
@@ -674,16 +720,16 @@ public class ActivityServiceTests
         var activityId = "60a1b2c3d4e5f6789012345";
         StoreStateSpan(activityId);
         _mockStateSpanService
-            .Setup(x => x.DeleteActivityAsync(activityId, It.IsAny<CancellationToken>()))
+            .Setup(x => x.DeleteActivityAsync(activityId, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<string>)[activityId]);
 
         // Act
-        var result = await _activityService.DeleteActivityAsync(activityId, CancellationToken.None);
+        var result = await _activityService.DeleteActivityAsync(activityId, WriteOrigin.Live, CancellationToken.None);
 
         // Assert
         Assert.True(result);
         _mockStateSpanService.Verify(
-            x => x.DeleteActivityAsync(activityId, It.IsAny<CancellationToken>()),
+            x => x.DeleteActivityAsync(activityId, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Once
         );
         _mockSignalRBroadcastService.Verify(
@@ -705,7 +751,7 @@ public class ActivityServiceTests
             .Setup(x => x.DeleteHeartRateAsync(activityId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 
-        var result = await _activityService.DeleteActivityAsync(activityId, CancellationToken.None);
+        var result = await _activityService.DeleteActivityAsync(activityId, WriteOrigin.Live, CancellationToken.None);
 
         Assert.True(result);
         _mockHeartRateService.Verify(
@@ -728,7 +774,7 @@ public class ActivityServiceTests
             .Setup(x => x.DeleteStepCountAsync(activityId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 
-        (await _activityService.DeleteActivityAsync(activityId, CancellationToken.None)).Should().BeTrue();
+        (await _activityService.DeleteActivityAsync(activityId, WriteOrigin.Live, CancellationToken.None)).Should().BeTrue();
 
         _mockStepCountService.Verify(
             x => x.DeleteStepCountAsync(activityId, It.IsAny<CancellationToken>()), Times.Once);
@@ -747,7 +793,7 @@ public class ActivityServiceTests
             .Setup(s => s.DeleteSessionAsync(sessionId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 
-        (await _activityService.DeleteActivityAsync(clientId, CancellationToken.None)).Should().BeTrue();
+        (await _activityService.DeleteActivityAsync(clientId, WriteOrigin.Live, CancellationToken.None)).Should().BeTrue();
 
         _mockSleepService.Verify(s => s.DeleteSessionAsync(sessionId, It.IsAny<CancellationToken>()), Times.Once);
         _mockSignalRBroadcastService.Verify(
@@ -764,7 +810,7 @@ public class ActivityServiceTests
         var id = sessionId.ToString();
         StoreStateSpan(id);
         _mockStateSpanService
-            .Setup(x => x.DeleteActivityAsync(id, It.IsAny<CancellationToken>()))
+            .Setup(x => x.DeleteActivityAsync(id, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<string>)[id]);
         _mockSleepService
             .Setup(s => s.GetSessionByIdAsync(sessionId, It.IsAny<CancellationToken>()))
@@ -773,10 +819,10 @@ public class ActivityServiceTests
             .Setup(s => s.DeleteSessionAsync(sessionId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 
-        (await _activityService.DeleteActivityAsync(id, CancellationToken.None)).Should().BeTrue();
+        (await _activityService.DeleteActivityAsync(id, WriteOrigin.Live, CancellationToken.None)).Should().BeTrue();
 
         _mockSleepService.Verify(s => s.DeleteSessionAsync(sessionId, It.IsAny<CancellationToken>()), Times.Once);
-        _mockStateSpanService.Verify(x => x.DeleteActivityAsync(id, It.IsAny<CancellationToken>()), Times.Once);
+        _mockStateSpanService.Verify(x => x.DeleteActivityAsync(id, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -787,7 +833,7 @@ public class ActivityServiceTests
         var failure = new InvalidOperationException("heart rate delete failed");
         StoreStateSpan(id);
         _mockStateSpanService
-            .Setup(x => x.DeleteActivityAsync(id, It.IsAny<CancellationToken>()))
+            .Setup(x => x.DeleteActivityAsync(id, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<string>)[id]);
         _mockHeartRateService
             .Setup(x => x.GetHeartRateByIdAsync(id, It.IsAny<CancellationToken>()))
@@ -796,7 +842,7 @@ public class ActivityServiceTests
             .Setup(x => x.DeleteHeartRateAsync(id, It.IsAny<CancellationToken>()))
             .ThrowsAsync(failure);
 
-        var delete = () => _activityService.DeleteActivityAsync(id, CancellationToken.None);
+        var delete = () => _activityService.DeleteActivityAsync(id, WriteOrigin.Live, CancellationToken.None);
 
         (await delete.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(failure);
         _mockSignalRBroadcastService.Verify(
@@ -809,11 +855,11 @@ public class ActivityServiceTests
     [Trait("Category", "Parity")]
     public async Task DeleteActivityAsync_WithInvalidId_ReturnsFalseAndDoesNotBroadcast()
     {
-        var result = await _activityService.DeleteActivityAsync("invalidid", CancellationToken.None);
+        var result = await _activityService.DeleteActivityAsync("invalidid", WriteOrigin.Live, CancellationToken.None);
 
         Assert.False(result);
         _mockStateSpanService.Verify(
-            x => x.DeleteActivityAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            x => x.DeleteActivityAsync(It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never
         );
         _mockSignalRBroadcastService.Verify(
@@ -829,10 +875,10 @@ public class ActivityServiceTests
         var activityId = "60a1b2c3d4e5f6789012345";
         StoreStateSpan(activityId);
         _mockStateSpanService
-            .Setup(x => x.DeleteActivityAsync(activityId, It.IsAny<CancellationToken>()))
+            .Setup(x => x.DeleteActivityAsync(activityId, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<string>)[activityId, "copy-from-another-source"]);
 
-        (await _activityService.DeleteActivityAsync(activityId, CancellationToken.None)).Should().BeTrue();
+        (await _activityService.DeleteActivityAsync(activityId, WriteOrigin.Live, CancellationToken.None)).Should().BeTrue();
 
         _mockSignalRBroadcastService.Verify(
             x => x.BroadcastStorageDeleteAsync("activity", It.Is<StorageDeleteEvent>(e => e.Identifier == activityId)),
@@ -852,12 +898,12 @@ public class ActivityServiceTests
         var activityId = "test-id";
         StoreStateSpan(activityId);
         _mockStateSpanService
-            .Setup(x => x.DeleteActivityAsync(activityId, It.IsAny<CancellationToken>()))
+            .Setup(x => x.DeleteActivityAsync(activityId, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new Exception("Database error"));
 
         // Act & Assert
         await Assert.ThrowsAsync<Exception>(() =>
-            _activityService.DeleteActivityAsync(activityId, CancellationToken.None)
+            _activityService.DeleteActivityAsync(activityId, WriteOrigin.Live, CancellationToken.None)
         );
     }
 
@@ -1165,11 +1211,12 @@ public class ActivityServiceTests
         var stored = result.Should().ContainSingle().Which;
         stored.Should().NotBeSameAs(activity);
         stored.Id.Should().NotBe(activity.Id);
-        events.Verify(e => e.OnCreatedAsync(It.Is<IReadOnlyList<Activity>>(a => a.Single() == stored), It.IsAny<CancellationToken>()), Times.Once);
+        events.Verify(e => e.OnUpdatedAsync(stored, It.IsAny<CancellationToken>()), Times.Once);
+        events.Verify(e => e.OnCreatedAsync(It.IsAny<IReadOnlyList<Activity>>(), It.IsAny<CancellationToken>()), Times.Never);
         _mockSleepService.Verify(
             s => s.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()), Times.Never);
         _mockStateSpanService.Verify(
-            x => x.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<CancellationToken>()), Times.Never);
+            x => x.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -1210,12 +1257,13 @@ public class ActivityServiceTests
         _mockSleepService.Verify(
             s => s.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()), Times.Never);
         _mockStateSpanService.Verify(
-            x => x.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<CancellationToken>()), Times.Never);
+            x => x.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     /// <summary>
     /// The answer lists the sensor activities as sent, then the stored sleep sessions, then the state
-    /// spans; the announcement lists the same without what the user deleted or an unchanged re-send.
+    /// spans; the announcement has the same without what the user deleted or an unchanged re-send, each
+    /// sleep session as an update since its store does not say whether it was new.
     /// </summary>
     [Fact]
     [Trait("Category", "Unit")]
@@ -1237,12 +1285,16 @@ public class ActivityServiceTests
             .ReturnsAsync((IReadOnlyList<Activity> batch, WriteOrigin _, CancellationToken _) =>
                 Decomposed(batch, unchanged: resentSteps, deletedByUser: deletedSleep));
         _mockStateSpanService
-            .Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<Activity> a, CancellationToken _) => a.ToList());
-        IReadOnlyList<Activity>? announced = null;
+            .Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Activity> a, WriteOrigin _, CancellationToken _) => [.. a]);
+        IReadOnlyList<Activity>? created = null;
+        var updated = new List<Activity>();
         events
             .Setup(e => e.OnCreatedAsync(It.IsAny<IReadOnlyList<Activity>>(), It.IsAny<CancellationToken>()))
-            .Callback((IReadOnlyList<Activity> a, CancellationToken _) => announced = a);
+            .Callback((IReadOnlyList<Activity> a, CancellationToken _) => created = a);
+        events
+            .Setup(e => e.OnUpdatedAsync(It.IsAny<Activity>(), It.IsAny<CancellationToken>()))
+            .Callback((Activity a, CancellationToken _) => updated.Add(a));
 
         var result = (await ServiceWithEvents(events.Object).CreateActivitiesAsync(
             [sleepFirst, heartRate, resentSteps, regular, deletedSleep, sleepLast, heartRateLast], WriteOrigin.Live, CancellationToken.None)).ToList();
@@ -1251,8 +1303,8 @@ public class ActivityServiceTests
         var sleep = result.Skip(3).Take(2).ToList();
         sleep.Select(a => a.Mills).Should().Equal(sleepFirst.Mills, sleepLast.Mills);
         result.Skip(5).Should().Equal(regular);
-        announced.Should().NotBeNull();
-        announced!.Should().Equal(new[] { heartRate, heartRateLast }.Concat(sleep).Append(regular));
+        created.Should().Equal(heartRate, heartRateLast, regular);
+        updated.Should().Equal(sleep);
     }
 
     /// <summary>
@@ -1276,8 +1328,8 @@ public class ActivityServiceTests
             .Setup(d => d.DecomposeBatchAsync(It.IsAny<IReadOnlyList<Activity>>(), origin, It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<Activity> batch, WriteOrigin _, CancellationToken _) => Decomposed(batch));
         _mockStateSpanService
-            .Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<Activity> a, CancellationToken _) => a.ToList());
+            .Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Activity> a, WriteOrigin _, CancellationToken _) => [.. a]);
 
         var result = (await ServiceWithEvents(events.Object).CreateActivitiesAsync(
             [heartRate, sleep, regular], origin, CancellationToken.None)).ToList();
@@ -1286,67 +1338,80 @@ public class ActivityServiceTests
         _mockActivityDecomposer.Verify(
             d => d.DecomposeBatchAsync(It.IsAny<IReadOnlyList<Activity>>(), origin, It.IsAny<CancellationToken>()), Times.Once);
         _mockStateSpanService.Verify(
-            s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<CancellationToken>()), Times.Once);
+            s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
         var times = announced ? Times.Once() : Times.Never();
         _mockSignalRBroadcastService.Verify(
             x => x.BroadcastStorageCreateAsync("activity", It.IsAny<object>()), times);
         events.Verify(e => e.OnCreatedAsync(It.IsAny<IReadOnlyList<Activity>>(), It.IsAny<CancellationToken>()), times);
+        events.Verify(e => e.OnUpdatedAsync(It.IsAny<Activity>(), It.IsAny<CancellationToken>()), times);
     }
 
     /// <summary>
-    /// A stored session keeps no source, so the announcement takes each sleep activity's from the
-    /// activity it was published as; the write-back sink then skips the Nightscout connector's own.
+    /// The echo of a write-back is answered as stored and not written; a change made upstream since is written,
+    /// and kept as what the source holds only once it is stored.
     /// </summary>
     [Fact]
     [Trait("Category", "Unit")]
-    public async Task CreateActivitiesAsync_ASleepActivity_IsAnnouncedWithTheSourceItWasPublishedWith_SoTheSinkSkipsAPulledOne()
+    public async Task CreateActivitiesAsync_OfPulledCopies_WritesAllButTheEcho_AndRecordsTheUpstreamEditOnceItIsStored()
     {
-        var heartRate = new Activity { Id = "5f0c0c0c0c0c0c0c0c0c0c02", Type = "heartrate", Mills = 1_780_000_000_001, AdditionalProperties = new() { ["bpm"] = 60 } };
-        var pulled = new Activity { Id = "5f0c0c0c0c0c0c0c0c0c0c01", Type = "sleep", Mills = 1_780_000_000_000, Duration = 420, DataSource = Nocturne.Core.Constants.DataSources.NightscoutConnector };
-        var uploaded = new Activity { Id = "5f0c0c0c0c0c0c0c0c0c0c06", Type = "nap", Mills = 1_780_000_000_005, Duration = 60 };
-        var otherConnector = new Activity { Id = "5f0c0c0c0c0c0c0c0c0c0c07", Type = "sleep", Mills = 1_780_000_000_006, Duration = 30, DataSource = "glooko-connector" };
-        _mockDocumentProcessingService
-            .Setup(x => x.ProcessDocuments(It.IsAny<IEnumerable<Activity>>()))
-            .Returns(new List<Activity> { pulled, heartRate, uploaded, otherConnector });
+        Activity Exercise(string id) => new() { Id = id, Type = "exercise", Mills = 1_780_000_000_003 };
+        var (echo, upstreamEdit, unsent) = (Exercise("act-1"), Exercise("act-2"), Exercise("act-3"));
+        var steps = new List<string>();
+        _mockActivityDecomposer
+            .Setup(d => d.PointAtStoredAsync(It.IsAny<IReadOnlyList<Activity>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Activity, PulledCopy>(ReferenceEqualityComparer.Instance)
+            {
+                [echo] = PulledCopy.Echo,
+                [upstreamEdit] = PulledCopy.UpstreamEdit,
+                [unsent] = PulledCopy.Unsent,
+            });
+        _mockStateSpanService
+            .Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Activity> a, WriteOrigin _, CancellationToken _) => [.. a])
+            .Callback((IEnumerable<Activity> a, WriteOrigin _, CancellationToken _) => steps.Add($"store {string.Join(",", a.Select(x => x.Id))}"));
+        _mockActivityDecomposer
+            .Setup(d => d.RecordAppliedAsync(It.IsAny<IReadOnlyList<Activity>>(), It.IsAny<CancellationToken>()))
+            .Callback((IReadOnlyList<Activity> a, CancellationToken _) => steps.Add($"applied {string.Join(",", a.Select(x => x.Id))}"))
+            .Returns(Task.CompletedTask);
+
+        var result = await _activityService.CreateActivitiesAsync([echo, upstreamEdit, unsent], WriteOrigin.Live, CancellationToken.None);
+
+        result.Should().Equal(echo, upstreamEdit, unsent);
+        steps.Should().Equal("store act-2,act-3", "applied act-2");
+    }
+
+    /// <summary>
+    /// A changed activity is announced as an update, so that write-back edits the copy upstream holds, and an
+    /// unchanged one not at all. The broadcast to clients carries the new and the changed alike.
+    /// </summary>
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task CreateActivitiesAsync_AnnouncesAChangedActivityAsAnUpdate_AndAnUnchangedOneNotAtAll()
+    {
+        Activity Exercise(string id) => new() { Id = id, Type = "exercise", Mills = 1_780_000_000_003 };
+        var (inserted, changed, unchanged) = (Exercise("act-1"), Exercise("act-2"), Exercise("act-3"));
+        var heartRate = new Activity { Id = "hr-1", Type = "heartrate", Mills = 1_780_000_000_001, AdditionalProperties = new() { ["bpm"] = 60 } };
         _mockActivityDecomposer
             .Setup(d => d.DecomposeBatchAsync(It.IsAny<IReadOnlyList<Activity>>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyList<Activity> batch, WriteOrigin _, CancellationToken _) => Decomposed(batch));
+            .ReturnsAsync((IReadOnlyList<Activity> batch, WriteOrigin _, CancellationToken _) => Decomposed(batch, updated: heartRate));
+        _mockStateSpanService
+            .Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BulkWrite<Activity>([inserted, changed, unchanged], 0) { Updated = [changed], Unchanged = [unchanged] });
         var events = new Mock<IDataEventSink<Activity>>();
-        IReadOnlyList<Activity>? announced = null;
-        events
-            .Setup(e => e.OnCreatedAsync(It.IsAny<IReadOnlyList<Activity>>(), It.IsAny<CancellationToken>()))
-            .Callback((IReadOnlyList<Activity> a, CancellationToken _) => announced = a);
+        var created = new List<Activity>();
+        var updated = new List<Activity>();
+        events.Setup(e => e.OnCreatedAsync(It.IsAny<IReadOnlyList<Activity>>(), It.IsAny<CancellationToken>()))
+            .Callback((IReadOnlyList<Activity> a, CancellationToken _) => created.AddRange(a));
+        events.Setup(e => e.OnUpdatedAsync(It.IsAny<Activity>(), It.IsAny<CancellationToken>()))
+            .Callback((Activity a, CancellationToken _) => updated.Add(a));
 
-        await ServiceWithEvents(events.Object).CreateActivitiesAsync([pulled, heartRate, uploaded, otherConnector], WriteOrigin.Live, CancellationToken.None);
+        await ServiceWithEvents(events.Object).CreateActivitiesAsync(
+            [inserted, changed, unchanged, heartRate], WriteOrigin.Live, CancellationToken.None);
 
-        var sleep = announced!.Where(a => a != heartRate).ToList();
-        sleep.Select(a => a.Mills).Should().Equal(pulled.Mills, uploaded.Mills, otherConnector.Mills);
-        sleep.Select(a => a.DataSource).Should().Equal(
-            Nocturne.Core.Constants.DataSources.NightscoutConnector, null, "glooko-connector");
-
-        var upstream = new Nocturne.Tests.Shared.Connectors.FakeHttpHandler(_ => new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK));
-        var loader = new Mock<Nocturne.Connectors.Core.Interfaces.IConnectorConfigurationLoader<Nocturne.Connectors.Nightscout.Configurations.NightscoutConnectorConfiguration>>();
-        loader
-            .Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Nocturne.Connectors.Nightscout.Configurations.NightscoutConnectorConfiguration
-            {
-                Url = "https://nightscout.example.com",
-                ApiSecret = "test-secret-12345",
-                WriteBackEnabled = true,
-                WriteBackBatchSize = 50,
-            });
-        var sink = new Nocturne.Connectors.Nightscout.Services.WriteBack.NightscoutActivityWriteBackSink(
-            new HttpClient(upstream),
-            loader.Object,
-            new Nocturne.Connectors.Nightscout.Services.WriteBack.NightscoutCircuitBreaker(new Microsoft.Extensions.Time.Testing.FakeTimeProvider()),
-            Mock.Of<ITenantAccessor>(),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<Nocturne.Connectors.Nightscout.Services.WriteBack.NightscoutActivityWriteBackSink>.Instance);
-
-        await sink.OnCreatedAsync(sleep);
-
-        upstream.Requests.Should().ContainSingle();
-        upstream.Requests[0].Body.Should().NotContain(Nocturne.Core.Constants.DataSources.NightscoutConnector);
-        upstream.Requests[0].Body.Should().Contain("glooko-connector");
+        created.Should().Equal(inserted);
+        updated.Should().Equal(heartRate, changed);
+        _mockSignalRBroadcastService.Verify(x => x.BroadcastStorageCreateAsync(
+            "activity", It.Is<object>(o => o.ToString()!.Contains("count = 3"))), Times.Once);
     }
 
     [Theory]
@@ -1371,11 +1436,11 @@ public class ActivityServiceTests
         _mockStateSpanService
             .Setup(x =>
                 x.CreateActivitiesAsync(
-                    It.IsAny<IEnumerable<Activity>>(),
+                    It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(),
                     It.IsAny<CancellationToken>()
                 )
             )
-            .ReturnsAsync(new List<Activity> { activity });
+            .ReturnsAsync([activity]);
 
         // Act
         await _activityService.CreateActivitiesAsync(new[] { activity }, WriteOrigin.Live, CancellationToken.None);
@@ -1386,7 +1451,7 @@ public class ActivityServiceTests
             Times.Never
         );
         _mockStateSpanService.Verify(
-            x => x.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<CancellationToken>()),
+            x => x.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Once
         );
     }
@@ -1426,7 +1491,7 @@ public class ActivityServiceTests
         // Act
         var result = await _activityService.UpdateActivityAsync(
             sessionId.ToString(),
-            activity,
+            activity, WriteOrigin.Live,
             CancellationToken.None
         );
 
@@ -1434,7 +1499,7 @@ public class ActivityServiceTests
         Assert.NotNull(result);
         Assert.NotNull(updatedArg);
         _mockStateSpanService.Verify(
-            x => x.UpdateActivityAsync(It.IsAny<string>(), It.IsAny<Activity>(), It.IsAny<CancellationToken>()),
+            x => x.UpdateActivityAsync(It.IsAny<string>(), It.IsAny<Activity>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never
         );
         _mockSignalRBroadcastService.Verify(
@@ -1466,7 +1531,7 @@ public class ActivityServiceTests
         // Act
         var result = await _activityService.UpdateActivityAsync(
             activityId,
-            activity,
+            activity, WriteOrigin.Live,
             CancellationToken.None
         );
 
@@ -1475,7 +1540,7 @@ public class ActivityServiceTests
         Assert.NotNull(upsertedSession);
         Assert.Equal(activityId, upsertedSession.OriginalId);
         _mockStateSpanService.Verify(
-            x => x.UpdateActivityAsync(It.IsAny<string>(), It.IsAny<Activity>(), It.IsAny<CancellationToken>()),
+            x => x.UpdateActivityAsync(It.IsAny<string>(), It.IsAny<Activity>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never
         );
         _mockSignalRBroadcastService.Verify(
@@ -1493,7 +1558,7 @@ public class ActivityServiceTests
             .Setup(s => s.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new RecreationBlockedException("sleep session", "original id '60a1b2c3d4e5f67890123456'"));
 
-        var update = () => _activityService.UpdateActivityAsync(activity.Id!, activity, CancellationToken.None);
+        var update = () => _activityService.UpdateActivityAsync(activity.Id!, activity, WriteOrigin.Live, CancellationToken.None);
 
         await update.Should().ThrowAsync<RecreationBlockedException>();
         _mockSignalRBroadcastService.Verify(
@@ -1563,7 +1628,7 @@ public class ActivityServiceTests
         result.Should().Equal(resent);
         _mockSignalRBroadcastService.Verify(
             x => x.BroadcastStorageCreateAsync(It.IsAny<string>(), It.IsAny<object>()), Times.Never);
-        events.Verify(e => e.OnCreatedAsync(It.IsAny<IReadOnlyList<Activity>>(), It.IsAny<CancellationToken>()), Times.Never);
+        events.VerifyNoOtherCalls();
     }
 
     private ActivityService ServiceWithEvents(IDataEventSink<Activity> events) => new(
@@ -1579,11 +1644,11 @@ public class ActivityServiceTests
 
     /// <summary>
     /// What the decomposer reports for <paramref name="batch"/>: each activity created, unless it is
-    /// <paramref name="unchanged"/> or <paramref name="deletedByUser"/>. A sleep activity is created as
+    /// <paramref name="unchanged"/>, <paramref name="updated"/> or <paramref name="deletedByUser"/>. A sleep activity is created as
     /// the activity of its stored session, as the decomposer reports it.
     /// </summary>
     private static ActivityDecomposition Decomposed(
-        IReadOnlyList<Activity> batch, Activity? unchanged = null, Activity? deletedByUser = null)
+        IReadOnlyList<Activity> batch, Activity? unchanged = null, Activity? deletedByUser = null, Activity? updated = null)
     {
         var decomposition = new ActivityDecomposition();
         var groups = batch.Select(_ => Guid.CreateVersion7()).ToList();
@@ -1599,7 +1664,9 @@ public class ActivityServiceTests
                 ? new Activity { Id = Guid.NewGuid().ToString(), Type = batch[i].Type, Mills = batch[i].Mills }
                 : new object();
             decomposition.RecordOwners[record] = groups[i];
-            (ReferenceEquals(batch[i], unchanged) ? decomposition.UnchangedRecords : decomposition.CreatedRecords).Add(record);
+            (ReferenceEquals(batch[i], unchanged) ? decomposition.UnchangedRecords
+                : ReferenceEquals(batch[i], updated) ? decomposition.UpdatedRecords
+                : decomposition.CreatedRecords).Add(record);
         }
         return decomposition;
     }
@@ -1788,8 +1855,8 @@ public class ActivityServiceTests
             .Setup(d => d.DecomposeBatchAsync(It.IsAny<IReadOnlyList<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<Activity> batch, WriteOrigin _, CancellationToken _) => Decomposed(batch));
         _mockStateSpanService
-            .Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<Activity> a, CancellationToken _) => a.ToList());
+            .Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Activity> a, WriteOrigin _, CancellationToken _) => [.. a]);
 
         await _activityService.CreateActivitiesAsync([body], WriteOrigin.Live, CancellationToken.None);
 
@@ -1801,7 +1868,7 @@ public class ActivityServiceTests
         _mockSleepService.Verify(
             s => s.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()), Times.Never);
         _mockStateSpanService.Verify(
-            s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<CancellationToken>()),
+            s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             expected == ActivityDestination.StateSpan ? Times.Once() : Times.Never());
     }
 
@@ -1821,10 +1888,10 @@ public class ActivityServiceTests
             .Setup(s => s.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((SleepSession s, CancellationToken _) => s);
         _mockStateSpanService
-            .Setup(s => s.UpdateActivityAsync(It.IsAny<string>(), It.IsAny<Activity>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string _, Activity a, CancellationToken _) => a);
+            .Setup(s => s.UpdateActivityAsync(It.IsAny<string>(), It.IsAny<Activity>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, Activity a, WriteOrigin _, CancellationToken _) => a);
 
-        await _activityService.UpdateActivityAsync(body.Id!, body, CancellationToken.None);
+        await _activityService.UpdateActivityAsync(body.Id!, body, WriteOrigin.Live, CancellationToken.None);
 
         Classifier.Classify(body).Should().Be(expected);
         var sleep = expected == ActivityDestination.SleepSession;
@@ -1832,7 +1899,7 @@ public class ActivityServiceTests
             s => s.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()),
             sleep ? Times.Once() : Times.Never());
         _mockStateSpanService.Verify(
-            s => s.UpdateActivityAsync(body.Id!, It.IsAny<Activity>(), It.IsAny<CancellationToken>()),
+            s => s.UpdateActivityAsync(body.Id!, It.IsAny<Activity>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             sleep ? Times.Never() : Times.Once());
         _mockActivityDecomposer.Verify(
             d => d.DecomposeBatchAsync(It.IsAny<IReadOnlyList<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),

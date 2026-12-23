@@ -11,6 +11,7 @@ using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.API.Services.BackgroundServices;
 
@@ -27,7 +28,9 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// <see cref="IConnectorConfigurationLoader{TConfig}"/>, syncs it when it is enabled, and comes due
 /// again after <c>SyncIntervalMinutes</c>, or sooner when <see cref="GetAlignedSyncTimeAsync"/> says
 /// the source has new data then. A sync that throws or times out fails the run, and the ledger
-/// retries it after its backoff, capped at <see cref="ConnectorMaxBackoff"/>.
+/// retries it after its backoff, capped at <see cref="ConnectorMaxBackoff"/>. A sync that returns a
+/// failure comes due at the later of the interval and the same backoff, counted over the failures in
+/// a row, and a configuration write starts the count again.
 /// </para>
 /// <para>
 /// Every tenant gets a row, and most tenants never configure most connectors. A tenant with no stored
@@ -75,6 +78,12 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
     private readonly ConcurrentDictionary<Guid, DateTime> _lastNudgeByTenant = new();
 
     private static readonly TimeSpan NudgeDebounceWindow = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// How many syncs in a row returned a failure per tenant. The count is per process: each replica
+    /// keeps its own, and a restart starts it again at one.
+    /// </summary>
+    private readonly ConcurrentDictionary<Guid, int> _failedResultsByTenant = new();
 
     /// <inheritdoc cref="ConnectorRunLimits.PerTenantSyncTimeout"/>
     /// <remarks>Overridable for tests.</remarks>
@@ -163,8 +172,11 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
     /// <see cref="ConnectorPollerNudge"/> delivers, whenever it was due before. A request made while
     /// the tenant's sync runs is kept, and the run that follows reads it.
     /// </summary>
-    private void RequestConfigurationRead(Guid tenantId) =>
+    private void RequestConfigurationRead(Guid tenantId)
+    {
+        _failedResultsByTenant.TryRemove(tenantId, out _);
         _ = RequestAsync(tenantId, ConfigurationSettleDelay, ConfigurationRequestRetryDelays);
+    }
 
     /// <summary>
     /// The waits before each further attempt at a configuration write's request: a tenant with no
@@ -422,6 +434,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
         DateTime? lastSyncAttempt = null,
         DateTime? lastSuccessfulSync = null,
         string? lastErrorMessage = null,
+        ConnectorSyncReason? lastErrorReason = null,
         DateTime? lastErrorAt = null,
         bool? isHealthy = null,
         CancellationToken cancellationToken = default
@@ -436,6 +449,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
                 lastSyncAttempt,
                 lastSuccessfulSync,
                 lastErrorMessage,
+                lastErrorReason,
                 lastErrorAt,
                 isHealthy,
                 cancellationToken
@@ -453,7 +467,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
 
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
-        var tenant = run.Tenant!;
+        var tenant = run.RequiredTenant;
 
         // Waiting for a slot is not the tenant's time, so the timeout starts once one is held.
         using var slot = await AcquireSlotAsync(tenant.Slug, ct);
@@ -509,8 +523,8 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
 
     private async Task<JobOutcome> SyncAsync(JobRun run, CancellationToken shutdownToken, CancellationToken stoppingToken)
     {
-        var tenantId = run.Tenant!.TenantId;
-        var tenantSlug = run.Tenant.Slug;
+        var tenantId = run.RequiredTenant.TenantId;
+        var tenantSlug = run.RequiredTenant.Slug;
         var config = await run.Services.GetRequiredService<IConnectorConfigurationLoader<TConfig>>()
             .LoadForTenantAsync(stoppingToken);
 
@@ -569,6 +583,9 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
                     run.Services,
                     isHealthy: false,
                     lastErrorMessage: timedOut ? TimeoutMessage : $"{ex.GetType().Name}: {ex.Message}",
+                    lastErrorReason: timedOut
+                        ? ConnectorSyncReason.TimedOut
+                        : ConnectorFaults.ReasonOf(ex) ?? ConnectorSyncReason.Failed,
                     lastErrorAt: UtcNow,
                     cancellationToken: shutdownToken);
             }
@@ -605,6 +622,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
                     lastSuccessfulSync: syncedAt,
                     isHealthy: false,
                     lastErrorMessage: stall,
+                    lastErrorReason: ConnectorSyncReason.Stalled,
                     lastErrorAt: syncedAt,
                     cancellationToken: stoppingToken);
             }
@@ -619,6 +637,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
                     cancellationToken: stoppingToken);
             }
 
+            _failedResultsByTenant.TryRemove(tenantId, out _);
             var aligned = await AlignedSyncAtAsync(run.Services, tenantSlug, config, stoppingToken);
             return JobOutcome.Resume(null, TimeBounds.Earlier(intervalDue, aligned));
         }
@@ -626,8 +645,9 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
         // Distinct because the same message repeats per chunk; see
         // ConnectorConfigurationRecord.LastErrorMessageMaxLength. A failed sign-in outranks
         // whatever the run made of it, because it names the step that stopped the run.
-        var errorMessage = signInFailure
-            ?? (result.Errors.Count > 0
+        var errorMessage = signInFailure is { } failure
+            ? $"Sign-in failed: {failure}"
+            : (result.Errors.Count > 0
                 ? string.Join("; ", result.Errors.Distinct(StringComparer.Ordinal))
                 : !string.IsNullOrWhiteSpace(result.Message)
                     ? result.Message
@@ -641,10 +661,14 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             run.Services,
             isHealthy: false,
             lastErrorMessage: errorMessage,
+            lastErrorReason: signInFailure ?? result.Reason ?? ConnectorSyncReason.Failed,
             lastErrorAt: UtcNow,
             cancellationToken: stoppingToken);
 
-        return JobOutcome.Resume(null, intervalDue);
+        var failedInARow = _failedResultsByTenant.AddOrUpdate(tenantId, 1, (_, n) => n + 1);
+        return JobOutcome.Resume(
+            null,
+            TimeBounds.Later(intervalDue, UtcNow + JobScheduler.Backoff(failedInARow, ConnectorMaxBackoff)));
     }
 
     /// <summary>

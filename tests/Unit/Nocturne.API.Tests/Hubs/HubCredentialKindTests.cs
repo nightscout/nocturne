@@ -348,6 +348,22 @@ public class HubCredentialKindTests
         HubAuthorizationState.FromRequest(httpContext)!.Source!.SessionId.Should().Be("laptop");
     }
 
+    [Fact]
+    public void A_public_shares_request_proves_no_hub_credential()
+    {
+        var httpContext = new DefaultHttpContext();
+        httpContext.Items[AuthContextKeys.AuthContext] = new AuthContext
+        {
+            IsAuthenticated = false,
+            AuthType = AuthType.None,
+            SubjectId = Subject,
+            Scopes = [.. Scope.PublicShareScopes],
+        };
+        httpContext.SetTenantContext(new TenantContext(Tenant, "default", "Default", IsActive: true, IsDemo: false));
+
+        HubAuthorizationState.FromRequest(httpContext).Should().BeNull("no group of the hub is joined without one");
+    }
+
     /// <summary>A broadcast service recording the group name of every send.</summary>
     private static (ISignalRBroadcastService Service, List<string> Sends) CreateBroadcastService()
     {

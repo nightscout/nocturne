@@ -1,6 +1,7 @@
 <script lang="ts">
+  import BasalScheduleNote from "#lib/components/reports/BasalScheduleNote.svelte";
   import { EmptyState } from "#lib/components/shared/index.js";
-  import { a1cLabel, a1cUnitLabel, formatA1cValue } from "#lib/utils/a1c-formatting.js";
+  import { a1cFigureUnit, a1cLabel, formatA1cFigure } from "#lib/utils/a1c-formatting.js";
   import {
     Card,
     CardContent,
@@ -27,40 +28,110 @@
   import AidSystemUseCard from "#lib/components/reports/AidSystemUseCard.svelte";
   import { TextureSwatch } from "@nocturne/charts/print";
   import { bgPatternClass } from "@nocturne/charts/core";
-  import { getIdpData } from "#lib/api/idp.remote.js";
+  import { getAll as getSensorGlucose } from "#lib/api/generated/sensorGlucoses.generated.remote.js";
+  import { getActiveSchedules } from "#lib/api/generated/profiles.generated.remote.js";
   import {
-    bg,
+    getAidSystemMetrics,
+    getHourlyInsulinDelivery,
+    getInsulinDeliveryStatistics,
+    getRangeAnalytics,
+  } from "#lib/api/generated/statistics.generated.remote.js";
+  import { allOf, readOverReportRange, refusedAs } from "#lib/hooks/report-range-read.js";
+  import {
     bgLabel,
     formatMediumDateTime,
     formatNumber,
     formatNumericDate,
+    typedPercent,
+    wholePercent,
+    bgText,
+    percentOrDash,
   } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
 
   // Get shared date params from context (set by reports layout)
   // Default: 14 days is the standard IDP report period
   const reportsParams = requireDateParamsContext(14);
 
+  const sent = documentAnswers();
+  const reads = {
+    sensorGlucose: sent.over("getSensorGlucose", getSensorGlucose),
+    hourlyInsulinDelivery: sent.over("getHourlyInsulinDelivery", getHourlyInsulinDelivery),
+    insulinDeliveryStatistics: sent.over(
+      "getInsulinDeliveryStatistics",
+      getInsulinDeliveryStatistics
+    ),
+    activeSchedules: sent.over("getActiveSchedules", getActiveSchedules),
+    rangeAnalytics: sent.over("getRangeAnalytics", getRangeAnalytics),
+    aidSystemMetrics: sent.over("getAidSystemMetrics", getAidSystemMetrics),
+  };
+
   // Create resource with automatic layout registration; `date` carries the
   // selected range, so the page has one day count rather than two.
-  const reportsResource = contextResource(() => getIdpData(reportsParams.dateRangeInput), {
-    errorTitle: "Error loading IDP report",
-    dateParams: reportsParams,
-  });
+  const reportsResource = contextResource(
+    () =>
+      readOverReportRange(
+        reportsParams.dateRangeInput,
+        ({ startDate, endDate }) => {
+          // The page shows how many readings the window holds, not the readings, so one row and
+          // the total stand in for them.
+          const readings = reads.sensorGlucose({
+            from: startDate,
+            to: endDate,
+            limit: 1,
+            offset: 0,
+            includeTotal: true,
+          });
+          const hourlyDelivery = reads.hourlyInsulinDelivery({ startDate, endDate });
+          const insulinDeliveryStats = reads.insulinDeliveryStatistics({ startDate, endDate });
+          // Therapy settings need therapy.read; without it the report renders with no basal
+          // schedule rather than not at all.
+          const activeSchedules = refusedAs(
+            reads.activeSchedules({ from: startDate, to: endDate }),
+            []
+          );
+          const rangeAnalytics = reads.rangeAnalytics({ startDate, endDate });
+          const aidSystemMetrics = reads.aidSystemMetrics({ startDate, endDate });
+          const figures = [
+            readings,
+            hourlyDelivery,
+            insulinDeliveryStats,
+            activeSchedules,
+            rangeAnalytics,
+            aidSystemMetrics,
+          ];
+          return allOf(figures, () => ({
+            readings: readings.current,
+            hourlyDelivery: hourlyDelivery.current,
+            insulinDeliveryStats: insulinDeliveryStats.current,
+            activeSchedules: activeSchedules.current,
+            rangeAnalytics: rangeAnalytics.current,
+            aidSystemMetrics: aidSystemMetrics.current,
+          }));
+        },
+        { defaultDays: 14, sent }
+      ),
+    {
+      errorTitle: "Error loading IDP report",
+      dateParams: reportsParams,
+    }
+  );
 
   const data = $derived({
-    readingCount: reportsResource.current?.readingCount ?? 0,
-    hourlyBolusCounts: reportsResource.current?.hourlyBolusCounts ?? [],
-    hourlyTimeZoneUnavailableReason: reportsResource.current?.hourlyTimeZoneUnavailableReason,
+    readingCount: reportsResource.current?.readings?.pagination?.total ?? 0,
+    hourlyBolusCounts: reportsResource.current?.hourlyDelivery?.hours ?? [],
+    hourlyTimeZoneUnavailableReason:
+      reportsResource.current?.hourlyDelivery?.timeZoneUnavailableReason,
     insulinDeliveryStats: reportsResource.current?.insulinDeliveryStats,
     activeSchedules: reportsResource.current?.activeSchedules ?? [],
-    analysis: reportsResource.current?.analysis,
-    averagedStats: reportsResource.current?.averagedStats,
-    personalTargetSteps: reportsResource.current?.personalTargetSteps,
+    analysis: reportsResource.current?.rangeAnalytics?.analysis,
+    averagedStats: reportsResource.current?.rangeAnalytics?.averagedStats,
+    personalTargetSteps: reportsResource.current?.rangeAnalytics?.personalTargetSteps,
     aidSystemMetrics: reportsResource.current?.aidSystemMetrics,
-    timeZoneUnavailableReason: reportsResource.current?.timeZoneUnavailableReason,
+    timeZoneUnavailableReason: reportsResource.current?.rangeAnalytics?.timeZoneUnavailableReason,
   });
 
   // Derived values from data
@@ -104,20 +175,23 @@
           value: insulinStats?.tdd?.toFixed(1) ?? "--",
           unit: "U/day",
         },
-        { label: "Average", value: stats.mean ? String(bg(stats.mean)) : "--", unit: bgLabel() },
+        {
+          label: "Average",
+          value: stats.mean ? bgText(stats.mean) : "--",
+          unit: bgLabel(),
+        },
         {
           label: a1cLabel(true),
-          value: formatA1cValue(variability.estimatedA1cDisplay),
-          unit: a1cUnitLabel(),
+          value: formatA1cFigure(variability.estimatedA1cDisplay),
+          unit: a1cFigureUnit(),
           note: "From mean glucose",
         },
         {
           label: "CV",
-          value: variability.coefficientOfVariation?.toFixed(0) ?? "--",
-          unit: "%",
+          value: percentOrDash(variability.coefficientOfVariation, 0, "--"),
           note:
             variability.coefficientOfVariationTarget != null
-              ? `Target: ≤${variability.coefficientOfVariationTarget}%`
+              ? `Target: ≤${typedPercent(variability.coefficientOfVariationTarget)}`
               : undefined,
         },
       ]}
@@ -152,15 +226,15 @@
             <div class="flex justify-between text-xs text-muted-foreground">
               <span class="flex items-center gap-1">
                 <TextureSwatch texture="insulin-scheduled-basal" color="var(--basal)" />
-                Basal: {insulinStats?.totalBasalPerDay?.toFixed(1) ?? "--"} U/day ({basalPct.toFixed(
-                  0
-                )}%)
+                Basal: {insulinStats?.totalBasalPerDay?.toFixed(1) ?? "--"} U/day ({wholePercent(
+                  basalPct
+                )})
               </span>
               <span class="flex items-center gap-1">
                 <TextureSwatch texture="insulin-bolus" />
-                Bolus: {insulinStats?.totalBolusPerDay?.toFixed(1) ?? "--"} U/day ({bolusPct.toFixed(
-                  0
-                )}%)
+                Bolus: {insulinStats?.totalBolusPerDay?.toFixed(1) ?? "--"} U/day ({wholePercent(
+                  bolusPct
+                )})
               </span>
             </div>
             <div class="flex h-4 rounded-full overflow-hidden">
@@ -178,10 +252,10 @@
               ></div>
             </div>
             <p class="text-xs text-muted-foreground tabular-nums">
-              Bolus total: manual {(insulinStats?.manualBolus ?? 0).toFixed(1)} U / automatic {(
-                insulinStats?.automaticBolus ?? 0
-              ).toFixed(1)} U
+              Bolus total: manual {(insulinStats?.manualBolus ?? 0).toFixed(1)} U / automatic
+              {(insulinStats?.automaticBolus ?? 0).toFixed(1)} U
             </p>
+            <BasalScheduleNote hours={insulinStats?.basalScheduleMissingHours} />
           </div>
 
           <Separator />

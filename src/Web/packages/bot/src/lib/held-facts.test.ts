@@ -14,6 +14,10 @@ describe("heldFactName and heldReason", () => {
     expect(heldReason("inexact")).toBe("Not exact");
   });
 
+  it("name the fluid data a time-since-last-fluid condition reads", () => {
+    expect(heldFactName("fluid")).toBe("Fluid data");
+  });
+
   it("do not read the object prototype", () => {
     expect(heldFactName("constructor")).toBe("constructor");
     expect(heldFactName("toString")).toBe("toString");

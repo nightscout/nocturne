@@ -22,7 +22,7 @@ public class InstanceSetupStateTests : IDisposable
     public InstanceSetupStateTests()
     {
         _db = TestDbContextFactory.CreateSqliteWithTenant(_tenantId, "site");
-        _state = new InstanceSetupState(new TenantRepository(_db.ContextFactory.AsNocturneFactory()), new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off));
+        _state = new InstanceSetupState(new TenantRepository(_db.ContextFactory.AsNocturneFactory()), new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off, time: TimeProvider.System));
     }
 
     public void Dispose()

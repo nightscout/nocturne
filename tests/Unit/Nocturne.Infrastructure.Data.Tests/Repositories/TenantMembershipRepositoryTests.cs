@@ -47,7 +47,7 @@ public class TenantMembershipRepositoryTests : IDisposable
     private Task<TenantRoleUpdate> EditRoleAsync(Guid tenant, Guid roleId, TenantRoleEdit edit) =>
         TeamWrites.EditRoleAsync(new TestNocturneDbContextFactory(_db.CreateContext(tenant)), tenant, roleId, edit, editorSubjectId: null, Now);
 
-    private SubjectRepository Subjects() => new(new TestNocturneDbContextFactory(_db.CreateContext(Guid.Empty)), AccountLinkRoutes.Off);
+    private SubjectRepository Subjects() => new(new TestNocturneDbContextFactory(_db.CreateContext(Guid.Empty)), AccountLinkRoutes.Off, time: TimeProvider.System);
 
     private Task<Guid> SubjectAsync(string name, bool system = false, bool active = true, bool demo = false) =>
         Subjects().CreateAsync(new NewSubject(name, IsSystemSubject: system, IsActive: active, IsDemoSubject: demo), CancellationToken.None);
@@ -73,6 +73,19 @@ public class TenantMembershipRepositoryTests : IDisposable
         using var db = _db.CreateContext();
         db.TenantMembers.Single(m => m.Id == memberId).SysCreatedAt = at;
         db.SaveChanges();
+    }
+
+    [Fact]
+    public async Task AMemberIsADirectMemberUntilTheirOwnReasonEnds()
+    {
+        var subject = await SubjectAsync("Ending");
+        (await Members().AddMemberAsync(
+            new NewTenantMember(_tenant, subject, [_caretakerRole], AccessEndsAt: Now) { How = MembershipJoinHow.Direct, By = null },
+            CancellationToken.None)).Should().BeTrue();
+
+        (await Members().IsDirectMemberAsync(_tenant, subject, Now.AddTicks(-1), CancellationToken.None)).Should().BeTrue();
+        (await Members().IsDirectMemberAsync(_tenant, subject, Now, CancellationToken.None)).Should().BeFalse();
+        (await Members().IsDirectMemberAsync(_tenant, Guid.CreateVersion7(), Now, CancellationToken.None)).Should().BeFalse();
     }
 
     [Fact]
@@ -324,6 +337,29 @@ public class TenantMembershipRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task ASubjectsMembershipsAreListedOwnedFirstThenByJoinThenBySlug()
+    {
+        var subject = await SubjectAsync("Carer");
+        var tenants = new[] { ("zeta", false, 0), ("beta", false, 1), ("alpha", false, 1), ("owned-late", true, 2) };
+        foreach (var (slug, owned, day) in tenants)
+        {
+            var id = Guid.CreateVersion7();
+            _db.SeedTenant(id, slug);
+            await Members(id).SeedRolesAsync(id, CancellationToken.None);
+            var role = (await Members(id).FindRoleIdBySlugAsync(id, owned ? RoleSeeds.Owner : RoleSeeds.Caretaker, CancellationToken.None))!.Value;
+            (await Members(id).AddMemberAsync(new NewTenantMember(id, subject, [role]) { How = MembershipJoinHow.Direct, By = null }, CancellationToken.None)).Should().BeTrue();
+            var member = (await Members(id).FindMemberAsync(id, subject, CancellationToken.None))!;
+            SetJoinedAt(member.Id, Now.AddDays(-10 + day));
+        }
+
+        var expected = new[] { "owned-late", "zeta", "alpha", "beta" };
+        (await Members().ListTenantsOfSubjectAsync(subject, activeOnly: false, Now, CancellationToken.None))
+            .Select(t => t.Slug).Should().Equal(expected);
+        (await Members().ListMembershipsOfSubjectAsync(subject, Now, CancellationToken.None))
+            .Select(m => m.Tenant.Slug).Should().Equal(expected);
+    }
+
+    [Fact]
     public async Task ASubjectsMembershipsSpanTenantsOwnedFirst()
     {
         var subject = await SubjectAsync("Carer");
@@ -336,7 +372,7 @@ public class TenantMembershipRepositoryTests : IDisposable
         (await Members().ListTenantsOfSubjectAsync(subject, activeOnly: false, Now, CancellationToken.None)).Select(t => t.Slug).Should().Equal("other", "home");
 
         var memberships = await Members().ListMembershipsOfSubjectAsync(subject, Now, CancellationToken.None);
-        memberships.Select(m => m.Tenant.Slug).Should().BeEquivalentTo("home", "other");
+        memberships.Select(m => m.Tenant.Slug).Should().Equal("other", "home");
         memberships.Single(m => m.Tenant.Slug == "other").Membership.IsOwner.Should().BeTrue();
 
         await new TenantRepository(new TestNocturneDbContextFactory(_db.CreateContext(Guid.Empty)))
@@ -572,10 +608,10 @@ public class TenantMembershipRepositoryTests : IDisposable
         (await EditRoleAsync(_otherTenant, created.Id, new TenantRoleEdit("x", "x", null, [])))
             .Should().Be(new TenantRoleUpdate(RoleChangeOutcome.NotFound, null));
 
-        (await Members().DeleteRoleAsync(_tenant, created.Id, Now, CancellationToken.None)).Should().Be(RoleChangeOutcome.Changed);
+        (await Members().DeleteRoleAsync(_tenant, created.Id, caller: null, Now, CancellationToken.None)).Should().Be(RoleChangeOutcome.Changed);
         (await Members().GetRoleAsync(_tenant, created.Id, CancellationToken.None)).Should().BeNull();
         (await Members().GetMemberAsync(_tenant, member.Id, CancellationToken.None))!.Roles.Should().BeEmpty();
-        (await Members().DeleteRoleAsync(_tenant, created.Id, Now, CancellationToken.None)).Should().Be(RoleChangeOutcome.NotFound);
+        (await Members().DeleteRoleAsync(_tenant, created.Id, caller: null, Now, CancellationToken.None)).Should().Be(RoleChangeOutcome.NotFound);
     }
 
     [Fact]

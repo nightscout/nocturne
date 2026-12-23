@@ -3,6 +3,7 @@
         <TargetFramework>net11.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
+        <WarningsAsErrors>$(WarningsAsErrors);CS8601;CS8602;CS8604;CS8620;CS8629</WarningsAsErrors>
         <IsPackable>false</IsPackable>
         <!-- Support for the alert test projects: the golden corpus's models and locator, the
              engine fakes and the native-library gate. It holds no tests itself. -->

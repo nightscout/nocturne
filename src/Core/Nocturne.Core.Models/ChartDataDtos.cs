@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models;
 
@@ -76,6 +77,12 @@ public class DashboardChartData
     /// </summary>
     public List<GlucosePointDto> InvalidGlucoseData { get; set; } = new();
 
+    /// <summary>
+    /// The highest reading of <see cref="GlucoseData"/> and <see cref="InvalidGlucoseData"/> in mg/dL;
+    /// null when the window holds none.
+    /// </summary>
+    public double? GlucoseMax => GlucosePointDto.Highest(GlucoseData, InvalidGlucoseData);
+
     /// <summary>Glucose threshold configuration derived from the active <see cref="Profile"/>.</summary>
     public ChartThresholdsDto Thresholds { get; set; } = new();
 
@@ -95,7 +102,7 @@ public class DashboardChartData
 
     // === State spans ===
 
-    /// <summary>Pump mode spans from <see cref="StateSpan"/> records with <see cref="StateSpanCategory.PumpMode"/>.</summary>
+    /// <summary>Pump mode spans from <see cref="StateSpan"/> records with <see cref="StateSpanCategory.PumpMode"/>, and loop suspensions as <see cref="PumpModeState.Off"/>.</summary>
     public List<ChartStateSpanDto> PumpModeSpans { get; set; } = new();
 
     /// <summary>
@@ -157,6 +164,9 @@ public class DashboardChartData
 
     /// <summary>Step count series for background chart bubble overlay.</summary>
     public List<StepBubbleDto> StepSeries { get; set; } = new();
+
+    /// <summary>Each fluid intake record in the window, as a marker.</summary>
+    public List<FluidMarkerDto> FluidMarkers { get; set; } = new();
 }
 
 /// <summary>
@@ -188,7 +198,6 @@ public record ChartThresholdsDto
     public double High { get; init; }
     public double VeryLow { get; init; }
     public double VeryHigh { get; init; }
-    public double GlucoseYMax { get; init; }
 
     /// <summary>Personal BG target lower bound (mg/dL) from the active profile; null when no profile.</summary>
     public double? TargetLow { get; init; }
@@ -216,7 +225,12 @@ public class TimeSeriesPoint
 public class BasalPoint
 {
     public long Timestamp { get; set; }
-    public double Rate { get; set; }
+
+    /// <summary>
+    /// The basal rate from this point to the next, or <c>null</c> where it is not known
+    /// (<see cref="BasalDeliveryOrigin.Unknown"/>).
+    /// </summary>
+    public double? Rate { get; set; }
 
     /// <summary>
     /// The rate the basal schedule called for at this instant, or <c>null</c> when no schedule
@@ -244,6 +258,14 @@ public class GlucosePointDto
     /// earlier reading to judge it by.
     /// </summary>
     public bool StartsRun { get; set; }
+
+    /// <inheritdoc cref="SensorGlucose.OutsideSensorRange"/>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SensorRangeSide? OutsideSensorRange { get; set; }
+
+    /// <summary>The highest reading of <paramref name="series"/> in mg/dL; null when they hold none.</summary>
+    internal static double? Highest(params IEnumerable<GlucosePointDto>[] series) =>
+        series.SelectMany(s => s).Max(p => (double?)p.Sgv);
 }
 
 /// <summary>
@@ -288,6 +310,9 @@ public class DeviceEventMarkerDto
     public string? Notes { get; set; }
     public string? TreatmentId { get; set; }
     public ChartColor Color { get; set; }
+
+    /// <summary>What the event renews, from <see cref="V4.DeviceRenewals"/>, or null when it renews nothing.</summary>
+    public LegacyConsumableKind? Renewal { get; set; }
 
     /// <inheritdoc cref="V4.DeviceEvent.IsInferred"/>
     public bool IsInferred { get; set; }
@@ -385,6 +410,7 @@ public class ChartStateSpanDto
     /// <summary>Source state-span category. Null when <see cref="Kind"/> is <see cref="ChartSpanKind.Sleep"/>.</summary>
     public StateSpanCategory? Category { get; set; }
 
+    /// <summary>The state, or an override's own name where it was given one (<see cref="StateSpan.GivenName"/>).</summary>
     public string State { get; set; } = "";
     public long StartMills { get; set; }
     public long? EndMills { get; set; }
@@ -437,6 +463,14 @@ public class HeartRatePointDto
     public int Bpm { get; set; }
 }
 
+/// <summary>One fluid intake record on the chart.</summary>
+public class FluidMarkerDto
+{
+    public long Time { get; set; }
+    public decimal VolumeMl { get; set; }
+    public string? DataSource { get; set; }
+}
+
 /// <summary>
 /// Step count data point for chart rendering as a sized bubble.
 /// </summary>
@@ -476,5 +510,11 @@ public enum BasalDeliveryOrigin
     /// <summary>
     /// Derived from profile when no pump data available
     /// </summary>
-    Inferred
+    Inferred,
+
+    /// <summary>
+    /// Neither the pump nor a basal schedule gives a rate. A gap in a <see cref="BasalPoint"/> series, never
+    /// the origin of a delivery.
+    /// </summary>
+    Unknown
 }

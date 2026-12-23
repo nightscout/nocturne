@@ -31,18 +31,22 @@ namespace Nocturne.API.Tests.Services.Identity;
 /// caller reads, as the overview of everyone orders and flags them, and how many others the group holds, by number only.
 /// </summary>
 [Trait("Category", "Unit")]
-public class TenantOverviewGroupTests
+public class TenantOverviewGroupTests : TenantOverviewDatabases
 {
-    private static readonly IReadOnlySet<string> FullTokenScopes = new HashSet<string> { Scope.FullAccess };
     private static readonly List<string> GlucoseReader = [Scope.GlucoseRead];
 
     private readonly Guid _subject = Guid.NewGuid();
     private readonly Guid _group = Guid.NewGuid();
-    private readonly DbContextOptions<NocturneDbContext> _options = NewOptions();
+    private readonly DbContextOptions<NocturneDbContext> _options;
     private readonly Mock<ITeamRepository> _teams = InNoGroup();
     private readonly Dictionary<Guid, SensorGlucose> _latest = [];
     private readonly ListLogger<TenantOverviewService> _errors = new();
     private readonly ScriptedRules _rules = new();
+
+    public TenantOverviewGroupTests()
+    {
+        _options = NewOptions();
+    }
 
     [Fact]
     public async Task A_group_lists_the_people_the_caller_reads_in_the_overviews_order_and_counts_the_others()
@@ -57,7 +61,7 @@ public class TenantOverviewGroupTests
         InGroup(cy, zed, bo, noGlucose, inactive, stranger);
 
         var group = await Service().GetGroupOverviewAsync(
-            _subject, _group, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.All, PeopleQuery.Empty, false, CancellationToken.None);
+            _subject, _group, OverviewRuleSet.All, PeopleQuery.Empty, false, CancellationToken.None);
 
         group.Should().NotBeNull();
         _errors.Errors.Should().BeEmpty();
@@ -66,7 +70,7 @@ public class TenantOverviewGroupTests
         group.Tenants.Skip(1).Should().OnlyContain(t => t.Attention.Count == 0);
         group.HiddenCount.Should().Be(3);
 
-        var everyone = await Service().GetOverviewAsync(_subject, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.All, PeopleQuery.Empty);
+        var everyone = await Service().GetOverviewAsync(_subject, OverviewRuleSet.All, PeopleQuery.Empty);
         everyone.Tenants.Select(t => t.Slug).Should().Equal("zed", "bo", "cy", "dee");
         everyone.HiddenCount.Should().BeNull();
     }
@@ -80,9 +84,9 @@ public class TenantOverviewGroupTests
         InGroup(read, narrowed, stranger);
 
         var group = await Service().GetGroupOverviewAsync(
-            _subject, _group, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.All, PeopleQuery.Empty, false, CancellationToken.None);
+            _subject, _group, OverviewRuleSet.All, PeopleQuery.Empty, false, CancellationToken.None);
         var review = await Service().GetGroupReviewAsync(
-            _subject, _group, FullTokenScopes, AuthType.SessionCookie, 14, OverviewRuleSet.Fixed, PeopleQuery.Empty, false, CancellationToken.None);
+            _subject, _group, 14, OverviewRuleSet.Fixed, PeopleQuery.Empty, false, CancellationToken.None);
 
         group!.HiddenCount.Should().Be(2);
         foreach (var json in new[] { JsonSerializer.Serialize(group), JsonSerializer.Serialize(review) })
@@ -101,9 +105,9 @@ public class TenantOverviewGroupTests
             .ReturnsAsync((IReadOnlySet<Guid>?)null);
 
         (await Service().GetGroupOverviewAsync(
-            _subject, _group, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.All, PeopleQuery.Empty, false, CancellationToken.None)).Should().BeNull();
+            _subject, _group, OverviewRuleSet.All, PeopleQuery.Empty, false, CancellationToken.None)).Should().BeNull();
         (await Service().GetGroupReviewAsync(
-            _subject, _group, FullTokenScopes, AuthType.SessionCookie, 14, OverviewRuleSet.Fixed, PeopleQuery.Empty, false, CancellationToken.None)).Should().BeNull();
+            _subject, _group, 14, OverviewRuleSet.Fixed, PeopleQuery.Empty, false, CancellationToken.None)).Should().BeNull();
     }
 
     [Fact]
@@ -113,7 +117,7 @@ public class TenantOverviewGroupTests
         InGroup(Guid.NewGuid(), Guid.NewGuid());
 
         var group = await Service().GetGroupOverviewAsync(
-            _subject, _group, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.All, PeopleQuery.Empty, false, CancellationToken.None);
+            _subject, _group, OverviewRuleSet.All, PeopleQuery.Empty, false, CancellationToken.None);
 
         group!.Tenants.Should().BeEmpty();
         group.HiddenCount.Should().Be(2);
@@ -129,12 +133,12 @@ public class TenantOverviewGroupTests
             .ReturnsAsync(new Dictionary<Guid, Guid> { [amy] = birch, [Guid.NewGuid()] = Guid.NewGuid() });
         InGroup(amy, bo);
 
-        var everyone = await Service().GetOverviewAsync(_subject, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.All, PeopleQuery.Empty);
+        var everyone = await Service().GetOverviewAsync(_subject, OverviewRuleSet.All, PeopleQuery.Empty);
         everyone.Tenants.ToDictionary(t => t.Slug, t => t.FirstGroupId).Should().BeEquivalentTo(
             new Dictionary<string, Guid?> { ["amy"] = birch, ["bo"] = null });
 
         var group = await Service().GetGroupOverviewAsync(
-            _subject, _group, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.All, PeopleQuery.Empty, false, CancellationToken.None);
+            _subject, _group, OverviewRuleSet.All, PeopleQuery.Empty, false, CancellationToken.None);
         group!.Tenants.Should().HaveCount(2).And.OnlyContain(t => t.FirstGroupId == null);
     }
 
@@ -149,7 +153,7 @@ public class TenantOverviewGroupTests
         _rules.Reasons[ruled] = [RuleReason(NotificationUrgency.Hazard, null)];
 
         var group = await Service().GetGroupOverviewAsync(
-            _subject, _group, FullTokenScopes, AuthType.SessionCookie, flagRules, PeopleQuery.Empty, false, CancellationToken.None);
+            _subject, _group, flagRules, PeopleQuery.Empty, false, CancellationToken.None);
 
         var judged = flagRules != OverviewRuleSet.Fixed;
         _rules.Begun.Should().Be(judged ? 1 : 0);
@@ -164,7 +168,7 @@ public class TenantOverviewGroupTests
         InGroup(amy);
 
         await Service().GetGroupOverviewAsync(
-            _subject, _group, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.Fixed, PeopleQuery.Empty, false,
+            _subject, _group, OverviewRuleSet.Fixed, PeopleQuery.Empty, false,
             CancellationToken.None, goals: true);
 
         _rules.GoalsBegunFor.Should().Equal(true);

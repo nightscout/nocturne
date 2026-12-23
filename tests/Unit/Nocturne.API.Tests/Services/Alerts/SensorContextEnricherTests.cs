@@ -11,6 +11,7 @@ using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Analytics;
+using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.Services.Profiles.Resolvers;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Services.Alerts.Engines;
@@ -31,7 +32,7 @@ using Nocturne.Tests.Shared.Mocks;
 namespace Nocturne.API.Tests.Services.Alerts;
 
 [Trait("Category", "Unit")]
-public class SensorContextEnricherTests
+public partial class SensorContextEnricherTests
 {
     private readonly Mock<IIobCalculator> _iobCalculator = new();
     private readonly Mock<ICobCalculator> _cobCalculator = new();
@@ -50,6 +51,8 @@ public class SensorContextEnricherTests
     private readonly Mock<ITenantAlertSettingsRepository> _alertSettings = new();
     private readonly Mock<ITargetRangeScheduleRepository> _targetRangeScheduleRepository = new();
     private readonly Mock<IActiveProfileResolver> _activeProfileResolver = ActiveProfileResolverMock.WithDefault();
+    private readonly Mock<ITherapySettingsRepository> _therapySettingsRepository = new();
+    private readonly Mock<IPatientRecordRepository> _patientRecords = new();
     private readonly Mock<IProfileActivationResolver> _profileActivations = new();
     private readonly Mock<ITherapySettingsResolver> _therapySettingsResolver = new();
     private readonly Mock<ISleepService> _sleepService = new();
@@ -58,6 +61,7 @@ public class SensorContextEnricherTests
     private readonly Mock<IReservoirEstimationService> _reservoirEstimator = new();
     private readonly Mock<ISensorStateReportRepository> _sensorStates = new();
     private readonly Mock<ICanonicalGlucoseService> _canonicalGlucose = new();
+    private readonly Mock<Nocturne.Core.Contracts.Health.IFluidIntakeService> _fluid = new();
     private readonly FakeTimeProvider _timeProvider = new(new DateTimeOffset(2026, 3, 22, 12, 0, 0, TimeSpan.Zero));
     private readonly Guid _tenantId = Guid.NewGuid();
 
@@ -106,8 +110,8 @@ public class SensorContextEnricherTests
         var enriched = await BuildEnricher().EnrichAsync(ReadingOf(CareLink), [LowRule()], CancellationToken.None);
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        enriched.SensorState.Should().Be(new SensorStateSnapshot(SensorState.WarmingUp, Since: null, now.AddMinutes(7)),
-            "it arrived 4 minutes ago, so it counts for 7 more");
+        enriched.SensorState.Should().Be(new SensorStateSnapshot(SensorState.WarmingUp, Since: null, now.AddMinutes(8)),
+            "it arrived 4 minutes ago, so it counts for 8 more");
     }
 
     [Theory]
@@ -248,15 +252,15 @@ public class SensorContextEnricherTests
         var enriched = await BuildEnricher().EnrichAsync(noValue, [noValueFor15, error], CancellationToken.None);
 
         enriched.SensorState.Should().Be(new SensorStateSnapshot(
-            SensorState.Error, Since: null, now.AddMinutes(7), OnceLapsed: new LapsedSensorState(SensorState.NoValue, now.AddMinutes(-10))));
+            SensorState.Error, Since: null, now.AddMinutes(8), OnceLapsed: new LapsedSensorState(SensorState.NoValue, now.AddMinutes(-10))));
         var whileReported = await EvaluatedAsync(error, enriched);
-        _timeProvider.Advance(TimeSpan.FromMinutes(8));
+        _timeProvider.Advance(TimeSpan.FromMinutes(9));
         var noValueRead = await EvaluatedAsync(noValueFor15, enriched);
         var errorRead = await EvaluatedAsync(error, enriched);
 
-        whileReported.ConditionMet.Should().BeTrue("the report counts for 7 more minutes");
+        whileReported.ConditionMet.Should().BeTrue("the report counts for 8 more minutes");
         noValueRead.ConditionUnknown.Should().BeFalse("the lapsed report falls back to the reading's no_value");
-        noValueRead.ConditionMet.Should().BeTrue("no_value began 10 minutes before the report was read, so it has lasted 18");
+        noValueRead.ConditionMet.Should().BeTrue("no_value began 10 minutes before the report was read, so it has lasted 19");
         errorRead.ConditionUnknown.Should().BeFalse();
         errorRead.ConditionMet.Should().BeFalse("the lapsed error is no longer the sensor's state");
     }
@@ -496,6 +500,8 @@ public class SensorContextEnricherTests
             tick.AddMilliseconds(-DailyProfileCalculator.ActingMs), tick, null, null, It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
             It.IsAny<BolusKind?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()),
             Times.Once);
+        _bolusRepository.Verify(r => r.GetExtendedRunningAtAsync(
+            tick.AddMilliseconds(-DailyProfileCalculator.ActingMs), It.IsAny<CancellationToken>()), Times.Once);
         _bolusRepository.VerifyNoOtherCalls();
         _iobCalculator.Verify(s => s.CalculateTotalAsync(
             It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), expectedMills, It.IsAny<long?>(), false,
@@ -687,6 +693,29 @@ public class SensorContextEnricherTests
         asked.Should().Contain([DeviceEventType.SiteChange, DeviceEventType.PodChange, DeviceEventType.PodActivated]);
     }
 
+    /// <summary>A replay reads the site change as it stood at its tick; a live pass reads the latest.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SiteAge_reads_the_site_change_as_of_a_replay_tick(bool replay)
+    {
+        var enricher = BuildEnricher();
+        var tick = new DateTime(2026, 3, 21, 6, 0, 0, DateTimeKind.Utc);
+        DateTime? asOf = DateTime.MinValue;
+        _deviceEventRepository.Setup(r => r.GetLatestOfAnyTypeAsync(
+                It.IsAny<IReadOnlyCollection<DeviceEventType>>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .Callback((IReadOnlyCollection<DeviceEventType> _, DateTime? at, CancellationToken _) => asOf = at)
+            .ReturnsAsync((DeviceEvent?)null);
+        var rule = MakeRule(AlertConditionType.SiteAge, """{"schema_version":2,"operator":">","minutes":4320}""");
+
+        if (replay)
+            await enricher.EnrichAsOfAsync(BaseContext(), [rule], tick, CancellationToken.None);
+        else
+            await enricher.EnrichAsync(BaseContext(), [rule], CancellationToken.None);
+
+        asOf.Should().Be(replay ? tick : null);
+    }
+
     [Fact]
     public async Task ActiveAlerts_pulled_only_when_alert_state_referenced()
     {
@@ -773,7 +802,8 @@ public class SensorContextEnricherTests
 
     /// <summary>
     /// Stores <paramref name="spans"/>, read as the repository reads them: a range read keeps a span that
-    /// ends at or after <c>from</c> and starts at or before <c>to</c>, and an at-read one that contains the instant.
+    /// ends at or after <c>from</c> and starts at or before <c>to</c>, and an at-read one that contains the instant,
+    /// for a temporary target by <see cref="TemporaryTargetRuns"/>.
     /// The suspensions are read from the same spans as the repository reads them.
     /// </summary>
     private void SpansStored(params StateSpan[] spans)
@@ -807,7 +837,13 @@ public class SensorContextEnricherTests
         _stateSpanService.Setup(s => s.GetActiveAtAsync(
                 It.IsAny<StateSpanCategory>(), It.IsAny<string?>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((StateSpanCategory category, string? state, DateTime at, CancellationToken _) =>
-                spans.Where(s => s.Category == category
+                category == StateSpanCategory.TemporaryTarget
+                ? TemporaryTargetRuns.Of(spans.Where(s => s.StartTimestamp <= at))
+                    .Where(run => (run.EndMills is null || run.EndMills > at.ToMills())
+                                  && (state is null || run.Span.State == state))
+                    .Select(run => run.Span)
+                    .LastOrDefault()
+                : spans.Where(s => s.Category == category
                                  && (state is null || s.State == state)
                                  && s.StartTimestamp <= at
                                  && (s.EndTimestamp is null || s.EndTimestamp > at))
@@ -946,7 +982,7 @@ public class SensorContextEnricherTests
             Name = r.Name,
             ConditionType = r.ConditionType,
             ConditionParams = r.ConditionParams,
-            OnUnknown = AlertRuleOnUnknown.Hold,
+            OnUnknown = r.OnUnknown,
         });
         return EngineTestHarness.BuildRustEngine(time, new InMemoryTrackerRepository(stored));
     }
@@ -1772,6 +1808,55 @@ public class SensorContextEnricherTests
         enriched.ActiveStateSpans.Should().NotContainKey((StateSpanCategory.Profile, "Exercise"));
     }
 
+    [NativeTheory]
+    [InlineData(-10, false)]
+    [InlineData(10, true)]
+    public async Task A_temporary_target_rule_follows_the_cancel(int cancelledMinutesFromNow, bool active)
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        StateSpan Target(string state, DateTime start, DateTime? end) => new()
+        {
+            Category = StateSpanCategory.TemporaryTarget,
+            State = state,
+            StartTimestamp = start,
+            EndTimestamp = end,
+        };
+        SpansStored(
+            Target("Active", now.AddMinutes(-30), now.AddMinutes(30)),
+            Target("Cancelled", now.AddMinutes(cancelledMinutesFromNow), null));
+        var isActive = MakeRule(AlertConditionType.StateSpanActive,
+            """{"schema_version":2,"category":"TemporaryTarget","is_active":true}""");
+        var isNotActive = MakeRule(AlertConditionType.StateSpanActive,
+            """{"schema_version":2,"category":"TemporaryTarget","is_active":false}""");
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), [isActive, isNotActive], CancellationToken.None);
+
+        (await EvaluatedAsync(isActive, enriched)).ConditionMet.Should().Be(active);
+        (await EvaluatedAsync(isNotActive, enriched)).ConditionMet.Should().Be(!active);
+    }
+
+    [Theory]
+    [InlineData(StateSpanCategory.Illness)]
+    [InlineData(StateSpanCategory.Travel)]
+    [InlineData(StateSpanCategory.Override)]
+    public async Task A_state_a_person_ends_is_still_active_after_three_weeks(StateSpanCategory category)
+    {
+        var start = _timeProvider.GetUtcNow().UtcDateTime.AddDays(-21);
+        SpansStored(new StateSpan { Category = category, State = "Custom", StartTimestamp = start });
+        var rules = new[]
+        {
+            MakeRule(AlertConditionType.StateSpanActive,
+                $"{{\"schema_version\":2,\"category\":\"{category}\",\"is_active\":true}}"),
+            MakeRule(AlertConditionType.OverrideActive, """{"schema_version":2,"is_active":true}"""),
+        };
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), rules, CancellationToken.None);
+
+        enriched.ActiveStateSpans[(category, null)].StartedAt.Should().Be(start);
+        enriched.ActiveOverride.Should().Be(
+            category == StateSpanCategory.Override ? new OverrideSnapshot(start) : null);
+    }
+
     [Fact]
     public async Task OverrideActive_need_projects_the_start_of_the_override_in_force()
     {
@@ -1795,14 +1880,13 @@ public class SensorContextEnricherTests
     {
         var enricher = BuildEnricher();
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        _tempBasalRepository.Setup(r => r.GetActiveAtAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TempBasal
-            {
-                StartTimestamp = now.AddMinutes(-10),
-                EndTimestamp = now.AddMinutes(20),
-                Rate = 1.2,
-                ScheduledRate = 0.8,
-            });
+        PumpDeliveryStores.HoldTempBasals(_tempBasalRepository, new TempBasal
+        {
+            StartTimestamp = now.AddMinutes(-10),
+            EndTimestamp = now.AddMinutes(20),
+            Rate = 1.2,
+            ScheduledRate = 0.8,
+        });
         var rule = MakeRule(AlertConditionType.TempBasal,
             """{"schema_version":2,"metric":"rate","operator":">","value":1.0}""");
 
@@ -1812,6 +1896,27 @@ public class SensorContextEnricherTests
         enriched.ActiveTempBasal!.Rate.Should().Be(1.2m);
         enriched.ActiveTempBasal.ScheduledRate.Should().Be(0.8m);
         enriched.ActiveTempBasal.StartedAt.Should().Be(now.AddMinutes(-10));
+    }
+
+    [NativeTheory]
+    [InlineData(TempBasalOrigin.Suspended, true)]
+    [InlineData(TempBasalOrigin.Manual, false)]
+    public async Task A_rule_on_a_basal_rate_of_0_fires_for_a_suspended_temp_basal_with_no_rate_and_not_for_an_unknown_one(
+        TempBasalOrigin origin, bool fires)
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        PumpDeliveryStores.HoldTempBasals(
+            _tempBasalRepository, new TempBasal { StartTimestamp = now.AddMinutes(-10), Rate = null, Origin = origin });
+        var rule = MakeRule(AlertConditionType.TempBasal,
+            """{"schema_version":2,"metric":"rate","operator":"<=","value":0}""");
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), [rule], CancellationToken.None);
+
+        decimal? expected = fires ? 0m : null;
+        enriched.TempBasalRate.Should().Be(expected);
+        var evaluation = await EvaluatedAsync(rule, enriched);
+        evaluation.ConditionMet.Should().Be(fires);
+        evaluation.ConditionUnknown.Should().Be(!fires);
     }
 
     [Fact]
@@ -1839,11 +1944,11 @@ public class SensorContextEnricherTests
                 NullLogger<IobCobReader>.Instance),
             _iobCalculator.Object, _cobCalculator.Object, _treatmentService.Object,
             _deviceEventRepository.Object, _pumpSnapshotRepository.Object,
-            apsRepo2.Object, _tempBasalRepository.Object, _uploaderSnapshotRepository.Object,
+            apsRepo2.Object, CurrentBasalReaders.Over(InsulinDeliveryReaders.Over(_tempBasalRepository.Object), apsRepo2.Object),
+            _uploaderSnapshotRepository.Object,
             _stateSpanService.Object, _alertRepository.Object,
             DoNotDisturbNows.Over(_alertSettings.Object, _dndWindows.Object, _therapySettingsResolver.Object),
-            _targetRangeScheduleRepository.Object,
-            _activeProfileResolver.Object,
+            TargetRanges(),
             _profileActivations.Object,
             _therapySettingsResolver.Object,
             _sleepService.Object,
@@ -1852,6 +1957,8 @@ public class SensorContextEnricherTests
             _sensorStates.Object,
             _canonicalGlucose.Object,
             Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over(),
+            Mock.Of<Nocturne.Core.Contracts.Health.IFluidIntakeService>(),
+
             Options.Create(new AlertEvaluationOptions()));
         var enricher2 = new SensorContextEnricher(
             deps2,
@@ -1903,7 +2010,7 @@ public class SensorContextEnricherTests
         _apsSnapshotRepository.Verify(r => r.GetLatestEnactedTimestampAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
         _apsSnapshotRepository.Verify(r => r.GetLatestSensitivityRatioAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
         _pumpSnapshotRepository.Verify(r => r.GetLatestAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
-        _tempBasalRepository.Verify(r => r.GetActiveAtAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+        _tempBasalRepository.VerifyNoOtherCalls();
         _uploaderSnapshotRepository.Verify(r => r.GetLatestAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
         _stateSpanService.Verify(s => s.GetActiveAtAsync(
             It.IsAny<StateSpanCategory>(), It.IsAny<string?>(),
@@ -1959,18 +2066,17 @@ public class SensorContextEnricherTests
     }
 
     [Fact]
-    public async Task TempBasal_need_projects_with_null_scheduled_rate_when_not_present()
+    public async Task TempBasal_need_projects_with_null_scheduled_rate_when_neither_the_record_nor_a_schedule_gives_one()
     {
         var enricher = BuildEnricher();
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        _tempBasalRepository.Setup(r => r.GetActiveAtAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TempBasal
-            {
-                StartTimestamp = now.AddMinutes(-5),
-                EndTimestamp = now.AddMinutes(25),
-                Rate = 1.0,
-                ScheduledRate = null,
-            });
+        PumpDeliveryStores.HoldTempBasals(_tempBasalRepository, new TempBasal
+        {
+            StartTimestamp = now.AddMinutes(-5),
+            EndTimestamp = now.AddMinutes(25),
+            Rate = 1.0,
+            ScheduledRate = null,
+        });
         var rule = MakeRule(AlertConditionType.TempBasal,
             """{"schema_version":2,"metric":"rate","operator":">","value":0.5}""");
 
@@ -1981,77 +2087,12 @@ public class SensorContextEnricherTests
         enriched.ActiveTempBasal.ScheduledRate.Should().BeNull();
     }
 
-    [Fact]
-    public async Task GlucoseBucket_resolution_picks_schedule_entry_in_tenant_local_time_not_utc()
-    {
-        // Sydney is UTC+11 in March (AEDT). At 19:00 UTC on 2026-03-21 the local wall clock
-        // is 06:00 on 2026-03-22 in Sydney. The schedule below has two entries: a low/tight
-        // band before noon (low=80) and a relaxed band from noon onward (low=70). A reading
-        // of 75 mg/dL must resolve to the 06:00-Sydney-local entry (low=80 → Low bucket),
-        // not the noon-local entry. Before the fix the resolver pulled the time-of-day from
-        // the UTC clock — 19:00 UTC sits past 12:00 so the wrong entry was picked.
-        var enricher = BuildEnricher();
-        var tickUtc = new DateTime(2026, 3, 21, 19, 0, 0, DateTimeKind.Utc);
-        var sydneyTz = TryResolve("Australia/Sydney", "AUS Eastern Standard Time");
-
-        _therapySettingsResolver.Setup(s => s.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(sydneyTz);
-        _activeProfileResolver.Setup(s => s.GetActiveProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync("Default");
-        _targetRangeScheduleRepository.Setup(s => s.GetActiveAtAsync("Default", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TargetRangeSchedule
-            {
-                ProfileName = "Default",
-                Entries =
-                [
-                    new TargetRangeEntry { Time = "00:00", TimeAsSeconds = 0,     Low = 80, High = 180 },
-                    new TargetRangeEntry { Time = "12:00", TimeAsSeconds = 43200, Low = 70, High = 180 },
-                ],
-            });
-
-        var rule = MakeRule(AlertConditionType.GlucoseBucket, """{"schema_version":2,"buckets":["low"]}""");
-        var baseContext = BaseContext() with { LatestValue = 75m };
-
-        var enriched = await enricher.EnrichAsOfAsync(baseContext, new[] { rule }, tickUtc, CancellationToken.None);
-
-        enriched.GlucoseBucket.Should().Be(Nocturne.Core.Models.Alerts.GlucoseBucket.Low);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task GlucoseBucket_resolution_reads_the_entry_time_when_TimeAsSeconds_is_absent(bool withSeconds)
-    {
-        var enricher = BuildEnricher();
-        var tickUtc = new DateTime(2026, 3, 22, 7, 0, 0, DateTimeKind.Utc);
-
-        _activeProfileResolver.Setup(s => s.GetActiveProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync("Default");
-        _targetRangeScheduleRepository.Setup(s => s.GetActiveAtAsync("Default", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TargetRangeSchedule
-            {
-                ProfileName = "Default",
-                Entries =
-                [
-                    new TargetRangeEntry { Time = "06:00", TimeAsSeconds = withSeconds ? 21600 : null, Low = 80, High = 180 },
-                    new TargetRangeEntry { Time = "00:00", TimeAsSeconds = withSeconds ? 0 : null, Low = 70, High = 180 },
-                ],
-            });
-
-        var rule = MakeRule(AlertConditionType.GlucoseBucket, """{"schema_version":2,"buckets":["low"]}""");
-        var baseContext = BaseContext() with { LatestValue = 75m };
-
-        var enriched = await enricher.EnrichAsOfAsync(baseContext, new[] { rule }, tickUtc, CancellationToken.None);
-
-        enriched.GlucoseBucket.Should().Be(Nocturne.Core.Models.Alerts.GlucoseBucket.Low);
-    }
-
     private void ScheduleWithMorningTarget()
     {
         _activeProfileResolver.Setup(s => s.GetActiveProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync("Default");
-        _targetRangeScheduleRepository.Setup(s => s.GetActiveAtAsync("Default", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TargetRangeSchedule
+        _targetRangeScheduleRepository.Setup(s => s.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { new TargetRangeSchedule
             {
                 ProfileName = "Default",
                 Entries =
@@ -2059,7 +2100,7 @@ public class SensorContextEnricherTests
                     new TargetRangeEntry { Time = "00:00", TimeAsSeconds = 0,     Low = 70, High = 180 },
                     new TargetRangeEntry { Time = "06:00", TimeAsSeconds = 21600, Low = 80.5, High = 160 },
                 ],
-            });
+            } });
     }
 
     /// <summary>
@@ -2081,8 +2122,155 @@ public class SensorContextEnricherTests
         enriched.TargetLow.Should().Be(80.5m);
         enriched.TargetHigh.Should().Be(160m);
         enriched.GlucoseBucket.Should().Be(Nocturne.Core.Models.Alerts.GlucoseBucket.Low);
-        _targetRangeScheduleRepository.Verify(
-            s => s.GetActiveAtAsync("Default", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+        _activeProfileResolver.Verify(
+            s => s.GetCircadianAdjustmentAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>
+    /// The context says how long the target range it carries holds, for a bucket as for a target, and
+    /// a replay tick keeps the instant of the tick before while it is ahead.
+    /// </summary>
+    [NativeFact]
+    public async Task The_target_range_is_sent_with_the_instant_it_holds_until()
+    {
+        ScheduleWithMorningTarget();
+        _activeProfileResolver
+            .Setup(s => s.GetProfileSpansForRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((long from, long to, CancellationToken _) => [new ProfileSpan("Default", from, to, null)]);
+        var five = new DateTime(2026, 3, 22, 5, 0, 0, DateTimeKind.Utc);
+        var six = five.AddHours(1);
+        var context = BaseContext() with { LatestValue = 75m };
+
+        foreach (var rule in TargetAndBucketRules())
+        {
+            (await BuildEnricher().EnrichAsOfAsync(context, [rule], five, CancellationToken.None))
+                .TargetRangeHoldsUntil.Should().Be(six);
+        }
+
+        var target = TargetAndBucketRules()[1];
+        (await BuildEnricher().EnrichAsOfAsync(
+                context with { TargetRangeHoldsUntil = five.AddMinutes(20) }, [target], five, CancellationToken.None))
+            .TargetRangeHoldsUntil.Should().Be(five.AddMinutes(20));
+        (await BuildEnricher().EnrichAsOfAsync(
+                context with { TargetRangeHoldsUntil = five }, [target], five, CancellationToken.None))
+            .TargetRangeHoldsUntil.Should().Be(six);
+        (await BuildEnricher().EnrichAsOfAsync(
+                context, [MakeRule(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""")],
+                five, CancellationToken.None))
+            .TargetRangeHoldsUntil.Should().BeNull();
+    }
+
+    private static readonly DateTime NoonUtc = new(2026, 3, 22, 12, 0, 0, DateTimeKind.Utc);
+
+    private static AlertRuleSnapshot[] TargetAndBucketRules() =>
+    [
+        MakeRule(AlertConditionType.GlucoseBucket, """{"schema_version":2,"buckets":["low"]}"""),
+        MakeRule(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value_from":{"fact":"target_low"}}"""),
+        MakeRule(AlertConditionType.Threshold, """{"schema_version":2,"operator":">","value_from":{"fact":"target_high"}}"""),
+    ];
+
+    /// <summary>At 12:00 UTC it is 23:00 in Sydney and 04:00 in Los Angeles.</summary>
+    private static List<TargetRangeEntry> EntriesByClock() =>
+    [
+        new() { TimeAsSeconds = 0, Low = 80, High = 150, VeryLow = 50, TightHigh = 140, VeryHigh = 240 },
+        new() { TimeAsSeconds = 6 * 3600, Low = 85, High = 155, VeryLow = 55, TightHigh = 145, VeryHigh = 245 },
+        new() { TimeAsSeconds = 18 * 3600, Low = 90, High = 160, VeryLow = 60, TightHigh = 150, VeryHigh = 260 },
+    ];
+
+    private async Task AssertTargetsAndBucketAgreeWithResolverAsync(
+        TargetRangeEntry expected, decimal reading, Nocturne.Core.Models.Alerts.GlucoseBucket bucket)
+    {
+        var enriched = await BuildEnricher().EnrichAsOfAsync(
+            BaseContext() with { LatestValue = reading }, TargetAndBucketRules(), NoonUtc, CancellationToken.None);
+
+        var found = await TargetRanges().FindBGTargetRangeAsync(NoonUtc.ToMills());
+        found.Should().Be((expected.Low, expected.High));
+        enriched.TargetLow.Should().Be(expected.Low.ToDecimal());
+        enriched.TargetHigh.Should().Be(expected.High.ToDecimal());
+        enriched.GlucoseBucket.Should().Be(bucket);
+    }
+
+    /// <summary>
+    /// The three inputs the resolver reads and the enricher once ignored, each alone moving the entry:
+    /// the entries are the snapshot's and not the stored schedule's, the clock is the patient's zone and
+    /// not the tenant setting's, and the activation's timeshift moves the time of day.
+    /// </summary>
+    [Fact]
+    public async Task The_targets_and_bucket_are_the_entry_the_target_range_resolver_finds_from_the_snapshot_the_patients_zone_and_the_timeshift()
+    {
+        _therapySettingsResolver.Setup(s => s.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("America/Los_Angeles");
+        _patientRecords.Setup(r => r.GetAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PatientRecord { Timezone = "Australia/Sydney" });
+        _targetRangeScheduleRepository.Setup(s => s.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { new TargetRangeSchedule { ProfileName = "Default", Entries = [new() { TimeAsSeconds = 0, Low = 100, High = 120 }] } });
+        _activeProfileResolver.Setup(s => s.GetActiveSchedulesAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProfileActivationSnapshot { Targets = EntriesByClock() });
+
+        // Sydney 23:00 reads the last entry; the tenant zone's 04:00, UTC's 12:00 and the stored schedule do not.
+        // The clinical defaults put each of these readings in the next bucket up.
+        await AssertTargetsAndBucketAgreeWithResolverAsync(EntriesByClock()[2], reading: 55m, Nocturne.Core.Models.Alerts.GlucoseBucket.VeryLow);
+        await AssertTargetsAndBucketAgreeWithResolverAsync(EntriesByClock()[2], reading: 145m, Nocturne.Core.Models.Alerts.GlucoseBucket.TightRange);
+        await AssertTargetsAndBucketAgreeWithResolverAsync(EntriesByClock()[2], reading: 255m, Nocturne.Core.Models.Alerts.GlucoseBucket.High);
+
+        // Eight hours of timeshift take Sydney 23:00 to 07:00, the middle entry.
+        _activeProfileResolver.Setup(s => s.GetCircadianAdjustmentAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CircadianAdjustment(100, 8 * 3_600_000L));
+        await AssertTargetsAndBucketAgreeWithResolverAsync(EntriesByClock()[1], reading: 82m, Nocturne.Core.Models.Alerts.GlucoseBucket.Low);
+    }
+
+    [Fact]
+    public async Task A_snapshot_without_targets_leaves_the_targets_absent_beside_a_stored_schedule()
+    {
+        ScheduleWithMorningTarget();
+        _activeProfileResolver.Setup(s => s.GetActiveSchedulesAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProfileActivationSnapshot { Basal = [new ScheduleEntry { TimeAsSeconds = 0, Value = 1 }] });
+
+        var enriched = await BuildEnricher().EnrichAsOfAsync(
+            BaseContext() with { LatestValue = 75m }, TargetAndBucketRules(), new DateTime(2026, 3, 22, 7, 0, 0, DateTimeKind.Utc),
+            CancellationToken.None);
+
+        enriched.TargetLow.Should().BeNull();
+        enriched.TargetHigh.Should().BeNull();
+        enriched.GlucoseBucket.Should().Be(Nocturne.Core.Models.Alerts.GlucoseBucket.TightRange, "the stored entry would put 75 below range");
+    }
+
+    /// <summary>One enrichment serves every rule, so a failed target-range read must not take the others down.</summary>
+    [Fact]
+    public async Task A_failed_target_range_read_leaves_the_targets_and_the_bucket_absent_and_the_other_facts_in_place()
+    {
+        ScheduleWithMorningTarget();
+        _patientRecords.Setup(r => r.GetAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("no record"));
+        _therapySettingsResolver.Setup(s => s.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("Australia/Sydney");
+
+        var enriched = await BuildEnricher().EnrichAsOfAsync(
+            BaseContext() with { LatestValue = 75m },
+            [
+                .. TargetAndBucketRules(),
+                MakeRule(AlertConditionType.TimeOfDay, """{"schema_version":2,"from":"22:00","to":"06:00"}"""),
+            ],
+            NoonUtc, CancellationToken.None);
+
+        enriched.TargetLow.Should().BeNull();
+        enriched.TargetHigh.Should().BeNull();
+        enriched.GlucoseBucket.Should().BeNull("a failed read is not a profile without a target range");
+        enriched.LatestValue.Should().Be(75m);
+        enriched.TenantTimeZoneId.Should().Be("Australia/Sydney");
+    }
+
+    [Fact]
+    public async Task A_cancelled_target_range_read_is_not_a_failed_one()
+    {
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        _patientRecords.Setup(r => r.GetAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new OperationCanceledException(cancelled.Token));
+
+        var enrich = () => BuildEnricher().EnrichAsOfAsync(
+            BaseContext() with { LatestValue = 75m }, TargetAndBucketRules(), NoonUtc, cancelled.Token);
+
+        await enrich.Should().ThrowAsync<OperationCanceledException>();
     }
 
     /// <summary>A replayed tick reads the entry in effect at that tick, so the target moves at the boundary.</summary>
@@ -2135,7 +2323,7 @@ public class SensorContextEnricherTests
 
         enriched.TargetLow.Should().BeNull();
         _targetRangeScheduleRepository.Verify(
-            s => s.GetActiveAtAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+            s => s.GetByProfileNameAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     // ---- scoped Do Not Disturb (ADR 0004 D5) ----
@@ -2809,11 +2997,63 @@ public class SensorContextEnricherTests
         VerifyNoSeriesRead();
     }
 
-    private static string TryResolve(string ianaId, string windowsId)
+    private static readonly AlertRuleSnapshot FluidRule =
+        MakeRule(AlertConditionType.TimeSinceLastFluid, """{"schema_version":2,"operator":">","minutes":120}""");
+
+    private void FluidRecordsAre(params (int MinutesAgo, decimal VolumeMl)[] records) =>
+        _fluid.Setup(f => f.GetFluidIntakesAsync(10, 0, null, It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(records.Select(r => new FluidIntake
+            {
+                Timestamp = _timeProvider.GetUtcNow().UtcDateTime.AddMinutes(-r.MinutesAgo),
+                VolumeMl = r.VolumeMl,
+            }).ToList());
+
+    /// <summary>A record of 0 mL is not a drink, so the newest one with a volume is the last fluid.</summary>
+    [Fact]
+    public async Task A_fluid_rule_reads_the_newest_record_with_a_volume()
     {
-        try { TimeZoneInfo.FindSystemTimeZoneById(ianaId); return ianaId; }
-        catch { return windowsId; }
+        FluidRecordsAre((10, 0m), (45, 250m), (90, 300m));
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), [FluidRule], CancellationToken.None);
+
+        enriched.LastFluidAt.Should().Be(_timeProvider.GetUtcNow().UtcDateTime.AddMinutes(-45));
     }
+
+    [Fact]
+    public async Task A_fluid_rule_with_no_drink_recorded_leaves_the_last_fluid_unknown()
+    {
+        FluidRecordsAre((10, 0m));
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), [FluidRule], CancellationToken.None);
+
+        enriched.LastFluidAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_rule_set_without_a_fluid_rule_reads_no_fluid()
+    {
+        FluidRecordsAre((45, 250m));
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), [FallRule], CancellationToken.None);
+
+        enriched.LastFluidAt.Should().BeNull();
+        _fluid.VerifyNoOtherCalls();
+    }
+
+    private Mock<IBasalSegmentService> _basalSegments = MockBasalSegments.None();
+
+    private CurrentBasalReader CurrentBasalOverTheStores() =>
+        CurrentBasalReaders.Over(
+            InsulinDeliveryReaders.Over(
+                _tempBasalRepository.Object, boluses: _bolusRepository.Object, stateSpans: _stateSpans.Object,
+                basalSegments: _basalSegments.Object),
+            _apsSnapshotRepository.Object);
+
+    private ITargetRangeResolver TargetRanges() =>
+        new TargetRangeResolver(
+            _targetRangeScheduleRepository.Object, _therapySettingsRepository.Object, _patientRecords.Object,
+            _activeProfileResolver.Object, new ProfileVersionCache(TestTenantCache.Create()),
+            NullLogger<TargetRangeResolver>.Instance);
 
     private SensorContextEnricher BuildEnricher(
         bool includePredictionService = true,
@@ -2839,13 +3079,12 @@ public class SensorContextEnricherTests
             _deviceEventRepository.Object,
             _pumpSnapshotRepository.Object,
             _apsSnapshotRepository.Object,
-            _tempBasalRepository.Object,
+            CurrentBasalOverTheStores(),
             _uploaderSnapshotRepository.Object,
             _stateSpanService.Object,
             _alertRepository.Object,
             DoNotDisturbNows.Over(_alertSettings.Object, _dndWindows.Object, _therapySettingsResolver.Object),
-            _targetRangeScheduleRepository.Object,
-            _activeProfileResolver.Object,
+            TargetRanges(),
             _profileActivations.Object,
             _therapySettingsResolver.Object,
             _sleepService.Object,
@@ -2854,7 +3093,10 @@ public class SensorContextEnricherTests
             _sensorStates.Object,
             _canonicalGlucose.Object,
             Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over(
-                _tempBasalRepository.Object, boluses: _bolusRepository.Object, stateSpans: _stateSpans.Object),
+                _tempBasalRepository.Object, boluses: _bolusRepository.Object, stateSpans: _stateSpans.Object,
+                basalSegments: _basalSegments.Object),
+            _fluid.Object,
+
             Options.Create(options ?? new AlertEvaluationOptions()));
 
         return new SensorContextEnricher(

@@ -13,6 +13,8 @@ using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.API.Services.Relay;
+using Moq;
 
 namespace Nocturne.API.Tests.Controllers.Admin;
 
@@ -35,7 +37,7 @@ public sealed class OidcProviderAdminForcedRemovalTests : IDisposable
     public OidcProviderAdminForcedRemovalTests()
     {
         var contexts = _db.ContextFactory.AsNocturneFactory();
-        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System);
         _members = new TenantMembershipRepository(contexts, AccountLinkRoutes.Off);
         _setupState = new InstanceSetupState(new TenantRepository(contexts), subjects);
         var providers = new OidcProviderService(
@@ -43,8 +45,9 @@ public sealed class OidcProviderAdminForcedRemovalTests : IDisposable
             Mock.Of<IHttpClientFactory>(),
             NullLogger<OidcProviderService>.Instance,
             new EphemeralDataProtectionProvider(),
-            Options.Create(new OidcOptions()));
-        _controller = new OidcProviderAdminController(providers, subjects, Mock.Of<IHttpClientFactory>())
+            Options.Create(new OidcOptions()),
+            new ConfiguredOidcProviderIds(), Mock.Of<IRelaySignIn>());
+        _controller = new OidcProviderAdminController(providers, subjects, Mock.Of<IHttpClientFactory>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Nocturne.API.Controllers.V4.TenantAdmin.OidcProviderAdminController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };

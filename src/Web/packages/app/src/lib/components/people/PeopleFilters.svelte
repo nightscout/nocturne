@@ -420,15 +420,15 @@
         </ul>
       {/if}
       {#if views?.open && views.changed}
-        <span class="text-sm text-muted-foreground" data-testid="people-view-unsaved"
-          >Changes not saved</span
-        >
-        <Button size="xs" disabled={views.saving || !views.canKeep} onclick={views.onSave}
-          >Save changes</Button
-        >
-        <Button variant="ghost" size="xs" disabled={views.saving} onclick={views.onDiscard}
-          >Discard changes</Button
-        >
+        <span class="text-sm text-muted-foreground" data-testid="people-view-unsaved">
+          Changes not saved
+        </span>
+        <Button size="xs" disabled={views.saving || !views.canKeep} onclick={views.onSave}>
+          Save changes
+        </Button>
+        <Button variant="ghost" size="xs" disabled={views.saving} onclick={views.onDiscard}>
+          Discard changes
+        </Button>
       {/if}
     </div>
     {#if views?.open && views.changed && !views.canKeep}
@@ -467,9 +467,9 @@
       {#if choice === "fact"}
         {#if factsQuery?.error}
           <p class="text-sm text-muted-foreground">The list of figures did not load.</p>
-          <Button variant="outline" size="sm" onclick={() => factsQuery?.refresh()}
-            >Try again</Button
-          >
+          <Button variant="outline" size="sm" onclick={() => factsQuery?.refresh()}>
+            Try again
+          </Button>
         {:else if !factsQuery?.current}
           <p class="text-sm text-muted-foreground">Loading…</p>
         {:else}

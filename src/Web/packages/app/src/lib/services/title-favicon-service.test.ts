@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import { TitleFaviconService } from "./title-favicon-service.svelte";
-import type { TitleFaviconSettings } from "#lib/stores/serverSettings.js";
-import { GlucoseStatus, type AlarmVisualSettings } from "@nocturne/api-client";
-import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
+import type { TitleFaviconSettings } from "#lib/components/settings/title-favicon-settings.js";
+import { GlucoseStatus, SensorRangeSide, type AlarmVisualSettings } from "@nocturne/api-client";
+import { getGlucoseStatusColor, getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
 import { renderGlucoseIcon } from "@nocturne/ui/glucose-icon";
 
 // Mock $app/env
@@ -140,6 +140,14 @@ describe("TitleFaviconService", () => {
     it("is neutral before the status for the reading has loaded", () => {
       expect(fillFor(undefined, 40)).toBe("--muted-foreground");
     });
+
+    it.each(Object.values(GlucoseStatus))(
+      "fills %s with the property its status colour names",
+      (status) => {
+        const property = getGlucoseStatusColor(status)?.match(/^var\((.+)\)$/)?.[1];
+        expect(fillFor(status)).toBe(property ?? "--muted-foreground");
+      }
+    );
   });
 
   describe("during an engine boot", () => {
@@ -230,6 +238,24 @@ describe("TitleFaviconService", () => {
       expect(vi.mocked(renderGlucoseIcon).mock.lastCall![0].bgColor).toBe("teal");
     });
 
+    it("shows HIGH in the title, and no value in the favicon, for a reading past the sensor's range", () => {
+      const shown = make_settings({ faviconEnabled: true, faviconShowBg: true });
+      service.update(
+        401,
+        "Flat",
+        null,
+        shown,
+        "very-high",
+        false,
+        false,
+        "",
+        SensorRangeSide.Above
+      );
+      expect(document.title).toContain("HIGH");
+      expect(document.title).not.toContain("401");
+      expect(vi.mocked(renderGlucoseIcon).mock.lastCall![0].text ?? null).toBeNull();
+    });
+
     it("keeps the grey fill of a stale reading", () => {
       palette["--muted-foreground"] = "grey";
       service.update(110, "Flat", 0, settings(), "in-range", false, true);
@@ -274,6 +300,23 @@ describe("TitleFaviconService", () => {
       service.initialize();
     });
 
+    it("flashes the range alone, not HIGH twice, for a reading past the sensor's range", () => {
+      service.update(
+        401,
+        "Flat",
+        null,
+        make_settings(),
+        "very-high",
+        false,
+        false,
+        "",
+        SensorRangeSide.Above
+      );
+      service.syncAlarmFlash(GlucoseStatus.UrgentHigh, alarmVisual);
+      expect(document.title.match(/HIGH/g)).toHaveLength(1);
+      expect(document.title).not.toContain("401");
+    });
+
     it("keeps flashing while the new reading's status loads, and stops on a loaded non-urgent one", () => {
       service.syncAlarmFlash(GlucoseStatus.UrgentLow, alarmVisual);
       expect(service.isFlashing).toBe(true);
@@ -300,6 +343,24 @@ describe("TitleFaviconService", () => {
       service.syncAlarmFlash(GlucoseStatus.UrgentHigh, alarmVisual);
       service.syncAlarmFlash(status, alarmVisual);
       expect(service.isFlashing).toBe(false);
+    });
+
+    it.each([
+      ["red", "red"],
+      ["", "--glucose-very-low"],
+    ])("paints an alarm flash of colour %j with %s", (flashColor, expected) => {
+      service.update(
+        40,
+        "Flat",
+        0,
+        make_settings({ faviconEnabled: true, faviconColorCoded: true }),
+        getGlucoseTileVariant(GlucoseStatus.UrgentLow)
+      );
+      vi.mocked(renderGlucoseIcon).mockClear();
+
+      service.startFlashing({ ...alarmVisual, flashColor });
+
+      expect(vi.mocked(renderGlucoseIcon).mock.lastCall![0].bgColor).toBe(expected);
     });
 
     it("does not start without a loaded status", () => {

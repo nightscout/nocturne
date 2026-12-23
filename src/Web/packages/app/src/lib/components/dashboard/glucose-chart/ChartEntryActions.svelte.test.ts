@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi } from "vitest";
@@ -15,7 +16,7 @@ const second: EntryRecord = {
 };
 
 vi.mock("#lib/api/entries.remote.js", () => ({
-  getEntryByTreatmentId: vi.fn(async () => first),
+  getEntryByTreatmentId: vi.fn(() => remoteQuery(() => first)),
 }));
 vi.mock("#lib/api/fresh-query.js", () => ({
   fresh: async <T>(value: T) => value,
@@ -33,7 +34,7 @@ describe("ChartEntryActions", () => {
       close: vi.fn(),
     } as unknown as PointInspection;
     let editTreatment!: (id: string) => Promise<void>;
-    render(Harness, {
+    await render(Harness, {
       props: {
         inspection,
         findNearby: () => [first, second],

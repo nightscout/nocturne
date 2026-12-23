@@ -10,6 +10,7 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Services;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
@@ -39,7 +40,7 @@ public class GlookoCredentialVerifierTests
     }
 
     [Fact]
-    public async Task VerifyAsync_RejectedCredentials_FailsWithoutEchoingSecrets()
+    public async Task VerifyAsync_RejectedCredentials_FailsWithTheRefusal()
     {
         var handler = new SignInHandler(acceptCredentials: false);
         var verifier = BuildVerifier(handler);
@@ -48,9 +49,7 @@ public class GlookoCredentialVerifierTests
 
         result.Supported.Should().BeTrue();
         result.Success.Should().BeFalse();
-        result.Message.Should().NotBeNullOrEmpty();
-        result.Message.Should().NotContain(Password);
-        result.Message.Should().NotContain(Email);
+        result.Reason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
     }
 
     [Fact]
@@ -64,7 +63,7 @@ public class GlookoCredentialVerifierTests
 
         result.Supported.Should().BeTrue();
         result.Success.Should().BeFalse();
-        result.Message.Should().NotBeNullOrEmpty();
+        result.Reason.Should().Be(ConnectorSyncReason.NotSetUp);
         handler.SignInRequests.Should().Be(0, "required-field validation must run before any network call");
     }
 
@@ -139,7 +138,6 @@ public class GlookoCredentialVerifierTests
             .VerifyAsync(null, [], ["password"], CancellationToken.None);
 
         stored.Should().BeEquivalentTo(submitted);
-        stored.Message.Should().NotContain(Password);
     }
 
     [Fact]
@@ -211,22 +209,20 @@ public class GlookoCredentialVerifierTests
         var result = await verifier.VerifyAsync(BuildConfigurationJson(), BuildSecrets(), [], CancellationToken.None);
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Contain("usually temporary").And.NotContain("did not accept this sign-in");
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
     }
 
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized)]
     [InlineData(HttpStatusCode.Forbidden)]
-    public async Task VerifyAsync_GlookoRefusesTheSignIn_NamesTheEmailPasswordAndRegion(HttpStatusCode refusal)
+    public async Task VerifyAsync_GlookoRefusesTheSignIn_IsRefusedCredentials(HttpStatusCode refusal)
     {
         var verifier = BuildVerifier(new ScriptedHandler(_ => new HttpResponseMessage(refusal)));
 
         var result = await verifier.VerifyAsync(BuildConfigurationJson(), BuildSecrets(), [], CancellationToken.None);
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Contain("did not accept this sign-in")
-            .And.Contain("email, password, and server region")
-            .And.NotContain("usually temporary");
+        result.Reason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
     }
 
     [Fact]
@@ -237,7 +233,7 @@ public class GlookoCredentialVerifierTests
         var result = await verifier.VerifyAsync(BuildConfigurationJson(), BuildSecrets(), [], CancellationToken.None);
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Contain("usually temporary").And.NotContain("did not accept this sign-in");
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
     }
 
     [Fact]
@@ -252,7 +248,7 @@ public class GlookoCredentialVerifierTests
         var result = await verifier.VerifyAsync(configuration, BuildSecrets(), [], CancellationToken.None);
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Contain("usually temporary").And.NotContain("did not accept this sign-in");
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
     }
 
     [Fact]
@@ -268,8 +264,8 @@ public class GlookoCredentialVerifierTests
         var first = await verifier.VerifyAsync(BuildConfigurationJson(), BuildSecrets(), [], CancellationToken.None);
         var second = await verifier.VerifyAsync(BuildConfigurationJson(), BuildSecrets(), [], CancellationToken.None);
 
-        first.Message.Should().Contain("did not accept this sign-in");
-        second.Message.Should().Contain("usually temporary").And.NotContain("did not accept this sign-in");
+        first.Reason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
+        second.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
     }
 
     // ── Test infrastructure ─────────────────────────────────────────────
@@ -309,7 +305,7 @@ public class GlookoCredentialVerifierTests
             new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
             new SettableTenantAccessor(),
             NullLogger<GlookoAuthTokenProvider>.Instance,
-            retryDelay.Object);
+            retryDelay.Object, timeProvider: TimeProvider.System);
 
         if (configService == null)
         {

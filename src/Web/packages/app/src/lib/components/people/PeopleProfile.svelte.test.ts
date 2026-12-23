@@ -31,10 +31,9 @@ function reviewOf(list: TenantOverviewItem[]): TenantReviewResponse {
   );
 }
 
-vi.mock("$app/navigation", () => ({
-  goto: async () => {},
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
   replaceState: () => {},
-  afterNavigate: () => {},
 }));
 
 vi.mock(
@@ -61,7 +60,7 @@ handlers.personReview = (args) => {
 
 import PeoplePage from "./PeoplePage.svelte";
 
-function openAt(search: string) {
+async function openAt(search: string) {
   pageState.url = new URL(`http://localhost/${search}`);
   return render(PeoplePage);
 }
@@ -91,13 +90,13 @@ describe("glucose by hour on the People page", () => {
     async ({ width, height, dark }) => {
       await page.viewport(width, height);
       scheme(dark);
-      openAt("?lens=review&days=30&person=person0");
+      await openAt("?lens=review&days=30&person=person0");
 
       const panel = page.getByTestId("person-panel");
       await expect.element(panel.getByTestId("profile-chart")).toBeVisible();
       await expect
         .element(panel.getByTestId("person-profile-period"))
-        .toHaveTextContent("Last 30 days");
+        .toMatchTextContent("Last 30 days");
       expect(reads.personReviews).toHaveLength(0);
       await page.screenshot({
         path: `test-results/people-review-${width}-${dark ? "dark" : "light"}.png`,
@@ -107,7 +106,7 @@ describe("glucose by hour on the People page", () => {
 
   it("draws each row's profile in the colours of the glucose ranges at the widest layout", async () => {
     await page.viewport(1440, 900);
-    openAt("?lens=review&days=14");
+    await openAt("?lens=review&days=14");
 
     const first = page.getByTestId("review-profile").first();
     await expect.element(first).toBeVisible();
@@ -118,13 +117,13 @@ describe("glucose by hour on the People page", () => {
 
   it("reads the open person's last 14 days in the Now lens", async () => {
     await page.viewport(1440, 900);
-    openAt("?person=person1");
+    await openAt("?person=person1");
 
     const panel = page.getByTestId("person-panel");
     await expect.element(panel.getByTestId("profile-chart")).toBeVisible();
     await expect
       .element(panel.getByTestId("person-profile-period"))
-      .toHaveTextContent("Last 14 days");
+      .toMatchTextContent("Last 14 days");
     expect(reads.personReviews.at(-1)).toEqual({ tenantId: people.list[1].tenantId, days: 14 });
     await page.screenshot({ path: "test-results/people-now-1440-light.png" });
   });

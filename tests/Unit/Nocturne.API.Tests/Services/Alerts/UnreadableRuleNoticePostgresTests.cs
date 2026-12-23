@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
+using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Alerts;
@@ -184,7 +185,7 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
         var contexts = new SuppliedContextFactory(() => Context(harness.Tenant));
         var channels = await RuleChannelStates.LoadAsync(
             [.. enabled.Rules.Select(r => r.Id)], harness.Rules, harness.Tenant, Now,
-            new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), contexts, CancellationToken.None);
+            new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), contexts, TestRelayGate.Off, CancellationToken.None);
         await harness.Notice.CheckAsync(enabled, channels, CancellationToken.None);
     }
 
@@ -571,14 +572,15 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
             new TenantRepository(contexts),
             Mock.Of<ITenantGlucoseUnits>(u => u.ResolveAsync(It.IsAny<CancellationToken>()) == Task.FromResult("mg/dl")),
             new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
-            new SubjectRepository(contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             harness.Rules,
             Classifier(),
             Mock.Of<ISecretEncryptionService>(),
             harness.Delivery.Object,
             Rearms.Unannounced(),
             Retirement(),
-            TimeProvider.System);
+            TimeProvider.System,
+            TestRelayGate.Off);
         var request = new SaveAlertSetupRequest
         {
             Rules = [new StarterAlertRuleRequest { Kind = StarterAlertKind.Low, IsEnabled = true, Threshold = 70 }],

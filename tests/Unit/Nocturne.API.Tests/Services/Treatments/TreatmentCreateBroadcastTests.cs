@@ -1,4 +1,3 @@
-using Nocturne.API.Tests.TestDoubles;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -6,6 +5,7 @@ using Moq;
 using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.Treatments;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
@@ -56,16 +56,17 @@ public class TreatmentCreateBroadcastTests
         var store = new TreatmentReadService(
             _projection.Object,
             _decomposer.Object,
-            _tempBasals.Object,
-            _boluses.Object,
-            _carbs.Object,
-            new Mock<IBGCheckRepository>().AnswersServedIdsPerKey<IBGCheckRepository, BGCheck>().Object,
-            _notes.Object,
-            new Mock<IDeviceEventRepository>().AnswersServedIdsPerKey<IDeviceEventRepository, DeviceEvent>().Object,
-            new Mock<IBolusCalculationRepository>().AnswersServedIdsPerKey<IBolusCalculationRepository, BolusCalculation>().Object,
-            _activations.Object,
+            TestLegacyRepositories.Of(
+                tempBasals: _tempBasals.Object,
+                boluses: _boluses.Object,
+                carbIntakes: _carbs.Object,
+                bgChecks: new Mock<IBGCheckRepository>().AnswersServedIdsPerKey<IBGCheckRepository, BGCheck>().Object,
+                notes: _notes.Object,
+                deviceEvents: new Mock<IDeviceEventRepository>().AnswersServedIdsPerKey<IDeviceEventRepository, DeviceEvent>().Object,
+                bolusCalculations: new Mock<IBolusCalculationRepository>().AnswersServedIdsPerKey<IBolusCalculationRepository, BolusCalculation>().Object,
+                profileActivations: _activations.Object),
             Mock.Of<IStateSpanService>(),
-            new NeverSentUpstream(),
+            new NothingSentRecords(),
             NullLogger<TreatmentReadService>.Instance);
 
         _service = new TreatmentService(
@@ -285,14 +286,16 @@ public class TreatmentCreateBroadcastTests
     }
 
     /// <summary>
-    /// The Nightscout write-back sink skips a treatment by its data source, so a connector's own
-    /// temp target or profile switch announced without one would be posted back upstream.
+    /// A state span reads back with no data source, so a temp target is announced with its span's: the one
+    /// it was stored with, whoever sent it again.
     /// </summary>
-    [Fact]
-    public async Task AConnectorsTempTargetIsAnnouncedWithItsDataSource()
+    [Theory]
+    [InlineData(Connector)]
+    [InlineData("glooko-connector")]
+    public async Task APulledTempTargetIsAnnouncedWithItsSpansDataSource(string stored)
     {
         var spanId = Guid.CreateVersion7().ToString();
-        Decomposes(new StateSpan { OriginalId = ClientId, Category = StateSpanCategory.TemporaryTarget });
+        Decomposes(new StateSpan { OriginalId = ClientId, Category = StateSpanCategory.TemporaryTarget, Source = stored });
         _projection
             .Setup(p => p.GetProjectedStateSpanTreatmentAsync(It.IsIn(ClientId, spanId), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => new Treatment { Id = spanId, EventType = "Temporary Target", Mills = 1_790_000_000_000 });
@@ -300,7 +303,8 @@ public class TreatmentCreateBroadcastTests
         await _service.CreateTreatmentsAsync(
             [new Treatment { Id = ClientId, EventType = "Temporary Target", Mills = 1_790_000_000_000, DataSource = Connector }]);
 
-        _creates.Should().ContainSingle().Which.Doc.Should().BeOfType<Treatment>().Which.DataSource.Should().Be(Connector);
+        var announced = _creates.Should().ContainSingle().Which.Doc.Should().BeOfType<Treatment>().Subject;
+        announced.DataSource.Should().Be(stored);
     }
 
     [Fact]
@@ -335,49 +339,99 @@ public class TreatmentCreateBroadcastTests
         _creates.Should().ContainSingle().Which.Doc.Should().BeOfType<Treatment>().Which.DataSource.Should().BeNull();
     }
 
-    [Fact]
-    public async Task AServedDataSourceIsNotOverwrittenByTheUploadsOwn()
+    /// <summary>
+    /// An upload of a record another uploader stored leaves the record its source, so the event says what
+    /// reads say.
+    /// </summary>
+    [Theory]
+    [InlineData("glooko-connector", Connector)]
+    [InlineData(null, Connector)]
+    [InlineData("glooko-connector", "xdrip")]
+    public async Task AnAnnouncedTreatmentHasItsRecordsSource(string? stored, string uploaded)
     {
         var activation = new ProfileActivation
         {
-            Id = Guid.CreateVersion7(), Timestamp = At, LegacyId = ClientId, DataSource = "glooko-connector",
+            Id = Guid.CreateVersion7(),
+            Timestamp = At,
+            LegacyId = ClientId,
+            DataSource = stored,
         };
         Decomposes(activation);
         _activations.Setup(r => r.GetByIdAsync(activation.Id, It.IsAny<CancellationToken>())).ReturnsAsync(activation);
         Serves(new Treatment
         {
-            Id = activation.Id.ToString(), EventType = "Profile Switch", Mills = activation.Mills, DataSource = "glooko-connector",
+            Id = activation.Id.ToString(),
+            EventType = "Profile Switch",
+            Mills = activation.Mills,
+            DataSource = stored,
         });
 
         await _service.CreateTreatmentsAsync(
-            [new Treatment { Id = ClientId, EventType = "Profile Switch", Mills = activation.Mills, DataSource = Connector }]);
+            [new Treatment { Id = ClientId, EventType = "Profile Switch", Mills = activation.Mills, DataSource = uploaded }]);
 
-        _creates.Should().ContainSingle().Which.Doc.Should().BeOfType<Treatment>().Which.DataSource.Should().Be("glooko-connector");
+        var announced = _creates.Should().ContainSingle().Which.Doc.Should().BeOfType<Treatment>().Subject;
+        announced.DataSource.Should().Be(stored);
     }
 
     /// <summary>
-    /// An upstream edit keeps its record's data source, and write-back skips only the pull's own
-    /// treatments, so the edit is announced as the pull's: sent back, it would ping-pong.
+    /// The carbs half of a meal is served under its bolus, so it is announced with the bolus's source.
     /// </summary>
     [Fact]
-    public async Task AnUpstreamEditIsAnnouncedAsThePullsOwn()
+    public async Task ACarbHalfStoredByAnotherUploaderIsAnnouncedWithTheSourceOfTheMealReadsServe()
     {
-        _decomposer.AnswersBatchPerTreatment(upstreamEdit: _ => true);
-        var activation = new ProfileActivation
+        var correlation = Guid.CreateVersion7();
+        var bolus = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 4, CorrelationId = correlation };
+        var carbs = new CarbIntake
         {
-            Id = Guid.CreateVersion7(), Timestamp = At, LegacyId = ClientId, DataSource = "glooko-connector",
+            Id = Guid.CreateVersion7(),
+            Timestamp = At,
+            Carbs = 40,
+            CorrelationId = correlation,
+            DataSource = "xdrip",
         };
-        Decomposes(activation);
-        _activations.Setup(r => r.GetByIdAsync(activation.Id, It.IsAny<CancellationToken>())).ReturnsAsync(activation);
+        Decomposes(carbs);
+        _boluses.Setup(r => r.GetByCorrelationIdAsync(correlation, It.IsAny<CancellationToken>())).ReturnsAsync([bolus]);
+        _carbs.Setup(r => r.GetByCorrelationIdAsync(correlation, It.IsAny<CancellationToken>())).ReturnsAsync([carbs]);
         Serves(new Treatment
         {
-            Id = activation.Id.ToString(), EventType = "Profile Switch", Mills = activation.Mills, DataSource = "glooko-connector",
+            Id = bolus.Id.ToString(),
+            EventType = "Meal Bolus",
+            Mills = bolus.Mills,
+            DataSource = "glooko-connector",
         });
 
         await _service.CreateTreatmentsAsync(
-            [new Treatment { Id = ClientId, EventType = "Profile Switch", Mills = activation.Mills, DataSource = Connector }]);
+            [new Treatment { EventType = "Carb Correction", Carbs = 40, Mills = carbs.Mills, DataSource = "xdrip" }]);
 
-        _creates.Should().ContainSingle().Which.Doc.Should().BeOfType<Treatment>().Which.DataSource.Should().Be(Connector);
+        _creates.Should().ContainSingle().Which.Doc.Should().BeOfType<Treatment>()
+            .Which.DataSource.Should().Be("glooko-connector");
+    }
+
+    [Fact]
+    public async Task ATreatmentStoredBeforeItsBatchFailedIsAnnouncedWithItsRecordsSource()
+    {
+        var stored = new DecompositionResult();
+        stored.UpdatedRecords.Add(new Note
+        {
+            Id = Guid.CreateVersion7(),
+            Timestamp = At,
+            LegacyId = ClientId,
+            DataSource = "glooko-connector",
+        });
+        _decomposer
+            .SetupSequence(d => d.DecomposeAsync(It.IsAny<Treatment>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(stored)
+            .ThrowsAsync(new NpgsqlException("connection broken"));
+
+        var act = () => _service.CreateTreatmentsAsync(
+        [
+            new Treatment { Id = ClientId, EventType = "Note", Mills = 1_790_000_000_000, DataSource = Connector },
+            new Treatment { EventType = "Note", Mills = 1_790_000_060_000, DataSource = Connector },
+        ]);
+
+        await act.Should().ThrowAsync<TreatmentBatchFailedException>();
+        _creates.Should().ContainSingle().Which.Doc.Should().BeOfType<Treatment>()
+            .Which.DataSource.Should().Be("glooko-connector");
     }
 
     [Fact]
@@ -618,7 +672,7 @@ public class TreatmentCreateBroadcastTests
 
         _creates.Select(e => ((Treatment)e.Doc).Id).Should().Equal(tempBasals.Select(t => t.Id.ToString()));
         _tempBasals.Invocations.Should().ContainSingle()
-            .Which.Method.Name.Should().Be(nameof(ITempBasalRepository.GetByIdsAsync));
+            .Which.Method.Name.Should().Be(nameof(ITempBasalRepository.GetByIdsBesideCopiesAsync));
         _projection.Invocations.Should().BeEmpty();
     }
 
@@ -636,8 +690,9 @@ public class TreatmentCreateBroadcastTests
     /// <summary>Serves the temp basals <paramref name="rows"/> returns at the time of the read to a read by their ids.</summary>
     private void StoresTempBasals(Func<IReadOnlyList<TempBasal>> rows) =>
         _tempBasals
-            .Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => [.. rows().Where(t => ids.Contains(t.Id))]);
+            .Setup(r => r.GetByIdsBesideCopiesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
+                [.. rows().Where(t => ids.Contains(t.Id)).Select(t => (t, false))]);
 
     /// <summary>Serves each of <paramref name="treatments"/> to a read of the instant it starts at.</summary>
     private void ServesAtInstants(params Treatment[] treatments) =>

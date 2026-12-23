@@ -25,6 +25,8 @@ let settingOptions = ALERT_SETTING_OPTIONS;
 
 vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
   getRules: () => remoteQuery(() => []),
+  classifyForecastUse: remoteCommand(() => Promise.resolve({ forecastUse: "none" })),
+  classifyRelayChannelRequirement: remoteCommand(() => Promise.resolve({ requirement: "none" })),
   getPresets: () => remoteQuery(() => ALERT_PRESETS),
   getSettingOptions: () => remoteQuery(() => settingOptions),
   suggestAutoResolve: remoteCommand((request: unknown) => {
@@ -131,7 +133,7 @@ describe("new alert wizard", () => {
         lifespanHours: 240,
       },
     ];
-    render(NewAlertPage, {});
+    await render(NewAlertPage, {});
 
     await page.getByRole("button", { name: "More alert types" }).click();
     await page.getByTestId("alert-type-sensor_change_due").click();
@@ -141,7 +143,7 @@ describe("new alert wizard", () => {
       .toHaveValue(10);
     await expect
       .element(page.getByTestId("alert-tracker-source"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Nocturne reads the age from the tracker Dexcom G7. The tracker lasts 10 days."
       );
 
@@ -165,19 +167,19 @@ describe("new alert wizard", () => {
   });
 
   it("says when there is no sensor tracker and uses the uploader's sensor start", async () => {
-    render(NewAlertPage, {});
+    await render(NewAlertPage, {});
 
     await page.getByRole("button", { name: "More alert types" }).click();
     await page.getByTestId("alert-type-sensor_change_due").click();
 
     await expect
       .element(page.getByTestId("alert-no-tracker"))
-      .toHaveTextContent("There is no tracker for the sensor.");
+      .toMatchTextContent("There is no tracker for the sensor.");
     await expect.element(page.getByRole("link", { name: "Open Trackers" })).toBeVisible();
   });
 
   it("starts by asking what the alert is for", async () => {
-    render(NewAlertPage, {});
+    await render(NewAlertPage, {});
 
     await expect
       .element(page.getByRole("heading", { name: "What is the alert for?" }))
@@ -187,7 +189,7 @@ describe("new alert wizard", () => {
   });
 
   it("goes to the settings of the type that was chosen", async () => {
-    render(NewAlertPage, {});
+    await render(NewAlertPage, {});
 
     await page.getByTestId("alert-type-high").click();
 
@@ -196,7 +198,7 @@ describe("new alert wizard", () => {
   });
 
   it("does not go on while the level is empty, and says why", async () => {
-    render(NewAlertPage, {});
+    await render(NewAlertPage, {});
 
     await page.getByTestId("alert-type-low").click();
     await page.getByLabelText("Alert when glucose is below").fill("");
@@ -208,7 +210,7 @@ describe("new alert wizard", () => {
   });
 
   it("warns that an alert shown only in Nocturne cannot wake anyone", async () => {
-    render(NewAlertPage, {});
+    await render(NewAlertPage, {});
 
     await page.getByTestId("alert-type-low").click();
     await next().click();
@@ -226,13 +228,13 @@ describe("new alert wizard", () => {
         { at: "2026-04-20T23:40:00Z", kind: AlertReplayEventKind.Fired },
       ],
     } satisfies AlertFiringSearchResult;
-    render(NewAlertPage, {});
+    await render(NewAlertPage, {});
 
     await toCheckStep();
 
     await expect
       .element(page.getByTestId("alert-history-count"))
-      .toHaveTextContent("This alert would have started 3 times in the last 14 days.");
+      .toMatchTextContent("This alert would have started 3 times in the last 14 days.");
     expect(calls.searched).toHaveLength(1);
     expect(calls.searched[0]).toMatchObject({
       rule: {
@@ -244,17 +246,17 @@ describe("new alert wizard", () => {
   });
 
   it("says so when the alert would not have started", async () => {
-    render(NewAlertPage, {});
+    await render(NewAlertPage, {});
 
     await toCheckStep();
 
     await expect
       .element(page.getByTestId("alert-history-none"))
-      .toHaveTextContent("This alert would not have started in the last 14 days.");
+      .toMatchTextContent("This alert would not have started in the last 14 days.");
   });
 
   it("sends a test alert to the places chosen, under the alert's name", async () => {
-    render(NewAlertPage, {});
+    await render(NewAlertPage, {});
 
     await toCheckStep();
     await page.getByRole("button", { name: "Send a test alert" }).click();
@@ -275,7 +277,7 @@ describe("new alert wizard", () => {
         { index: 1, channelType: "webhook", state: "stopped" },
       ],
     };
-    render(NewAlertPage, {});
+    await render(NewAlertPage, {});
 
     await toCheckStep();
     await page.getByRole("button", { name: "Send a test alert" }).click();
@@ -302,7 +304,7 @@ describe("new alert wizard", () => {
 
   it("states a channel it cannot word, and does not say the test arrived", async () => {
     calls.dryRun = { notSent: [{ index: 0, channelType: "carrier_pigeon", state: "grounded" }] };
-    render(NewAlertPage, {});
+    await render(NewAlertPage, {});
 
     await toCheckStep();
     await page.getByRole("button", { name: "Send a test alert" }).click();
@@ -318,7 +320,7 @@ describe("new alert wizard", () => {
 
   it("states a state it cannot word under the channel's name", async () => {
     calls.dryRun = { notSent: [{ index: 0, channelType: "in_app", state: "grounded" }] };
-    render(NewAlertPage, {});
+    await render(NewAlertPage, {});
 
     await toCheckStep();
     await page.getByRole("button", { name: "Send a test alert" }).click();
@@ -330,7 +332,7 @@ describe("new alert wizard", () => {
 
   it("lists nothing when every channel would send the test", async () => {
     calls.dryRun = { notSent: [] };
-    render(NewAlertPage, {});
+    await render(NewAlertPage, {});
 
     await toCheckStep();
     await page.getByRole("button", { name: "Send a test alert" }).click();
@@ -342,7 +344,7 @@ describe("new alert wizard", () => {
   });
 
   it("states no channel state for the channel a new alert starts with", async () => {
-    render(NewAlertPage, {});
+    await render(NewAlertPage, {});
 
     await page.getByTestId("alert-type-low").click();
     await next().click();
@@ -352,7 +354,7 @@ describe("new alert wizard", () => {
   });
 
   it("creates the alert under the suggested name", async () => {
-    render(NewAlertPage, {});
+    await render(NewAlertPage, {});
 
     await toCheckStep();
     await page.getByRole("button", { name: "Create alert" }).click();
@@ -379,17 +381,17 @@ describe("new alert wizard", () => {
   });
 
   it("says on the last step what closes the alert", async () => {
-    render(NewAlertPage, {});
+    await render(NewAlertPage, {});
 
     await toCheckStep();
 
     await expect
       .element(page.getByTestId("alert-auto-resolve"))
-      .toHaveTextContent("The alert closes when this is true: Glucose above 70 mg/dL.");
+      .toMatchTextContent("The alert closes when this is true: Glucose above 70 mg/dL.");
   });
 
   it("creates the alert with the missing-data choice and freshness bound set under Advanced", async () => {
-    render(NewAlertPage, {});
+    await render(NewAlertPage, {});
 
     await setAdvanced();
     await next().click();
@@ -402,7 +404,7 @@ describe("new alert wizard", () => {
   });
 
   it("creates the alert without either field when Advanced is not touched", async () => {
-    render(NewAlertPage, {});
+    await render(NewAlertPage, {});
 
     await toCheckStep();
     await page.getByRole("button", { name: "Create alert" }).click();
@@ -414,7 +416,7 @@ describe("new alert wizard", () => {
   });
 
   it("checks the history with the choice and bound the person set, before the alert exists", async () => {
-    render(NewAlertPage, {});
+    await render(NewAlertPage, {});
 
     await setAdvanced();
     await next().click();
@@ -428,7 +430,7 @@ describe("new alert wizard", () => {
   });
 
   it("sends no bound to the history check once the bound is returned to the default", async () => {
-    render(NewAlertPage, {});
+    await render(NewAlertPage, {});
 
     await setAdvanced();
     await page.getByRole("button", { name: "Use the default" }).click();
@@ -445,7 +447,7 @@ describe("new alert wizard", () => {
 
   it("does not leave the settings step with a bound out of range", async () => {
     settingOptions = TIGHT_ALERT_SETTING_OPTIONS;
-    render(NewAlertPage, {});
+    await render(NewAlertPage, {});
     const min = TIGHT_ALERT_SETTING_OPTIONS.minGlucoseFreshnessMinutes!;
     const max = TIGHT_ALERT_SETTING_OPTIONS.maxGlucoseFreshnessMinutes!;
 
@@ -462,7 +464,7 @@ describe("new alert wizard", () => {
   });
 
   it("shows what is set on the closed section", async () => {
-    render(NewAlertPage, {});
+    await render(NewAlertPage, {});
 
     await setAdvanced();
     await page
@@ -472,11 +474,11 @@ describe("new alert wizard", () => {
 
     await expect
       .element(page.getByTestId("alert-advanced-summary"))
-      .toHaveTextContent("Count the condition as true, 20 min");
+      .toMatchTextContent("Count the condition as true, 20 min");
   });
 
   it("keeps a name the person typed", async () => {
-    render(NewAlertPage, {});
+    await render(NewAlertPage, {});
 
     await toCheckStep();
     await page.getByLabelText("Name").fill("Night low");
@@ -488,7 +490,7 @@ describe("new alert wizard", () => {
 
   it("asks the user to try again when the alert cannot be created", async () => {
     calls.createError = new Error("network down");
-    render(NewAlertPage, {});
+    await render(NewAlertPage, {});
 
     await toCheckStep();
     await page.getByRole("button", { name: "Create alert" }).click();
@@ -497,7 +499,7 @@ describe("new alert wizard", () => {
   });
 
   it("goes back a step with what was set still in place", async () => {
-    render(NewAlertPage, {});
+    await render(NewAlertPage, {});
 
     await page.getByTestId("alert-type-low").click();
     await page.getByLabelText("Alert when glucose is below").fill("80");

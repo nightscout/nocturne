@@ -14,7 +14,6 @@ const { now, store, settings } = vi.hoisted(() => {
     store: {
       currentBG: 123,
       currentEntry: { mills: now, sgv: 123 },
-      bgDelta: 4,
       lastUpdated: now,
       now,
       isConnected: true,
@@ -22,12 +21,15 @@ const { now, store, settings } = vi.hoisted(() => {
       currentReadingLoaded: true,
       direction: "Flat",
       demoMode: false,
-      pillsData: { cob: null, basal: null, iob: null, loop: null },
       trackerInstances: [] as unknown[],
       trackerDefinitions: [] as unknown[],
       legacyFallbacks: [] as unknown[],
       timeSinceReading: Symbol("derived sentinel"),
       noteTreatmentWrite: () => {},
+      glucoseFailed: false,
+      readFailed(...lists: string[]) {
+        return this.glucoseFailed && lists.includes("glucose");
+      },
     },
     settings: { features: { trackerPills: { enabled: false } } },
   };
@@ -38,12 +40,16 @@ vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
   tryGetRealtimeStore: () => store,
 }));
 
+vi.mock("#lib/stores/status-pills.svelte.js", () => ({
+  statusPills: () => ({ cob: null, basal: null, iob: null, loop: null, cobMissingSettings: [] }),
+}));
+
 vi.mock("#lib/api/ui-settings.remote.js", () => ({
   getUiSettings: () => remoteQuery(() => settings),
 }));
 
 const summary = vi.hoisted(() => ({
-  current: undefined as { mills: number; status: string } | undefined,
+  current: undefined as { mills: number; sgv: number; status: string } | undefined,
 }));
 
 vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
@@ -75,6 +81,7 @@ describe("CurrentBGDisplay", () => {
     store.trackerDefinitions = [];
     store.currentBG = 123;
     store.currentEntry = { mills: now, sgv: 123 };
+    store.glucoseFailed = false;
     settings.features.trackerPills.enabled = false;
     summary.current = undefined;
     resetWatercolour();
@@ -83,8 +90,8 @@ describe("CurrentBGDisplay", () => {
   it("lays the wash's still over the reading on screen at once, with no bloom", async () => {
     resetWatercolour();
     dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
-    summary.current = { mills: now, status: GlucoseStatus.High };
-    render(CurrentBGDisplay, { showPills: false });
+    summary.current = { mills: now, sgv: 123, status: GlucoseStatus.High };
+    await render(CurrentBGDisplay, { showPills: false });
 
     await expect.element(page.getByTestId("artwork-wash")).toBeInTheDocument();
     expect(page.getByTestId("glucose-tile-bloom").elements()).toHaveLength(0);
@@ -106,30 +113,45 @@ describe("CurrentBGDisplay", () => {
     async (status, label) => {
       await page.viewport(1280, 900);
       dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
-      summary.current = { mills: now, status };
-      render(CurrentBGDisplay, { showPills: false });
+      summary.current = { mills: now, sgv: 123, status };
+      await render(CurrentBGDisplay, { showPills: false });
 
       await expect
         .element(page.getByRole("status"))
-        .toHaveTextContent(`123 mg/dL, trend stable, ${label}`);
+        .toMatchTextContent(`123 mg/dL, trend stable, ${label}`);
       await expect.element(page.getByText("123", { exact: true })).toBeVisible();
       expect(page.getByText(label, { exact: true }).elements()).toHaveLength(0);
     }
   );
 
+  it("shows the reading a document came with, and speaks none until the page has read it", async () => {
+    await page.viewport(1280, 900);
+    dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
+    summary.current = { mills: now, sgv: 123, status: GlucoseStatus.InRange };
+    store.currentReadingLoaded = false;
+    try {
+      await render(CurrentBGDisplay, { showPills: false });
+
+      await expect.element(page.getByText("123", { exact: true })).toBeVisible();
+      await expect.element(page.getByRole("status")).toMatchTextContent("");
+    } finally {
+      store.currentReadingLoaded = true;
+    }
+  });
+
   it("speaks nothing while the server has not classified the reading", async () => {
     await page.viewport(1280, 900);
     dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
-    render(CurrentBGDisplay, { showPills: false });
+    await render(CurrentBGDisplay, { showPills: false });
 
     await expect.element(page.getByText("123", { exact: true })).toBeVisible();
-    await expect.element(page.getByRole("status")).toHaveTextContent("");
+    await expect.element(page.getByRole("status")).toMatchTextContent("");
     expect(page.getByText("In range").elements()).toHaveLength(0);
   });
 
   it("keeps the reading in the header while the Current glucose widget is not showing", async () => {
     dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
-    render(CurrentBGDisplay, { showPills: false });
+    await render(CurrentBGDisplay, { showPills: false });
 
     await expect.element(page.getByText("123", { exact: true })).toBeInTheDocument();
   });
@@ -138,16 +160,29 @@ describe("CurrentBGDisplay", () => {
     dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
     store.currentBG = 0;
     store.currentEntry = { mills: now, sgv: 0 };
-    render(CurrentBGDisplay, { showPills: false });
+    await render(CurrentBGDisplay, { showPills: false });
 
     await expect.element(page.getByText("No glucose reading")).toBeInTheDocument();
     await expect.element(page.getByText("—", { exact: true })).toBeInTheDocument();
     expect(page.getByText("0", { exact: true }).elements()).toHaveLength(0);
   });
 
+  it("says the readings did not load, not that there is no reading, when their read failed", async () => {
+    dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
+    store.currentBG = 0;
+    store.currentEntry = null as never;
+    store.glucoseFailed = true;
+    await render(CurrentBGDisplay, { showPills: false });
+
+    await expect
+      .element(page.getByText("Could not load the glucose readings."))
+      .toBeInTheDocument();
+    expect(page.getByText("No glucose reading").elements()).toHaveLength(0);
+  });
+
   it("hands the reading to the Current glucose widget when the grid shows it", async () => {
     dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd, WidgetId.BgDelta]);
-    render(CurrentBGDisplay, { showPills: false });
+    await render(CurrentBGDisplay, { showPills: false });
 
     await expect.element(page.getByText("123", { exact: true })).not.toBeInTheDocument();
   });
@@ -159,7 +194,7 @@ describe("CurrentBGDisplay", () => {
       WidgetId.Clock,
       WidgetId.BgDelta,
     ]);
-    render(CurrentBGDisplay, { showPills: false });
+    await render(CurrentBGDisplay, { showPills: false });
 
     await expect.element(page.getByText("123", { exact: true })).toBeInTheDocument();
   });
@@ -184,11 +219,12 @@ describe("CurrentBGDisplay", () => {
         definitionName: "Sensor",
         category: "Sensor",
         startedAt: new Date(now - 48 * 3600_000).toISOString(),
+        shownFrom: new Date(now - 48 * 3600_000).toISOString(),
         ageHours: 48,
         isActive: true,
       },
     ];
-    render(CurrentBGDisplay, { showPills: false });
+    await render(CurrentBGDisplay, { showPills: false });
 
     await expect.element(page.getByText("123", { exact: true })).toBeVisible();
     expect(page.getByRole("button", { name: /Sensor/ }).elements()).toHaveLength(0);
@@ -214,11 +250,12 @@ describe("CurrentBGDisplay", () => {
         definitionName: "Sensor",
         category: "Sensor",
         startedAt: new Date(now - 48 * 3600_000).toISOString(),
+        shownFrom: new Date(now - 48 * 3600_000).toISOString(),
         ageHours: 48,
         isActive: true,
       },
     ];
-    render(CurrentBGDisplay, { showPills: false });
+    await render(CurrentBGDisplay, { showPills: false });
 
     const dialog = page.getByTestId("tracker-completion-dialog");
     expect(dialog.elements()).toHaveLength(0);

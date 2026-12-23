@@ -1,7 +1,12 @@
 <script lang="ts">
   import { HttpMethod } from "#lib/constants/http-methods.js";
   import { runCompatibilityTest } from "./data.remote";
-  import { remoteErrorMessage } from "#lib/api/remote-error.js";
+  import { CODED_WRITE_SURFACE, describeRemoteError } from "#lib/forms/submit-error.js";
+  import {
+    compatibilityProblemMessages,
+    forwardingFailureText,
+    nocturneRequestFailedText,
+  } from "#lib/utils/compatibility-failure.svelte.js";
   import { createPatch } from "diff";
   import { formatElapsedMs } from "#lib/utils/duration.svelte.js";
 
@@ -16,6 +21,8 @@
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import Play from "@lucide/svelte/icons/play";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
+  import Check from "@lucide/svelte/icons/check";
+  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { indexBy } from "#lib/utils/collections.js";
 
   // Form state - default URL matches CompatibilityProxy format
@@ -344,7 +351,12 @@
         requestBody: requestBody || undefined,
       });
     } catch (err) {
-      error = remoteErrorMessage(err, "An error occurred");
+      error = describeRemoteError(
+        err,
+        "An error occurred",
+        CODED_WRITE_SURFACE,
+        compatibilityProblemMessages()
+      );
     } finally {
       isLoading = false;
     }
@@ -451,9 +463,7 @@
           />
           <Label for="ignoreNocturneFields" variant="option">
             Ignore Nocturne-specific fields
-            <span class="text-muted-foreground ml-1">
-              ({nocturneOnlyFields.join(", ")})
-            </span>
+            <span class="text-muted-foreground ml-1">({nocturneOnlyFields.join(", ")})</span>
           </Label>
         </div>
         <div class="flex items-center gap-2">
@@ -496,7 +506,13 @@
   {/if}
 
   <!-- Results -->
-  {#if result}
+  {#if result?.refused}
+    <Card.Root variant="destructive">
+      <Card.Content class="py-4">
+        <p class="text-destructive">{forwardingFailureText(result.nightscoutFailure)}</p>
+      </Card.Content>
+    </Card.Root>
+  {:else if result}
     <!-- Status Cards -->
     <div class="grid grid-cols-1 @4xl:grid-cols-4 gap-4">
       <Card.Root>
@@ -509,9 +525,9 @@
           >
             {result.nightscoutStatusCode ?? "Error"}
           </p>
-          {#if result.nightscoutError}
+          {#if result.nightscoutFailure}
             <p class="text-xs text-destructive mt-1">
-              {result.nightscoutError}
+              {forwardingFailureText(result.nightscoutFailure)}
             </p>
           {/if}
         </Card.Content>
@@ -527,8 +543,8 @@
           >
             {result.nocturneStatusCode ?? "Error"}
           </p>
-          {#if result.nocturneError}
-            <p class="text-xs text-destructive mt-1">{result.nocturneError}</p>
+          {#if result.nocturneFailed}
+            <p class="text-xs text-destructive mt-1">{nocturneRequestFailedText()}</p>
           {/if}
         </Card.Content>
       </Card.Root>
@@ -555,10 +571,18 @@
     <!-- Match Status -->
     <Card.Root variant={isIdentical ? "success" : "warning"}>
       <Card.Content class="py-4">
-        <p class="font-semibold {isIdentical ? 'text-success' : 'text-warning'}">
-          {isIdentical
-            ? "✓ Responses are identical"
-            : "⚠ Responses have differences (see diff below)"}
+        <p
+          class="flex items-center gap-2 font-semibold {isIdentical
+            ? 'text-success'
+            : 'text-warning'}"
+        >
+          {#if isIdentical}
+            <Check class="size-4 shrink-0" aria-hidden="true" />
+            Responses are identical
+          {:else}
+            <TriangleAlert class="size-4 shrink-0" aria-hidden="true" />
+            Responses have differences (see diff below)
+          {/if}
         </p>
       </Card.Content>
     </Card.Root>
@@ -578,7 +602,8 @@
               class="overflow-x-auto max-h-[600px] overflow-y-auto"
             >
               <pre
-                class="text-xs font-mono leading-tight">{#each sideBySideDiff.left as { line, type }, i (i)}<span
+                class="text-xs font-mono leading-tight"
+              >{#each sideBySideDiff.left as { line, type }, i (i)}<span
                     class="block px-3 min-h-[1.25em] {type === 'removed'
                       ? 'bg-destructive/10 text-destructive'
                       : type === 'empty'
@@ -599,7 +624,8 @@
               class="overflow-x-auto max-h-[600px] overflow-y-auto"
             >
               <pre
-                class="text-xs font-mono leading-tight">{#each sideBySideDiff.right as { line, type }, i (i)}<span
+                class="text-xs font-mono leading-tight"
+              >{#each sideBySideDiff.right as { line, type }, i (i)}<span
                     class="block px-3 min-h-[1.25em] {type === 'added'
                       ? 'bg-success/10 text-success'
                       : type === 'empty'
@@ -623,7 +649,8 @@
         <Card.Content class="p-0">
           <div class="overflow-x-auto max-h-[600px] overflow-y-auto">
             <pre
-              class="text-xs font-mono leading-tight">{#each parsedDiff as { line, type }, i (i)}<span
+              class="text-xs font-mono leading-tight"
+            >{#each parsedDiff as { line, type }, i (i)}<span
                   class="block px-3 {type === 'add'
                     ? 'bg-success/10 text-success'
                     : type === 'remove'

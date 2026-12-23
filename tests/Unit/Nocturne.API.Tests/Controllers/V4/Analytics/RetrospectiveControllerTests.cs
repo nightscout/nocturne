@@ -21,7 +21,7 @@ using Nocturne.Tests.Shared.Mocks;
 namespace Nocturne.API.Tests.Controllers.V4.Analytics;
 
 [Trait("Category", "Unit")]
-public class RetrospectiveControllerTests
+public partial class RetrospectiveControllerTests
 {
     private readonly Mock<IIobCalculator> _iobCalculatorMock = new();
     private readonly Mock<ICobCalculator> _cobCalculatorMock = new();
@@ -130,6 +130,41 @@ public class RetrospectiveControllerTests
             .Should().OnlyContain(p => p.IsTemp && p.Rate == 0.1);
         data.Where(p => p.Time >= new DateTimeOffset(dayStart.AddHours(1)).ToUnixTimeMilliseconds())
             .Should().OnlyContain(p => !p.IsTemp && p.Rate == 0.8);
+    }
+
+    [Fact]
+    public async Task GetBasalTimeline_TempOfUnknownRate_ShowsNoRateRatherThanTheSchedule()
+    {
+        var dayStart = new DateTime(2024, 1, 15, 0, 0, 0, DateTimeKind.Utc);
+        _tempBasalRepoMock
+            .Setup(s => s.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+                It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+            [
+                new TempBasal
+                {
+                    StartTimestamp = dayStart.AddHours(2),
+                    EndTimestamp = dayStart.AddHours(4),
+                    Origin = TempBasalOrigin.Manual,
+                },
+                new TempBasal
+                {
+                    StartTimestamp = dayStart.AddHours(6),
+                    EndTimestamp = dayStart.AddHours(8),
+                    Rate = 1.5,
+                    Origin = TempBasalOrigin.Suspended,
+                },
+            ]);
+
+        var result = await CreateController().GetBasalTimeline("2024-01-15", intervalMinutes: 60);
+
+        var data = ((BasalTimelineResponse)((OkObjectResult)result.Result!).Value!).Data!;
+        data.Single(p => p.Hour == 3).Rate.Should().BeNull();
+        data.Single(p => p.Hour == 5).Rate.Should().Be(0.8);
+        data.Single(p => p.Hour == 7).Rate.Should().Be(0, "a suspend delivers nothing, whatever rate it carries");
     }
 
     [Fact]
@@ -583,7 +618,7 @@ public class RetrospectiveControllerTests
             .Setup(s => s.CalculateTotalAsync(
                 It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(),
                 It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new IobResult { Iob = 1.2 });
+            .ReturnsAsync(new IobResult { Iob = 1.2, ExtendedBolusCountedWhole = true });
         _cobCalculatorMock
             .Setup(s => s.CalculateTotalAsync(
                 It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(),
@@ -596,6 +631,7 @@ public class RetrospectiveControllerTests
         var response = (RetrospectiveDataResponse)((OkObjectResult)result.Result!).Value!;
         response.Iob!.Total.Should().Be(1.2);
         response.NoInsulinActionTime.Should().BeFalse();
+        response.Iob.ExtendedBolusCountedWhole.Should().BeTrue();
     }
 
     [Fact]

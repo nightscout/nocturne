@@ -9,14 +9,14 @@
   import { GlucoseUnitsPreference } from "@nocturne/api-client";
   import { ReportView } from "@nocturne/charts";
   import { readReport, type ReportResult } from "@nocturne/charts/core";
-  import { getTemplateRun } from "#lib/api/report-template-run.remote.js";
   import type { DateRangeInput } from "#lib/api/report-range.js";
-  import { isStringEnumMember } from "#lib/components/alerts/types.js";
+  import { isStringEnumMember } from "#lib/utils/type-guards.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { customReportLabels } from "#lib/components/reports/custom/custom-report-labels.svelte.js";
   import SpecErrorList from "#lib/components/reports/custom/SpecErrorList.svelte";
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
   import type { ComparedPeriods } from "#lib/components/reports/custom/workspace/open-as-custom.js";
+  import { readTemplateRun } from "#lib/components/reports/template-run.js";
   import { comparisonFigureText } from "#lib/components/reports/comparison-figure-text.js";
   import { carbRatioFormat, glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { chartFormat } from "#lib/utils/formatting.js";
@@ -37,14 +37,16 @@
   const { template, panels, range = {}, periods, children }: Props = $props();
 
   const query = $derived(
-    getTemplateRun({
-      ...range,
-      template,
-      units: isStringEnumMember(GlucoseUnitsPreference, glucoseUnits.current)
-        ? glucoseUnits.current
-        : undefined,
-      ...(periods ? { periods } : {}),
-    })
+    readTemplateRun(
+      {
+        template,
+        units: isStringEnumMember(GlucoseUnitsPreference, glucoseUnits.current)
+          ? glucoseUnits.current
+          : undefined,
+        periods,
+      },
+      range
+    )
   );
   const run = $derived(query.current);
   const errors = $derived(run?.errors ?? []);
