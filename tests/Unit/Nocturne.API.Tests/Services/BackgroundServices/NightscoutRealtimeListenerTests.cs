@@ -897,7 +897,7 @@ public class NightscoutRealtimeListenerTests
             {
                 if (message.StartsWith("Started real-time listener", StringComparison.Ordinal)
                     && Interlocked.Increment(ref started) == 2)
-                    retryMayReturn.Wait();
+                    retryMayReturn.Wait(Eventually.DefaultPatience);
             },
         };
         var sut = NewRefusedUpgradeService(db, config, clock, logger);
@@ -908,16 +908,19 @@ public class NightscoutRealtimeListenerTests
             var first = SocketClients(sut).Values.Should().ContainSingle().Subject;
             clock.Advance(RealtimeReconnectBackoff.StableConnection);
             site.Restart();
-            await PassQuickRetryAsync(logger, clock, attempt: 0);
+            // Off this thread: a retry can run on the thread that moves the clock, and this one is held.
+            var held = Task.Run(() => PassQuickRetryAsync(logger, clock, attempt: 0));
             var second = await ConnectedAgainAsync(sut, tenantId, first, logger);
 
             clock.Advance(RealtimeReconnectBackoff.StableConnection);
             site.Restart();
             await QuickRetryScheduledAsync(logger, attempt: 0, occurrence: 2);
-            retryMayReturn.Set();
+            // The second retry comes while the first still holds the tenant's connect, and waits for it.
             clock.Advance(RealtimeReconnectBackoff.QuickRetryWait(0, jitter: 1));
+            retryMayReturn.Set();
 
             await ConnectedAgainAsync(sut, tenantId, second, logger);
+            await held.WaitAsync(Eventually.DefaultPatience);
         }
         finally
         {

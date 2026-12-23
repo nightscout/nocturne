@@ -56,9 +56,8 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
     }
 
     /// <summary>
-    /// The site between two restarts. A request reads it once, so one that a restart overtakes is a request
-    /// of the run before, which the restart answers, and never waits on the run after with a session of the
-    /// one before.
+    /// The site between two restarts. A poll reads it once, so one that a restart overtakes is a poll of the
+    /// run before, which the restart answers, and never waits on the run after with a session of the one before.
     /// </summary>
     private sealed class Run
     {

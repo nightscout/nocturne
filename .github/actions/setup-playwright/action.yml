@@ -23,5 +23,5 @@ runs:
     - shell: bash
       working-directory: ${{ inputs.working-directory }}
       run: |
-        "$GITHUB_WORKSPACE/.github/scripts/ubuntu-apt-sources-only.sh"
+        "$GITHUB_WORKSPACE/.github/scripts/drop-microsoft-apt-source.sh"
         pnpm exec playwright install --with-deps --only-shell chromium

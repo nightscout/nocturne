@@ -79,7 +79,7 @@ jobs:
       - name: Install Chromium
         working-directory: src/Web
         run: |
-          "$GITHUB_WORKSPACE/.github/scripts/ubuntu-apt-sources-only.sh"
+          "$GITHUB_WORKSPACE/.github/scripts/drop-microsoft-apt-source.sh"
           pnpm --filter @nocturne/screenshots exec playwright install chromium --with-deps
 
       # mkcert is not installed here, so the AppHost falls back to the ASP.NET developer
