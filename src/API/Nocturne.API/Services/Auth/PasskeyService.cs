@@ -3,12 +3,14 @@ using Fido2NetLib;
 using Fido2NetLib.Objects;
 using Fido2NetLib.Serialization;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Helpers;
 using Nocturne.API.Multitenancy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Infrastructure.Data.Extensions;
 
 namespace Nocturne.API.Services.Auth;
 
@@ -263,13 +265,26 @@ public class PasskeyService : IPasskeyService
         var credentialId = flow == PasskeyRegistrationFlow.SetupOwner
             ? await _passkeys.CreateForSetupOwnerAsync(tenantId, stored, CancellationToken.None)
                 ?? throw new SetupOwnerTakenException()
-            : await _passkeys.CreateAsync(stored, CancellationToken.None);
+            : await StoreAsync(stored);
 
         _logger.LogInformation(
             "Passkey credential {CredentialId} registered for subject {SubjectId} in tenant {TenantId}",
             credentialId, subjectId, tenantId);
 
         return new PasskeyCredentialResult(credentialId, subjectId);
+    }
+
+    /// <summary>Stores the passkey, refusing the registration when its account was deleted while the ceremony ran.</summary>
+    private async Task<Guid> StoreAsync(NewPasskeyCredential credential)
+    {
+        try
+        {
+            return await _passkeys.CreateAsync(credential, CancellationToken.None);
+        }
+        catch (DbUpdateException ex) when (ex.IsForeignKeyViolation())
+        {
+            throw new PasskeyRegistrationRefusedException("The account no longer exists.", ex);
+        }
     }
 
     public Guid? FindRegistrationChallengeSubject(string challengeToken, PasskeyRegistrationFlow flow)

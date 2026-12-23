@@ -31,6 +31,13 @@ public static class DbUpdateExceptionExtensions
         && violation.ConstraintName == TenantMemberEntity.UsernameIndexName;
 
     /// <summary>
+    /// True when the save was rejected because a row it names is gone, such as an account deleted since it was read.
+    /// </summary>
+    /// <param name="ex">The exception <c>SaveChanges</c> threw.</param>
+    public static bool IsForeignKeyViolation(this DbUpdateException ex) =>
+        ex.InnerException is DbException { SqlState: PostgresErrorCodes.ForeignKeyViolation };
+
+    /// <summary>
     /// True when the save was rejected for the data of a row: SQLSTATE class 22 (a value the column
     /// cannot hold) or class 23 (an integrity constraint). Writing the rows one at a time can then
     /// save the rows that were not refused. A connection, timeout or cancellation failure is not one.

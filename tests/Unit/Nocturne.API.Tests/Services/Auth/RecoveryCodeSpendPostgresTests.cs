@@ -210,7 +210,7 @@ public class RecoveryCodeSpendPostgresTests(RecoveryCodeSpendPostgresTests.Datab
             LoginCodes(),
             new MemberRecoveryEligibility(
                 new TenantMemberService(new TenantMembershipRepository(Contexts(member.Tenant), AccountLinkRoutes.Off), TimeProvider.System),
-                Mock.Of<IAccountLinkDelivery>()));
+                AccountLinkRoutes.Off));
 
     [Fact]
     public async Task A_redeemed_link_cancels_the_members_own_codes()

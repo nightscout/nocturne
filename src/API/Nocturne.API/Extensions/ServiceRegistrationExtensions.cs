@@ -715,6 +715,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<SpentPasskeyChallengeCleanupJob>();
         services.AddScheduledJob<PendingIdentityLinkCleanupJob>();
         services.AddScheduledJob<TrustedDeviceCleanupJob>();
+        services.AddScheduledJob<AbandonedEnrolmentCleanupJob>();
         services.AddScheduledJob<RefreshTokenCleanupJob>();
         services.AddScheduledJob<MembershipLapseJob>();
 

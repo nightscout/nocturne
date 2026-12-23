@@ -87,6 +87,7 @@ public class MemberInviteRepository : IMemberInviteRepository
                     CreatedAt = invite.CreatedAt,
                 };
                 db.MemberInvites.Add(entity);
+                MemberAccessAudit.StageMemberInviteCreated(db, invite.TenantId, invite.CreatedBySubjectId, entity.Id);
                 await db.SaveChangesAsync(token);
                 return new MemberInviteCreation(entity.Id, null);
             },
@@ -188,17 +189,22 @@ public class MemberInviteRepository : IMemberInviteRepository
         Guid inviteId, Guid tenantId, DateTime now, CancellationToken ct)
     {
         await using var db = await Standalone.CreateAsync(ct);
-        var entity = await db.MemberInvites
-            .Where(i => i.Id == inviteId && i.TenantId == tenantId)
-            .FirstOrDefaultAsync(ct);
-        if (entity is null)
-            return MemberInviteRevocation.NotFound;
-        if (entity.RevokedAt.HasValue)
-            return MemberInviteRevocation.AlreadyRevoked;
+        return await db.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                var ofTenant = db.MemberInvites.Where(i => i.Id == inviteId && i.TenantId == tenantId);
+                if (await ofTenant.Select(i => (Guid?)i.CreatedBySubjectId).FirstOrDefaultAsync(token) is not { } maker)
+                    return MemberInviteRevocation.NotFound;
+                if (await ofTenant.Where(i => i.RevokedAt == null)
+                        .ExecuteUpdateAsync(s => s.SetProperty(i => i.RevokedAt, now), token) == 0)
+                    return MemberInviteRevocation.AlreadyRevoked;
 
-        entity.RevokedAt = now;
-        await db.SaveChangesAsync(ct);
-        return MemberInviteRevocation.Revoked;
+                MemberAccessAudit.StageMemberInviteRevoked(db, tenantId, maker, inviteId);
+                await db.SaveChangesAsync(token);
+                return MemberInviteRevocation.Revoked;
+            },
+            standsWithoutCheck: revocation => revocation != MemberInviteRevocation.Revoked,
+            ct: ct);
     }
 
     /// <inheritdoc/>

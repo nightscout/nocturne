@@ -142,7 +142,7 @@ public class SubjectForeignKeyCoverageTests
             SubjectRepository.Unclaimed(db, identityId: null, ownerOf: null).ToQueryString(),
             SubjectRepository.Unclaimed(db, identityId: Guid.CreateVersion7(), ownerOf: tenant).ToQueryString(),
         };
-        queries.AddRange(SubjectRepository.TenantRowsNaming(db, tenant, subject).Select(rows => rows.ToQueryString()));
+        queries.AddRange(SubjectRepository.TenantRowsNaming(db, tenant, [subject]).Select(rows => rows.ToQueryString()));
         return queries;
     }
 

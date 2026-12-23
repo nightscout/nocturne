@@ -150,7 +150,6 @@ public class MemberInviteMakerPostgresTests(MemberInviteMakerPostgresTests.Datab
         Mock.Of<IJwtService>(),
         Mock.Of<ITenantRoleService>(),
         new FakeTimeProvider(Now),
-        NullLogger<MemberInviteService>.Instance,
         TestDirectMembership.Build(contexts, new FakeTimeProvider(Now)));
 
     private static TenantService TenantService(SuppliedContextFactory contexts) => TestTenantService.Build(
@@ -211,7 +210,8 @@ public class MemberInviteMakerPostgresTests(MemberInviteMakerPostgresTests.Datab
         (await StoredAsync(s, owners)).RevokedAt.Should().BeNull("an owner who is still an owner keeps their invites");
 
         var rows = await RevokedAuditAsync(s);
-        rows.Select(r => r.Invite).Should().BeEquivalentTo([first.ToString(), second.ToString()]);
+        rows.Select(r => r.Invite).Should().BeEquivalentTo(
+            [earlier.ToString(), first.ToString(), second.ToString()], "each revocation, by a person or by the removal, is one row");
         rows.Should().OnlyContain(r => r.Target == s.Maker);
     }
 
