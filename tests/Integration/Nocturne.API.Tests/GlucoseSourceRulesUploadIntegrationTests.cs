@@ -107,11 +107,19 @@ public class GlucoseSourceRulesUploadIntegrationTests(ApiIntegrationTestFixture 
             }),
             "v3" => await AuthenticatedClient.PostAsJsonAsync("/api/v3/entries", new
             {
-                type = "sgv", sgv = 120, date, utcOffset = 0, app = "rule-test", device = Device,
+                type = "sgv",
+                sgv = 120,
+                date,
+                utcOffset = 0,
+                app = "rule-test",
+                device = Device,
             }),
             "v4" => await AuthenticatedClient.PostAsJsonAsync("/api/v4/glucose/sensor", new
             {
-                timestamp = at, mgdl = 120, device = Device, app = "rule-test",
+                timestamp = at,
+                mgdl = 120,
+                device = Device,
+                app = "rule-test",
             }),
             _ => throw new ArgumentOutOfRangeException(nameof(version)),
         };
