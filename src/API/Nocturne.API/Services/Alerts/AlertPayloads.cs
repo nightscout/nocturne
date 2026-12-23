@@ -13,12 +13,10 @@ internal static class AlertPayloads
         Guid instanceId,
         TenantAlertContext? tenant,
         int activeExcursionCount,
-        DateTime now,
-        IReadOnlyList<AlertMetPoint>? metBy = null) => new()
+        DateTime now) => new()
     {
         AlertType = rule.ConditionType,
         ScopeClass = rule.ScopeClass,
-        MetBy = metBy is { Count: > 0 } ? metBy : null,
         RuleName = rule.Name,
         GlucoseValue = context.LatestValue,
         Trend = null,
