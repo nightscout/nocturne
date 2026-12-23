@@ -229,6 +229,20 @@ public class TreatmentsSaveTests
     }
 
     [Fact]
+    public async Task Post_OfDocumentsWithoutAnIdAtTimesOfTheirOwn_IsOneWrite()
+    {
+        _service
+            .Setup(s => s.FindSameEventIdsAsync(It.IsAny<IReadOnlyCollection<Treatment>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Treatment, string>());
+
+        await _controller.CreateTreatments(Body(Enumerable.Range(10, 5).Select(minute =>
+            new { eventType = "Note", notes = $"{minute}", created_at = $"2026-09-30T01:{minute}:00.000Z" }).ToArray()));
+
+        _service.Verify(s => s.CreateV1TreatmentsAsync(
+            It.Is<IEnumerable<Treatment>>(t => t.Count() == 5), It.IsAny<WriteOrigin>(), true, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task Put_WithoutAnId_CreatesWhenNothingIsStoredAtThatTimeWithThatEventType()
     {
         _service

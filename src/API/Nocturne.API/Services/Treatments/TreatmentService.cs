@@ -151,6 +151,12 @@ internal class TreatmentService : ITreatmentService
         (await FindSameEventAsync(treatment, _store, cancellationToken))?.Id;
 
     /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<Treatment, string>> FindSameEventIdsAsync(
+        IReadOnlyCollection<Treatment> treatments, CancellationToken cancellationToken = default) =>
+        (await FindSameEventsAsync(treatments, _store, cancellationToken))
+        .ToDictionary(match => match.Key, match => match.Value.Id!, ReferenceEqualityComparer.Instance);
+
+    /// <inheritdoc />
     /// <remarks>
     /// The stored meal is found in a scope that reads as no one (<see cref="TenantJobScope"/>), and only the
     /// match decision reads it. The meal is written under its legacy id with the client ids it keeps
@@ -211,22 +217,60 @@ internal class TreatmentService : ITreatmentService
     /// <paramref name="store"/> reads it.
     /// </summary>
     private static async Task<Treatment?> FindSameEventAsync(
-        Treatment treatment, ITreatmentStore store, CancellationToken cancellationToken)
+        Treatment treatment, ITreatmentStore store, CancellationToken cancellationToken) =>
+        (await FindSameEventsAsync([treatment], store, cancellationToken)).GetValueOrDefault(treatment);
+
+    /// <summary>How far apart two times are still read as one range: a read costs more than the few treatments between them.</summary>
+    private static readonly long SameReadMills = (long)TimeSpan.FromHours(1).TotalMilliseconds;
+
+    private static async Task<Dictionary<Treatment, Treatment>> FindSameEventsAsync(
+        IReadOnlyCollection<Treatment> treatments, ITreatmentStore store, CancellationToken cancellationToken)
     {
-        if (treatment.Mills <= 0)
-            return null;
+        var sent = treatments.Where(t => t.Mills > 0).Select(t => (Treatment: t, AsStored: PreBolusSplit.AsStored(t))).ToList();
+        var stored = new Dictionary<long, List<Treatment>>();
+        foreach (var (from, to) in Ranges(sent.SelectMany(t => new[] { t.AsStored.Mills, t.Treatment.Mills })))
+        {
+            foreach (var found in await store.GetByRangeAsync(from, to, cancellationToken))
+            {
+                if (string.IsNullOrEmpty(found.Id))
+                    continue;
+                if (!stored.TryGetValue(found.Mills, out var at))
+                    stored[found.Mills] = at = [];
+                at.Add(found);
+            }
+        }
 
-        var asStored = PreBolusSplit.AsStored(treatment);
-        var stored = new List<Treatment>();
-        foreach (var at in new[] { asStored.Mills, treatment.Mills }.Distinct())
-            stored.AddRange((await store.GetByRangeAsync(at, at, cancellationToken)).Where(t => !string.IsNullOrEmpty(t.Id)));
+        var matches = new Dictionary<Treatment, Treatment>(ReferenceEqualityComparer.Instance);
+        foreach (var (treatment, asStored) in sent)
+        {
+            // NIGHTSCOUT-COMPAT: when no record matches the meal as it is stored, it is matched as sent,
+            // with its carbs at its own time, as a meal stored whole (by the socket's dbAdd, or before the
+            // split) still holds them. Nightscout keeps the re-send beside it, which counts the carbs
+            // twice. The carbs split off another meal are not a meal stored whole.
+            var match = At(asStored.Mills).FirstOrDefault(t => TreatmentFallbackKey.Matches(asStored, t, withAmounts: true))
+                ?? At(treatment.Mills).FirstOrDefault(t => t.PreBolusMealId is null && TreatmentFallbackKey.Matches(treatment, t, withAmounts: true));
+            if (match is not null)
+                matches[treatment] = match;
+        }
 
-        // NIGHTSCOUT-COMPAT: when no record matches the meal as it is stored, it is matched as sent,
-        // with its carbs at its own time, as a meal stored whole (by the socket's dbAdd, or before the
-        // split) still holds them. Nightscout keeps the re-send beside it, which counts the carbs
-        // twice. The carbs split off another meal are not a meal stored whole.
-        return (stored.FirstOrDefault(t => TreatmentFallbackKey.Matches(asStored, t, withAmounts: true))
-                ?? stored.FirstOrDefault(t => t.PreBolusMealId is null && TreatmentFallbackKey.Matches(treatment, t, withAmounts: true)));
+        return matches;
+
+        List<Treatment> At(long mills) => stored.GetValueOrDefault(mills) ?? [];
+    }
+
+    /// <summary>The ranges that hold every one of <paramref name="times"/>, split where two are over <see cref="SameReadMills"/> apart.</summary>
+    private static List<(long From, long To)> Ranges(IEnumerable<long> times)
+    {
+        var ranges = new List<(long From, long To)>();
+        foreach (var at in times.Distinct().Order())
+        {
+            if (ranges is [.., var last] && at - last.To <= SameReadMills)
+                ranges[^1] = (last.From, at);
+            else
+                ranges.Add((at, at));
+        }
+
+        return ranges;
     }
 
     /// <inheritdoc />

@@ -66,4 +66,16 @@ public class PreBolusSplitTests
 
         PreBolusSplit.AsStored(meal).Should().BeSameAs(meal);
     }
+
+    [Theory]
+    [InlineData(2.0, 15.0, 2)]
+    [InlineData(null, 15.0, 2)]
+    [InlineData(2.0, null, 1)]
+    public void A_meal_is_stored_or_matched_at_its_own_time_and_its_carbs_time(double? insulin, double? preBolus, int count)
+    {
+        const long at = 1_790_000_000_000;
+        var meal = new Treatment { EventType = "Meal Bolus", Mills = at, Carbs = 30, Insulin = insulin, PreBolus = preBolus };
+
+        PreBolusSplit.TimesOf(meal).Should().Equal(new[] { at, at + (15 * 60_000) }.Take(count));
+    }
 }

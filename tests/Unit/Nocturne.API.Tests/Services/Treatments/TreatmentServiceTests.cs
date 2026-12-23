@@ -519,6 +519,30 @@ public class TreatmentServiceTests
     }
 
     [Fact]
+    public async Task FindSameEventIdsAsync_ReadsTimesWithinAnHourOfEachOtherTogether()
+    {
+        const long at = 1_790_000_000_000, minute = 60_000;
+        var sent = new[] { 0, 60, 121, 90 }.Select(m => new Treatment { EventType = "Note", Mills = at + (m * minute) }).ToList();
+        _mockStore.Setup(x => x.GetByRangeAsync(at, at + (121 * minute), It.IsAny<CancellationToken>())).ReturnsAsync(
+        [
+            new Treatment { Id = "last", EventType = "Note", Mills = at + (121 * minute) },
+            new Treatment { Id = "between", EventType = "Note", Mills = at + (61 * minute) },
+            new Treatment { Id = "first", EventType = "Note", Mills = at },
+        ]);
+        var apart = new Treatment { EventType = "Note", Mills = at + (182 * minute) };
+        _mockStore.Setup(x => x.GetByRangeAsync(apart.Mills, apart.Mills, It.IsAny<CancellationToken>())).ReturnsAsync(
+            [new Treatment { Id = "apart", EventType = "Note", Mills = apart.Mills }]);
+
+        var ids = await _treatmentService.FindSameEventIdsAsync([.. sent, apart, new Treatment { EventType = "Note" }]);
+
+        ids.Should().HaveCount(3);
+        ids[sent[0]].Should().Be("first");
+        ids[sent[2]].Should().Be("last");
+        ids[apart].Should().Be("apart");
+        _mockStore.Verify(x => x.GetByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Fact]
     public async Task PatchTreatmentAsync_WhenNotFound_ReturnsNull()
     {
         StoreEditsWith("x", null);

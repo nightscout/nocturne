@@ -96,6 +96,13 @@ public interface ITreatmentService
     Task<string?> FindSameEventIdAsync(Treatment treatment, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// <see cref="FindSameEventIdAsync"/> for each of <paramref name="treatments"/>, read together. A
+    /// treatment that matches none has no entry.
+    /// </summary>
+    Task<IReadOnlyDictionary<Treatment, string>> FindSameEventIdsAsync(
+        IReadOnlyCollection<Treatment> treatments, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Replaces the stored meal <see cref="FindSameEventIdAsync"/> would match <paramref name="treatment"/>
     /// to, a meal <see cref="PreBolusSplit"/> changes, when the caller's history clamp hides it, so a
     /// clamped writer re-sending a meal without an id stores it once, as an unclamped one does. Answers

@@ -131,6 +131,45 @@ public class TreatmentsPostUpsertTests : IDisposable
         (await StoredAsync()).Should().ContainSingle().Which.Notes.Should().Be("second");
     }
 
+    /// <summary>
+    /// A meal's split-off carbs are stored at 10:15, where a later document of the upload is matched, and one
+    /// of its documents replaces a stored treatment between two new ones.
+    /// </summary>
+    [Fact]
+    public async Task PostArray_WithNoIdentity_StoresAndAnswersWhatTheSameDocumentsSentOneByOneDo()
+    {
+        object[] stored = [At("10:30", "Carb Correction", carbs: 20, notes: "stored"), At("10:45", "Correction Bolus", insulin: 1)];
+        object[] upload =
+        [
+            At("10:00", "Meal Bolus", carbs: 30, insulin: 2, notes: "meal", preBolus: 15),
+            At("10:15", "Meal Bolus", carbs: 30, notes: "at the meal's carbs"),
+            At("10:30", "Carb Correction", carbs: 20, notes: "replaces"),
+            At("10:20", "Note", notes: "note"),
+            At("10:45", "Correction Bolus", insulin: 3, notes: "another amount"),
+            At("10:20", "Note", notes: "same note again"),
+            new { _id = "aaaaaaaaaaaaaaaaaaaaaaaa", eventType = "Carb Correction", created_at = "2026-09-30T10:50:00.000Z", carbs = 5 },
+            At("10:50", "Carb Correction", carbs: 5, notes: "replaces the one with an id"),
+            At("10:55", "Meal Bolus", carbs: 12, notes: "no insulin", preBolus: 5),
+        ];
+        using var oneByOne = new TreatmentsPostUpsertTests();
+        var answers = new List<Treatment>();
+        await PostAsync(stored);
+        await oneByOne.PostAsync(stored);
+
+        var answer = await PostAsync(upload);
+        foreach (var document in upload)
+            answers.AddRange(await oneByOne.PostAsync(document));
+
+        answer.Select(Content).Should().Equal(answers.Select(Content));
+        (await StoredAsync()).Select(Content).Should().BeEquivalentTo((await oneByOne.StoredAsync()).Select(Content));
+
+        static object At(
+            string time, string eventType, double? carbs = null, double? insulin = null, string? notes = null, double? preBolus = null) =>
+            new { eventType, created_at = $"2026-09-30T{time}:00.000Z", carbs, insulin, notes, preBolus };
+
+        static object Content(Treatment t) => (t.Mills, t.EventType, t.Carbs, t.Insulin, t.Notes, t.PreBolus);
+    }
+
     [Fact]
     public async Task Post_AfterTheUserDeletedTheTreatment_StoresTheNewValue()
     {
@@ -596,10 +635,10 @@ public class TreatmentsPostUpsertTests : IDisposable
         }
     }
 
-    private async Task PostAsync(object body)
+    private async Task<Treatment[]> PostAsync(object body)
     {
         var result = await _controller.CreateTreatments(JsonSerializer.SerializeToElement(body));
-        result.Result.Should().BeOfType<OkObjectResult>();
+        return result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<Treatment[]>().Subject;
     }
 
     private async Task<List<Treatment>> StoredAsync() =>
