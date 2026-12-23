@@ -26,7 +26,7 @@
   } from "#lib/api/index.js";
   import RelayCard from "./RelayCard.svelte";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
-  import { platformCategoryName } from "#lib/utils/platform-categories.js";
+  import { platformCategoryName } from "#lib/utils/platform-categories.svelte.js";
 
   /** Fields that hold no secret, so their input shows what is typed. */
   const PLAIN_FIELDS = new Set(["alertTemplateName", "alertTemplateLanguage"]);

@@ -7,7 +7,7 @@ import { satisfiesScope } from "#lib/authorization/scopes.js";
 // convention strings live on the frontend). This maps those keys to human text.
 // Any value not in the map is returned unchanged, so notifications that already
 // carry human-readable text render as-is.
-const LABEL_MAP: Record<NotificationLabel, string> = {
+const labelTexts = (): Record<NotificationLabel, string> => ({
   [NotificationLabel.CompressionLowDetected]: "Compression low detected",
   [NotificationLabel.CompressionLowDetectedSubtitle]:
     "Possible overnight compression lows are ready to review",
@@ -79,21 +79,19 @@ const LABEL_MAP: Record<NotificationLabel, string> = {
   [NotificationLabel.MembershipDenied]: "Your membership request has been denied",
   [NotificationLabel.DeclaredZoneChangedSubtitle]:
     "Your connected account now reports a different timezone, so a matching entry was added to your timezone timeline. You can review or edit it in settings.",
-};
+});
 
-const LABEL_TEXT: Readonly<Record<string, string>> = LABEL_MAP;
-
-const CHECK_SETTINGS = "Open the rule, check its settings, and save it.";
+const checkSettings = () => "Open the rule, check its settings, and save it.";
 
 /** What to do about a notice of an alert rule, for a reader who can change the rule. */
-const RULE_INSTRUCTIONS: Readonly<Record<string, string>> = {
-  [NotificationLabel.AlertUnevaluableSubtitle]: CHECK_SETTINGS,
-  [NotificationLabel.AlertPartlyUnevaluableSubtitle]: CHECK_SETTINGS,
-  [NotificationLabel.AlertRepeatUnevaluableSubtitle]: CHECK_SETTINGS,
+const ruleInstructions = (): Readonly<Record<string, string>> => ({
+  [NotificationLabel.AlertUnevaluableSubtitle]: checkSettings(),
+  [NotificationLabel.AlertPartlyUnevaluableSubtitle]: checkSettings(),
+  [NotificationLabel.AlertRepeatUnevaluableSubtitle]: checkSettings(),
   [NotificationLabel.AlertNoLevelZeroChannelSubtitle]: "Open the rule and check its channels.",
   [NotificationLabel.AlertHeldSubtitle]: "Open the rule to see the cause.",
   [NotificationLabel.AlertForecastOffSubtitle]: "Open the rule to see which setting.",
-};
+});
 
 function ruleInstruction(label: string, granted: readonly string[]): string | undefined {
   if (!canChangeAlertRules(granted)) return undefined;
@@ -103,7 +101,8 @@ function ruleInstruction(label: string, granted: readonly string[]): string | un
   ) {
     return undefined;
   }
-  return Object.hasOwn(RULE_INSTRUCTIONS, label) ? RULE_INSTRUCTIONS[label] : undefined;
+  const instructions = ruleInstructions();
+  return Object.hasOwn(instructions, label) ? instructions[label] : undefined;
 }
 
 /**
@@ -116,8 +115,9 @@ export function resolveNotificationLabel(
   granted: readonly string[] = []
 ): string {
   if (!value) return "";
-  if (!Object.hasOwn(LABEL_TEXT, value)) return value;
-  const text = LABEL_TEXT[value] ?? value;
+  const texts: Readonly<Record<string, string>> = labelTexts();
+  if (!Object.hasOwn(texts, value)) return value;
+  const text = texts[value] ?? value;
   const instruction = ruleInstruction(value, granted);
   return instruction ? `${text} ${instruction}` : text;
 }

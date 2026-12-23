@@ -19,7 +19,7 @@ import {
   ruleNoticeText,
 } from "@nocturne/bot/alert-text";
 import { missingTherapySettingCopy } from "#lib/utils/missing-therapy-setting.svelte.js";
-import { resolveNotificationLabel } from "#lib/utils/notification-labels.js";
+import { resolveNotificationLabel } from "#lib/utils/notification-labels.svelte.js";
 import { forecastCurveLabel, limitFactWords } from "./alert-labels.svelte";
 import { KNOWN_FACTS, KNOWN_REASONS, heldFactName, heldReason } from "./holdText.svelte";
 import { severityLabel } from "./severityLabel.svelte";
