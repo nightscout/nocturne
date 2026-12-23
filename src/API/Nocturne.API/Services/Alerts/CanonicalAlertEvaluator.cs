@@ -126,18 +126,18 @@ internal sealed class CanonicalAlertEvaluator : ICanonicalAlertEvaluator
     /// </param>
     internal static async Task<SensorContext> ContextOfAsync(
         UsableReading last, Func<SensorGlucose, Task<ReadingTrend>> trendOf, DateTime? freshAt = null) => last switch
-    {
-        { Valueless: var (newest, back) } => ContextForValueless(newest, back),
-        { Reading: { } usable } when freshAt is not { } now || AlertReadings.Fresh(usable, now) is not null =>
-            ContextFor(usable, await trendOf(usable)),
-        _ => new SensorContext
         {
-            LatestValue = null,
-            LatestTimestamp = last.At,
-            TrendRate = null,
-            LastReadingAt = last.At,
-        },
-    };
+            { Valueless: var (newest, back) } => ContextForValueless(newest, back),
+            { Reading: { } usable } when freshAt is not { } now || AlertReadings.Fresh(usable, now) is not null =>
+                ContextFor(usable, await trendOf(usable)),
+            _ => new SensorContext
+            {
+                LatestValue = null,
+                LatestTimestamp = last.At,
+                TrendRate = null,
+                LastReadingAt = last.At,
+            },
+        };
 
     /// <inheritdoc />
     public async Task<bool> EvaluateAsync(

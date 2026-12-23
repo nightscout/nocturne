@@ -1897,10 +1897,12 @@ the excursion is active and unacknowledged, and `snooze_ended` with its reason a
 `hysteresis` or `acknowledged` otherwise, which sends nothing.
 
 The snooze conditions are evaluated as one `composite{and, conditions}` node through the normal
-node dispatch with `CurrentPath = "snooze"`, against a context whose glucose facts (`LatestValue`,
-`LatestTimestamp`, `TrendRate`) come from the newest canonical reading only when it is at most the
-default glucose freshness (§3, 12 minutes) old. Otherwise they are null, so `threshold`, `trend` and
-`glucose_bucket` leaves read unknown and the snooze ends. Assembling that context is the host's
+node dispatch with `CurrentPath = "snooze"`, against a context built as an evaluation's is (§4), with
+the newest canonical reading's glucose facts (`LatestValue`, `TrendRate`) only while it is at most the
+default glucose freshness (§3, 12 minutes) old. A newest reading with no value is `no_value` from its
+start, however fresh the value before it. In both cases `threshold`, `trend` and `glucose_bucket`
+leaves read unknown and the snooze ends. A late dispatch (§7) and a re-notification are built from the
+same context. Assembling that context is the host's
 (§9).
 
 **Trend gate.** It applies to `threshold` rules only, and reads the side of the limit the rule
@@ -2644,9 +2646,7 @@ these, each by at most its 30 s sweep:
   acknowledged
 - Sweep scheduling (30 s cadence) — including the wall-clock evaluation of §5.1 and the hysteresis expiry of §6.1
 - Around the lapse decision of §6.5.4, which is the crate's: finding the lapsed snoozes, fetching
-  the readings for the trend gate, and assembling the snooze conditions' context, whose glucose
-  facts come from the newest canonical reading only when it is at most the default glucose
-  freshness old. `evaluate_node` flags an unknown value, and the host sends the result as
+  the readings for the trend gate, and assembling the snooze conditions' context (§6.5.4). `evaluate_node` flags an unknown value, and the host sends the result as
   `unknown`, which ends the snooze.
 - Gating a lapse's, a release's or a repeat's re-notification (§6.5.5, §6.5.6, §6.5.7): Do Not
   Disturb, the rule disabled or unreadable, and the payload; for a repeat also a mute of every channel

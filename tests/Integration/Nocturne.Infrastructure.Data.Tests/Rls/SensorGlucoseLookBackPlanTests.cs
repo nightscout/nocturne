@@ -12,14 +12,15 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// What an alert context reads behind a newest reading with no value: the newest reading with one, and
 /// the first without one after it. Each walks <c>ix_sensor_glucose_tenant_visible_timestamp_id</c> from
 /// one end of its range and stops at the reading it returns, so it reads one row and passes over only the
-/// readings with no value, however many readings the 24 hours hold.
+/// readings with no value, however many readings the 24 hours hold. The outage is a long one: over a few
+/// readings PostgreSQL may sort them instead, which costs as little.
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection("RLS completeness")]
 public class SensorGlucoseLookBackPlanTests(RlsCompletenessFixture fx)
 {
     private const int Rows = 20_000;
-    private const int Valueless = 30;
+    private const int Valueless = 600;
     private const string Index = "ix_sensor_glucose_tenant_visible_timestamp_id";
 
     /// <summary>
@@ -75,7 +76,7 @@ public class SensorGlucoseLookBackPlanTests(RlsCompletenessFixture fx)
     {
         var plan = await QueryPlans.ExplainAnalyzeAsync(conn, read);
         plan.Descendants("Node Type").Should().NotContain(["Seq Scan", "Sort", "Bitmap Heap Scan"], plan.ToString());
-        var scan = Nodes(plan).Should().ContainSingle(n => n.TryGetProperty("Index Name", out _), plan.ToString()).Subject;
+        var scan = Nodes(plan).Where(n => n.TryGetProperty("Index Name", out _)).Should().ContainSingle(plan.ToString()).Subject;
         scan.GetProperty("Index Name").GetString().Should().Be(Index);
         scan.GetProperty("Actual Rows").GetDouble().Should().Be(1, plan.ToString());
         (scan.TryGetProperty("Rows Removed by Filter", out var removed) ? removed.GetInt32() : 0)
