@@ -1,3 +1,4 @@
+using System.Net;
 using FluentAssertions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -188,6 +189,33 @@ public class MyFitnessPalWithdrawalTests
 
         await SyncAsync(MyFitnessPalDiary.OfReads([[Entry("kept")]], [[]]));
 
+        _withdrawn.Should().BeEmpty();
+        FullReadRecorded.Should().BeFalse();
+    }
+
+    /// <summary>What the first read brought is stored by then, so the run has not failed.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(null)]
+    public async Task A_second_read_that_fails_leaves_the_sync_a_success_and_is_tried_again(HttpStatusCode? status)
+    {
+        _pending.Add("gone");
+        var diary = MyFitnessPalDiary.Of(Entry("kept"));
+        var pages = 0;
+        var source = new FakeHttpHandler()
+            .OnAsync("/oauth2/token", (request, ct) => new HttpMessageInvoker(diary).SendAsync(request, ct))
+            .OnAsync("/graphql", (request, ct) => ++pages == 1
+                ? new HttpMessageInvoker(diary).SendAsync(request, ct)
+                : status is { } refused
+                    ? Task.FromResult(FakeHttpHandler.Status(refused))
+                    : throw new TaskCanceledException("timed out"));
+
+        var result = await SyncAsync(source);
+
+        pages.Should().BeGreaterThan(1);
+        result.Success.Should().BeTrue();
+        result.ItemsSynced[SyncDataType.Food].Should().Be(1);
         _withdrawn.Should().BeEmpty();
         FullReadRecorded.Should().BeFalse();
     }

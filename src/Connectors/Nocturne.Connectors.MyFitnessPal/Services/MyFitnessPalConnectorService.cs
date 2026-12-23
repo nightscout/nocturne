@@ -139,7 +139,14 @@ public class MyFitnessPalConnectorService
         if (stored is not null)
         {
             foodEntryImports.ForEach(import => import.IsRecorrection = true);
-            result.ItemsUnreadable += StoredInWindow().Count(read.Undated.Contains);
+            var undated = StoredInWindow().Count(read.Undated.Contains);
+            if (undated > 0)
+            {
+                result.ItemsUnreadable += undated;
+                _logger.LogWarning(
+                    "[{ConnectorSource}] Left {Count} stored food entries at their old time: no usable date",
+                    ConnectorSource, undated);
+            }
         }
 
         if (withoutCarbs.Count > 0)
@@ -427,7 +434,7 @@ public class MyFitnessPalConnectorService
     /// nothing else retires the stored copy or the match suggestion it keeps producing. The sync
     /// stream's DELETE tombstones never arrive on the cursorless read this connector performs — a
     /// full walk of a real account returned 1395 edges, every one an UPSERT — leaving absence from
-    /// a read as the only evidence, and only conclusive once the read reached the end of the diary.
+    /// a read as the only evidence, and only once the read reached the end of the diary.
     /// An account whose history outgrows the page budget stops propagating deletions.
     /// <para>
     /// Pages run by last change, so an entry on a page not yet read that the person edits meanwhile moves
@@ -459,7 +466,17 @@ public class MyFitnessPalConnectorService
         if (missing is null or { Count: 0 })
             return missing is not null;
 
-        var second = await FetchDiaryAsync(config, clock, from, walkToEnd: true, cancellationToken);
+        DiaryRead? second = null;
+        try
+        {
+            second = await FetchDiaryAsync(config, clock, from, walkToEnd: true, cancellationToken);
+        }
+        catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
+        {
+            // The first read is stored, so this does not fail the run.
+            _logger.LogWarning(ex, "[{ConnectorSource}] The second read of the diary failed", ConnectorSource);
+        }
+
         if (second is not { CoversDiary: true })
         {
             _logger.LogWarning(
