@@ -428,6 +428,49 @@ public class TrackersController : ControllerBase, IWriteScopedController
     }
 
     /// <summary>
+    /// Correct which definition a running or completed instance is of, and its notes. The new
+    /// definition must have the category and the mode of the old one.
+    /// </summary>
+    [HttpPut("instances/{id:guid}")]
+    [RequireDeclaredWriteScope]
+    [Authorize]
+    [RemoteCommand(Invalidates = ["GetActiveInstances", "GetInstanceHistory"])]
+    [ProducesResponseType(typeof(TrackerInstanceDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<TrackerInstanceDto>> CorrectInstance(
+        Guid id,
+        [FromBody] CorrectTrackerInstanceRequest request
+    )
+    {
+        var correction = await _trackers.CorrectInstanceAsync(
+            id,
+            request.DefinitionId,
+            request.StartNotes,
+            request.CompletionNotes,
+            HttpContext.RequestAborted
+        );
+
+        return correction.Outcome switch
+        {
+            TrackerCorrectionOutcome.NotFound => NotFound(),
+            TrackerCorrectionOutcome.DefinitionNotFound =>
+                Problem(detail: "Definition not found", statusCode: StatusCodes.Status404NotFound, title: "Not Found"),
+            TrackerCorrectionOutcome.CannotMove => this.BadRequestProblem(correction.Invalid!),
+            TrackerCorrectionOutcome.NotCompleted =>
+                this.BadRequestProblem("A running instance has no completion notes"),
+            TrackerCorrectionOutcome.AlreadyRunning =>
+                Problem(detail: "That tracker is already running. Complete it first.",
+                    statusCode: StatusCodes.Status409Conflict, title: "Conflict"),
+            TrackerCorrectionOutcome.MovedElsewhere =>
+                Problem(detail: "This run was changed while you edited it. Try again.",
+                    statusCode: StatusCodes.Status409Conflict, title: "Conflict"),
+            _ => Ok(TrackerInstanceDto.From(correction.Corrected!, UtcNow)),
+        };
+    }
+
+    /// <summary>
     /// Acknowledge a tracker notification. <c>SnoozeMins</c> is stored on the instance and
     /// broadcast to the tenant's clients; the alert-engine side is a plain acknowledgement of
     /// the managed rules' open excursions — re-notification is the threshold ladder's and
@@ -940,6 +983,17 @@ public class ReplacedRunRequest
     public CompletionReason Reason { get; set; }
 
     public ReplacedRunReason ToReason() => new(InstanceId, Reason);
+}
+
+/// <summary>A run's definition and notes, applied as posted: null or blank notes clear the stored ones.</summary>
+public class CorrectTrackerInstanceRequest
+{
+    [Required]
+    public Guid DefinitionId { get; set; }
+    public string? StartNotes { get; set; }
+
+    /// <summary>For a completed run only.</summary>
+    public string? CompletionNotes { get; set; }
 }
 
 public class CompleteTrackerInstanceRequest

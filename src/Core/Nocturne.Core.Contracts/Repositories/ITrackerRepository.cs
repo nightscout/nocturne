@@ -131,6 +131,19 @@ public interface ITrackerRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Sets which definition a run is of, and its notes; its times, its reason and what started or
+    /// completed it stay. Call it under the locks of the definition it leaves and the one it joins
+    /// (<see cref="ExecuteUnderDefinitionLockAsync{T}"/>).
+    /// </summary>
+    /// <returns>The run as stored, or null when there is none.</returns>
+    Task<TrackerInstance?> CorrectInstanceAsync(
+        Guid instanceId,
+        Guid definitionId,
+        string? startNotes,
+        string? completionNotes,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The running instances, of any definition, whose <see cref="TrackerInstance.StartTreatmentId"/>
     /// is one of <paramref name="startTreatmentIds"/>.
     /// </summary>

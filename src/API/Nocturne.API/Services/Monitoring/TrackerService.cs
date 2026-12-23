@@ -94,6 +94,15 @@ public interface ITrackerService
         CancellationToken ct);
 
     /// <summary>
+    /// Corrects which definition a run is of, and its notes, then broadcasts the run. Its times stay, so
+    /// a running one's reminders are the new definition's, measured from when the run started and
+    /// was recorded. The device events its start and completion recorded are records of their own and
+    /// are not changed.
+    /// </summary>
+    Task<TrackerCorrection> CorrectInstanceAsync(
+        Guid id, Guid definitionId, string? startNotes, string? completionNotes, CancellationToken ct);
+
+    /// <summary>
     /// Records the acknowledgement and snooze on the instance, acknowledges the open excursions of the
     /// definition's managed alert rules so the alert surface agrees, then broadcasts the run.
     /// </summary>
@@ -144,6 +153,31 @@ public enum TrackerCompletionOutcome
 
 /// <param name="Completed">The completed run, when <paramref name="Outcome"/> is Completed.</param>
 public sealed record TrackerCompletion(TrackerCompletionOutcome Outcome, TrackerInstance? Completed = null);
+
+/// <summary>How a correction of a run ended. Only <see cref="Corrected"/> stores anything.</summary>
+public enum TrackerCorrectionOutcome
+{
+    Corrected,
+    NotFound,
+    DefinitionNotFound,
+
+    /// <summary><see cref="TrackerInstance.CannotMoveTo"/> refuses the definition.</summary>
+    CannotMove,
+
+    /// <summary>A running run has no completion to have notes on.</summary>
+    NotCompleted,
+
+    /// <summary>The run is running, and so is one of the Duration definition it would join.</summary>
+    AlreadyRunning,
+
+    /// <summary>Another writer changed which definition the run is of since it was read.</summary>
+    MovedElsewhere,
+}
+
+/// <param name="Corrected">The run as stored, when <paramref name="Outcome"/> is Corrected.</param>
+/// <param name="Invalid">Why the definition was refused, when <paramref name="Outcome"/> is CannotMove.</param>
+public sealed record TrackerCorrection(
+    TrackerCorrectionOutcome Outcome, TrackerInstance? Corrected = null, string? Invalid = null);
 
 /// <inheritdoc />
 public sealed class TrackerService(
@@ -387,6 +421,60 @@ public sealed class TrackerService(
 
         await broadcast.BroadcastTrackerUpdateAsync(TrackerRealtimeAction.Complete, TrackerInstanceDto.From(completed, UtcNow));
         return new TrackerCompletion(TrackerCompletionOutcome.Completed, completed);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Holds the lock of the definition the run leaves too: a start there that had read the run would
+    /// otherwise complete it after it moved. The two are taken in one order, so two moves that cross
+    /// do not deadlock.
+    /// </remarks>
+    public async Task<TrackerCorrection> CorrectInstanceAsync(
+        Guid id, Guid definitionId, string? startNotes, string? completionNotes, CancellationToken ct)
+    {
+        if (await repository.GetInstanceByIdAsync(id, ct) is not { } existing)
+            return new TrackerCorrection(TrackerCorrectionOutcome.NotFound);
+        if (await repository.GetDefinitionByIdAsync(definitionId, ct) is not { } definition)
+            return new TrackerCorrection(TrackerCorrectionOutcome.DefinitionNotFound);
+        if (existing.CannotMoveTo(definition) is { } invalid)
+            return new TrackerCorrection(TrackerCorrectionOutcome.CannotMove, Invalid: invalid);
+
+        startNotes = string.IsNullOrWhiteSpace(startNotes) ? null : startNotes;
+        completionNotes = string.IsNullOrWhiteSpace(completionNotes) ? null : completionNotes;
+
+        Guid[] locks = [.. new[] { existing.DefinitionId, definitionId }.Distinct().Order()];
+        var result = await repository.ExecuteUnderDefinitionLockAsync(
+            locks[0],
+            (outer, token) => locks.Length == 1
+                ? CorrectAsync(outer, token)
+                : outer.ExecuteUnderDefinitionLockAsync(locks[1], CorrectAsync, StandsWithoutCheck, token),
+            StandsWithoutCheck,
+            ct);
+        if (result.Corrected is not { } corrected)
+            return result;
+
+        logger.LogInformation("Corrected tracker instance {Id}, now of definition {DefinitionId}", id, definitionId);
+        await broadcast.BroadcastTrackerUpdateAsync(TrackerRealtimeAction.Update, TrackerInstanceDto.From(corrected, UtcNow));
+        return result;
+
+        static bool StandsWithoutCheck(TrackerCorrection attempt) => attempt.Corrected is null;
+
+        async Task<TrackerCorrection> CorrectAsync(ITrackerRepository tx, CancellationToken token)
+        {
+            if (await tx.GetInstanceByIdAsync(id, token) is not { } run)
+                return new TrackerCorrection(TrackerCorrectionOutcome.NotFound);
+            if (run.DefinitionId != existing.DefinitionId)
+                return new TrackerCorrection(TrackerCorrectionOutcome.MovedElsewhere);
+            if (run.IsActive && completionNotes is not null)
+                return new TrackerCorrection(TrackerCorrectionOutcome.NotCompleted);
+            if (run.IsActive && run.DefinitionId != definitionId && definition.Mode == TrackerMode.Duration
+                && (await tx.GetActiveInstancesForDefinitionAsync(definitionId, token)).Count > 0)
+                return new TrackerCorrection(TrackerCorrectionOutcome.AlreadyRunning);
+
+            return await tx.CorrectInstanceAsync(id, definitionId, startNotes, completionNotes, token) is { } stored
+                ? new TrackerCorrection(TrackerCorrectionOutcome.Corrected, stored)
+                : new TrackerCorrection(TrackerCorrectionOutcome.NotFound);
+        }
     }
 
     /// <inheritdoc />

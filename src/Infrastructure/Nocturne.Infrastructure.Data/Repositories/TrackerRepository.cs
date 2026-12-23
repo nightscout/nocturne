@@ -456,6 +456,30 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
     }
 
     /// <inheritdoc />
+    /// <remarks>A tracked save, so the change is audited and writes only the columns that differ.</remarks>
+    public virtual async Task<TrackerInstance?> CorrectInstanceAsync(
+        Guid instanceId,
+        Guid definitionId,
+        string? startNotes,
+        string? completionNotes,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await using var lease = await OpenAsync(cancellationToken);
+        var db = lease.Context;
+        if (await db.TrackerInstances.FirstOrDefaultAsync(i => i.Id == instanceId, cancellationToken) is not { } row)
+            return null;
+
+        row.DefinitionId = definitionId;
+        row.StartNotes = startNotes;
+        row.CompletionNotes = completionNotes;
+        if (await db.SaveChangesAsync(cancellationToken) > 0)
+            await lease.WroteAsync(_changes, typeof(TrackerInstance));
+
+        return await InstanceByIdAsync(db, instanceId, cancellationToken);
+    }
+
+    /// <inheritdoc />
     public virtual async Task<IReadOnlyList<TrackerInstance>> GetRunningStartedByAsync(
         IReadOnlyCollection<string> startTreatmentIds,
         CancellationToken cancellationToken = default
