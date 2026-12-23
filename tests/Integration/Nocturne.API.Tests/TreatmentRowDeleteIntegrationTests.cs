@@ -47,6 +47,12 @@ public class TreatmentRowDeleteIntegrationTests(ApiIntegrationTestFixture fixtur
         (await AuthenticatedClient.DeleteAsync($"/api/v4/{route}/{row}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         log.DeletedTreatments.Should().Equal(held);
+
+        log.Clear();
+        (await AuthenticatedClient.PostAsync($"/api/v4/{route}/{row}/restore", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        log.DeletedTreatments.Should().BeEmpty();
+        log.Sent.Should().Contain(body => body.Contains($"\"_id\":\"{held}\""), "a client that dropped the treatment holds it again");
     }
 
     [Theory]

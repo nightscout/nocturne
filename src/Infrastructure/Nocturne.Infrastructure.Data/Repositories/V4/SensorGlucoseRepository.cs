@@ -838,7 +838,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
 
         return await ServeForEntriesAsync(ctx, [.. entities
             .Select(e => (Reading: ToDomain(e), e.DeletedAt, e.Moved))
-            .Select(r => new HistoryRecord<SensorGlucose>(r.Reading, r.DeletedAt is not null || !r.Reading.IsTrusted()) { Moved = r.Moved })], ct);
+            .Select(r => new HistoryRecord<SensorGlucose>(r.Reading, r.DeletedAt is not null || !r.Reading.IsTrusted()) { Moved = r.DeletedAt is not null && r.Moved })], ct);
     }
 
     /// <inheritdoc />

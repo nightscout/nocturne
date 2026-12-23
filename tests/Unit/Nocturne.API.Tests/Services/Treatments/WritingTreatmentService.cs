@@ -72,8 +72,8 @@ internal static class WritingTreatmentService
             NullLogger<TreatmentService>.Instance,
             new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
             hiddenCopies: hiddenCopies,
-            deletes: contexts is null
+            rowChanges: contexts is null
                 ? null
-                : new ServedTreatmentDeletes(projection, events, NullLogger<ServedTreatmentDeletes>.Instance));
+                : new ServedRowChanges(projection, events, Mock.Of<IServiceProvider>(), NullLogger<ServedRowChanges>.Instance));
     }
 }

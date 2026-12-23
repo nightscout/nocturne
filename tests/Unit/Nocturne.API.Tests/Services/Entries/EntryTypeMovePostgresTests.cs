@@ -7,6 +7,7 @@ using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
@@ -36,6 +37,7 @@ public class EntryTypeMovePostgresTests(EntryTypeMovePostgresTests.Database data
     private readonly Guid _tenant = Guid.NewGuid();
     private readonly AuditContext _person = new() { SubjectId = Guid.NewGuid(), AuthType = "Session", SubjectName = "editor" };
     private readonly List<string> _events = [];
+    private bool _failDelete;
 
     private NocturneDbContext Context() =>
         TestContexts.Context(
@@ -52,7 +54,8 @@ public class EntryTypeMovePostgresTests(EntryTypeMovePostgresTests.Database data
 
         var events = new Mock<IDataEventSink<Entry>>();
         events.Setup(e => e.OnDeletedAsync(It.IsAny<Entry?>(), It.IsAny<CancellationToken>()))
-            .Callback((Entry? e, CancellationToken _) => _events.Add($"delete {e!.Type}")).Returns(Task.CompletedTask);
+            .Callback((Entry? e, CancellationToken _) => _events.Add($"delete {e!.Type}"))
+            .Returns(() => _failDelete ? throw new InvalidOperationException("lost") : Task.CompletedTask);
         events.Setup(e => e.OnCreatedAsync(It.IsAny<IReadOnlyList<Entry>>(), It.IsAny<CancellationToken>()))
             .Callback((IReadOnlyList<Entry> es, CancellationToken _) => _events.AddRange(es.Select(e => $"create {e.Type}"))).Returns(Task.CompletedTask);
         events.Setup(e => e.OnUpdatedAsync(It.IsAny<Entry>(), It.IsAny<CancellationToken>()))
@@ -260,7 +263,39 @@ public class EntryTypeMovePostgresTests(EntryTypeMovePostgresTests.Database data
         left.Moved.Should().BeTrue();
         (await MeterRowsAsync()).Should().ContainSingle().Which.Should().Match<MeterGlucoseEntity>(
             m => m.Mgdl == 140 && m.SysUpdatedAt >= left.SysUpdatedAt);
-        _events.Should().Equal(changes ? ["delete sgv", "update mbg"] : ["delete sgv"]);
+        _events.Should().Equal(["delete sgv", "update mbg"], "a client told to drop the id is told of the reading that holds it");
+    }
+
+    [Fact]
+    public async Task A_client_told_of_the_delete_is_told_of_the_reading_though_an_announcement_fails()
+    {
+        var (sensor, meter) = await CreateAsync();
+        var stored = await StoreAsync(sensor, LegacyId);
+        _failDelete = true;
+
+        var move = () => meter.MoveHereAsync(Meter(stored), null, [sensor.Retirement(stored.Id)], WriteOrigin.Live);
+
+        var thrown = (await move.Should().ThrowAsync<InvalidOperationException>()).Which;
+        CommittedWrite.TryGet<BulkWrite<MeterGlucose>>(thrown, out var committed).Should().BeTrue("the move stands");
+        committed!.Created.Should().ContainSingle();
+        _events.Should().Equal("delete sgv", "create mbg");
+    }
+
+    /// <summary>An older version beside this one restores the row and does not know the mark.</summary>
+    [Fact]
+    public async Task A_live_row_still_marked_moved_is_no_moved_row_to_history()
+    {
+        var (sensor, meter) = await CreateAsync();
+        var readings = await StoreAsync(sensor, LegacyId);
+        var checks = await meter.CreateAsync(new MeterGlucose { Timestamp = At, Mgdl = 90 }, WriteOrigin.Live);
+        await using (var db = Context())
+        {
+            await db.SensorGlucose.Where(r => r.Id == readings.Id).ExecuteUpdateAsync(s => s.SetProperty(r => r.Moved, true));
+            await db.MeterGlucose.Where(r => r.Id == checks.Id).ExecuteUpdateAsync(s => s.SetProperty(r => r.Moved, true));
+        }
+
+        (await sensor.GetCanonicalModifiedSinceAsync(0, 10)).Should().OnlyContain(r => !r.Moved);
+        (await meter.GetModifiedSinceAsync(0, 10)).Should().OnlyContain(r => !r.Moved);
     }
 
     [Fact]

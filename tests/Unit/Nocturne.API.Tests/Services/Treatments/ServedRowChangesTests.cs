@@ -24,7 +24,7 @@ namespace Nocturne.API.Tests.Services.Treatments;
 /// </summary>
 [Trait("Category", "Unit")]
 [Trait("Category", "Deduplication")]
-public sealed class ServedTreatmentDeletesTests : IDisposable
+public sealed class ServedRowChangesTests : IDisposable
 {
     private static readonly Guid TenantId = Guid.Parse("00000000-0000-0000-0000-000000000001");
     private static readonly DateTimeOffset At = new(2026, 3, 14, 12, 0, 0, TimeSpan.Zero);
@@ -43,11 +43,11 @@ public sealed class ServedTreatmentDeletesTests : IDisposable
     private readonly CarbIntakeRepository _carbs;
     private readonly NoteRepository _notes;
     private readonly IV4ToLegacyProjectionService _projection;
-    private readonly ServedTreatmentDeletes _deletes;
+    private readonly ServedRowChanges _changes;
     private readonly ITreatmentService _service;
     private int _uploads;
 
-    public ServedTreatmentDeletesTests()
+    public ServedRowChangesTests()
     {
         var broadcast = new Mock<ISignalRBroadcastService>();
         broadcast.Setup(b => b.BroadcastStorageCreateAsync("treatments", It.IsAny<object>()))
@@ -89,7 +89,7 @@ public sealed class ServedTreatmentDeletesTests : IDisposable
                 boluses: _boluses, carbIntakes: _carbs, bgChecks: checks, notes: _notes, deviceEvents: events,
                 tempBasals: tempBasals, bolusCalculations: calculations),
             foods.Object, _contexts, NullLogger<V4ToLegacyProjectionService>.Instance);
-        _deletes = new ServedTreatmentDeletes(_projection, sink, NullLogger<ServedTreatmentDeletes>.Instance);
+        _changes = new ServedRowChanges(_projection, sink, Mock.Of<IServiceProvider>(), NullLogger<ServedRowChanges>.Instance);
         _service = WritingTreatmentService.Over(
             decomposer, tempBasals, _boluses, _carbs, checks, _notes, events, calculations, _contexts, foods.Object, sink, hiddenCopies);
     }
@@ -188,7 +188,7 @@ public sealed class ServedTreatmentDeletesTests : IDisposable
     [Fact]
     public async Task A_long_time_range_takes_every_treatment_from_clients()
     {
-        const int count = ServedTreatmentDeletes.RowsPerRead + 50;
+        const int count = ServedRowChanges.RowsPerRead + 50;
         await UploadAsync([.. Enumerable.Range(0, count).Select(i => Dose("Carb Correction", First, minutes: -10 * i))]);
 
         await _service.DeleteTreatmentsAsync(Window(At.AddYears(-1), At.AddMinutes(1)));
@@ -387,13 +387,66 @@ public sealed class ServedTreatmentDeletesTests : IDisposable
         await HoldsWhatReadsServeAsync(1);
     }
 
+    [Theory]
+    [InlineData("Correction Bolus", null)]
+    [InlineData("Correction Bolus", "before lunch")]
+    [InlineData("Meal Bolus", null)]
+    public async Task A_bolus_deleted_and_restored_is_what_clients_hold_again(string eventType, string? notes)
+    {
+        var dose = Dose(eventType, First);
+        dose.Notes = notes;
+        await UploadAsync(dose);
+        var before = _v3.ToDictionary();
+        var bolus = await SingleIdAsync(db => db.Boluses.Select(b => b.Id));
+
+        await DeleteAsync(typeof(Bolus), bolus, () => _boluses.DeleteAsync(bolus, WriteOrigin.Live));
+        await DeleteAsync(typeof(Bolus), bolus, () => _boluses.RestoreAsync(bolus, WriteOrigin.Live));
+
+        await HoldsWhatReadsServeAsync(1);
+        _v3.Keys.Should().Equal(before.Keys);
+        Held().Sum(t => t.Insulin ?? 0).Should().Be(2.35);
+    }
+
+    [Fact]
+    public async Task A_restored_group_is_held_once()
+    {
+        await UploadAsync(Dose("Correction Bolus", First));
+        await UploadAsync(Dose("Correction Bolus", Second));
+        Guid shown;
+        await using (var db = await _contexts.CreateAsync())
+            shown = await db.Boluses.Where(b => !b.IsDuplicate).Select(b => b.Id).SingleAsync();
+
+        await DeleteAsync(typeof(Bolus), shown, () => _boluses.DeleteAsync(shown, WriteOrigin.Live));
+        await HoldsWhatReadsServeAsync(0);
+        await DeleteAsync(typeof(Bolus), shown, () => _boluses.RestoreAsync(shown, WriteOrigin.Live));
+
+        await HoldsWhatReadsServeAsync(1);
+    }
+
+    /// <summary>The copy is stored after the delete read what clients hold, and it is what the delete promotes.</summary>
+    [Fact]
+    public async Task A_copy_stored_while_a_delete_is_under_way_is_sent()
+    {
+        await UploadAsync(Dose("Correction Bolus", First));
+        var bolus = await SingleIdAsync(db => db.Boluses.Select(b => b.Id));
+
+        await DeleteAsync(typeof(Bolus), bolus, async () =>
+        {
+            var copy = Dose("Correction Bolus", Second);
+            await _service.CreateTreatmentsAsync([copy]);
+            await _boluses.InvalidateAsync([], [bolus], WriteOrigin.Live);
+        });
+
+        await HoldsWhatReadsServeAsync(1);
+    }
+
     private IEnumerable<RecordTypeChange> LiveChanges() =>
         _published.Batches.SelectMany(b => b.Changes).Where(c => c.Origin == WriteOrigin.Live);
 
     private string Id(string eventType) => Held().Single(t => t.EventType == eventType).Id!;
 
     private Task DeleteAsync(Type model, Guid id, Func<Task> delete) =>
-        _deletes.AnnounceAsync([new StoredTreatmentRow(model, id)], async () =>
+        _changes.AnnounceAsync(() => Task.FromResult<IReadOnlyCollection<StoredTreatmentRow>>([new StoredTreatmentRow(model, id)]), async () =>
         {
             await delete();
             return true;

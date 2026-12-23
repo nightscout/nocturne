@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Runtime.ExceptionServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.Logging;
@@ -1432,7 +1433,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             ct);
 
         return entities
-            .Select(e => new HistoryRecord<TModel>(ToDomain(e), e.DeletedAt is not null) { Moved = e is IMovedRow { Moved: true } })
+            .Select(e => new HistoryRecord<TModel>(ToDomain(e), e.DeletedAt is not null) { Moved = e.DeletedAt is not null && e is IMovedRow { Moved: true } })
             .ToList();
     }
 
@@ -1984,9 +1985,11 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         await using var ctx = await ContextFactory.CreateAsync(ct);
         List<RecordRetirement> retiring = [.. from.Cast<RecordRetirement>()];
         List<Guid> promoted = [];
+        var retiredAny = false;
         var (upserts, update) = await ctx.ExecuteInTransactionJudgedByCommitAsync<(UpsertSplit? Upserts, RowUpdate? Update)>(
             async token =>
             {
+                retiredAny = false;
                 await BeginBulkWriteAsync(ctx, token);
                 foreach (var row in retiring)
                 {
@@ -2008,8 +2011,10 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                 {
                     foreach (var row in retiring)
                     {
-                        if (await row.RetireAsync(ctx, token) is { } retiredAt)
-                            await StampNoEarlierAsync(ctx, written, retiredAt, token);
+                        if (await row.RetireAsync(ctx, token) is not { } retiredAt)
+                            continue;
+                        retiredAny = true;
+                        await StampNoEarlierAsync(ctx, written, retiredAt, token);
                     }
                 }
 
@@ -2018,16 +2023,68 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             standsWithoutCheck: _ => false,
             ct: ct);
 
-        if (update is null && upserts is not { } stored)
+        if (update is null && upserts is null)
             return new BulkWrite<TModel>([], skippedDeleted: 1);
 
+        // Committed: a client told of a retirement is told of the reading, whatever fails between or cancels.
+        ExceptionDispatchInfo? failed = null;
         foreach (var row in retiring)
-            await row.AnnounceAsync(ctx, origin, ct);
-        if (upserts is { } byKey)
-            return await AnnounceAsync(byKey, promoted, origin, ct);
+        {
+            try
+            {
+                await row.AnnounceAsync(ctx, origin, CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                failed ??= ExceptionDispatchInfo.Capture(ex);
+            }
+        }
 
-        var updated = await AnnounceAsync(update!, origin, ct);
-        return new BulkWrite<TModel>([updated], skippedDeleted: 0) { Updated = [updated] };
+        var written = await AnnounceMovedAsync(upserts, update, promoted, retiredAny, origin);
+        if (failed is not null)
+        {
+            CommittedWrite.Attach(failed.SourceException, written);
+            failed.Throw();
+        }
+
+        return written;
+    }
+
+    /// <summary>
+    /// Announces the reading of a move. One the write left as it was is announced as an update when a row was
+    /// <paramref name="retired"/>: clients were just told to drop its id.
+    /// </summary>
+    private async Task<BulkWrite<TModel>> AnnounceMovedAsync(
+        UpsertSplit? upserts, RowUpdate? update, List<Guid> promoted, bool retired, WriteOrigin origin)
+    {
+        BulkWrite<TModel> written;
+        List<TEntity> silent;
+        if (upserts is { } byKey)
+        {
+            written = await AnnounceAsync(byKey, promoted, origin, CancellationToken.None);
+            silent = [.. byKey.Unchanged, .. byKey.UpdatedInPlace.Except(byKey.MateriallyChanged)];
+        }
+        else
+        {
+            var updated = ToDomain(update!.Entity);
+            written = new BulkWrite<TModel>([updated], skippedDeleted: 0) { Updated = [updated] };
+            silent = update.MateriallyChanged ? [] : [update.Entity];
+        }
+
+        try
+        {
+            if (update is not null)
+                await AnnounceAsync(update, origin, CancellationToken.None);
+            if (retired && silent.Count > 0)
+                await RaiseBroadcastAsync([], [.. silent.Select(ToDomain)], [], origin, CancellationToken.None, hidden: HiddenCopies(silent));
+        }
+        catch (Exception ex)
+        {
+            CommittedWrite.Attach(ex, written);
+            throw;
+        }
+
+        return written;
     }
 
     private static async Task StampNoEarlierAsync(

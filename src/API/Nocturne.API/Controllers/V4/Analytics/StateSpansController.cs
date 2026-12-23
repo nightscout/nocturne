@@ -466,8 +466,8 @@ public class StateSpansController : ControllerBase
         if (missingScope is not null)
             return this.ForbiddenForScope(missingScope);
 
-        var deleted = await this.AnnouncingTreatmentDeleteAsync(
-            typeof(StateSpan), existing.RecordId,
+        var deleted = await this.AnnouncingRowsAsync(
+            typeof(StateSpan), existing.RecordId is { } row ? [row] : [],
             () => _stateSpanService.DeleteStateSpanAsync(id, WriteOrigin.Live, cancellationToken), cancellationToken);
         if (deleted.Count == 0)
             return NotFound();
@@ -504,7 +504,9 @@ public class StateSpansController : ControllerBase
 
         try
         {
-            var restored = await _stateSpanService.RestoreStateSpanAsync(rowId, WriteOrigin.Live, cancellationToken);
+            var restored = await this.AnnouncingRowsAsync(
+                typeof(StateSpan), [rowId],
+                () => _stateSpanService.RestoreStateSpanAsync(rowId, WriteOrigin.Live, cancellationToken), cancellationToken);
             return Ok(restored);
         }
         catch (KeyNotFoundException)
@@ -543,7 +545,9 @@ public class StateSpansController : ControllerBase
         if (missingScope is not null)
             return this.ForbiddenForScope(missingScope);
 
-        var result = await _stateSpanService.BulkRestoreStateSpansAsync(deleted.Keys, WriteOrigin.Live, cancellationToken);
+        var result = await this.AnnouncingRowsAsync(
+            typeof(StateSpan), [.. deleted.Keys],
+            () => _stateSpanService.BulkRestoreStateSpansAsync(deleted.Keys, WriteOrigin.Live, cancellationToken), cancellationToken);
         return Ok(new StateSpanBulkRestoreResult
         {
             Restored = result.Restored,

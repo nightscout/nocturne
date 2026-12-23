@@ -25,7 +25,7 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// planning auto-prepare is there to save.
 /// </para>
 /// </remarks>
-internal static class ArrayFilterPlans
+public static class ArrayFilterPlans
 {
     /// <summary>
     /// The shortest list worth a plan of its own. PostgreSQL hashes an <c>= ANY</c> array from nine
@@ -50,7 +50,7 @@ internal static class ArrayFilterPlans
     /// there it does nothing.
     /// </summary>
     /// <exception cref="InvalidOperationException">No transaction is open on a PostgreSQL context.</exception>
-    public static Task PlanForEachArrayAsync(this NocturneDbContext ctx, int longestList, CancellationToken ct)
+    internal static Task PlanForEachArrayAsync(this NocturneDbContext ctx, int longestList, CancellationToken ct)
     {
         if (longestList < HashedArrayLength || !ctx.Database.IsNpgsql())
             return Task.CompletedTask;
@@ -64,7 +64,7 @@ internal static class ArrayFilterPlans
     /// <paramref name="read"/>, in a transaction planned for its values when <paramref name="longestList"/> is
     /// at least <see cref="HashedArrayLength"/>, and else outside one.
     /// </summary>
-    public static async Task<T> ReadPlannedForAsync<T>(
+    internal static async Task<T> ReadPlannedForAsync<T>(
         this NocturneDbContext ctx, int longestList, Func<CancellationToken, Task<T>> read, CancellationToken ct)
     {
         if (longestList < HashedArrayLength)
@@ -78,7 +78,7 @@ internal static class ArrayFilterPlans
     }
 
     /// <summary>
-    /// <paramref name="read"/>, a duplicate lookup, in a transaction of its own planned for its values when
+    /// <paramref name="read"/>, a lookup by an id list, in a transaction of its own planned for its values when
     /// <paramref name="longestList"/> is at least <see cref="PlannedLookupLength"/>. A transaction already open
     /// keeps the plan setting its owner chose: a <c>SET LOCAL</c> here would outlast the lookup and apply to
     /// every later statement in it.

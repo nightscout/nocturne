@@ -1,52 +1,65 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Infrastructure;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Treatments;
 
 /// <summary>
-/// Tells v1 and v3 clients what a delete that names stored rows, not one treatment, changed of the treatments reads
-/// serve: a pull, a time range, a v4 delete. A row need not be a treatment of its own. It can be a copy another
-/// source's record is served in place of, half of a meal, or a treatment's Note, so what clients hold is read before
-/// the delete and again after it, and the difference is sent.
+/// Tells v1 and v3 clients what a delete or restore that names stored rows, not one treatment, changed of the
+/// treatments reads serve: a pull, a time range, a v4 delete or restore. A row need not be a treatment of its own. It
+/// can be a copy another source's record is served in place of, half of a meal, or a treatment's Note, so what clients
+/// hold is read before the write and again after it, and the difference is sent.
 /// </summary>
 /// <remarks>
+/// <para>
 /// Write-back is told nothing of a treatment that takes a deleted one's place, since no one wrote it
 /// (<see cref="IDataEventSink{T}.OnServedChangedAsync"/>).
+/// </para>
+/// <para>
+/// The events go to every client of the tenant, so a history-clamped caller's reads are made as no one
+/// (<see cref="TenantJobScope"/>): a copy its clamp hides can be what is served now. Nothing read is answered.
+/// </para>
 /// </remarks>
-internal sealed class ServedTreatmentDeletes(
-    IV4ToLegacyProjectionService projection, IDataEventSink<Treatment> events, ILogger<ServedTreatmentDeletes> logger)
+internal sealed class ServedRowChanges(
+    IV4ToLegacyProjectionService projection, IDataEventSink<Treatment> events, IServiceProvider services,
+    ILogger<ServedRowChanges> logger)
 {
     /// <summary>Rows whose treatments are read together.</summary>
     internal const int RowsPerRead = 1_000;
+
+    /// <summary>The audit actor of the reads made for a history-clamped caller.</summary>
+    private const string Actor = "treatment-row-changes";
 
     /// <summary>A stored double can be NaN or infinite, which the default options refuse to write.</summary>
     private static readonly JsonSerializerOptions AnyNumber =
         new() { NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals };
 
     /// <summary>
-    /// Runs <paramref name="delete"/>, a live delete of <paramref name="rows"/>, and sends what it changed, whatever
-    /// ended it: a delete can fail after its commit. Rows of a type no treatment is served from are left out. When what
-    /// clients hold cannot be read, before or after, nothing is sent and the delete stands: a guess could take a dose
-    /// that a copy still serves from a client.
+    /// Runs <paramref name="write"/>, a live delete or restore of <paramref name="rows"/>, and sends what it changed,
+    /// whatever ended it: it can fail after its commit. Rows of a type no treatment is served from are left out. When
+    /// what clients hold cannot be read, before or after, nothing is sent and the write stands: a guess could take a
+    /// dose that a copy still serves from a client.
     /// </summary>
     public async Task<T> AnnounceAsync<T>(
-        IEnumerable<StoredTreatmentRow> rows, Func<Task<T>> delete, CancellationToken ct)
+        Func<Task<IReadOnlyCollection<StoredTreatmentRow>>> rows, Func<Task<T>> write, CancellationToken ct)
     {
         var before = await ReadAsync(
-            async () =>
+            async projection =>
             {
                 List<ServedRows> served = [];
-                foreach (var chunk in rows.Where(r => LegacyTreatmentTables.Models.Contains(r.Model)).Distinct().Chunk(RowsPerRead))
+                foreach (var chunk in (await rows()).Where(r => LegacyTreatmentTables.Models.Contains(r.Model)).Distinct().Chunk(RowsPerRead))
                     served.Add(await projection.GetServedAroundAsync(chunk, ct));
                 return served;
             },
             []);
         try
         {
-            return await delete();
+            return await write();
         }
         finally
         {
@@ -58,11 +71,11 @@ internal sealed class ServedTreatmentDeletes(
     private async Task SendChangesAsync(IReadOnlyList<ServedRows> before)
     {
         var after = await ReadAsync(
-            async () =>
+            async projection =>
             {
                 List<Treatment> served = [];
                 foreach (var around in before)
-                    served.AddRange(await projection.GetServedFromAsync(around.Rows, CancellationToken.None));
+                    served.AddRange(await projection.GetServedNowAsync(around, CancellationToken.None));
                 return ById(served);
             },
             null);
@@ -84,15 +97,19 @@ internal sealed class ServedTreatmentDeletes(
 
     private static string Json(Treatment treatment) => JsonSerializer.Serialize(treatment, AnyNumber);
 
-    private async Task<T> ReadAsync<T>(Func<Task<T>> read, T failed)
+    private async Task<T> ReadAsync<T>(Func<IV4ToLegacyProjectionService, Task<T>> read, T failed)
     {
         try
         {
-            return await read();
+            if (services.GetService<ICategoryReadContext>() is not { IsHistoryClamped: true })
+                return await read(projection);
+
+            await using var job = TenantJobScope.Open(services, services.GetRequiredService<ITenantAccessor>().Context, Actor);
+            return await read(job.ServiceProvider.GetRequiredService<IV4ToLegacyProjectionService>());
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
-            logger.LogWarning(ex, "The treatments a delete changes could not be read, so clients are not told of it");
+            logger.LogWarning(ex, "The treatments a write changes could not be read, so clients are not told of it");
             return failed;
         }
     }

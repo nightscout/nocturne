@@ -289,9 +289,9 @@ public class DeviceEventController(
             return refusal;
 
         var repository = (IDeviceEventRepository)Repository;
-        var stored = await repository.FindBySyncIdentifierAsync(dataSource, syncIdentifier, ct);
-        var deleted = await this.AnnouncingTreatmentDeleteAsync(
-            typeof(DeviceEvent), stored?.Id,
+        var deleted = await this.AnnouncingRowsAsync(
+            typeof(DeviceEvent),
+            async () => await repository.FindBySyncIdentifierAsync(dataSource, syncIdentifier, ct) is { } stored ? [stored.Id] : [],
             () => repository.DeleteBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct), ct);
         return deleted > 0 ? NoContent() : NotFound();
     }

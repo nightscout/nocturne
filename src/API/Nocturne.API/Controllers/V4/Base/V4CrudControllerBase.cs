@@ -214,7 +214,7 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     {
         try
         {
-            await this.AnnouncingTreatmentDeleteAsync<bool>(typeof(TModel), id, async () =>
+            await this.AnnouncingRowsAsync(typeof(TModel), [id], async () =>
             {
                 await Repository.DeleteAsync(id, WriteOrigin.Live, ct);
                 return true;
@@ -283,7 +283,8 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     {
         try
         {
-            var restored = await Repository.RestoreAsync(id, WriteOrigin.Live, ct);
+            var restored = await this.AnnouncingRowsAsync(
+                typeof(TModel), [id], () => Repository.RestoreAsync(id, WriteOrigin.Live, ct), ct);
             TenantCacheWriteFootprint.Of(HttpContext)?.Add(restored.Timestamp);
             await OnAfterRestoreAsync(restored, ct);
             await EnrichCommittedAsync([restored], ct);
@@ -320,7 +321,8 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     public virtual async Task<ActionResult<BulkRestoreResult<TModel>>> BulkRestore(
         [FromBody] Guid[] ids, CancellationToken ct = default)
     {
-        var result = await Repository.BulkRestoreAsync(ids, WriteOrigin.Live, ct);
+        var result = await this.AnnouncingRowsAsync(
+            typeof(TModel), ids, () => Repository.BulkRestoreAsync(ids, WriteOrigin.Live, ct), ct);
         TenantCacheWriteFootprint.Of(HttpContext)?.AddRange(result.Restored.Select(r => r.Timestamp));
         await EnrichCommittedAsync([.. result.Restored], ct);
         return Ok(result);

@@ -142,9 +142,9 @@ public class CarbIntakeController(
             return refusal;
 
         var repository = Repository;
-        var stored = await repository.FindBySyncIdentifierAsync(dataSource, syncIdentifier, ct);
-        var deleted = await this.AnnouncingTreatmentDeleteAsync(
-            typeof(CarbIntake), stored?.Id,
+        var deleted = await this.AnnouncingRowsAsync(
+            typeof(CarbIntake),
+            async () => await repository.FindBySyncIdentifierAsync(dataSource, syncIdentifier, ct) is { } stored ? [stored.Id] : [],
             () => repository.DeleteBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct), ct);
         return deleted > 0 ? NoContent() : NotFound();
     }
