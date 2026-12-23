@@ -1126,7 +1126,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         await RefusedImportAsync(seeded, import);
 
         var adopted = (await MadeByMakerAsync(seeded)).Should().ContainSingle().Subject;
-        (await GrantAsync(seeded, adopted)).ExpiresAt.Should().Be(Now.UtcDateTime, "the removal capped it");
+        (await GrantAsync(seeded, adopted)).ExpiresAt.Should().BeNull("a removed member who had no end leaves the credentials they made");
     }
 
     [Fact]
