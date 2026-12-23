@@ -12,7 +12,7 @@ export interface StepPoint {
 /** A length sent in whole minutes can end a span this far short of the next start. */
 const ROUNDED_END_MS = 60_000;
 
-/** `spans`, oldest first, each held to the start of the next where only rounding separates them. */
+/** `spans`, oldest first, each held to the start of the next where a minute or less separates them. */
 export function closeRoundedEnds<S extends TimeSpan>(spans: S[]): S[] {
   return spans.map((span, i) => {
     const gap = (spans[i + 1]?.startMills ?? 0) - span.endMills;
