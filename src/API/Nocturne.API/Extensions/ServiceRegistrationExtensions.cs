@@ -1303,6 +1303,8 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<RelayDeliveryWatch>();
         services.AddScoped<IAlertAcknowledgementService, AlertAcknowledgementService>();
         services.AddScoped<AlertReceiptService>();
+        services.AddScoped<OpenAlertReader>();
+        services.AddScoped<FollowReader>();
         services.AddScoped<IClockAlertActions, ClockAlertActions>();
         services.AddScoped<IAlertSnoozeService, AlertSnoozeService>();
         services.AddScoped<AlertRenotifier>();

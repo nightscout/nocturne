@@ -79,4 +79,16 @@ public class UploaderSnapshotRepository : SyncUpsertRepositoryBase<UploaderSnaps
         var entity = await query.OrderByDescending(e => e.Timestamp).FirstOrDefaultAsync(ct);
         return entity is null ? null : UploaderSnapshotMapper.ToDomainModel(entity);
     }
+
+    /// <inheritdoc />
+    public async Task<UploaderSnapshot?> GetNewestOfDeviceAsync(DateTime notAfter, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var entity = await ctx.UploaderSnapshots.AsNoTracking()
+            .Where(e => e.Timestamp <= notAfter && (e.Type == null || e.Type != TransmitterStatus.UploaderType))
+            .OrderByDescending(e => e.Timestamp)
+            .ThenByDescending(e => e.Id)
+            .FirstOrDefaultAsync(ct);
+        return entity is null ? null : UploaderSnapshotMapper.ToDomainModel(entity);
+    }
 }

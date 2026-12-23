@@ -71,4 +71,13 @@ public interface IUploaderSnapshotRepository : ILegacyKeyedRepository<UploaderSn
     /// <param name="type">The uploader type to match exactly.</param>
     /// <param name="asOf">When non-null, restricts to snapshots with <c>Timestamp &lt;= asOf</c>.</param>
     Task<UploaderSnapshot?> GetLatestOfTypeAsync(string type, DateTime? asOf, CancellationToken ct = default);
+
+    /// <summary>
+    /// Returns the newest <see cref="UploaderSnapshot"/> about the uploading device itself, however old, or
+    /// <c>null</c> if none is at or before <paramref name="notAfter"/>. A transmitter's status
+    /// (<see cref="TransmitterStatus.UploaderType"/>) is left out.
+    /// </summary>
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
+    /// <param name="ct">Cancels the read.</param>
+    Task<UploaderSnapshot?> GetNewestOfDeviceAsync(DateTime notAfter, CancellationToken ct = default);
 }

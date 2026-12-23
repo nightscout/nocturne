@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V4.Monitoring;
+using Nocturne.API.Models.Responses;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Alerts;
@@ -45,6 +46,9 @@ public class AlertSnoozeEndpointTests
             .Setup(f => f.CreateAsync(It.IsAny<CancellationToken>()))
             .Returns(() => ValueTask.FromResult(new NocturneDbContext(_options) { TenantId = _tenantId }));
     }
+
+    private OpenAlertReader OpenAlerts => new(
+        _contextFactory.Object, Mock.Of<IAlertAcknowledgementService>(), SettableTenantAccessor.Resolved(_tenantId), TimeProvider.System);
 
     private AlertsController CreateController()
     {
@@ -134,7 +138,7 @@ public class AlertSnoozeEndpointTests
 
     private async Task<ActiveExcursionResponse> SingleActiveAsync()
     {
-        var result = await CreateController().GetActiveAlerts(CancellationToken.None);
+        var result = await CreateController().GetActiveAlerts(OpenAlerts, CancellationToken.None);
         var list = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value
             .Should().BeAssignableTo<List<ActiveExcursionResponse>>().Subject;
         return list.Should().ContainSingle().Subject;

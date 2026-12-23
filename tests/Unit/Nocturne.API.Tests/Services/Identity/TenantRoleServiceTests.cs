@@ -126,7 +126,7 @@ public class TenantRoleServiceTests : IDisposable
 
         var roles = await _service.GetRolesAsync(_tenantId, administrator);
 
-        roles.Should().HaveCount(6);
+        roles.Should().HaveCount(7);
         roles.Single(r => r.Slug == RoleSeeds.Owner).CanGrant.Should().BeFalse();
         roles.Single(r => r.Slug == RoleSeeds.Admin).CanGrant.Should().BeTrue();
     }
@@ -138,20 +138,21 @@ public class TenantRoleServiceTests : IDisposable
 
         var assignable = await _service.GetAssignableRolesAsync(_tenantId, [Scope.FullAccess]);
 
-        assignable.Should().HaveCount(6);
+        assignable.Should().HaveCount(7);
     }
 
     [Fact]
-    public async Task SeedRolesForTenantAsync_CreatesAllSixSeedRoles()
+    public async Task SeedRolesForTenantAsync_CreatesAllSevenSeedRoles()
     {
         await _service.SeedRolesForTenantAsync(_tenantId);
         var roles = await _context.TenantRoles.Where(r => r.TenantId == _tenantId).ToListAsync();
-        roles.Should().HaveCount(6);
+        roles.Should().HaveCount(7);
         roles.Should().Contain(r => r.Slug == "owner" && r.IsSystem);
         roles.Should().Contain(r => r.Slug == "admin" && r.IsSystem);
         roles.Should().Contain(r => r.Slug == "caretaker" && r.IsSystem);
         roles.Should().Contain(r => r.Slug == "viewer" && r.IsSystem);
         roles.Should().Contain(r => r.Slug == "clinician" && r.IsSystem);
+        roles.Should().Contain(r => r.Slug == "follower" && r.IsSystem);
         roles.Should().Contain(r => r.Slug == "denied" && r.IsSystem);
     }
 
@@ -201,7 +202,7 @@ public class TenantRoleServiceTests : IDisposable
 
         result.Role.Should().BeNull();
         result.ErrorCode.Should().Be(SaveRoleResult.NameReserved);
-        (await _context.TenantRoles.CountAsync(r => r.TenantId == _tenantId)).Should().Be(6);
+        (await _context.TenantRoles.CountAsync(r => r.TenantId == _tenantId)).Should().Be(7);
     }
 
     [Fact]

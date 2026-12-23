@@ -15,6 +15,11 @@ public static class RoleSeeds
     public const string Caretaker = "caretaker";
     /// <summary>Read-only access to glucose and reports.</summary>
     public const string Viewer = "viewer";
+    /// <summary>
+    /// Someone whose own phone sounds an alarm for the wearer: it reads what the alert rules need, the
+    /// rules, the open alerts and the wearer's last check-in, and changes none of them.
+    /// </summary>
+    public const string Follower = "follower";
     /// <summary>A clinician reviewing the record without changing it.</summary>
     public const string Clinician = "clinician";
     /// <summary>A member who has been denied access without being removed.</summary>
@@ -63,6 +68,11 @@ public static class RoleSeeds
             Scope.DeviceNotify, Scope.DeviceActuate,
         ],
         [Viewer] = [Scope.GlucoseRead, Scope.ReportsRead, Scope.DeviceNotify, Scope.DeviceActuate],
+        [Follower] =
+        [
+            Scope.GlucoseRead, Scope.TreatmentsRead, Scope.DevicesRead, Scope.AlertsRead,
+            Scope.DeviceNotify, Scope.DeviceActuate,
+        ],
         [Denied] = [],
     };
 
@@ -72,6 +82,7 @@ public static class RoleSeeds
         [Admin] = "Administrator",
         [Caretaker] = "Caretaker",
         [Viewer] = "Viewer",
+        [Follower] = "Follower",
         [Clinician] = "Clinician",
         [Denied] = "Denied",
     };

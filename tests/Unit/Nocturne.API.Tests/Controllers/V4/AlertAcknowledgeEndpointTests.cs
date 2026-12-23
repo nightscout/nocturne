@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Extensions;
+using Nocturne.API.Models.Responses;
 using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -58,6 +59,9 @@ public class AlertAcknowledgeEndpointTests
 
     private AlertReceiptService Receipts =>
         new(_contextFactoryMock.Object, new OAuthGrantRepository(_contextFactoryMock.Object), TimeProvider.System);
+
+    private OpenAlertReader OpenAlerts =>
+        new(_contextFactoryMock.Object, _acknowledgementServiceMock.Object, _tenantAccessor, TimeProvider.System);
 
     private AlertsController CreateController()
     {
@@ -282,7 +286,7 @@ public class AlertAcknowledgeEndpointTests
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(forEveryone);
 
-        var result = await CreateController().GetActiveAlerts(CancellationToken.None);
+        var result = await CreateController().GetActiveAlerts(OpenAlerts, CancellationToken.None);
 
         Active(result).Should().ContainSingle().Which.AcknowledgesForEveryone.Should().Be(forEveryone);
     }
@@ -298,7 +302,7 @@ public class AlertAcknowledgeEndpointTests
         var controller = CreateController();
         controller.HttpContext.SetAuthContext(new AuthContext { IsAuthenticated = true });
 
-        var result = await controller.GetActiveAlerts(CancellationToken.None);
+        var result = await controller.GetActiveAlerts(OpenAlerts, CancellationToken.None);
 
         Active(result).Should().ContainSingle().Which.AcknowledgesForEveryone.Should().BeTrue();
     }
@@ -306,7 +310,7 @@ public class AlertAcknowledgeEndpointTests
     [Fact]
     public async Task GetActiveAlerts_WithNothingActive_DoesNotAskWhoTheAcknowledgementReaches()
     {
-        var result = await CreateController().GetActiveAlerts(CancellationToken.None);
+        var result = await CreateController().GetActiveAlerts(OpenAlerts, CancellationToken.None);
 
         Active(result).Should().BeEmpty();
         _acknowledgementServiceMock.Verify(

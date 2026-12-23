@@ -1,4 +1,5 @@
 using Nocturne.API.Models.Relay;
+using Nocturne.API.Models.Responses;
 using Nocturne.API.Services.Relay;
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
@@ -96,78 +97,12 @@ public class AlertsController : ControllerBase
     [RequireScope(Scope.AlertsRead)]
     [RemoteQuery]
     [ProducesResponseType(typeof(List<ActiveExcursionResponse>), StatusCodes.Status200OK)]
-    public async Task<ActionResult<List<ActiveExcursionResponse>>> GetActiveAlerts(CancellationToken ct)
+    public async Task<ActionResult<List<ActiveExcursionResponse>>> GetActiveAlerts(
+        [FromServices] OpenAlertReader openAlerts, CancellationToken ct)
     {
-        await using var db = await _contextFactory.CreateAsync(ct);
-
-        var excursions = await db.AlertExcursions
-            .AsNoTracking()
-            .Include(e => e.AlertRule)
-            .Include(e => e.Instances)
-            .OfCondition(includeTest: true)
-            .Where(e => e.EndedAt == null)
-            .OrderByDescending(e => e.StartedAt)
-            .ToListAsync(ct);
-
-        var subjectId = HttpContext.GetSubjectId();
-        var mutedByCaller = subjectId is { } id
-            ? await db.AlertExcursionMutes
-                .AsNoTracking()
-                .Where(m => m.SubjectId == id)
-                .Select(m => m.AlertExcursionId)
-                .ToHashSetAsync(ct)
-            : new HashSet<Guid>();
-
-        var caller = HttpContext.GetAlertAcknowledgementAuthority();
-        var acknowledgesForEveryone = excursions.Count > 0
-            && await _acknowledgementService.AcknowledgesForEveryoneAsync(_tenantAccessor.TenantId, caller, ct);
-
-        var ruleIds = excursions.Select(e => e.AlertRuleId).ToList();
-        var holds = await db.AlertTrackerState
-            .AsNoTracking()
-            .Where(s => ruleIds.Contains(s.AlertRuleId) && s.HeldSince != null)
-            .Select(s => new Core.Models.HeldRuleState(s.AlertRuleId, s.HeldSince!.Value, s.UpdatedAt, s.HeldFacts, s.State))
-            .ToDictionaryAsync(s => s.AlertRuleId, AlertHold.Of, ct);
-
-        var namesAcknowledger = NamesMembers();
-        var receipts = await AlertReceiptService.ReadAsync(
-            db, excursions.Select(e => e.Id).ToList(), ReceiptsVisibleOnlyFor(), ct);
-        var now = _time.GetUtcNow().UtcDateTime;
-        var result = excursions.Select(e => new ActiveExcursionResponse
-        {
-            Hold = holds.GetValueOrDefault(e.AlertRuleId),
-            Id = e.Id,
-            AlertRuleId = e.AlertRuleId,
-            RuleName = e.AlertRule?.Name ?? string.Empty,
-            ConditionType = AlertRuleMapper.Readable(e.AlertRule?.ConditionType ?? AlertConditionType.Threshold),
-            Severity = AlertRuleMapper.Readable(e.AlertRule?.Severity ?? AlertRuleSeverity.Warning),
-            StartedAt = e.StartedAt,
-            AcknowledgedAt = e.AcknowledgedAt,
-            AcknowledgedBy = namesAcknowledger ? e.AcknowledgedBy : null,
-            MutedByCaller = mutedByCaller.Contains(e.Id),
-            AcknowledgesForEveryone = acknowledgesForEveryone,
-            Receipts = AlertReceiptResponse.From(receipts[e.Id]),
-            HysteresisStartedAt = e.HysteresisStartedAt,
-            SnoozedUntil = e.Instances
-                .Where(i => i.ResolvedAt == null)
-                .Select(i => AlertSnooze.ActiveUntil(i.SnoozedUntil, now))
-                .Max(),
-            SilencedAt = e.SilencedAt,
-            ActiveInstances = e.Instances
-                .Where(i => i.ResolvedAt == null)
-                .Select(i => new ActiveInstanceResponse
-                {
-                    Id = i.Id,
-                    Status = i.Status,
-                    TriggeredAt = i.TriggeredAt,
-                    SuppressionReason = i.SuppressionReason,
-                    SnoozedUntil = AlertSnooze.ActiveUntil(i.SnoozedUntil, now),
-                    SnoozeCount = i.SnoozeCount,
-                })
-                .ToList(),
-        }).ToList();
-
-        return Ok(result);
+        var viewer = new OpenAlertViewer(
+            HttpContext.GetAlertAcknowledgementAuthority(), NamesMembers(), ReceiptsVisibleOnlyFor());
+        return Ok(await openAlerts.ReadAsync(viewer, ct));
     }
 
     /// <summary>
@@ -572,97 +507,6 @@ public class AlertsController : ControllerBase
 }
 
 #region DTOs
-
-public class ActiveExcursionResponse
-{
-    public Guid Id { get; set; }
-    public Guid AlertRuleId { get; set; }
-    public string RuleName { get; set; } = string.Empty;
-    public AlertConditionType ConditionType { get; set; } = AlertConditionType.Threshold;
-    public AlertRuleSeverity Severity { get; set; } = AlertRuleSeverity.Warning;
-    public DateTime StartedAt { get; set; }
-    public DateTime? AcknowledgedAt { get; set; }
-    public string? AcknowledgedBy { get; set; }
-
-    /// <summary>
-    /// True when the caller muted this excursion for themselves. It is still unacknowledged for
-    /// everyone else.
-    /// </summary>
-    public bool MutedByCaller { get; set; }
-
-    /// <summary>
-    /// Whether the caller's acknowledgement acknowledges it for everyone rather than muting it for the
-    /// caller (<see cref="IAlertAcknowledgementService.AcknowledgesForEveryoneAsync"/>). False for a share
-    /// or guest link, which has no subject to mute for and cannot acknowledge.
-    /// </summary>
-    public bool AcknowledgesForEveryone { get; set; }
-
-    public DateTime? HysteresisStartedAt { get; set; }
-
-    /// <summary>
-    /// Set while the rule waits for missing data, so this alert is held open: since when, and the
-    /// facts it waits for. After 24 hours of it the alert closes (docs/alerts/engine-semantics.md §6.4).
-    /// </summary>
-    public AlertHold? Hold { get; set; }
-
-    /// <summary>
-    /// Latest <see cref="ActiveInstanceResponse.SnoozedUntil"/> among the active instances; null
-    /// when none is snoozed.
-    /// </summary>
-    public DateTime? SnoozedUntil { get; set; }
-
-    /// <summary>
-    /// Since when nothing is sent for it while a rule that supersedes its rule is open, or null when
-    /// it is not silent (docs/alerts/engine-semantics.md §6.5.6).
-    /// </summary>
-    public DateTime? SilencedAt { get; set; }
-
-    public List<ActiveInstanceResponse> ActiveInstances { get; set; } = [];
-
-    /// <summary>
-    /// Who has recorded seeing it, oldest first: every viewer for a caller with an account, only its
-    /// own for a share or guest link.
-    /// </summary>
-    public List<AlertReceiptResponse> Receipts { get; set; } = [];
-}
-
-/// <summary>One viewer's record that they saw an alarm.</summary>
-public class AlertReceiptResponse
-{
-    public AlertActorKind ActorKind { get; set; }
-
-    /// <summary>
-    /// The member's name, the guest link's label or the clock face's name; null for the public link.
-    /// </summary>
-    public string? ActorLabel { get; set; }
-
-    public DateTime SeenAt { get; set; }
-
-    internal static List<AlertReceiptResponse> From(IEnumerable<AlertReceipt> receipts) =>
-        receipts.Select(r => new AlertReceiptResponse
-        {
-            ActorKind = r.ActorKind,
-            ActorLabel = r.ActorLabel,
-            SeenAt = r.SeenAt,
-        }).ToList();
-}
-
-public class ActiveInstanceResponse
-{
-    public Guid Id { get; set; }
-    public string Status { get; set; } = string.Empty;
-    public DateTime TriggeredAt { get; set; }
-    /// <summary>One of <c>"dnd"</c> when delivery was suppressed at fire time, otherwise null.</summary>
-    public string? SuppressionReason { get; set; }
-
-    /// <summary>
-    /// End of the snooze in force, or null when the instance is not snoozed — including a snooze
-    /// that has lapsed and not yet been swept (<see cref="AlertSnooze.ActiveUntil"/>).
-    /// </summary>
-    public DateTime? SnoozedUntil { get; set; }
-
-    public int SnoozeCount { get; set; }
-}
 
 public class AlertHistoryResponse
 {
