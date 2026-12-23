@@ -73,4 +73,10 @@ public sealed record RecordTypeChange(
     /// released. The caller of the write knows of the records it gave, and learns of these only here.
     /// </summary>
     public IReadOnlyCollection<Guid> Settled { get; init; } = [];
+
+    /// <summary>
+    /// Whether the created and updated records are stored rows that reads show again, such as a restored one,
+    /// rather than rows someone wrote or changed.
+    /// </summary>
+    public bool Reannounced { get; init; }
 }
