@@ -105,7 +105,6 @@ public interface IExcursionTracker
     /// <see cref="ExcursionCloseReason.RuleDisabled"/>. A rule turned on again before the close is
     /// written keeps its excursion.
     /// </summary>
-    /// <param name="alertRuleId">The rule that was turned off.</param>
     /// <returns>As <see cref="ForceCloseAsync"/>; <see cref="ExcursionTransitionType.None"/> for a rule that is on.</returns>
     Task<ExcursionTransition> CloseDisabledAsync(Guid alertRuleId, CancellationToken ct);
 

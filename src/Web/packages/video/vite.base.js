@@ -75,7 +75,8 @@ export function baseConfig({ out, content, aliases = [], compilerOptions }) {
       {
         name: "paint-in-a-task",
         enforce: "pre",
-        resolveId: (source) => (/\/after-next-paint(\.js)?$/.test(source) ? here("src/replay/after-next-paint.js") : null),
+        resolveId: (source) =>
+          /\/after-next-paint(\.js)?$/.test(source) ? here("src/replay/after-next-paint.js") : null,
       },
       {
         // app.css loads the fonts from the app's static root.
@@ -108,7 +109,8 @@ export function baseConfig({ out, content, aliases = [], compilerOptions }) {
     },
     experimental: {
       // The page that loads the bundle is a level above `vendor/`, where the build puts its images.
-      renderBuiltUrl: (file, { hostType }) => (hostType === "js" ? `vendor/${file}` : { relative: true }),
+      renderBuiltUrl: (file, { hostType }) =>
+        hostType === "js" ? `vendor/${file}` : { relative: true },
     },
     build: {
       outDir: `${out}vendor`,

@@ -57,11 +57,14 @@ export function schedule({ scenes }) {
 }
 
 /**
- * A moment for each beat, by scene, when what its note describes is on screen: 1.6s after the cursor
- * arrives to rest, or 80% of the way through a scrub.
+ * A moment for each beat, by scene, when what its note describes is on screen: 1.6s after the
+ * cursor arrives to rest, or 80% of the way through a scrub.
  */
 export function sampleTimes(film) {
   return schedule(film).planned.map(({ beats }) =>
-    beats.map(({ arrive, scrubEnd }) => +(scrubEnd > arrive ? arrive + (scrubEnd - arrive) * 0.8 : arrive + 1.6).toFixed(2))
+    beats.map(
+      ({ arrive, scrubEnd }) =>
+        +(scrubEnd > arrive ? arrive + (scrubEnd - arrive) * 0.8 : arrive + 1.6).toFixed(2)
+    )
   );
 }
