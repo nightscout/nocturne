@@ -34,6 +34,7 @@ internal static class SweepServices
         services.TryAddSingleton(Mock.Of<IAlertChannelNotice>());
         services.TryAddSingleton(Mock.Of<IAlertSupersessionCheck>());
         services.TryAddSingleton(Mock.Of<IAlertRepeatCheck>());
+        services.TryAddSingleton(Mock.Of<IAcknowledgementEndedHandler>());
         services.TryAddSingleton(Mock.Of<ITenantMembershipRepository>());
         services.TryAddSingleton(Mock.Of<IAlertRuleRepository>(r =>
             r.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())

@@ -44,7 +44,7 @@ describe("Confirm email page", () => {
   });
 
   it("redeems the code, drops it from the address bar and confirms", async () => {
-    render(ConfirmEmailPage);
+    await render(ConfirmEmailPage);
 
     await expect.element(page.getByText("Your email address is confirmed")).toBeInTheDocument();
     expect(state.redeem).toHaveBeenCalledWith({ code: "link-code" });
@@ -57,7 +57,7 @@ describe("Confirm email page", () => {
 
   it("leads a signed-in visitor to the app", async () => {
     state.isAuthenticated = true;
-    render(ConfirmEmailPage);
+    await render(ConfirmEmailPage);
 
     await expect
       .element(page.getByRole("link", { name: "Open Nocturne" }))
@@ -66,7 +66,7 @@ describe("Confirm email page", () => {
 
   it("says only that the link expired or was used when it is refused", async () => {
     state.redeem.mockImplementation(async () => error(400, "Bad Request"));
-    render(ConfirmEmailPage);
+    await render(ConfirmEmailPage);
 
     await expect
       .element(page.getByText("The link has expired or was already used."))
@@ -76,7 +76,7 @@ describe("Confirm email page", () => {
 
   it("refuses a visit with no code without calling the API", async () => {
     state.url = new URL("https://acme.nocturne.example/auth/confirm-email");
-    render(ConfirmEmailPage);
+    await render(ConfirmEmailPage);
 
     await expect
       .element(page.getByText("The link has expired or was already used."))

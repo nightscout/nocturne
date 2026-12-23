@@ -1,6 +1,7 @@
 using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.V4;
 
@@ -18,6 +19,9 @@ namespace Nocturne.API.Services.V4;
 /// ended at its own start releases what the store ended there. A resume that reaches none cuts the suspension it is
 /// dated inside, when a stored record gave that one its end (<see cref="PumpSuspensionEnds"/>), and the stored suspends
 /// dated inside the cut then open. An end a person set stays.</para>
+/// <para>A suspend event sent again whose span a person deleted ends no suspension that started before it, and covers no
+/// stored suspend that opens again. It still ends one dated ahead of it, at that one's own start, as any suspend that
+/// arrives does. Its span still goes to the store, which refuses and counts it.</para>
 /// <para>Events of one instant fold in the order they were uploaded, but inside a suspension a record already ended, or
 /// what this fold cut from one, the resumes fold first, so the order of the upload does not decide what the pump did
 /// after it (<see cref="FoldAll"/>).</para>
@@ -28,30 +32,69 @@ namespace Nocturne.API.Services.V4;
 /// no transition.</para>
 /// <para>One order of events gives suspended time that the others do not. A suspend event folded inside a suspension that
 /// already ended runs from that end to the first resume after it that ended none, when no suspend is known between
-/// (<see cref="PumpSuspensionEnds.StartPastEnded"/>). A record that arrives after it and dates a delivery before that
-/// end, or a suspend before that resume, does not take that time back.</para>
+/// (<see cref="PumpSuspensionEnds.StartPastEnded"/>), while in one upload with the rest it adds nothing past that end.
+/// It keeps that time until a record contradicts it: a resume that cuts the suspension that covered it, or a suspend
+/// dated in its span. The span then gives the time up (<see cref="PumpSuspensionEnds.Vacate"/>), its suspend opens
+/// again at its own time when the cut leaves it uncovered, and several uploads give what one gives. Two orders still
+/// differ. When the suspend dated in the span arrived before the resume that cuts, the first suspend does not open
+/// again, and the time from it to the old end is not suspended. A span moved past two suspensions, one after the other,
+/// keeps its time when a resume cuts one of them. A span whose start a person set keeps its time too, unless a resume
+/// is dated at that start.</para>
+/// <para>A late suspend event ends at the next suspension stored after it. When the stored record next after it is a
+/// suspend with no span to end it, as when a person deleted that span, it ends at the first stored resume after it, if
+/// that is sooner (<see cref="IPumpTransitionRecords.StoredResumeOf"/>). It stays open when its upload also sends again
+/// a suspend dated between the two whose span was deleted, and the record after that one is another such suspend.</para>
+/// <para>A status that repeats the state before it is no transition, so a suspension that a late status, or one whose
+/// pump clock jumped, opens past the resumes sent after it has no resume left to end it. Once the newest two
+/// statuses say delivering, the delivering statuses sent since end it (<see cref="EndContradictedAsync"/>).</para>
+/// <para>A status that does not say whether the pump is suspended says nothing: it opens and ends no suspension, and
+/// each status is compared with the newest before it that says, whichever device sent either. So a suspension whose app
+/// stopped, while another app sends statuses that do not say, stays open for <see cref="Expiry"/>. The first such status
+/// after that ends it (<see cref="ReportedSuspensions"/>), at the first status after the last that said suspended or
+/// sooner (<see cref="PumpModeSpanClock"/>). A status with no pump part is not stored and does not count.
+/// While the span is open the basal pill, insulin on board and <c>pump_suspended</c> read it as suspended for as long as
+/// <see cref="PumpSuspensions"/> lets an open one, which a delivery ends sooner; <c>pump_suspended</c> also needs a recent
+/// pump status, from any app. Once it expired they read the pump as delivering, and the time after its end as
+/// delivered. Where no delivery was recorded and that end is before the one they gave the open span, that raises insulin
+/// on board once, by the scheduled basal withheld between the two that still acts, and a report over that day counts
+/// it. If the pump was in fact suspended for longer, insulin on board, the day's basal and its total dose are too
+/// high and its suspended time too low: the direction <see cref="PumpSuspensions.Until"/> calls the safe one. A status that says delivering then adds nothing,
+/// and one that says suspended opens a new suspension. When no status at all comes, nothing expires, and the next that
+/// says delivering ends the suspension at its own time, however late.</para>
 /// </remarks>
 internal sealed class PumpSuspensionFold
 {
+    /// <summary>How long a suspension of a status holds while the statuses after it do not say: as long as an open one is read.</summary>
+    public static readonly TimeSpan Expiry = TempBasal.MaxDuration;
+
     private static readonly string Suspended = PumpModeState.Suspended.ToString();
+    private static readonly IReadOnlySet<PumpTransition.Suspend> NoSuspends = new HashSet<PumpTransition.Suspend>();
 
     private readonly SpanState _spans;
     private readonly List<StateSpan> _pumpModes;
     private readonly PumpSuspensionEnds _ends;
     private readonly Func<StateSpan, PumpModeSpanClock.Transition?> _openerOf;
     private readonly IReadOnlyList<PumpTransition> _transitions;
+    private readonly IReadOnlySet<PumpTransition.Suspend> _spanDeleted;
+    private readonly Func<PumpTransition.Suspend, PumpModeSpanClock.Transition?> _storedResumeOf;
+    private readonly HashSet<StateSpan> _moved;
+    private readonly HashSet<StateSpan> _vacated = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<StateSpan> _reopened = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<StateSpan> _endedInThisFold = new(ReferenceEqualityComparer.Instance);
 
     private PumpSuspensionFold(
         SpanState spans, PumpSuspensionEnds ends, Func<StateSpan, PumpModeSpanClock.Transition?> openerOf,
-        IReadOnlyList<PumpTransition> transitions)
+        IReadOnlyList<PumpTransition> transitions, IReadOnlySet<PumpTransition.Suspend> spanDeleted,
+        Func<PumpTransition.Suspend, PumpModeSpanClock.Transition?> storedResumeOf, IEnumerable<StateSpan> moved)
     {
         _spans = spans;
         _pumpModes = spans[StateSpanCategory.PumpMode];
         _ends = ends;
         _openerOf = openerOf;
         _transitions = transitions;
+        _spanDeleted = spanDeleted;
+        _storedResumeOf = storedResumeOf;
+        _moved = new(moved, ReferenceEqualityComparer.Instance);
     }
 
     /// <summary>What a transition did to the spans.</summary>
@@ -79,7 +122,11 @@ internal sealed class PumpSuspensionFold
 
     /// <summary>
     /// The fold of <paramref name="transitions"/> over <paramref name="spans"/>. It reads the stored records late
-    /// transitions need (<see cref="IPumpTransitionRecords"/>), and nothing when none is dated inside an ended suspension.
+    /// transitions need (<see cref="IPumpTransitionRecords"/>) when one is dated inside an ended suspension, and which
+    /// suspends have a deleted span when one could end another suspension (<see cref="MayEndAnother"/>) or cover a
+    /// stored suspend inside a cut. It asks which spans were moved past the suspension that covered their suspend when a
+    /// suspend with no span is dated inside an ended suspension, or a cut one ended where another starts, and only of
+    /// spans that start at a resume.
     /// </summary>
     /// <param name="spans">The spans read around the transitions.</param>
     /// <param name="transitions">The transitions, in the order they fold.</param>
@@ -91,22 +138,74 @@ internal sealed class PumpSuspensionFold
         Func<StateSpan, PumpModeSpanClock.Transition?> openerOf, CancellationToken ct)
     {
         var pumpModes = spans[StateSpanCategory.PumpMode];
+        var unheld = transitions.OfType<PumpTransition.Suspend>().Where(s => KeyedTo(pumpModes, s) is null).ToList();
+        var spanDeleted = MayEndAnother(pumpModes, unheld) ? await records.WithDeletedSpanAsync(unheld, ct) : null;
         var ended = pumpModes.Where(PumpModeSpanClock.EndedSuspension).ToList();
         var inside = transitions
-            .Where(t => ended.Any(s => s.StartTimestamp < t.At && s.EndTimestamp > t.At))
+            .Where(t => ended.Any(s => IsInside(t, s)))
             .ToList();
         if (inside.Count == 0)
-            return new(spans, new PumpSuspensionEnds(pumpModes, records.Resumes, records.Suspends), openerOf, transitions);
+            return new(
+                spans, new PumpSuspensionEnds(pumpModes, records.Resumes, records.Suspends), openerOf, transitions,
+                spanDeleted ?? NoSuspends, records.StoredResumeOf, []);
 
-        var ends = new PumpSuspensionEnds(
-            pumpModes, [.. records.Resumes, .. await records.ResumesAfterAsync(inside, ct)], records.Suspends);
+        var startingAtAnEnd = ended
+            .Where(s => s.EndTimestamp > s.StartTimestamp && ended.Any(e => e.StartTimestamp < s.StartTimestamp
+                && e.EndTimestamp == s.StartTimestamp && inside.Any(t => IsInside(t, e))))
+            .ToList();
+        var around = ended.Where(s => unheld.Any(t => IsInside(t, s))).ToList();
+        IReadOnlyCollection<PumpModeSpanClock.Transition> resumes =
+        [
+            .. records.Resumes,
+            .. await records.ResumesAfterAsync(
+                inside,
+                [
+                    .. startingAtAnEnd.Select(s => s.StartTimestamp),
+                    .. startingAtAnEnd.Concat(around).Select(s => s.StartTimestamp.AddMilliseconds(-1)),
+                ],
+                ct),
+        ];
+
+        // A person who sets a start, or an edit of the suspend's time, also leaves a span that starts later than its
+        // suspend. The fold moves one to where a resume ended the suspension around that suspend. One it moved to where
+        // a resume dated ahead arrived has no such resume, and keeps its time.
+        bool StartsAtAResume(StateSpan s) => resumes.Any(r => r.At == s.StartTimestamp);
+        var ends = new PumpSuspensionEnds(pumpModes, resumes, records.Suspends);
         var cuts = inside.OfType<PumpTransition.Resume>()
             .SelectMany(r => ended
                 .Where(s => ends.EndedByARecord(s, openerOf(s)) && PumpModeSpanClock.CutEnd(s, r.Clock, openerOf(s)) is not null)
-                .Select(s => (By: r, Until: s.EndTimestamp!.Value)))
+                .Select(s => new PumpSuspensionCut(r, s)))
             .ToList();
-        var reopened = cuts.Count == 0 ? [] : await records.SuspendsInsideAsync(cuts, ct);
-        return new(spans, ends, openerOf, reopened.Count == 0 ? transitions : [.. transitions.Concat(reopened).OrderBy(t => t.At)]);
+        var inCuts = cuts.Count == 0
+            ? SuspendsInsideCuts.None
+            : await records.SuspendsInsideAsync(
+                cuts, [.. startingAtAnEnd.Where(s => StartsAtAResume(s) && cuts.Any(c => c.Until == s.StartTimestamp))],
+                spanDeleted is null ? unheld : [], ct);
+        var mayBeMoved = around.Where(StartsAtAResume).ToList();
+        IReadOnlyCollection<StateSpan> moved = mayBeMoved.Count == 0 ? [] : await records.MovedAsync(mayBeMoved, ct);
+        return new(
+            spans, ends, openerOf,
+            inCuts.Reopened.Count == 0 ? transitions : [.. transitions.Concat(inCuts.Reopened).OrderBy(t => t.At)],
+            spanDeleted ?? inCuts.SpanDeleted, records.StoredResumeOf, inCuts.Moved.Concat(moved));
+    }
+
+    private static bool IsInside(PumpTransition transition, StateSpan span) =>
+        span.StartTimestamp < transition.At && span.EndTimestamp > transition.At;
+
+    /// <summary>
+    /// Whether one of <paramref name="unheld"/>, the suspends with no span among <paramref name="pumpModes"/>, can end
+    /// another suspension: one that is open, or one of another such suspend. A suspend that arrives while the pump
+    /// delivers cannot, so it costs no read.
+    /// </summary>
+    private static bool MayEndAnother(List<StateSpan> pumpModes, List<PumpTransition.Suspend> unheld) =>
+        unheld.Count > 0
+        && (unheld.Select(s => s.Key).Distinct(StringComparer.Ordinal).Count() > 1
+            || pumpModes.Any(s => PumpModeLines.IsSuspension(s.State) && s.EndTimestamp is null));
+
+    private static StateSpan? KeyedTo(List<StateSpan> pumpModes, PumpTransition.Suspend suspend)
+    {
+        var forms = PumpSuspensionSpanKeys.LookupForms(suspend.Key);
+        return pumpModes.FirstOrDefault(s => s.OriginalId is { } held && forms.Contains(held));
     }
 
     /// <summary>
@@ -150,28 +249,35 @@ internal sealed class PumpSuspensionFold
             return new(suspend, []);
 
         // Writing a span its suspend already opened again would reopen a suspension a later resume ended.
-        var forms = PumpSuspensionSpanKeys.LookupForms(suspend.Key);
-        var keyed = _pumpModes.FirstOrDefault(s => s.OriginalId is { } held && forms.Contains(held));
-        if (keyed is not null && (!suspend.MayMove || _ends.EndOf(keyed) is not null))
+        var keyed = KeyedTo(_pumpModes, suspend);
+        var vacated = keyed is not null && _vacated.Contains(keyed);
+        if (keyed is not null && !vacated && (!suspend.MayMove || _ends.EndOf(keyed) is not null))
             return new(suspend, []);
+
+        List<StateSpan> givenUp = keyed is null && !suspend.OnlyInsideACut && !_spanDeleted.Contains(suspend)
+            ? Vacate(s => IsInside(suspend, s))
+            : [];
 
         // Judged by when it arrived, a stored suspend folded again would overtake spans stored since.
         DateTime? Overtaken(StateSpan s) =>
             suspend.OnlyInsideACut ? null : PumpModeSpanClock.OvertakenEnd(s, transition, _openerOf(s));
         var open = PumpModeSpanClock.OpenAfterRelease(_pumpModes, PumpModeLines.IsSuspension, Overtaken, _ends.EndOf);
-        var overtaken = End(open, Overtaken);
+        List<StateSpan> overtaken = [.. givenUp, .. End(open, Overtaken)];
 
         // The span a stored suspend opened inside the cut covers it. Moved to that span's end, it would read a later
         // resume as its own.
         if (_reopened.Any(s => PumpModeSpanClock.Inside(s, transition.At, transition, _openerOf(s))))
             return new(suspend, overtaken);
 
-        if (_ends.StartPastEnded(PumpModeSpanClock.OpensAt(transition, Suspended, _pumpModes, _openerOf), transition, _openerOf)
-            is not var (opensAt, resume))
+        var insideACut = suspend.OnlyInsideACut || (suspend.FoldedAgain && _ends.CoveredByACut(transition));
+        var start = PumpModeSpanClock.OpensAt(transition, Suspended, _pumpModes, _openerOf);
+        if (insideACut && _ends.CarriedEnd(start) is null)
+            start = transition.At;
+        if (_ends.StartPastEnded(start, transition, _openerOf) is not var (opensAt, resume))
             return new(suspend, overtaken);
 
-        // Moved past the cut, it would read a later resume as its own.
-        if (suspend.OnlyInsideACut && _ends.CarriedEnd(opensAt) is null)
+        // Moved past the cut, it would read a later resume as its own, or stay open with none after it.
+        if (insideACut && _ends.CarriedEnd(opensAt) is null)
             return new(suspend, overtaken);
 
         // An open suspension this one was sent before is a newer one: when this one is dated before it, it opens its own
@@ -189,9 +295,28 @@ internal sealed class PumpSuspensionFold
             && PumpModeSpanClock.SentTogether(transition, _openerOf(s))))
             return new(suspend, overtaken);
 
+        resume ??= _storedResumeOf(suspend);
+        if (vacated)
+        {
+            (keyed!.StartTimestamp, keyed.EndTimestamp, keyed.SupersededById) = (opensAt, null, null);
+            _ends.Open(keyed, transition, resume);
+            _spans.Change(keyed);
+            _reopened.Add(keyed);
+            return new(suspend, overtaken, keyed);
+        }
+
+        // A status whose pump clock jumped can open here past a resume its source sent after it: statuses S80 R100 S30,
+        // then R101 S40 (sent 20), then R51 R81, then S71 (sent 61) open one from 101. EndContradictedAsync ends it.
+        // Holding a new status to the resumes sent after it lost suspensions in other histories.
         var span = SpanOf(
-            suspend, opensAt, keyed?.OriginalId ?? forms[0],
+            suspend, opensAt, keyed?.OriginalId ?? PumpSuspensionSpanKeys.LookupForms(suspend.Key)[0],
             keyed is not null && suspend.KeepsStoredSource ? keyed.Source : suspend.Source);
+        if (_spanDeleted.Contains(suspend))
+        {
+            _spans.OpenUnseen(span);
+            return new(suspend, overtaken, span);
+        }
+
         if (keyed is null)
             _ends.Open(span, transition, resume);
         _spans.Open(span);
@@ -205,10 +330,9 @@ internal sealed class PumpSuspensionFold
         var transition = resume.Clock;
         var at = transition.At;
 
-        // Resumes of one upload dated ahead share the arrival they end a suspension at, so with no sent time an end this
-        // fold gave there does not say that this resume was folded before.
-        bool MayHaveEnded(StateSpan s) =>
-            transition.SentAt is not null || s.EndTimestamp == at || !_endedInThisFold.Contains(s);
+        // Resumes of one upload dated ahead share the arrival they end a suspension at, so an end this fold gave there
+        // does not say that this resume was folded before.
+        bool MayHaveEnded(StateSpan s) => s.EndTimestamp == at || !_endedInThisFold.Contains(s);
         var endedHere = PumpModeSpanClock.LatestEnded(
             _pumpModes.Where(MayHaveEnded), PumpModeLines.IsSuspension, transition, _openerOf);
 
@@ -231,21 +355,25 @@ internal sealed class PumpSuspensionFold
                 && PumpModeSpanClock.ReachedAgain(s, at, endedHere)
                 ? PumpModeSpanClock.EndAt(s, transition, _openerOf(s))
                 : null;
-        while (_pumpModes.Where(s => EndAt(s) is not null).MaxBy(s => s.StartTimestamp) is { } reached)
-        {
-            End(reached, EndAt(reached)!.Value);
-            ended.Add(reached);
-            resumed = true;
-        }
-
-        if (resumed || endedHere is not null)
+        var reached = EndNewestFirst(EndAt);
+        ended.AddRange(reached);
+        if (resumed || reached.Count > 0 || endedHere is not null)
             return new(resume, ended);
 
         // A resume dated inside a suspension a record ended says the pump was delivering from then.
+        var cutAt = new HashSet<DateTime>();
         var cut = End(
-            [.. _pumpModes.Where(s => PumpModeLines.IsSuspension(s.State))], s => _ends.Cut(s, transition, _openerOf(s)));
+            [.. _pumpModes.Where(s => PumpModeLines.IsSuspension(s.State))],
+            s =>
+            {
+                var until = s.EndTimestamp;
+                var end = _ends.Cut(s, transition, _openerOf(s));
+                if (end is not null)
+                    cutAt.Add(until!.Value);
+                return end;
+            });
         if (cut.Count > 0)
-            return new(resume, [.. ended, .. cut]);
+            return new(resume, [.. ended, .. cut, .. Vacate(s => cutAt.Contains(s.StartTimestamp))]);
 
         if (resume.Prior is not { } prior)
             return new(resume, ended, Unmatched: true);
@@ -257,6 +385,69 @@ internal sealed class PumpSuspensionFold
             return new(resume, ended);
         return new(resume, ended, Backfill(prior, opensAt, transition));
     }
+
+    /// <summary>Two statuses in a row, by when their source sent them, that both say the pump delivers.</summary>
+    public readonly record struct RepeatedDelivery(PumpModeSpanClock.Transition Previous, PumpModeSpanClock.Transition Repeated);
+
+    /// <summary>
+    /// Ends each open suspension of a status that one of <paramref name="newest"/> contradicts
+    /// (<see cref="ContradictedAt"/>), at the earliest end the pairs stored since it was sent give it, and returns those.
+    /// A suspension of a treatment or a person stays.
+    /// </summary>
+    /// <remarks>
+    /// The earliest end, not the end of the first pair: a status sent before the span starts ends it when that status
+    /// arrived, which a backlog makes hours late, while a status sent after it can end it sooner. A later pair ends it
+    /// no sooner than that pair was sent, since a pump clock behind would date the end before any status said
+    /// delivering. So the read stops at the first pair sent at or past the end found so far. For the same reason
+    /// <paramref name="newest"/> decides only that a span ends, not where: its clock
+    /// can have gone back.
+    /// </remarks>
+    /// <param name="newest">The pairs of the run of delivering statuses that ends at the newest one stored.</param>
+    /// <param name="sentSince">Reads the pairs sent from a time on, oldest first.</param>
+    /// <param name="replacedEnd">The end of the row a rebuild replaces the span of, which stays when it is sooner.</param>
+    public async Task<IReadOnlyList<StateSpan>> EndContradictedAsync(
+        IReadOnlyList<RepeatedDelivery> newest, Func<DateTime, IAsyncEnumerable<RepeatedDelivery>> sentSince,
+        Func<StateSpan, Task<DateTime?>> replacedEnd)
+    {
+        var ended = new List<StateSpan>();
+        while (_pumpModes.Where(s => newest.Any(p => ContradictedAt(s, p) is not null)).MaxBy(s => s.StartTimestamp) is { } open)
+        {
+            DateTime? read = null;
+            await foreach (var pair in sentSince(_openerOf(open)!.Value.SentAt!.Value))
+            {
+                if (pair.Repeated.SentAt >= read)
+                    break;
+                if (ContradictedAt(open, pair) is not { } at)
+                    continue;
+                if (read is not null && pair.Repeated.SentAt is { } sent && sent > at)
+                    at = sent;
+                if (!(at >= read))
+                    read = at;
+            }
+
+            // The read gives none only when another upload changed the stored statuses after the newest were read.
+            var end = read ?? newest.Select(p => ContradictedAt(open, p)).OfType<DateTime>().Min();
+            if (await replacedEnd(open) is { } replaced && replaced >= open.StartTimestamp && replaced < end)
+                end = replaced;
+            End(open, end);
+            ended.Add(open);
+        }
+
+        return ended;
+    }
+
+    /// <summary>
+    /// The end <paramref name="pair"/> gives <paramref name="span"/>, as a resume at its second status
+    /// (<see cref="PumpModeSpanClock.EndAt"/>), when the span is an open suspension keyed to a status that was sent
+    /// before both.
+    /// </summary>
+    private DateTime? ContradictedAt(StateSpan span, RepeatedDelivery pair) =>
+        PumpModeLines.IsSuspension(span.State) && _ends.EndOf(span) is null
+            && span.OriginalId?.StartsWith(PumpSuspensionSpanKeys.StatusPrefix, StringComparison.Ordinal) == true
+            && _openerOf(span) is { } opener
+            && PumpModeSpanClock.SentBefore(opener, pair.Previous) && PumpModeSpanClock.SentBefore(opener, pair.Repeated)
+                ? PumpModeSpanClock.EndAt(span, pair.Repeated, opener)
+                : null;
 
     /// <summary>
     /// The suspension of <paramref name="prior"/>, ended by <paramref name="resume"/> or at the first stored
@@ -298,6 +489,54 @@ internal sealed class PumpSuspensionFold
 
         return ended;
     }
+
+    /// <summary>
+    /// Ends the span that starts last of those <paramref name="endOf"/> gives an end, asks again, since a span ended at
+    /// its own start releases others, and returns those ended.
+    /// </summary>
+    private List<StateSpan> EndNewestFirst(Func<StateSpan, DateTime?> endOf)
+    {
+        var ended = new List<StateSpan>();
+        while (_pumpModes.Where(s => endOf(s) is not null).MaxBy(s => s.StartTimestamp) is { } reached)
+        {
+            End(reached, endOf(reached)!.Value);
+            ended.Add(reached);
+        }
+
+        return ended;
+    }
+
+    /// <summary>
+    /// Ends at its own start each span <paramref name="contradicted"/> names of those that start later than their own
+    /// suspend, and returns those: a record contradicts the suspension that covered that suspend, or the time after it.
+    /// What is suspended in one then opens with the end it had. One no record ended keeps its time.
+    /// </summary>
+    private List<StateSpan> Vacate(Func<StateSpan, bool> contradicted)
+    {
+        var vacated = _moved
+            .Where(s => contradicted(s) && s.EndTimestamp > s.StartTimestamp && _ends.EndedByARecord(s, _openerOf(s))
+                && !CoversASuspendThatOpensNothing(s))
+            .ToList();
+        foreach (var span in vacated)
+        {
+            _moved.Remove(span);
+            _ends.Vacate(span);
+            End(span, span.StartTimestamp);
+            _vacated.Add(span);
+        }
+
+        return vacated;
+    }
+
+    /// <summary>
+    /// Whether a suspend dated in <paramref name="moved"/> is also dated inside a suspension that no record ended, such
+    /// as one a person set the end of. That suspend opens nothing (<see cref="PumpSuspensionEnds.StartPastEnded"/>), so
+    /// once <paramref name="moved"/> gave its time up, nothing would hold what is suspended past the other's end.
+    /// </summary>
+    private bool CoversASuspendThatOpensNothing(StateSpan moved) =>
+        _transitions.OfType<PumpTransition.Suspend>().Any(t => !_spanDeleted.Contains(t) && IsInside(t, moved)
+            && _pumpModes.Any(s => PumpModeSpanClock.EndedSuspension(s)
+                && PumpModeSpanClock.Inside(s, t.At, t.Clock, _openerOf(s)) && !_ends.EndedByARecord(s, _openerOf(s))));
 
     private void End(StateSpan span, DateTime end)
     {

@@ -6,7 +6,7 @@ namespace Nocturne.Infrastructure.Data.Entities;
 
 /// <summary>
 /// One thing done to an alarm (snoozed, acknowledged, muted) and who did it, appended in the same
-/// save as the change it records and never changed afterwards.
+/// save as the change it records and never changed afterwards, but for <see cref="EndedAt"/>.
 /// </summary>
 /// <remarks>
 /// Not <see cref="IAuditable"/>: the row is itself the record. The actor comes from the credential
@@ -56,6 +56,13 @@ public class AlertExcursionEventEntity : ITenantScoped, IIdentified
     /// <summary>When a snooze or its extension ends; null for any other event.</summary>
     [Column("snoozed_until")]
     public DateTime? SnoozedUntil { get; set; }
+
+    /// <summary>
+    /// When a long gap in the data ended the acknowledgement or mute this records
+    /// (docs/alerts/engine-semantics.md §6.5.8); null while it stands, and for any other event.
+    /// </summary>
+    [Column("ended_at")]
+    public DateTime? EndedAt { get; set; }
 
     public AlertExcursionEntity? AlertExcursion { get; set; }
 

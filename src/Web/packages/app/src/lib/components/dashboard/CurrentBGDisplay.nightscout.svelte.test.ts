@@ -103,7 +103,7 @@ describe("CurrentBGDisplay layout=nightscout", () => {
   });
 
   it("lays out the clock, reading, trend arrow and Hours row", async () => {
-    render(CurrentBGDisplay, { layout: "nightscout" });
+    await render(CurrentBGDisplay, { layout: "nightscout" });
 
     await expect.element(header()).toBeInTheDocument();
     const root = document.querySelector("[data-testid=nightscout-status]")!;
@@ -120,7 +120,7 @@ describe("CurrentBGDisplay layout=nightscout", () => {
 
   it("colours the reading by its status and names no range", async () => {
     summary.current = { mills: now, sgv: 160, status: GlucoseStatus.High };
-    render(CurrentBGDisplay, { layout: "nightscout" });
+    await render(CurrentBGDisplay, { layout: "nightscout" });
 
     await expect.element(header()).toBeInTheDocument();
     await vi.waitFor(() =>
@@ -129,8 +129,8 @@ describe("CurrentBGDisplay layout=nightscout", () => {
     expect(page.getByText("High", { exact: true }).elements()).toHaveLength(0);
   });
 
-  it("shows the Nightscout pills, the delta and minutes ago value first", async () => {
-    render(CurrentBGDisplay, { layout: "nightscout" });
+  it("shows the Nightscout pills, the delta value first and the age as one text", async () => {
+    await render(CurrentBGDisplay, { layout: "nightscout" });
 
     await expect.element(header()).toBeInTheDocument();
     await vi.waitFor(() => {
@@ -140,18 +140,18 @@ describe("CurrentBGDisplay layout=nightscout", () => {
           { label: "IOB", value: "3.27U" },
           { label: "COB", value: "11g" },
           { label: "Basal", value: "1.200U" },
-          { label: "min ago", value: "2" },
+          { label: undefined, value: "2 min ago" },
           { label: "Pump", value: "45.5U" },
         ])
       );
     });
     const flipped = document.querySelectorAll("[data-pill-flip] [data-pill]");
-    expect(flipped).toHaveLength(2);
+    expect(flipped).toHaveLength(1);
   });
 
   it("leaves out the delta pill when the server has no change", async () => {
     summary.current = { mills: now, sgv: 160, status: GlucoseStatus.InRange };
-    render(CurrentBGDisplay, { layout: "nightscout" });
+    await render(CurrentBGDisplay, { layout: "nightscout" });
 
     await expect.element(header()).toBeInTheDocument();
     await vi.waitFor(() => expect(pills().map((p) => p.label)).toContain("IOB"));
@@ -159,7 +159,7 @@ describe("CurrentBGDisplay layout=nightscout", () => {
   });
 
   it("words the loop pill as Nightscout does", async () => {
-    render(CurrentBGDisplay, { layout: "nightscout" });
+    await render(CurrentBGDisplay, { layout: "nightscout" });
 
     await vi.waitFor(() => {
       const loop = pills().find((p) => p.label?.startsWith("Loop"));
@@ -170,7 +170,7 @@ describe("CurrentBGDisplay layout=nightscout", () => {
 
   it("leaves out the pump pill when the pump reports no reservoir", async () => {
     store.currentReservoir = null;
-    render(CurrentBGDisplay, { layout: "nightscout" });
+    await render(CurrentBGDisplay, { layout: "nightscout" });
 
     await expect.element(header()).toBeInTheDocument();
     expect(pills().map((p) => p.label)).not.toContain("Pump");
@@ -178,12 +178,12 @@ describe("CurrentBGDisplay layout=nightscout", () => {
 
   it("strikes through a stale reading and marks its age urgent", async () => {
     store.lastUpdated = now - 60 * 60 * 1000;
-    render(CurrentBGDisplay, { layout: "nightscout" });
+    await render(CurrentBGDisplay, { layout: "nightscout" });
 
     await expect.element(header()).toBeInTheDocument();
     expect(document.querySelector(".ns-bg-button")?.classList).toContain("ns-stale");
-    const age = Array.from(document.querySelectorAll("[data-pill-flip] [data-pill-value]")).find(
-      (v) => v.textContent?.includes("60")
+    const age = Array.from(document.querySelectorAll("[data-pill-value]")).find((v) =>
+      v.textContent?.includes("60 min ago")
     );
     // The urgent level also carries an icon and its screen-reader word.
     expect(age?.textContent).toContain("Urgent:");
@@ -191,7 +191,7 @@ describe("CurrentBGDisplay layout=nightscout", () => {
   });
 
   it("sets the chart window from the Hours row and keeps it when clicked again", async () => {
-    render(CurrentBGDisplay, { layout: "nightscout" });
+    await render(CurrentBGDisplay, { layout: "nightscout" });
 
     const twelve = page.getByRole("radio", { name: "12", exact: true });
     await twelve.click();

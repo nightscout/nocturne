@@ -131,7 +131,6 @@ public class NotificationsController : ControllerBase
 
     /// <inheritdoc cref="IInAppNotificationService.GetActiveNotificationsAsync"/>
     [HttpGet]
-    [RemoteQuery]
     [Authorize]
     [ProducesResponseType(typeof(List<InAppNotificationDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]

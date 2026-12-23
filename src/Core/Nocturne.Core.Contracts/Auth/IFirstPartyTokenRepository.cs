@@ -8,13 +8,12 @@ public interface IFirstPartyTokenRepository
 {
     Task CreateAsync(RefreshTokenRecord record, CancellationToken ct = default);
     Task<RefreshTokenRecord?> FindByHashAsync(string tokenHash, CancellationToken ct = default);
-    Task RevokeAsync(Guid tokenId, string reason, Guid? replacedByTokenId = null, CancellationToken ct = default);
 
     /// <summary>
     /// Atomically marks an active token as rotated (revokes it and links it to its
     /// replacement) and stores <paramref name="successor"/>, but only if the token is still
     /// active (not yet revoked). Returns true if this caller performed the rotation, false if a
-    /// concurrent request already rotated it.
+    /// concurrent request already rotated it or its session ended first.
     /// The single conditional UPDATE lets exactly one of several parallel refresh requests
     /// win, which prevents the token family from forking under the concurrent requests an
     /// SSR app issues per navigation (page load, preload, proxied API and remote-function
@@ -22,8 +21,14 @@ public interface IFirstPartyTokenRepository
     /// so a failure cannot revoke the token without leaving its successor behind.
     /// </summary>
     Task<bool> TryRotateAsync(Guid tokenId, RefreshTokenRecord successor, CancellationToken ct = default);
+
+    /// <summary>
+    /// Revokes all of the subject's active tokens. A rotation at the same time either commits first and
+    /// has its successor revoked, or stores none; a sign-in that starts after the commit is not touched.
+    /// The same holds for <see cref="RevokeSessionForSubjectAsync"/> and
+    /// <see cref="RevokeOtherSessionsForSubjectAsync"/>.
+    /// </summary>
     Task<int> RevokeAllForSubjectAsync(Guid subjectId, string reason, CancellationToken ct = default);
-    Task<int> RevokeByOidcSessionAsync(string oidcSessionId, string reason, CancellationToken ct = default);
 
     /// <summary>
     /// Revokes all active tokens of one session belonging to the subject. The session key is
@@ -37,7 +42,19 @@ public interface IFirstPartyTokenRepository
     /// </summary>
     Task<int> RevokeOtherSessionsForSubjectAsync(Guid subjectId, string currentSessionId, string reason, CancellationToken ct = default);
     Task UpdateLastUsedAsync(string tokenHash, CancellationToken ct = default);
-    Task<int> PruneExpiredAsync(DateTime cutoff, CancellationToken ct = default);
+
+    /// <summary>
+    /// Deletes up to <paramref name="batchSize"/> tokens that expired before <paramref name="cutoff"/>,
+    /// oldest first, in one transaction, and returns how many.
+    /// </summary>
+    /// <remarks>
+    /// A revoked token stays until it has expired too: until then, presenting it after its rotation is
+    /// reuse, which ends its session, and only its row can tell. The last token of a session of a
+    /// subject with no recorded last login (one that came in by a login handoff only) also stays, as the
+    /// one record that the subject was ever signed in
+    /// (<see cref="ISubjectRepository.TakeUnclaimedOidcIdentityAsync"/>).
+    /// </remarks>
+    Task<int> PruneExpiredAsync(DateTime cutoff, int batchSize, CancellationToken ct = default);
     Task<List<RefreshTokenInfo>> GetActiveSessionsAsync(Guid subjectId, CancellationToken ct = default);
 
     /// <summary>

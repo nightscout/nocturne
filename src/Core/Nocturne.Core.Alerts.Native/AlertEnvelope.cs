@@ -211,7 +211,22 @@ public sealed record RustTrackerState
     /// </summary>
     [JsonPropertyName("renotify_from")]
     public DateTime? RenotifyFrom { get; init; }
+
+    /// <summary>
+    /// Where a gap under the open excursion's acknowledgement runs from
+    /// (docs/alerts/engine-semantics.md §6.5.8); present only while it is acknowledged and has one to
+    /// measure. Without it the gap runs from <see cref="AcknowledgedAt"/>.
+    /// </summary>
+    [JsonPropertyName("watched_until")]
+    public DateTime? WatchedUntil { get; init; }
 }
+
+/// <summary>A usable reading the host stored together with the context's.</summary>
+/// <param name="At">When it was taken.</param>
+/// <param name="ReceivedAt">When the host stored it.</param>
+public sealed record RustArrival(
+    [property: JsonPropertyName("at")] DateTime At,
+    [property: JsonPropertyName("received_at")] DateTime ReceivedAt);
 
 /// <summary>Request envelope for <c>nocturne_alerts_evaluate</c>.</summary>
 public sealed record RustEvaluateRequest
@@ -244,6 +259,12 @@ public sealed record RustEvaluateRequest
 
     /// <summary>The relation and the open set an opening reads; null, no rule is silent.</summary>
     public RustSupersession? Supersession { get; init; }
+
+    /// <summary>
+    /// The usable readings stored together with the context's, which can fill the gap before it
+    /// (docs/alerts/engine-semantics.md §6.5.8); null or empty, none.
+    /// </summary>
+    public List<RustArrival>? Arrivals { get; init; }
 }
 
 /// <summary>The fields every nocturne_alerts response envelope carries, success or error.</summary>
@@ -339,9 +360,18 @@ public sealed record RustRuleResult
     public bool Silent { get; init; }
 
     /// <summary>
-    /// The interval repeat this evaluation found due (docs/alerts/engine-semantics.md §6.5.7), a
-    /// <see cref="RustLifecycleOutcome.Renotify"/> with <see cref="RustLifecycleTransition.Interval"/>;
-    /// omitted when none was.
+    /// A long gap ended the excursion's acknowledgement (docs/alerts/engine-semantics.md §6.5.8); the
+    /// wire carries it only when true. <see cref="Renotify"/> is then the alert to send, unless a
+    /// snooze or a silence sends it later.
+    /// </summary>
+    [JsonPropertyName("acknowledgement_ended")]
+    public bool AcknowledgementEnded { get; init; }
+
+    /// <summary>
+    /// The alert sent again, a <see cref="RustLifecycleOutcome.Renotify"/>: after a gap that ended its
+    /// acknowledgement (<see cref="RustLifecycleTransition.AfterGap"/>, docs/alerts/engine-semantics.md
+    /// §6.5.8), or for the interval repeat this evaluation found due
+    /// (<see cref="RustLifecycleTransition.Interval"/>, §6.5.7); omitted for neither.
     /// </summary>
     public RustLifecycleTransition? Renotify { get; init; }
 

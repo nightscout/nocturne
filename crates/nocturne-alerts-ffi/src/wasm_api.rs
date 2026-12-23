@@ -60,3 +60,11 @@ pub fn hold_bound_ms() -> f64 {
     i32::try_from(nocturne_alerts_core::excursion::HOLD_BOUND.num_milliseconds())
         .map_or(f64::MAX, f64::from)
 }
+
+/// `nocturne_alerts_long_gap_ms`, as a JavaScript number.
+#[wasm_bindgen]
+#[must_use]
+pub fn long_gap_ms() -> f64 {
+    i32::try_from(nocturne_alerts_core::long_gap::LONG_GAP.num_milliseconds())
+        .map_or(f64::MAX, f64::from)
+}

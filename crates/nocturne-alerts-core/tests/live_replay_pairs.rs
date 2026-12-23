@@ -319,6 +319,7 @@ impl<'a> Live<'a> {
                         state: "firing".into(),
                         triggered_at: at,
                         acknowledged_at: None,
+                        unacknowledged_since: None,
                     },
                 );
                 Some(if self.fact_at(at).1 {

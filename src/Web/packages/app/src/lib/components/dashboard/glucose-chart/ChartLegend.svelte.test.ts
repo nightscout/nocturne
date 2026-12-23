@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi } from "vitest";
 import { ChartLegend } from "@nocturne/charts";
+import { resolveChartThresholds } from "@nocturne/charts/core";
 import { LegacyConsumableKind, SystemEventType } from "#lib/api/index.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { glucoseChartLabels } from "./chart-labels.svelte";
@@ -14,10 +15,7 @@ function createDefaultProps(
     locale: "en-US",
     labels: glucoseChartLabels(),
     glucoseData: [],
-    highThreshold: 180,
-    lowThreshold: 70,
-    veryHighThreshold: 250,
-    veryLowThreshold: 54,
+    thresholds: resolveChartThresholds(),
     showBasal: true,
     showIob: true,
     showCob: true,
@@ -54,13 +52,13 @@ function createDefaultProps(
 
 describe("ChartLegend", () => {
   it("always shows 'In range' indicator", async () => {
-    render(ChartLegend, createDefaultProps());
+    await render(ChartLegend, createDefaultProps());
 
     await expect.element(page.getByText("In range")).toBeVisible();
   });
 
   it("shows 'Very high' when glucose data has values above veryHighThreshold", async () => {
-    render(
+    await render(
       ChartLegend,
       createDefaultProps({
         glucoseData: [{ sgv: 300 }, { sgv: 120 }],
@@ -71,7 +69,7 @@ describe("ChartLegend", () => {
   });
 
   it("does not show 'Very high' when no values exceed veryHighThreshold", async () => {
-    render(
+    await render(
       ChartLegend,
       createDefaultProps({
         glucoseData: [{ sgv: 200 }, { sgv: 120 }],
@@ -82,7 +80,7 @@ describe("ChartLegend", () => {
   });
 
   it("shows core toggle labels: Basal, IOB, COB, Bolus, Carbs", async () => {
-    render(ChartLegend, createDefaultProps());
+    await render(ChartLegend, createDefaultProps());
 
     await expect.element(page.getByText("Basal")).toBeVisible();
     await expect.element(page.getByText("IOB")).toBeVisible();
@@ -92,7 +90,7 @@ describe("ChartLegend", () => {
   });
 
   it("shows Overrides, Profile, Activity toggles", async () => {
-    render(ChartLegend, createDefaultProps());
+    await render(ChartLegend, createDefaultProps());
 
     await expect.element(page.getByText("Overrides")).toBeVisible();
     await expect.element(page.getByText("Profile")).toBeVisible();
@@ -100,7 +98,7 @@ describe("ChartLegend", () => {
   });
 
   it("shows each renewal's entry for any marker that renews it", async () => {
-    render(
+    await render(
       ChartLegend,
       createDefaultProps({
         deviceEventMarkers: [
@@ -119,7 +117,7 @@ describe("ChartLegend", () => {
   });
 
   it("shows only the entry of what the markers renew", async () => {
-    render(
+    await render(
       ChartLegend,
       createDefaultProps({
         deviceEventMarkers: [
@@ -136,7 +134,7 @@ describe("ChartLegend", () => {
   });
 
   it("draws a renewal's entry in the colour served with its markers", async () => {
-    const { container } = render(
+    const { container } = await render(
       ChartLegend,
       createDefaultProps({
         deviceEventMarkers: [{ renewal: LegacyConsumableKind.Site, color: "var(--glucose-high)" }],
@@ -153,7 +151,7 @@ describe("ChartLegend", () => {
   });
 
   it("does not show device event legends when no relevant markers", async () => {
-    render(
+    await render(
       ChartLegend,
       createDefaultProps({
         deviceEventMarkers: [],
@@ -167,7 +165,7 @@ describe("ChartLegend", () => {
   });
 
   it("shows alarm count when system events are present", async () => {
-    render(
+    await render(
       ChartLegend,
       createDefaultProps({
         systemEvents: [
@@ -182,7 +180,7 @@ describe("ChartLegend", () => {
 
   it("names each range's printed bounds in the units it is given, not the viewer's", async () => {
     glucoseUnits.current = "mg/dl";
-    render(
+    await render(
       ChartLegend,
       createDefaultProps({
         glucoseUnits: "mmol",
@@ -204,13 +202,19 @@ describe("ChartLegend", () => {
   });
 
   it("writes the range and target edges with the decimal mark of the regional format", async () => {
-    render(
+    await render(
       ChartLegend,
       createDefaultProps({
         glucoseUnits: "mmol",
         locale: "de-DE",
-        targetLow: 90,
-        targetHigh: 126,
+        thresholds: {
+          veryLow: 54,
+          low: 70,
+          high: 180,
+          veryHigh: 250,
+          targetLow: 90,
+          targetHigh: 126,
+        },
       })
     );
 
@@ -219,7 +223,7 @@ describe("ChartLegend", () => {
   });
 
   it("writes a single bound with the trailing zero and the decimal mark of the regional format", async () => {
-    render(
+    await render(
       ChartLegend,
       createDefaultProps({
         glucoseUnits: "mmol",
@@ -231,5 +235,38 @@ describe("ChartLegend", () => {
     for (const bounds of [">10,0", "<3,9", "Range limits 3,9 / 10,0"]) {
       await expect.element(page.getByText(bounds, { exact: true })).toBeInTheDocument();
     }
+  });
+
+  it("names no range, no limit and no target while the thresholds are not known", async () => {
+    await render(
+      ChartLegend,
+      createDefaultProps({
+        thresholds: null,
+        glucoseData: [{ sgv: 300 }, { sgv: 200 }, { sgv: 60 }, { sgv: 40 }],
+      })
+    );
+
+    await expect.element(page.getByText("Bolus")).toBeVisible();
+    for (const name of [/range/i, /high/i, /low/i, /target/i])
+      expect(page.getByText(name).elements()).toHaveLength(0);
+  });
+
+  it("words the pump modes, current, listed and printed", async () => {
+    const { container } = await render(
+      ChartLegend,
+      createDefaultProps({
+        labels: { ...glucoseChartLabels(), spanState: (state: string) => `(${state})` },
+        currentPumpMode: "EaseOff",
+        uniquePumpModes: ["EaseOff", "Limited"],
+        pumpModeSpans: [{ state: "EaseOff" }, { state: "Limited" }],
+        expandedPumpModes: true,
+      })
+    );
+
+    await expect.element(page.getByText("(EaseOff)").first()).toBeVisible();
+    const worded = [...container.querySelectorAll("span")]
+      .map((span) => span.textContent.trim())
+      .filter((text) => /EaseOff|Limited/.test(text));
+    expect(worded).toEqual(["(EaseOff)", "(EaseOff)", "(Limited)", "(Limited)"]);
   });
 });

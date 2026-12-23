@@ -1,6 +1,6 @@
 <script lang="ts">
   import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.svelte.js";
-  import type { MissingTherapySetting } from "@nocturne/charts/core";
+  import type { GlucoseThresholds, MissingTherapySetting } from "@nocturne/charts/core";
   import { formatInsulinToCarbRatio, bgText, typedPercent } from "#lib/utils/formatting.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
@@ -48,8 +48,8 @@
     cobMissingSettings?: readonly MissingTherapySetting[];
     glucoseValue?: number;
     glucoseData: { time: Date; sgv: number; color: string; startsRun?: boolean }[];
-    highThreshold: number;
-    lowThreshold: number;
+    /** Null while the person's are not known. */
+    thresholds: GlucoseThresholds | null;
     hasGlucoseContext: boolean;
     hasDeliveryContext: boolean;
     onClose: () => void;
@@ -76,8 +76,7 @@
     cobMissingSettings = [],
     glucoseValue,
     glucoseData,
-    highThreshold,
-    lowThreshold,
+    thresholds,
     hasGlucoseContext,
     hasDeliveryContext,
     onClose,
@@ -192,13 +191,21 @@
     </Dialog.Header>
 
     <!-- Context row: IOB, COB, glucose, source -->
-    {#if iob != null || noInsulinActionTime || cob != null || cobMissingSettings.length > 0 || glucoseValue != null || bolusSourceName || carbSourceName}
+    {#if
+      iob != null ||
+      noInsulinActionTime ||
+      cob != null ||
+      cobMissingSettings.length > 0 ||
+      glucoseValue != null ||
+      bolusSourceName ||
+      carbSourceName
+    }
       <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm py-3">
         {#if glucoseValue != null}
           <span class="text-muted-foreground">BG at time</span>
-          <span class="font-medium"
-            >{bgText(glucoseValue, glucoseUnits)} {bgLabel(glucoseUnits)}</span
-          >
+          <span class="font-medium">
+            {bgText(glucoseValue, glucoseUnits)} {bgLabel(glucoseUnits)}
+          </span>
         {/if}
 
         {#if iob != null}
@@ -206,7 +213,7 @@
           <span class="font-medium">{iob.toFixed(1)} U</span>
         {:else if noInsulinActionTime}
           <span class="text-muted-foreground">IOB</span>
-          <span class="font-medium">No insulin action time</span>
+          <span class="font-medium">{missingSettingLabels(["insulin_action_time"])}</span>
         {/if}
 
         {#if cob != null && cob > 0}
@@ -291,9 +298,9 @@
 
           {#if bolusCalc.splitNow != null && bolusCalc.splitExt != null}
             <span class="text-muted-foreground">Split bolus</span>
-            <span class="font-medium"
-              >{typedPercent(bolusCalc.splitNow)} now / {typedPercent(bolusCalc.splitExt)} ext</span
-            >
+            <span class="font-medium">
+              {typedPercent(bolusCalc.splitNow)} now / {typedPercent(bolusCalc.splitExt)} ext
+            </span>
           {/if}
 
           {#if bolusCalc.preBolus != null && bolusCalc.preBolus > 0}
@@ -309,8 +316,7 @@
       {glucoseData}
       centerTime={timestamp}
       predictionData={aps.predictionData}
-      {highThreshold}
-      {lowThreshold}
+      {thresholds}
       beforeMs={15 * 60 * 1000}
       afterMs={3 * 60 * 60 * 1000}
       label={chartLabel}

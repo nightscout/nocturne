@@ -69,7 +69,7 @@ describe("SidebarGlucoseWidget", () => {
   it("shows the current reading", async () => {
     reading(141);
 
-    render(SidebarGlucoseWidget);
+    await render(SidebarGlucoseWidget);
 
     await expect.element(page.getByText("141").first()).toBeInTheDocument();
   });
@@ -77,7 +77,7 @@ describe("SidebarGlucoseWidget", () => {
   it("shows no reading, not 0, when the newest reading has no value", async () => {
     reading(0);
 
-    render(SidebarGlucoseWidget);
+    await render(SidebarGlucoseWidget);
 
     await expect.element(page.getByText("No glucose reading").first()).toBeInTheDocument();
     expect(page.getByText("0", { exact: true }).elements()).toHaveLength(0);
@@ -86,7 +86,7 @@ describe("SidebarGlucoseWidget", () => {
   it("says the readings did not load, not that there is no reading, when their read failed", async () => {
     store.glucoseFailed = true;
 
-    render(SidebarGlucoseWidget);
+    await render(SidebarGlucoseWidget);
 
     await expect
       .element(page.getByText("Could not load the glucose readings.").first())
@@ -97,7 +97,7 @@ describe("SidebarGlucoseWidget", () => {
   it("shows no reading, not 0, when there are no readings", async () => {
     store.entries = [{ type: "mbg", mills: Date.now(), mbg: 120 }];
 
-    render(SidebarGlucoseWidget);
+    await render(SidebarGlucoseWidget);
 
     await expect.element(page.getByText("No glucose reading").first()).toBeInTheDocument();
     expect(page.getByText("0", { exact: true }).elements()).toHaveLength(0);
@@ -115,8 +115,8 @@ describe("SidebarGlucoseWidget", () => {
     reading(141);
     summary.current = { ...store.currentEntry!, status, delta: 5 };
 
-    const expanded = render(SidebarGlucoseWidget);
-    const collapsed = render(CollapsedHarness);
+    const expanded = await render(SidebarGlucoseWidget);
+    const collapsed = await render(CollapsedHarness);
 
     await expect.element(page.getByText("141").first()).toBeInTheDocument();
     await expect.element(page.getByText("+5").first()).toBeInTheDocument();
@@ -141,7 +141,7 @@ describe("SidebarGlucoseWidget", () => {
     for (const mount of [() => render(SidebarGlucoseWidget), () => render(CollapsedHarness)]) {
       for (const delta of [undefined, 5]) {
         summary.current = { ...store.currentEntry!, delta };
-        const { container, unmount } = mount();
+        const { container, unmount } = await mount();
         await expect.element(page.getByText("141").first()).toBeInTheDocument();
         const states = container.querySelectorAll("[data-slot='glucose-value-indicator']").length;
         expect(states).toBeGreaterThan(0);
@@ -155,7 +155,7 @@ describe("SidebarGlucoseWidget", () => {
     reading(141);
     summary.current = { ...store.currentEntry!, delta: 0 };
 
-    const { container } = render(SidebarGlucoseWidget);
+    const { container } = await render(SidebarGlucoseWidget);
 
     await expect.element(page.getByText("?", { exact: true }).first()).toBeInTheDocument();
     expect(arrows(container)).toBe(0);
@@ -166,7 +166,7 @@ describe("SidebarGlucoseWidget", () => {
     store.direction = "Flat";
     summary.current = { ...store.currentEntry! };
 
-    const { container } = render(SidebarGlucoseWidget);
+    const { container } = await render(SidebarGlucoseWidget);
 
     await expect.element(page.getByText("141").first()).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/[+-]\d/);
@@ -181,7 +181,7 @@ describe("SidebarGlucoseWidget", () => {
     store.direction = "Flat";
     store.now = store.lastUpdated + age;
 
-    const { container } = render(SidebarGlucoseWidget);
+    const { container } = await render(SidebarGlucoseWidget);
 
     await expect.element(page.getByText("141").first()).toBeInTheDocument();
     expect(arrows(container) > 0).toBe(kept);
@@ -195,12 +195,12 @@ describe("SidebarGlucoseWidget", () => {
     };
 
     reading(141);
-    const unclassified = render(SidebarGlucoseWidget);
+    const unclassified = await render(SidebarGlucoseWidget);
     const neutral = await tileClass();
     unclassified.unmount();
 
     summary.current = { ...store.currentEntry!, status: GlucoseStatus.High };
-    render(SidebarGlucoseWidget);
+    await render(SidebarGlucoseWidget);
 
     expect(neutral).toBeDefined();
     expect(await tileClass()).not.toBe(neutral);

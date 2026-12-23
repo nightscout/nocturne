@@ -8,8 +8,9 @@
   import { BasalDeliveryOrigin } from "@nocturne/charts/core";
   import { bgLabel, formatLocale, time, bgText, typedPercent } from "#lib/utils/formatting.js";
   import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.svelte.js";
-  import type { MissingTherapySetting } from "@nocturne/charts/core";
+  import type { GlucoseThresholds, MissingTherapySetting } from "@nocturne/charts/core";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
+  import { chartSpanStateLabel } from "../chart-labels.svelte";
   import { useApsPrediction } from "./aps-prediction.svelte";
   import InspectionChart from "./InspectionChart.svelte";
   import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -34,8 +35,8 @@
     isStaleBasal: boolean;
     dataSource?: string;
     glucoseData: { time: Date; sgv: number; color: string; startsRun?: boolean }[];
-    highThreshold: number;
-    lowThreshold: number;
+    /** Null while the person's are not known. */
+    thresholds: GlucoseThresholds | null;
     hasGlucoseContext: boolean;
     hasTreatmentContext: boolean;
     onClose: () => void;
@@ -61,8 +62,7 @@
     isStaleBasal,
     dataSource,
     glucoseData,
-    highThreshold,
-    lowThreshold,
+    thresholds,
     hasGlucoseContext,
     hasTreatmentContext,
     onClose,
@@ -93,7 +93,7 @@
       case BasalDeliveryOrigin.Inferred:
         return "Inferred";
       default:
-        return pumpMode ?? "Unknown";
+        return pumpMode ? chartSpanStateLabel(pumpMode) : "Unknown";
     }
   });
 
@@ -138,9 +138,7 @@
       <Dialog.Title class="flex items-center gap-3">
         <Syringe class="h-5 w-5 text-muted-foreground" />
         {#if basalRate != null}
-          <span class="text-3xl font-bold">
-            {basalRate.toFixed(2)} U/hr
-          </span>
+          <span class="text-3xl font-bold">{basalRate.toFixed(2)} U/hr</span>
         {:else}
           <span class="text-3xl font-bold text-muted-foreground">--</span>
         {/if}
@@ -165,9 +163,7 @@
             {/if}
           </span>
         {:else if scheduledBasalRate != null && basalOrigin === BasalDeliveryOrigin.Algorithm}
-          <span class="block text-xs mt-1">
-            Scheduled: {scheduledBasalRate.toFixed(2)} U/hr
-          </span>
+          <span class="block text-xs mt-1">Scheduled: {scheduledBasalRate.toFixed(2)} U/hr</span>
         {/if}
       </Dialog.Description>
     </Dialog.Header>
@@ -205,23 +201,23 @@
 
           {#if snapshot.currentBg != null}
             <span class="text-muted-foreground">Current BG</span>
-            <span class="font-medium"
-              >{bgText(snapshot.currentBg, glucoseUnits)} {bgLabel(glucoseUnits)}</span
-            >
+            <span class="font-medium">
+              {bgText(snapshot.currentBg, glucoseUnits)} {bgLabel(glucoseUnits)}
+            </span>
           {/if}
 
           {#if snapshot.eventualBg != null}
             <span class="text-muted-foreground">Eventual BG</span>
-            <span class="font-medium"
-              >{bgText(snapshot.eventualBg, glucoseUnits)} {bgLabel(glucoseUnits)}</span
-            >
+            <span class="font-medium">
+              {bgText(snapshot.eventualBg, glucoseUnits)} {bgLabel(glucoseUnits)}
+            </span>
           {/if}
 
           {#if snapshot.targetBg != null}
             <span class="text-muted-foreground">Target BG</span>
-            <span class="font-medium"
-              >{bgText(snapshot.targetBg, glucoseUnits)} {bgLabel(glucoseUnits)}</span
-            >
+            <span class="font-medium">
+              {bgText(snapshot.targetBg, glucoseUnits)} {bgLabel(glucoseUnits)}
+            </span>
           {/if}
 
           {#if snapshot.iob != null}
@@ -230,9 +226,10 @@
               {snapshot.iob.toFixed(2)} U
               {#if snapshot.basalIob != null || snapshot.bolusIob != null}
                 <span class="text-xs text-muted-foreground">
-                  ({#if snapshot.basalIob != null}basal {snapshot.basalIob.toFixed(
-                      2
-                    )}{/if}{#if snapshot.basalIob != null && snapshot.bolusIob != null},
+                  ({#if snapshot.basalIob != null}basal {snapshot.basalIob.toFixed(2)}{/if}{#if
+                    snapshot.basalIob != null && snapshot.bolusIob != null
+                  }
+                    ,
                   {/if}{#if snapshot.bolusIob != null}bolus {snapshot.bolusIob.toFixed(2)}{/if})
                 </span>
               {/if}
@@ -259,7 +256,7 @@
     {:else if noInsulinActionTime}
       <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm py-3">
         <span class="text-muted-foreground">IOB</span>
-        <span class="font-medium">No insulin action time</span>
+        <span class="font-medium">{missingSettingLabels(["insulin_action_time"])}</span>
       </div>
     {/if}
 
@@ -277,8 +274,7 @@
       {glucoseData}
       centerTime={timestamp}
       predictionData={aps.predictionData}
-      {highThreshold}
-      {lowThreshold}
+      {thresholds}
       beforeMs={30 * 60 * 1000}
       afterMs={30 * 60 * 1000}
     />
@@ -293,7 +289,9 @@
           {#if overrideState}
             <div class="flex items-center gap-2">
               <Activity class="h-3.5 w-3.5 text-muted-foreground" />
-              <span>Override: <span class="font-medium">{overrideState}</span></span>
+              <span>
+                Override: <span class="font-medium">{chartSpanStateLabel(overrideState)}</span>
+              </span>
             </div>
           {/if}
 
@@ -308,7 +306,8 @@
             <div class="flex items-center gap-2">
               <Syringe class="h-3.5 w-3.5 text-muted-foreground" />
               <span>
-                Temp basal: <span class="font-medium">
+                Temp basal:
+                <span class="font-medium">
                   {tempBasalRate.toFixed(2)} U/hr{tempBasalPercent != null
                     ? ` (${typedPercent(tempBasalPercent)})`
                     : ""}
@@ -321,7 +320,7 @@
             {#each activityStates as activity, i (i)}
               <div class="flex items-center gap-2">
                 <Activity class="h-3.5 w-3.5 text-muted-foreground" />
-                <span class="font-medium">{activity}</span>
+                <span class="font-medium">{chartSpanStateLabel(activity)}</span>
               </div>
             {/each}
           {/if}

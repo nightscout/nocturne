@@ -6,7 +6,6 @@ using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
-using OpenApi.Remote.Attributes;
 
 namespace Nocturne.API.Controllers.V4.Health;
 
@@ -76,7 +75,6 @@ public class StepCountController(IStepCountService stepCountService)
     /// cannot load the table into memory. Page through the rest with <paramref name="skip"/>.
     /// </remarks>
     [HttpGet]
-    [RemoteQuery]
     [RequireScope(Scope.StepCountRead)]
     [ProducesResponseType(typeof(IEnumerable<StepCount>), 200)]
     [ProducesResponseType(500)]
@@ -95,7 +93,6 @@ public class StepCountController(IStepCountService stepCountService)
     /// <param name="id">Record ID</param>
     /// <param name="cancellationToken">Cancellation token</param>
     [HttpGet("{id}")]
-    [RemoteQuery]
     [RequireScope(Scope.StepCountRead)]
     [ProducesResponseType(typeof(StepCount), 200)]
     [ProducesResponseType(404)]

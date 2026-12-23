@@ -91,7 +91,7 @@ describe("alerts page", () => {
     async (_, effectivePermissions) => {
       pageState.data = { effectivePermissions };
 
-      render(AlertsPage, {});
+      await render(AlertsPage, {});
 
       await expect.element(ruleName()).toBeVisible();
       await expect
@@ -108,7 +108,7 @@ describe("alerts page", () => {
     async (_, effectivePermissions) => {
       pageState.data = { effectivePermissions };
 
-      render(AlertsPage, {});
+      await render(AlertsPage, {});
 
       await expect.element(ruleName()).toBeVisible();
       await expect
@@ -125,7 +125,7 @@ describe("alerts page", () => {
       dndScheduleActiveNow: true,
     };
 
-    render(AlertsPage, {});
+    await render(AlertsPage, {});
 
     await expect.element(page.getByText(/Do not disturb is on/)).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Disable" })).not.toBeInTheDocument();
@@ -135,7 +135,7 @@ describe("alerts page", () => {
     pageState.data = { effectivePermissions: ["alerts.readwrite"] };
     dndSettings = { dndManualActive: true, dndScheduleEnabled: false };
 
-    render(AlertsPage, {});
+    await render(AlertsPage, {});
 
     await expect.element(page.getByText(/Do not disturb is on/)).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Disable" })).toBeVisible();
@@ -145,7 +145,7 @@ describe("alerts page", () => {
     pageState.data = { effectivePermissions: ["alerts.readwrite"] };
     dndSettings = { dndManualActive: false, dndScheduleEnabled: true, dndScheduleActiveNow: false };
 
-    render(AlertsPage, {});
+    await render(AlertsPage, {});
 
     await expect.element(ruleName()).toBeVisible();
     await expect.element(page.getByText(/Do not disturb is on/)).not.toBeInTheDocument();
@@ -154,25 +154,50 @@ describe("alerts page", () => {
   it("hides the write controls from a member without alerts.readwrite", async () => {
     pageState.data = { effectivePermissions: ["alerts.read"] };
 
-    render(AlertsPage, {});
+    await render(AlertsPage, {});
 
     // Anchor on the loaded list first: the boundary's pending snippet would
     // otherwise satisfy every absence assertion below.
     await expect.element(ruleName()).toBeVisible();
     await expect.element(newRuleButton()).not.toBeInTheDocument();
     await expect.element(enableSwitch()).not.toBeInTheDocument();
+    await expect.element(rowActions()).not.toBeInTheDocument();
+  });
 
-    await rowActions().click();
-    await expect
-      .element(page.getByRole("menuitem", { name: /Test fire/i }))
-      .not.toBeInTheDocument();
-    await expect.element(page.getByRole("menuitem", { name: /Delete/i })).not.toBeInTheDocument();
+  it.each([
+    [["alerts.read"], false],
+    [["alerts.readwrite"], true],
+  ])("says what to do about a rule that needs review to %s: %s", async (granted, told) => {
+    pageState.data = { effectivePermissions: granted };
+    rules = [{ ...lowRule, reviewReason: "severity_unrecognized" }];
+
+    await render(AlertsPage, {});
+
+    await expect.element(page.getByText(/so the rule shows it as critical\./)).toBeVisible();
+    expect(page.getByText(/Check its severity and save it\./).elements()).toHaveLength(
+      told ? 1 : 0
+    );
+  });
+
+  it.each([
+    [["alerts.read"], /There are no alert rules/],
+    [["alerts.readwrite"], /Add an alert so Nocturne can notify you/],
+  ])("words the empty list for a reader with %s", async (granted, body) => {
+    pageState.data = { effectivePermissions: granted };
+    rules = [];
+
+    await render(AlertsPage, {});
+
+    await expect.element(page.getByText(body)).toBeVisible();
+    expect(page.getByText(/Add an alert/).elements()).toHaveLength(
+      granted.includes("alerts.readwrite") ? 1 : 0
+    );
   });
 
   it("shows the write controls to a member holding alerts.readwrite", async () => {
     pageState.data = { effectivePermissions: ["alerts.readwrite"] };
 
-    render(AlertsPage, {});
+    await render(AlertsPage, {});
 
     await expect.element(ruleName()).toBeVisible();
     await expect.element(newRuleButton()).toBeVisible();
@@ -183,7 +208,7 @@ describe("alerts page", () => {
     pageState.data = { effectivePermissions: ["alerts.readwrite"] };
     toggleImpl = async () => error(403, "Forbidden");
 
-    render(AlertsPage, {});
+    await render(AlertsPage, {});
 
     await expect.element(enableSwitch()).toBeVisible();
     await enableSwitch().click();
@@ -199,7 +224,7 @@ describe("alerts page", () => {
     pageState.data = { effectivePermissions: ["alerts.readwrite"] };
     toggleImpl = async () => error(404, "Not Found");
 
-    render(AlertsPage, {});
+    await render(AlertsPage, {});
 
     await expect.element(enableSwitch()).toBeVisible();
     await enableSwitch().click();
@@ -220,7 +245,7 @@ describe("alerts page", () => {
       pageState.data = { effectivePermissions: ["alerts.readwrite"] };
       rules = [{ ...lowRule, coversLow: false }];
 
-      render(AlertsPage, {});
+      await render(AlertsPage, {});
 
       await expect.element(ruleName()).toBeVisible();
       await expect.element(noLowAlert()).toBeVisible();
@@ -230,7 +255,7 @@ describe("alerts page", () => {
     it("shows no warning while a rule covers low glucose", async () => {
       pageState.data = { effectivePermissions: ["alerts.readwrite"] };
 
-      render(AlertsPage, {});
+      await render(AlertsPage, {});
 
       await expect.element(ruleName()).toBeVisible();
       await expect.element(noLowAlert()).not.toBeInTheDocument();
@@ -240,7 +265,7 @@ describe("alerts page", () => {
       pageState.data = { effectivePermissions: ["alerts.readwrite"] };
       rules = [];
 
-      render(AlertsPage, {});
+      await render(AlertsPage, {});
 
       await expect.element(page.getByText("No alerts yet")).toBeVisible();
       await expect.element(noLowAlert()).not.toBeInTheDocument();
@@ -250,7 +275,7 @@ describe("alerts page", () => {
       pageState.data = { effectivePermissions: ["alerts.read"] };
       rules = [{ ...lowRule, coversLow: false }];
 
-      render(AlertsPage, {});
+      await render(AlertsPage, {});
 
       await expect.element(noLowAlert()).toBeVisible();
       await expect.element(addLowAlert()).not.toBeInTheDocument();
@@ -262,7 +287,7 @@ describe("alerts page", () => {
       const toggled = vi.fn(() => Promise.resolve());
       toggleImpl = toggled;
 
-      render(AlertsPage, {});
+      await render(AlertsPage, {});
 
       await expect.element(enableSwitch()).toBeVisible();
       await enableSwitch().click();
@@ -279,7 +304,7 @@ describe("alerts page", () => {
       const toggled = vi.fn(() => Promise.resolve());
       toggleImpl = toggled;
 
-      render(AlertsPage, {});
+      await render(AlertsPage, {});
 
       await expect.element(enableSwitch()).toBeVisible();
       await enableSwitch().click();
@@ -294,7 +319,7 @@ describe("alerts page", () => {
       const deleted = vi.fn(() => Promise.resolve());
       deleteImpl = deleted;
 
-      render(AlertsPage, {});
+      await render(AlertsPage, {});
 
       await expect.element(ruleName()).toBeVisible();
       await rowActions().click();
@@ -307,7 +332,7 @@ describe("alerts page", () => {
     it("words the delete confirmation without the low warning for any other rule", async () => {
       pageState.data = { effectivePermissions: ["alerts.readwrite"] };
 
-      render(AlertsPage, {});
+      await render(AlertsPage, {});
 
       await expect.element(ruleName()).toBeVisible();
       await rowActions().click();
@@ -340,7 +365,7 @@ describe("alerts page", () => {
       testFireImpl = () =>
         Promise.resolve({ notSent: [{ index: 1, channelType: "webhook", state: "stopped" }] });
 
-      render(AlertsPage, {});
+      await render(AlertsPage, {});
       await sendTest();
 
       await expect
@@ -357,7 +382,7 @@ describe("alerts page", () => {
       const fired = vi.fn(() => Promise.resolve({ notSent: [] }));
       testFireImpl = fired;
 
-      render(AlertsPage, {});
+      await render(AlertsPage, {});
       await sendTest();
 
       await vi.waitFor(() => expect(fired).toHaveBeenCalledOnce());
@@ -392,7 +417,7 @@ describe("alerts page", () => {
       testFireImpl = (id) => new Promise((resolve) => answers.set(id as string, resolve));
       const stopped = { notSent: [{ index: 0, channelType: "webhook", state: "stopped" }] };
 
-      render(AlertsPage, {});
+      await render(AlertsPage, {});
       await expect.element(page.getByText("Rule A")).toBeVisible();
       for (const row of [0, 1]) {
         await rowActions().nth(row).click();
@@ -422,7 +447,7 @@ describe("alerts page", () => {
       const answers = new Map<string, (value: unknown) => void>();
       testFireImpl = (id) => new Promise((resolve) => answers.set(id as string, resolve));
 
-      render(AlertsPage, {});
+      await render(AlertsPage, {});
       await expect.element(page.getByText("Rule A")).toBeVisible();
       for (const row of [0, 1]) {
         await rowActions().nth(row).click();
@@ -443,7 +468,7 @@ describe("alerts page", () => {
       testFireImpl = () =>
         Promise.resolve({ notSent: [{ index: 0, channelType: "webhook", state: "stopped" }] });
 
-      render(AlertsPage, {});
+      await render(AlertsPage, {});
       await sendTest();
       await expect
         .element(page.getByText("The test alert for Nighttime low did not go to every channel."))

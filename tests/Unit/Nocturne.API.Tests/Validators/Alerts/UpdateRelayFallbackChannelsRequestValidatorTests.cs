@@ -47,6 +47,13 @@ public class UpdateRelayFallbackChannelsRequestValidatorTests
     }
 
     [Fact]
+    public void A_null_list_is_refused_once()
+    {
+        _validator.Validate(new UpdateRelayFallbackChannelsRequest { Channels = null! })
+            .Errors.Should().ContainSingle().Which.PropertyName.Should().Be("Channels");
+    }
+
+    [Fact]
     public void More_than_five_channels_are_refused()
     {
         var six = Enumerable.Range(0, 6).Select(_ => (ChannelType.InApp, Guid.NewGuid().ToString())).ToArray();

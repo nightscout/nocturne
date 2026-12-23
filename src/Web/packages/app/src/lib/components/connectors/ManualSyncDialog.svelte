@@ -150,9 +150,7 @@
           <div class="rounded-lg border border-warning/30 bg-warning/10 p-4">
             <div class="flex items-center gap-2 text-warning">
               <AlertCircle class="h-5 w-5" />
-              <span class="font-medium">
-                Sync finished with {failedConnectors} failed
-              </span>
+              <span class="font-medium">Sync finished with {failedConnectors} failed</span>
             </div>
             <p class="text-sm text-warning mt-1">
               {counts}
@@ -203,6 +201,7 @@
                         deleted={result.itemsSkipped}
                         refused={result.itemsRefused}
                         unreadable={result.itemsUnreadable}
+                        dosesUnreadable={result.dosesUnreadable}
                         heldByAnotherSource={result.itemsHeldByAnotherSource}
                         class="text-xs text-muted-foreground"
                       />

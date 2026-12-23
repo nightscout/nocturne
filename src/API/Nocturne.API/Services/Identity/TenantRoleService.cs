@@ -56,6 +56,13 @@ public partial class TenantRoleService(
         if (callerEnd is null && !callerLimited)
             return new RoleHolders([], [], heldByPublic, heldByTeam);
 
+        var readers = new List<TenantMemberRecord>();
+        if (callerLimited)
+        {
+            foreach (var member in all)
+                readers.Add(member.WithLimitOfLink(linkOn: !await members.IsShareLinkOffAsync(member, ct)));
+        }
+
         var now = time.GetUtcNow().UtcDateTime;
         var live = (await invites.GetForTenantAsync(tenantId, ct)).Where(i => i.IsValidAt(now)).ToList();
         return new RoleHolders(
@@ -66,7 +73,7 @@ public partial class TenantRoleService(
             heldByPublic,
             heldByTeam)
         {
-            HeldWithFullHistory = all.Where(m => callerLimited && m.HeldAccess.ReadsFullHistory)
+            HeldWithFullHistory = readers.Where(m => m.HeldAccess.ReadsFullHistory)
                 .SelectMany(m => m.Roles.Concat(m.HeldReasons.SelectMany(r => r.Roles)).Select(r => r.RoleId))
                 .ToHashSet(),
             InvitedWithFullHistory = live.Where(i => callerLimited && !i.LimitTo24Hours).SelectMany(i => i.RoleIds).ToHashSet(),
@@ -112,7 +119,7 @@ public partial class TenantRoleService(
         List<string> permissions,
         IReadOnlyList<string> readPermissions,
         IReadOnlyCollection<string> granterScopes,
-        Guid? editorSubjectId,
+        CallerStanding? editor,
         CancellationToken ct = default)
     {
         var existing = await members.GetRoleAsync(tenantId, roleId, ct);
@@ -131,7 +138,7 @@ public partial class TenantRoleService(
             var updated = await TeamReasonWrites.EditRoleAsync(
                 contexts, grantRevocation, tenantId, roleId,
                 new TenantRoleEdit(name, slug, description, permissions) { ReadPermissions = readPermissions },
-                editorSubjectId, time.GetUtcNow().UtcDateTime, ct);
+                editor, time.GetUtcNow().UtcDateTime, ct);
             return updated switch
             {
                 { Outcome: RoleChangeOutcome.Changed, Role: { } role } => SaveRoleResult.Saved(ToDto(role, granterScopes)),
@@ -160,7 +167,8 @@ public partial class TenantRoleService(
         return holder is not null && holder != roleId ? SaveRoleResult.Taken : null;
     }
 
-    public async Task<DeleteRoleResult> DeleteRoleAsync(Guid tenantId, Guid roleId, CancellationToken ct = default)
+    public async Task<DeleteRoleResult> DeleteRoleAsync(
+        Guid tenantId, Guid roleId, CallerStanding? caller, CancellationToken ct = default)
     {
         var role = await members.GetRoleAsync(tenantId, roleId, ct);
 
@@ -183,7 +191,7 @@ public partial class TenantRoleService(
             }
         }
 
-        return await members.DeleteRoleAsync(tenantId, roleId, time.GetUtcNow().UtcDateTime, ct) switch
+        return await members.DeleteRoleAsync(tenantId, roleId, caller, time.GetUtcNow().UtcDateTime, ct) switch
         {
             RoleChangeOutcome.Changed => new DeleteRoleResult(true, null, null),
             RoleChangeOutcome.HeldByTeam => new DeleteRoleResult(
@@ -211,21 +219,7 @@ public partial class TenantRoleService(
         if (roleIds.Count == 0)
             return RoleGrantValidation.Valid;
 
-        var permissionSets = await members.ListRolePermissionsAsync(tenantId, roleIds, ct);
-
-        // Counted rather than compared by id: a duplicate id would otherwise pass a set comparison
-        // while resolving fewer rows than requested.
-        if (permissionSets.Count != roleIds.Distinct().Count())
-        {
-            return RoleGrantValidation.Refused(
-                RoleGrantValidation.ForeignRole, "One or more role IDs do not belong to this tenant.");
-        }
-
-        var exceeded = Scope.ValidateGrant(permissionSets.SelectMany(permissions => permissions), granterScopes);
-
-        return exceeded is null
-            ? RoleGrantValidation.Valid
-            : RoleGrantValidation.Refused(exceeded.Code, exceeded.Description);
+        return RoleGrantValidation.Of(roleIds, await members.ListRolePermissionsAsync(tenantId, roleIds, ct), granterScopes);
     }
 
     /// <inheritdoc />

@@ -178,7 +178,8 @@
           expanded={allCharts || day.date === expandedKey}
           onExpand={() => (selectedKey = day.date ?? null)}
           onChartReady={(ready) =>
-            ready ? chartsReady.add(day.date ?? "") : chartsReady.delete(day.date ?? "")}
+            ready ? chartsReady.add(day.date ?? "") : chartsReady.delete(day.date ?? "")
+          }
           {readingsIncluded}
           {canMark}
           onMarksChanged={() => resource.refresh()}

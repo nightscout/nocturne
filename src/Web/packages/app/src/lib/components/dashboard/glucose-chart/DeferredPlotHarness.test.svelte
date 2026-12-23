@@ -19,8 +19,12 @@
     carbMarkers?: { time: number; carbs: number; mealPeriod?: MealPeriod }[];
     bgCheckMarkers?: { time: number; glucose: number }[];
     bolusMarkers?: { time: number; insulin: number }[];
+    basalSeries?: { timestamp: number; rate: number; scheduledRate: number }[];
+    /** The person's own cuts, as the server sends them. */
+    thresholds?: { veryLow: number; low: number; high: number; veryHigh: number };
     /** The readings in the window; none leaves a plot with nothing for the pointer to find. */
     glucoseData?: { time: number; sgv: number }[];
+    plotSnapshot?: string;
     /** Hands the test the setter for `deferDrawing`. */
     onready: (setDeferred: (deferred: boolean) => void) => void;
   }
@@ -34,10 +38,13 @@
     carbMarkers = [],
     bgCheckMarkers = [],
     bolusMarkers = [],
+    basalSeries = [],
+    thresholds,
     glucoseData = [
       { time: Date.now() - 10 * 60 * 1000, sgv: 110 },
       { time: Date.now() - 5 * 60 * 1000, sgv: 120 },
     ],
+    plotSnapshot,
     onready,
   }: Props = $props();
 
@@ -45,7 +52,7 @@
 
   // svelte-ignore state_referenced_locally
   const initialChartData = transformChartData({
-    maxBasalRate: 0,
+    maxBasalRate: Math.max(0, ...basalSeries.map((point) => point.rate)),
     maxIob: 0,
     minIob: 0,
     maxCob: 0,
@@ -53,6 +60,8 @@
     bolusMarkers,
     carbMarkers,
     bgCheckMarkers,
+    basalSeries,
+    thresholds,
   });
 
   // svelte-ignore state_referenced_locally
@@ -67,6 +76,7 @@
     {showPredictions}
     {externalPredictionData}
     {glucoseUnits}
+    {plotSnapshot}
     deferDrawing={deferred}
   />
 </div>

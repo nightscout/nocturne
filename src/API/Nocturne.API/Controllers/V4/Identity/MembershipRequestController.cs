@@ -125,9 +125,17 @@ public class MembershipRequestController(
         if (AccessEndRequest.Refusal(HttpContext, accessEndsAt, time.GetUtcNow().UtcDateTime) is (var status, var detail))
             return Problem(detail: detail, statusCode: status);
 
-        var result = await membershipRequestService.ApproveRequestAsync(
-            id, tenantId, request.RoleIds, subjectId.Value, ceiling.Scopes,
-            accessEndsAt, ceiling.HistoryClamped, ct);
+        DecideMembershipRequestResult result;
+        try
+        {
+            result = await membershipRequestService.ApproveRequestAsync(
+                id, tenantId, request.RoleIds, subjectId.Value, ceiling.Scopes,
+                accessEndsAt, HttpContext.MemberCaller(), ceiling.HistoryClamped, ct);
+        }
+        catch (CallerAccessLoweredException lowered)
+        {
+            return await this.JudgeAgainAsync(lowered, Scope.MembersManage, () => ApproveRequest(id, request, time, ct));
+        }
 
         if (result.Code is { } code)
             return this.ProblemWithCode(code, result.Error, StatusCodes.Status403Forbidden);

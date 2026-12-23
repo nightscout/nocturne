@@ -54,8 +54,14 @@ public class DecompositionResult
     public int SkippedEmptyDoses { get; set; }
 
     /// <summary>
-    /// Treatments of an import with nothing else to store than the insulin that was not taken from them
-    /// (<see cref="Treatment.InsulinNotTaken"/>). Counted here and under no other reason.
+    /// Treatments read from a Nightscout site with nothing else to store than a dose that could not be read
+    /// (<see cref="Treatment.UnreadDoses"/>). Counted here and under no other reason.
     /// </summary>
-    public int SkippedInsulinNotTaken { get; set; }
+    public int SkippedUnreadDoses { get; set; }
+
+    /// <summary>
+    /// Legacy records an import did not write because they carry no time of their own. An upload
+    /// is dated by its receipt instead.
+    /// </summary>
+    public int SkippedUndated { get; set; }
 }

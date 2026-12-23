@@ -8,8 +8,16 @@ vi.mock("$app/env", () => ({
   building: false,
   dev: false,
 }));
+vi.mock("#lib/api/generated/dataOverviews.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getAvailableYears: () => remoteQuery(() => ({ years: [2025] })),
+    getYearSummary: () => remoteQuery(() => ({ dailySummary: { days: [] } })),
+  };
+});
 import { isRedirect, type Cookies } from "@sveltejs/kit";
 import { classifyHost, isTenantlessHost } from "#lib/server/tenantless-host.js";
+import { openingKey, type PageOpening } from "#lib/reports/opening.js";
 import { SHELL_DATA_KEY } from "#lib/constants/shell-data.js";
 import { SHARE_UNAVAILABLE_PATH } from "#lib/share-host.js";
 import { signInAddressForRequest } from "#lib/server/request-sign-in.js";
@@ -62,11 +70,15 @@ interface Situation {
   recoveryEmailPrompt?: { show: boolean; hasAddress?: boolean } | number;
   /** The caller's tenant memberships; a number rejects with that HTTP status. */
   myTenants?: { slug: string; displayName?: string }[] | number;
+  /** The id of the requested route; the dashboard's when unset. */
+  routeId?: string;
+  /** Whether the browser asks for the data alone, as a revalidation does. */
+  isDataRequest?: boolean;
   /** Whether the hooks found a guest link this browser held that has ended. */
   guestLinkExpired?: boolean;
 }
 
-/** URL properties the server load read outside `untrack`, which SvelteKit would re-run it on. */
+/** URL and route properties the load read outside `untrack`, which SvelteKit would re-run it on. */
 let trackedUrlReads: string[] = [];
 let backupSignInPromptReads = 0;
 let myTenantsReachableOnly: (boolean | undefined)[] = [];
@@ -75,17 +87,17 @@ let apiCalls: string[] = [];
 /** The invalidation keys the server load registered. */
 let declaredDependencies: string[] = [];
 
-function trackingUrl(href: string): { url: URL; untrack: <T>(fn: () => T) => T } {
+function trackingUrl(href: string, routeId: string) {
   trackedUrlReads = [];
   let untracked = false;
-  const target = new URL(href);
-  const url = new Proxy(target, {
-    get(obj, prop) {
-      if (!untracked) trackedUrlReads.push(String(prop));
-      const value: unknown = Reflect.get(obj, prop, obj);
-      return typeof value === "function" ? value.bind(obj) : value;
-    },
-  });
+  const tracked = <T extends object>(target: T): T =>
+    new Proxy(target, {
+      get(obj, prop) {
+        if (!untracked) trackedUrlReads.push(String(prop));
+        const value: unknown = Reflect.get(obj, prop, obj);
+        return typeof value === "function" ? value.bind(obj) : value;
+      },
+    });
   const untrack = <T>(fn: () => T): T => {
     untracked = true;
     try {
@@ -94,7 +106,7 @@ function trackingUrl(href: string): { url: URL; untrack: <T>(fn: () => T) => T }
       untracked = false;
     }
   };
-  return { url, untrack };
+  return { url: tracked(new URL(href)), route: tracked({ id: routeId }), untrack };
 }
 
 async function runLoad(situation: Situation) {
@@ -173,11 +185,16 @@ async function runLoad(situation: Situation) {
     },
   };
 
-  const { url, untrack } = trackingUrl(`https://${situation.host}${situation.pathname ?? "/"}`);
+  const { url, route, untrack } = trackingUrl(
+    `https://${situation.host}${situation.pathname ?? "/"}`,
+    situation.routeId ?? "/(authenticated)"
+  );
   const event = {
     locals,
     cookies,
     url,
+    route,
+    isDataRequest: situation.isDataRequest ?? false,
     untrack,
     depends: (key: string) => declaredDependencies.push(key),
     parent: async () => ({ tenantless }),
@@ -194,11 +211,13 @@ async function runLoad(situation: Situation) {
 /** The page data the load returned, for situations that render rather than redirect. */
 async function loadedData(situation: Situation): Promise<{
   canViewRealtimeData: boolean;
+  opening: PageOpening | null;
   user: { name: string } | null;
   tenantTargets: { slug: string; displayName: string | null }[];
 }> {
   return (await runLoad(situation)) as {
     canViewRealtimeData: boolean;
+    opening: PageOpening | null;
     user: { name: string } | null;
     tenantTargets: { slug: string; displayName: string | null }[];
   };
@@ -560,6 +579,31 @@ describe("(authenticated) layout load — the onboarding core gate on the coach 
         authStatus: { onboardingCompleted: true },
       })
     ).resolves.toBe(false);
+  });
+});
+
+describe("(authenticated) layout load — the reads a page opens with", () => {
+  const yearOverview = {
+    host: `acme.${BASE}`,
+    pathname: "/reports/year-overview",
+    routeId: "/(authenticated)/reports/year-overview",
+    status: { status: "ok", tenantSlug: "acme" },
+    authStatus: { onboardingCompleted: true },
+  };
+
+  it("sends them with the document of the page", async () => {
+    const { opening } = await loadedData(yearOverview);
+
+    await expect(opening?.answers[openingKey("getAvailableYears")]).resolves.toEqual({
+      years: [2025],
+    });
+    expect(trackedUrlReads).toEqual([]);
+  });
+
+  it("sends none when the shell is read again", async () => {
+    const { opening } = await loadedData({ ...yearOverview, isDataRequest: true });
+
+    expect(opening).toBeNull();
   });
 });
 

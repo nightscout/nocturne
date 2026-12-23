@@ -111,8 +111,9 @@
               size="sm"
               class="mt-3"
               onclick={() => (showDemoDataDialog = true)}
-              ><Sparkles class="h-4 w-4" />Remove demo data</Button
             >
+              <Sparkles class="h-4 w-4" />Remove demo data
+            </Button>
           </div>
         </div>
       {/if}

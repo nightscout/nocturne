@@ -10,7 +10,7 @@
   import { Textarea } from "#lib/components/ui/textarea/index.js";
   import Syringe from "@lucide/svelte/icons/syringe";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
-  import { insulinCategoryLabels } from "#lib/components/patient/labels.js";
+  import { insulinCategoryLabels } from "#lib/components/patient/labels.svelte.js";
 
   interface Props {
     value: Partial<CreateBasalInjectionRequest>;
@@ -66,7 +66,7 @@
             <div>{insulin.name}</div>
             <div class="text-xs text-muted-foreground">
               {(insulin.insulinCategory
-                ? insulinCategoryLabels[insulin.insulinCategory]
+                ? insulinCategoryLabels()[insulin.insulinCategory]
                 : undefined) ?? insulin.insulinCategory}
             </div>
           </div>
@@ -77,7 +77,7 @@
   {#if isPremix}
     <div class="flex items-start gap-1.5 text-xs text-warning">
       <AlertTriangle class="h-3.5 w-3.5 mt-0.5 shrink-0" />
-      <span> This insulin is used for both bolus and basal. Log the basal portion only. </span>
+      <span>This insulin is used for both bolus and basal. Log the basal portion only.</span>
     </div>
   {/if}
 </div>

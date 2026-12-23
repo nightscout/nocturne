@@ -82,7 +82,7 @@ describe("executive summary loading", () => {
 
   it("keeps the skeleton up while the count has landed and the analysis has not", async () => {
     queries.count = counted();
-    const { container } = render(Harness);
+    const { container } = await render(Harness);
 
     await expect.poll(() => skeletons(container).length).toBeGreaterThan(0);
     await expect
@@ -96,7 +96,7 @@ describe("executive summary loading", () => {
 
   it("keeps the skeleton up while the analysis has landed and the count has not", async () => {
     queries.analysis = analysed();
-    const { container } = render(Harness);
+    const { container } = await render(Harness);
 
     await expect.poll(() => skeletons(container).length).toBeGreaterThan(0);
     await expect
@@ -111,7 +111,7 @@ describe("executive summary loading", () => {
   it("shows the report once both have landed", async () => {
     queries.count = counted();
     queries.analysis = analysed();
-    const { container } = render(Harness);
+    const { container } = await render(Harness);
 
     await expect
       .element(
@@ -126,7 +126,7 @@ describe("executive summary loading", () => {
   it("shows the error of whichever query failed and retries both", async () => {
     queries.count = counted();
     queries.analysis = failed("The analytics service is down");
-    render(Harness);
+    await render(Harness);
 
     await expect.element(page.getByText("The analytics service is down")).toBeVisible();
 
@@ -138,7 +138,7 @@ describe("executive summary loading", () => {
   it("shows the error when only the count failed and retries both", async () => {
     queries.analysis = analysed();
     queries.count = failed("The reading count is unavailable");
-    render(Harness);
+    await render(Harness);
 
     await expect.element(page.getByText("The reading count is unavailable")).toBeVisible();
 
@@ -152,7 +152,7 @@ describe("executive summary loading", () => {
     queries.epoch.read = () => epoch;
     queries.count = counted();
     queries.analysis = analysed();
-    render(Harness);
+    await render(Harness);
     await expect
       .element(
         page.getByText("Percentage of time in the consensus target range", {

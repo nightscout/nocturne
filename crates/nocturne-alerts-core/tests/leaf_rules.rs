@@ -1045,11 +1045,16 @@ family!(
     ["true:fact", "false:fact", "unknown:absent"]
 );
 
-/// No active temp basal is false for either metric. The percentage is `rate / scheduled * 100`
+/// No active temp basal is false for either metric, and unknown where the host does not know what
+/// runs; the flag beside a temp changes nothing. The percentage is `rate / scheduled * 100`
 /// in decimal, unknown without a scheduled rate or with a zero one.
 fn temp_basal_model(c: &Case) -> Verdict {
     let Some(temp) = field(&c.ctx, "active_temp_basal") else {
-        return verdict(false, "none");
+        return if flag(&c.ctx, "active_temp_basal_unknown") {
+            unknown("absent")
+        } else {
+            verdict(false, "none")
+        };
     };
     let rate = decimal_of(&temp["rate"]);
     match c.payload["metric"].as_str().unwrap() {
@@ -1084,7 +1089,7 @@ fn temp_basal_payload() -> BoxedStrategy<Value> {
 }
 
 family!(
-    temp_basal_compares_the_rate_or_the_percentage_and_is_false_without_a_temp,
+    temp_basal_compares_the_rate_or_the_percentage_and_is_false_or_unknown_without_a_temp,
     ConditionKind::TempBasal,
     leaf(temp_basal_payload()),
     temp_basal_model,
@@ -1094,6 +1099,7 @@ family!(
         "true:percent",
         "false:percent",
         "false:none",
+        "unknown:absent",
         "unknown:unscheduled"
     ]
 );
@@ -2070,6 +2076,7 @@ fn presence(ctx: &SensorContext) -> Vec<(&'static str, bool)> {
         last_aps_enacted_at,
         pump_battery_percent,
         active_temp_basal,
+        active_temp_basal_unknown,
         uploader_battery_percent,
         transmitter_voltage_a,
         transmitter_voltage_b,
@@ -2120,6 +2127,7 @@ fn presence(ctx: &SensorContext) -> Vec<(&'static str, bool)> {
         ("last_aps_enacted_at", last_aps_enacted_at.is_some()),
         ("pump_battery_percent", pump_battery_percent.is_some()),
         ("active_temp_basal", active_temp_basal.is_some()),
+        ("active_temp_basal_unknown", *active_temp_basal_unknown),
         (
             "uploader_battery_percent",
             uploader_battery_percent.is_some(),

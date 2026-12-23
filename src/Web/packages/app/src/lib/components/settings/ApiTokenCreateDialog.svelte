@@ -169,7 +169,7 @@
           <Input
             id="token-label"
             type="text"
-            placeholder="e.g. xDrip uploader, Home Assistant"
+            placeholder="For example, xDrip uploader, Home Assistant"
             bind:value={label}
           />
         </div>
@@ -213,11 +213,13 @@
       <Dialog.Footer>
         <Button variant="outline" onclick={close}>Cancel</Button>
         <Button
-          disabled={!label.trim() ||
+          disabled={
+            !label.trim() ||
             scopes.length === 0 ||
             isCreating ||
             !scopeOptions?.current ||
-            aboveOwnAccess}
+            aboveOwnAccess
+          }
           aria-describedby={aboveOwnAccess ? "token-above-own-access" : undefined}
           onclick={handleCreate}
         >

@@ -26,7 +26,7 @@ describe("UploaderSetupDialog API key", () => {
   });
 
   it("shows the generated key in the instructions", async () => {
-    render(UploaderSetupDialog, { open: true, selectedUploader: AAPS });
+    await render(UploaderSetupDialog, { open: true, selectedUploader: AAPS });
 
     await page.getByRole("button", { name: "Create API token" }).click();
 
@@ -38,13 +38,13 @@ describe("UploaderSetupDialog API key", () => {
   });
 
   it("tells an AAPS user where the URL and key go", async () => {
-    render(UploaderSetupDialog, { open: true, selectedUploader: AAPS });
+    await render(UploaderSetupDialog, { open: true, selectedUploader: AAPS });
 
     await expect.element(page.getByText(/NS access token/)).toBeVisible();
   });
 
   it("makes a read-only QR code for AAPSClient", async () => {
-    render(UploaderSetupDialog, { open: true, selectedUploader: AAPS });
+    await render(UploaderSetupDialog, { open: true, selectedUploader: AAPS });
 
     await page.getByRole("button", { name: "Make QR code" }).click();
 
@@ -57,7 +57,7 @@ describe("UploaderSetupDialog API key", () => {
   });
 
   it("adds the scope AAPSClient commands need when the user asks for them", async () => {
-    render(UploaderSetupDialog, { open: true, selectedUploader: AAPS });
+    await render(UploaderSetupDialog, { open: true, selectedUploader: AAPS });
 
     await page
       .getByRole("switch", { name: "Let this phone send commands to your AAPS phone" })
@@ -72,7 +72,7 @@ describe("UploaderSetupDialog API key", () => {
   });
 
   it("offers the AAPSClient QR code only for AAPS", async () => {
-    render(UploaderSetupDialog, { open: true, selectedUploader: JUGGLUCO });
+    await render(UploaderSetupDialog, { open: true, selectedUploader: JUGGLUCO });
 
     await expect.element(page.getByRole("button", { name: "Create API token" })).toBeVisible();
     await expect
@@ -81,7 +81,7 @@ describe("UploaderSetupDialog API key", () => {
   });
 
   it("tells a Rockit user to sign in from the app instead of making a key", async () => {
-    render(UploaderSetupDialog, { open: true, selectedUploader: ROCKIT });
+    await render(UploaderSetupDialog, { open: true, selectedUploader: ROCKIT });
 
     await expect.element(page.getByText(/select Add an upload/)).toBeVisible();
     await expect
@@ -91,7 +91,7 @@ describe("UploaderSetupDialog API key", () => {
 
   it("keeps the reason when the key cannot be created", async () => {
     create.mockRejectedValue({ status: 400, body: { message: "Label already used." } });
-    render(UploaderSetupDialog, { open: true, selectedUploader: JUGGLUCO });
+    await render(UploaderSetupDialog, { open: true, selectedUploader: JUGGLUCO });
 
     await page.getByRole("button", { name: "Create API token" }).click();
 
@@ -100,7 +100,7 @@ describe("UploaderSetupDialog API key", () => {
   });
 
   it("links to the uploader's website", async () => {
-    render(UploaderSetupDialog, {
+    await render(UploaderSetupDialog, {
       open: true,
       selectedUploader: { ...JUGGLUCO, url: "https://juggluco.example" },
     });

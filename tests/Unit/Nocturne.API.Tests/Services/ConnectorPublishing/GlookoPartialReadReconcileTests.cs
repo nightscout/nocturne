@@ -20,6 +20,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Tests.Shared.Connectors;
 using GlookoUserData = Nocturne.Connectors.Glooko.Services.GlookoUserData;
 
@@ -43,6 +44,9 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
     private readonly FakeTimeProvider _clock = new(DateTimeOffset.UtcNow);
     private string? _profileZone;
     private double[] _boluses = [];
+
+    /// <summary>The amounts of each V3 bolus, or null for none beside its graph value.</summary>
+    private object? _bolusData;
 
     /// <summary>What Glooko answers for the account profile, or null when it refuses.</summary>
     private string? _account = "{}";
@@ -104,7 +108,7 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
                         duration = 600,
                     }).Concat(Unreadable(feed.Key)))
                     .Append(new("lgsPlgs", []))
-                    .Append(new("deliveredBolus", _boluses.Select(hour => (object?)new { x = Unix(hour), y = 2.5 })))
+                    .Append(new("deliveredBolus", _boluses.Select(hour => (object?)new { x = Unix(hour), y = 2.5, data = _bolusData })))
                     .ToDictionary(),
             }));
         if (!Feeds.TryGetValue(path, out var property))
@@ -132,11 +136,11 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
     private static string Wall(double hour) =>
         Midnight.AddHours(hour).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
 
-    private async Task<SyncResult> SyncAsync(Api api, bool ranged) =>
+    private async Task<SyncResult> SyncAsync(Api api, bool ranged, params SyncDataType[] others) =>
         await _service.SyncDataAsync(
             new SyncRequest
             {
-                DataTypes = [SyncDataType.TempBasals],
+                DataTypes = [SyncDataType.TempBasals, .. others],
                 From = ranged ? Midnight : null,
                 To = ranged ? Midnight.AddDays(3) : null,
             },
@@ -279,6 +283,32 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
     }
 
     /// <remarks>
+    ///     The temporary basal at 11:00 comes back with no rate and no duration, at the start of a scheduled one, so
+    ///     it is left out of the batch. The one at 11:30 is gone from Glooko.
+    /// </remarks>
+    [Theory]
+    [InlineData(Api.V2)]
+    [InlineData(Api.V3)]
+    [InlineData(Api.Ssv2)]
+    public async Task A_record_left_out_for_a_known_one_keeps_its_stored_span_and_stops_no_other_delete(Api api)
+    {
+        _feeds[GlookoConstants.ScheduledBasalsPath] = [10, 11, 12];
+        _feeds[GlookoConstants.TemporaryBasalsPath] = [10.5, 11, 11.5];
+        await SyncAsync(api, ranged: true);
+
+        _feeds[GlookoConstants.TemporaryBasalsPath] = [10.5];
+        _unreadable[GlookoConstants.TemporaryBasalsPath] =
+            api == Api.V3 ? new { x = Unix(11) } : new { timestamp = Wall(11) };
+        (await SyncAsync(api, ranged: true)).Success.Should().BeTrue();
+
+        string TemporaryId(double hour) => api == Api.V3
+            ? GlookoTempBasalId.V3Temporary.Of(Unix(hour))
+            : Id(GlookoTempBasalId.V2Temporary, hour);
+        (await IdsAsync(deleted: true)).Should().Equal(TemporaryId(11.5));
+        (await IdsAsync(deleted: false)).Should().HaveCount(5).And.Contain(TemporaryId(11));
+    }
+
+    /// <remarks>
     ///     Sydney is 11 hours ahead, so the second read asks from hour -13 and does not hold the span at -20, whose
     ///     stored time lies among the times of the spans it does hold.
     /// </remarks>
@@ -392,6 +422,58 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
         (await SyncAsync(Api.V3, ranged: true)).Success.Should().BeTrue();
         (await StartsAsync()).Should().Equal(Midnight.AddHours(15));
         (await BolusesAsync()).Should().Equal(Midnight.AddHours(17));
+    }
+
+    /// <remarks>The rows hold the programmed amount, as an older version stored it. A person deleted the second.</remarks>
+    [Fact]
+    public async Task A_corrected_zone_moves_the_row_of_a_bolus_that_is_left_out_and_changes_nothing_else_of_it()
+    {
+        double[] hours = [12, 13];
+        var stored = new GlookoV4TreatmentMapper(
+                DataSources.GlookoConnector, OneZoneGlookoTime.In("Australia/Sydney"), NullLogger.Instance)
+            .MapV3Boluses(new GlookoV3GraphResponse
+            {
+                Series = new GlookoV3Series
+                {
+                    DeliveredBolus =
+                    [
+                        .. hours.Select(hour => new GlookoV3BolusDataPoint
+                        {
+                            X = Unix(hour), Data = new GlookoV3BolusData { DeliveredUnits = 6 },
+                        }),
+                    ],
+                },
+            }).boluses;
+        stored.ForEach(bolus => bolus.DataSource = DataSources.GlookoConnector);
+        (await _store.Publisher.PublishBolusesAsync(stored, DataSources.GlookoConnector, WriteOrigin.Backfill))
+            .Should().BeTrue();
+        var deletedId = stored[1].LegacyId;
+        await _store.Context.Boluses.Where(row => row.LegacyId == deletedId)
+            .ExecuteUpdateAsync(row => row
+                .SetProperty(r => r.DeletedAt, Midnight.AddDays(1))
+                .SetProperty(r => EF.Property<bool>(r, NocturneDbContext.DeletedByUserProperty), true));
+
+        _profileZone = "Australia/Sydney";
+        _account = null;
+        _boluses = hours;
+        _bolusData = new { programmedUnits = 6.0 };
+        _feeds[GlookoConstants.ScheduledBasalsPath] = [10];
+        (await SyncAsync(Api.V3, ranged: true, SyncDataType.Boluses)).Success.Should().BeTrue();
+        (await BolusesAsync()).Should().Equal(Midnight.AddHours(1));
+
+        _account = """{"currentUser":{"meterUnits":"mgdl","timezone":"America/New_York"}}""";
+        for (var run = 0; run < 2; run++)
+        {
+            (await SyncAsync(Api.V3, ranged: true, SyncDataType.Boluses)).Success.Should().BeTrue();
+
+            var rows = await _store.Context.Boluses.IgnoreQueryFilters().AsNoTracking().ToListAsync();
+            rows.Select(row => (row.LegacyId, row.Timestamp, row.Insulin, Deleted: row.DeletedAt != null))
+                .Should().BeEquivalentTo(new[]
+                {
+                    (stored[0].LegacyId, Midnight.AddHours(17), 6.0, false),
+                    (stored[1].LegacyId, Midnight.AddHours(2), 6.0, true),
+                });
+        }
     }
 
     private async Task<List<DateTime>> BolusesAsync() =>

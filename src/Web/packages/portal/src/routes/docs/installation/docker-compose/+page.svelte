@@ -39,6 +39,7 @@
         {
             value: "own",
             title: "My own reverse proxy",
+            // @wc-include
             description: "nginx, Traefik, or a different proxy that you already operate.",
         },
     ];

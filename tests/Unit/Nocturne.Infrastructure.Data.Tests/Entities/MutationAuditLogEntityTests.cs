@@ -74,6 +74,28 @@ public class MutationAuditLogEntityTests
     }
 
     [Fact]
+    public void Create_CutsTheTextOfTheRequestToItsColumns()
+    {
+        var context = new TestAuditActor
+        {
+            SubjectName = new string('n', 255),
+            AuthType = new string('a', 60),
+            IpAddress = new string('1', 60),
+            TraceId = new string('t', 60),
+            Endpoint = "DELETE /api/v1/treatments/" + new string('5', 300),
+        };
+
+        var row = MutationAuditLogEntity.Create(
+            Guid.NewGuid(), context, "Treatment", Guid.NewGuid(), "delete", null, DateTime.UtcNow);
+
+        row.ActorName.Should().Be(new string('n', 128));
+        row.AuthType.Should().HaveLength(50);
+        row.IpAddress.Should().HaveLength(45);
+        row.TraceId.Should().HaveLength(50);
+        row.Endpoint.Should().StartWith("DELETE /api/v1/treatments/555").And.HaveLength(200);
+    }
+
+    [Fact]
     public void Create_WithNoAuditContext_LeavesActorFieldsNull()
     {
         var row = MutationAuditLogEntity.Create(

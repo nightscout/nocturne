@@ -105,6 +105,8 @@ public partial class SessionIssueAllowlistTests
                 + "ServiceCollectionExtensions.AddNotificationAndEventRepositories"] = "registers the store",
             [Api + "Services/Auth/RefreshTokenService.cs: RefreshTokenService._repository"] = RefreshService,
             [Api + "Services/Auth/RefreshTokenService.cs: RefreshTokenService.RefreshTokenService"] = RefreshService,
+            [Api + "Services/Auth/RefreshTokenCleanupJob.cs: RefreshTokenCleanupJob.RunAsync"] =
+                "deletes only: rows that expired longer ago than the job's retention (PruneExpiredAsync)",
             [Api + "Services/Demo/DemoTenantService.cs: DemoTenantService._sessions"] = DemoReset,
             [Api + "Services/Demo/DemoTenantService.cs: DemoTenantService.DemoTenantService"] = DemoReset,
             [Api + "Hubs/HubCredentialVerifier.cs: HubCredentialVerifier.HasSessionAsync"] =

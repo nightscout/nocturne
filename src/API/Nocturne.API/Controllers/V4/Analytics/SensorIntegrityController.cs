@@ -4,7 +4,6 @@ using Nocturne.API.Controllers.V4.Base;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Models.Analytics;
-using OpenApi.Remote.Attributes;
 
 namespace Nocturne.API.Controllers.V4.Analytics;
 
@@ -46,7 +45,6 @@ public class SensorIntegrityController : ControllerBase
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The sensor-integrity report for the window.</returns>
     [HttpGet]
-    [RemoteQuery]
     [ResponseCache(Duration = 60, Location = ResponseCacheLocation.Client)]
     public async Task<ActionResult<SensorIntegrityReport>> Analyze(
         [FromQuery] DateTime startDate,

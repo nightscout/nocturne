@@ -229,6 +229,14 @@ public class ConnectorFoodEntryImport
     public bool IsTimeInferred { get; set; }
 
     /// <summary>
+    /// The meal name stored for the entry, when <see cref="ConsumedAt"/> was inferred from it because the
+    /// source gave neither a time nor a meal name this time. The time then overwrites the stored one while the
+    /// entry still holds this name. The source did not send it, so it is never written as a <see cref="MealName"/>.
+    /// </summary>
+    [JsonIgnore]
+    public string? StoredMealName { get; set; }
+
+    /// <summary>
     /// Optional food details for upsert/deduplication of the food item in the Nocturne food database.
     /// When provided, Nocturne will create or update a <see cref="Food"/> record using the external food data.
     /// </summary>

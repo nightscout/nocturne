@@ -40,6 +40,7 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
     private readonly NocturneDbContext _context;
     private readonly TestNocturneDbContextFactory _factory;
     private readonly AuditContext _audit = new();
+    private readonly StatementRecorder _statements = new();
     private readonly IDuplicateLinker _dedup = Mock.Of<IDuplicateLinker>();
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(Now));
     private readonly Mock<ILogger<TreatmentDecomposer>> _logger = new();
@@ -49,7 +50,7 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
 
     public TreatmentDecomposerPumpSuspensionStoreTests()
     {
-        _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId, "test", new MutationAuditInterceptor()).WithClock(_clock);
+        _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId, "test", new MutationAuditInterceptor(), _statements).WithClock(_clock);
         _context = _db.CreateContext();
         _factory = new TestNocturneDbContextFactory(_context);
         _spans = new StateSpanRepository(_factory, _dedup, _audit, NullLogger<StateSpanRepository>.Instance);
@@ -1477,6 +1478,95 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
     }
 
     /// <summary>
+    /// The span of a suspend sent again after a person deleted it stays deleted and is counted as skipped, though the
+    /// fold leaves it out.
+    /// </summary>
+    [Fact]
+    public async Task ASuspendWhoseSpanWasDeleted_SentAgainAfterAnotherSuspend_IsCountedAsSkipped()
+    {
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(20)));
+        await DecomposeAsync(PumpEvent("deleted", "Pump Suspend", Now.AddMinutes(20)));
+        var deleted = (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode)).Single();
+        _context.ActingAs(_audit);
+        await _spans.DeleteStateSpanAsync(deleted.Id!, WriteOrigin.Live);
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(80)));
+
+        var result = await DecomposeAsync(
+            PumpEvent("suspend", "Pump Suspend", Now.AddMinutes(10)),
+            PumpEvent("deleted", "Pump Suspend", Now.AddMinutes(20)),
+            PumpEvent("resume", "Pump Resume", Now.AddMinutes(40)));
+
+        result.SkippedDeleted.Should().Be(1);
+        (await SuspensionsAsync()).Should().Equal(
+            [("pump-suspended-tx:suspend", Now.AddMinutes(10), (DateTime?)Now.AddMinutes(40))]);
+    }
+
+    /// <summary>
+    /// The fold asks which spans a person deleted once, and only for an upload whose suspend can end another
+    /// suspension: a second one of the upload, or one that is open. The stored events end five minutes before it.
+    /// </summary>
+    [Theory]
+    [InlineData("", "S", 0)]
+    [InlineData("S R", "S", 0)]
+    [InlineData("S R", "S R", 0)]
+    [InlineData("S", "R", 0)]
+    [InlineData("S", "S", 1)]
+    [InlineData("S", "S R", 1)]
+    [InlineData("", "S R S", 1)]
+    public async Task AnUpload_AsksForDeletedSpansOnlyWhenItsSuspendCanEndAnotherSuspension(
+        string stored, string upload, int expected)
+    {
+        await DecomposeAsync(PumpEvent("first", "Pump Resume", Now.AddMinutes(-60)));
+        foreach (var treatment in Events(stored, "stored", Now.AddMinutes(-30)))
+            await DecomposeAsync(treatment);
+        var withNoSuspend = await HeldSpanLookupsAsync(PumpEvent("first", "Pump Resume", Now.AddMinutes(-60)));
+
+        var lookups = await HeldSpanLookupsAsync(Events(upload, "upload", Now.AddMinutes(-5)));
+
+        (lookups - withNoSuspend).Should().Be(expected);
+
+        static Treatment[] Events(string letters, string id, DateTime from) =>
+            [.. letters.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select((letter, i) =>
+                PumpEvent($"{id}-{i}", letter == "S" ? "Pump Suspend" : "Pump Resume", from.AddMinutes(i)))];
+    }
+
+    /// <summary>
+    /// A late resume cuts a suspension that covered a stored suspend, in an upload that sends one other suspend again,
+    /// whose span a person deleted. One lookup finds the held span of the first and the deleted span of the second.
+    /// </summary>
+    [Fact]
+    public async Task ALateResumeThatCuts_WithASuspendWhoseSpanWasDeleted_AsksForBothInOneLookup()
+    {
+        var from = Now.AddMinutes(-90);
+        await DecomposeAsync(PumpEvent("deleted", "Pump Suspend", from.AddMinutes(20)));
+        var deleted = (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode)).Single();
+        _context.ActingAs(_audit);
+        await _spans.DeleteStateSpanAsync(deleted.Id!, WriteOrigin.Live);
+        await DecomposeAsync(PumpEvent("first", "Pump Suspend", from), PumpEvent("end", "Pump Resume", from.AddMinutes(60)));
+        await DecomposeAsync(PumpEvent("covered", "Pump Suspend", from.AddMinutes(30)));
+        var withNoSuspend = await HeldSpanLookupsAsync(PumpEvent("end", "Pump Resume", from.AddMinutes(60)));
+
+        var lookups = await HeldSpanLookupsAsync(
+            PumpEvent("late", "Pump Resume", from.AddMinutes(10)),
+            PumpEvent("deleted", "Pump Suspend", from.AddMinutes(20)));
+
+        (lookups - withNoSuspend).Should().Be(1);
+        (await SuspensionsAsync()).Should().BeEquivalentTo(
+        [
+            ("pump-suspended-tx:first", from, (DateTime?)from.AddMinutes(10)),
+            ("pump-suspended-tx:covered", from.AddMinutes(30), from.AddMinutes(60)),
+        ]);
+    }
+
+    /// <summary>How often decomposing <paramref name="upload"/> asks which spans are held or deleted.</summary>
+    private async Task<int> HeldSpanLookupsAsync(params Treatment[] upload)
+    {
+        _statements.Clear();
+        await DecomposeAsync(upload);
+        return _statements.Count("SELECT", s => s.Contains("\"state_spans\"") && s.Contains("AS \"Live\""));
+    }
+
+    /// <summary>
     /// A stored suspend that opens inside a cut leaves alone an open suspension a source with a clock ahead stored
     /// after it arrived.
     /// </summary>
@@ -1534,6 +1624,153 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
         if (atTheFirstResume)
             expected.Add(("pump-suspended-tx:ahead", Ahead.AddMinutes(100), Ahead.AddMinutes(100)));
         (await SuspensionsAsync()).Should().BeEquivalentTo(expected);
+    }
+
+    /// <summary>
+    /// The upload that takes a moved span's time back reads what any upload that cuts reads, and its resume, or the
+    /// moved suspend, sent again writes nothing.
+    /// </summary>
+    [Fact]
+    public async Task ALateResumeThatTakesAMovedSpanBack_ReadsAsAnyCut_AndWritesNothingWhenSentAgain()
+    {
+        await StoreMovedSuspensionAsync();
+        _eventCalls.Clear();
+
+        await DecomposeAsync(PumpEvent("resume-late", "Pump Resume", Now.AddMinutes(40)));
+
+        _eventCalls.Count(c => c.Name == nameof(IDeviceEventRepository.GetDecomposedTimelineAsync)).Should().Be(2);
+        _eventCalls.Count(c => c.Name == nameof(IDeviceEventRepository.GetFirstDecomposedAfterAsync)).Should().Be(1);
+        OpenerReads("moved").Should().Be(0);
+        List<(string? Id, DateTime Start, DateTime? End)> expected =
+        [
+            ("pump-suspended-tx:suspend", Now, Now.AddMinutes(40)),
+            ("pump-suspended-tx:moved", Now.AddMinutes(50), Now.AddMinutes(60)),
+        ];
+        (await SuspensionsAsync()).Should().BeEquivalentTo(expected);
+
+        WrittenSpans(await DecomposeAsync(PumpEvent("resume-late", "Pump Resume", Now.AddMinutes(40)))).Should().BeEmpty();
+        WrittenSpans(await DecomposeAsync(PumpEvent("moved", "Pump Suspend", Now.AddMinutes(50)))).Should().BeEmpty();
+        (await SuspensionsAsync()).Should().BeEquivalentTo(expected);
+    }
+
+    /// <summary>
+    /// The fold reads the suspend that opened an ended suspension only for a suspend dated inside one that starts at a
+    /// resume, and reads nothing more for a suspend or a resume after every stored one.
+    /// </summary>
+    [Theory]
+    [InlineData("Pump Suspend", 80, 1, 1)]
+    [InlineData("Pump Suspend", 30, 0, 1)]
+    [InlineData("Pump Resume", 30, 0, 1)]
+    [InlineData("Pump Suspend", 100, 0, 0)]
+    [InlineData("Pump Resume", 100, 0, 0)]
+    public async Task AnEvent_ReadsTheSuspendOfAnEndedSuspensionOnlyWhenItIsASuspendInsideOneThatStartsAtAResume(
+        string eventType, int minutes, int openerReads, int resumeReads)
+    {
+        await StoreMovedSuspensionAsync();
+        _eventCalls.Clear();
+
+        await DecomposeAsync(PumpEvent("event", eventType, Now.AddMinutes(minutes)));
+
+        (OpenerReads("suspend") + OpenerReads("moved")).Should().Be(openerReads);
+        _eventCalls.Count(c => c.Name == nameof(IDeviceEventRepository.GetFirstDecomposedAfterAsync)).Should().Be(resumeReads);
+    }
+
+    /// <summary>
+    /// A late suspend before a stored suspend reads the stored resume after it only when that suspend has no span to
+    /// end it.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 1, 70)]
+    [InlineData(false, 0, 20)]
+    public async Task ALateSuspend_BeforeAStoredSuspend_ReadsTheResumeAfterItOnlyWhenThatOneHasNoSpan(
+        bool deleted, int reads, int endsAt)
+    {
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(20)));
+        await DecomposeAsync(PumpEvent("next", "Pump Suspend", Now.AddMinutes(20)));
+        if (deleted)
+            await DeleteOnlySuspensionAsync();
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(70)));
+        await DecomposeAsync(PumpEvent("resume", "Pump Resume", Now.AddMinutes(70)));
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(80)));
+        _eventCalls.Clear();
+
+        await DecomposeAsync(PumpEvent("late", "Pump Suspend", Now.AddMinutes(10)));
+
+        _eventCalls.Count(c => c.Name == nameof(IDeviceEventRepository.GetFirstDecomposedAfterAsync)).Should().Be(reads);
+        (await SuspensionsAsync()).Should().ContainSingle(s => s.Id == "pump-suspended-tx:late")
+            .Which.End.Should().Be(Now.AddMinutes(endsAt));
+    }
+
+    /// <summary>
+    /// A late suspend before a suspend whose span a person deleted, with more spans of other pump modes after it than
+    /// the fold reads, then a suspension another writer ended before the stored resume. It ends where that one starts.
+    /// </summary>
+    [Fact]
+    public async Task ALateSuspend_BeforeASuspendWhoseSpanWasDeleted_ManySpansBeforeAnotherSuspension_EndsWhereItStarts()
+    {
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(2)));
+        await DecomposeAsync(PumpEvent("deleted", "Pump Suspend", Now.AddMinutes(2)));
+        await DeleteOnlySuspensionAsync();
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddHours(1)));
+        for (var i = 0; i < 12; i++)
+        {
+            await _spans.UpsertStateSpanAsync(new StateSpan
+            {
+                Category = StateSpanCategory.PumpMode,
+                State = (i % 2 == 0 ? PumpModeState.Automatic : PumpModeState.Manual).ToString(),
+                StartTimestamp = Now.AddMinutes(5 + (10 * i)),
+                EndTimestamp = Now.AddMinutes(15 + (10 * i)),
+                Source = "other",
+                OriginalId = $"mode-{i}",
+            }, WriteOrigin.Live);
+        }
+
+        await _spans.UpsertStateSpanAsync(new StateSpan
+        {
+            Category = StateSpanCategory.PumpMode,
+            State = PumpModeState.Suspended.ToString(),
+            StartTimestamp = Now.AddMinutes(150),
+            EndTimestamp = Now.AddMinutes(160),
+            Source = "other",
+            OriginalId = "other-suspension",
+        }, WriteOrigin.Live);
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddHours(3)));
+        await DecomposeAsync(PumpEvent("resume", "Pump Resume", Now.AddHours(3)));
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddHours(4)));
+
+        await DecomposeAsync(PumpEvent("late", "Pump Suspend", Now));
+
+        (await SuspensionsAsync()).Should().BeEquivalentTo(
+        [
+            ("pump-suspended-tx:late", Now, (DateTime?)Now.AddMinutes(150)),
+            ("other-suspension", Now.AddMinutes(150), (DateTime?)Now.AddMinutes(160)),
+        ]);
+    }
+
+    /// <summary>How often the stored event <paramref name="id"/>, not of the upload, was read by its id.</summary>
+    private int OpenerReads(string id) =>
+        _eventCalls.Count(c => c.Name == nameof(IDeviceEventRepository.GetByLegacyIdsAsync)
+            && c.Args![0] is IEnumerable<string> ids && ids.Contains(id));
+
+    /// <summary>
+    /// A suspension from now for an hour, then a suspend dated ten minutes before its end with a resume half an hour
+    /// after it, whose span runs between the two resumes.
+    /// </summary>
+    private async Task StoreMovedSuspensionAsync()
+    {
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(120)));
+        await DecomposeAsync(PumpEvent("suspend", "Pump Suspend", Now), PumpEvent("resume", "Pump Resume", Now.AddMinutes(60)));
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(130)));
+        await DecomposeAsync(PumpEvent("moved", "Pump Suspend", Now.AddMinutes(50)), PumpEvent("moved-resume", "Pump Resume", Now.AddMinutes(90)));
+        _clock.SetUtcNow(new DateTimeOffset(Now.AddMinutes(140)));
+    }
+
+    /// <summary>Deletes the only pump-mode span, as a person does.</summary>
+    private async Task DeleteOnlySuspensionAsync()
+    {
+        var span = (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode)).Single();
+        _context.ActingAs(_audit);
+        await _spans.DeleteStateSpanAsync(span.Id!, WriteOrigin.Live);
     }
 
     private static (string? Id, DateTime Start, DateTime? End)[] CutAndReopened =>

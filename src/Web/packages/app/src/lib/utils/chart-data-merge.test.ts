@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mergeChartData, replaceWindow } from "./chart-data-merge";
+import { replaceWindow } from "./chart-data-merge";
 import type { TransformedChartData } from "@nocturne/charts/core";
 import { MissingTherapySetting, resolveChartThresholds } from "@nocturne/charts/core";
 
@@ -9,10 +9,6 @@ function thresholds(
   return { ...resolveChartThresholds(), ...overrides };
 }
 
-// The dashboard loads the most recent 6 hours blocking and streams hours 6→48
-// in a second payload, then merges the two. Anything the merge forgets is
-// silently truncated to the 6-hour window, so these tests assert on the
-// collections rather than on the merge helpers.
 function chartData(overrides: Partial<TransformedChartData> = {}): TransformedChartData {
   return {
     iobSeries: [],
@@ -49,123 +45,6 @@ function chartData(overrides: Partial<TransformedChartData> = {}): TransformedCh
   };
 }
 
-function injection(id: string, time: string, units: number) {
-  return { id, time: new Date(time), units, insulinName: "Lantus" };
-}
-
-describe("mergeChartData basal injections", () => {
-  it("keeps an injection that only exists in the streamed historical half", () => {
-    // A once-daily long-acting dose at 00:16 falls outside the blocking
-    // 6-hour window for most of the day, so it only ever arrives streamed.
-    const initial = chartData({ basalInjectionMarkers: [] });
-    const historical = chartData({
-      basalInjectionMarkers: [injection("a", "2026-08-29T00:16:00Z", 22)],
-    });
-
-    const merged = mergeChartData(initial, historical);
-
-    expect(merged.basalInjectionMarkers).toHaveLength(1);
-    expect(merged.basalInjectionMarkers[0].id).toBe("a");
-  });
-
-  it("does not duplicate an injection present in both halves", () => {
-    const shared = injection("a", "2026-08-29T00:16:00Z", 22);
-    const merged = mergeChartData(
-      chartData({ basalInjectionMarkers: [shared] }),
-      chartData({ basalInjectionMarkers: [{ ...shared }] })
-    );
-
-    // Rendered in an {#each ... (marker.id)} block, so a duplicate id is a crash.
-    expect(merged.basalInjectionMarkers).toHaveLength(1);
-  });
-
-  it("keeps injections from both halves", () => {
-    const merged = mergeChartData(
-      chartData({
-        basalInjectionMarkers: [injection("late", "2026-08-29T21:00:00Z", 4)],
-      }),
-      chartData({
-        basalInjectionMarkers: [injection("early", "2026-08-29T00:16:00Z", 22)],
-      })
-    );
-
-    expect(merged.basalInjectionMarkers.map((m) => m.id)).toEqual(["early", "late"]);
-  });
-});
-
-describe("mergeChartData thresholds", () => {
-  it("keeps the initial half's thresholds", () => {
-    const merged = mergeChartData(
-      chartData({ thresholds: thresholds({ low: 70 }) }),
-      chartData({ thresholds: thresholds({ low: 80 }) })
-    );
-
-    expect(merged.thresholds.low).toBe(70);
-  });
-});
-
-describe("mergeChartData glucose runs", () => {
-  const minute = 60_000;
-  const reading = (minutes: number, startsRun = false) => ({
-    time: new Date(minutes * minute),
-    sgv: 100,
-    direction: undefined,
-    dataSource: undefined,
-    color: "",
-    startsRun,
-  });
-
-  it("starts a run where the two halves meet further apart than the gap limit", () => {
-    const merged = mergeChartData(
-      chartData({
-        glucoseData: [reading(100), reading(105)],
-        glucoseGapLimitMinutes: 15,
-      }),
-      chartData({
-        glucoseData: [reading(0), reading(5)],
-        glucoseGapLimitMinutes: 15,
-      })
-    );
-
-    expect(
-      merged.glucoseData.filter((p) => p.startsRun).map((p) => p.time.getTime() / minute)
-    ).toEqual([100]);
-  });
-
-  it("joins the halves when the seam is within the gap limit, and keeps the server's own marks", () => {
-    const merged = mergeChartData(
-      chartData({
-        glucoseData: [reading(10), reading(15, true)],
-        glucoseGapLimitMinutes: 15,
-      }),
-      chartData({
-        glucoseData: [reading(0), reading(5)],
-        glucoseGapLimitMinutes: 15,
-      })
-    );
-
-    expect(
-      merged.glucoseData.filter((p) => p.startsRun).map((p) => p.time.getTime() / minute)
-    ).toEqual([15]);
-  });
-});
-
-describe("mergeChartData", () => {
-  it("returns the initial payload untouched when nothing streamed", () => {
-    const initial = chartData({
-      basalInjectionMarkers: [injection("a", "2026-08-29T21:00:00Z", 4)],
-    });
-
-    expect(mergeChartData(initial, null)).toBe(initial);
-  });
-
-  it("takes the lower IOB floor from either half", () => {
-    const merged = mergeChartData(chartData({ minIob: -0.4 }), chartData({ minIob: -1.2 }));
-
-    expect(merged.minIob).toBe(-1.2);
-  });
-});
-
 describe("readings the sensor marked invalid", () => {
   const reading = (iso: string, sgv: number) => ({
     time: new Date(iso),
@@ -174,15 +53,6 @@ describe("readings the sensor marked invalid", () => {
     dataSource: undefined,
     startsRun: false,
     color: "",
-  });
-
-  it("keeps them from both halves of a merge", () => {
-    const merged = mergeChartData(
-      chartData({ invalidGlucoseData: [reading("2026-08-29T21:00:00Z", 40)] }),
-      chartData({ invalidGlucoseData: [reading("2026-08-29T03:00:00Z", 45)] })
-    );
-
-    expect(merged.invalidGlucoseData.map((p) => p.sgv)).toEqual([45, 40]);
   });
 
   it("refreshes the window to show them", () => {
@@ -200,6 +70,21 @@ describe("readings the sensor marked invalid", () => {
     const replaced = replaceWindow(current, recent, start);
 
     expect(replaced.invalidGlucoseData.map((p) => p.sgv)).toEqual([390, 42]);
+  });
+});
+
+describe("replaceWindow thresholds", () => {
+  it("takes the fresh load's, so a target range set or removed since shows", () => {
+    const start = new Date("2026-08-29T10:00:00Z").getTime();
+    const targetAfter = (before: number | null, after: number | null) =>
+      replaceWindow(
+        chartData({ thresholds: thresholds({ targetLow: before }) }),
+        chartData({ thresholds: thresholds({ targetLow: after }) }),
+        start
+      ).thresholds.targetLow;
+
+    expect(targetAfter(90, 100)).toBe(100);
+    expect(targetAfter(90, null)).toBeNull();
   });
 });
 
@@ -607,29 +492,6 @@ describe("replaceWindow", () => {
   });
 });
 
-describe("mergeChartData treatments across the boundary", () => {
-  const marker = (iso: string, treatmentId: string) =>
-    ({ time: new Date(iso), insulin: 2, treatmentId }) as never;
-
-  it("draws a treatment that moved across the boundary between the two fetches once", () => {
-    const merged = mergeChartData(
-      chartData({ bolusMarkers: [marker("2026-08-29T10:00:00Z", "t1")] }),
-      chartData({ bolusMarkers: [marker("2026-08-29T04:00:00Z", "t1")] })
-    );
-
-    expect(merged.bolusMarkers).toHaveLength(1);
-  });
-
-  it("keeps historical markers that have no id", () => {
-    const merged = mergeChartData(
-      chartData({ bolusMarkers: [marker("2026-08-29T10:00:00Z", "")] }),
-      chartData({ bolusMarkers: [marker("2026-08-29T04:00:00Z", "")] })
-    );
-
-    expect(merged.bolusMarkers).toHaveLength(2);
-  });
-});
-
 describe("one copy of an id on each side of the boundary", () => {
   type Lists =
     | "bolusMarkers"
@@ -659,15 +521,6 @@ describe("one copy of an id on each side of the boundary", () => {
     );
 
     expect(result[list]).toHaveLength(1);
-  });
-
-  it.each(cases)("mergeChartData keeps one $list row", ({ list, key }) => {
-    const merged = mergeChartData(
-      chartData({ [list]: [row(key, "2026-08-29T11:00:00Z")] }),
-      chartData({ [list]: [row(key, "2026-08-29T03:00:00Z")] })
-    );
-
-    expect(merged[list]).toHaveLength(1);
   });
 });
 
@@ -722,77 +575,12 @@ describe("a meal with an offset carb marker", () => {
 
     expect(times(result.carbMarkers)).toEqual(["10:30", "11:00"]);
   });
-
-  it("mergeChartData keeps an earlier offset whose meal is in the recent half", () => {
-    const merged = mergeChartData(
-      chartData({ carbMarkers: [parent("2026-08-29T10:10:00Z"), offset("2026-08-29T09:40:00Z")] }),
-      chartData({
-        carbMarkers: [
-          parent("2026-08-29T08:00:00Z", "meal0"),
-          offset("2026-08-29T08:30:00Z", "meal0"),
-        ],
-      })
-    );
-
-    expect(times(merged.carbMarkers)).toEqual(["08:00", "08:30", "09:40", "10:10"]);
-  });
-
-  it("mergeChartData keeps an offset that lands on the same minute as another carb entry", () => {
-    const merged = mergeChartData(
-      chartData({
-        carbMarkers: [parent("2026-08-29T10:30:00Z", "snack")],
-      }),
-      chartData({ carbMarkers: [parent("2026-08-29T10:00:00Z"), offset("2026-08-29T10:30:00Z")] })
-    );
-
-    expect(merged.carbMarkers).toHaveLength(3);
-  });
-
-  it("mergeChartData drops the older copy of a meal moved across the boundary, offset included", () => {
-    const merged = mergeChartData(
-      chartData({ carbMarkers: [parent("2026-08-29T10:10:00Z"), offset("2026-08-29T10:40:00Z")] }),
-      chartData({ carbMarkers: [parent("2026-08-29T09:50:00Z"), offset("2026-08-29T10:20:00Z")] })
-    );
-
-    expect(times(merged.carbMarkers)).toEqual(["10:10", "10:40"]);
-  });
-
-  it("mergeChartData still drops a true duplicate offset", () => {
-    const merged = mergeChartData(
-      chartData({ carbMarkers: [offset("2026-08-29T10:20:00Z")] }),
-      chartData({ carbMarkers: [offset("2026-08-29T10:20:00Z")] })
-    );
-
-    expect(merged.carbMarkers).toHaveLength(1);
-  });
-});
-
-describe("a moment shared by two markers with ids", () => {
-  it("mergeChartData keeps both when the ids differ", () => {
-    const bolus = (id: string, iso: string) =>
-      ({ time: new Date(iso), insulin: 1, treatmentId: id }) as never;
-    const merged = mergeChartData(
-      chartData({ bolusMarkers: [bolus("a", "2026-08-29T10:00:00Z")] }),
-      chartData({ bolusMarkers: [bolus("b", "2026-08-29T10:00:00Z")] })
-    );
-
-    expect(merged.bolusMarkers).toHaveLength(2);
-  });
 });
 
 describe("spans without an id", () => {
   const span = (iso: string, endIso: string | null = null) =>
     ({ id: "", startTime: new Date(iso), endTime: endIso && new Date(endIso) }) as never;
   const boundary = new Date("2026-08-29T10:00:00Z").getTime();
-
-  it("mergeChartData keeps every one", () => {
-    const merged = mergeChartData(
-      chartData({ pumpModeSpans: [span("2026-08-29T11:00:00Z")] }),
-      chartData({ pumpModeSpans: [span("2026-08-29T04:00:00Z"), span("2026-08-29T05:00:00Z")] })
-    );
-
-    expect(merged.pumpModeSpans).toHaveLength(3);
-  });
 
   it("replaceWindow keeps older ones beside the fresh ones", () => {
     const result = replaceWindow(

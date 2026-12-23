@@ -17,7 +17,7 @@ public static class TempBasalToTreatmentMapper
     /// <returns>A Treatment representation of the TempBasal</returns>
     public static Treatment ToTreatment(TempBasal tempBasal)
     {
-        var rate = tempBasal.Origin == TempBasalOrigin.Suspended ? 0 : tempBasal.Rate;
+        var rate = tempBasal.DeliveredRate();
         // A Nightscout client takes absolute over percent, so a relative temp serves none
         var relative = tempBasal.Percent is not null && tempBasal.Origin != TempBasalOrigin.Suspended;
         var durationMs = tempBasal.EndMills.HasValue ? tempBasal.EndMills.Value - tempBasal.StartMills : 0;
@@ -30,12 +30,7 @@ public static class TempBasalToTreatmentMapper
 
         var treatment = new Treatment
         {
-            // Emit a resolvable id: a caller-supplied ObjectId round-trips via LegacyId; otherwise
-            // the UUID, which serializes to a range-resolvable ObjectId. Update paths re-key to the
-            // stored LegacyId before re-decomposing, so PATCH updates in place.
-            Id = MongoObjectId.IsObjectId(tempBasal.LegacyId)
-                ? tempBasal.LegacyId
-                : tempBasal.Id.ToString(),
+            Id = ServedId(tempBasal.Id, tempBasal.LegacyId),
             LegacyId = tempBasal.LegacyId,
             RecordId = tempBasal.Id,
             Mills = tempBasal.StartMills,
@@ -69,6 +64,15 @@ public static class TempBasalToTreatmentMapper
 
         return treatment;
     }
+
+    /// <summary>
+    /// The id the temp basal of row <paramref name="id"/> is served under. A caller-supplied ObjectId
+    /// round-trips via <paramref name="legacyId"/>; otherwise it is the UUID, which serializes to a
+    /// range-resolvable ObjectId. Update paths re-key to the stored legacy id before re-decomposing, so a
+    /// PATCH updates in place.
+    /// </summary>
+    public static string ServedId(Guid id, string? legacyId) =>
+        MongoObjectId.IsObjectId(legacyId) ? legacyId! : id.ToString();
 
     /// <summary>
     /// Converts multiple TempBasals to Treatments.

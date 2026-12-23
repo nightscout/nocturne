@@ -679,6 +679,35 @@ public class SleepSessionRepositoryTests : IDisposable
         (await context.SleepBiometricSamples.CountAsync()).Should().Be(1);
     }
 
+    [Fact]
+    public async Task A_stage_that_is_outside_its_session_or_ends_before_it_starts_is_stored_as_sent_and_can_be_corrected()
+    {
+        using var database = TestDbContextFactory.CreateSqliteWithTenant(TenantA);
+        await using var context = database.CreateContext();
+        var repository = new SleepSessionRepository(new TestNocturneDbContextFactory(context), time: TimeProvider.System);
+        var sent = Session("sleep-odd-stages");
+        var (start, end) = (sent.StartTime, sent.EndTime);
+        sent.Stages =
+        [
+            new SleepStageInterval { StartTime = start.AddMinutes(-10), EndTime = start.AddMinutes(30), Ordinal = 0 },
+            new SleepStageInterval { StartTime = start.AddMinutes(60), EndTime = start.AddMinutes(30), Ordinal = 1 },
+        ];
+
+        var id = Guid.Parse((await repository.UpsertSessionAsync(sent)).Id!);
+        context.ChangeTracker.Clear();
+
+        (await repository.GetSessionByIdAsync(id))!.Stages!.Select(s => (s.StartTime, s.EndTime)).Should().Equal(
+            (start.AddMinutes(-10), start.AddMinutes(30)),
+            (start.AddMinutes(60), start.AddMinutes(30)));
+
+        var corrected = Session("sleep-odd-stages");
+        corrected.Stages = [new SleepStageInterval { StartTime = start, EndTime = end }];
+        await repository.UpdateSessionAsync(id, corrected);
+        context.ChangeTracker.Clear();
+
+        (await repository.GetSessionByIdAsync(id))!.Stages!.Select(s => (s.StartTime, s.EndTime)).Should().Equal((start, end));
+    }
+
     // --- UpdateSessionAsync ---
 
     [Fact]

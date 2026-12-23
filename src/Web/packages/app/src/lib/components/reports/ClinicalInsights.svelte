@@ -194,7 +194,7 @@
             <div class="min-w-0 flex-1 space-y-1.5">
               <div class="flex flex-wrap items-center gap-2">
                 <h4 class="text-sm font-semibold text-foreground">
-                  <span class="sr-only">{typeLabel(insight.type)}: </span>{insight.title}
+                  <span class="sr-only">{typeLabel(insight.type)}:</span>{insight.title}
                 </h4>
                 <Badge variant={badgeVariants[insight.type]} class="print:hidden">
                   <CategoryIcon class="mr-1 h-3 w-3" />

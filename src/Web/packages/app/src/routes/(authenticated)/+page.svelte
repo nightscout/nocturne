@@ -17,14 +17,16 @@
   import { isMainSectionEnabled, showsPredictions } from "#lib/types/dashboard-widgets.js";
   import { coachmark } from "@nocturne/coach";
   import { coachFor } from "#lib/coach-marks/copy.svelte.js";
-  import PeoplePage from "#lib/components/people/PeoplePage.svelte";
   import HistoryLimitNotice from "#lib/components/layout/HistoryLimitNotice.svelte";
   import FirstReadingChartArea from "#lib/components/dashboard/first-reading/FirstReadingChartArea.svelte";
   import SetupStrip from "#lib/components/setup-hub/SetupStrip.svelte";
   import WrappedEntryCard from "#lib/components/wrapped/entry/WrappedEntryCard.svelte";
   import LogEventButton from "#lib/components/entries/LogEventButton.svelte";
+  import { chartRefused } from "#lib/authorization/chart-data.js";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { canLogEvents } from "#lib/components/entries/can-log-events.js";
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+  import { arrivesWithDocument } from "#lib/utils/served-with-document.js";
   import type { PageData } from "./$types";
 
   const { data }: { data: PageData } = $props();
@@ -36,12 +38,31 @@
   const featureSettings = $derived(uiSettings?.features);
   const realtimeStore = tryGetRealtimeStore();
 
+  // Chart data the document did not wait for arrives behind it.
+  let arrived = $state.raw<{
+    pending: PageData["streamedChartData"];
+    chartData: PageData["initialChartData"];
+  }>();
+  $effect(() => {
+    const pending = data.streamedChartData;
+    if (!pending) return;
+    void arrivesWithDocument(pending).then((chartData) => {
+      if (pending === data.streamedChartData) arrived = { pending, chartData };
+    });
+  });
+  const chartPending = $derived(
+    !!data.streamedChartData && arrived?.pending !== data.streamedChartData
+  );
+  const initialChartData = $derived(
+    data.initialChartData ?? (chartPending ? null : (arrived?.chartData ?? null))
+  );
+
   // Whether we already know this instance has data: server-loaded recent glucose,
   // or anything the realtime feed has surfaced (a live value, or its initial
   // undated most-recent fetch). When it does, the chart renders directly and the
   // first-reading check never runs; only an instance with nothing on hand pays
   // for it.
-  const hasInitialGlucose = $derived((data.initialChartData?.glucoseData?.length ?? 0) > 0);
+  const hasInitialGlucose = $derived((initialChartData?.glucoseData?.length ?? 0) > 0);
   const hasRecentHistory = $derived(realtimeStore?.entries.length ? true : false);
   const currentReadingLoaded = $derived(realtimeStore?.currentReadingLoaded ?? true);
   // A failed glucose read leaves `entries` empty without saying the instance has no readings, so
@@ -53,7 +74,12 @@
     hasInitialGlucose || hasRecentHistory || (realtimeStore ? realtimeStore.currentBG > 0 : false)
   );
 
+  const readsGlucose = $derived(satisfiesScope(data.effectivePermissions, "glucose.read"));
+
   const widgets = $derived(featureSettings?.widgets);
+  const showsChart = $derived(
+    isMainSectionEnabled(widgets, WidgetId.GlucoseChart) && !chartRefused(data.effectivePermissions)
+  );
 
   // Get enabled top widgets from persisted appearance store
   const topWidgets = $derived(dashboardTopWidgets.current);
@@ -74,8 +100,8 @@
   const reserveFloatingAction = $derived(canLogEvents());
 </script>
 
-{#if data.tenantless}
-  <PeoplePage />
+{#if data.PeoplePage}
+  <data.PeoplePage />
 {:else}
   <div
     class="@container p-3 @md:p-6 space-y-3 @md:space-y-6 {reserveFloatingAction
@@ -90,9 +116,11 @@
       </div>
     {:else}
       <div
-        {@attach readingInWidget
-          ? undefined
-          : coachmark([coachFor("quick-tour.current-bg"), coachFor("share-tour.reading")])}
+        {@attach 
+          readingInWidget
+            ? undefined
+            : coachmark([coachFor("quick-tour.current-bg"), coachFor("share-tour.reading")])
+        }
       >
         <CurrentBGDisplay />
       </div>
@@ -114,25 +142,27 @@
         </div>
       {/if}
 
-      {#if isMainSectionEnabled(widgets, WidgetId.GlucoseChart)}
+      {#if showsChart}
         {#snippet glucoseChart(chartStays: boolean)}
           <div
-            {@attach chartStays
-              ? coachmark([
-                  coachFor("quick-tour.chart"),
-                  coachFor("guest-tour.chart"),
-                  coachFor("share-tour.chart"),
-                ])
-              : undefined}
+            {@attach 
+              chartStays && readsGlucose
+                ? coachmark([
+                    coachFor("quick-tour.chart"),
+                    coachFor("guest-tour.chart"),
+                    coachFor("share-tour.chart"),
+                  ])
+                : undefined
+            }
           >
             <GlucoseChartCard
               {showPredictions}
               initialPredictionsAvailable={data.initialPredictionsAvailable}
               defaultFocusHours={focusHours}
-              initialChartData={data.initialChartData}
+              {initialChartData}
+              initialDataPending={chartPending}
               deferDrawing={data.canViewRealtimeData && !currentReadingLoaded}
               initialWindowStart={data.initialWindowStart}
-              streamedHistoricalData={data.streamed?.historicalChartData}
               plotSnapshot={data.plotSnapshot}
               recordsPlotSize
             />
@@ -141,7 +171,7 @@
 
         <FirstReadingChartArea
           chart={glucoseChart}
-          bypass={hasDataNow}
+          bypass={hasDataNow || !readsGlucose}
           {recentHistoryReady}
           {hasRecentHistory}
         />

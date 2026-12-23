@@ -156,7 +156,10 @@
               <WifiOff class="h-3 w-3 mr-1" />
               Disabled
             </Badge>
-          {:else if selectedConnector.status === ConnectorReachability.Unreachable || selectedConnector.state === ConnectorState.Offline}
+          {:else if
+            selectedConnector.status === ConnectorReachability.Unreachable ||
+            selectedConnector.state === ConnectorState.Offline
+          }
             <Badge variant="outline">
               <WifiOff class="h-3 w-3 mr-1" />
               Offline
@@ -244,7 +247,10 @@
           </div>
         {/if}
 
-        {#if selectedConnector.status !== ConnectorReachability.Unreachable || selectedConnector.totalEntries}
+        {#if
+          selectedConnector.status !== ConnectorReachability.Unreachable ||
+          selectedConnector.totalEntries
+        }
           <Separator />
 
           <div class="space-y-3">
@@ -263,12 +269,20 @@
                   </span>
                 </Tooltip.Trigger>
                 <Tooltip.Content variant="popover" class="z-50 overflow-hidden">
-                  {#if selectedConnector.totalItemsBreakdown && Object.keys(selectedConnector.totalItemsBreakdown).length > 0}
+                  {#if
+                    selectedConnector.totalItemsBreakdown &&
+                    Object.keys(selectedConnector.totalItemsBreakdown).length > 0
+                  }
                     <div class="space-y-1">
                       <div class="font-medium text-xs text-muted-foreground mb-1">
                         Breakdown by type:
                       </div>
-                      {#each Object.entries(selectedConnector.totalItemsBreakdown) as [type, count] (type)}
+                      {#each
+                        Object.entries(selectedConnector.totalItemsBreakdown) as [
+                          type,
+                          count,
+                        ] (type)
+                      }
                         <div class="flex justify-between gap-4 text-xs">
                           <span>{dataTypeLabel(type)}</span>
                           <span class="font-mono">
@@ -284,7 +298,7 @@
               </Tooltip.Root>
             </div>
             <div class="flex items-center justify-between">
-              <span class="text-sm text-muted-foreground"> Records in last 24 hours </span>
+              <span class="text-sm text-muted-foreground">Records in last 24 hours</span>
               <Tooltip.Root>
                 <Tooltip.Trigger variant="term">
                   <span class="font-mono font-medium">
@@ -292,12 +306,20 @@
                   </span>
                 </Tooltip.Trigger>
                 <Tooltip.Content variant="popover" class="z-50 overflow-hidden">
-                  {#if selectedConnector.itemsLast24HoursBreakdown && Object.keys(selectedConnector.itemsLast24HoursBreakdown).length > 0}
+                  {#if
+                    selectedConnector.itemsLast24HoursBreakdown &&
+                    Object.keys(selectedConnector.itemsLast24HoursBreakdown).length > 0
+                  }
                     <div class="space-y-1">
                       <div class="font-medium text-xs text-muted-foreground mb-1">
                         Breakdown by type:
                       </div>
-                      {#each Object.entries(selectedConnector.itemsLast24HoursBreakdown) as [type, count] (type)}
+                      {#each
+                        Object.entries(selectedConnector.itemsLast24HoursBreakdown) as [
+                          type,
+                          count,
+                        ] (type)
+                      }
                         <div class="flex justify-between gap-4 text-xs">
                           <span>{dataTypeLabel(type)}</span>
                           <span class="font-mono">
@@ -314,7 +336,7 @@
             </div>
             {#if selectedConnector.lastEntryTime}
               <div class="flex items-center justify-between">
-                <span class="text-sm text-muted-foreground"> Last record received </span>
+                <span class="text-sm text-muted-foreground">Last record received</span>
                 <span class="font-medium">
                   <ConnectionTime at={selectedConnector.lastEntryTime} fallback="Never" />
                 </span>
@@ -322,7 +344,7 @@
             {/if}
             {#if selectedConnector.lastSuccessfulSync}
               <div class="flex items-center justify-between">
-                <span class="text-sm text-muted-foreground"> Last successful sync </span>
+                <span class="text-sm text-muted-foreground">Last successful sync</span>
                 <span class="font-medium">
                   <ConnectionTime at={selectedConnector.lastSuccessfulSync} fallback="Never" />
                 </span>
@@ -330,7 +352,7 @@
             {/if}
             {#if !selectedConnector.isHealthy && selectedConnector.lastSyncAttempt}
               <div class="flex items-center justify-between">
-                <span class="text-sm text-muted-foreground"> Last sync attempt </span>
+                <span class="text-sm text-muted-foreground">Last sync attempt</span>
                 <span class="font-medium text-destructive">
                   <ConnectionTime at={selectedConnector.lastSyncAttempt} fallback="Never" />
                 </span>
@@ -350,7 +372,14 @@
           </div>
         {/if}
 
-        {#if canSync && (selectedConnector.isHealthy || selectedConnector.state === ConnectorState.Configured || selectedConnector.state === ConnectorState.Stalled) && selectedConnector.state !== ConnectorState.Offline && (selectedConnectorCapabilities?.supportsManualSync ?? true)}
+        {#if
+          canSync &&
+          (selectedConnector.isHealthy ||
+            selectedConnector.state === ConnectorState.Configured ||
+            selectedConnector.state === ConnectorState.Stalled) &&
+          selectedConnector.state !== ConnectorState.Offline &&
+          (selectedConnectorCapabilities?.supportsManualSync ?? true)
+        }
           <Separator />
 
           {#if syncBlocked}
@@ -378,7 +407,7 @@
               </p>
               <div class="grid gap-2 @sm:grid-cols-2">
                 <div class="space-y-1">
-                  <label for="granular-sync-from" class="text-xs font-medium"> From </label>
+                  <label for="granular-sync-from" class="text-xs font-medium">From</label>
                   <Input
                     type="datetime-local"
                     id="granular-sync-from"
@@ -386,7 +415,7 @@
                   />
                 </div>
                 <div class="space-y-1">
-                  <label for="granular-sync-to" class="text-xs font-medium"> To </label>
+                  <label for="granular-sync-to" class="text-xs font-medium">To</label>
                   <Input type="datetime-local" id="granular-sync-to" bind:value={granularSyncTo} />
                 </div>
               </div>

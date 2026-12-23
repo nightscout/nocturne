@@ -2,6 +2,7 @@ name: Tests
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   push:
     branches: [main]
   workflow_dispatch:
@@ -21,17 +22,26 @@ env:
   # request's report leaves the app out rather than show it without the browser suite.
   APP_COVERAGE: ${{ github.event_name != 'pull_request' }}
 
-# A pull request's new push cancels its previous run. A push to main gets its own group, so every
-# main commit is tested to the end: its coverage becomes the pull requests' baseline.
+# A draft gets no tests: a push to one skips every job, and `ready_for_review` starts a run.
+# video.yml and codeql.yml do the same. Each needs the same three parts: the types above, the group
+# below and the condition on `changes`.
+#
+# A pull request's new push cancels its previous run, and so does its return to draft. A push to a
+# draft has a group of its own: after `git push && gh pr ready` its run can start last, and it would
+# cancel the run of the ready pull request and put nothing in its place. Pushes to main share a
+# group: a run that has started always finishes, and a newer push replaces the one that waits, so in
+# a burst of merges some main commits get no run and no coverage baseline (see "Main's baseline"). A
+# manual run has a group of its own, so no push replaces it.
 concurrency:
-  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && 'main' || github.run_id }}${{ github.event.pull_request.draft && github.event.action != 'converted_to_draft' && '-draft' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Which parts of the tree the change touches, so a docs-only pull request skips the heavy jobs.
   # A skipped job reports as skipped, which satisfies a required check; `tests-passed` at the end is
-  # the one check to require. Pushes to main and manual runs test everything.
+  # the one check of this workflow to require. Pushes to main and manual runs test everything.
   changes:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -41,7 +51,6 @@ jobs:
       dotnet: ${{ steps.filter.outputs.dotnet == 'true' || github.event_name != 'pull_request' }}
       guards: ${{ steps.filter.outputs.guards == 'true' || github.event_name != 'pull_request' }}
       web: ${{ steps.filter.outputs.web == 'true' || github.event_name != 'pull_request' }}
-      video: ${{ steps.filter.outputs.video == 'true' || github.event_name != 'pull_request' }}
       e2e: ${{ steps.filter.outputs.e2e == 'true' || github.event_name != 'pull_request' }}
       migrations: ${{ steps.filter.outputs.migrations == 'true' || github.event_name != 'pull_request' }}
       crates: ${{ steps.filter.outputs.crates == 'true' || github.event_name != 'pull_request' }}
@@ -92,18 +101,6 @@ jobs:
               - 'skills/**'
               - '.vale.ini'
               - '.vale/**'
-            # The report and feature films bundle the app's pages and every package they import, so a change to any can break a build.
-            video:
-              - *shared
-              - 'src/Web/packages/video/**'
-              - 'src/Web/packages/charts/**'
-              - 'src/Web/packages/app/**'
-              - 'src/Web/packages/ui/**'
-              - 'src/Web/packages/coach/**'
-              - 'src/Web/packages/cms/**'
-              - 'src/Web/packages/locales/**'
-              - 'src/Web/vendor/water-ui/**'
-              - 'src/Web/pnpm-lock.yaml'
             e2e:
               - *shared
               - 'src/**'
@@ -161,6 +158,7 @@ jobs:
               - 'src/Web/packages/*/package.json'
               - 'src/Web/packages/bridge/**'
               - 'src/Web/packages/app/server.js'
+              - 'src/Web/packages/app/server-compression.js'
               - 'src/Web/packages/app/server-origin-warning.js'
               - 'src/Web/packages/app/server-imports.js'
               - 'src/Web/packages/app/entrypoint.sh'
@@ -213,7 +211,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-dotnet
         with:
-          nuget-cache-key: nuget-build
+          nuget-cache: save
       - uses: ./.github/actions/setup-pnpm
         with:
           install: src/Web
@@ -660,30 +658,6 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # The report films' and the feature films' bundles. No other job builds the package, and a render
-  # needs a browser and a running stack, so this only bundles every film, which is where an alias or
-  # an import breaks.
-  video-build:
-    needs: [changes, build]
-    if: needs.changes.outputs.video == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v5
-      - uses: ./.github/actions/setup-pnpm
-        with:
-          install: src/Web
-      - uses: actions/download-artifact@v5
-        with:
-          name: api-client
-          path: src/Web/packages
-      - name: Build the report films
-        working-directory: src/Web
-        run: pnpm --filter @nocturne/video run build
-      - name: Build the feature films
-        working-directory: src/Web
-        run: pnpm --filter @nocturne/video run build:features
-
   # The docs alert simulator runs the alert engine compiled to WebAssembly from crates/. This builds
   # it as the portal build does and runs the simulator's condition trees through it
   # (engine.wasm.test.ts), so a change to the simulator's tree builders or to the engine that makes
@@ -1020,7 +994,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-dotnet
         with:
-          nuget-cache-key: nuget-e2e
+          nuget-cache: restore
       - uses: ./.github/actions/setup-pnpm
         with:
           install: src/Web
@@ -1091,9 +1065,25 @@ jobs:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-dotnet
         with:
-          nuget-cache-key: nuget-image-digests
+          nuget-cache: restore
       - name: Build both images at two commits and compare their digests
         run: bash .github/scripts/check-image-digests.sh
+
+  # The suites run through Node's type stripping, vitest and Playwright, none of which checks types.
+  # A job of its own, so a type error shows without the images and the stack.
+  e2e-typecheck:
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install: e2e
+      - name: Typecheck the e2e package
+        working-directory: e2e
+        run: pnpm typecheck
 
   # The e2e suite (e2e/): the images job's images started with docker compose, then the vitest API
   # specs and the Playwright web specs.
@@ -1310,16 +1300,34 @@ jobs:
             -targetdir:coverage-merged \
             -reporttypes:"Cobertura;HtmlSummary" \
             -sourcedirs:"$GITHUB_WORKSPACE"
+      # Not every main commit has a report: a newer push replaces a waiting run, and a failed run's
+      # coverage may be short. This walks back from the main commit the pull request was merged onto
+      # (the first parent of the tested merge commit) to the nearest one whose run passed, and the
+      # report names that commit and its distance.
       - name: Main's baseline
+        id: baseline
         if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          run_id=$(gh run list --workflow tests.yml --branch main --event push --status success \
-            --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-          if [ -n "$run_id" ]; then
-            gh run download "$run_id" --name coverage-baseline --dir baseline || echo "No baseline in run $run_id"
-          fi
+          set -euo pipefail
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/tests.yml/runs?branch=main&event=push&status=success&per_page=100" \
+            --jq '.workflow_runs[] | "\(.head_sha) \(.id)"') || runs=""
+          behind=0 tried=0
+          while read -r sha; do
+            run_id=$(awk -v sha="$sha" '$1 == sha { print $2; exit }' <<< "$runs")
+            if [ -n "$run_id" ]; then
+              if gh run download "$run_id" --name coverage-baseline --dir baseline; then
+                echo "Baseline: $sha (run $run_id), $behind commits before the base"
+                echo "behind=$behind" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              tried=$((tried + 1))
+              [ "$tried" -lt 5 ] || break
+            fi
+            behind=$((behind + 1))
+          done < <(git rev-list --first-parent --max-count=500 HEAD^1)
+          echo "::warning::No main commit before this pull request's base has a coverage report, so no change against main is shown."
       - name: Report script tests
         run: node --test .github/scripts/coverage-report.test.mjs
       - name: Report
@@ -1327,12 +1335,13 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           APP_INCOMPLETE: ${{ steps.app-browser.outputs.incomplete }}
+          BASELINE_BEHIND: ${{ steps.baseline.outputs.behind }}
         run: |
           set -o pipefail
           args=(--reports 'coverage-merged/Cobertura.xml,coverage-input/**/cobertura-coverage.xml,coverage-input/**/cobertura.xml'
                 --threshold "$COVERAGE_PATCH_THRESHOLD"
                 --out-markdown coverage.md --out-json coverage-summary.json)
-          [ -f baseline/coverage-summary.json ] && args+=(--baseline baseline/coverage-summary.json)
+          [ -f baseline/coverage-summary.json ] && args+=(--baseline baseline/coverage-summary.json --baseline-behind "$BASELINE_BEHIND")
           [ -n "$BASE_SHA" ] && args+=(--base "$BASE_SHA")
           [ "$APP_COVERAGE" = true ] || args+=(--unmeasured app)
           [ "$APP_INCOMPLETE" = true ] && args+=(--incomplete app)
@@ -1397,7 +1406,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-dotnet
         with:
-          nuget-cache-key: nuget-compose-bundle
+          nuget-cache: restore
       # The CLI has to match the Aspire packages the AppHost is built with.
       - name: Install the Aspire CLI
         run: |
@@ -1578,9 +1587,19 @@ jobs:
       - uses: actions/checkout@v5
       - run: bash scripts/lib/slots.test.sh
 
-  # The single check to require on the branch: green when every job it needs passed or was
-  # skipped for want of relevant changes.
+  # The one check of this workflow to require: green when every job it needs passed or was skipped for
+  # want of relevant changes. The film builds are in video.yml.
+  #
+  # GitHub counts a skipped required job as passed,
+  # unless it is skipped before its matrix expands: then the check has the unexpanded name, and the
+  # required one stays pending. That is what the matrix of one is for, on a draft. A return to draft
+  # runs it to fail, or a green check of the same commit would stay and count again before the next
+  # run has ended.
   tests-passed:
+    name: ${{ matrix.check }}
+    strategy:
+      matrix:
+        check: [tests-passed]
     needs:
       - changes
       - build
@@ -1590,7 +1609,6 @@ jobs:
       - alerts-swift
       - desktop-rust
       - web-static
-      - video-build
       - portal-alerts-engine
       - web-app-unit
       - web-app-browser
@@ -1601,6 +1619,7 @@ jobs:
       - home-assistant-image
       - image-digests
       - e2e
+      - e2e-typecheck
       - migration-upgrade
       - migration-overlap
       - compose-bundle-drift
@@ -1608,10 +1627,15 @@ jobs:
       - sdk-rust
       - slots
       - coverage
-    if: always()
+    if: ${{ always() && (!github.event.pull_request.draft || github.event.action == 'converted_to_draft') }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
+      - name: Not a draft
+        if: github.event.pull_request.draft
+        run: |
+          echo "::error::This pull request went back to draft. Do not run this job again, which would cancel a newer run: make the pull request ready, and all tests run."
+          exit 1
       - name: Every needed job passed or was skipped
         env:
           RESULTS: ${{ toJSON(needs.*.result) }}

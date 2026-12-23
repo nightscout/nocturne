@@ -294,8 +294,8 @@ report's count of a pull request's unmeasured app lines. The
 `coverage` job merges the .NET reports with ReportGenerator and runs
 `.github/scripts/coverage-report.mjs`, which writes line and branch coverage per area (API,
 Infrastructure, Core, Connectors, Services, app, bot, portal, bridge, cms), the change against
-the last baseline main uploaded, and the coverage of the lines the pull request adds. The report goes to the job summary and to one comment on the pull
-request that is updated on every push. The `coverage` job posts it for a pull request from this
+the nearest earlier baseline main uploaded, and the coverage of the lines the pull request adds. The report goes to the job summary and to one comment on the pull
+request that is updated by every run. The `coverage` job posts it for a pull request from this
 repository. A fork's pull request runs with a read-only token, so `coverage-comment.yml` posts it
 instead, on `workflow_run` with a write token; it never checks out the pull request and only
 comments where the pull request's head is the tested commit. Generated code (the API client,
@@ -335,6 +335,23 @@ node .github/scripts/coverage-report.mjs --base origin/main \
 `.github/workflows/tests.yml` starts with a `changes` job (`dorny/paths-filter`) that skips jobs a
 pull request does not touch; pushes to main and manual runs test everything. Require
 `tests-passed`: it is green when every job it depends on passed or was skipped.
+
+On main a run that has started always finishes, and a newer push replaces the run that waits. In a
+burst of merges some main commits therefore get no run. A pull request's coverage is compared with
+the nearest earlier main commit that has a report, and the report names it.
+
+`tests.yml`, `video.yml`, which bundles the films, and `codeql.yml`, which scans the code, run
+nothing for a push to a draft. `gh pr ready` starts them, and from then on every push starts them
+again. Before a merge, wait for six checks by name: `tests-passed`, `video-build (report)`,
+`video-build (feature)`, `CodeQL (actions)`, `CodeQL (csharp)` and `CodeQL (javascript-typescript)`.
+`tests-passed` does not include the other five. A commit pushed to a draft has none of the six, only
+skipped checks with other names, so "no check failed" does not mean that it was tested.
+
+Going back to draft cancels the three and turns `tests-passed` red. The next `gh pr ready` starts
+new runs, and the red check stays until the new one replaces it at the end of the run: do not run it
+again. GitHub can start the runs of two events seconds apart in the wrong order, so leave some
+seconds between `gh pr ready`, `gh pr ready --undo` and a push. When a ready pull request has no run
+in progress and a check is red or missing, go back to draft and make it ready again.
 
 `build` compiles every test project once and runs the API client codegen; `unit`, `integration-db`,
 `integration-api`, `alert-corpus-check` and `alerts-ffi-parity` run its assemblies with

@@ -67,12 +67,26 @@ internal sealed class PumpSuspensionEnds(
     }
 
     /// <summary>
+    /// Records that <paramref name="span"/>, a suspension a record ended, no longer holds its time, so a suspension
+    /// opened inside it takes the end it had, as inside a cut.
+    /// </summary>
+    public void Vacate(StateSpan span) => _cuts.Add((span.StartTimestamp, span.EndTimestamp!.Value));
+
+    /// <summary>
     /// The end a suspension opened at <paramref name="opensAt"/> inside a cut takes: the earliest end a record gave
     /// a suspension cut around it. Nothing folds that record again, and no stored status between said the pump was
     /// delivering, or the cut suspension would have ended there.
     /// </summary>
     public DateTime? CarriedEnd(DateTime opensAt) =>
         _cuts.Where(c => c.From <= opensAt && opensAt < c.Until).Min(c => (DateTime?)c.Until);
+
+    /// <summary>
+    /// Whether <paramref name="suspend"/> is held to what this fold cut from a suspension: it is dated inside the cut,
+    /// and its source sent a resume after it. One with no resume after it may still be running.
+    /// </summary>
+    public bool CoveredByACut(PumpModeSpanClock.Transition suspend) =>
+        CarriedEnd(suspend.At) is not null
+        && resumes.Any(resume => PumpModeSpanClock.SentBefore(suspend, resume));
 
     /// <summary>
     /// Where the suspension <paramref name="transition"/> opens at <paramref name="opensAt"/> starts, and the resume

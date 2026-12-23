@@ -207,8 +207,11 @@
         </div>
         <Card.Title class="text-2xl font-bold">You are in</Card.Title>
         <Card.Description>
-          We created your account and added you to
-          {inviteInfo.tenantName ?? "the site"}.
+          {#if inviteInfo.tenantName}
+            We created your account and added you to {inviteInfo.tenantName}.
+          {:else}
+            We created your account and added you to the site.
+          {/if}
         </Card.Description>
       </Card.Header>
 
@@ -229,8 +232,11 @@
         </div>
         <Card.Title class="text-2xl font-bold">You are already a member</Card.Title>
         <Card.Description>
-          You already have access to
-          <strong>{inviteInfo.tenantName ?? "this site"}</strong>.
+          {#if inviteInfo.tenantName}
+            You already have access to <strong>{inviteInfo.tenantName}</strong>.
+          {:else}
+            You already have access to this site.
+          {/if}
         </Card.Description>
       </Card.Header>
 
@@ -247,9 +253,7 @@
         </div>
         <Card.Title class="text-2xl font-bold">Accept invite</Card.Title>
         {#if viewer?.name}
-          <Card.Description>
-            You are signed in as <strong>{viewer.name}</strong>
-          </Card.Description>
+          <Card.Description>You are signed in as <strong>{viewer.name}</strong></Card.Description>
         {/if}
       </Card.Header>
 

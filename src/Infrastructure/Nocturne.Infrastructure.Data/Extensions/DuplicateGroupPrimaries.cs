@@ -310,6 +310,11 @@ internal static class DuplicateGroupPrimaries
     /// copies the clamp hides from it, read with the clamp lifted (<see cref="LiveIdsAsync"/>), for the
     /// delete to write by id and give back to no one.
     /// </returns>
+    /// <remarks>
+    /// Runs in the delete's transaction and plans it for the rows matched, or for the group members when only
+    /// they are enough to hash (<see cref="ArrayFilterPlans"/>). The delete plans the same transaction for the
+    /// rows it writes.
+    /// </remarks>
     public static async Task<(IQueryable<T> Rows, IReadOnlyList<Guid> Hidden)> WithGroupMatesAsync<T>(
         NocturneDbContext ctx, IQueryable<T> query, CancellationToken ct)
         where T : class, ISoftDeletable
@@ -319,11 +324,14 @@ internal static class DuplicateGroupPrimaries
 
         var ids = await query.Where(e => e.DeletedAt == null)
             .Select(e => EF.Property<Guid>(e, "Id")).ToArrayAsync(ct);
+        await ctx.PlanForEachArrayAsync(ids.Length, ct);
         var mates = await GroupMatesAsync(ctx, recordType, ids, ct);
         if (mates.Length == 0)
             return (query, []);
 
         Guid[] all = [.. ids, .. mates];
+        if (ids.Length < ArrayFilterPlans.HashedArrayLength)
+            await ctx.PlanForEachArrayAsync(all.Length, ct);
         var rows = GroupCopies(ctx.Set<T>()).Where(e => all.Contains(EF.Property<Guid>(e, "Id")));
         if (!ctx.HistoryClamped)
             return (rows, []);
@@ -365,14 +373,18 @@ internal static class DuplicateGroupPrimaries
     /// The groups are read in one statement and their links in the next, so no statement joins the links to
     /// themselves. PostgreSQL plans that join, on tables not yet analysed (after a first import, a restore or
     /// a seed), as a nested loop over every link the tenant holds for every link it holds, which runs past
-    /// the statement timeout. Every request read of a duplicate group goes through here.
+    /// the statement timeout. Every request read of a duplicate group goes through here. A long list is planned
+    /// for its values (<see cref="ArrayFilterPlans.LookUpPlannedForAsync"/>).
     /// </remarks>
     internal static async Task<List<GroupLink>> GroupLinksAsync(
+        NocturneDbContext ctx, IReadOnlyCollection<RecordType> recordTypes, Guid[] ids, CancellationToken ct) =>
+        ids.Length == 0
+            ? []
+            : await ctx.LookUpPlannedForAsync(ids.Length, token => ReadGroupLinksAsync(ctx, recordTypes, ids, token), ct);
+
+    private static async Task<List<GroupLink>> ReadGroupLinksAsync(
         NocturneDbContext ctx, IReadOnlyCollection<RecordType> recordTypes, Guid[] ids, CancellationToken ct)
     {
-        if (ids.Length == 0)
-            return [];
-
         var ofTypes = OfTypes([.. recordTypes.Select(RecordTypeKeys.Key)]);
         var groups = await ctx.LinkedRecords.AsNoTracking()
             .Where(ofTypes)
@@ -937,7 +949,8 @@ internal static class DuplicateGroupPrimaries
     /// The walk of <see cref="DisagreeingPagesAsync"/> over one key: <c>after</c> gives the rows
     /// strictly after a key (every row for null) in key order, <c>upTo</c> narrows rows to those at or
     /// before a key, so a page's second statement ranges the same index entries as its first, and
-    /// <c>keyOf</c> reads a row's key.
+    /// <c>keyOf</c> reads a row's key. The second statement sends the page's ids, so it is planned for them
+    /// (<see cref="ArrayFilterPlans"/>), in a transaction that ends before the page is yielded.
     /// </summary>
     private static async IAsyncEnumerable<DisagreeingRow[]> PagesAsync<TEntity, TKey>(
         NocturneDbContext ctx,
@@ -958,9 +971,11 @@ internal static class DuplicateGroupPrimaries
                 yield break;
 
             var last = keys[^1];
-            var disagreeing = await Disagreeing(ctx, upTo(after(cursor), last), recordType, [.. keys.Select(k => k.Id)])
-                .Select(e => new DisagreeingRow(e.Id, e.IsDuplicate))
-                .ToArrayAsync(ct);
+            var page = upTo(after(cursor), last);
+            var disagreeing = await ctx.ReadPlannedForAsync(keys.Count, token =>
+                Disagreeing(ctx, page, recordType, [.. keys.Select(k => k.Id)])
+                    .Select(e => new DisagreeingRow(e.Id, e.IsDuplicate))
+                    .ToArrayAsync(token), ct);
             if (disagreeing.Length > 0)
                 yield return disagreeing;
 

@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Mappers.Helpers;
 using Nocturne.Connectors.MyLife.Models;
@@ -11,6 +12,7 @@ namespace Nocturne.Connectors.MyLife.Mappers;
 public sealed class MyLifeContext
 {
     private MyLifeContext(
+        HashSet<MyLifeEvent> manualProgramRates,
         Dictionary<string, double> bolusCarbMatches,
         HashSet<long> suppressedCarbTimes,
         HashSet<long> tempBasalTimes,
@@ -21,6 +23,7 @@ public sealed class MyLifeContext
         bool enableTempBasalConsolidation
     )
     {
+        ManualProgramRates = manualProgramRates;
         BolusCarbMatches = bolusCarbMatches;
         SuppressedCarbTimes = suppressedCarbTimes;
         TempBasalTimes = tempBasalTimes;
@@ -32,6 +35,9 @@ public sealed class MyLifeContext
     }
 
     internal List<DecompositionBatch> DecompositionBatches { get; } = [];
+
+    /// <summary>The rate events that report a temp basal program a person set (<see cref="Mappers.ManualProgramRates"/>).</summary>
+    internal HashSet<MyLifeEvent> ManualProgramRates { get; }
     internal Dictionary<string, double> BolusCarbMatches { get; }
     internal HashSet<long> SuppressedCarbTimes { get; }
     internal HashSet<long> TempBasalTimes { get; }
@@ -48,6 +54,7 @@ public sealed class MyLifeContext
         int tempBasalConsolidationWindowMinutes
     )
     {
+        var manualProgramRates = Mappers.ManualProgramRates.Of(events);
         var suppressedCarbTimes = new HashSet<long>();
         var bolusCarbMatches = new Dictionary<string, double>();
         var tempBasalTimes = new HashSet<long>();
@@ -110,6 +117,7 @@ public sealed class MyLifeContext
 
         if (!enableMealCarbConsolidation)
             return new MyLifeContext(
+                manualProgramRates,
                 bolusCarbMatches,
                 suppressedCarbTimes,
                 tempBasalTimes,
@@ -127,7 +135,7 @@ public sealed class MyLifeContext
                 continue;
             if (ev.EventTypeId != MyLifeEventType.CarbCorrection)
                 continue;
-            if (!MyLifeMapperHelpers.TryParseDouble(ev.Value, out var carbValue))
+            if (!SourceNumber.TryParse(ev.Value, out var carbValue))
                 continue;
 
             var time = MyLifeMapperHelpers.ToUnixMilliseconds(ev.EventDateTime);
@@ -180,6 +188,7 @@ public sealed class MyLifeContext
         }
 
         return new MyLifeContext(
+            manualProgramRates,
             bolusCarbMatches,
             suppressedCarbTimes,
             tempBasalTimes,

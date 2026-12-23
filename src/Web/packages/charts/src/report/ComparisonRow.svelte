@@ -59,6 +59,6 @@
     data-testid="comparison-delta"
     data-verdict={verdict ?? ""}
   >
-    {deltaText}{#if verdict}<span class="sr-only"> ({verdict})</span>{/if}
+    {deltaText}{#if verdict}<span class="sr-only">({verdict})</span>{/if}
   </div>
 </div>

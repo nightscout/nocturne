@@ -19,11 +19,12 @@
     InsulinCategory,
     InsulinRole,
   } from "#lib/api/index.js";
-  import { insulinCategoryLabels, insulinRoleLabels } from "./labels";
+  import { insulinCategoryLabels, insulinRoleLabels } from "./labels.svelte";
   import { InsulinListState } from "./state.svelte";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { syringeArtwork } from "#lib/watercolour-icons.js";
   import InsulinFormFields from "./InsulinFormFields.svelte";
+  import { endsBeforeStart } from "./usage-dates";
 
   interface Props {
     /** "inline" = wizard-style card forms, "dialog" = settings-style dialog CRUD */
@@ -239,10 +240,10 @@
               </Card.Title>
               <Card.Description size="sm">
                 {insulin.insulinCategory
-                  ? (insulinCategoryLabels[insulin.insulinCategory] ?? insulin.insulinCategory)
+                  ? (insulinCategoryLabels()[insulin.insulinCategory] ?? insulin.insulinCategory)
                   : "Unknown category"}
                 {#if insulin.role}
-                  &middot; {insulinRoleLabels[insulin.role] ?? insulin.role}
+                  &middot; {insulinRoleLabels()[insulin.role] ?? insulin.role}
                 {/if}
                 {#if insulin.dia}
                   &middot; DIA {insulin.dia}h
@@ -373,12 +374,12 @@
                 {insulin.name ?? "Unnamed"}
               </span>
               <Badge variant="secondary">
-                {labelFor(insulinCategoryLabels, insulin.insulinCategory) ??
+                {labelFor(insulinCategoryLabels(), insulin.insulinCategory) ??
                   insulin.insulinCategory}
               </Badge>
               {#if insulin.role}
                 <Badge variant="outline">
-                  {labelFor(insulinRoleLabels, insulin.role) ?? insulin.role}
+                  {labelFor(insulinRoleLabels(), insulin.role) ?? insulin.role}
                 </Badge>
               {/if}
               {#if insulin.isCurrent}
@@ -501,7 +502,10 @@
           <Button type="button" variant="outline" onclick={() => (dialogOpen = false)}>
             Cancel
           </Button>
-          <Button type="submit" disabled={dialogSaving}>
+          <Button
+            type="submit"
+            disabled={dialogSaving || endsBeforeStart(insulinStartDate, insulinEndDate)}
+          >
             {#if dialogSaving}
               <Loader2 class="mr-2 h-4 w-4 animate-spin" />
             {:else}

@@ -48,6 +48,10 @@ public interface IRefreshTokenService
         string? ipAddress = null,
         string? userAgent = null);
 
+    /// <summary>
+    /// Ends the session of a refresh token, including the successor a refresh stored before or stores at the
+    /// same time. A token that was revoked and has no successor ends nothing more.
+    /// </summary>
     /// <param name="refreshToken">Plain refresh token string</param>
     /// <param name="reason">Reason for revocation</param>
     /// <returns>True if revoked, false if not found</returns>
@@ -94,13 +98,6 @@ public interface IRefreshTokenService
 
     /// <param name="refreshToken">Plain refresh token string</param>
     Task UpdateLastUsedAsync(string refreshToken);
-
-    /// <summary>
-    /// Delete expired refresh tokens from the database
-    /// </summary>
-    /// <param name="olderThan">Delete tokens that expired before this date</param>
-    /// <returns>Number of tokens deleted</returns>
-    Task<int> PruneExpiredRefreshTokensAsync(DateTime? olderThan = null);
 }
 
 /// <summary>

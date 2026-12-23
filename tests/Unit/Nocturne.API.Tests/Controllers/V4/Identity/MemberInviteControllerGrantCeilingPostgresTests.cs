@@ -38,7 +38,7 @@ namespace Nocturne.API.Tests.Controllers.V4.Identity;
 /// removal stops what the member made with set-based statements.
 /// </summary>
 [Trait("Category", "Integration")]
-public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInviteControllerGrantCeilingPostgresTests.Database database)
+public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(MemberInviteControllerGrantCeilingPostgresTests.Database database)
     : IClassFixture<MemberInviteControllerGrantCeilingPostgresTests.Database>, IAsyncLifetime
 {
     public sealed class Database() : MigratedDatabase("member_invite_grant_ceiling");
@@ -130,7 +130,7 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
         BuildController(invites, new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off), grantedScopes);
 
     private MemberInviteController BuildController(
-        IMemberInviteService invites, ITenantMembershipRepository members, string[] grantedScopes)
+        IMemberInviteService invites, ITenantMembershipRepository members, string[] grantedScopes, ITenantService? tenants = null)
     {
         var tenantAccessor = SettableTenantAccessor.Resolved(_tenantId);
 
@@ -148,7 +148,7 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
         // under test, and a mock would assert the mock.
         return new MemberInviteController(
             invites,
-            TestTenantService.Over(_dbContext),
+            tenants ?? TestTenantService.Over(_dbContext),
             new TenantRoleService(new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off), TimeProvider.System, Moq.Mock.Of<Nocturne.Core.Contracts.Identity.IMemberInviteRepository>(), new Nocturne.Infrastructure.Data.Repositories.TeamRepository(_dbContext.AsFactory()), _dbContext.AsFactory(), new Nocturne.API.Services.Auth.GrantRevocationService(new Nocturne.API.Services.Auth.GuestSessionCacheService(new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions())), new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()))),
             Mock.Of<ITenantMemberService>(),
             tenantAccessor,
@@ -774,7 +774,7 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
         var controller = BuildController(
             Mock.Of<IMemberInviteService>(i => i.CreateInviteAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IEnumerable<string>>(), It.IsAny<List<Guid>>(),
-                It.IsAny<DateTime?>(), It.IsAny<string>(), It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(),
+                It.IsAny<DateTime?>(), It.IsAny<string>(), It.IsAny<CallerStanding?>(), It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(),
                 It.IsAny<int?>(), true) == Task.FromResult(MadeInvite)),
             Scope.FullAccess);
 
@@ -872,9 +872,9 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
         bool? limited = null;
         invites.Setup(i => i.CreateInviteAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IEnumerable<string>>(), It.IsAny<List<Guid>>(),
-                It.IsAny<DateTime?>(), It.IsAny<string>(), It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(),
+                It.IsAny<DateTime?>(), It.IsAny<string>(), It.IsAny<CallerStanding?>(), It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(),
                 It.IsAny<int?>(), It.IsAny<bool>()))
-            .Callback((Guid _, Guid _, IEnumerable<string> g, List<Guid> _, DateTime? e, string _, List<string>? _, string? _, int _, int? _, bool l) =>
+            .Callback((Guid _, Guid _, IEnumerable<string> g, List<Guid> _, DateTime? e, string _, CallerStanding? _, List<string>? _, string? _, int _, int? _, bool l) =>
             {
                 granter = g;
                 end = e;
@@ -1244,6 +1244,7 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
     public async Task EditingThePublicMember_byACallerWithNoEnd_isAllowedAndWrites(string edit)
     {
         await MakeTargetThePublicSubjectAsync();
+        await TurnLinkAsync(on: true);
         var before = await TargetStateAsync();
         var controller = BuildController(Scope.FullAccess);
 
@@ -1738,7 +1739,7 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
     }
 
     private async Task RemoveAsync(Guid subjectId) =>
-        (await TestTenantService.Over(_dbContext).RemoveMemberAsync(_tenantId, subjectId, allows: null)).Ok.Should().BeTrue();
+        (await TestTenantService.Over(_dbContext).RemoveMemberAsync(_tenantId, subjectId, allows: null, caller: null)).Ok.Should().BeTrue();
 
     [Theory]
     [InlineData("roles", false)]

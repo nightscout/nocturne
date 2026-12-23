@@ -22,6 +22,8 @@
     options?: AlertRuleSettingOptionsResponse;
     /** Why a save was refused over the interval, until the interval changes. */
     intervalRefusal?: string;
+    /** Whether the reader can change the rule. */
+    canEdit: boolean;
   }
 
   let {
@@ -29,6 +31,7 @@
     channels = $bindable(),
     options,
     intervalRefusal,
+    canEdit,
   }: Props = $props();
 
   const DEFAULT_INTERVAL_MINUTES = 15;
@@ -172,9 +175,9 @@
 <div class="space-y-4" data-testid="alert-repeat">
   <div class="flex items-center gap-2">
     <Switch id="alert-repeat-on" checked={renotify !== null} onCheckedChange={setOn} />
-    <Label for="alert-repeat-on" variant="option"
-      >Send the alert again until someone acknowledges it</Label
-    >
+    <Label for="alert-repeat-on" variant="option">
+      Send the alert again until someone acknowledges it
+    </Label>
   </div>
 
   {#if renotify}
@@ -188,12 +191,13 @@
         max={maxInterval}
         step="1"
         aria-invalid={intervalError !== undefined}
-        aria-describedby={intervalError
-          ? "alert-repeat-interval-error"
-          : "alert-repeat-interval-help"}
+        aria-describedby={
+          intervalError ? "alert-repeat-interval-error" : "alert-repeat-interval-help"
+        }
         value={renotify.intervalMinutes ?? ""}
         oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-          setInterval(e.currentTarget.value)}
+          setInterval(e.currentTarget.value)
+        }
       />
       {#if intervalError}
         <p id="alert-repeat-interval-error" class="text-xs text-destructive">{intervalError}</p>
@@ -230,7 +234,8 @@
                 aria-describedby={after ? `alert-repeat-after-${i}-error` : undefined}
                 value={step.after ?? ""}
                 oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-                  setStep(i, "after", wholeNumber(e.currentTarget.value))}
+                  setStep(i, "after", wholeNumber(e.currentTarget.value))
+                }
               />
               <Label size="sm" for="alert-repeat-level-{i}">times, use</Label>
               <Select.Root
@@ -307,9 +312,9 @@
           {#each channels as channel, i (channel._uid ?? i)}
             {@const holds = holdsTheFirstAlert(i)}
             <li class="flex flex-wrap items-center gap-2">
-              <Label size="sm" for="alert-channel-level-{i}" class="min-w-40"
-                >{channelName(channel)}</Label
-              >
+              <Label size="sm" for="alert-channel-level-{i}" class="min-w-40">
+                {channelName(channel)}
+              </Label>
               <Select.Root
                 type="single"
                 value={String(effectiveLevels[i])}
@@ -345,7 +350,10 @@
         </ul>
         {#if channels.length > 0 && firstAlertChannels === 0}
           <p class="text-xs text-destructive" data-testid="alert-repeat-no-first-alert">
-            The first alert goes to no channel. Set one channel to level 0.
+            The first alert goes to no channel.
+            {#if canEdit}
+              Set one channel to level 0.
+            {/if}
           </p>
         {:else if firstAlertFallsBack}
           <p class="text-xs text-status-warning" data-testid="alert-repeat-first-alert-falls-back">

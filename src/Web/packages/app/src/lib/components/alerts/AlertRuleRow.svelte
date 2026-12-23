@@ -28,13 +28,14 @@
 
   interface Props {
     rule: AlertRuleResponse;
-    /** Whether the viewer holds alerts.readwrite; gates the mutating actions. */
+    /** Whether the viewer can change rules; gates the actions, and the text that says what to do. */
     canManage: boolean;
     isToggling: boolean;
     isDeleting: boolean;
     isTesting: boolean;
     onToggleEnabled: () => void;
-    onEdit: () => void;
+    /** Opens the rule, which a viewer who cannot change it can still read. */
+    onOpen: () => void;
     onDelete: () => void;
     onTestFire: () => void;
     /** Lookup map for `alert_state` references in the rule chip. */
@@ -50,7 +51,7 @@
     isDeleting,
     isTesting,
     onToggleEnabled,
-    onEdit,
+    onOpen,
     onDelete,
     onTestFire,
     resolveAlertName,
@@ -88,8 +89,8 @@
 
   let attention = $derived(
     [
-      reviewReasonMessage(rule.reviewReason),
-      storedConditionIssuesMessage(rule.conditionIssues, options),
+      reviewReasonMessage(rule.reviewReason, canManage),
+      storedConditionIssuesMessage(rule.conditionIssues, canManage, options),
     ]
       .filter((m): m is string => m !== null)
       .join(" ")
@@ -110,7 +111,7 @@
   <!-- Identity + condition summary chip -->
   <div class="min-w-0 flex-1">
     <div class="flex items-center gap-2">
-      <Button variant="link" size="inline" class="min-w-0" onclick={onEdit}>
+      <Button variant="link" size="inline" class="min-w-0" onclick={onOpen}>
         <span class="truncate">{rule.name ?? unnamedLabel()}</span>
       </Button>
       {#if !rule.isEnabled}
@@ -148,8 +149,10 @@
       >
         <AlertTriangle class="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
         <span>
-          This urgent low alert first goes only to channels that use Nocturne Relay. Add a channel
-          that does not use Nocturne Relay.
+          This urgent low alert first goes only to channels that use Nocturne Relay.
+          {#if canManage}
+            Add a channel that does not use Nocturne Relay.
+          {/if}
         </span>
       </p>
     {/if}
@@ -196,9 +199,7 @@
         </span>
       {/each}
       {#if rule.channels.length > 4}
-        <span class="text-xs text-muted-foreground">
-          +{rule.channels.length - 4}
-        </span>
+        <span class="text-xs text-muted-foreground">+{rule.channels.length - 4}</span>
       {/if}
     </div>
   {/if}
@@ -223,20 +224,24 @@
           {lastLowCoverMessage()}
         {/snippet}
       </ConfirmDialog>
-    {/if}
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger>
-        {#snippet child({ props }: { props: Record<string, unknown> })}
-          <Button {...props} type="button" variant="ghost" size="icon-sm" aria-label="Row actions">
-            <MoreHorizontal class="h-4 w-4" />
-          </Button>
-        {/snippet}
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Content align="end">
-        <DropdownMenu.Item onclick={onEdit}>
-          <Pencil class="h-4 w-4 mr-2" /> Edit
-        </DropdownMenu.Item>
-        {#if canManage}
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger>
+          {#snippet child({ props }: { props: Record<string, unknown> })}
+            <Button
+              {...props}
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Row actions"
+            >
+              <MoreHorizontal class="h-4 w-4" />
+            </Button>
+          {/snippet}
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Content align="end">
+          <DropdownMenu.Item onclick={onOpen}>
+            <Pencil class="h-4 w-4 mr-2" /> Edit
+          </DropdownMenu.Item>
           <DropdownMenu.Item onclick={onTestFire} disabled={isTesting || !rule.isEnabled}>
             {#if isTesting}
               <Loader2 class="h-4 w-4 mr-2 animate-spin" />
@@ -245,37 +250,37 @@
             {/if}
             Test fire
           </DropdownMenu.Item>
-        {/if}
-        <!-- Managed rules live and die with their tracker threshold (the server
-             returns 409 on DELETE) — hide the delete action; editing channels
-             etc. stays available. -->
-        {#if canManage && !rule.managedBy}
-          <DropdownMenu.Separator />
-          <ConfirmDialog
-            title={`Delete "${rule.name}"?`}
-            confirmLabel="Delete"
-            busy={isDeleting}
-            onConfirm={onDelete}
-          >
-            {#snippet trigger(props)}
-              <DropdownMenu.Item
-                {...props}
-                variant="destructive"
-                onSelect={(e: Event) => e.preventDefault()}
-              >
-                <Trash2 class="h-4 w-4 mr-2" /> Delete
-              </DropdownMenu.Item>
-            {/snippet}
-            {#snippet description()}
-              {#if endsLowCover(rule)}
-                {lastLowCoverMessage()}
-              {/if}
-              This rule will stop firing immediately. Existing alert history is preserved. This action
-              cannot be undone.
-            {/snippet}
-          </ConfirmDialog>
-        {/if}
-      </DropdownMenu.Content>
-    </DropdownMenu.Root>
+          <!-- Managed rules live and die with their tracker threshold (the server
+               returns 409 on DELETE) — hide the delete action; editing channels
+               etc. stays available. -->
+          {#if !rule.managedBy}
+            <DropdownMenu.Separator />
+            <ConfirmDialog
+              title={`Delete "${rule.name}"?`}
+              confirmLabel="Delete"
+              busy={isDeleting}
+              onConfirm={onDelete}
+            >
+              {#snippet trigger(props)}
+                <DropdownMenu.Item
+                  {...props}
+                  variant="destructive"
+                  onSelect={(e: Event) => e.preventDefault()}
+                >
+                  <Trash2 class="h-4 w-4 mr-2" /> Delete
+                </DropdownMenu.Item>
+              {/snippet}
+              {#snippet description()}
+                {#if endsLowCover(rule)}
+                  {lastLowCoverMessage()}
+                {/if}
+                This rule will stop firing immediately. Existing alert history is preserved. This
+                action cannot be undone.
+              {/snippet}
+            </ConfirmDialog>
+          {/if}
+        </DropdownMenu.Content>
+      </DropdownMenu.Root>
+    {/if}
   </div>
 </div>

@@ -410,7 +410,10 @@
               the relay are not sent until it gets one.
             </Alert.Description>
           </Alert.Root>
-        {:else if entitlement?.standing === RelayEntitlementStanding.None && phase === RelayConnectionPhase.Connected}
+        {:else if
+          entitlement?.standing === RelayEntitlementStanding.None &&
+          phase === RelayConnectionPhase.Connected
+        }
           <p class="text-sm text-muted-foreground">This server does not have a plan token yet.</p>
         {/if}
 
@@ -437,7 +440,11 @@
 
   {#if status !== null}
     <CardFooter class="flex justify-between">
-      {#if phase === RelayConnectionPhase.Connected || phase === RelayConnectionPhase.KeyRefused || keyUnreadable}
+      {#if
+        phase === RelayConnectionPhase.Connected ||
+        phase === RelayConnectionPhase.KeyRefused ||
+        keyUnreadable
+      }
         <Button variant="destructive" size="sm" onclick={disconnect} disabled={busy}>
           Disconnect
         </Button>

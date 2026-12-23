@@ -35,6 +35,7 @@
 
   import type { PageData } from "./$types";
   import NotificationItem from "#lib/components/layout/NotificationItem.svelte";
+  import { activeProfileManager } from "#lib/utils/profile-manager.svelte.js";
   import NotificationDialogs from "#lib/components/layout/NotificationDialogs.svelte";
   import {
     createNotificationActions,
@@ -192,11 +193,13 @@
       <Skeleton class="h-40 w-full rounded-lg" data-testid="notifications-loading" />
     {:else if totalActiveCount === 0 && (notificationsFailed || trackersFailed)}
       <ReadFailed
-        message={notificationsFailed && trackersFailed
-          ? "Could not load the notifications and tracker alerts. Reload the page to try again."
-          : notificationsFailed
-            ? "Could not load the notifications. Reload the page to try again."
-            : "Could not load the tracker alerts. Reload the page to try again."}
+        message={
+          notificationsFailed && trackersFailed
+            ? "Could not load the notifications and tracker alerts. Reload the page to try again."
+            : notificationsFailed
+              ? "Could not load the notifications. Reload the page to try again."
+              : "Could not load the tracker alerts. Reload the page to try again."
+        }
       />
     {:else if totalActiveCount === 0}
       <EmptyState art="confirmation-mark" title="No active notifications or tracker alerts" />
@@ -222,6 +225,7 @@
               {#each inAppNotifications as notification (notification.id)}
                 <NotificationItem
                   {notification}
+                  profileManager={activeProfileManager}
                   onAction={(actionId) => actions.handleAction(notification, actionId)}
                 />
               {/each}
@@ -378,9 +382,11 @@
                             </div>
                             <div class="text-sm text-muted-foreground">
                               Duration: {formatAge(instance.ageHours ?? 0)} ·
-                              {completionReasonLabels[
-                                instance.completionReason ?? CompletionReason.Completed
-                              ]}
+                              {
+                                completionReasonLabels[
+                                  instance.completionReason ?? CompletionReason.Completed
+                                ]
+                              }
                               {#if instance.completionNotes}
                                 · {instance.completionNotes}
                               {/if}

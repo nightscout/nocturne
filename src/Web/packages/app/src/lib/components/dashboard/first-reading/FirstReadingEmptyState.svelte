@@ -61,7 +61,11 @@
             </div>
             <div class="min-w-0 flex-1">
               <h4 class="font-medium">
-                Waiting for the first sync from {connector.name ?? "your connector"}
+                {#if connector.name}
+                  Waiting for the first sync from {connector.name}
+                {:else}
+                  Waiting for the first sync from your connector
+                {/if}
               </h4>
               {#if hasSynced(connector)}
                 {#if connector.stateReason || connector.isHealthy === false}

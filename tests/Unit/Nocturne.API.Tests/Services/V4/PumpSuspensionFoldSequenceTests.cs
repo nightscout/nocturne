@@ -8,6 +8,7 @@ using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
 
@@ -188,6 +189,183 @@ public class PumpSuspensionFoldSequenceTests
     }
 
     /// <summary>
+    /// An upload that sends a suspend again whose span a person deleted (<c>DEL</c>). The span stays deleted, and the
+    /// suspend ends neither another suspend of the upload nor a stored suspension, in or out of a cut, and does not
+    /// cover a stored suspend that opens again inside one.
+    /// </summary>
+    [Theory]
+    [InlineData("20 S20 | DEL S20 | 80 S10 S20 R40", "10-40")]
+    [InlineData("120 S0 | 121 S30 | DEL S30 | 122 S60 | 123 R10 S20 S30 R40", "0-10 20-40 60-open")]
+    [InlineData("61 R60 | 62 S-20 S20 | DEL S20 | 63 R50 S20 R20 S30", "-20-20 30-50")]
+    [InlineData("0 S0 | 20 S20 | DEL S20 | 41 S20 R40", "0-40")]
+    [InlineData("20 S20 | DEL S20 | 61 S0 R60 | 62 S30 | 63 R10 S20", "0-10 30-60")]
+    public async Task ASuspendWhoseSpanWasDeleted_SentAgain_EndsNoOtherSuspension(string steps, string expected)
+    {
+        using var pump = new Pump(Source.Treatments);
+
+        foreach (var step in steps.Split(" | "))
+        {
+            var (when, events) = (step[..step.IndexOf(' ')], step[(step.IndexOf(' ') + 1)..]);
+            if (when == "DEL")
+                await pump.DeleteAsync(events);
+            else
+                await pump.ArriveAsync(int.Parse(when), events);
+        }
+
+        Text(await pump.SuspensionsAsync()).Should().Be(expected);
+    }
+
+    /// <summary>
+    /// A suspend folded late, inside a suspension that ended, runs from that end to its own resume. A later upload with
+    /// a resume that cuts that suspension, or a suspend dated in the moved span, takes that time back, and the suspend
+    /// opens again at its own time when the cut leaves it uncovered.
+    /// </summary>
+    [Theory]
+    [InlineData("S0 R60 | S50 R90", "0-60 60-90")]
+    [InlineData("S0 R60 | S50 R90 | R40", "0-40 50-60")]
+    [InlineData("S0 | R60 | S50 | R90 | R40", "0-40 50-60")]
+    [InlineData("S0 R60 | S50 R90 | R55", "0-55 60-60")]
+    [InlineData("S0 R60 | S50 R90 | S80", "0-60 60-60 80-90")]
+    [InlineData("S0 R60 | S50 R90 | S80 | S80 S50", "0-60 60-60 80-90")]
+    [InlineData("S0 R60 | S50 R90 | R40 S50", "0-40 50-60")]
+    [InlineData("S0 R60 | S50 R90 | S50 R40", "0-40 50-60")]
+    [InlineData("S0 R60 | S50 R90 | R40 S70", "0-40 50-60 70-90")]
+    [InlineData("S0 R60 | S50 R90 | S70 R40", "0-40 50-60 70-90")]
+    [InlineData("S0 R60 | S50 R90 | R40 R55", "0-40 50-55")]
+    [InlineData("S0 R60 | S50 R90 | R40 R75", "0-40 50-60")]
+    [InlineData("S0 R60 | S55 | S50 R90 | R40 R52", "0-40 50-52 55-60")]
+    [InlineData("S0 R60 | S50 R90 | R40 | R40 S50 R90 S0 R60", "0-40 50-60")]
+    public async Task ASpanMovedPastASuspension_GivesItsTimeUpWhenALaterRecordContradictsIt(string uploads, string expected)
+    {
+        using var pump = new Pump(Source.Treatments);
+
+        await pump.ArriveLateAsync(uploads.Split(" | "));
+
+        Text(await pump.SuspensionsAsync()).Should().Be(expected);
+    }
+
+    /// <summary>
+    /// The orders in which several uploads leave other suspended time than one upload of the same records, which
+    /// <see cref="PumpSuspensionFold"/> names.
+    /// </summary>
+    [Theory]
+    [InlineData("S0 R60 | S50 R90 | S80 | R40", "0-40 60-60 80-90")]
+    [InlineData("R70 | S60 | S0 | S40 R80 | R10", "0-10 60-70 70-80")]
+    [InlineData("R90 S40 S20 | R100 S30 | S70 R80", "20-40 40-80 90-100")]
+    public async Task ASpanMovedPastASuspension_InTheOrdersThatStillDiffer_GivesTheseSpans(string uploads, string expected)
+    {
+        using var pump = new Pump(Source.Treatments);
+
+        await pump.ArriveLateAsync(uploads.Split(" | "));
+
+        Text(await pump.SuspensionsAsync()).Should().Be(expected);
+    }
+
+    /// <summary>A moved span a person ended keeps its time, whichever record contradicts it.</summary>
+    [Theory]
+    [InlineData(75, "R40", "0-40 60-75")]
+    [InlineData(95, "S80", "0-60 60-95")]
+    public async Task ASpanMovedPastASuspension_EndedByHand_KeepsItsTime(int endedAt, string late, string expected)
+    {
+        using var pump = new Pump(Source.Treatments);
+        await pump.ArriveAsync(120, "S0 R60");
+        await pump.ArriveAsync(130, "S50 R90");
+        await pump.EndByHandAsync(PumpSuspensionSpanKeys.OfTreatment("S50"), endedAt);
+
+        await pump.ArriveAsync(140, late);
+
+        Text(await pump.SuspensionsAsync()).Should().Be(expected);
+    }
+
+    /// <summary>
+    /// A person sets the end of the first suspension to 70, past the start of a moved span. A late suspend dated in both
+    /// opens nothing, so the moved span keeps its time. One dated past 70 opens its own, and a resume that cuts with no
+    /// such suspend says the pump was delivering at the moved start, so the moved span gives its time up.
+    /// </summary>
+    [Theory]
+    [InlineData("S0 R60 | S50 R90", "S65", "0-70 60-90")]
+    [InlineData("S0 R60 | S50 R90", "S65 S80", "0-70 60-90")]
+    [InlineData("S0 R60 | S50 R90", "S80", "0-70 60-60 80-90")]
+    [InlineData("S0 | S20 R60 | S50 R90", "R40 S65", "0-70 20-40 60-90")]
+    [InlineData("S0 | S20 R60 | S50 R90", "R40", "0-70 20-40 60-60")]
+    public async Task ASpanMovedPastASuspension_BesideOneEndedByHand_KeepsTheTimeALateSuspendCannotOpen(
+        string uploads, string late, string expected)
+    {
+        using var pump = new Pump(Source.Treatments);
+        await pump.ArriveLateAsync(uploads.Split(" | "));
+        await pump.EndByHandAsync(PumpSuspensionSpanKeys.OfTreatment("S0"), at: 70);
+
+        await pump.ArriveAsync(150, late);
+
+        Text(await pump.SuspensionsAsync()).Should().Be(expected);
+    }
+
+    /// <summary>
+    /// A span that starts later than its suspend because a person set its start (<c>SET</c>), or edited the time of the
+    /// suspend (<c>EDIT</c>), was not moved by the fold, and keeps its time as one nobody edited does. When a resume is
+    /// dated at the start a person set, the records say the pump was delivering from there, so it gives the time up.
+    /// </summary>
+    [Theory]
+    [InlineData("S10 R60 | S40", "10-60")]
+    [InlineData("S10 R60 | SET S10 20 | S40", "20-60")]
+    [InlineData("S10 R60 | EDIT S10 5 | S40", "10-60")]
+    [InlineData("S0 | S20 R60 | SET S20 25 | R15", "0-15 25-60")]
+    [InlineData("S0 R60 | S50 R90 | SET S50 70 | S80", "0-60 70-90")]
+    [InlineData("S0 R60 | SET S0 30 | R30 | S40", "30-30 40-60")]
+    public async Task ASpanWhoseStartWasEdited_KeepsItsTime_UnlessAResumeIsDatedThere(string steps, string expected)
+    {
+        using var pump = new Pump(Source.Treatments);
+
+        foreach (var (step, i) in steps.Split(" | ").Select((s, i) => (s, i)))
+        {
+            var arrived = 120 + (10 * i);
+            switch (step.Split(' '))
+            {
+                case ["SET", var suspend, var start]:
+                    await pump.StartByHandAsync(suspend, int.Parse(start));
+                    break;
+                case ["EDIT", var suspend, var at]:
+                    await pump.EditAsync(arrived, suspend, int.Parse(at));
+                    break;
+                default:
+                    await pump.ArriveAsync(arrived, step);
+                    break;
+            }
+        }
+
+        Text(await pump.SuspensionsAsync()).Should().Be(expected);
+    }
+
+    /// <summary>
+    /// A late suspend before a stored suspend whose span a person deleted (<c>DEL</c>) ends at the first stored resume
+    /// after both, or at a suspension or a resume of its upload that comes sooner. With no resume stored it stays open,
+    /// as it does when its upload sends such a suspend again before another one.
+    /// </summary>
+    [Theory]
+    [InlineData("20 S20 | DEL S20 | 70 R70 | 80 S10", "10-70")]
+    [InlineData("20 S20 | DEL S20 | 70 R70 | 80 S10 | 81 S10", "10-70")]
+    [InlineData("20 S20 | DEL S20 | 70 R70 | 80 S10 S40", "10-40 40-70")]
+    [InlineData("20 S20 | DEL S20 | 70 R70 | 80 S10 R15", "10-15")]
+    [InlineData("20 S20 | DEL S20 | 50 S50 | 70 R70 | 80 S10", "10-50 50-70")]
+    [InlineData("20 S20 | DEL S20 | 80 S10", "10-open")]
+    [InlineData("20 S20 | DEL S20 | 30 S30 | DEL S30 | 70 R70 | 80 S10 S20", "10-open")]
+    public async Task ALateSuspend_BeforeASuspendWhoseSpanWasDeleted_EndsAtTheStoredResumeAfterIt(string steps, string expected)
+    {
+        using var pump = new Pump(Source.Treatments);
+
+        foreach (var step in steps.Split(" | "))
+        {
+            var (when, events) = (step[..step.IndexOf(' ')], step[(step.IndexOf(' ') + 1)..]);
+            if (when == "DEL")
+                await pump.DeleteAsync(events);
+            else
+                await pump.ArriveAsync(int.Parse(when), events);
+        }
+
+        Text(await pump.SuspensionsAsync()).Should().Be(expected);
+    }
+
+    /// <summary>
     /// A late resume cuts a suspension that covered two stored suspends. The first opens the rest of it, and the
     /// second adds nothing to that.
     /// </summary>
@@ -300,6 +478,7 @@ public class PumpSuspensionFoldSequenceTests
         private readonly FakeTimeProvider _clock = new(new DateTimeOffset(T.AddDays(-1)));
         private readonly SqliteTestDatabase _db;
         private readonly NocturneDbContext _context;
+        private readonly AuditContext _audit = new();
         private readonly StateSpanRepository _spans;
         private readonly Func<IReadOnlyList<Treatment>, Task> _uploadTreatments;
         private readonly Func<IReadOnlyList<DeviceStatus>, Task> _uploadStatuses;
@@ -307,15 +486,14 @@ public class PumpSuspensionFoldSequenceTests
         public Pump(Source source)
         {
             _source = source;
-            _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId).WithClock(_clock);
+            _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId, "test", new MutationAuditInterceptor()).WithClock(_clock);
             _context = _db.CreateContext();
             var contexts = new TestNocturneDbContextFactory(_context);
             var dedup = Mock.Of<IDuplicateLinker>();
-            var audit = new AuditContext();
-            _spans = new StateSpanRepository(contexts, dedup, audit, NullLogger<StateSpanRepository>.Instance);
+            _spans = new StateSpanRepository(contexts, dedup, _audit, NullLogger<StateSpanRepository>.Instance);
             var service = new StateSpanService(_spans, NullLogger<StateSpanService>.Instance);
-            _uploadTreatments = TreatmentDecomposerDoubles.StoredUploads(contexts, dedup, audit, service, _clock);
-            _uploadStatuses = DeviceStatusDecomposerDoubles.StoredUploads(contexts, audit, service, _clock);
+            _uploadTreatments = TreatmentDecomposerDoubles.StoredUploads(contexts, dedup, _audit, service, _clock);
+            _uploadStatuses = DeviceStatusDecomposerDoubles.StoredUploads(contexts, _audit, service, _clock);
         }
 
         public void Dispose()
@@ -374,6 +552,33 @@ public class PumpSuspensionFoldSequenceTests
                 Source = "other",
                 OriginalId = id,
             }, WriteOrigin.Live);
+        }
+
+        /// <summary>Deletes the span of the treatment <paramref name="suspend"/>, as a person does.</summary>
+        public async Task DeleteAsync(string suspend)
+        {
+            var span = (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode))
+                .Single(s => s.OriginalId == PumpSuspensionSpanKeys.OfTreatment(suspend));
+            _context.ActingAs(_audit);
+            (await _spans.DeleteStateSpanAsync(span.Id!, WriteOrigin.Live)).Should().ContainSingle();
+        }
+
+        /// <summary>Sends the treatment <paramref name="pumpEvent"/> again, dated at <paramref name="at"/>.</summary>
+        public async Task EditAsync(int arrived, string pumpEvent, int at)
+        {
+            _clock.AdjustTime(new DateTimeOffset(T.AddMinutes(arrived)));
+            var edited = TreatmentOf(pumpEvent);
+            edited.Mills = new DateTimeOffset(T.AddMinutes(at)).ToUnixTimeMilliseconds();
+            await _uploadTreatments([edited]);
+        }
+
+        /// <summary>Sets the start of the span of the treatment <paramref name="suspend"/>, as a person does.</summary>
+        public async Task StartByHandAsync(string suspend, int at)
+        {
+            var span = (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode))
+                .Single(s => s.OriginalId == PumpSuspensionSpanKeys.OfTreatment(suspend));
+            span.StartTimestamp = T.AddMinutes(at);
+            (await _spans.UpdateStateSpanAsync(span.Id!, span, WriteOrigin.Live)).Should().NotBeNull();
         }
 
         /// <summary>Ends the suspension <paramref name="id"/>, or the only one, as a person does.</summary>

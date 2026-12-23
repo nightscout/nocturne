@@ -17,7 +17,7 @@ public class LoopHealthCalculatorTests
     private static LoopHealthRange Calculate(
         long from,
         long to,
-        IEnumerable<ApsLoopCycle>? cycles = null,
+        IEnumerable<ApsSuggestedLoopCycle>? cycles = null,
         IEnumerable<DeliveredBasalSegment>? delivered = null,
         IEnumerable<InsulinDose>? doses = null,
         IntervalSet? recorded = null,
@@ -45,7 +45,7 @@ public class LoopHealthCalculatorTests
         return LoopHealthCalculator.Calculate(inputs, mask, from, to);
     }
 
-    private static ApsLoopCycle Cycle(
+    private static ApsSuggestedLoopCycle Cycle(
         long mills,
         AidAlgorithm algorithm = AidAlgorithm.Trio,
         bool enacted = true,
@@ -81,14 +81,14 @@ public class LoopHealthCalculatorTests
             ApsSnapshotId = setter,
         };
 
-    private static IEnumerable<ApsLoopCycle> EveryFiveMinutes(long from, long to, Func<long, ApsLoopCycle> cycle)
+    private static IEnumerable<ApsSuggestedLoopCycle> EveryFiveMinutes(long from, long to, Func<long, ApsSuggestedLoopCycle> cycle)
     {
         for (var t = from; t < to; t += 5 * Minute)
             yield return cycle(t);
     }
 
     /// <summary>The algorithm temp each enacting cycle set, recorded when it ran, until the next one did.</summary>
-    private static List<DeliveredBasalSegment> TempsSetBy(IReadOnlyList<ApsLoopCycle> cycles, long to)
+    private static List<DeliveredBasalSegment> TempsSetBy(IReadOnlyList<ApsSuggestedLoopCycle> cycles, long to)
     {
         var setters = cycles.Where(c => c.Enacted && c.EnactedRate is not null).ToList();
         return [.. setters.Select((c, i) => new DeliveredBasalSegment(
@@ -110,7 +110,7 @@ public class LoopHealthCalculatorTests
     public void OrefReason_ReadsTheLimitsEachSystemNames(string reason, bool capped, bool atMaxIob, double? maxIob)
     {
         OrefReason.Parse(reason).Should().Be(new OrefReason(capped, atMaxIob, maxIob));
-        ApsLoopCycle.NamesALimit(reason).Should().Be(capped || atMaxIob, "the repository keeps a reason only where the parser finds a limit in it");
+        ApsSuggestedLoopCycle.NamesALimit(reason).Should().Be(capped || atMaxIob, "the repository keeps a reason only where the parser finds a limit in it");
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public class LoopHealthCalculatorTests
     {
         var from = Day0;
         var to = Day0 + 2 * Hour;
-        List<ApsLoopCycle> cycles =
+        List<ApsSuggestedLoopCycle> cycles =
         [
             .. EveryFiveMinutes(from, from + Hour, t => Cycle(t, rate: 4.0, hasReason: false)),
             .. EveryFiveMinutes(from + Hour, to, t => Cycle(t, AidAlgorithm.Loop, rate: 4.0)),
@@ -138,7 +138,7 @@ public class LoopHealthCalculatorTests
         // Enact at the cap, hold for half an hour, enact below it, hold again.
         var from = Day0;
         var to = Day0 + Hour;
-        List<ApsLoopCycle> cycles = [.. EveryFiveMinutes(from, to, t => (t - from) switch
+        List<ApsSuggestedLoopCycle> cycles = [.. EveryFiveMinutes(from, to, t => (t - from) switch
         {
             0 => Cycle(t, rate: 2.4, limitReason: Capped),
             30 * Minute => Cycle(t, rate: 1.0),
@@ -235,7 +235,7 @@ public class LoopHealthCalculatorTests
     {
         var from = Day0;
         var to = Day0 + Hour;
-        List<ApsLoopCycle> cycles = [Cycle(from - 90 * Minute, rate: 2.4), .. EveryFiveMinutes(from - 85 * Minute, to, t =>
+        List<ApsSuggestedLoopCycle> cycles = [Cycle(from - 90 * Minute, rate: 2.4), .. EveryFiveMinutes(from - 85 * Minute, to, t =>
             Cycle(t, enacted: false, suggestedChange: false, limitReason: Capped))];
         var result = Calculate(from, to, cycles, [new(from, to, 2.4, BasalDeliveryOrigin.Algorithm)]);
 
@@ -380,7 +380,7 @@ public class LoopHealthCalculatorTests
         var from = Day0;
         var to = Day0 + Hour;
         var maximum = StepTimeline<double>.LatestStartedWins([new Step<double>(Day0 - Hour, to, 2.0)]);
-        List<ApsLoopCycle> cycles = [.. EveryFiveMinutes(from, to, t =>
+        List<ApsSuggestedLoopCycle> cycles = [.. EveryFiveMinutes(from, to, t =>
             Cycle(t, AidAlgorithm.Loop, rate: t < from + 30 * Minute ? 1.98 : t < from + 45 * Minute ? 1.97 : 1.0))];
         var result = Calculate(from, to, cycles, TempsSetBy(cycles, to), loopMaximum: maximum);
 

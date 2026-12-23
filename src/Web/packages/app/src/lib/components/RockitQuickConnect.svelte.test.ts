@@ -40,14 +40,14 @@ describe("RockitQuickConnect", () => {
   });
 
   it("puts only the connect page's address in the QR code", async () => {
-    render(RockitQuickConnect, { props: { instanceUrl: "https://demo.example/" } });
+    await render(RockitQuickConnect, { props: { instanceUrl: "https://demo.example/" } });
 
     await expect.element(page.getByAltText("QR code to connect Rockit")).toBeVisible();
     expect(mocks.toDataURL.mock.calls[0]?.[0]).toBe("https://demo.example/connect/rockit");
   });
 
   it("approves the code Rockit shows", async () => {
-    render(RockitQuickConnect, { props: { instanceUrl: "https://demo.example" } });
+    await render(RockitQuickConnect, { props: { instanceUrl: "https://demo.example" } });
 
     await page.getByPlaceholder("XXXX-YYYY").fill("ABCD-EFGH");
     await page.getByRole("button", { name: "Continue" }).click();

@@ -33,6 +33,7 @@
     prefersHour12,
     bgText,
   } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import Clock from "@lucide/svelte/icons/clock";
   import {
     displayedGlucose,
@@ -100,7 +101,11 @@
   // The mobile header speaks the reading below this width, so the dashboard stays silent there.
   const isMobile = new IsMobile();
   const readingText = $derived(
-    glucoseReadingText(glucose, units, !isLoading && !isStale && !isDisconnected)
+    glucoseReadingText(
+      glucose,
+      units,
+      realtimeStore.currentReadingLoaded && !isStale && !isDisconnected
+    )
   );
   const announcement = $derived(isMobile.current ? "" : readingText.announcement);
   // Over the flat range fill, so the tile reads the same until it arrives.
@@ -145,7 +150,7 @@
     isStale || isDisconnected ? "" : getGlucoseStatusClass(glucose.status)
   );
   const minutesAgo = $derived(
-    lastUpdated > 0 ? Math.max(0, Math.floor((currentTime.getTime() - lastUpdated) / 60000)) : null
+    lastUpdated ? Math.max(0, Math.floor((currentTime.getTime() - lastUpdated) / 60000)) : null
   );
   const legacyFallbacks = $derived(
     visibleLegacyFallbacks(realtimeStore.legacyFallbacks, hiddenLegacyFallbacks.current)
@@ -190,16 +195,16 @@
 
 {#if layout === "nightscout"}
   <h1 class="sr-only">Nocturne</h1>
-  <div class="ns-header @container" data-testid="nightscout-status">
+  <div class="first-reading ns-header @container" data-testid="nightscout-status">
     <div class="ns-primary">
       <div class="ns-bg-status">
         <div class="ns-bg-button {readingTone}" class:ns-stale={isStale} title={statusTooltip}>
           <span class="ns-current-bg tabular-nums">{isLoading ? "---" : displayCurrentBG}</span>
           <span class="ns-direction" aria-hidden="true">{arrow}</span>
         </div>
-        <span role="status" aria-live="polite" aria-atomic="true" class="sr-only"
-          >{announcement}</span
-        >
+        <span role="status" aria-live="polite" aria-atomic="true" class="sr-only">
+          {announcement}
+        </span>
         <div class="ns-major-pills">
           {#if displayBgDelta}
             <span data-pill-flip class="contents">
@@ -240,14 +245,11 @@
         <div class="ns-clock tabular-nums">{formattedLocalTime}</div>
         <div class="ns-status-pills">
           {#if minutesAgo !== null}
-            <span data-pill-flip class="contents">
-              <StatusPill
-                value={String(minutesAgo)}
-                label="min ago"
-                level={isStale || isDisconnected ? "urgent" : "none"}
-                showPopover={false}
-              />
-            </span>
+            <StatusPill
+              value={plural(minutesAgo, ["# min ago", "# min ago"])}
+              level={isStale || isDisconnected ? "urgent" : "none"}
+              showPopover={false}
+            />
           {/if}
           {#if railItems.includes(RailItemId.Reservoir) && realtimeStore.currentReservoir !== null}
             <StatusPill
@@ -290,7 +292,7 @@
     <h1 class="sr-only">Nocturne</h1>
     <div class="hidden @md:flex flex-wrap items-center gap-x-6 gap-y-3">
       {#if !readingInWidget}
-        <div class="flex shrink-0 items-center gap-3">
+        <div class="first-reading flex shrink-0 items-center gap-3">
           {#if value === null && !isLoading}
             <GlucoseUnavailable
               class="sr-only"

@@ -211,6 +211,31 @@ public class NightscoutOpenSpanRecheckTests
         harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([Override1]);
     }
 
+    /// <summary>The search of every date reads the whole collection. The recheck reads by <c>_id</c> and near the time.</summary>
+    [Fact]
+    public async Task An_open_override_gone_from_the_source_is_deleted_although_the_search_of_every_date_is_cut_off()
+    {
+        var harness = new Harness("15.0.8");
+        harness.Upstream.Add(Override1, StoredAt, Indefinite);
+        harness.Open.Add(new StoredTreatmentKey(Override1, StoredAt));
+        harness.Open.Add(new StoredTreatmentKey(StoredGone, StoredAt));
+        harness.Stored = [Override1, StoredGone];
+        var cutOff = 0;
+        harness.Upstream.BeforeAnswer = async (query, ct) =>
+        {
+            if (!query.Contains("find[created_at][$gte]=1970-01-01", StringComparison.Ordinal))
+                return;
+            cutOff++;
+            harness.Clock.Advance(TimeSpan.FromSeconds(10));
+            await Task.Delay(TimeSpan.FromSeconds(30), ct);
+        };
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        cutOff.Should().Be(1);
+        harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([StoredGone]);
+    }
+
     [Theory]
     [InlineData(null, 1)]
     [InlineData(-60d, 1)]

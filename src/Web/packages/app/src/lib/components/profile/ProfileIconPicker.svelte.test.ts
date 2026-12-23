@@ -5,7 +5,7 @@ import ProfileIconPicker from "./ProfileIconPicker.svelte";
 
 describe("ProfileIconPicker", () => {
   it("renders its trigger as one button that opens the picker", async () => {
-    render(ProfileIconPicker, { selectedIcon: "heart" });
+    await render(ProfileIconPicker, { selectedIcon: "heart" });
 
     const trigger = page.getByRole("button", { name: "Heart" });
     await expect.element(trigger).toBeVisible();
@@ -18,7 +18,7 @@ describe("ProfileIconPicker", () => {
   });
 
   it("names the icon picked and each icon offered", async () => {
-    render(ProfileIconPicker, { selectedIcon: "heart-pulse" });
+    await render(ProfileIconPicker, { selectedIcon: "heart-pulse" });
 
     await page.getByRole("button", { name: "Heart pulse", exact: true }).click();
 

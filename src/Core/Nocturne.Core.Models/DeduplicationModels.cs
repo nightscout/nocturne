@@ -126,6 +126,12 @@ public record DeduplicationBatchResult(int Processed, int GroupsCreated, int Rec
 
     /// <summary>The live records from outside the batch that the call made the one reads show of their group.</summary>
     public IReadOnlyList<Guid> Promoted { get; init; } = [];
+
+    /// <summary>
+    /// The batch's records the call linked into a group that held a live record from outside the batch, other than
+    /// one v1 and v3 never serve.
+    /// </summary>
+    public IReadOnlyList<Guid> Joined { get; init; } = [];
 }
 
 /// <summary>

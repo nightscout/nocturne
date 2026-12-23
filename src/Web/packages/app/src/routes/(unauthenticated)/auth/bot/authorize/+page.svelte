@@ -128,7 +128,7 @@
           bind:value={slug}
           required
           pattern={"[a-z0-9][a-z0-9\\-]{0,61}[a-z0-9]?"}
-          placeholder="e.g. myfamily"
+          placeholder="For example, myfamily"
         />
       </label>
       <Button type="submit" disabled={isSubmittingSlug}>
@@ -160,7 +160,8 @@
           Link the <strong>{pending.platform}</strong>
           account
           <strong>@{pending.platformUserName}</strong>
-          to your Nocturne account? It will be able to read your glucose and acknowledge your alerts.
+          to your Nocturne account? It will be able to read your glucose and acknowledge your
+          alerts.
         {:else}
           Allow the Nocturne bot to access glucose data on your behalf and send alerts to your
           <strong>{pending?.platform}</strong>

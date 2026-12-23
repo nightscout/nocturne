@@ -23,7 +23,7 @@
     <table>
       <thead><tr>{@render head()}</tr></thead>
       <tbody>
-        {#each items as item}
+        {#each items as item, index (index)}
           <tr>{@render row(item)}</tr>
         {/each}
       </tbody>

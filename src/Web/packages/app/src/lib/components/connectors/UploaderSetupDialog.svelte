@@ -144,7 +144,8 @@
                 size="icon"
                 aria-label="Copy Nocturne URL"
                 onclick={() =>
-                  typeof window !== "undefined" && copy.copy(window.location.origin, "dialogUrl")}
+                  typeof window !== "undefined" && copy.copy(window.location.origin, "dialogUrl")
+                }
               >
                 {#if copy.isCopied("dialogUrl")}
                   <Check class="h-4 w-4 text-success" />
@@ -196,8 +197,8 @@
                     Create API token
                   </Button>
                   <p class="text-xs text-muted-foreground mt-1.5">
-                    Creates an API token for {selectedUploader.name} with read and write access to health
-                    data.
+                    Creates an API token for {selectedUploader.name} with read and write access to
+                    health data.
                   </p>
                 </div>
                 {#if apiTokenError}

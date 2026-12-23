@@ -72,6 +72,6 @@
       severity={editor.severity}
       condition={editor.condition}
     />
-    <OpenOnlyWarning channels={editor.channels} />
+    <OpenOnlyWarning channels={editor.channels} canEdit />
   </section>
 </div>

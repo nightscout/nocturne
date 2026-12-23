@@ -30,8 +30,8 @@ const instance = (id: string, definitionId: string, shownFrom: number | null) =>
   shownFrom: shownFrom === null ? undefined : new Date(shownFrom).toISOString(),
 });
 
-function renderWidget() {
-  render(WidgetContainerHarness, { component: TrackersWidget, wide: false });
+async function renderWidget() {
+  await render(WidgetContainerHarness, { component: TrackersWidget, wide: false });
 }
 
 describe("TrackersWidget", () => {
@@ -39,7 +39,7 @@ describe("TrackersWidget", () => {
     store.now = NOW;
     store.trackerDefinitions = [definition("a", "Sensor"), definition("b", "Site")];
     store.trackerInstances = [instance("i-a", "a", NOW - HOUR), instance("i-b", "b", NOW + HOUR)];
-    renderWidget();
+    await renderWidget();
 
     await expect.element(page.getByText("Sensor")).toBeVisible();
     expect(page.getByText("Site").elements()).toHaveLength(0);
@@ -53,7 +53,7 @@ describe("TrackersWidget", () => {
     store.trackerDefinitions = [];
     store.trackerInstances = [];
     store.failedLists = ["trackers"];
-    renderWidget();
+    await renderWidget();
 
     await expect
       .element(page.getByText("Could not load the trackers. Reload the page to try again."))
@@ -62,11 +62,28 @@ describe("TrackersWidget", () => {
     store.failedLists = [];
   });
 
+  it("says that the trackers it lists may not be all, until a read answers", async () => {
+    store.now = NOW;
+    store.trackerDefinitions = [definition("a", "Sensor")];
+    store.trackerInstances = [instance("i-a", "a", NOW - HOUR)];
+    store.failedLists = ["trackers"];
+    await renderWidget();
+
+    await expect.element(page.getByText("Sensor")).toBeVisible();
+    await expect.element(page.getByText("Could not load all data.")).toBeVisible();
+
+    store.failedLists = [];
+
+    await vi.waitFor(() =>
+      expect(page.getByText("Could not load all data.").elements()).toHaveLength(0)
+    );
+  });
+
   it("shows the empty state when the trackers loaded with none", async () => {
     store.trackerDefinitions = [];
     store.trackerInstances = [];
     store.failedLists = [];
-    renderWidget();
+    await renderWidget();
 
     await expect.element(page.getByText("No active trackers")).toBeVisible();
     expect(
@@ -78,7 +95,7 @@ describe("TrackersWidget", () => {
     store.now = NOW + 1000 * HOUR;
     store.trackerDefinitions = [definition("a", "Sensor")];
     store.trackerInstances = [instance("i-a", "a", null)];
-    renderWidget();
+    await renderWidget();
 
     await expect.element(page.getByText("No active trackers")).toBeVisible();
     expect(page.getByText("Sensor").elements()).toHaveLength(0);
@@ -88,7 +105,7 @@ describe("TrackersWidget", () => {
     store.now = NOW;
     store.trackerDefinitions = [definition("a", "Sensor")];
     store.trackerInstances = [instance("i-a", "a", NOW - HOUR)];
-    renderWidget();
+    await renderWidget();
 
     const row = page.getByText("Sensor").element().closest("div.rounded");
     expect(row?.className).toContain("text-muted-foreground");

@@ -68,7 +68,7 @@ describe("a share card read from the slide on screen", () => {
   it.each([STORY, FEED].map((size) => [size.id, size] as const))(
     "carries the best night's caption and its axis on the %s card",
     async (_, size) => {
-      const screen = render(SlideOnScreen, { entry: bestNight, story });
+      const screen = await render(SlideOnScreen, { entry: bestNight, story });
       const caption = screen.getByText(
         "From 10 PM to 7 AM, glucose was in range 100% of the time."
       );
@@ -107,7 +107,7 @@ describe("a share card read from the slide on screen", () => {
         tirPercent: 60 + (day % 30),
       })),
     };
-    const screen = render(SlideOnScreen, { entry: weekday, story: dayStory });
+    const screen = await render(SlideOnScreen, { entry: weekday, story: dayStory });
     const sat = screen.getByText("Sat", { exact: true });
     await expect.element(sat).toBeVisible();
     await new Promise((done) => setTimeout(done, 2600));
@@ -125,13 +125,13 @@ describe("a share card read from the slide on screen", () => {
   });
 
   it("reads the labels where the slide's entrance leaves them, however early the card is drawn", async () => {
-    const atRest = render(SlideOnScreen, { entry: bestNight, story });
+    const atRest = await render(SlideOnScreen, { entry: bestNight, story });
     await expect.element(atRest.getByText("2 AM", { exact: true })).toBeVisible();
     await new Promise((done) => setTimeout(done, 2600));
     const settled = plotOf(bestNight, story, registry)!.labels!;
     await atRest.unmount();
 
-    const early = render(SlideOnScreen, { entry: bestNight, story });
+    const early = await render(SlideOnScreen, { entry: bestNight, story });
     await expect.poll(() => registry.for(bestNight)?.el.isConnected ?? false).toBe(true);
     const drawn = plotOf(bestNight, story, registry)!.labels!;
 
@@ -152,7 +152,7 @@ describe("a share card read from the slide on screen", () => {
         daily: [],
       },
     });
-    const screen = render(SlideOnScreen, { entry: steps, story });
+    const screen = await render(SlideOnScreen, { entry: steps, story });
     await expect.element(screen.getByText(/more than/)).toBeVisible();
     const onScreen = layoutFor(steps, story, measure, STORY)!;
     expect(onScreen.text).toContain("Rome");
@@ -181,7 +181,7 @@ describe("a share card read from the slide on screen", () => {
         hero: { name: "Alex Example", times: 9, medianSeconds: 40 },
       },
     });
-    const screen = render(SlideOnScreen, { entry: crew, story });
+    const screen = await render(SlideOnScreen, { entry: crew, story });
     await expect
       .element(screen.getByText("Your alerts got an answer 12 times.", { exact: false }))
       .toBeVisible();

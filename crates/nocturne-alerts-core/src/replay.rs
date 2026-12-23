@@ -448,6 +448,7 @@ impl Run<'_> {
                         state: "firing".to_owned(),
                         triggered_at: at,
                         acknowledged_at: None,
+                        unacknowledged_since: None,
                     },
                 );
                 self.push(at, rule_id, kind);

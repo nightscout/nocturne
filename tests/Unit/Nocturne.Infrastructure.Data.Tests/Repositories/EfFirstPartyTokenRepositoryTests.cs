@@ -288,7 +288,7 @@ public class EfFirstPartyTokenRepositoryTests : IDisposable
         AddToken(_subjectId, "reused", revokedAt: DateTime.UtcNow.AddMinutes(-5));
         AddToken(_subjectId, "reused");
 
-        await _repository.RevokeByOidcSessionAsync("reused", "Token reuse detected");
+        await _repository.RevokeSessionForSubjectAsync(_subjectId, "reused", "Token reuse detected");
 
         (await IsLiveAsync("reused")).Should().BeFalse();
     }
@@ -303,16 +303,6 @@ public class EfFirstPartyTokenRepositoryTests : IDisposable
 
         (await IsLiveAsync("first")).Should().BeFalse();
         (await IsLiveAsync("second")).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task A_session_signed_out_of_is_not_live()
-    {
-        var current = AddToken(_subjectId, "signed-out");
-
-        await _repository.RevokeAsync(current.Id, "User logout");
-
-        (await IsLiveAsync("signed-out")).Should().BeFalse();
     }
 
     [Fact]

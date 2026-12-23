@@ -147,10 +147,10 @@ public class DirectMembershipPostgresTests(DirectMembershipPostgresTests.Databas
         s.Tenant, s.Person,
         (_, _, _) => Task.FromResult(
             new NewTenantMember(s.Tenant, s.Person, [s.Viewer]) { How = MembershipJoinHow.Direct, By = null }),
-        record: null, Ct);
+        record: null, caller: null, Ct);
 
     private Task<ApproveAccessRequestResult> ApproveAsync(Site s) => Requests(s).ApproveAsync(
-        s.Person, s.Tenant, [s.Viewer], null, limitTo24Hours: false, accessEndsAt: null, [Scope.FullAccess], s.Owner, Ct);
+        s.Person, s.Tenant, [s.Viewer], null, limitTo24Hours: false, accessEndsAt: null, [Scope.FullAccess], s.Owner, caller: null, Ct);
 
     private static void ShouldBeOnlyTheNewAccess(TenantMemberRecord? member, Site s)
     {
@@ -199,7 +199,7 @@ public class DirectMembershipPostgresTests(DirectMembershipPostgresTests.Databas
         var s = await SeedAsync("remove", held);
         var before = await StateAsync(s);
 
-        var result = await Membership(s).RemoveAsync(s.Tenant, s.Person, allows: null, Ct);
+        var result = await Membership(s).RemoveAsync(s.Tenant, s.Person, allows: null, caller: null, Ct);
 
         (result.Ok, result.AccessFromTeam).Should().Be((ok, fromTeam));
         var member = await PersonAsync(s);
@@ -268,6 +268,38 @@ public class DirectMembershipPostgresTests(DirectMembershipPostgresTests.Databas
         await RowIsTheSumAsync(s);
     }
 
+    [Theory]
+    [InlineData(Held.Direct)]
+    [InlineData(Held.EndedDirect)]
+    [InlineData(Held.DirectAndTeam)]
+    [InlineData(Held.EndedDirectAndTeam)]
+    public async Task Every_part_of_one_change_is_made_on_the_direct_access_only(Held held)
+    {
+        var s = await SeedAsync("every-part", held);
+        var end = Now.UtcDateTime.AddDays(5);
+
+        (await Membership(s).ChangeAsync(
+            s.Tenant, await MemberIdAsync(s),
+            new MemberChange
+            {
+                RemovedRoleIds = [s.Caretaker],
+                AddedRoleIds = [s.Viewer],
+                DirectPermissions = new MemberPermissionsChange([Scope.ReportsRead], [Scope.GlucoseRead]),
+                LimitTo24Hours = false,
+                AccessEnd = new MemberAccessEnd(end),
+            },
+            at: null, allows: null, caller: null, Ct)).Should().Be(OwnerGuardedChange.Changed);
+
+        var member = (await PersonAsync(s))!;
+        var direct = member.DirectReason!;
+        direct.Roles.Select(r => r.RoleId).Should().Equal(s.Viewer);
+        direct.DirectPermissions.Should().Equal(Scope.GlucoseRead);
+        direct.LimitTo24Hours.Should().BeFalse();
+        direct.AccessEndsAt.Should().Be(end);
+        TeamReasons(member).Should().HaveCount(HasTeam(held) ? 1 : 0);
+        await RowIsTheSumAsync(s);
+    }
+
     private async Task<Guid> MemberIdAsync(Site s) => (await PersonAsync(s))?.Id ?? Guid.CreateVersion7();
 
     [Fact]
@@ -275,10 +307,10 @@ public class DirectMembershipPostgresTests(DirectMembershipPostgresTests.Databas
     {
         var s = await SeedAsync("platform-add", Held.EndedDirect);
 
-        (await Tenants(s).AddMemberAsync(s.Tenant, s.Person, [s.Viewer])).Should().BeTrue();
+        (await Tenants(s).AddMemberAsync(s.Tenant, s.Person, [s.Viewer], caller: null)).Should().BeTrue();
         ShouldBeOnlyTheNewAccess(await PersonAsync(s), s);
 
-        (await Tenants(s).AddMemberAsync(s.Tenant, s.Person, [s.Viewer])).Should().BeFalse();
+        (await Tenants(s).AddMemberAsync(s.Tenant, s.Person, [s.Viewer], caller: null)).Should().BeFalse();
     }
 
     [Theory]
@@ -328,7 +360,7 @@ public class DirectMembershipPostgresTests(DirectMembershipPostgresTests.Databas
         Change change, DirectMembership membership, Site s, Guid memberId, Func<TenantMemberRecord, bool>? allows) => change switch
         {
             Change.Join => await JoinAsync(membership, s) == DirectJoin.Joined,
-            Change.Remove => (await membership.RemoveAsync(s.Tenant, s.Person, allows, Ct)).Ok,
+            Change.Remove => (await membership.RemoveAsync(s.Tenant, s.Person, allows, caller: null, Ct)).Ok,
             Change.End => await membership.SetAccessEndAsync(s.Tenant, memberId, Now.UtcDateTime.AddDays(5), Now.UtcDateTime, allows, Ct)
                 == OwnerGuardedChange.Changed,
             Change.Roles => await membership.ReplaceRolesAsync(s.Tenant, memberId, [s.Caretaker], [s.Viewer], allows, Ct)
@@ -387,7 +419,7 @@ public class DirectMembershipPostgresTests(DirectMembershipPostgresTests.Databas
 
         await QueueAsync(s,
             async () => (await JoinAsync(Membership(s), s)).Should().Be(DirectJoin.Joined),
-            async () => (await Membership(s).RemoveAsync(s.Tenant, s.Person, allows: null, Ct)).Ok.Should().BeTrue());
+            async () => (await Membership(s).RemoveAsync(s.Tenant, s.Person, allows: null, caller: null, Ct)).Ok.Should().BeTrue());
 
         (await PersonAsync(s)).Should().BeNull("a removal that answers success leaves the person no direct access");
     }
@@ -398,7 +430,7 @@ public class DirectMembershipPostgresTests(DirectMembershipPostgresTests.Databas
         var s = await SeedAsync("remove-join", Held.Direct);
 
         await QueueAsync(s,
-            async () => (await Membership(s).RemoveAsync(s.Tenant, s.Person, allows: null, Ct)).Ok.Should().BeTrue(),
+            async () => (await Membership(s).RemoveAsync(s.Tenant, s.Person, allows: null, caller: null, Ct)).Ok.Should().BeTrue(),
             async () => (await JoinAsync(Membership(s), s)).Should().Be(DirectJoin.Joined));
 
         ShouldBeOnlyTheNewAccess(await PersonAsync(s), s);
@@ -410,9 +442,9 @@ public class DirectMembershipPostgresTests(DirectMembershipPostgresTests.Databas
         var s = await SeedAsync("remove-rejoin", Held.Direct);
 
         await QueueAsync(s,
-            async () => (await Membership(s).RemoveAsync(s.Tenant, s.Person, allows: null, Ct)).Ok.Should().BeTrue(),
+            async () => (await Membership(s).RemoveAsync(s.Tenant, s.Person, allows: null, caller: null, Ct)).Ok.Should().BeTrue(),
             async () => (await JoinAsync(Membership(s), s)).Should().Be(DirectJoin.Joined),
-            async () => (await Membership(s).RemoveAsync(s.Tenant, s.Person, allows: null, Ct)).Ok.Should().BeTrue());
+            async () => (await Membership(s).RemoveAsync(s.Tenant, s.Person, allows: null, caller: null, Ct)).Ok.Should().BeTrue());
 
         (await PersonAsync(s)).Should().BeNull("a removal that answers success leaves the person no direct access");
     }
@@ -430,7 +462,7 @@ public class DirectMembershipPostgresTests(DirectMembershipPostgresTests.Databas
                 null, device, OAuthGrantTypes.Direct, [Scope.GlucoseRead], "uploader", Guid.NewGuid().ToString("N"), null, null, false,
                 CreatedBySubjectId: s.Person),
             Ct);
-        Func<Task> removal = async () => (await Membership(s).RemoveAsync(s.Tenant, s.Person, allows: null, Ct)).Ok.Should().BeTrue();
+        Func<Task> removal = async () => (await Membership(s).RemoveAsync(s.Tenant, s.Person, allows: null, caller: null, Ct)).Ok.Should().BeTrue();
 
         if (endSetInTheGap)
         {
@@ -494,7 +526,7 @@ public class DirectMembershipPostgresTests(DirectMembershipPostgresTests.Databas
 
         await QueueAsync(s,
             async () => (await ApproveAsync(s)).Outcome.Should().Be(ApproveAccessRequestOutcome.Approved),
-            async () => (await Membership(s).RemoveAsync(s.Tenant, s.Person, allows: null, Ct)).Ok.Should().BeTrue(),
+            async () => (await Membership(s).RemoveAsync(s.Tenant, s.Person, allows: null, caller: null, Ct)).Ok.Should().BeTrue(),
             async () => (await ApproveAsync(s)).Outcome.Should().Be(ApproveAccessRequestOutcome.NotFound));
 
         (await PersonAsync(s)).Should().BeNull();
@@ -521,7 +553,7 @@ public class DirectMembershipPostgresTests(DirectMembershipPostgresTests.Databas
         var s = await SeedAsync("no-account", Held.Nothing);
 
         await FluentActions.Awaiting(() => Tenants(s).AddMemberAsync(
-                s.Tenant, Guid.CreateVersion7(), [runsTheSite ? s.Admin : s.Viewer]))
+                s.Tenant, Guid.CreateVersion7(), [runsTheSite ? s.Admin : s.Viewer], caller: null))
             .Should().ThrowAsync<RemoteAccountAccessException>();
     }
 

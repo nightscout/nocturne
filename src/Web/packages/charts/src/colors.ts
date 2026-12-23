@@ -22,11 +22,15 @@ export function resolveChartColor(color: ChartColor | string): string {
  */
 export type GlucoseThresholds = Pick<ChartThresholds, "low" | "high" | "veryLow" | "veryHigh">;
 
+/** The one colour every reading is drawn in while the person's thresholds are not known. */
+export const GLUCOSE_NEUTRAL_COLOR = "var(--muted-foreground)";
+
 /**
  * Get glucose color based on mg/dL value and thresholds This stays on the frontend as it's a
  * display concern (threshold-based coloring per point)
  */
-export function getGlucoseColor(sgvMgdl: number, thresholds: GlucoseThresholds): string {
+export function getGlucoseColor(sgvMgdl: number, thresholds: GlucoseThresholds | null): string {
+  if (thresholds === null) return GLUCOSE_NEUTRAL_COLOR;
   if (sgvMgdl < thresholds.veryLow) return "var(--glucose-very-low)";
   if (sgvMgdl < thresholds.low) return "var(--glucose-low)";
   if (sgvMgdl <= thresholds.high) return "var(--glucose-in-range)";
@@ -37,8 +41,8 @@ export function getGlucoseColor(sgvMgdl: number, thresholds: GlucoseThresholds):
 /**
  * Anchor stops for the continuous glucose spectrum. [mgdl, hue, chroma, lightness] in oklch space.
  *
- * The theme palette's continuous colour. Like the range blend ({@link getGlucoseRangeBlend}) and the
- * heatmap fill, it is a documented exception to the "backend computes colours" rule because the
+ * The theme palette's continuous colour. Like the range blend ({@link getGlucoseRangeBlend}) and
+ * the heatmap fill, it is a documented exception to the "backend computes colours" rule because the
  * blend is presentation, not categorisation.
  */
 const SPECTRUM_STOPS: ReadonlyArray<readonly [number, number, number, number]> = [
@@ -179,9 +183,26 @@ function blendColorStops(
  */
 export function distinctRangeStops(
   palette: GlucoseRangePalette,
-  thresholds: GlucoseThresholds
+  thresholds: GlucoseThresholds | null
 ): GlucoseColorStop[] | undefined {
-  return palette === "clarity" ? glucoseRangeStops(thresholds) : undefined;
+  return palette === "clarity" && thresholds ? glucoseRangeStops(thresholds) : undefined;
+}
+
+/** How a glucose line or its points are coloured: the mode, and the colour single mode draws in. */
+export interface GlucoseColoring {
+  mode: LineColorMode;
+  color: string;
+}
+
+/**
+ * `asked`, or one flat neutral while the thresholds are not known. The continuous spectrum and the
+ * default single colour name ranges as much as the discrete buckets do, so every mode gives way.
+ */
+export function glucoseColoring(
+  asked: GlucoseColoring,
+  thresholds: GlucoseThresholds | null
+): GlucoseColoring {
+  return thresholds ? asked : { mode: LineColorMode.Single, color: GLUCOSE_NEUTRAL_COLOR };
 }
 
 /**

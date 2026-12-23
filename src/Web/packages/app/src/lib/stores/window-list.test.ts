@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiException } from "@nocturne/api-client";
 import type { Entry } from "#lib/websocket/types.js";
-import { GlucoseList, RecordList } from "./window-list.svelte";
+import { GlucoseList, RecordList, newestFirst } from "./window-list.svelte";
 
 const NOW = Date.parse("2026-10-20T12:00:00Z");
 const MINUTE = 60_000;
@@ -431,6 +431,118 @@ describe("RecordList", () => {
     });
   });
 
+  describe("the period of a gap", () => {
+    it("runs from the newest row a read brought to when the latest missed read was asked for", async () => {
+      const { list, readAt } = makeList();
+      await readAt(NOW, [row("a", NOW - HOUR)]);
+      expect(list.gap).toBeNull();
+
+      await readAt(NOW + 30 * MINUTE, offline());
+      list.feedArrived();
+      expect(list.gap).toEqual({ fromMs: NOW - HOUR, toMs: NOW + 30 * MINUTE });
+      await readAt(NOW + HOUR, offline());
+      list.feedArrived();
+      expect(list.gap).toEqual({ fromMs: NOW - HOUR, toMs: NOW + HOUR });
+
+      await readAt(NOW + 2 * HOUR);
+      expect(list.gap).toBeNull();
+    });
+
+    it("does not reach over the live rows that came after it", async () => {
+      const { list, readAt } = makeList();
+      await readAt(NOW, [row("a", NOW)]);
+      await readAt(NOW + 30 * MINUTE, offline());
+
+      list.apply("create", { doc: row("live", NOW + 40 * MINUTE) });
+      list.feedArrived();
+
+      expect(list.gap).toEqual({ fromMs: NOW, toMs: NOW + 30 * MINUTE });
+    });
+
+    it("has no known start before any read answers", async () => {
+      const { list, readAt } = makeList();
+
+      await readAt(NOW, offline());
+
+      expect(list.gap).toEqual({ fromMs: 0, toMs: Infinity });
+    });
+
+    it("has no end until a live event arrives, and again once the feed is silent", async () => {
+      const { list, readAt } = makeList();
+      await readAt(NOW, [row("a", NOW)]);
+
+      await readAt(NOW + HOUR, offline());
+      expect(list.gap?.toMs).toBe(Infinity);
+      list.feedArrived();
+      expect(list.gap?.toMs).toBe(NOW + HOUR);
+      list.feedSilent();
+      expect(list.gap?.toMs).toBe(Infinity);
+      list.feedArrived();
+
+      expect(list.gap?.toMs).toBe(NOW + HOUR);
+    });
+
+    it("has no end for a refused list, whatever arrives", async () => {
+      const { list, readAt } = makeList();
+      await readAt(NOW, [row("a", NOW)]);
+      await readAt(NOW + HOUR, refusal(403));
+
+      list.feedArrived();
+
+      expect(list.gap).toEqual({ fromMs: NOW, toMs: Infinity });
+    });
+
+    it.each(["before", "after"])(
+      "has no end when the feed was lost %s the missed read, until a read answers",
+      async (lost) => {
+        const { list, readAt } = makeList();
+        await readAt(NOW, [row("a", NOW)]);
+
+        if (lost === "before") list.loseFeed();
+        await readAt(NOW + HOUR, offline());
+        list.feedArrived();
+        if (lost === "after") list.loseFeed();
+        list.feedArrived();
+        expect(list.gap?.toMs).toBe(Infinity);
+        await readAt(NOW + 2 * HOUR, offline());
+        list.feedArrived();
+        expect(list.gap?.toMs).toBe(Infinity);
+        await readAt(NOW + 3 * HOUR);
+        expect(list.gap).toBeNull();
+        await readAt(NOW + 4 * HOUR, offline());
+        list.feedArrived();
+
+        expect(list.gap?.toMs).toBe(NOW + 4 * HOUR);
+      }
+    );
+
+    it("keeps no end when the read that answers was asked for before the feed was lost", async () => {
+      const { list, readAt, ask } = makeList();
+      await readAt(NOW, [row("a", NOW)]);
+      const early = ask();
+      list.loseFeed();
+      await readAt(NOW + HOUR, offline());
+
+      await early([row("a", NOW)]);
+      list.feedArrived();
+
+      expect(list.gap?.toMs).toBe(Infinity);
+    });
+
+    it("shrinks to what an earlier read that answers after it leaves", async () => {
+      const { list, readAt, ask } = makeList();
+      await readAt(NOW, [row("a", NOW)]);
+      vi.setSystemTime(NOW + HOUR);
+      const early = ask();
+      await readAt(NOW + 2 * HOUR, offline());
+
+      await early([row("b", NOW + HOUR), row("a", NOW)]);
+      list.feedArrived();
+
+      expect(list.gap).toEqual({ fromMs: NOW + HOUR, toMs: NOW + 2 * HOUR });
+    });
+  });
+
   it("takes an empty answer as one, which clears the mark", async () => {
     const { list, readAt } = makeList();
     await readAt(NOW, offline());
@@ -517,7 +629,7 @@ describe("RecordList", () => {
 
     await readAt(at(1), [row("c", at(1)), row("c", at(1)), row("b", at(-2))]);
 
-    expect(ids(list)).toEqual(["c", "b", "edge"]);
+    expect(ids(list)).toEqual(["c", "edge", "b"]);
   });
 
   describe("a gap older than a day", () => {
@@ -573,6 +685,31 @@ describe("RecordList", () => {
     });
   });
 
+  describe("two records of one time", () => {
+    const [low, high] = [row("0198c2a4-0000", NOW, 1), row("0198c2a4-0001", NOW, 2)];
+    const newestIdFirst = [high.id, low.id];
+
+    it.each([
+      ["the later record last", [low, high]],
+      ["the later record first", [high, low]],
+    ])("lead with the later record, live with %s", (_, arrival) => {
+      const { list } = makeList();
+
+      for (const doc of arrival) list.apply("create", { doc });
+      expect(ids(list)).toEqual(newestIdFirst);
+
+      list.apply("update", { doc: { ...low, insulin: 3 } });
+      expect(ids(list)).toEqual(newestIdFirst);
+    });
+
+    it("keep that order after a reload", async () => {
+      const { list, readAt } = makeList();
+      await readAt(NOW, [high, low]);
+
+      expect(ids(list)).toEqual(newestIdFirst);
+    });
+  });
+
   it("marks only a list no read has answered when the first load breaks off", async () => {
     const unread = makeList();
     const answered = makeList();
@@ -604,6 +741,112 @@ describe("GlucoseList", () => {
     const readAt = async (atMs: number) => (await list.read(atMs))();
     return { list, read, first, readAt };
   }
+
+  describe("two readings of one time", () => {
+    // The uploader's ids sort the other way from the ids of the records.
+    const older = { ...reading("f-uploaded", NOW, 100), recordId: "0198c2a4-0000" };
+    const newer = { ...reading("a-uploaded", NOW, 140), recordId: "0198c2a4-0001" };
+    const newestFirstNames = ["a-uploaded", "f-uploaded"];
+    const orders: [string, Entry[]][] = [
+      ["the newer last", [older, newer]],
+      ["the newer first", [newer, older]],
+    ];
+
+    describe.each(orders)("that arrive with %s", (_, [first, second]) => {
+      it("lead with the newer after add", () => {
+        const { list } = makeList();
+        list.add([first]);
+        list.add([second]);
+        expect(names(list)).toEqual(newestFirstNames);
+      });
+
+      it("lead with the newer after addCreated, in one batch or two", () => {
+        const batch = makeList().list;
+        batch.addCreated([first, second]);
+        expect(names(batch)).toEqual(newestFirstNames);
+
+        const { list } = makeList();
+        list.addCreated([first]);
+        list.addCreated([second]);
+        expect(names(list)).toEqual(newestFirstNames);
+      });
+
+      it("lead with the newer when add brings a reading before its create", () => {
+        const { list } = makeList();
+        for (const entry of [first, second]) {
+          list.add([entry]);
+          list.addCreated([entry]);
+        }
+        expect(names(list)).toEqual(newestFirstNames);
+      });
+
+      it("lead with the newer after either is replaced", () => {
+        const { list } = makeList();
+        list.add([first, second]);
+        list.replace({ ...first, sgv: 111 });
+        list.replace({ ...second, sgv: 122 });
+        expect(names(list)).toEqual(newestFirstNames);
+      });
+
+      it("lead with the newer after a backfill brings the second", async () => {
+        const { list, first: firstRead, read, readAt } = makeList();
+        firstRead.mockResolvedValueOnce([first]);
+        await readAt(NOW);
+        read.mockResolvedValueOnce([newer, older]);
+        await readAt(NOW + MINUTE);
+        expect(names(list)).toEqual(newestFirstNames);
+      });
+
+      it("lead with the newer when the second is live before a first read without it", async () => {
+        const { list, first: firstRead } = makeList();
+        firstRead.mockResolvedValueOnce([first]);
+        const pending = list.read(NOW);
+        list.add([second]);
+        (await pending)();
+        expect(names(list)).toEqual(newestFirstNames);
+      });
+    });
+
+    it("lead with the newer after a reload", async () => {
+      const { list, first, readAt } = makeList();
+      first.mockResolvedValueOnce([newer, older]);
+      await readAt(NOW);
+      expect(names(list)).toEqual(newestFirstNames);
+    });
+
+    it("lose the older first at the cap", () => {
+      const { list } = makeList();
+      const later = [1, 2, 3, 4].map((i) => reading(`later-${i}`, NOW + i * MINUTE));
+      list.add([newer, ...later]);
+
+      list.addCreated([older]);
+
+      expect(list.rows).toHaveLength(5);
+      expect(names(list)).toContain("a-uploaded");
+      expect(names(list)).not.toContain("f-uploaded");
+    });
+
+    it("keep the order of arrival when one has no record id", () => {
+      const { list } = makeList();
+      const { recordId: _, ...unnamed } = older;
+      list.add([newer]);
+
+      list.addCreated([unnamed as Entry]);
+      expect(names(list)).toEqual(["f-uploaded", "a-uploaded"]);
+
+      list.replace({ ...newer, sgv: 141 });
+      expect(names(list)).toEqual(["f-uploaded", "a-uploaded"]);
+    });
+  });
+
+  it("moves an entry whose replacement has another time", () => {
+    const { list } = makeList();
+    list.add([reading("a", NOW), reading("b", NOW - MINUTE)]);
+
+    list.replace(reading("b", NOW + MINUTE));
+
+    expect(names(list)).toEqual(["b", "a"]);
+  });
 
   it("repeats its own first read until one answers, then reads what follows", async () => {
     const { list, read, first, readAt } = makeList();
@@ -707,4 +950,24 @@ describe("GlucoseList", () => {
 
     expect(list.rows).toEqual([reading("a", NOW, 110)]);
   });
+});
+
+// SensorGlucoseEntryReadTests holds the same ids and compares them with PostgreSQL's order.
+it("sorts record ids as the server does", () => {
+  const ids = [
+    "ffffffff-0000-7000-8000-000000000000",
+    "80000000-0000-7000-8000-000000000000",
+    "7fffffff-ffff-7fff-bfff-ffffffffffff",
+    "0198c2a4-ff00-7000-8000-000000000000",
+    "0198c2a4-00ff-7fff-8000-000000000000",
+    "0198c2a4-00ff-7001-8000-000000000000",
+    "0198c2a4-00ff-7000-bf00-000000000000",
+    "0198c2a4-00ff-7000-80ff-000000000000",
+    "0198c2a4-00ff-7000-8000-a00000000000",
+    "0198c2a4-00ff-7000-8000-900000000000",
+    "0198c2a4-00ff-7000-8000-000000000001",
+  ];
+  const rows = ids.map((id) => row(id, NOW)).reverse();
+
+  expect(newestFirst(rows, (held) => held.id).map((held) => held.id)).toEqual(ids);
 });

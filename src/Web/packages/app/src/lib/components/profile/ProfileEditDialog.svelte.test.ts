@@ -25,15 +25,18 @@ function makeProfile(over: Record<string, unknown> = {}) {
   };
 }
 
-function renderDialog(profile: ReturnType<typeof makeProfile> | null, storeName: string | null) {
-  render(ProfileEditDialog, {
+async function renderDialog(
+  profile: ReturnType<typeof makeProfile> | null,
+  storeName: string | null
+) {
+  await render(ProfileEditDialog, {
     props: { open: true, profile, storeName, onClose: vi.fn(), onSave: vi.fn() },
   });
 }
 
 describe("ProfileEditDialog", () => {
   it("titles the dialog with the store being edited", async () => {
-    renderDialog(makeProfile(), "Weekday");
+    await renderDialog(makeProfile(), "Weekday");
 
     await expect
       .element(page.getByRole("heading", { name: "Edit profile: Weekday" }))
@@ -42,7 +45,7 @@ describe("ProfileEditDialog", () => {
   });
 
   it("falls back to the default profile name when no store is named", async () => {
-    renderDialog(makeProfile(), null);
+    await renderDialog(makeProfile(), null);
 
     await expect
       .element(page.getByRole("heading", { name: "Edit profile: Weekday" }))
@@ -50,7 +53,7 @@ describe("ProfileEditDialog", () => {
   });
 
   it("says no profile is selected when given none", async () => {
-    renderDialog(null, null);
+    await renderDialog(null, null);
 
     await expect
       .element(page.getByRole("heading", { name: "Edit profile: Unknown" }))
@@ -59,7 +62,7 @@ describe("ProfileEditDialog", () => {
   });
 
   it("warns before editing an externally managed profile", async () => {
-    renderDialog(makeProfile({ isExternallyManaged: true }), "Weekday");
+    await renderDialog(makeProfile({ isExternallyManaged: true }), "Weekday");
 
     await expect
       .element(page.getByRole("heading", { name: "Externally managed profile" }))
@@ -73,7 +76,7 @@ describe("ProfileEditDialog", () => {
   });
 
   it("does not warn for a profile Nocturne manages", async () => {
-    renderDialog(makeProfile(), "Weekday");
+    await renderDialog(makeProfile(), "Weekday");
 
     await expect
       .element(page.getByRole("heading", { name: "Edit profile: Weekday" }))
@@ -84,9 +87,9 @@ describe("ProfileEditDialog", () => {
   });
 
   describe("duration of insulin action", () => {
-    function renderForSave(profile: ReturnType<typeof makeProfile>) {
+    async function renderForSave(profile: ReturnType<typeof makeProfile>) {
       const onSave = vi.fn();
-      render(ProfileEditDialog, {
+      await render(ProfileEditDialog, {
         props: {
           open: true,
           profile,
@@ -99,7 +102,7 @@ describe("ProfileEditDialog", () => {
     }
 
     it("shows the profile's own value", async () => {
-      renderForSave(makeProfile());
+      await renderForSave(makeProfile());
 
       await expect
         .element(page.getByLabelText("Duration of insulin action (hours)"))
@@ -109,7 +112,7 @@ describe("ProfileEditDialog", () => {
     it("shows an empty field for a profile with none, and saves none", async () => {
       const profile = makeProfile();
       delete (profile.store.Weekday as { dia?: number }).dia;
-      const onSave = renderForSave(profile);
+      const onSave = await renderForSave(profile);
 
       await expect
         .element(page.getByLabelText("Duration of insulin action (hours)"))
@@ -120,7 +123,7 @@ describe("ProfileEditDialog", () => {
     });
 
     it("saves none once the person empties the field", async () => {
-      const onSave = renderForSave(makeProfile());
+      const onSave = await renderForSave(makeProfile());
 
       await page.getByLabelText("Duration of insulin action (hours)").fill("");
       await page.getByRole("button", { name: "Save changes" }).click();
@@ -129,7 +132,7 @@ describe("ProfileEditDialog", () => {
     });
 
     it("saves the value the person types", async () => {
-      const onSave = renderForSave(makeProfile());
+      const onSave = await renderForSave(makeProfile());
 
       await page.getByLabelText("Duration of insulin action (hours)").fill("5.5");
       await page.getByRole("button", { name: "Save changes" }).click();
@@ -139,9 +142,9 @@ describe("ProfileEditDialog", () => {
   });
 
   describe("carbs absorption rate", () => {
-    function renderForSave(profile: ReturnType<typeof makeProfile>) {
+    async function renderForSave(profile: ReturnType<typeof makeProfile>) {
       const onSave = vi.fn();
-      render(ProfileEditDialog, {
+      await render(ProfileEditDialog, {
         props: {
           open: true,
           profile,
@@ -156,7 +159,7 @@ describe("ProfileEditDialog", () => {
     it("shows an empty field for a profile with none, and saves none", async () => {
       const profile = makeProfile();
       delete (profile.store.Weekday as { carbs_hr?: number }).carbs_hr;
-      const onSave = renderForSave(profile);
+      const onSave = await renderForSave(profile);
 
       await expect.element(page.getByLabelText("Carbs absorption rate (g/hr)")).toHaveValue(null);
       await page.getByRole("button", { name: "Save changes" }).click();
@@ -165,7 +168,7 @@ describe("ProfileEditDialog", () => {
     });
 
     it("saves none once the person empties the field", async () => {
-      const onSave = renderForSave(makeProfile());
+      const onSave = await renderForSave(makeProfile());
 
       await page.getByLabelText("Carbs absorption rate (g/hr)").fill("");
       await page.getByRole("button", { name: "Save changes" }).click();
@@ -174,7 +177,7 @@ describe("ProfileEditDialog", () => {
     });
 
     it("saves the value the person types", async () => {
-      const onSave = renderForSave(makeProfile());
+      const onSave = await renderForSave(makeProfile());
 
       await page.getByLabelText("Carbs absorption rate (g/hr)").fill("30");
       await page.getByRole("button", { name: "Save changes" }).click();

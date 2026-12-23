@@ -482,7 +482,7 @@ public sealed class DemoTenantService : IDemoPersonaReader
         if (await _members.FindRoleIdBySlugAsync(tenantId, DemoRoleSlug, ct) is { } existingRoleId)
         {
             var edited = await TeamReasonWrites.EditRoleAsync(
-                _factory, _grantRevocation, tenantId, existingRoleId, DemoRoleEdit, editorSubjectId: null,
+                _factory, _grantRevocation, tenantId, existingRoleId, DemoRoleEdit, editor: null,
                 _time.GetUtcNow().UtcDateTime, ct);
             if (edited.Outcome != RoleChangeOutcome.Changed)
             {
@@ -501,9 +501,10 @@ public sealed class DemoTenantService : IDemoPersonaReader
 
         await unit.CommitAsync(async t =>
         {
-            if (await members.FindPublicMemberAsync(tenantId, t) is { } publicMember
-                && await members.FindMemberByUsernameAsync(tenantId, DemoMemberUsername, t) is { } demoMember)
-                await unit.LockMembershipsAsync(tenantId, [publicMember.SubjectId, demoMember.SubjectId], t);
+            var publicMember = await members.FindPublicMemberAsync(tenantId, t);
+            var demoMember = await members.FindMemberByUsernameAsync(tenantId, DemoMemberUsername, t);
+            await unit.LockMembershipsAsync(
+                tenantId, new[] { publicMember, demoMember }.OfType<TenantMemberRecord>().Select(m => m.SubjectId), t);
 
             await tenants.UpdateAsync(tenantId, TenantDefaults(tenant), t);
 
@@ -834,6 +835,11 @@ public sealed class DemoTenantService : IDemoPersonaReader
     /// <c>admin</c> role to this exact membership, so the production demo tenant carries one,
     /// and provisioning is the only thing that will remove it.
     /// </para>
+    /// <para>
+    /// A link that a visitor turns on starts with the default category and 24 hours, as on any tenant, until the next
+    /// provision or reset writes this grant again. <c>ShareLinkDto.NewLinkScopes</c>, the check of who may turn the
+    /// link on, and <see cref="TenantMemberRecord.WithLimitOfLink"/> all rest on that one start.
+    /// </para>
     /// </remarks>
     private async Task GrantPublicAccessAsync(
         ITenantMembershipRepository members, Guid tenantId, CancellationToken ct)
@@ -848,7 +854,7 @@ public sealed class DemoTenantService : IDemoPersonaReader
         }
 
         var now = _time.GetUtcNow().UtcDateTime;
-        await members.SetLimitTo24HoursAsync(tenantId, publicMember.Id, false, now, allows: null, ct);
+        await members.SetLimitTo24HoursAsync(tenantId, publicMember.Id, false, now, ct);
         await members.SetDirectPermissionsAsync(tenantId, publicMember.Id, [.. Scope.PublicShareScopes], now, ct);
 
         if (publicMember.Roles.Count > 0)
@@ -888,7 +894,7 @@ public sealed class DemoTenantService : IDemoPersonaReader
         }
 
         var now = _time.GetUtcNow().UtcDateTime;
-        await members.SetLimitTo24HoursAsync(tenantId, member.Id, false, now, allows: null, ct);
+        await members.SetLimitTo24HoursAsync(tenantId, member.Id, false, now, ct);
         if (member.Roles.All(r => r.RoleId != demoRoleId))
             await members.ReplaceRolesAsync(tenantId, member.Id, [], [demoRoleId], now, ct);
     }

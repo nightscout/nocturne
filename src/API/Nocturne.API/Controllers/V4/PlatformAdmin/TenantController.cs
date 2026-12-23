@@ -112,9 +112,17 @@ public class TenantController : ControllerBase
         if (!await IsCallerTenantOwnerAsync(id, ct))
             return Forbid();
 
-        return await _tenantService.AddMemberAsync(id, request.SubjectId, request.RoleIds, request.DirectPermissions, ct: ct)
-            ? NoContent()
-            : Problem(detail: "The subject is already a member.", statusCode: 409, title: "Conflict");
+        try
+        {
+            return await _tenantService.AddMemberAsync(
+                    id, request.SubjectId, request.RoleIds, CallerAsOwner(), request.DirectPermissions, ct: ct)
+                ? NoContent()
+                : Problem(detail: "The subject is already a member.", statusCode: 409, title: "Conflict");
+        }
+        catch (CallerAccessLoweredException)
+        {
+            return Forbid();
+        }
     }
 
     /// <inheritdoc cref="ITenantService.RemoveMemberAsync"/>
@@ -129,8 +137,17 @@ public class TenantController : ControllerBase
         if (!await IsCallerTenantOwnerAsync(id, ct))
             return Forbid();
 
-        // A platform administrator acts on the site by that role, so no membership bounds them.
-        var result = await _tenantService.RemoveMemberAsync(id, subjectId, allows: null, ct);
+        // An owner may remove any member, so nothing about the member bounds them.
+        MemberRemovalResult result;
+        try
+        {
+            result = await _tenantService.RemoveMemberAsync(id, subjectId, allows: null, CallerAsOwner(), ct);
+        }
+        catch (CallerAccessLoweredException)
+        {
+            return Forbid();
+        }
+
         if (result.AccessFromTeam)
             return this.ProblemWithCode(MemberAccessFromTeam.Code, MemberAccessFromTeam.Detail, StatusCodes.Status409Conflict);
 
@@ -257,7 +274,8 @@ public class TenantController : ControllerBase
                 AdminOidcAttachProblemCodes.IssuerMismatch, "The issuer is not the issuer of this provider.", StatusCodes.Status400BadRequest);
 
         var (outcome, _) = await subjectService.AttachOidcIdentityAsync(
-            subjectId, request.ProviderId, request.OidcSubjectId, request.Issuer, request.Email, emailVerified: false);
+            subjectId, request.ProviderId, request.OidcSubjectId, request.Issuer, request.Email, emailVerified: false,
+            audit: new OidcLinkAudit(TenantId: id));
 
         return outcome switch
         {
@@ -305,7 +323,7 @@ public class TenantController : ControllerBase
         if (!await IsCallerTenantOwnerAsync(id, ct))
             return Forbid();
 
-        var result = await subjectService.TryRemoveOidcIdentityAsync(subjectId, identityId);
+        var result = await subjectService.TryRemoveOidcIdentityAsync(subjectId, identityId, auditTenantId: id);
         return result == FactorRemovalResult.Removed ? NoContent() : this.FactorRemovalRefusal(result, "OIDC identity");
     }
 
@@ -556,6 +574,17 @@ public class TenantController : ControllerBase
 
         return await _tenantService.IsOwnerAsync(tenantId, subjectId, ct);
     }
+
+    /// <summary>
+    /// The owner <see cref="IsCallerTenantOwnerAsync"/> let through, for a write to read again under its locks; null
+    /// for the instance key. Full access in the direct reason is enough there, which is what the owner role gives.
+    /// </summary>
+    private CallerStanding? CallerAsOwner() =>
+        HttpContext.GetAuthContext() is { SubjectId: { } subjectId, AuthType: not AuthType.InstanceKey }
+            ? new CallerStanding(
+                subjectId, HttpContext.Clock(),
+                held => held.Direct?.EffectivePermissions.Contains(Scope.FullAccess) == true)
+            : null;
 }
 
 public record CreateTenantRequest(string Slug, string DisplayName);

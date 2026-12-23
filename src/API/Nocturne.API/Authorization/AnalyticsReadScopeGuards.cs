@@ -293,6 +293,10 @@ internal static class WidgetSummaryReadScopeGuard
     public static bool Admits(IReadOnlySet<string> grantedScopes, bool isShare) =>
         !isShare || ShareAdmissionScopes.Any(scope => AnalyticsReadScopes.Allows(grantedScopes, scope));
 
+    /// <summary>Whether the alarm is read for the caller. It is never read for a share.</summary>
+    public static bool ReadsAlarm(IReadOnlySet<string> grantedScopes, bool isShare) =>
+        !isShare && AnalyticsReadScopes.Allows(grantedScopes, Scope.AlertsRead);
+
     /// <summary>
     /// What a public share is served: a new response that holds only the properties named here, so that one added to
     /// the summary is hidden from shares until it is added here too. Never served are the trackers, the alarm and the
@@ -310,6 +314,7 @@ internal static class WidgetSummaryReadScopeGuard
         {
             StaleAfterMills = data.StaleAfterMills,
             ServerMills = data.ServerMills,
+            AlarmKnown = false,
         };
 
         if (glucose)
@@ -472,7 +477,10 @@ internal static class WidgetSummaryReadScopeGuard
         }
 
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.AlertsRead))
+        {
             data.Alarm = null;
+            data.AlarmKnown = false;
+        }
 
         return data;
     }
@@ -544,9 +552,11 @@ internal static class CurrentTherapyStateReadScopeGuard
 }
 
 /// <summary>
-/// Per-category read scopes for <c>GET /periods</c> and <c>GET /punch-card</c>, admitted on
-/// <c>glucose.read</c> or <c>reports.read</c>, which also summarise insulin and carbs and count
-/// sensor sessions from device events. Category row level security hides those categories only
+/// Per-category read scopes for the statistics reads that take in more than the category they are
+/// admitted on. <c>GET /periods</c> and <c>GET /punch-card</c>, admitted on <c>glucose.read</c> or
+/// <c>reports.read</c>, also summarise insulin and carbs and count sensor sessions from device
+/// events; <c>GET /site-change-impact</c>, admitted on <c>reports.read</c>, reads the site changes
+/// among them. Category row level security hides those categories only
 /// from shares, so for a member, guest, OAuth client or token the narrowing has to happen here.
 /// </summary>
 /// <remarks>

@@ -90,7 +90,8 @@
           <ProviderAccountName name={question.displayName} />. A person can give their account any
           name.
         {/if}
-        The email of this {provider} account is {question?.email}. Add it only if it is your {provider}
+        The email of this {provider} account is {question?.email}. Add it only if it is your
+        {provider}
         account. A person who can sign in to it can then open your Nocturne account.
       </AlertDialog.Description>
     </AlertDialog.Header>

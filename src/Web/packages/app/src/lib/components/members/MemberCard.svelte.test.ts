@@ -51,9 +51,12 @@ const ownerMember: TenantMemberDto = {
   directPermissions: [],
 };
 
-async function openEditor(onSave: (changes: MemberChanges) => void = () => {}) {
+async function openEditor(
+  onSave: (changes: MemberChanges) => void = () => {},
+  member: TenantMemberDto = ownerMember
+) {
   const props = {
-    member: ownerMember,
+    member,
     roles: administratorRoles,
     canEditRoles: true,
     canManage: true,
@@ -63,7 +66,7 @@ async function openEditor(onSave: (changes: MemberChanges) => void = () => {}) {
     onSave,
     onRemove: () => {},
   };
-  const screen = render(MemberCard, props);
+  const screen = await render(MemberCard, props);
   await page.getByRole("button", { name: "Edit" }).click();
   await screen.rerender({ ...props, isExpanded: true });
 }
@@ -91,18 +94,30 @@ describe("MemberCard", () => {
     await expect.element(page.getByText("All permissions")).toBeVisible();
   });
 
-  it("keeps a held role the editor cannot grant when it saves a change to another role", async () => {
+  it("saves only the roles, a held one the editor cannot grant included, when a role changed", async () => {
     const onSave = vi.fn();
-    await openEditor(onSave);
+    await openEditor(onSave, { ...ownerMember, directPermissions: ["glucose.read"] });
 
     await page.getByRole("checkbox", { name: "Caretaker" }).click();
     await page.getByRole("button", { name: "Save changes" }).click();
 
-    expect(onSave).toHaveBeenCalledWith(
-      expect.objectContaining({
-        access: { roleIds: [ownerRoleId], permissions: [] },
-      })
-    );
+    expect(onSave.mock.calls).toEqual([[{ roleIds: [ownerRoleId] }]]);
+  });
+
+  it("saves only the direct permissions when a permission changed", async () => {
+    const onSave = vi.fn();
+    await openEditor(onSave, {
+      ...ownerMember,
+      roles: ownerMember.roles!.slice(0, 1),
+      directPermissions: ["glucose.read"],
+    });
+
+    await page.getByRole("button", { name: "Direct permissions (advanced)" }).click();
+    await page.getByRole("button", { name: "Read", exact: true }).click();
+    await page.getByRole("option", { name: "Read & write", exact: true }).click();
+    await page.getByRole("button", { name: "Save changes" }).click();
+
+    expect(onSave.mock.calls).toEqual([[{ permissions: ["glucose.read", "glucose.readwrite"] }]]);
   });
 });
 
@@ -120,7 +135,7 @@ describe("MemberCard history link", () => {
   };
 
   it("links to the history of that member when it is offered", async () => {
-    render(MemberCard, { ...base, canViewHistory: true });
+    await render(MemberCard, { ...base, canViewHistory: true });
 
     await expect.element(page.getByText("View history")).toBeVisible();
     await expect
@@ -132,7 +147,7 @@ describe("MemberCard history link", () => {
   });
 
   it("offers no link when it is not offered", async () => {
-    render(MemberCard, base);
+    await render(MemberCard, base);
 
     await expect.element(page.getByRole("button", { name: "Edit" })).toBeVisible();
     expect(page.getByRole("link", { name: "View history for Alex" }).elements()).toHaveLength(0);
@@ -152,7 +167,7 @@ describe("MemberCard recovery email badge", () => {
   };
 
   it("marks a member with no confirmed recovery email to a viewer who manages members", async () => {
-    render(MemberCard, {
+    await render(MemberCard, {
       ...props,
       member: { ...ownerMember, hasConfirmedRecoveryEmail: false },
       canSeeRecoveryEmail: true,
@@ -167,7 +182,7 @@ describe("MemberCard recovery email badge", () => {
     ["is not reported on", {}, true],
     ["lacks one but the viewer cannot manage members", { hasConfirmedRecoveryEmail: false }, false],
   ])("shows no badge when the member %s", async (_, extra, canSee) => {
-    render(MemberCard, {
+    await render(MemberCard, {
       ...props,
       member: { ...ownerMember, ...extra },
       canSeeRecoveryEmail: canSee,
@@ -223,14 +238,14 @@ describe("MemberCard access end", () => {
 
   async function edit(member: TenantMemberDto, extra: Record<string, unknown> = {}) {
     const props = propsFor(member, extra);
-    const screen = render(MemberCard, props);
+    const screen = await render(MemberCard, props);
     await page.getByRole("button", { name: "Edit" }).click();
     await screen.rerender({ ...props, isExpanded: true });
   }
 
   it("shows the last day of a membership that has an end and has not ended", async () => {
     const day = dayFromToday(10);
-    render(
+    await render(
       MemberCard,
       propsFor({ ...caretakerMember, accessEndsAt: accessEndInstant(day), hasEnded: false })
     );
@@ -242,7 +257,7 @@ describe("MemberCard access end", () => {
 
   it("shows a member whose access has ended as ended, and still offers to extend or remove it", async () => {
     const day = dayFromToday(-3);
-    render(
+    await render(
       MemberCard,
       propsFor({ ...caretakerMember, accessEndsAt: accessEndInstant(day), hasEnded: true })
     );
@@ -461,7 +476,7 @@ describe("MemberCard access end", () => {
     };
 
     it("offers no remove or edit control, only a read-only view, and says why", async () => {
-      render(MemberCard, { ...props, member: { ...ownerMember, outlastsCaller: true } });
+      await render(MemberCard, { ...props, member: { ...ownerMember, outlastsCaller: true } });
 
       await expect.element(page.getByText(reason)).toBeVisible();
       expect(page.getByRole("button", { name: "Edit" }).elements()).toHaveLength(0);
@@ -470,7 +485,7 @@ describe("MemberCard access end", () => {
     });
 
     it("lists the member's permissions when expanded and offers no save", async () => {
-      render(MemberCard, {
+      await render(MemberCard, {
         ...props,
         isExpanded: true,
         member: { ...ownerMember, outlastsCaller: true, directPermissions: ["glucose.read"] },
@@ -483,7 +498,7 @@ describe("MemberCard access end", () => {
     });
 
     it("ties the reason to the row for a screen reader", async () => {
-      render(MemberCard, { ...props, member: { ...ownerMember, outlastsCaller: true } });
+      await render(MemberCard, { ...props, member: { ...ownerMember, outlastsCaller: true } });
 
       await expect
         .element(page.getByRole("group", { name: "Alex" }))
@@ -491,7 +506,7 @@ describe("MemberCard access end", () => {
     });
 
     it("offers edit and remove and no reason when the member is within reach", async () => {
-      render(MemberCard, { ...props, member: { ...ownerMember, outlastsCaller: false } });
+      await render(MemberCard, { ...props, member: { ...ownerMember, outlastsCaller: false } });
 
       await expect.element(page.getByRole("button", { name: "Edit" })).toBeVisible();
       await expect.element(page.getByRole("button", { name: "Remove member" })).toBeVisible();
@@ -518,7 +533,7 @@ describe("a member who holds more than the caller could give", () => {
       roles: ownerMember.roles?.slice(1),
       aboveCaller: MemberAboveCaller.Permissions,
     };
-    render(MemberCard, { ...props, member: caretaker });
+    await render(MemberCard, { ...props, member: caretaker });
 
     const remove = page.getByRole("button", { name: "Remove member" });
     await expect.element(remove).toBeDisabled();
@@ -536,7 +551,7 @@ describe("a member who holds more than the caller could give", () => {
       roles: ownerMember.roles?.slice(1),
       aboveCaller: MemberAboveCaller.History,
     };
-    render(MemberCard, { ...props, isExpanded: false, member: caretaker });
+    await render(MemberCard, { ...props, isExpanded: false, member: caretaker });
     const why =
       "This member can see more history than you can give. You cannot change their access or remove them.";
     await expect.element(page.getByText(why)).toBeVisible();
@@ -548,7 +563,7 @@ describe("a member who holds more than the caller could give", () => {
   });
 
   it("offers no remove to a viewer who may not manage members", async () => {
-    render(MemberCard, {
+    await render(MemberCard, {
       ...props,
       canEditRoles: false,
       canManage: false,
@@ -566,7 +581,7 @@ describe("a member who holds more than the caller could give", () => {
       roles: ownerMember.roles?.slice(1),
       aboveCaller: MemberAboveCaller.History,
     };
-    render(MemberCard, { ...props, member: caretaker });
+    await render(MemberCard, { ...props, member: caretaker });
 
     await expect.element(page.getByText("Permissions from roles")).toBeVisible();
     expect(page.getByRole("checkbox").elements()).toHaveLength(0);
@@ -575,7 +590,7 @@ describe("a member who holds more than the caller could give", () => {
 
   it("leaves all of them on, with no reason, when the API names nothing above the caller", async () => {
     const caretaker = { ...ownerMember, roles: ownerMember.roles?.slice(1) };
-    render(MemberCard, { ...props, member: caretaker });
+    await render(MemberCard, { ...props, member: caretaker });
 
     await expect.element(page.getByRole("button", { name: "Remove member" })).toBeEnabled();
     await expect.element(page.getByRole("checkbox", { name: "Only last 24 hours" })).toBeEnabled();
@@ -657,7 +672,7 @@ describe("MemberCard reasons", () => {
   }
 
   it("shows no reason lines for a member who holds only direct access", async () => {
-    render(
+    await render(
       MemberCard,
       propsFor({
         ...base,
@@ -676,12 +691,12 @@ describe("MemberCard reasons", () => {
   });
 
   it("names the team of a member who has access only through it, and offers no edit or removal, with the reason", async () => {
-    render(MemberCard, propsFor(teamOnly));
+    await render(MemberCard, propsFor(teamOnly));
 
     const reasons = page.getByRole("list", { name: "Reasons for access" });
-    await expect.element(reasons).toHaveTextContent("Staff of the team Clinic");
-    await expect.element(reasons).toHaveTextContent("Caretaker");
-    await expect.element(reasons).toHaveTextContent("Last 24 hours only");
+    await expect.element(reasons).toMatchTextContent("Staff of the team Clinic");
+    await expect.element(reasons).toMatchTextContent("Caretaker");
+    await expect.element(reasons).toMatchTextContent("Last 24 hours only");
     expect(reasons.getByText("Direct access").elements()).toHaveLength(0);
     await expect.element(page.getByText(fromTeam)).toBeVisible();
     await expect
@@ -692,7 +707,7 @@ describe("MemberCard reasons", () => {
   });
 
   it("is described by both sentences when the member outlasts the viewer and has access only through a team", async () => {
-    render(MemberCard, propsFor({ ...teamOnly, outlastsCaller: true }));
+    await render(MemberCard, propsFor({ ...teamOnly, outlastsCaller: true }));
 
     await expect
       .element(page.getByRole("group", { name: "Sam" }))
@@ -700,23 +715,23 @@ describe("MemberCard reasons", () => {
   });
 
   it("shows no reason for the missing actions to a viewer who cannot manage members", async () => {
-    render(MemberCard, propsFor(teamOnly, { canEditRoles: false, canManage: false }));
+    await render(MemberCard, propsFor(teamOnly, { canEditRoles: false, canManage: false }));
 
     await expect.element(page.getByText("Staff of the team Clinic")).toBeVisible();
     expect(page.getByText(fromTeam).elements()).toHaveLength(0);
   });
 
   it("shows a line for each reason of a mixed member, and says the direct access lifts the team's limit", async () => {
-    render(MemberCard, propsFor(mixed));
+    await render(MemberCard, propsFor(mixed));
 
     const lines = page.getByRole("list", { name: "Reasons for access" }).getByRole("listitem");
     expect(lines.elements()).toHaveLength(2);
-    await expect.element(lines.nth(0)).toHaveTextContent("Direct access");
-    await expect.element(lines.nth(0)).toHaveTextContent("(Viewer)");
+    await expect.element(lines.nth(0)).toMatchTextContent("Direct access");
+    await expect.element(lines.nth(0)).toMatchTextContent("(Viewer)");
     expect(lines.nth(0).element().textContent).not.toContain("Last 24 hours only");
-    await expect.element(lines.nth(1)).toHaveTextContent("Staff of the team Clinic");
-    await expect.element(lines.nth(1)).toHaveTextContent("(Caretaker)");
-    await expect.element(lines.nth(1)).toHaveTextContent("Last 24 hours only");
+    await expect.element(lines.nth(1)).toMatchTextContent("Staff of the team Clinic");
+    await expect.element(lines.nth(1)).toMatchTextContent("(Caretaker)");
+    await expect.element(lines.nth(1)).toMatchTextContent("Last 24 hours only");
     await expect.element(page.getByText(lifted)).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Remove member" })).toBeVisible();
     expect(page.getByText(fromTeam).elements()).toHaveLength(0);
@@ -725,7 +740,7 @@ describe("MemberCard reasons", () => {
   it("starts the editor of a mixed member from the direct access only", async () => {
     const onSave = vi.fn();
     const props = propsFor(mixed, { onSave });
-    const screen = render(MemberCard, props);
+    const screen = await render(MemberCard, props);
     await page.getByRole("button", { name: "Edit" }).click();
     await screen.rerender({ ...props, isExpanded: true });
 
@@ -738,16 +753,12 @@ describe("MemberCard reasons", () => {
     await page.getByRole("checkbox", { name: "Caretaker" }).click();
     await page.getByRole("button", { name: "Save changes" }).click();
 
-    expect(onSave).toHaveBeenCalledWith(
-      expect.objectContaining({
-        access: { roleIds: [viewerRoleId, caretakerRoleId], permissions: [] },
-      })
-    );
+    expect(onSave.mock.calls).toEqual([[{ roleIds: [viewerRoleId, caretakerRoleId] }]]);
   });
 
   it("shows the end of a reason that has one", async () => {
     const day = today(getLocalTimeZone()).add({ days: 10 }).toString();
-    render(
+    await render(
       MemberCard,
       propsFor({
         ...mixed,
@@ -757,6 +768,6 @@ describe("MemberCard reasons", () => {
 
     await expect
       .element(page.getByRole("list", { name: "Reasons for access" }).getByRole("listitem").nth(1))
-      .toHaveTextContent(`Until ${formatShortDate(accessEndDate(accessEndInstant(day)), true)}`);
+      .toMatchTextContent(`Until ${formatShortDate(accessEndDate(accessEndInstant(day)), true)}`);
   });
 });

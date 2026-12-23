@@ -54,7 +54,8 @@ internal static partial class TreatmentDecomposerDoubles
         TimeProvider? time = null,
         IRecordChangePublisher? changes = null,
         FoodLogCarbHolds? foodLogHolds = null,
-        ISitePlacementRepository? sitePlacements = null)
+        ISitePlacementRepository? sitePlacements = null,
+        SkippedTreatmentMemo? skipped = null)
     {
         time ??= TimeProvider.System;
         profileActivations ??= ProfileActivationTestDeps.Repository(contexts);
@@ -77,6 +78,8 @@ internal static partial class TreatmentDecomposerDoubles
             insulin ?? Mock.Of<IPatientInsulinRepository>(),
             relativeTempBasalRates ?? TempBasalTestDeps.Unscheduled(),
             audit,
+            SettableTenantAccessor.Resolved(),
+            skipped ?? new SkippedTreatmentMemo(),
             new ServiceCollection().BuildServiceProvider(),
             logger ?? NullLogger<TreatmentDecomposer>.Instance,
             time,
@@ -105,7 +108,8 @@ internal static partial class TreatmentDecomposerDoubles
         ILogger<TreatmentDecomposer>? logger = null,
         IDeviceEventRepository? deviceEvents = null,
         IDecomposedTreatmentKeys? keys = null,
-        ICarbIntakeRepository? carbIntakes = null)
+        ICarbIntakeRepository? carbIntakes = null,
+        SkippedTreatmentMemo? skipped = null)
     {
         if (foods is null)
         {
@@ -137,7 +141,8 @@ internal static partial class TreatmentDecomposerDoubles
             audit: audit,
             changes: changes,
             logger: logger,
-            time: time);
+            time: time,
+            skipped: skipped);
     }
 
     /// <summary>Uploads treatments live through <see cref="Stored"/>, each call one upload.</summary>

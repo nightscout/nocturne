@@ -53,6 +53,7 @@ public class PasskeyControllerTests : IDisposable
     private readonly Mock<IAuthAuditService> _auditService = new();
     private readonly Mock<IPasskeyCredentialRepository> _passkeyCredentials = new();
     private readonly Mock<ILogger<PasskeyController>> _logger = new();
+    private readonly Mock<ILogger<PasskeyEnrolment>> _enrolmentLogger = new();
     private readonly PasskeyController _controller;
 
     private readonly Guid _tenantId = Guid.CreateVersion7();
@@ -91,14 +92,26 @@ public class PasskeyControllerTests : IDisposable
 
         _tenantService = new Mock<ITenantService>();
 
+        var signIn = new SignInCompletion(
+            _totpService.Object,
+            new TenantMemberService(new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System),
+            _sessionService.Object,
+            _subjectService.Object,
+            _auditService.Object);
+
         _controller = new PasskeyController(
             _passkeyService.Object,
-            new SignInCompletion(
-                _totpService.Object,
+            signIn,
+            new PasskeyEnrolment(
+                _passkeyService.Object,
+                _passkeyCredentials.Object,
+                new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
+                // The real service, not a mock: the enrolment probe's cross-tenant reach is the
+                // property under test, and a mock would assert the mock.
                 new TenantMemberService(new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System),
-                _sessionService.Object,
-                _subjectService.Object,
-                _auditService.Object),
+                signIn,
+                _recoveryCodeService.Object,
+                _enrolmentLogger.Object),
             _trustedDevices.Object,
             _recoveryCodeService.Object,
             _recoverySession,
@@ -106,9 +119,6 @@ public class PasskeyControllerTests : IDisposable
             _auditService.Object,
             _tenantAccessor,
             _tenantService.Object,
-            // The real service, not a mock: the enrolment probe's cross-tenant reach is the
-            // property under test, and a mock would assert the mock.
-            new TenantMemberService(new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System),
             new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             new TenantRepository(_db.ContextFactory.AsNocturneFactory()),
             new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off),
@@ -985,9 +995,10 @@ public class PasskeyControllerTests : IDisposable
             _passkeyService.Object,
             new SignInCompletion(_totpService.Object, new TenantMemberService(new TenantMembershipRepository(tenantContexts, AccountLinkRoutes.Off), TimeProvider.System),
                 _sessionService.Object, _subjectService.Object, new Mock<IAuthAuditService>().Object),
+            PasskeyEnrolments.NotReached(),
             _trustedDevices.Object, _recoveryCodeService.Object, _recoverySession,
             _subjectService.Object, new Mock<IAuthAuditService>().Object,
-            _tenantAccessor, _tenantService.Object, new TenantMemberService(new TenantMembershipRepository(tenantContexts, AccountLinkRoutes.Off), TimeProvider.System),
+            _tenantAccessor, _tenantService.Object,
             new SubjectRepository(tenantContexts, AccountLinkRoutes.Off, time: TimeProvider.System), new TenantRepository(tenantContexts), new TenantMembershipRepository(tenantContexts, AccountLinkRoutes.Off),
             tenantContexts, Options.Create(new OidcOptions()), new Mock<ILogger<PasskeyController>>().Object, TimeProvider.System)
         {
@@ -1024,10 +1035,11 @@ public class PasskeyControllerTests : IDisposable
             _passkeyService.Object,
             new SignInCompletion(_totpService.Object, new TenantMemberService(new TenantMembershipRepository(failingContexts.Object, AccountLinkRoutes.Off), TimeProvider.System),
                 _sessionService.Object, _subjectService.Object, new Mock<IAuthAuditService>().Object),
+            PasskeyEnrolments.NotReached(),
             _trustedDevices.Object, _recoveryCodeService.Object,
             new RecoverySession(failingContexts.Object, _loginCodes, Mock.Of<ITenantMemberService>(), Options.Create(new OidcOptions()), Mock.Of<IPendingIdentityLinkRepository>(), NullLogger<RecoverySession>.Instance),
             _subjectService.Object, new Mock<IAuthAuditService>().Object,
-            _tenantAccessor, _tenantService.Object, new TenantMemberService(new TenantMembershipRepository(failingContexts.Object, AccountLinkRoutes.Off), TimeProvider.System),
+            _tenantAccessor, _tenantService.Object,
             new SubjectRepository(failingContexts.Object, AccountLinkRoutes.Off, time: TimeProvider.System), new TenantRepository(failingContexts.Object), new TenantMembershipRepository(failingContexts.Object, AccountLinkRoutes.Off),
             failingContexts.Object, Options.Create(new OidcOptions()), new Mock<ILogger<PasskeyController>>().Object, TimeProvider.System)
         {
@@ -1086,9 +1098,10 @@ public class PasskeyControllerTests : IDisposable
             _passkeyService.Object,
             new SignInCompletion(_totpService.Object, new TenantMemberService(new TenantMembershipRepository(tenantContexts, AccountLinkRoutes.Off), TimeProvider.System),
                 _sessionService.Object, _subjectService.Object, new Mock<IAuthAuditService>().Object),
+            PasskeyEnrolments.NotReached(),
             _trustedDevices.Object, _recoveryCodeService.Object, recoverySession,
             _subjectService.Object, new Mock<IAuthAuditService>().Object,
-            _tenantAccessor, _tenantService.Object, new TenantMemberService(new TenantMembershipRepository(tenantContexts, AccountLinkRoutes.Off), TimeProvider.System),
+            _tenantAccessor, _tenantService.Object,
             new SubjectRepository(tenantContexts, AccountLinkRoutes.Off, time: TimeProvider.System), new TenantRepository(tenantContexts), new TenantMembershipRepository(tenantContexts, AccountLinkRoutes.Off),
             tenantContexts, Options.Create(new OidcOptions()), new Mock<ILogger<PasskeyController>>().Object, TimeProvider.System)
         {
@@ -1102,6 +1115,11 @@ public class PasskeyControllerTests : IDisposable
             NocturneDbContext dbContext, Guid subjectId, LoginCodePurpose purpose, string? ipAddress, string? userAgent,
             AuthAuditActor actor, CancellationToken ct = default) =>
             inner.IssueAsync(dbContext, subjectId, purpose, ipAddress, userAgent, actor, ct);
+
+        public Task<LoginCode?> IssueJudgedAsync(
+            NocturneDbContext dbContext, Guid subjectId, LoginCodePurpose purpose, Func<CancellationToken, Task<bool>> allows,
+            string? ipAddress, string? userAgent, AuthAuditActor actor, CancellationToken ct = default) =>
+            inner.IssueJudgedAsync(dbContext, subjectId, purpose, allows, ipAddress, userAgent, actor, ct);
 
         public Task<LoginCode?> IssueEmailedAsync(
             NocturneDbContext dbContext, Guid subjectId, LoginCodePurpose purpose, string email, string? ipAddress,
@@ -1393,7 +1411,7 @@ public class PasskeyControllerTests : IDisposable
                 AttestationResponseJson = "{}",
                 ChallengeToken = EnrolmentChallenge,
             },
-            FilingScopes(), _passkeyCredentials.Object);
+            FilingScopes());
 
         var objectResult = Assert.IsType<ObjectResult>(result);
         objectResult.StatusCode.Should().Be(400);
@@ -1418,7 +1436,7 @@ public class PasskeyControllerTests : IDisposable
                 AttestationResponseJson = "{}",
                 ChallengeToken = EnrolmentChallenge,
             },
-            FilingScopes(), _passkeyCredentials.Object);
+            FilingScopes());
 
         Assert.IsType<OkResult>(result);
         _passkeyService.Verify(
@@ -1635,11 +1653,54 @@ public class PasskeyControllerTests : IDisposable
             p => p.RemoveAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never());
     }
 
+    /// <summary>
+    /// Nobody knows whether the request is stored, and an owner who approves a stored one must leave a
+    /// member who can sign in.
+    /// </summary>
+    [Fact]
+    public async Task AccessRequestComplete_WhenFilingThrowsAndTheRequestCannotBeReadBack_KeepsTheCredentialAndRethrowsTheFilingFailure()
+    {
+        await AllowAccessRequestsAsync();
+        var requestorId = await SeedPendingAccessRequestAsync("Sam Smith");
+        StubRegistrationChallengeMintedFor(requestorId, PasskeyRegistrationFlow.AccessRequest);
+        var filingFailure = new DbUpdateException("the insert failed");
+        var readFailure = new NpgsqlException("the read failed");
+        var filer = new Mock<IMembershipRequestService>();
+        filer.Setup(f => f.CreateRequestAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(filingFailure);
+        filer.Setup(f => f.GetMyRequestAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(readFailure);
+
+        (await FluentActions.Awaiting(() => CompleteAccessRequestAsync("Sam Smith", filer.Object))
+            .Should().ThrowAsync<DbUpdateException>()).Which.Should().BeSameAs(filingFailure);
+
+        _passkeyCredentials.Verify(
+            p => p.RemoveAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never());
+        VerifyLogged(_logger, LogLevel.Error, "could not read whether a request is stored", readFailure);
+    }
+
+    [Fact]
+    public async Task AccessRequestComplete_WhenFilingHitsADefect_RemovesTheCredentialAndRethrowsIt()
+    {
+        await AllowAccessRequestsAsync();
+        var requestorId = await SeedPendingAccessRequestAsync("Sam Smith");
+        var credentialId = StubRegistrationChallengeMintedFor(requestorId, PasskeyRegistrationFlow.AccessRequest);
+        var defect = new InvalidOperationException("a defect in the filing");
+        var filer = new Mock<IMembershipRequestService>();
+        filer.Setup(f => f.CreateRequestAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(defect);
+
+        (await FluentActions.Awaiting(() => CompleteAccessRequestAsync("Sam Smith", filer.Object))
+            .Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(defect);
+
+        _passkeyCredentials.Verify(p => p.RemoveAsync(credentialId, requestorId, It.IsAny<CancellationToken>()), Times.Once());
+    }
+
     private async Task ApproveTheOneRequestAndAssertTheRequesterIsAdmittedAsync(Guid owner, Guid ownerRole, Guid requestorId)
     {
         var request = (await MembershipRequests().GetPendingRequestsAsync(_tenantId)).Should().ContainSingle().Which;
         request.SubjectId.Should().Be(requestorId);
-        (await MembershipRequests().ApproveRequestAsync(request.Id, _tenantId, [ownerRole], owner, [Scope.FullAccess], null))
+        (await MembershipRequests().ApproveRequestAsync(request.Id, _tenantId, [ownerRole], owner, [Scope.FullAccess], null, caller: null))
             .Success.Should().BeTrue();
 
         (await _dbContext.Subjects.AsNoTracking().SingleAsync(s => s.Id == requestorId)).IsActive.Should().BeTrue();
@@ -1674,7 +1735,7 @@ public class PasskeyControllerTests : IDisposable
         (await members.IsMemberAsync(requestorId, _tenantId)).Should().BeFalse();
 
         var request = (await MembershipRequests().GetPendingRequestsAsync(_tenantId)).Should().ContainSingle().Which;
-        (await MembershipRequests().ApproveRequestAsync(request.Id, _tenantId, [ownerRole], owner, [Scope.FullAccess], null))
+        (await MembershipRequests().ApproveRequestAsync(request.Id, _tenantId, [ownerRole], owner, [Scope.FullAccess], null, caller: null))
             .Success.Should().BeTrue();
 
         var subject = await _dbContext.Subjects.AsNoTracking().SingleAsync(s => s.Id == requestorId);
@@ -2371,7 +2432,7 @@ public class PasskeyControllerTests : IDisposable
                 AttestationResponseJson = "{}",
                 ChallengeToken = EnrolmentChallenge,
             },
-            FilingScopes(filer), _passkeyCredentials.Object);
+            FilingScopes(filer));
 
     /// <summary>The service owners decide requests through, over this test's database.</summary>
     private MembershipRequestService MembershipRequests()
@@ -3145,7 +3206,7 @@ public class PasskeyControllerTests : IDisposable
 
         Assert.Equal(400, Assert.IsType<ObjectResult>(result.Result).StatusCode);
         (await _dbContext.Subjects.AsNoTracking().AnyAsync(s => s.Id == inviteeId)).Should().BeTrue("a member is not an abandoned enrolment");
-        _passkeyService.Verify(s => s.RemoveCredentialAsync(credentialId, inviteeId, _tenantId), Times.Once);
+        _passkeyCredentials.Verify(p => p.RemoveAsync(credentialId, inviteeId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Theory]
@@ -3359,8 +3420,7 @@ public class PasskeyControllerTests : IDisposable
         _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
         _subjectService.Verify(s => s.UpdateLastLoginAsync(It.IsAny<Guid>()), Times.Never);
         rows.Should().NotContain(r => r.Type == AuthAuditEventType.Login || r.Type == AuthAuditEventType.FailedAuth);
-        rows.Should().ContainSingle(r => r.Type == AuthAuditEventType.SubjectDeleted && r.Subject == inviteeId)
-            .Which.Details.Should().Be("""{"reason":"invite_rollback"}""");
+        (await DeletionReasonsAsync(inviteeId)).Should().Equal("""{"reason":"invite_rollback"}""");
         SetCookies().Should().BeEmpty();
     }
 
@@ -3465,7 +3525,7 @@ public class PasskeyControllerTests : IDisposable
         var accepted = failing != "accept";
         rows.Where(r => r.Type == AuthAuditEventType.Login).Should()
             .HaveCount(reached >= 4 ? 1 : 0, "only a failure after the sign-in leaves its login row");
-        rows.Where(r => r.Type == AuthAuditEventType.SubjectDeleted).Should()
+        (await DeletionReasonsAsync(inviteeId)).Should()
             .HaveCount(accepted ? 0 : 1, "a store failure in the acceptance removes the account that joined no one");
         (await HoldsPasskeyAsync(inviteeId)).Should().Be(accepted);
         (await _dbContext.Subjects.AsNoTracking().AnyAsync(s => s.Id == inviteeId)).Should().Be(accepted);
@@ -3481,7 +3541,6 @@ public class PasskeyControllerTests : IDisposable
     [Fact]
     public async Task InviteComplete_WhenTheStoreFailsAfterTheMembershipIsSaved_KeepsThePasskeyAndTheAccount()
     {
-        var rows = RecordRows(_auditService);
         var inviteeId = await SeedEnrollingSubjectAsync("invitee");
         var inviteService = StubValidInvite();
         var credentialId = StubRegistrationChallengeMintedFor(inviteeId, PasskeyRegistrationFlow.MemberInvite);
@@ -3499,8 +3558,28 @@ public class PasskeyControllerTests : IDisposable
         (await IsMemberAsync(inviteeId, _tenantId)).Should().BeTrue();
         (await _dbContext.Subjects.AsNoTracking().AnyAsync(s => s.Id == inviteeId)).Should().BeTrue("the member's account stays");
         (await HoldsPasskeyAsync(inviteeId)).Should().BeTrue("the passkey is the member's only way in");
-        _passkeyService.Verify(s => s.RemoveCredentialAsync(credentialId, inviteeId, _tenantId), Times.Never);
-        rows.Should().NotContain(r => r.Type == AuthAuditEventType.SubjectDeleted);
+        _passkeyCredentials.Verify(p => p.RemoveAsync(credentialId, inviteeId, It.IsAny<CancellationToken>()), Times.Never);
+        (await DeletionReasonsAsync(inviteeId)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task InviteComplete_WhenTheAcceptanceHitsADefect_ReachesTheErrorHandlerWithNothingUndone()
+    {
+        var rows = RecordRows(_auditService);
+        var inviteeId = await SeedEnrollingSubjectAsync("invitee");
+        var inviteService = StubValidInvite();
+        StubRegistrationChallengeMintedFor(inviteeId, PasskeyRegistrationFlow.MemberInvite);
+        PasskeyRemovalReachesTheStore();
+        var defect = new InvalidOperationException("a defect in the acceptance");
+        inviteService.Setup(s => s.AcceptEnrolmentAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>()))
+            .ThrowsAsync(defect);
+
+        var complete = () => InviteCompleteAsync("invitee", inviteService);
+
+        (await complete.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(defect);
+        (await _dbContext.Subjects.AsNoTracking().AnyAsync(s => s.Id == inviteeId)).Should().BeTrue();
+        (await HoldsPasskeyAsync(inviteeId)).Should().BeTrue();
+        rows.Should().BeEmpty();
     }
 
     [Fact]
@@ -3510,22 +3589,20 @@ public class PasskeyControllerTests : IDisposable
         var inviteService = StubValidInvite();
         StubRegistrationChallengeMintedFor(inviteeId, PasskeyRegistrationFlow.MemberInvite);
         var down = new DbUpdateException("down");
-        var rollbackFailure = new DbUpdateException("the rollback could not write");
         inviteService.Setup(s => s.AcceptEnrolmentAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>()))
             .ThrowsAsync(down);
-        _auditService.Setup(a => a.LogAsync(
-                AuthAuditEventType.SubjectDeleted, It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<AuthAuditActor?>(), It.IsAny<Guid?>()))
-            .ThrowsAsync(rollbackFailure);
+        await RefuseDeletionRowsAsync();
 
         var complete = () => InviteCompleteAsync("invitee", inviteService);
 
         (await complete.Should().ThrowAsync<DbUpdateException>()).Which.Should().BeSameAs(down);
-        _logger.Verify(
+        _enrolmentLogger.Verify(
             l => l.Log(
                 LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
-                rollbackFailure, It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+                It.Is<Exception?>(e => e is DbUpdateException && e != down), It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once);
+        (await _dbContext.Subjects.AsNoTracking().AnyAsync(s => s.Id == inviteeId)).Should().BeTrue("the row and the delete are one commit");
+        (await HoldsPasskeyAsync(inviteeId)).Should().BeTrue();
     }
 
     private static readonly string[] CreationLinkSteps = ["session", "last-login", "login row", "codes"];
@@ -3639,11 +3716,7 @@ public class PasskeyControllerTests : IDisposable
         var reached = Array.IndexOf(RefusedTenantSteps, failing);
         _recoveryCodeService.Verify(s => s.GenerateFirstCodesAsync(ownerId), reached >= 3 ? Times.Once() : Times.Never());
         _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
-        _auditService.Verify(
-            a => a.LogAsync(
-                AuthAuditEventType.SubjectDeleted, ownerId, true, null, null, null,
-                """{"reason":"creation_link_rollback"}""", null, null, null),
-            Times.Once);
+        (await DeletionReasonsAsync(ownerId)).Should().Equal("""{"reason":"creation_link_rollback"}""");
     }
 
     [Fact]
@@ -3675,7 +3748,7 @@ public class PasskeyControllerTests : IDisposable
 
         await complete.Should().ThrowAsync<InvalidOperationException>();
         (await HoldsPasskeyAsync(ownerId)).Should().BeTrue();
-        VerifyNoDeletionRow(ownerId);
+        (await DeletionReasonsAsync(ownerId)).Should().BeEmpty();
     }
 
     [Fact]
@@ -3713,7 +3786,6 @@ public class PasskeyControllerTests : IDisposable
     [Fact]
     public async Task TenantInviteComplete_WhenAStepAfterARefusedTenantHitsADefect_ReachesTheErrorHandlerAfterTheAccountIsRemoved()
     {
-        var rows = RecordRows(_auditService);
         var ownerId = await SeedEnrollingSubjectAsync("founder");
         StubRegistrationChallengeMintedFor(ownerId, PasskeyRegistrationFlow.CreationLink);
         var invites = StubCreationLink(ownerId, () => Task.FromResult(
@@ -3727,7 +3799,7 @@ public class PasskeyControllerTests : IDisposable
         (await complete.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(defect);
         (await _dbContext.Subjects.AsNoTracking().AnyAsync(s => s.Id == ownerId)).Should().BeFalse("an account that could never sign in is not left behind");
         (await HoldsPasskeyAsync(ownerId)).Should().BeFalse();
-        rows.Should().ContainSingle(r => r.Type == AuthAuditEventType.SubjectDeleted && r.Subject == ownerId);
+        (await DeletionReasonsAsync(ownerId)).Should().ContainSingle();
     }
 
     [Fact]
@@ -3739,21 +3811,19 @@ public class PasskeyControllerTests : IDisposable
             TenantInviteOutcome<TenantCreationInviteRedeemed>.Refused(TenantInviteRefusalCode.InvalidSlug, "This name is already taken")));
         StoreSessionsAndCodes();
         var defect = new InvalidOperationException("a defect in the sign-in");
-        var rollbackFailure = new DbUpdateException("the rollback could not write");
         _subjectService.Setup(s => s.UpdateLastLoginAsync(ownerId)).ThrowsAsync(defect);
-        _auditService.Setup(a => a.LogAsync(
-                AuthAuditEventType.SubjectDeleted, It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<AuthAuditActor?>(), It.IsAny<Guid?>()))
-            .ThrowsAsync(rollbackFailure);
+        await RefuseDeletionRowsAsync();
 
         var complete = () => TenantInviteCompleteAsync(invites);
 
         (await complete.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(defect);
-        _logger.Verify(
+        _enrolmentLogger.Verify(
             l => l.Log(
                 LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
-                rollbackFailure, It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+                It.Is<Exception?>(e => e is DbUpdateException && e != defect), It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once);
+        (await _dbContext.Subjects.AsNoTracking().AnyAsync(s => s.Id == ownerId)).Should().BeTrue("the row and the delete are one commit");
+        (await HoldsPasskeyAsync(ownerId)).Should().BeTrue();
     }
 
     public static TheoryData<Exception> FailedStepErrors() => new()
@@ -3780,7 +3850,7 @@ public class PasskeyControllerTests : IDisposable
         response.Tenant.Should().BeNull();
         response.TenantRefusal.Should().Be("We could not make your site.");
         (await HoldsPasskeyAsync(ownerId)).Should().BeTrue();
-        VerifyLogged(LogLevel.Error, "the tenant could not be created", failure);
+        VerifyLogged(_logger, LogLevel.Error, "the tenant could not be created", failure);
     }
 
     [Theory]
@@ -3797,7 +3867,7 @@ public class PasskeyControllerTests : IDisposable
         AssertStartAgain(await TenantInviteCompleteAsync(invites));
 
         (await _dbContext.Subjects.AsNoTracking().AnyAsync(s => s.Id == ownerId)).Should().BeFalse();
-        VerifyLogged(LogLevel.Error, "the new account is removed", failure);
+        VerifyLogged(_logger, LogLevel.Error, "the new account is removed", failure);
     }
 
     /// <summary>
@@ -3809,7 +3879,7 @@ public class PasskeyControllerTests : IDisposable
     {
         var ownerId = await SeedEnrollingSubjectAsync("founder");
         StubRegistrationChallengeMintedFor(ownerId, PasskeyRegistrationFlow.CreationLink);
-        RemovalThroughTheServiceReachesTheStore();
+        PasskeyRemovalReachesTheStore();
         var invites = StubCreationLink(ownerId, () => Task.FromResult(
             TenantInviteOutcome<TenantCreationInviteRedeemed>.Refused(TenantInviteRefusalCode.InvalidSlug, "This name is already taken")));
         _sessionService
@@ -3826,8 +3896,8 @@ public class PasskeyControllerTests : IDisposable
 
         (await _dbContext.Subjects.AsNoTracking().AnyAsync(s => s.Id == ownerId)).Should().BeTrue();
         (await HoldsPasskeyAsync(ownerId)).Should().BeTrue();
-        VerifyLogged(LogLevel.Warning, "was no longer an enrolment", null);
-        VerifyNoDeletionRow(ownerId);
+        VerifyLogged(_enrolmentLogger, LogLevel.Warning, "was no longer an enrolment", null);
+        (await DeletionReasonsAsync(ownerId)).Should().BeEmpty();
     }
 
     /// <summary>
@@ -3840,7 +3910,7 @@ public class PasskeyControllerTests : IDisposable
     {
         var ownerId = await SeedEnrollingSubjectAsync("founder");
         StubRegistrationChallengeMintedFor(ownerId, PasskeyRegistrationFlow.CreationLink);
-        RemovalThroughTheServiceReachesTheStore();
+        PasskeyRemovalReachesTheStore();
         var tenantId = Guid.CreateVersion7();
         var invites = StubCreationLink(ownerId, async () =>
         {
@@ -3855,32 +3925,37 @@ public class PasskeyControllerTests : IDisposable
 
         (await HoldsPasskeyAsync(ownerId)).Should().BeTrue();
         (await IsMemberAsync(ownerId, tenantId)).Should().BeTrue();
-        VerifyLogged(LogLevel.Warning, "was no longer an enrolment", null);
-        VerifyNoDeletionRow(ownerId);
+        VerifyLogged(_enrolmentLogger, LogLevel.Warning, "was no longer an enrolment", null);
+        (await DeletionReasonsAsync(ownerId)).Should().BeEmpty();
     }
 
     /// <summary>
-    /// Makes <see cref="IPasskeyService.RemoveCredentialAsync"/> remove the row, as the real service
-    /// does, so a kept passkey is kept by the controller and not by the mock.
+    /// Makes the passkey repository remove the row, as the real one does, so a kept passkey is kept by
+    /// the enrolment and not by the mock.
     /// </summary>
-    private void RemovalThroughTheServiceReachesTheStore() =>
-        _passkeyService
-            .Setup(s => s.RemoveCredentialAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid>()))
-            .Returns(async (Guid credentialId, Guid subjectId, Guid _) =>
+    private void PasskeyRemovalReachesTheStore() =>
+        _passkeyCredentials
+            .Setup(p => p.RemoveAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Returns(async (Guid credentialId, Guid subjectId, CancellationToken _) =>
             {
                 await using var db = _db.CreateContext();
-                await db.PasskeyCredentials.Where(c => c.Id == credentialId && c.SubjectId == subjectId).ExecuteDeleteAsync();
+                return await db.PasskeyCredentials.Where(c => c.Id == credentialId && c.SubjectId == subjectId).ExecuteDeleteAsync() == 1;
             });
 
-    private void VerifyNoDeletionRow(Guid subjectId) =>
-        _auditService.Verify(
-            a => a.LogAsync(
-                AuthAuditEventType.SubjectDeleted, subjectId, It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<AuthAuditActor?>(), It.IsAny<Guid?>()),
-            Times.Never);
+    /// <summary>The details of each row that records the deletion of <paramref name="subjectId"/>.</summary>
+    private Task<List<string?>> DeletionReasonsAsync(Guid subjectId) =>
+        _dbContext.AuthAuditLog.AsNoTracking()
+            .Where(a => a.EventType == AuthAuditEventType.SubjectDeleted && a.TargetSubjectId == subjectId)
+            .Select(a => a.DetailsJson)
+            .ToListAsync();
 
-    private void VerifyLogged(LogLevel level, string text, Exception? failure) =>
-        _logger.Verify(
+    private Task RefuseDeletionRowsAsync() =>
+        _dbContext.Database.ExecuteSqlRawAsync(
+            "CREATE TRIGGER refuse_deletion_rows BEFORE INSERT ON auth_audit_log WHEN NEW.event_type = 'subject_deleted' "
+            + "BEGIN SELECT RAISE(ABORT, 'refused by the test'); END");
+
+    private static void VerifyLogged<T>(Mock<ILogger<T>> logger, LogLevel level, string text, Exception? failure) =>
+        logger.Verify(
             l => l.Log(
                 level, It.IsAny<EventId>(),
                 It.Is<It.IsAnyType>((state, _) => LoggedState.Text(state).Contains(text)),

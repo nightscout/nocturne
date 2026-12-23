@@ -366,7 +366,9 @@
         Reading the patient's time zone for the dates you chose.
       </p>
     {:else}
-      {#key `${id}|${range?.value ?? ""}|${range?.value === CUSTOM_RANGE && span ? `${span.from}/${span.to}` : ""}`}
+      {#key
+        `${id}|${range?.value ?? ""}|${range?.value === CUSTOM_RANGE && span ? `${span.from}/${span.to}` : ""}`
+      }
         <CustomReportQuery request={{ spec: range?.spec ?? report.spec }}>
           {#snippet children(run)}
             <CustomReportRun {run} pageHeading={report.name} />

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -12,6 +13,7 @@ using Nocturne.Connectors.MyLife.Services;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.Connectors.MyLife.Tests.Services;
@@ -218,6 +220,80 @@ public class MyLifeConnectorServiceSyncWindowTests
     }
 
     /// <summary>
+    /// The events are stored with an unknown rate, so they are not among the doses the sync says it left out. A
+    /// temp basal program named by its percentage is no fault.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_LogsTheBasalEventsWithNoReadableRateOnce_AndDoesNotCountThemAsLeftOut()
+    {
+        var at = new DateTime(2026, 3, 15, 9, 0, 0, DateTimeKind.Utc);
+        var fixture = new Fixture(
+            EventAt(MyLifeEventType.BasalRate, at, info: "{}"),
+            EventAt(MyLifeEventType.BasalRate, at.AddHours(1), info: "{\"BasalRate\":-1}"),
+            EventAt(MyLifeEventType.BasalRate, at.AddHours(2), info: "{\"BasalRate\":0}"),
+            EventAt(MyLifeEventType.TempBasal, at.AddHours(3), info: "{\"Percentage\":150,\"Minutes\":30}"));
+
+        var result = await fixture.RunAsync(new SyncRequest
+        {
+            From = TreatmentWatermark,
+            DataTypes = [SyncDataType.StateSpans],
+        });
+
+        fixture.TempBasals.Select(b => b.Rate).Should().Equal(null, null, 0.0, null);
+        fixture.Logger.Warnings.Should().ContainSingle(message => message.Contains("2 basal events", StringComparison.Ordinal));
+        result.DosesUnreadable.Should().Be(0);
+        result.ItemsUnreadable.Should().Be(0);
+    }
+
+    /// <summary>
+    /// A cycle reads the whole month but publishes only what is new, so the program that a new rate belongs to is
+    /// usually among the events it does not publish.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_ARateOfAProgramFromBeforeTheWindow_IsManual()
+    {
+        var at = new DateTime(2026, 3, 15, 9, 0, 0, DateTimeKind.Utc);
+        var fixture = new Fixture(
+            EventAt(MyLifeEventType.BasalRate, at.AddHours(-3), info: "{\"BasalRate\":0.8}"),
+            EventAt(MyLifeEventType.TempBasal, at.AddHours(-1), info: "{\"Percentage\":50,\"Minutes\":120}"),
+            EventAt(MyLifeEventType.BasalRate, at, info: "{\"BasalRate\":0.6}"));
+
+        await fixture.RunAsync(new SyncRequest
+        {
+            From = at.AddMinutes(-5),
+            To = at.AddMinutes(5),
+            DataTypes = [SyncDataType.StateSpans],
+        });
+
+        var published = fixture.TempBasals.Should().ContainSingle().Subject;
+        published.Rate.Should().Be(0.6);
+        published.Origin.Should().Be(TempBasalOrigin.Manual);
+    }
+
+    [Theory]
+    [InlineData("0.6", TempBasalOrigin.Manual)]
+    [InlineData("0.8", TempBasalOrigin.Scheduled)]
+    public async Task SyncDataAsync_ARateOfAProgramFromTheMonthBefore_IsReadAgainstThatMonth(
+        string rate, TempBasalOrigin expected)
+    {
+        var monthStart = new DateTime(2026, 4, 1, 0, 0, 0, DateTimeKind.Utc);
+        var fixture = new Fixture(
+            EventAt(MyLifeEventType.BasalRate, monthStart.AddHours(-30), info: "{\"BasalRate\":0.8}"),
+            EventAt(MyLifeEventType.TempBasal, monthStart.AddHours(-2), info: "{\"Percentage\":50,\"Minutes\":240}"),
+            EventAt(MyLifeEventType.Alert, monthStart.AddMinutes(-10), info: "Low reservoir"),
+            EventAt(MyLifeEventType.BasalRate, monthStart.AddHours(1), info: $$"""{"BasalRate":{{rate}}}"""));
+
+        await fixture.RunAsync(new SyncRequest
+        {
+            From = TreatmentWatermark,
+            DataTypes = [SyncDataType.StateSpans],
+        });
+
+        fixture.TempBasals.Should().HaveCount(3, "a month's context is not published again");
+        fixture.TempBasals[^1].Origin.Should().Be(expected);
+    }
+
+    /// <summary>
     /// A scheduled run streams from the family furthest behind. Once the first run has published
     /// the stranded bolus, the second streams only from it, less the catch-up overlap.
     /// </summary>
@@ -370,6 +446,8 @@ public class MyLifeConnectorServiceSyncWindowTests
 
         public RecordingSyncService Sync { get; private set; } = null!;
 
+        public ListLogger<MyLifeConnectorService> Logger { get; } = new();
+
         public List<Bolus> Boluses { get; } = [];
 
         public List<MyLifePumpSettingsReadout> Readouts { get; } = [];
@@ -428,7 +506,8 @@ public class MyLifeConnectorServiceSyncWindowTests
                 Guid.NewGuid(),
                 soapClient => Sync = new RecordingSyncService(soapClient, events, Readouts),
                 store ?? publisher.Object,
-                clock);
+                clock,
+                Logger);
         }
 
         private static MyLifeConnectorConfiguration Config() => new()
@@ -463,7 +542,12 @@ public class MyLifeConnectorServiceSyncWindowTests
             Since = since;
             Until = until;
             await Task.CompletedTask;
-            yield return new MyLifeMonthBatch("2026-01", [.. events]);
+            var months = events
+                .GroupBy(e => DateTimeOffset.FromUnixTimeMilliseconds(e.EventDateTime / 10_000)
+                    .ToString("yyyyMM", CultureInfo.InvariantCulture))
+                .OrderBy(month => month.Key, StringComparer.Ordinal);
+            foreach (var month in months)
+                yield return new MyLifeMonthBatch(month.Key, [.. month]);
         }
     }
 }

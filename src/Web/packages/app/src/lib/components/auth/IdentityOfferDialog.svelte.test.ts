@@ -39,17 +39,17 @@ describe("the question about an offered identity", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("names the account at the provider and its email, and adds nothing by itself", async () => {
-    render(IdentityOfferDialog, { offer: offer() });
+    await render(IdentityOfferDialog, { offer: offer() });
 
     await expect
       .element(page.getByRole("heading", { name: "Add GitHub account octocat to your account?" }))
       .toBeVisible();
-    await expect.element(dialog()).toHaveTextContent("member@example.com");
+    await expect.element(dialog()).toMatchTextContent("member@example.com");
     expect(mocks.add).not.toHaveBeenCalled();
   });
 
   it("asks about an account the provider gives no name for", async () => {
-    render(IdentityOfferDialog, {
+    await render(IdentityOfferDialog, {
       offer: { ...offer(), question: { ...offer().question, loginName: undefined } },
     });
 
@@ -60,7 +60,7 @@ describe("the question about an offered identity", () => {
 
   it("labels a display name as a name, and not as the account's login", async () => {
     const { loginName: _none, ...question } = offer().question!;
-    render(IdentityOfferDialog, {
+    await render(IdentityOfferDialog, {
       offer: { ...offer(), question: { ...question, displayName: "Mona Lisa" } },
     });
 
@@ -69,14 +69,14 @@ describe("the question about an offered identity", () => {
       .toBeVisible();
     await expect
       .element(dialog())
-      .toHaveTextContent(
+      .toMatchTextContent(
         "The name on this GitHub account is Mona Lisa. A person can give their account any name."
       );
   });
 
   it("shortens a long name on screen and keeps the rest of it reachable", async () => {
     const name = "octocat-".repeat(30);
-    render(IdentityOfferDialog, { offer: offer(name) });
+    await render(IdentityOfferDialog, { offer: offer(name) });
 
     const shown = page.getByTitle(name);
     await expect.element(shown).toBeVisible();
@@ -85,19 +85,19 @@ describe("the question about an offered identity", () => {
 
   it("asks nothing in a framed document", async () => {
     mocks.framed.mockReturnValueOnce(true);
-    render(IdentityOfferDialog, { offer: offer() });
+    await render(IdentityOfferDialog, { offer: offer() });
 
     await expect.element(dialog()).not.toBeInTheDocument();
   });
 
   it("asks nothing before the account has signed in", async () => {
-    render(IdentityOfferDialog, { offer: { providerName: "GitHub" } });
+    await render(IdentityOfferDialog, { offer: { providerName: "GitHub" } });
 
     await expect.element(dialog()).not.toBeInTheDocument();
   });
 
   it("adds the account that was shown, says so and closes", async () => {
-    render(IdentityOfferDialog, { offer: offer() });
+    await render(IdentityOfferDialog, { offer: offer() });
 
     await page.getByRole("button", { name: "Add", exact: true }).click();
 
@@ -109,7 +109,7 @@ describe("the question about an offered identity", () => {
   });
 
   it("ends the offer when the person does not want it", async () => {
-    render(IdentityOfferDialog, { offer: offer() });
+    await render(IdentityOfferDialog, { offer: offer() });
 
     await page.getByRole("button", { name: "Do not add" }).click();
 
@@ -125,7 +125,7 @@ describe("the question about an offered identity", () => {
     [500, "Nocturne did not add the GitHub account."],
   ])("says what went wrong on a %i, and closes", async (status, message) => {
     mocks.add.mockRejectedValueOnce(Object.assign(new Error("refused"), { status }));
-    render(IdentityOfferDialog, { offer: offer() });
+    await render(IdentityOfferDialog, { offer: offer() });
 
     await page.getByRole("button", { name: "Add", exact: true }).click();
 

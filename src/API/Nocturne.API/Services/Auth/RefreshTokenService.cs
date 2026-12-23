@@ -158,7 +158,7 @@ public class RefreshTokenService : IRefreshTokenService
         var claimed = await _repository.TryRotateAsync(oldRecord.Id, newRecord);
         if (!claimed)
         {
-            // A concurrent request rotated this token between our read and our claim. Treat
+            // Usually a concurrent request rotated this token between our read and our claim. Treat
             // it as a benign race: don't create a second successor (no fork) and don't revoke
             // the family. If the winner has already published its successor, hand that back so
             // this request authenticates with the same pair the client is converging on.
@@ -170,6 +170,11 @@ public class RefreshTokenService : IRefreshTokenService
                     oldRecord.SubjectId);
                 return await LiveOrNullAsync(racedSuccessor);
             }
+
+            // The session ended between our read and our claim: a revoked token, not a race.
+            var current = await _repository.FindByHashAsync(tokenHash);
+            if (current is null or { RevokedAt: not null, ReplacedByTokenId: null })
+                return null;
 
             _logger.LogDebug(
                 "Lost refresh-token rotation race for subject {SubjectId} — a concurrent request rotated first.",
@@ -236,7 +241,8 @@ public class RefreshTokenService : IRefreshTokenService
                 "Revoking session {OidcSessionId}.",
                 oldRecord.SubjectId, timeSinceRevocation.TotalSeconds, oldRecord.OidcSessionId);
 
-            await _repository.RevokeByOidcSessionAsync(oldRecord.OidcSessionId, "Token reuse detected");
+            await _repository.RevokeSessionForSubjectAsync(
+                oldRecord.SubjectId, oldRecord.OidcSessionId, "Token reuse detected");
         }
         else
         {
@@ -274,15 +280,16 @@ public class RefreshTokenService : IRefreshTokenService
             return false;
         }
 
-        if (record.RevokedAt != null)
+        // A rotated token's session goes on in its successor.
+        if (record is { RevokedAt: not null, ReplacedByTokenId: null })
         {
-            return true; // Already revoked
+            return true;
         }
 
-        await _repository.RevokeAsync(record.Id, reason);
+        await _repository.RevokeSessionForSubjectAsync(record.SubjectId, SessionKeyOf(record), reason);
 
         _logger.LogInformation(
-            "Revoked refresh token {TokenId} for subject {SubjectId}. Reason: {Reason}",
+            "Ended the session of refresh token {TokenId} for subject {SubjectId}. Reason: {Reason}",
             record.Id, record.SubjectId, reason);
 
         return true;
@@ -383,20 +390,5 @@ public class RefreshTokenService : IRefreshTokenService
         var tokenHash = _jwtService.HashRefreshToken(refreshToken);
 
         await _repository.UpdateLastUsedAsync(tokenHash);
-    }
-
-    /// <inheritdoc />
-    public async Task<int> PruneExpiredRefreshTokensAsync(DateTime? olderThan = null)
-    {
-        var cutoffDate = olderThan ?? DateTime.UtcNow.AddDays(-30);
-
-        var count = await _repository.PruneExpiredAsync(cutoffDate);
-
-        if (count > 0)
-        {
-            _logger.LogInformation("Pruned {Count} expired/old refresh tokens", count);
-        }
-
-        return count;
     }
 }

@@ -99,6 +99,13 @@ public interface IConnectorFoodEntryRepository
     Task<IReadOnlyList<ConnectorFoodEntry>> GetBySourceExternalIdsAsync(
         string connectorSource, IReadOnlyCollection<string> externalEntryIds, CancellationToken ct = default);
 
+    /// <summary>
+    /// Every stored entry of <paramref name="connectorSource"/> that is not
+    /// <see cref="ConnectorFoodEntryStatus.Deleted"/>: its external entry id, and its meal name, empty when it has none.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, string>> GetStoredMealNamesAsync(
+        string connectorSource, CancellationToken ct = default);
+
     /// <summary>The matched entries that are food lines of the carb intakes in <paramref name="carbIntakeIds"/>, oldest first.</summary>
     Task<IReadOnlyList<ConnectorFoodEntry>> GetMatchedToAsync(
         IReadOnlyCollection<Guid> carbIntakeIds, CancellationToken ct = default);

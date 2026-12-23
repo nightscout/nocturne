@@ -36,6 +36,13 @@ internal readonly record struct NextChange(DateTime? At, string Glucose)
 }
 
 /// <summary>
+/// What an evaluation decided about the open excursion's acknowledgement
+/// (docs/alerts/engine-semantics.md §6.5.8): it <see cref="Ended"/>, and the alert is sent again when
+/// <see cref="Renotify"/>, or it stands and its gap runs from <see cref="WatchedUntil"/>.
+/// </summary>
+internal sealed record AnswerDecision(bool Ended, bool Renotify, DateTime? WatchedUntil, DateTime? RenotifyFrom);
+
+/// <summary>
 /// Persists a <see cref="TrackerDecision"/>: the excursion rows its transition implies, the rule's
 /// tracker state and the sustained-timer deltas of the evaluation that made it, in one transaction
 /// (<see cref="IAlertTrackerRepository.ExecuteInTransactionJudgedByCommitAsync{T}"/>). The host owns
@@ -84,6 +91,12 @@ internal static class ExcursionTransitionWriter
     /// <see cref="TrackerPostState.UpdatedAt"/>, which is what keeps the bound from being reported
     /// again, so it is written.
     /// </para>
+    /// <para>
+    /// <paramref name="answer"/> is what the evaluation decided about the acknowledgement of the
+    /// excursion <paramref name="prior"/> holds, written with the decision only while that excursion
+    /// stays open and still holds the answer <paramref name="prior"/> read. The transition carries the
+    /// alert it owes (<see cref="ExcursionTransition.Renotify"/>).
+    /// </para>
     /// </remarks>
     /// <returns>
     /// The decision's transition with the host's excursion id, and the auto-resolve close when
@@ -101,9 +114,11 @@ internal static class ExcursionTransitionWriter
         bool autoResolved = false,
         IReadOnlyList<RustTimerOp>? timerOps = null,
         NextChange? nextChange = null,
-        bool heldTooLong = false)
+        bool heldTooLong = false,
+        AnswerDecision? answer = null)
     {
         if (!Changes(prior, decision, autoResolved || heldTooLong)
+            && !AnswerChanges(prior, answer)
             && timerOps is not { Count: > 0 }
             && !(nextChange is not null && NextChangeMoved(prior, nextChange)))
             return (Unwritten(prior, decision), null);
@@ -111,7 +126,7 @@ internal static class ExcursionTransitionWriter
         var written = await repository.ExecuteInTransactionJudgedByCommitAsync(
             (tx, token) => WriteAsync(
                 tx, logger, ruleId, prior, decision, decidedAgainst, now, autoResolved, timerOps, nextChange,
-                heldTooLong, token),
+                heldTooLong, answer, token),
             standsWithoutCheck: attempt => attempt.Stale,
             ct);
         return (written.Transition, written.AutoResolve);
@@ -128,6 +143,10 @@ internal static class ExcursionTransitionWriter
         decision.Type is not (ExcursionTransitionType.None or ExcursionTransitionType.ExcursionContinues)
         || forced
         || StateChanged(prior, decision.Post);
+
+    private static bool AnswerChanges(AlertTrackerState? prior, AnswerDecision? answer) =>
+        prior?.Answer is { } read && answer is not null
+        && (answer.Ended || !SameInstant(answer.WatchedUntil, read.WatchedUntil));
 
     /// <summary>
     /// Compares with the stored fields as they are, so a stored state the decider read as another
@@ -193,6 +212,7 @@ internal static class ExcursionTransitionWriter
         IReadOnlyList<RustTimerOp>? timerOps,
         NextChange? nextChange,
         bool heldTooLong,
+        AnswerDecision? answer,
         CancellationToken ct)
     {
         await repository.LockRuleAsync(ruleId, ct);
@@ -262,6 +282,20 @@ internal static class ExcursionTransitionWriter
             autoResolve = new ExcursionTransition(
                 ExcursionTransitionType.ExcursionClosed, resolved, ExcursionCloseReason.AutoResolve, now);
             activeId = null;
+        }
+
+        if (activeId is { } answered && answered == priorId && AnswerChanges(prior, answer))
+        {
+            if (!answer!.Ended)
+                await repository.WatchExcursionAsync(answered, prior!.Answer!, answer.WatchedUntil, ct);
+            else if (await repository.EndAcknowledgementAsync(
+                         answered, prior!.Answer!, now, now - RustAlertEngine.LongGap(), answer.Renotify,
+                         answer.RenotifyFrom, ct) is { } instance)
+                transition = transition with { Renotify = new OwedRenotification(instance, now) };
+            if (answer.Ended)
+                logger.LogInformation(
+                    "The acknowledgement of excursion {ExcursionId} of alert rule {AlertRuleId} did not outlast a gap in its data",
+                    answered, ruleId);
         }
 
         AlertTrackerState? state = null;

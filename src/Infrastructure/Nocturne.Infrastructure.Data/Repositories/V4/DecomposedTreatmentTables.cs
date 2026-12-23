@@ -122,6 +122,10 @@ public abstract class DecomposedTreatmentTable(Type model)
     public abstract Task<List<StoredLegacyId>> StoredFromSourceAsync(
         NocturneDbContext db, string source, DateTime from, DateTime to, CancellationToken ct);
 
+    /// <summary>This source's live rows under <paramref name="legacyIds"/>, whatever their time.</summary>
+    public abstract Task<List<StoredLegacyId>> StoredFromSourceAsync(
+        NocturneDbContext db, string source, string[] legacyIds, CancellationToken ct);
+
     /// <summary>The ids of <paramref name="legacyIds"/> that block re-creation, and whether a live row holds each.</summary>
     internal abstract Task<IEnumerable<(string Key, bool Live)>> BlockingAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct);
@@ -172,6 +176,14 @@ public abstract class DecomposedTreatmentTable(Type model)
 
     /// <summary>Moves this source's live rows and user tombstones from one legacy id to another.</summary>
     internal abstract Task<int> RekeyAsync(NocturneDbContext db, string source, string from, string to, CancellationToken ct);
+
+    /// <summary>The ids of <paramref name="legacyIds"/>, in any case, that a live row not among <paramref name="except"/> holds.</summary>
+    internal abstract Task<List<string>> LiveLegacyIdsBesideAsync(
+        NocturneDbContext db, string[] legacyIds, Guid[] except, CancellationToken ct);
+
+    /// <summary>Stages <see cref="IDecomposedTreatmentKeys.HandOverAsync"/> for this table's rows, and answers those it moves.</summary>
+    internal abstract Task<IReadOnlyList<Guid>> StageHandoverAsync(
+        NocturneDbContext db, IReadOnlyCollection<LegacyIdHandover> handovers, CancellationToken ct);
 
     /// <summary>Stages a copy of this source's user tombstones under <paramref name="legacyId"/> for each of <paramref name="copyTo"/>.</summary>
     internal abstract Task AddTombstoneCopiesAsync(
@@ -236,6 +248,10 @@ internal sealed class DecomposedTreatmentTable<T>(
     public override Task<List<StoredLegacyId>> StoredFromSourceAsync(
         NocturneDbContext db, string source, DateTime from, DateTime to, CancellationToken ct)
         => inWindow(rowsOf(db).AsNoTracking(), from, to).StoredFromSource(source).ToListAsync(ct);
+
+    public override Task<List<StoredLegacyId>> StoredFromSourceAsync(
+        NocturneDbContext db, string source, string[] legacyIds, CancellationToken ct)
+        => rowsOf(db).AsNoTracking().FromSource(source, legacyIds).StoredAt().ToListAsync(ct);
 
     internal override async Task<IEnumerable<(string Key, bool Live)>> BlockingAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct)
@@ -331,6 +347,36 @@ internal sealed class DecomposedTreatmentTable<T>(
 
     internal override Task<int> RekeyAsync(NocturneDbContext db, string source, string from, string to, CancellationToken ct)
         => BlockingRows(db).FromSource(source, [from]).ExecuteUpdateAsync(u => u.SetProperty(e => e.LegacyId, LegacyIdCase.Stored(to)), ct);
+
+    internal override Task<List<string>> LiveLegacyIdsBesideAsync(
+        NocturneDbContext db, string[] legacyIds, Guid[] except, CancellationToken ct)
+        => Under(db, legacyIds).AsNoTracking().Where(e => !except.Contains(e.Id)).Select(e => e.LegacyId!).ToListAsync(ct);
+
+    internal override async Task<IReadOnlyList<Guid>> StageHandoverAsync(
+        NocturneDbContext db, IReadOnlyCollection<LegacyIdHandover> handovers, CancellationToken ct)
+    {
+        var held = (await db.GetBlockingLegacyIdsAsync<T>([.. handovers.Select(h => LegacyIdCase.Stored(h.To)!)], ct)).Held
+            .Select(LegacyIdCase.Stored)
+            .ToHashSet();
+        Guid[] ids = [.. handovers.Select(h => h.RowId)];
+        var rows = await rowsOf(db).Where(e => ids.Contains(e.Id)).ToDictionaryAsync(e => e.Id, ct);
+        var moved = new List<Guid>();
+        foreach (var handover in handovers)
+        {
+            var to = LegacyIdCase.Stored(handover.To)!;
+            if (!rows.TryGetValue(handover.RowId, out var row)
+                || LegacyIdCase.Stored(row.LegacyId) != LegacyIdCase.Stored(handover.From)
+                || !held.Add(to))
+                continue;
+
+            row.LegacyId = to;
+            row.WriteBackSentFingerprint = null;
+            row.WrittenLive = false;
+            moved.Add(row.Id);
+        }
+
+        return moved;
+    }
 
     internal override async Task AddTombstoneCopiesAsync(
         NocturneDbContext db, string source, string legacyId, string[] copyTo, CancellationToken ct)

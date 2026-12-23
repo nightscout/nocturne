@@ -205,7 +205,17 @@ public class MyLifeConnectorService(
                     // TempBasal state spans
                     if (needStateSpans)
                     {
-                        var tempBasals = MyLifeStateSpanMapper.MapTempBasals(treatmentEvents, treatmentContext).ToList();
+                        var withoutRate = new List<MyLifeEvent>();
+                        var tempBasals = MyLifeStateSpanMapper
+                            .MapTempBasals(treatmentEvents, treatmentContext, withoutRate).ToList();
+                        if (withoutRate.Count > 0)
+                        {
+                            // Not DosesUnreadable: a person reads that count as doses left out, and these are
+                            // stored, with an unknown rate.
+                            _logger.LogWarning(
+                                "[{ConnectorSource}] {Count} basal events of {Month} have no rate or amount that can be read",
+                                ConnectorSource, withoutRate.Count, batch.Month);
+                        }
 
                         await PublishRecordTypeAsync(result, activeTypes,
                             tempBasals, config, cancellationToken, batch.Month, dataType: SyncDataType.StateSpans);
@@ -244,6 +254,10 @@ public class MyLifeConnectorService(
         return result;
     }
 
+    /// <summary>
+    ///     Keeps the end of a month as context for the next. The basal events are kept for the whole month: a temp
+    ///     basal program can run for a day, and the rate before it can be older still.
+    /// </summary>
     private static void UpdatePreviousTail(
         List<MyLifeEvent> previousTail,
         IReadOnlyList<MyLifeEvent> monthEvents,
@@ -255,6 +269,7 @@ public class MyLifeConnectorService(
         var maxTicks = monthEvents.Max(e => e.EventDateTime);
         var overlapTicks = (long)overlapMs * 10_000;
         var cutoff = maxTicks - overlapTicks;
-        previousTail.AddRange(monthEvents.Where(e => e.EventDateTime >= cutoff));
+        previousTail.AddRange(monthEvents.Where(e =>
+            e.EventDateTime >= cutoff || e.EventTypeId is MyLifeEventType.TempBasal or MyLifeEventType.BasalRate));
     }
 }

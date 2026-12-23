@@ -382,8 +382,9 @@
               <Input id="start-date" type="date" bind:value={testStartDate} class="w-auto" />
             </div>
             <div class="flex flex-col gap-1">
-              <label for="end-date" class="text-sm text-muted-foreground">End date (optional)</label
-              >
+              <label for="end-date" class="text-sm text-muted-foreground">
+                End date (optional)
+              </label>
               <Input
                 id="end-date"
                 type="date"
@@ -403,7 +404,8 @@
           </div>
           {#if detectionResult}
             <p class="text-sm text-muted-foreground">
-              Found {detectionResult.totalSuggestionsCreated} compression low(s) across {detectionResult.nightsProcessed}
+              Found {detectionResult.totalSuggestionsCreated} compression low(s) across
+              {detectionResult.nightsProcessed}
               night(s)
             </p>
           {/if}
@@ -524,15 +526,17 @@
                 </div>
               </CardHeader>
               <CardContent>
-                {#if suggestionDetail?.entries && suggestionDetail.entries.length > 0 && chartDateRange}
+                {#if
+                  suggestionDetail?.entries && suggestionDetail.entries.length > 0 && chartDateRange
+                }
                   <ReportGlucoseChart
                     class="mb-6"
                     from={chartDateRange.from}
                     to={chartDateRange.to}
                     selectionDomain={brushDomain}
-                    onSelectionChange={isPending && canReviewSuggestions
-                      ? handleSelectionChange
-                      : undefined}
+                    onSelectionChange={
+                      isPending && canReviewSuggestions ? handleSelectionChange : undefined
+                    }
                   />
                 {/if}
 

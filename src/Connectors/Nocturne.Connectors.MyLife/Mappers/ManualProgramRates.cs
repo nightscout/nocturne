@@ -1,0 +1,90 @@
+using Nocturne.Connectors.MyLife.Mappers.Constants;
+using Nocturne.Connectors.MyLife.Mappers.Handlers;
+using Nocturne.Connectors.MyLife.Mappers.Helpers;
+using Nocturne.Connectors.MyLife.Models;
+using Nocturne.Core.Models.V4;
+
+namespace Nocturne.Connectors.MyLife.Mappers;
+
+/// <summary>
+///     Finds the rates that the pump reported without the temporary mark while a temp basal program that a person
+///     set was running.
+/// </summary>
+/// <remarks>
+///     mylife sends no event when a person stops a program early, but the pump then reports its schedule again. Three
+///     rates show that. A program that names its rate delivers no other one, and a program set as a percentage does
+///     not give the rate the schedule had before it. After a marked rate, an unmarked one means that no temporary
+///     rate is in force, whether the mark was the algorithm's or the program's. From such a rate on, the program
+///     counts as stopped. Every other unmarked rate inside the program counts as the program's: a new schedule
+///     segment changes the rate of a percentage.
+///     Two cases stay open, because the mapper does not know the profile. A program stopped in another schedule
+///     segment than it started in is not seen to stop, so the schedule counts as set by the person until a rate that
+///     shows the stop, or the program's end. A percentage of a new segment can equal the schedule rate before the
+///     program, and then counts as a stop.
+/// </remarks>
+internal static class ManualProgramRates
+{
+    /// <summary>Floating-point noise guard, in U/h.</summary>
+    private const double RateTolerance = 0.005;
+
+    internal static HashSet<MyLifeEvent> Of(IEnumerable<MyLifeEvent> events)
+    {
+        var ofPrograms = new HashSet<MyLifeEvent>();
+        TempBasal? program = null;
+        var markedSinceStart = false;
+        double? scheduleRate = null;
+
+        // A program comes before a rate of the same instant, which is the first the pump reported under it.
+        var ordered = events
+            .Where(ev => !ev.Deleted && ev.EventTypeId is MyLifeEventType.TempBasal or MyLifeEventType.BasalRate)
+            .OrderBy(ev => ev.EventDateTime)
+            .ThenBy(ev => ev.EventTypeId == MyLifeEventType.BasalRate);
+
+        foreach (var ev in ordered)
+        {
+            if (ev.EventTypeId == MyLifeEventType.TempBasal)
+            {
+                program = TempBasalHandler.ProgramOf(ev);
+                markedSinceStart = false;
+                continue;
+            }
+
+            if (BasalRateHandler.IsMarkedTemporary(ev))
+            {
+                markedSinceStart = true;
+                continue;
+            }
+
+            if (BasalRateHandler.RateOf(ev) is not { } rate)
+                continue;
+
+            var at = MyLifeMapperHelpers.FromInstantTicks(ev.EventDateTime).UtcDateTime;
+            if (program is null || !(at < program.EndTimestamp))
+            {
+                program = null;
+                scheduleRate = rate;
+                continue;
+            }
+
+            var atStart = at == program.StartTimestamp;
+            var isOfProgram = (atStart || !markedSinceStart)
+                && (program.Rate is { } programRate
+                    ? IsSameRate(rate, programRate)
+                    : atStart || scheduleRate is not { } before || !IsSameRate(rate, before));
+
+            if (isOfProgram)
+            {
+                ofPrograms.Add(ev);
+            }
+            else if (!atStart)
+            {
+                program = null;
+                scheduleRate = rate;
+            }
+        }
+
+        return ofPrograms;
+    }
+
+    private static bool IsSameRate(double a, double b) => Math.Abs(a - b) <= RateTolerance;
+}

@@ -18,8 +18,9 @@
   {#if data.item === SetupHubItemKey.TherapySettingsIncomplete}
     {#if hubItem?.gaps?.length}
       <p class="text-sm leading-relaxed text-muted-foreground">
-        Nocturne cannot calculate some values because these settings are missing. Set each one on
-        the page it links to. This item goes away when no setting is missing.
+        Nocturne cannot calculate some values because these settings are missing. A line can have a
+        link to the page for the setting or to the therapy profile. This item goes away when no
+        setting is missing.
       </p>
       <TherapySettingGapList gaps={hubItem.gaps} linked class="flex flex-col gap-2 text-sm" />
     {:else if hubQuery.current}

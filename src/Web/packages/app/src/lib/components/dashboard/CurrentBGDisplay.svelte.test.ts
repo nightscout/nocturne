@@ -91,7 +91,7 @@ describe("CurrentBGDisplay", () => {
     resetWatercolour();
     dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
     summary.current = { mills: now, sgv: 123, status: GlucoseStatus.High };
-    render(CurrentBGDisplay, { showPills: false });
+    await render(CurrentBGDisplay, { showPills: false });
 
     await expect.element(page.getByTestId("artwork-wash")).toBeInTheDocument();
     expect(page.getByTestId("glucose-tile-bloom").elements()).toHaveLength(0);
@@ -114,29 +114,44 @@ describe("CurrentBGDisplay", () => {
       await page.viewport(1280, 900);
       dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
       summary.current = { mills: now, sgv: 123, status };
-      render(CurrentBGDisplay, { showPills: false });
+      await render(CurrentBGDisplay, { showPills: false });
 
       await expect
         .element(page.getByRole("status"))
-        .toHaveTextContent(`123 mg/dL, trend stable, ${label}`);
+        .toMatchTextContent(`123 mg/dL, trend stable, ${label}`);
       await expect.element(page.getByText("123", { exact: true })).toBeVisible();
       expect(page.getByText(label, { exact: true }).elements()).toHaveLength(0);
     }
   );
 
+  it("shows the reading a document came with, and speaks none until the page has read it", async () => {
+    await page.viewport(1280, 900);
+    dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
+    summary.current = { mills: now, sgv: 123, status: GlucoseStatus.InRange };
+    store.currentReadingLoaded = false;
+    try {
+      await render(CurrentBGDisplay, { showPills: false });
+
+      await expect.element(page.getByText("123", { exact: true })).toBeVisible();
+      await expect.element(page.getByRole("status")).toMatchTextContent("");
+    } finally {
+      store.currentReadingLoaded = true;
+    }
+  });
+
   it("speaks nothing while the server has not classified the reading", async () => {
     await page.viewport(1280, 900);
     dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
-    render(CurrentBGDisplay, { showPills: false });
+    await render(CurrentBGDisplay, { showPills: false });
 
     await expect.element(page.getByText("123", { exact: true })).toBeVisible();
-    await expect.element(page.getByRole("status")).toHaveTextContent("");
+    await expect.element(page.getByRole("status")).toMatchTextContent("");
     expect(page.getByText("In range").elements()).toHaveLength(0);
   });
 
   it("keeps the reading in the header while the Current glucose widget is not showing", async () => {
     dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
-    render(CurrentBGDisplay, { showPills: false });
+    await render(CurrentBGDisplay, { showPills: false });
 
     await expect.element(page.getByText("123", { exact: true })).toBeInTheDocument();
   });
@@ -145,7 +160,7 @@ describe("CurrentBGDisplay", () => {
     dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
     store.currentBG = 0;
     store.currentEntry = { mills: now, sgv: 0 };
-    render(CurrentBGDisplay, { showPills: false });
+    await render(CurrentBGDisplay, { showPills: false });
 
     await expect.element(page.getByText("No glucose reading")).toBeInTheDocument();
     await expect.element(page.getByText("—", { exact: true })).toBeInTheDocument();
@@ -157,7 +172,7 @@ describe("CurrentBGDisplay", () => {
     store.currentBG = 0;
     store.currentEntry = null as never;
     store.glucoseFailed = true;
-    render(CurrentBGDisplay, { showPills: false });
+    await render(CurrentBGDisplay, { showPills: false });
 
     await expect
       .element(page.getByText("Could not load the glucose readings."))
@@ -167,7 +182,7 @@ describe("CurrentBGDisplay", () => {
 
   it("hands the reading to the Current glucose widget when the grid shows it", async () => {
     dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd, WidgetId.BgDelta]);
-    render(CurrentBGDisplay, { showPills: false });
+    await render(CurrentBGDisplay, { showPills: false });
 
     await expect.element(page.getByText("123", { exact: true })).not.toBeInTheDocument();
   });
@@ -179,7 +194,7 @@ describe("CurrentBGDisplay", () => {
       WidgetId.Clock,
       WidgetId.BgDelta,
     ]);
-    render(CurrentBGDisplay, { showPills: false });
+    await render(CurrentBGDisplay, { showPills: false });
 
     await expect.element(page.getByText("123", { exact: true })).toBeInTheDocument();
   });
@@ -209,7 +224,7 @@ describe("CurrentBGDisplay", () => {
         isActive: true,
       },
     ];
-    render(CurrentBGDisplay, { showPills: false });
+    await render(CurrentBGDisplay, { showPills: false });
 
     await expect.element(page.getByText("123", { exact: true })).toBeVisible();
     expect(page.getByRole("button", { name: /Sensor/ }).elements()).toHaveLength(0);
@@ -240,7 +255,7 @@ describe("CurrentBGDisplay", () => {
         isActive: true,
       },
     ];
-    render(CurrentBGDisplay, { showPills: false });
+    await render(CurrentBGDisplay, { showPills: false });
 
     const dialog = page.getByTestId("tracker-completion-dialog");
     expect(dialog.elements()).toHaveLength(0);

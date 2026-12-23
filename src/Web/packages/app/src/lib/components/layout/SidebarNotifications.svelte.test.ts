@@ -4,6 +4,7 @@ import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { toast } from "svelte-sonner";
 import { goto } from "$app/navigation";
+import { page as pageState } from "$app/state";
 import { missingScopeError } from "#lib/forms/submit-messages.svelte.js";
 import {
   InAppNotificationType,
@@ -74,7 +75,7 @@ describe("SidebarNotifications", () => {
   });
 
   it("opens the notification settings from Manage when the bell lists notifications", async () => {
-    render(Harness, { notifications: [changeSite] });
+    await render(Harness, { notifications: [changeSite] });
 
     await page.getByRole("button", { name: "Notifications" }).click();
 
@@ -85,7 +86,7 @@ describe("SidebarNotifications", () => {
   });
 
   it("opens the notifications page from the empty-state action, and still offers Manage", async () => {
-    render(Harness, { notifications: [] });
+    await render(Harness, { notifications: [] });
 
     await page.getByRole("button", { name: "Notifications" }).click();
 
@@ -99,7 +100,7 @@ describe("SidebarNotifications", () => {
   });
 
   it("shows an error, not the empty state, when the first read of the notifications failed", async () => {
-    render(Harness, { notifications: [], failed: true });
+    await render(Harness, { notifications: [], failed: true });
 
     await page.getByRole("button", { name: "Notifications" }).click();
 
@@ -109,8 +110,17 @@ describe("SidebarNotifications", () => {
     expect(page.getByText("No active notifications").elements()).toHaveLength(0);
   });
 
+  it("says that the notifications it lists may not be all when their read failed", async () => {
+    await render(Harness, { notifications: [changeSite], failed: true });
+
+    await page.getByRole("button", { name: "Notifications" }).click();
+
+    await expect.element(page.getByText("Change site")).toBeVisible();
+    await expect.element(page.getByText("Could not load all data.")).toBeVisible();
+  });
+
   it("shows the empty state when the notifications loaded with none", async () => {
-    render(Harness, { notifications: [] });
+    await render(Harness, { notifications: [] });
 
     await page.getByRole("button", { name: "Notifications" }).click();
 
@@ -121,7 +131,11 @@ describe("SidebarNotifications", () => {
   });
 
   it("marks an alert channel notice read when its link is followed, and runs no server action", async () => {
-    render(Harness, {
+    pageState.data = { effectivePermissions: ["alerts.read"] };
+    onTestFinished(() => {
+      pageState.data = {};
+    });
+    await render(Harness, {
       notifications: [
         {
           id: "ch1",
@@ -150,7 +164,7 @@ describe("SidebarNotifications", () => {
   it.each([InAppNotificationType.TeamStaffWaiting, InAppNotificationType.TeamStaffJoined])(
     "marks a %s notice read when its link is followed, and runs no server action",
     async (type) => {
-      render(Harness, {
+      await render(Harness, {
         notifications: [
           {
             id: "ts1",
@@ -181,7 +195,7 @@ describe("SidebarNotifications", () => {
   );
 
   it("lists what to enter again after an instance key change and opens the alerts", async () => {
-    render(Harness, {
+    await render(Harness, {
       notifications: [
         {
           id: "k1",
@@ -211,10 +225,10 @@ describe("SidebarNotifications", () => {
     await expect.element(page.getByText("Enter some secrets again")).toBeVisible();
     await expect
       .element(page.getByTestId("instance-key-connectors"))
-      .toHaveTextContent("Connectors: Dexcom and Glooko");
+      .toMatchTextContent("Connectors: Dexcom and Glooko");
     await expect
       .element(page.getByTestId("instance-key-alert-channels"))
-      .toHaveTextContent("Alert webhooks: High glucose (hooks.example.com) and Low glucose");
+      .toMatchTextContent("Alert webhooks: High glucose (hooks.example.com) and Low glucose");
 
     await page.getByRole("button", { name: "Open alerts", exact: true }).click();
 
@@ -223,7 +237,7 @@ describe("SidebarNotifications", () => {
   });
 
   it("names the platform credentials to enter again and opens the platform settings", async () => {
-    render(Harness, {
+    await render(Harness, {
       notifications: [
         {
           id: "k2",
@@ -254,7 +268,7 @@ describe("SidebarNotifications", () => {
   });
 
   it("loads the meal match review dialog when a suggested match is first reviewed", async () => {
-    render(Harness, {
+    await render(Harness, {
       notifications: [
         {
           id: "n1",
@@ -283,7 +297,7 @@ describe("SidebarNotifications", () => {
 
   it("takes an acted-on notification off the tray before the server answers", async () => {
     const answer = pending();
-    render(Harness, { notifications: [changeSite] });
+    await render(Harness, { notifications: [changeSite] });
 
     const bell = page.getByRole("button", { name: "Notifications" });
     await bell.click();
@@ -298,7 +312,7 @@ describe("SidebarNotifications", () => {
   it("puts the notification back and says so when the action fails", async () => {
     const error = vi.spyOn(toast, "error");
     const answer = pending();
-    render(Harness, { notifications: [changeSite] });
+    await render(Harness, { notifications: [changeSite] });
 
     const bell = page.getByRole("button", { name: "Notifications" });
     await bell.click();
@@ -315,7 +329,7 @@ describe("SidebarNotifications", () => {
   it("keeps the notification and names the missing scope when the server refuses the action for it", async () => {
     const error = vi.spyOn(toast, "error");
     const answer = pending();
-    render(Harness, { notifications: [changeSite] });
+    await render(Harness, { notifications: [changeSite] });
 
     const bell = page.getByRole("button", { name: "Notifications" });
     await bell.click();
@@ -338,7 +352,7 @@ describe("SidebarNotifications", () => {
   it("leaves a notification off the tray when the server says it is gone", async () => {
     const error = vi.spyOn(toast, "error");
     const answer = pending();
-    render(Harness, { notifications: [changeSite] });
+    await render(Harness, { notifications: [changeSite] });
 
     const bell = page.getByRole("button", { name: "Notifications" });
     await bell.click();
@@ -353,7 +367,7 @@ describe("SidebarNotifications", () => {
   });
 
   it("leaves a notification its member turned off out of the bell and its count", async () => {
-    render(Harness, {
+    await render(Harness, {
       notifications: [
         changeSite,
         {
@@ -378,7 +392,7 @@ describe("SidebarNotifications", () => {
   });
 
   it("says where the notifications are when every one is hidden from the bell", async () => {
-    render(Harness, { notifications: [{ ...changeSite, shownInBell: false }] });
+    await render(Harness, { notifications: [{ ...changeSite, shownInBell: false }] });
 
     const bell = page.getByRole("button", { name: "Notifications" });
     expect(bell.getByText("1").elements()).toHaveLength(0);
@@ -400,7 +414,7 @@ describe("SidebarNotifications", () => {
   it("marks the notifications the bell shows read at once, leaves the hidden ones unread, and restores the badge when that fails", async () => {
     const answer = pending();
     let store!: Parameters<NonNullable<ComponentProps<typeof Harness>["observe"]>>[0];
-    render(Harness, {
+    await render(Harness, {
       notifications: [changeSite, { ...changeSite, id: "hidden", shownInBell: false }],
       observe: (s) => (store = s),
     });
@@ -429,10 +443,10 @@ describe("SidebarNotifications", () => {
     onTestFinished(() => sessionStorage.clear());
     const open = vi.fn();
     const dismiss = vi.fn();
-    render(Harness, { notifications: [changeSite], waiting: { open, dismiss } });
+    await render(Harness, { notifications: [changeSite], waiting: { open, dismiss } });
 
     const bell = page.getByRole("button", { name: "Notifications" });
-    await expect.element(bell).toHaveTextContent("2");
+    await expect.element(bell).toMatchTextContent("2");
     await bell.click();
     const toSee = page.getByRole("region", { name: "To see" });
     await expect.element(toSee.getByText("Your year in review is ready")).toBeVisible();
@@ -445,7 +459,7 @@ describe("SidebarNotifications", () => {
     await toSee.getByRole("button", { name: "Dismiss" }).click();
     expect(dismiss).toHaveBeenCalledOnce();
     await expect.element(toSee).not.toBeInTheDocument();
-    await expect.element(bell).toHaveTextContent("1");
+    await expect.element(bell).toMatchTextContent("1");
   });
 
   it.each([
@@ -456,7 +470,7 @@ describe("SidebarNotifications", () => {
       "bg-severity-urgent",
     ],
   ])("colours the badge by the highest unread urgency %j", async (levels, colour) => {
-    render(Harness, {
+    await render(Harness, {
       notifications: levels.map((urgency, n) => ({
         ...changeSite,
         id: `u${n}`,

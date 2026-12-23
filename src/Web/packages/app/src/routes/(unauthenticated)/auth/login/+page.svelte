@@ -112,7 +112,8 @@
           <Link2 class="h-4 w-4" />
           <Alert.Title>You already have an account</Alert.Title>
           <Alert.Description>
-            Sign in one time with your usual method. Then Nocturne asks if you want to add {offeredProvider}
+            Sign in one time with your usual method. Then Nocturne asks if you want to add
+            {offeredProvider}
             as a sign-in method.
           </Alert.Description>
         </Alert.Root>
@@ -171,8 +172,10 @@
             <Button
               variant="link"
               data-testid="request-membership-link"
-              onclick={() => (showRequestDialog = true)}>Request membership</Button
+              onclick={() => (showRequestDialog = true)}
             >
+              Request membership
+            </Button>
           </div>
         {/if}
         <div class="text-center text-xs text-muted-foreground">
@@ -193,8 +196,10 @@
                 <a
                   href={resolve("auth/recovery/email")}
                   class="underline hover:text-foreground"
-                  data-testid="cant-sign-in-link">Cannot sign in?</a
+                  data-testid="cant-sign-in-link"
                 >
+                  Cannot sign in?
+                </a>
               {:else}
                 Having trouble signing in?
 

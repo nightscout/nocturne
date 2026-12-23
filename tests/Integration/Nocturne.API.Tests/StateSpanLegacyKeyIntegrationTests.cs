@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
@@ -17,7 +18,8 @@ namespace Nocturne.API.Tests.Integration;
 
 /// <summary>
 /// The state spans a connector or the v4 API writes by legacy id, against the keys Postgres holds: in a
-/// case other than the one sent, with a start below the millisecond, or under another source.
+/// case other than the one sent, with a start below the millisecond, or under another source. An edit that
+/// would leave such a span ending before it starts is refused.
 /// </summary>
 [Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
@@ -69,6 +71,71 @@ public class StateSpanLegacyKeyIntegrationTests(ApiIntegrationTestFixture fixtur
         response.StatusCode.Should().Be(HttpStatusCode.Conflict, await response.Content.ReadAsStringAsync());
         var held = (await KeyedAsync(key)).Should().ContainSingle().Subject;
         (held.Source, held.State, held.StartTimestamp).Should().Be((DataSources.GlookoConnector, "Exercise", Start));
+    }
+
+    [Fact]
+    public async Task A_v4_update_of_the_start_alone_past_the_stored_end_is_refused_with_both_times_and_writes_nothing()
+    {
+        var key = $"glooko_exercise_{Guid.CreateVersion7():N}";
+        await InsertAsync(key, DataSources.GlookoConnector, Start);
+
+        var response = await AuthenticatedClient.PutAsJsonAsync($"/api/v4/state-spans/{key}", new
+        {
+            state = "Walking",
+            startMills = new DateTimeOffset(End.AddHours(1)).ToUnixTimeMilliseconds(),
+        });
+
+        var body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        using var problem = JsonDocument.Parse(body);
+        problem.RootElement.GetProperty("code").GetString().Should().Be("state_span_ends_before_start");
+        problem.RootElement.GetProperty("detail").GetString().Should()
+            .Contain("2026-06-10T11:00:00").And.Contain("2026-06-10T12:00:00");
+        var held = (await KeyedAsync(key)).Should().ContainSingle().Subject;
+        (held.State, held.StartTimestamp, held.EndTimestamp).Should().Be(("Exercise", Start, (DateTime?)End));
+    }
+
+    [Fact]
+    public async Task A_v4_create_of_a_data_exclusion_with_no_end_is_refused_and_writes_nothing()
+    {
+        var key = $"exclusion_{Guid.CreateVersion7():N}";
+
+        var response = await AuthenticatedClient.PostAsJsonAsync("/api/v4/state-spans", new
+        {
+            category = nameof(StateSpanCategory.DataExclusion),
+            state = nameof(DataExclusionState.SensorError),
+            startMills = new DateTimeOffset(Start).ToUnixTimeMilliseconds(),
+            originalId = key,
+        });
+
+        await ShouldBeRefusedWithoutEndAsync(response);
+        (await LiveRowsAsync(key)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_v4_update_of_the_category_alone_that_makes_an_open_span_a_data_exclusion_is_refused_and_writes_nothing()
+    {
+        var key = $"exclusion_{Guid.CreateVersion7():N}";
+        var open = Span(key, Start.AddDays(-Random.Shared.Next(30, 300)));
+        open.EndTimestamp = null;
+        await PublishAsync(DataSources.TConnectSyncConnector, open);
+
+        var response = await AuthenticatedClient.PutAsJsonAsync($"/api/v4/state-spans/{key}", new
+        {
+            category = nameof(StateSpanCategory.DataExclusion),
+        });
+
+        await ShouldBeRefusedWithoutEndAsync(response);
+        (await KeyedAsync(key)).Should().ContainSingle("it is still an exercise").Which.EndTimestamp.Should().BeNull();
+        (await AuthenticatedClient.DeleteAsync($"/api/v4/state-spans/{key}")).EnsureSuccessStatusCode();
+    }
+
+    private static async Task ShouldBeRefusedWithoutEndAsync(HttpResponseMessage response)
+    {
+        var body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        using var problem = JsonDocument.Parse(body);
+        problem.RootElement.GetProperty("code").GetString().Should().Be("state_span_data_exclusion_without_end");
     }
 
     [Fact]

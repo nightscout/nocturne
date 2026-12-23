@@ -33,6 +33,7 @@
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { relativeAge } from "#lib/utils/formatting.js";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
+  import { profileSourceName } from "#lib/utils/profile-manager.svelte.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import ProfileSchedules from "#lib/components/schedule/ProfileSchedules.svelte";
   import { hoursText } from "#lib/utils/count-phrases.svelte.js";
@@ -76,8 +77,9 @@
   }
 
   /**
-   * Why this profile cannot be deleted, or null when it can. Mirrors the guard the API enforces, so
-   * the control can say what is wrong instead of failing on submit.
+   * Why this profile cannot be deleted, or null when it can. Covers the guard the API enforces,
+   * which reads the default mark, so the control can say what is wrong instead of failing on
+   * submit.
    */
   function deleteBlockedReason(profileNames: string[], isDefault: boolean): string | null {
     if (profileNames.length <= 1)
@@ -103,19 +105,11 @@
   const data = $derived(summaryQuery.current);
   const loadError = $derived(summaryQuery.error);
 
-  // Selected profile name from URL or default
   const urlProfileName = $derived(page.url.searchParams.get("name"));
 
   // Extract unique profile names from therapy settings (the canonical source)
   function getProfileNames(data: Summary): string[] {
     return distinct((data?.therapySettings ?? []).map((ts) => String(ts.profileName ?? "Default")));
-  }
-
-  // Determine the default (active) profile name
-  function getDefaultProfileName(data: Summary): string | null {
-    const settings = data?.therapySettings ?? [];
-    const defaultSettings = settings.find((ts) => ts.isDefault) ?? settings[0] ?? null;
-    return defaultSettings?.profileName ?? null;
   }
 
   // Helper to extract data from the summary for a given profile name
@@ -187,8 +181,8 @@
   </div>
 {:else if data}
   {@const profileNames = getProfileNames(data)}
-  {@const defaultProfileName = getDefaultProfileName(data)}
-  {@const selectedProfileName = urlProfileName ?? defaultProfileName ?? profileNames[0] ?? null}
+  {@const defaultProfileName = data.defaultProfileName ?? null}
+  {@const selectedProfileName = urlProfileName ?? defaultProfileName}
   {@const therapy = selectedProfileName ? getTherapyForProfile(data, selectedProfileName) : null}
   {@const basal = selectedProfileName ? getBasalForProfile(data, selectedProfileName) : null}
   {@const carbRatio = selectedProfileName
@@ -238,8 +232,8 @@
     {:else}
       <ActiveProfileActivation />
 
-      <!-- Profile Name Tabs (when multiple profiles exist) -->
-      {#if profileNames.length > 1}
+      <!-- Profile Name Tabs (when there is a profile to choose) -->
+      {#if profileNames.length > 1 || therapy === null}
         <Card>
           <CardHeader class="pb-3">
             <CardTitle class="text-lg flex items-center gap-2">
@@ -253,7 +247,7 @@
               {#each profileNames as profileName (profileName)}
                 {@const profileTherapy = getTherapyForProfile(data, profileName)}
                 {@const isSelected = selectedProfileName === profileName}
-                {@const isDefault = profileTherapy?.isDefault === true}
+                {@const isDefault = profileName === defaultProfileName}
                 {@const isExternal = profileTherapy?.isExternallyManaged === true}
                 <a
                   href={resolve(`settings/profile?name=${encodeURIComponent(profileName)}`)}
@@ -309,9 +303,7 @@
                       {#if isExternal}
                         <Badge variant="outline">
                           <Lock class="h-3 w-3" />
-                          {getDataSourceDisplayName(profileTherapy?.dataSource) ??
-                            profileTherapy?.enteredBy ??
-                            "External"}
+                          {profileSourceName(profileTherapy) ?? "External"}
                         </Badge>
                       {/if}
                     </div>
@@ -335,15 +327,25 @@
 
       <!-- Selected Profile Details -->
       {#if selectedProfileName && therapy}
-        {@const blockedReason = deleteBlockedReason(profileNames, therapy.isDefault === true)}
+        {@const isDefault = selectedProfileName === defaultProfileName}
+        {@const blockedReason = deleteBlockedReason(
+          profileNames,
+          isDefault || therapy.isDefault === true
+        )}
         {@const sourceName = getDataSourceDisplayName(therapy.dataSource)}
-        {@const relayedBy = sourceName ?? therapy.enteredBy}
+        {@const relayedBy = profileSourceName(therapy)}
         {@const showEnteredBy =
           !!therapy.enteredBy && therapy.enteredBy.toLowerCase() !== sourceName?.toLowerCase()}
         {#if therapy.isExternallyManaged}
           <Alert.Root>
             <Lock class="h-4 w-4" />
-            <Alert.Title>Managed by {relayedBy ?? "an external source"}</Alert.Title>
+            <Alert.Title>
+              {#if relayedBy}
+                Managed by {relayedBy}
+              {:else}
+                Managed by an external source
+              {/if}
+            </Alert.Title>
             <Alert.Description>
               This profile is read-only because it is synced from an external device or service.
               Changes to therapy settings must be made on the source device.
@@ -358,7 +360,7 @@
               <div class="min-w-0">
                 <CardTitle class="flex flex-wrap items-center gap-2">
                   {selectedProfileName}
-                  {#if therapy.isDefault}
+                  {#if isDefault}
                     <Badge variant="success">Default</Badge>
                   {/if}
                   {#if therapy.isExternallyManaged}
@@ -385,8 +387,10 @@
                   <Button
                     variant="outline"
                     size="sm"
-                    onclick={() => openSwitch(selectedProfileName)}>Switch…</Button
+                    onclick={() => openSwitch(selectedProfileName)}
                   >
+                    Switch…
+                  </Button>
 
                   <Button
                     variant="ghost-destructive"
@@ -465,14 +469,22 @@
             <Alert.Root>
               <RefreshCw class="h-4 w-4" />
               <Alert.Title>
-                {relayedBy ?? "The source device"} will send this profile again
+                {#if relayedBy}
+                  {relayedBy} will send this profile again
+                {:else}
+                  The source device will send this profile again
+                {/if}
               </Alert.Title>
               <Alert.Description>
                 <div class="space-y-2">
                   <p>
-                    This profile is synced from {relayedBy ?? "an external source"}. Deleting it
-                    here does not stop it being sent, so it can reappear the next time that source
-                    syncs.
+                    {#if relayedBy}
+                      This profile is synced from {relayedBy}. Deleting it here does not stop it
+                      being sent, so it can reappear the next time that source syncs.
+                    {:else}
+                      This profile is synced from an external source. Deleting it here does not stop
+                      it being sent, so it can reappear the next time that source syncs.
+                    {/if}
                   </p>
                   <p>
                     To keep it from coming back, turn off profile syncing for that source, or remove

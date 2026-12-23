@@ -15,8 +15,8 @@
   let { variant = "default" }: Props = $props();
 
   const ctx = getGlucoseChartContext();
-  const targetLow = $derived(ctx.view.thresholds.targetLow);
-  const targetHigh = $derived(ctx.view.thresholds.targetHigh);
+  const targetLow = $derived(ctx.view.thresholds?.targetLow);
+  const targetHigh = $derived(ctx.view.thresholds?.targetHigh);
 
   const NIGHTSCOUT_RULE = {
     urgent: "stroke-(--ns-rule-urgent)",

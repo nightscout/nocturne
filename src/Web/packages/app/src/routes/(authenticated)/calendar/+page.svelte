@@ -334,9 +334,7 @@
         Month-to-month report: {MONTH_NAMES[currentMonth]}
         {currentYear}
       </h1>
-      <p class="text-sm text-muted-foreground">
-        Generated {formatMediumDateTime(new Date())}
-      </p>
+      <p class="text-sm text-muted-foreground">Generated {formatMediumDateTime(new Date())}</p>
     </div>
 
     <div
@@ -442,7 +440,7 @@
 <TrackerCompletionDialog
   bind:open={isCompletionDialogOpen}
   instanceId={completingInstance?.id ?? null}
-  instanceName={completingInstance?.definitionName ?? "tracker"}
+  instanceName={completingInstance?.definitionName}
   category={completingDefinition?.category}
   definitionId={completingInstance?.definitionId}
   defaultCompletedAt={completingDefaultDate ?? undefined}

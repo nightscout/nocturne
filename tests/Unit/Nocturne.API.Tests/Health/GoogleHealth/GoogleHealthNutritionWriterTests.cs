@@ -566,10 +566,9 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
         await writer.SwitchAsync(asCarbs: false, default);
 
         var audit = await _db.MutationAuditLog.AsNoTracking().Where(a => a.EntityType == "CarbIntake").ToListAsync();
-        var summary = audit.Should().ContainSingle("the deletes are the system's, and only the switch is the person's").Subject;
-        summary.Action.Should().Be("bulk_delete");
-        summary.ActorSubjectId.Should().Be(_audit.SubjectId);
-        summary.ChangesJson.Should().Contain("3");
+        audit.Should().HaveCount(2).And.OnlyContain(a => a.Action == "bulk_delete" && a.ChangesJson!.Contains("\"count\":3"));
+        audit.Should().ContainSingle(a => a.ActorSubjectId == _audit.SubjectId, "only the switch is the person's");
+        audit.Should().ContainSingle(a => a.ActorSubjectId == null, "the deletes are the system's");
         (await _db.CarbIntakes.IgnoreQueryFilters().AsNoTracking()
                 .Select(c => EF.Property<bool>(c, NocturneDbContext.DeletedByUserProperty)).ToListAsync())
             .Should().OnlyContain(byUser => !byUser, "a switch back to carbs writes the entries again");

@@ -72,8 +72,7 @@
             <Label for="supersedes-{id}" variant="option">{rule.name ?? unnamedLabel()}</Label>
             {#if isBlocked}
               <p id="supersedes-{id}-blocked" class="text-xs text-muted-foreground">
-                This alert already replaces the alert you are editing, directly or through other
-                alerts.
+                That alert already replaces this alert, directly or through other alerts.
               </p>
             {/if}
           </div>
@@ -86,8 +85,8 @@
     <Alert.Root variant="warning" data-testid="alert-supersedes-channels">
       <TriangleAlert />
       <Alert.Description>
-        While this alert is active, {rule.name} sends nothing. This alert does not use some of its channels:
-        {rule.channels.join(", ")}.
+        While this alert is active, {rule.name} sends nothing. This alert does not use some of its
+        channels: {rule.channels.join(", ")}.
       </Alert.Description>
     </Alert.Root>
   {/each}

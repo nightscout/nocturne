@@ -67,11 +67,39 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
         string source, IReadOnlyList<ClientIdEquivalent> equivalents, CancellationToken ct = default);
 
     /// <summary>
+    /// Gives each live row of <paramref name="handovers"/> the legacy id of the record it now holds, and clears
+    /// what it keeps of the sends of the record it held before: that record's sends name its own documents, and
+    /// kept here they would make a copy of the new one read as an echo or an upstream edit of them.
+    /// </summary>
+    /// <remarks>
+    /// These rows keep their id and their sends:
+    /// <list type="bullet">
+    /// <item>one that no longer holds <see cref="LegacyIdHandover.From"/>;</item>
+    /// <item>one whose <see cref="LegacyIdHandover.From"/> no live row or treatment span holds beside the rows of
+    /// <paramref name="handovers"/>: it is all that says the record it held before is stored, and was sent;</item>
+    /// <item>one whose <see cref="LegacyIdHandover.To"/> a live row of its table, or a record the user deleted from
+    /// it, holds.</item>
+    /// </list>
+    /// </remarks>
+    /// <returns>The ids of the rows that took their new legacy id.</returns>
+    Task<IReadOnlySet<Guid>> HandOverAsync(IReadOnlyCollection<LegacyIdHandover> handovers, CancellationToken ct = default);
+
+    /// <summary>
     /// The upstream fingerprint of each of <paramref name="source"/>'s rows under
     /// <paramref name="legacyIds"/>, by legacy id. An id with no such row is absent.
     /// </summary>
     Task<IReadOnlyDictionary<string, IReadOnlyList<StoredFingerprint>>> GetFingerprintsFromSourceAsync(
         string source, IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
+
+    /// <summary>
+    /// Marks the live temp basals under <paramref name="legacyIds"/> as <see cref="StoredFingerprint.KeptForUnread"/>,
+    /// whichever source stored them.
+    /// </summary>
+    Task MarkTempBasalsKeptForUnreadAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
+
+    /// <summary>The ids among <paramref name="legacyIds"/> whose live temp basal is <see cref="StoredFingerprint.KeptForUnread"/>.</summary>
+    Task<IReadOnlySet<string>> GetTempBasalsKeptForUnreadAsync(
+        IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
 
     /// <inheritdoc cref="IFingerprintedLegacyKeys.StampUnfingerprintedAsync"/>
     Task StampUnfingerprintedAsync(
@@ -80,8 +108,16 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
 
 /// <summary>The upstream fingerprint one stored row carries.</summary>
 /// <param name="Fingerprint">The fingerprint, or <c>null</c> when the row carries none.</param>
-/// <param name="OnSpan">Whether the row is the state span of an override or a temporary target.</param>
-public readonly record struct StoredFingerprint(string? Fingerprint, bool OnSpan);
+/// <param name="Model">The model the row is stored as: one of the decomposed tables', or <see cref="StateSpan"/>.</param>
+public readonly record struct StoredFingerprint(string? Fingerprint, Type Model)
+{
+    /// <summary>
+    /// What a temp basal carries in place of a fingerprint when its document has become a dose that could not be read
+    /// (<see cref="Treatment.UnreadDoses"/>): it stands in for that dose until a version that can be read replaces it.
+    /// The next write from its source stamps the fingerprint again.
+    /// </summary>
+    public const string KeptForUnread = "kept for an unread dose";
+}
 
 /// <param name="Held">Every id a re-upload would find stored.</param>
 /// <param name="DeletedByUser">The ids in <paramref name="Held"/> held only by a record the user deleted.</param>
@@ -106,6 +142,12 @@ public sealed record StoredGroupRow(
 
 /// <summary>A treatment delivered under <paramref name="ClientId"/> with its own <paramref name="Id"/>.</summary>
 public sealed record ClientIdEquivalent(string ClientId, string Id, long Mills);
+
+/// <summary>
+/// The row <paramref name="RowId"/> of the table served as <paramref name="Model"/>, stored under the legacy id
+/// <paramref name="From"/> and written with the record <paramref name="To"/> names.
+/// </summary>
+public sealed record LegacyIdHandover(Type Model, Guid RowId, string From, string To);
 
 /// <param name="Moved">The records moved onto a server id.</param>
 /// <param name="Written">Whether anything was moved or copied.</param>

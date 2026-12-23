@@ -23,8 +23,8 @@ function shades(container: HTMLElement) {
 }
 
 describe("DataExclusionTrack", () => {
-  it("shades each excluded span down the whole glucose lane", () => {
-    const { container } = render(Harness, {
+  it("shades each excluded span down the whole glucose lane", async () => {
+    const { container } = await render(Harness, {
       from,
       to,
       spans: [span("a", 0, 30), span("b", 60, 120)],
@@ -42,8 +42,8 @@ describe("DataExclusionTrack", () => {
     expect(box.height).toBeCloseTo(bottom - top, 0);
   });
 
-  it("skips spans outside the chart's x domain", () => {
-    const { container } = render(Harness, {
+  it("skips spans outside the chart's x domain", async () => {
+    const { container } = await render(Harness, {
       from,
       to,
       spans: [span("inside", 0, 30), span("after", 150, 180)],
@@ -52,8 +52,8 @@ describe("DataExclusionTrack", () => {
     expect(shades(container)).toHaveLength(1);
   });
 
-  it("draws nothing without excluded spans", () => {
-    const { container } = render(Harness, { from, to, spans: [] });
+  it("draws nothing without excluded spans", async () => {
+    const { container } = await render(Harness, { from, to, spans: [] });
 
     expect(shades(container)).toHaveLength(0);
   });

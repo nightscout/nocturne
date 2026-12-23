@@ -4,9 +4,7 @@ using Moq;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Infrastructure.Data.Entities;
-using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories;
-using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 
@@ -36,19 +34,6 @@ public class ActiveAtReadsTests : IAsyncLifetime
     public async Task DisposeAsync() => await _provider.DisposeAsync();
 
     [Fact]
-    public async Task A_temp_basal_ending_exactly_at_the_instant_is_not_active_at_it()
-    {
-        await SeedAsync(db => db.TempBasals.Add(new TempBasalEntity
-        {
-            Id = Guid.CreateVersion7(), Timestamp = Instant.AddHours(-1), EndTimestamp = Instant, Rate = 1.2,
-            Origin = "Algorithm", Device = "pump", DataSource = "test",
-        }));
-
-        (await WithScopeAsync(s => TempBasals(s).GetActiveAtAsync(Instant))).Should().BeNull();
-        (await WithScopeAsync(s => TempBasals(s).GetActiveAtAsync(Instant.AddMilliseconds(-1)))).Should().NotBeNull();
-    }
-
-    [Fact]
     public async Task A_state_span_ending_exactly_at_the_instant_is_not_active_at_it()
     {
         await SeedAsync(db => db.StateSpans.Add(new StateSpanEntity
@@ -59,6 +44,52 @@ public class ActiveAtReadsTests : IAsyncLifetime
 
         (await WithScopeAsync(s => StateSpans(s).GetActiveAtAsync(StateSpanCategory.PumpMode, null, Instant))).Should().BeNull();
         (await WithScopeAsync(s => StateSpans(s).GetActiveAtAsync(StateSpanCategory.PumpMode, null, Instant.AddMilliseconds(-1)))).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task A_temporary_target_is_active_until_its_cancel()
+    {
+        await SeedAsync(db => db.StateSpans.AddRange(
+            new StateSpanEntity
+            {
+                Id = Guid.CreateVersion7(),
+                Category = "TemporaryTarget",
+                State = "Active",
+                Source = "a",
+                StartTimestamp = Instant.AddMinutes(-30),
+                EndTimestamp = Instant.AddMinutes(30),
+            },
+            new StateSpanEntity
+            {
+                Id = Guid.CreateVersion7(),
+                Category = "TemporaryTarget",
+                State = "Cancelled",
+                Source = "b",
+                StartTimestamp = Instant,
+            }));
+
+        (await WithScopeAsync(s => StateSpans(s).GetActiveAtAsync(StateSpanCategory.TemporaryTarget, null, Instant))).Should().BeNull();
+        (await WithScopeAsync(s => StateSpans(s).GetActiveAtAsync(StateSpanCategory.TemporaryTarget, "Cancelled", Instant))).Should().BeNull();
+        (await WithScopeAsync(s => StateSpans(s).GetActiveAtAsync(StateSpanCategory.TemporaryTarget, null, Instant.AddMilliseconds(-1))))
+            .Should().NotBeNull().And.Match<StateSpan>(t => t.State == "Active");
+    }
+
+    [Theory]
+    [InlineData("Illness")]
+    [InlineData("Override")]
+    public async Task A_state_a_person_ends_is_still_active_after_three_weeks(string category)
+    {
+        await SeedAsync(db => db.StateSpans.Add(new StateSpanEntity
+        {
+            Id = Guid.CreateVersion7(),
+            Category = category,
+            State = "Custom",
+            Source = "a",
+            StartTimestamp = Instant.AddDays(-21),
+        }));
+
+        (await WithScopeAsync(s => StateSpans(s).GetActiveAtAsync(Enum.Parse<StateSpanCategory>(category), null, Instant)))
+            .Should().NotBeNull();
     }
 
     [Fact]
@@ -91,12 +122,6 @@ public class ActiveAtReadsTests : IAsyncLifetime
         TenantReaderData.Resolve(scope.ServiceProvider, _tenant);
         return await read(scope.ServiceProvider);
     }
-
-    private static TempBasalRepository TempBasals(IServiceProvider scope) => new(
-        scope.GetRequiredService<INocturneDbContextFactory>(),
-        new Mock<IDuplicateLinker>().Object,
-        new TestAuditActor(),
-        NullLogger<TempBasalRepository>.Instance);
 
     private static StateSpanRepository StateSpans(IServiceProvider scope) => new(
         scope.GetRequiredService<INocturneDbContextFactory>(),

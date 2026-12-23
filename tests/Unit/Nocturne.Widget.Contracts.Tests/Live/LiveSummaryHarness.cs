@@ -21,6 +21,7 @@ internal sealed class LiveSummaryHarness : IAsyncDisposable
             Clock,
             Log);
         Live.ReadFinished += Reads.Enqueue;
+        Live.BasalEnded += () => BasalEnds.Enqueue(Live.LastRead?.Latest?.HeldBasal);
         Live.AlarmRaised += Alarms.Enqueue;
         Live.ConnectionChanged += Connections.Enqueue;
     }
@@ -32,6 +33,10 @@ internal sealed class LiveSummaryHarness : IAsyncDisposable
     public LiveSummary Live { get; }
 
     public ConcurrentQueue<SummaryRead> Reads { get; } = new();
+
+    /// <summary>The basal a display would still find, at each end of one.</summary>
+    public ConcurrentQueue<V4BasalStatus?> BasalEnds { get; } = new();
+
     public ConcurrentQueue<LiveAlarm> Alarms { get; } = new();
     public ConcurrentQueue<bool> Connections { get; } = new();
 
@@ -75,6 +80,14 @@ internal sealed class FakeSource(FakeTimeProvider clock) : ILiveSummarySource
 
     public V4GlucoseReading? Current { get; set; } = new() { Sgv = 120, Mills = 0 };
 
+    public V4BasalStatus? Basal { get; set; }
+
+    public V4BasalInjectionStatus? BasalInjection { get; set; }
+
+    public V4AlarmState? Alarm { get; set; }
+
+    public bool AlarmKnown { get; set; } = true;
+
     public ConcurrentQueue<DateTimeOffset> Starts { get; } = new();
 
     public int MostRunning => _mostRunning;
@@ -101,6 +114,10 @@ internal sealed class FakeSource(FakeTimeProvider clock) : ILiveSummarySource
     {
         ServerMills = clock.GetUtcNow().ToUnixTimeMilliseconds(),
         Current = Current,
+        Basal = Basal,
+        BasalInjection = BasalInjection,
+        Alarm = Alarm,
+        AlarmKnown = AlarmKnown,
     });
 }
 

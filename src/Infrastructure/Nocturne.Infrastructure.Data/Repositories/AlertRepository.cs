@@ -1203,7 +1203,15 @@ public class AlertRepository : IAlertRepository
             .AsNoTracking()
             .OfCondition(includeTest: true)
             .Where(e => e.EndedAt == null)
-            .Select(e => new { e.AlertRuleId, e.StartedAt, e.AcknowledgedAt })
+            .Select(e => new
+            {
+                e.AlertRuleId,
+                e.StartedAt,
+                e.AcknowledgedAt,
+                UnacknowledgedSince = context.AlertExcursionEvents
+                    .Where(v => v.AlertExcursionId == e.Id && v.Kind == AlertExcursionEventKind.Acknowledged)
+                    .Max(v => v.EndedAt),
+            })
             .ToListAsync(ct);
 
         var dict = new Dictionary<Guid, ActiveAlertSnapshot>(rows.Count);
@@ -1213,7 +1221,8 @@ public class AlertRepository : IAlertRepository
             // semantics of "the alert is firing" rather than "the latest excursion fires".
             if (!dict.TryGetValue(row.AlertRuleId, out var existing) || row.StartedAt < existing.TriggeredAt)
             {
-                dict[row.AlertRuleId] = new ActiveAlertSnapshot("firing", row.StartedAt, row.AcknowledgedAt);
+                dict[row.AlertRuleId] = new ActiveAlertSnapshot(
+                    "firing", row.StartedAt, row.AcknowledgedAt, row.UnacknowledgedSince);
             }
         }
 

@@ -334,6 +334,15 @@ public class StaleRuleDecisionSeamTests
         public Task SetHysteresisStartedAsync(Guid excursionId, DateTime hysteresisStartedAt, CancellationToken ct = default) =>
             inner.SetHysteresisStartedAsync(excursionId, hysteresisStartedAt, ct);
 
+        public Task WatchExcursionAsync(
+            Guid excursionId, ExcursionAnswer read, DateTime? watchedUntil, CancellationToken ct = default) =>
+            inner.WatchExcursionAsync(excursionId, read, watchedUntil, ct);
+
+        public Task<Guid?> EndAcknowledgementAsync(
+            Guid excursionId, ExcursionAnswer read, DateTime endedAt, DateTime mutedBy, bool renotify, DateTime? renotifyFrom,
+            CancellationToken ct = default) =>
+            inner.EndAcknowledgementAsync(excursionId, read, endedAt, mutedBy, renotify, renotifyFrom, ct);
+
         public Task ClearHysteresisAsync(Guid excursionId, DateTime? renotifyFrom, CancellationToken ct = default) =>
             inner.ClearHysteresisAsync(excursionId, renotifyFrom, ct);
     }

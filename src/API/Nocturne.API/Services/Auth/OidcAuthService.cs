@@ -1068,6 +1068,7 @@ public class OidcAuthService : IOidcAuthService
             return OidcLinkResult.Failed(RelayPasskeyRequired, "An owner adds a passkey before linking Nocturne Relay sign-in");
         }
 
+        var audit = intent == RecoveryIntent ? new OidcLinkAudit(Method: OidcIdentityAuditMethod.Recovery) : null;
         var (outcome, identityId) = await _subjectService.AttachOidcIdentityAsync(
             authenticatedSubjectId,
             provider.Id,
@@ -1076,7 +1077,8 @@ public class OidcAuthService : IOidcAuthService
             claims.Email,
             claims.EmailVerified == true,
             claims.AccountName,
-            provider.IsNocturneRelay ? claims.Idp : null);
+            provider.IsNocturneRelay ? claims.Idp : null,
+            audit);
 
         return outcome switch
         {
@@ -1086,7 +1088,7 @@ public class OidcAuthService : IOidcAuthService
             OidcLinkOutcome.AlreadyLinkedToOther
                 => await _subjectService.TakeUnclaimedOidcIdentityAsync(
                         authenticatedSubjectId, claims.Sub, provider.IssuerUrl, claims.Email,
-                        claims.EmailVerified == true) is { } takenId
+                        claims.EmailVerified == true, audit) is { } takenId
                     ? OidcLinkResult.Succeeded(takenId, stateData.ReturnUrl, provider.Id, added: true)
                     : OidcLinkResult.Failed(
                         "identity_already_linked",
