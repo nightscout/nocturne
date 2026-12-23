@@ -199,12 +199,12 @@ public class AlertRulesControllerRearmPostgresTests(AlertRulesControllerRearmPos
     }
 
     [Fact]
-    public async Task A_failure_clearing_the_hold_rolls_back_the_toggle()
+    public async Task A_failure_clearing_the_hold_rolls_back_turning_the_rule_off()
     {
         var (controller, tenant, rule, failure) = await CreateAsync();
         failure.Table = "alert_tracker_state";
 
-        var act = () => controller.ToggleRule(rule, CancellationToken.None);
+        var act = () => controller.SetRuleEnabled(rule, new() { Enabled = false }, CancellationToken.None);
 
         await act.Should().ThrowAsync<Exception>();
         (await StoredAsync(tenant, rule)).Should().Be((70, true, true));

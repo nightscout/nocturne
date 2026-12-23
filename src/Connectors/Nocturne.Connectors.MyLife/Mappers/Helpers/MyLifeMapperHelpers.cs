@@ -82,7 +82,8 @@ internal static class MyLifeMapperHelpers
 
         try
         {
-            return JsonDocument.Parse(info).RootElement;
+            var root = JsonDocument.Parse(info).RootElement;
+            return root.ValueKind == JsonValueKind.Object ? root : null;
         }
         catch (JsonException)
         {
@@ -102,7 +103,7 @@ internal static class MyLifeMapperHelpers
         return element.ValueKind switch
         {
             JsonValueKind.String => SourceNumber.TryParse(element.GetString(), out value),
-            JsonValueKind.Number => element.TryGetDouble(out value),
+            JsonValueKind.Number => element.TryGetDouble(out value) && double.IsFinite(value),
             _ => false,
         };
     }

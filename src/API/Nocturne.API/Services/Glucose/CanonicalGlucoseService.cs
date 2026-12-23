@@ -15,9 +15,8 @@ internal sealed class CanonicalGlucoseService : ICanonicalGlucoseService
 {
     /// <summary>
     /// Row cap for <see cref="GetRecentAsync"/>, newest first. Most callers ask for minutes. The alert
-    /// look-back behind a reading with no value (<c>AlertReadings.LookBackAsync</c>) asks for 24 hours:
-    /// past 500 readings with no value (over 8 hours of a 1-minute source) it finds no reading with a
-    /// value, so the outage reads from the oldest reading it got, which errs toward signal loss.
+    /// engine's read of a batch that fills a gap can ask for 24 hours: past 500 readings (over 8 hours of
+    /// a 1-minute source) the gap reads as unfilled, which errs toward sending an answered alert again.
     /// </summary>
     private const int RecentFetchLimit = 500;
 
@@ -43,7 +42,7 @@ internal sealed class CanonicalGlucoseService : ICanonicalGlucoseService
         // No lower bound: delayed-sync sources (hours-late connector chunks) must still surface
         // a latest value. No upper bound either: the newest stored reading is what a caller
         // compares with its own bound (AlertReadings.SelectAsync).
-        var latest = await ReadAsync(from: null, to: null, limit: 1, after: null, ct);
+        var latest = await ReadAsync(from: null, to: null, limit: 1, after: null, descending: true, ct);
         return latest.Count > 0 ? latest[0] : null;
     }
 
@@ -60,14 +59,30 @@ internal sealed class CanonicalGlucoseService : ICanonicalGlucoseService
     /// <inheritdoc />
     public async Task<SensorGlucose?> GetLatestAsync(DateTime notAfter, CancellationToken ct = default)
     {
-        var latest = await ReadAsync(from: null, to: notAfter, limit: 1, after: null, ct);
+        var latest = await ReadAsync(from: null, to: notAfter, limit: 1, after: null, descending: true, ct);
         return latest.Count > 0 ? latest[0] : null;
     }
 
     /// <inheritdoc />
     public Task<IReadOnlyList<SensorGlucose>> GetRecentAsync(DateTime since, CancellationToken ct = default)
         => ReadAsync(
-            since, to: DeviceClockSkew.LatestCredible(_time.GetUtcNow().UtcDateTime), RecentFetchLimit, after: null, ct);
+            since, to: DeviceClockSkew.LatestCredible(_time.GetUtcNow().UtcDateTime), RecentFetchLimit, after: null,
+            descending: true, ct);
+
+    /// <inheritdoc />
+    public Task<SensorGlucose?> GetLatestUsableAsync(DateTime since, DateTime notAfter, CancellationToken ct = default)
+    {
+        var (source, streams) = Selection;
+        return _sensorGlucoseRepository.GetLatestUsableAsync(since, notAfter, source, streams, ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<SensorGlucose?> GetEarliestAsync(
+        DateTime since, DateTime notAfter, SensorGlucose? after = null, CancellationToken ct = default)
+    {
+        var earliest = await ReadAsync(since, notAfter, limit: 1, after, descending: false, ct);
+        return earliest.Count > 0 ? earliest[0] : null;
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<SensorGlucose>> GetWindowAsync(
@@ -76,7 +91,8 @@ internal sealed class CanonicalGlucoseService : ICanonicalGlucoseService
         var window = new List<SensorGlucose>();
         while (true)
         {
-            var page = await ReadAsync(since, to, WindowPageSize, window.Count == 0 ? null : window[^1], ct);
+            var page = await ReadAsync(since, to, WindowPageSize, window.Count == 0 ? null : window[^1],
+                descending: true, ct);
             window.AddRange(page);
             if (page.Count < WindowPageSize)
                 return window;
@@ -99,12 +115,12 @@ internal sealed class CanonicalGlucoseService : ICanonicalGlucoseService
         : (null, GlucoseStreams.CanonicalExcludingEphemeral);
 
     private async Task<IReadOnlyList<SensorGlucose>> ReadAsync(
-        DateTime? from, DateTime? to, int limit, SensorGlucose? after, CancellationToken ct)
+        DateTime? from, DateTime? to, int limit, SensorGlucose? after, bool descending, CancellationToken ct)
     {
         var (source, streams) = Selection;
         return (await _sensorGlucoseRepository.GetAsync(
             from: from, to: to, device: null, source: source,
-            limit: limit, offset: 0, descending: true,
+            limit: limit, offset: 0, descending: descending,
             afterTimestamp: after?.Timestamp, afterId: after?.Id, ct: ct, streams: streams)).ToList();
     }
 }

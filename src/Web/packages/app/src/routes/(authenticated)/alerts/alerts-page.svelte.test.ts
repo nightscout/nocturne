@@ -29,9 +29,9 @@ let rules: AlertRuleResponse[] = [lowRule];
 const activeAlerts: unknown[] = [];
 const alertHistory = { items: [], totalCount: 0 };
 
-// `toggleRule` is the shortest write path on the page (one click, no dialog), so
+// `setRuleEnabled` is the shortest write path on the page (one click, no dialog), so
 // it stands in for the server's refusal.
-let toggleImpl: () => Promise<unknown>;
+let setEnabledImpl: (arg: unknown) => Promise<unknown>;
 let deleteImpl: () => Promise<unknown>;
 let testFireImpl: (id: unknown) => Promise<unknown>;
 
@@ -39,7 +39,7 @@ vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
   getRules: () => remoteQuery(() => rules),
   getSettingOptions: () => remoteQuery(() => ALERT_SETTING_OPTIONS),
   deleteRule: remoteCommand(() => deleteImpl()),
-  toggleRule: remoteCommand(() => toggleImpl()),
+  setRuleEnabled: remoteCommand((arg) => setEnabledImpl(arg)),
   testFire: remoteCommand((id) => testFireImpl(id)),
   getInAppRecipients: () => remoteQuery(() => []),
 }));
@@ -72,9 +72,11 @@ const newRuleButton = () => page.getByRole("button", { name: "New alert" });
 const enableSwitch = () => page.getByRole("switch", { name: "Enable rule" });
 const rowActions = () => page.getByRole("button", { name: "Row actions" });
 
+const turnOff = { id: lowRule.id, request: { enabled: false } };
+
 describe("alerts page", () => {
   beforeEach(() => {
-    toggleImpl = () => Promise.resolve();
+    setEnabledImpl = () => Promise.resolve();
     deleteImpl = () => Promise.resolve();
     testFireImpl = () => Promise.resolve({ notSent: [] });
     rules = [lowRule];
@@ -204,9 +206,48 @@ describe("alerts page", () => {
     await expect.element(enableSwitch()).toBeVisible();
   });
 
-  it("surfaces a refused toggle instead of discarding it", async () => {
+  it.each([
+    ["on", true],
+    ["off", false],
+  ])("asks for the rule to be %s when the switch showed the other state", async (_, enabled) => {
     pageState.data = { effectivePermissions: ["alerts.readwrite"] };
-    toggleImpl = async () => error(403, "Forbidden");
+    rules = [{ ...lowRule, isEnabled: !enabled }];
+    const setEnabled = vi.fn((_: unknown) => Promise.resolve());
+    setEnabledImpl = setEnabled;
+
+    render(AlertsPage, {});
+
+    await expect.element(enableSwitch()).toHaveAttribute("aria-checked", String(!enabled));
+    await enableSwitch().click();
+
+    await vi.waitFor(() =>
+      expect(setEnabled).toHaveBeenCalledExactlyOnceWith({
+        id: lowRule.id,
+        request: { enabled },
+      })
+    );
+  });
+
+  it("turns on a rule that would be the last low cover without asking", async () => {
+    pageState.data = { effectivePermissions: ["alerts.readwrite"] };
+    rules = [{ ...lowRule, isEnabled: false, isLastLowCover: true }];
+    const setEnabled = vi.fn((_: unknown) => Promise.resolve());
+    setEnabledImpl = setEnabled;
+
+    render(AlertsPage, {});
+
+    await expect.element(enableSwitch()).toBeVisible();
+    await enableSwitch().click();
+
+    await vi.waitFor(() => expect(setEnabled).toHaveBeenCalledOnce());
+    await expect
+      .element(page.getByText(/No alert for low glucose will remain/))
+      .not.toBeInTheDocument();
+  });
+
+  it("surfaces a refused change of state instead of discarding it", async () => {
+    pageState.data = { effectivePermissions: ["alerts.readwrite"] };
+    setEnabledImpl = async () => error(403, "Forbidden");
 
     await render(AlertsPage, {});
 
@@ -222,7 +263,7 @@ describe("alerts page", () => {
 
   it("surfaces a stale rule as gone rather than as a permission problem", async () => {
     pageState.data = { effectivePermissions: ["alerts.readwrite"] };
-    toggleImpl = async () => error(404, "Not Found");
+    setEnabledImpl = async () => error(404, "Not Found");
 
     await render(AlertsPage, {});
 
@@ -284,8 +325,8 @@ describe("alerts page", () => {
     it("asks before turning off the last rule that covers low glucose", async () => {
       pageState.data = { effectivePermissions: ["alerts.readwrite"] };
       rules = [{ ...lowRule, isLastLowCover: true }];
-      const toggled = vi.fn(() => Promise.resolve());
-      toggleImpl = toggled;
+      const setEnabled = vi.fn((_: unknown) => Promise.resolve());
+      setEnabledImpl = setEnabled;
 
       await render(AlertsPage, {});
 
@@ -293,23 +334,23 @@ describe("alerts page", () => {
       await enableSwitch().click();
 
       await expect.element(lastCoverDialog()).toBeVisible();
-      expect(toggled).not.toHaveBeenCalled();
+      expect(setEnabled).not.toHaveBeenCalled();
 
       await page.getByRole("button", { name: "Disable", exact: true }).click();
-      await vi.waitFor(() => expect(toggled).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(setEnabled).toHaveBeenCalledExactlyOnceWith(turnOff));
     });
 
     it("turns off a rule that is not the last cover without asking", async () => {
       pageState.data = { effectivePermissions: ["alerts.readwrite"] };
-      const toggled = vi.fn(() => Promise.resolve());
-      toggleImpl = toggled;
+      const setEnabled = vi.fn((_: unknown) => Promise.resolve());
+      setEnabledImpl = setEnabled;
 
       await render(AlertsPage, {});
 
       await expect.element(enableSwitch()).toBeVisible();
       await enableSwitch().click();
 
-      await vi.waitFor(() => expect(toggled).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(setEnabled).toHaveBeenCalledExactlyOnceWith(turnOff));
       await expect.element(lastCoverDialog()).not.toBeInTheDocument();
     });
 
