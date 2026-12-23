@@ -405,8 +405,12 @@ public class EversenseConnectorServiceTests
             u.Query.Contains("endDate="));
     }
 
-    [Fact]
-    public async Task SyncDataAsync_HistoryUnavailable_StillPublishesLatestReading()
+    /// <summary>A 404 ends the request at once, a 503 only after every attempt.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, ConnectorSyncReason.FetchFailed)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, ConnectorSyncReason.SourceUnavailable)]
+    public async Task SyncDataAsync_HistoryUnavailable_PublishesTheLatestReadingAndFails(
+        HttpStatusCode status, ConnectorSyncReason expected)
     {
         // Arrange
         var patients = new List<EversensePatientDatum>
@@ -421,7 +425,7 @@ public class EversenseConnectorServiceTests
             {
                 [EversenseConstants.Endpoints.GetFollowingPatientList] = CreateJsonResponse(patients),
                 [EversenseConstants.Endpoints.GetFollowingUserSensorGlucose] =
-                    new HttpResponseMessage(HttpStatusCode.NotFound)
+                    new HttpResponseMessage(status)
             },
             publisher: publisherMock.Object);
 
@@ -432,6 +436,8 @@ public class EversenseConnectorServiceTests
 
         // Assert
         result.ItemsSynced.Should().ContainKey(SyncDataType.Glucose).WhoseValue.Should().Be(1);
+        result.Success.Should().BeFalse("history is missing");
+        result.Reason.Should().Be(expected);
     }
 
     [Fact]
@@ -500,7 +506,7 @@ public class EversenseConnectorServiceTests
         var now = new DateTime(2026, 10, 16, 12, 0, 0, DateTimeKind.Utc);
         var from = now.AddHours(-50);
 
-        var windows = EversenseConnectorService.HistoryWindows(from, to: null, now, historyStart: null);
+        var windows = EversenseConnectorService.HistoryWindows(from, EversenseConnectorService.HistoryEnd(now), historyStart: null);
 
         windows.Should().HaveCount(3);
         windows[0].Start.Should().Be(from);
@@ -514,7 +520,7 @@ public class EversenseConnectorServiceTests
         var now = new DateTime(2026, 10, 16, 12, 0, 0, DateTimeKind.Utc);
         var historyStart = now.AddDays(-30);
 
-        var windows = EversenseConnectorService.HistoryWindows(now.AddDays(-180), to: null, now, historyStart);
+        var windows = EversenseConnectorService.HistoryWindows(now.AddDays(-180), now, historyStart);
 
         windows[0].Start.Should().Be(historyStart);
     }
@@ -803,16 +809,210 @@ public class EversenseConnectorServiceTests
     }
 
     /// <summary>
+    /// One Eversense account over several scheduled runs: what is stored, the state kept between runs, and
+    /// which minutes of history the source answers.
+    /// </summary>
+    private sealed class HistoryRuns
+    {
+        public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 10, 16, 12, 0, 0, TimeSpan.Zero));
+        public DateTime Now => Clock.GetUtcNow().UtcDateTime;
+        public InMemoryConnectorStateStore State { get; init; } = new();
+        public DateTime? Newest { get; set; }
+        public bool Saves { get; set; } = true;
+
+        /// <summary>Whether the source answers a window, by its start and end.</summary>
+        public Func<DateTime, DateTime, bool> Answers { get; set; } = (_, _) => true;
+
+        public List<(DateTime Start, DateTime End)> Asked { get; } = [];
+        public List<DateTime> Stored { get; } = [];
+
+        /// <summary>Runs one sync, by its own service as each scheduled run is, with a new latest reading.</summary>
+        public async Task<SyncResult> RunAsync(SyncRequest? request = null)
+        {
+            Asked.Clear();
+            var publisher = CreatePublisher();
+            publisher.Setup(p => p.State).Returns(State);
+            publisher.Setup(p => p.Glucose.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => Newest);
+            publisher.Setup(p => p.Glucose.PublishSensorGlucoseAsync(
+                    It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IEnumerable<SensorGlucose> records, string _, WriteOrigin _, CancellationToken _) =>
+                {
+                    if (!Saves)
+                        return false;
+                    Stored.AddRange(records.Select(r => r.Timestamp));
+                    Newest = Stored.Max();
+                    return true;
+                });
+            var fixture = new ServiceFixture(publisher: publisher.Object, clock: Clock);
+            fixture.Handler
+                .On(EversenseConstants.Endpoints.GetFollowingPatientList, CreateJsonResponse(new List<EversensePatientDatum>
+                {
+                    CreateFollowedPatient(userId: 42, glucose: 125, cgTime: Now.AddMinutes(-2).ToString("O"))
+                }))
+                .On(EversenseConstants.Endpoints.GetFollowingUserSensorGlucose, http =>
+                {
+                    var query = System.Web.HttpUtility.ParseQueryString(http.RequestUri!.Query);
+                    var (start, end) = (At(query["startDate"]!), At(query["endDate"]!));
+                    Asked.Add((start, end));
+                    if (!Answers(start, end))
+                        return new HttpResponseMessage(HttpStatusCode.NotFound);
+                    // One reading in the middle of the window stands for the readings of it.
+                    return CreateJsonResponse(new List<EversenseUserEvent>
+                    {
+                        new() { EventTypeId = 1, Value = 110, EventDate = (start + (end - start) / 2).ToString("yyyy-MM-ddTHH:mm:ss") }
+                    });
+                });
+            return await fixture.Service.SyncDataAsync(
+                request ?? new SyncRequest(), fixture.Config, CancellationToken.None);
+        }
+
+        private static DateTime At(string value) => DateTime.ParseExact(
+            value, EversenseConstants.HistoryDateFormat, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal);
+    }
+
+    /// <summary>
+    /// The latest reading is stored although the history before it failed, which moves the resume point past
+    /// the history. The next runs ask for that stretch again until it is read, and then no more.
+    /// </summary>
+    [Fact]
+    public async Task ScheduledSyncs_AskAgainForHistoryThatFailed_UntilItIsRead()
+    {
+        var runs = new HistoryRuns { Newest = new DateTime(2026, 10, 16, 6, 0, 0, DateTimeKind.Utc), Answers = (_, _) => false };
+        var owedFrom = new DateTime(2026, 10, 16, 5, 55, 0, DateTimeKind.Utc);
+        var owedTo = runs.Now.AddMinutes(5);
+
+        (await runs.RunAsync()).Success.Should().BeFalse();
+        runs.Stored.Should().Equal(runs.Now.AddMinutes(-2));
+
+        runs.Clock.Advance(TimeSpan.FromMinutes(5));
+        (await runs.RunAsync()).Success.Should().BeFalse();
+        runs.Asked.Should().ContainSingle("a history that does not answer is asked for one window only")
+            .Which.End.Should().Be(runs.Now.AddMinutes(5));
+        owedTo = runs.Now.AddMinutes(5);
+
+        runs.Clock.Advance(TimeSpan.FromMinutes(5));
+        runs.Answers = (_, _) => true;
+        var recovered = await runs.RunAsync();
+        recovered.Success.Should().BeTrue(string.Join("; ", recovered.Errors));
+        runs.Asked.Should().HaveCount(2).And.Contain((owedFrom, owedTo));
+        runs.State.Resume.Should().BeEmpty();
+
+        runs.Clock.Advance(TimeSpan.FromMinutes(5));
+        await runs.RunAsync();
+        runs.Asked.Should().ContainSingle().Which.Start.Should().Be(runs.Now.AddMinutes(-12));
+    }
+
+    /// <summary>
+    /// The newest history is read first, so a day the source never answers holds back only what is older,
+    /// and each later run asks for that day once, not for the days already read.
+    /// </summary>
+    [Fact]
+    public async Task ScheduledSync_ADayThatDoesNotAnswer_HoldsBackOnlyWhatIsOlder()
+    {
+        var from = new DateTime(2026, 10, 12, 12, 0, 0, DateTimeKind.Utc);
+        var runs = new HistoryRuns { Newest = from.AddMinutes(5) };
+        var dead = from.AddDays(1).AddHours(12);
+        runs.Answers = (start, end) => !(start <= dead && dead < end);
+
+        (await runs.RunAsync()).Success.Should().BeFalse();
+        runs.Stored.Should().OnlyContain(at => at >= from.AddDays(2)).And.HaveCount(4, "two days, the last five minutes and the latest reading");
+
+        runs.Clock.Advance(TimeSpan.FromMinutes(5));
+        (await runs.RunAsync()).Success.Should().BeFalse();
+        runs.Asked.Should().HaveCount(2).And.Contain((from.AddDays(1), from.AddDays(2)));
+
+        runs.Answers = (_, _) => true;
+        runs.Clock.Advance(TimeSpan.FromMinutes(5));
+        (await runs.RunAsync()).Success.Should().BeTrue();
+        runs.Asked.Should().HaveCount(3).And.Contain([(from, from.AddDays(1)), (from.AddDays(1), from.AddDays(2))]);
+        runs.State.Resume.Should().BeEmpty();
+    }
+
+    /// <summary>History that was read but not saved is still owed.</summary>
+    [Fact]
+    public async Task ScheduledSync_OwedHistoryWhoseSaveFailed_IsStillOwed()
+    {
+        var runs = new HistoryRuns { Newest = new DateTime(2026, 10, 16, 6, 0, 0, DateTimeKind.Utc), Answers = (_, _) => false };
+        await runs.RunAsync();
+        var owed = runs.State.Resume.ToDictionary();
+        runs.Answers = (_, _) => true;
+        runs.Saves = false;
+
+        (await runs.RunAsync()).Success.Should().BeFalse();
+
+        owed.Should().HaveCount(2);
+        runs.State.Resume.Should().BeEquivalentTo(owed);
+    }
+
+    /// <summary>
+    /// What is owed is stored before the latest reading. When it cannot be, nothing is published, so the
+    /// resume point stays below the history that failed.
+    /// </summary>
+    [Fact]
+    public async Task ScheduledSync_WhenWhatIsOwedCannotBeStored_PublishesNothing()
+    {
+        var runs = new HistoryRuns
+        {
+            Newest = new DateTime(2026, 10, 16, 6, 0, 0, DateTimeKind.Utc),
+            Answers = (_, _) => false,
+            State = new InMemoryConnectorStateStore { BeforeWrite = _ => throw new TimeoutException("the store is down") },
+        };
+
+        (await runs.RunAsync()).Success.Should().BeFalse();
+
+        runs.Stored.Should().BeEmpty();
+    }
+
+    /// <summary>Eversense serves no more than its history reach, so older history is owed no longer.</summary>
+    [Fact]
+    public async Task ScheduledSync_OwedHistoryOlderThanTheReach_IsDropped()
+    {
+        var runs = new HistoryRuns();
+        runs.Newest = runs.Now.AddMinutes(-5);
+        runs.State.Resume["history-owed-from"] = runs.Now.AddDays(-32);
+        runs.State.Resume["history-owed-to"] = runs.Now.AddDays(-31);
+
+        (await runs.RunAsync()).Success.Should().BeTrue();
+
+        runs.Asked.Should().ContainSingle();
+        runs.State.Resume.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A range someone asks for also stores the latest reading. The stretch between the newest reading
+    /// stored before it and now, which the range did not read, is asked for by the next scheduled run.
+    /// </summary>
+    [Fact]
+    public async Task ARangeInThePast_LeavesTheHistorySinceTheNewestStoredReadingOwed()
+    {
+        var newest = new DateTime(2026, 10, 16, 6, 0, 0, DateTimeKind.Utc);
+        var runs = new HistoryRuns { Newest = newest };
+        var range = new SyncRequest
+        {
+            From = newest.AddDays(-4), To = newest.AddDays(-3), DataTypes = [SyncDataType.Glucose],
+        };
+
+        (await runs.RunAsync(range)).Success.Should().BeTrue();
+        runs.Asked.Should().Equal((range.From!.Value, range.To!.Value));
+        runs.Clock.Advance(TimeSpan.FromMinutes(5));
+        (await runs.RunAsync()).Success.Should().BeTrue();
+
+        runs.Asked.Should().Contain((newest.AddMinutes(-5), new DateTime(2026, 10, 16, 12, 5, 0, DateTimeKind.Utc)));
+        runs.State.Resume.Should().BeEmpty();
+    }
+
+    /// <summary>
     /// Encapsulates all the dependencies needed to construct an EversenseConnectorService for testing.
     /// </summary>
     private sealed class ServiceFixture
     {
-        private readonly FakeHttpHandler _handler;
-
         public EversenseConnectorService Service { get; }
         public FloorProbeService FloorProbe { get; }
         public EversenseConnectorConfiguration Config { get; }
-        public IReadOnlyList<Uri> RequestedUris => [.. _handler.Requests.Select(r => r.Uri!)];
+        public FakeHttpHandler Handler { get; } = new();
+        public IReadOnlyList<Uri> RequestedUris => [.. Handler.Requests.Select(r => r.Uri!)];
 
         public ServiceFixture(
             string? tokenToReturn = "valid-token",
@@ -831,10 +1031,9 @@ public class EversenseConnectorServiceTests
                 Server = server,
             };
 
-            _handler = new FakeHttpHandler();
             foreach (var (path, response) in httpResponses ?? [])
-                _handler.On(path, response);
-            var httpClient = new HttpClient(_handler)
+                Handler.On(path, response);
+            var httpClient = new HttpClient(Handler)
             {
                 BaseAddress = new Uri("https://test.eversensedms.com")
             };

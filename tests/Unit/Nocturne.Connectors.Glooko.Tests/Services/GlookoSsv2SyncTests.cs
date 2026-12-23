@@ -492,6 +492,32 @@ public class GlookoSsv2SyncTests
         cursorStore.Vendor.Should().ContainKey("/api/v2/cgm_devices");
     }
 
+    /// <summary>
+    /// A pump event is counted only when its save succeeded, and a save that failed fails the run. The
+    /// type keeps a count of 0, which says that it was checked.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task Ssv2_PumpEvents_AreCountedOnlyWhenTheirSaveSucceeded(bool lands, int counted)
+    {
+        var publisher = new Mock<IConnectorPublisher> { DefaultValue = DefaultValue.Mock };
+        publisher.Setup(p => p.IsAvailable).Returns(true);
+        publisher.Setup(p => p.Device.PublishDeviceEventsAsync(
+                It.IsAny<IEnumerable<DeviceEvent>>(), It.IsAny<string>(),
+                It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(lands);
+        var handler = new RoutingHandler(path => path.Contains(GlookoConstants.Ssv2PumpEventsPath)
+            ? Json("{\"events\":[{\"guid\":\"pe1\",\"type\":\"reservoir_change\",\"pumpTimestamp\":\"2026-06-01T08:00:00.000Z\"}],\"lastPage\":true}")
+            : Json("{\"lastPage\":true}"));
+
+        var result = await BuildService(handler, new InMemoryConnectorStateStore(), publisher)
+            .SyncDataAsync(DeviceEventsRequest(), Config(), CancellationToken.None);
+
+        result.Success.Should().Be(lands, string.Join("; ", result.Errors));
+        result.ItemsSynced[SyncDataType.DeviceEvents].Should().Be(counted);
+    }
+
     private static SyncRequest DeviceEventsRequest() => new() { DataTypes = [SyncDataType.DeviceEvents] };
 
     private static RoutingHandler DeviceHandler(bool softDeleted)

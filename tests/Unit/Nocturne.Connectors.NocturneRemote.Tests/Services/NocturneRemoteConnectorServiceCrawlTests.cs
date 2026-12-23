@@ -1202,6 +1202,27 @@ public class NocturneRemoteConnectorServiceCrawlTests
     }
 
     /// <summary>
+    /// An activity page with heart rates in it, which the run reads from their own endpoint, counts the
+    /// rest when its save succeeded and nothing when it failed.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task SyncDataAsync_AnActivityPageWithHeartRates_CountsWhatWasSaved(bool lands, int counted)
+    {
+        var handler = new RemoteFakeHandler()
+            .Serve(NocturneRemoteConstants.Activity,
+                RemoteFakeHandler.ActivityPageWithHeartRates("2026-01-03T08:05:00Z", "2026-01-03T08:00:00Z", "2026-01-03T07:55:00Z"));
+        var fixture = new ServiceFixture(handler, activityLands: lands);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Activity, SyncDataType.HeartRate] }, fixture.Config, CancellationToken.None);
+
+        fixture.PublishedActivityBatchSizes.Should().Equal(1);
+        result.ItemsSynced[SyncDataType.Activity].Should().Be(counted);
+    }
+
+    /// <summary>
     /// A merged read stops serving at its window, so a range holding more than that is read again
     /// from its first page under the oldest time served. Every record arrives, none past the cap is
     /// lost, and the crawl records the range as covered only because it read all of it.
@@ -1992,6 +2013,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
             DateTime? latestDeviceStatus = null,
             DateTime? latestActivity = null,
             Action? onDeviceStatusPublished = null,
+            bool activityLands = true,
             TimeProvider? time = null,
             bool glucoseWatermarkFollowsPublishes = false)
         {
@@ -2061,7 +2083,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
                         PublishedActivities.AddRange(records);
                         PublishedActivityBatchSizes.Add(records.Count);
                     })
-                .ReturnsAsync(true);
+                .ReturnsAsync(activityLands);
             metadata
                 .Setup(p => p.GetLatestStateSpanTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(latestStateSpan);
@@ -2221,6 +2243,11 @@ public class NocturneRemoteConnectorServiceCrawlTests
         internal static HttpResponseMessage ActivityPage(int total, params string[] timestamps) =>
             Page(total, timestamps.Select(t =>
                 $$"""{"_id":"{{Guid.NewGuid()}}","mills":{{DateTimeOffset.Parse(t).ToUnixTimeMilliseconds()}},"type":"Walking"}"""));
+
+        /// <summary>A walk at the first of <paramref name="timestamps"/> and a heart rate at each other.</summary>
+        internal static HttpResponseMessage ActivityPageWithHeartRates(params string[] timestamps) =>
+            Page(timestamps.Length, timestamps.Select((t, i) =>
+                $$"""{"_id":"{{Guid.NewGuid()}}","mills":{{DateTimeOffset.Parse(t).ToUnixTimeMilliseconds()}},"type":"{{(i == 0 ? "Walking" : "heartrate")}}"{{(i == 0 ? "" : ",\"bpm\":70")}}}"""));
 
         internal static HttpResponseMessage DeviceStatusPage(params string[] createdAt) =>
             Json("[" + string.Join(",", createdAt.Select(t =>

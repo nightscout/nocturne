@@ -104,6 +104,47 @@ public class LibreConnectorServiceTests
         result.Reason.Should().Be(ConnectorSyncReason.SourceUnreachable);
     }
 
+    private const string Newest = "{\"factoryTimestamp\":\"1/1/2024 12:10:00 AM\",\"valueInMgPerDl\":54,\"trendArrow\":1}";
+    private const string Past = "{\"factoryTimestamp\":\"1/1/2024 12:05:00 AM\",\"valueInMgPerDl\":70,\"trendArrow\":0}";
+
+    /// <summary>
+    /// LibreLinkUp gives the newest reading apart from the graph, and either can be missing: a sensor
+    /// just started has no graph yet. The other is stored all the same.
+    /// </summary>
+    [Theory]
+    [InlineData("\"glucoseMeasurement\":" + Newest, ",\"graphData\":[]", new[] { 54d })]
+    [InlineData("\"glucoseMeasurement\":" + Newest, ",\"graphData\":null", new[] { 54d })]
+    [InlineData("\"glucoseMeasurement\":" + Newest, "", new[] { 54d })]
+    [InlineData("\"glucoseMeasurement\":null", ",\"graphData\":[" + Past + "]", new[] { 70d })]
+    [InlineData("", ",\"graphData\":[" + Past + "]", new[] { 70d })]
+    [InlineData("\"glucoseMeasurement\":null", ",\"graphData\":[]", new double[0])]
+    [InlineData("", "", new double[0])]
+    public async Task SyncDataAsync_TheNewestReadingOrTheGraphIsMissing_StoresTheOther(
+        string newest, string graph, double[] expected)
+    {
+        var fixture = new ServiceFixture(
+            connectionsJson: Connections,
+            graphJson: "{\"data\":{\"connection\":{" + newest + "}" + graph + "}}",
+            clock: new FakeTimeProvider(new DateTimeOffset(2024, 1, 1, 1, 0, 0, TimeSpan.Zero)));
+        List<SensorGlucose> published = [];
+        fixture.Glucose
+            .Setup(g => g.PublishSensorGlucoseAsync(
+                It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<string>(),
+                It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<SensorGlucose>, string, WriteOrigin, CancellationToken>(
+                (records, _, _, _) => published.AddRange(records))
+            .ReturnsAsync(true);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeTrue(string.Join("; ", result.Errors));
+        result.ItemsSynced[SyncDataType.Glucose].Should().Be(expected.Length);
+        published.Select(sg => sg.Mgdl).Should().Equal(expected);
+        if (expected is [54d])
+            published.Single().Direction.Should().Be(GlucoseDirection.SingleDown);
+    }
+
     /// <summary>
     /// A scheduled run with glucose and device events switched off has nothing to fetch, so it
     /// succeeds, publishes nothing and reads no resume point.
