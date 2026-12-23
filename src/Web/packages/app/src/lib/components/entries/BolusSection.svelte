@@ -13,10 +13,12 @@
 
   interface Props {
     bolus: Partial<Bolus>;
+    /** Set for a stored bolus: its update request has no type. */
+    typeLocked?: boolean;
     onRemove?: () => void;
   }
 
-  let { bolus = $bindable(), onRemove }: Props = $props();
+  let { bolus = $bindable(), typeLocked = false, onRemove }: Props = $props();
 
   let showAdvanced = $state(false);
 
@@ -68,6 +70,7 @@
       <Label for="bolus-type">Bolus type</Label>
       <Select.Root
         type="single"
+        disabled={typeLocked}
         value={bolus.bolusType ?? BolusType.Normal}
         onValueChange={(v) => {
           bolus.bolusType = enumValue(BolusType, v) ?? bolus.bolusType;
@@ -84,6 +87,12 @@
       </Select.Root>
     </div>
   </div>
+
+  {#if typeLocked}
+    <p class="text-sm text-muted-foreground">
+      Nocturne cannot save a new type for a stored bolus. You cannot change it here.
+    </p>
+  {/if}
 
   {#if showDuration}
     <div class="grid grid-cols-2 gap-3">

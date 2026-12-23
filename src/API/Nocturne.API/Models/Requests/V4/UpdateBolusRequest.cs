@@ -77,7 +77,9 @@ public class UpdateBolusRequest : IV4RecordHeader
     /// <summary>
     /// Optional reference to a <see cref="PatientInsulin"/>. When provided, the server
     /// resolves it to a <see cref="TreatmentInsulinContext"/> snapshot and overwrites
-    /// <see cref="InsulinType"/> with the insulin's name.
+    /// <see cref="InsulinType"/> with the insulin's name. When it is the id in the stored bolus's
+    /// <see cref="Bolus.InsulinContext"/>, the stored snapshot and the sent <see cref="InsulinType"/> are kept.
+    /// When omitted, the snapshot is cleared.
     /// </summary>
     public Guid? PatientInsulinId { get; set; }
 

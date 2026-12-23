@@ -61,6 +61,16 @@ describe("BolusSection", () => {
     await expect.element(page.getByText("Rate (U/hr)")).toBeVisible();
   });
 
+  it("locks the type and says why when it is told to", async () => {
+    render(BolusSection, { bolus: { bolusType: BolusType.Dual }, typeLocked: true });
+
+    await expect.element(page.getByLabelText("Bolus type")).toHaveTextContent("Dual wave");
+    await expect.element(page.getByLabelText("Bolus type")).toBeDisabled();
+    await expect
+      .element(page.getByText("Nocturne cannot save a new type for a stored bolus."))
+      .toBeVisible();
+  });
+
   it("renders the Advanced collapsible section", async () => {
     render(BolusSection, { bolus: {} });
 

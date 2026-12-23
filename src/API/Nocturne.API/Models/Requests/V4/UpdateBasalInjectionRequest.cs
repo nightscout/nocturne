@@ -39,7 +39,10 @@ public class UpdateBasalInjectionRequest : IV4RecordHeader
     /// supplied, the referenced insulin must exist, carry role <c>Basal</c> or <c>Both</c>, and be
     /// active at <see cref="Timestamp"/>; the server resolves it to a
     /// <see cref="TreatmentInsulinContext"/> snapshot at write time and rejects the request with
-    /// <c>400 Bad Request</c> otherwise. When omitted, no insulin is resolved and the record's
+    /// <c>400 Bad Request</c> otherwise. When it is the id in the stored injection's
+    /// <see cref="BasalInjection.InsulinContext"/>, the stored snapshot is kept instead, and the
+    /// request is refused only when the insulin exists and was not active then. When omitted, no
+    /// insulin is resolved and the record's
     /// <see cref="BasalInjection.InsulinContext"/> is cleared to <c>null</c> — the shape uploader
     /// clients produce when they know nothing about the patient's insulin catalog.
     /// </summary>

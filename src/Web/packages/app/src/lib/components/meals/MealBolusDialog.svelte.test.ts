@@ -32,6 +32,7 @@ vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
   getInsulins: () => remoteQuery(() => []),
 }));
 
+import { STORED_ENTRIES, storedValues } from "#lib/components/entries/stored-entry-fixtures.js";
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import Wrapper from "./meal-bolus-dialog-test-wrapper.svelte";
 
@@ -184,6 +185,19 @@ describe("MealBolusDialog", () => {
         patientInsulinId,
       },
     });
+  });
+
+  it("posts every field of the stored bolus that the update request takes", async () => {
+    mount({ boluses: [STORED_ENTRIES.bolus.record.data] });
+
+    await page.getByRole("button", { name: "Edit bolus" }).click();
+    await expect
+      .element(page.getByText("Nocturne cannot save a new type for a stored bolus."))
+      .toBeVisible();
+    await page.getByRole("button", { name: "Save" }).click();
+
+    await vi.waitFor(() => expect(updateBolus).toHaveBeenCalledOnce());
+    expect(updateBolus.mock.calls[0][0].request).toEqual(storedValues("bolus"));
   });
 
   it("does not offer a bolus on a meal with no correlation id", async () => {

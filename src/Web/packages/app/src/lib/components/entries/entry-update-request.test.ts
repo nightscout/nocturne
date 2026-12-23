@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+import { UpdateBolusRequestSchema } from "@nocturne/api-client/schemas";
+import { KEPT_BY_SERVER, toUpdateRequest } from "./entry-update-request";
+import { ENTRY_KINDS, STORED_ENTRIES, storedValues } from "./stored-entry-fixtures";
+
+const requests: Record<(typeof ENTRY_KINDS)[number], object> = {
+  bolus: toUpdateRequest.bolus(STORED_ENTRIES.bolus.record.data),
+  carbs: toUpdateRequest.carbs(STORED_ENTRIES.carbs.record.data),
+  bgCheck: toUpdateRequest.bgCheck(STORED_ENTRIES.bgCheck.record.data),
+  note: toUpdateRequest.note(STORED_ENTRIES.note.record.data),
+  deviceEvent: toUpdateRequest.deviceEvent(STORED_ENTRIES.deviceEvent.record.data),
+  basalInjection: toUpdateRequest.basalInjection(STORED_ENTRIES.basalInjection.record.data),
+};
+
+describe("the update request of a stored entry", () => {
+  it.each(ENTRY_KINDS)("carries every field the request of a %s takes", (kind) => {
+    const { schema } = STORED_ENTRIES[kind];
+    const kept: readonly string[] = KEPT_BY_SERVER[kind];
+
+    expect([...Object.keys(requests[kind]), ...kept].sort()).toEqual(
+      Object.keys(schema.shape).sort()
+    );
+    expect(requests[kind]).toEqual(storedValues(kind));
+    for (const [field, value] of Object.entries(requests[kind])) {
+      expect(value, field).toBeDefined();
+    }
+    expect(schema.safeParse(requests[kind]).success).toBe(true);
+  });
+
+  it("leaves out what the person cleared", () => {
+    const request = toUpdateRequest.bolus({
+      ...STORED_ENTRIES.bolus.record.data,
+      duration: undefined,
+      insulinType: "",
+    });
+
+    expect(request.duration).toBeUndefined();
+    expect(request.insulinType).toBeUndefined();
+    expect(request.insulin).toBe(2.5);
+  });
+
+  it("carries a snapshot that is linked to no insulin", () => {
+    const unlinked = "00000000-0000-0000-0000-000000000000";
+    const request = toUpdateRequest.bolus({
+      ...STORED_ENTRIES.bolus.record.data,
+      insulinContext: { patientInsulinId: unlinked, dia: 6, peak: 45 },
+    });
+
+    expect(UpdateBolusRequestSchema.parse(request).patientInsulinId).toBe(unlinked);
+  });
+
+  it("does not guess a value the record does not have", () => {
+    const request = toUpdateRequest.bgCheck({ id: "1", mills: 0, glucose: 100 });
+
+    expect(request).toMatchObject({ timestamp: "1970-01-01T00:00:00.000Z", glucose: 100 });
+    expect(request.units).toBeUndefined();
+    expect(request.glucoseType).toBeUndefined();
+    expect(request.utcOffset).toBeUndefined();
+    expect(request.app).toBeUndefined();
+  });
+});

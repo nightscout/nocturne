@@ -5,6 +5,8 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import BolusFormFields from "#lib/components/treatments/edit-dialog/BolusFormFields.svelte";
+  import RequestFields from "#lib/components/entries/RequestFields.svelte";
+  import { toUpdateRequest } from "#lib/components/entries/entry-update-request.js";
   import * as patientRemote from "#lib/api/generated/patientRecords.generated.remote.js";
   import {
     create as createBolusForm,
@@ -173,31 +175,19 @@
   >
     {#if editingBolus?.id}
       <input {...updateBolusForm.fields.id.as("hidden", editingBolus.id)} />
-      {#if editingBolus.timestamp}
-        <input {...updateBolusForm.fields.request.timestamp.as("hidden", editingBolus.timestamp)} />
-      {/if}
-      <input {...updateBolusForm.fields.request.insulin.as("hidden", editForm.insulin ?? 0)} />
-      <input {...updateBolusForm.fields.request.automatic.as("hidden", editForm.automatic)} />
-      {#if editForm.programmed != null}
-        <input {...updateBolusForm.fields.request.programmed.as("hidden", editForm.programmed)} />
-      {/if}
-      {#if editForm.delivered != null}
-        <input {...updateBolusForm.fields.request.delivered.as("hidden", editForm.delivered)} />
-      {/if}
-      {#if editForm.duration != null}
-        <input {...updateBolusForm.fields.request.duration.as("hidden", editForm.duration)} />
-      {/if}
-      {#if editForm.insulinType}
-        <input {...updateBolusForm.fields.request.insulinType.as("hidden", editForm.insulinType)} />
-      {/if}
-      {#if editForm.patientInsulinId}
-        <input
-          {...updateBolusForm.fields.request.patientInsulinId.as(
-            "hidden",
-            editForm.patientInsulinId
-          )}
-        />
-      {/if}
+      <RequestFields
+        fields={updateBolusForm.fields.request}
+        request={toUpdateRequest.bolus({
+          ...editingBolus,
+          insulin: editForm.insulin ?? 0,
+          programmed: editForm.programmed,
+          delivered: editForm.delivered,
+          duration: editForm.duration,
+          automatic: editForm.automatic,
+          insulinType: editForm.insulinType,
+          insulinContext: { patientInsulinId: editForm.patientInsulinId },
+        })}
+      />
     {:else}
       <input
         {...createBolusForm.fields.timestamp.as(
@@ -346,7 +336,7 @@
       {/if}
     {:else}
       <div class="space-y-4">
-        <BolusFormFields bind:form={editForm} {patientInsulins} />
+        <BolusFormFields bind:form={editForm} {patientInsulins} typeLocked={editingBolus != null} />
       </div>
 
       <div class="flex justify-end gap-2 pt-4">

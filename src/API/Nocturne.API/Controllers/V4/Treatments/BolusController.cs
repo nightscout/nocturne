@@ -23,7 +23,9 @@ namespace Nocturne.API.Controllers.V4.Treatments;
 /// <see cref="V4RecordBase.LegacyId"/>, <see cref="V4RecordBase.CreatedAt"/>, <see cref="Bolus.PumpRecordId"/>,
 /// <see cref="Bolus.DeviceId"/>, and <see cref="V4RecordBase.AdditionalProperties"/>) are preserved from the
 /// existing record. <see cref="V4RecordBase.CorrelationId"/> falls back to the existing value if the request
-/// does not supply one.
+/// does not supply one. A request that names the insulin the bolus is stored with keeps the stored
+/// <see cref="Bolus.InsulinContext"/>, as <see cref="TreatmentInsulinContext"/> requires, also when that insulin
+/// is deleted or the snapshot is linked to none (the empty GUID); a request without an insulin clears it.
 /// </remarks>
 /// <seealso cref="IBolusRepository"/>
 /// <seealso cref="Bolus"/>
@@ -81,7 +83,11 @@ public class BolusController(
     protected override async Task<ObjectResult?> OnBeforeUpdateAsync(
         Bolus model, UpdateBolusRequest request, Bolus existing, CancellationToken ct)
     {
-        await EnrichInsulinContextAsync(model, request.PatientInsulinId, ct);
+        if (existing.InsulinContext is { } stored && stored.PatientInsulinId == request.PatientInsulinId)
+            model.InsulinContext = stored;
+        else
+            await EnrichInsulinContextAsync(model, request.PatientInsulinId, ct);
+
         return await ApplyAttributionAsync(model, request.PatientDeviceId, existing.PatientDeviceId, ct);
     }
 

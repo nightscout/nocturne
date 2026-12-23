@@ -5,11 +5,12 @@
  * rejected) and expect an ISO `timestamp` rather than `mills` — so the shaping happens here, once,
  * in one place.
  */
+import { toUpdateRequest } from "#lib/components/entries/entry-update-request.js";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
 
 const APP = "Nocturne Web";
 
-/** Fields shared by every v4 request DTO. */
+/** Fields shared by every v4 create request. */
 function common(data: EntryRecord["data"]) {
   const mills = data.mills ?? Date.now();
   return {
@@ -105,116 +106,25 @@ export function toCreateEntryInput(record: EntryRecord) {
   }
 }
 
-/**
- * Provenance/dedup metadata to carry across an update. The V4 update endpoints replace the record
- * from the request body, so omitting these would blank out the originating device/source on records
- * that came from a connector.
- */
-function preserved(data: EntryRecord["data"]) {
-  return {
-    device: data.device || undefined,
-    dataSource: data.dataSource || undefined,
-  };
-}
-
 /** Build the `{ kind, id, data }` payload for `updateEntry`. */
 export function toUpdateEntryInput(record: EntryRecord) {
   const id = record.data.id ?? "";
   switch (record.kind) {
-    case "bolus": {
-      const d = record.data;
-      // UpdateBolusRequest intentionally omits bolusType (delivery pattern is
-      // immutable once recorded), so it is not carried over.
-      return {
-        kind: "bolus" as const,
-        id,
-        data: {
-          ...common(d),
-          ...preserved(d),
-          insulin: d.insulin,
-          programmed: d.programmed,
-          delivered: d.delivered,
-          duration: d.duration,
-          automatic: d.automatic,
-          insulinType: d.insulinType || undefined,
-          patientInsulinId: d.insulinContext?.patientInsulinId,
-          unabsorbed: d.unabsorbed,
-          bolusCalculationId: d.bolusCalculationId,
-          apsSnapshotId: d.apsSnapshotId,
-          correlationId: d.correlationId,
-        },
-      };
-    }
-    case "carbs": {
-      const d = record.data;
-      return {
-        kind: "carbs" as const,
-        id,
-        data: {
-          ...common(d),
-          ...preserved(d),
-          carbs: d.carbs,
-          carbTime: d.carbTime,
-          absorptionTime: d.absorptionTime,
-          correlationId: d.correlationId,
-        },
-      };
-    }
-    case "bgCheck": {
-      const d = record.data;
-      return {
-        kind: "bgCheck" as const,
-        id,
-        data: {
-          ...common(d),
-          ...preserved(d),
-          glucose: d.glucose,
-          units: d.units,
-          glucoseType: d.glucoseType,
-        },
-      };
-    }
-    case "note": {
-      const d = record.data;
-      return {
-        kind: "note" as const,
-        id,
-        data: {
-          ...common(d),
-          ...preserved(d),
-          text: d.text || undefined,
-          eventType: d.eventType || undefined,
-          isAnnouncement: d.isAnnouncement,
-        },
-      };
-    }
-    case "deviceEvent": {
-      const d = record.data;
-      return {
-        kind: "deviceEvent" as const,
-        id,
-        data: {
-          ...common(d),
-          ...preserved(d),
-          eventType: d.eventType,
-          notes: d.notes || undefined,
-        },
-      };
-    }
-    case "basalInjection": {
-      const d = record.data;
+    case "bolus":
+      return { kind: "bolus" as const, id, data: toUpdateRequest.bolus(record.data) };
+    case "carbs":
+      return { kind: "carbs" as const, id, data: toUpdateRequest.carbs(record.data) };
+    case "bgCheck":
+      return { kind: "bgCheck" as const, id, data: toUpdateRequest.bgCheck(record.data) };
+    case "note":
+      return { kind: "note" as const, id, data: toUpdateRequest.note(record.data) };
+    case "deviceEvent":
+      return { kind: "deviceEvent" as const, id, data: toUpdateRequest.deviceEvent(record.data) };
+    case "basalInjection":
       return {
         kind: "basalInjection" as const,
         id,
-        data: {
-          ...common(d),
-          ...preserved(d),
-          patientInsulinId: d.insulinContext?.patientInsulinId,
-          units: d.units,
-          notes: d.notes || undefined,
-          correlationId: d.correlationId,
-        },
+        data: toUpdateRequest.basalInjection(record.data),
       };
-    }
   }
 }
