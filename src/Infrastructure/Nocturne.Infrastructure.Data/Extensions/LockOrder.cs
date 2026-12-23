@@ -247,6 +247,8 @@ internal sealed class LockOrderLogging(ILogger logger) : IDbContextOptionsExtens
 
         public override bool ShouldUseSameServiceProvider(DbContextOptionsExtensionInfo other) => other is ExtensionInfo;
 
-        public override void PopulateDebugInfo(IDictionary<string, string> debugInfo) { }
+        /// <summary>EF keeps a provider of its own for options with this extension, so its debug information says so.</summary>
+        public override void PopulateDebugInfo(IDictionary<string, string> debugInfo) =>
+            debugInfo[$"Nocturne:{nameof(LockOrder.LogLocksOutOfOrder)}"] = "1";
     }
 }
