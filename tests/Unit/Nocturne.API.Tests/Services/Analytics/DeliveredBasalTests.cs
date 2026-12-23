@@ -119,6 +119,31 @@ public class DeliveredBasalTests
     }
 
     [Fact]
+    public async Task WithNoPumpRecordAndNoSchedule_NoScheduleIsCalledMissing()
+    {
+        var basal = await DeliverAsync(Records(24), Known());
+
+        basal.UncountedTime.Should().Be(TimeSpan.FromHours(24));
+        basal.ScheduleMissingHours.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task WithAScheduleForPartOfTheTimeAndNoPumpRecord_TheRestIsMissingIt()
+    {
+        var basal = await DeliverAsync(Records(24), Known(Schedule(0, 20, 1.0)));
+
+        basal.ScheduleMissingHours.Should().Be(4);
+    }
+
+    [Fact]
+    public async Task WithOnlyASuspensionAndNoSchedule_TheRestIsMissingIt()
+    {
+        var basal = await DeliverAsync(Records(6, suspensions: PumpSuspensions.Of([Suspension(4, 5)])), Known());
+
+        basal.ScheduleMissingHours.Should().Be(5);
+    }
+
+    [Fact]
     public async Task AScheduleThatMayNotBeRead_IsNotCalledMissing()
     {
         var basal = await DeliverAsync(Records(6, [Temp(0, 1, 3.0)]), BasalScheduleAccess.NotReadable);

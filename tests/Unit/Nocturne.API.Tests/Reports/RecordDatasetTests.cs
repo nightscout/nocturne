@@ -438,6 +438,7 @@ public class RecordDatasetTests
         layer.Rows.Select(r => r["delivered"]).Should().Equal(0.8, null, 1.5);
         layer.Summary.Should().Contain("Delivered rate from 0.8 to 1.5 U/h.")
             .And.Contain("Unknown marks time with no basal schedule and no pump record.");
+        layer.Summary.Should().Contain("Rate changes: 2.");
         layer.Facts.Single(f => f.Label == "Lowest delivered").Value.Should().Be("0.8");
     }
 

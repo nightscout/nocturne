@@ -1,8 +1,20 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Window } from "happy-dom";
 import { transformChartData } from "@nocturne/charts/core";
 import { PLOT_SIZE_COOKIE } from "#lib/components/dashboard/glucose-chart/plot-size.js";
 import { renderPlotSnapshot } from "./plot-snapshot";
+
+// The server renders the plot outside a SvelteKit page, where reading `page` throws.
+vi.mock("$app/state", () => ({
+  page: new Proxy(
+    {},
+    {
+      get: () => {
+        throw new TypeError("page is read outside a SvelteKit render");
+      },
+    }
+  ),
+}));
 
 const now = Date.UTC(2026, 9, 26, 12, 0, 0);
 

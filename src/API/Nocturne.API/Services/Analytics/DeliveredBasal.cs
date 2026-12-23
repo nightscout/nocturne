@@ -102,7 +102,7 @@ public sealed class BasalRecords
         var needsSchedule = leftToSchedule.Union(rateNotRecorded);
         var profile = needsSchedule.IsEmpty ? null : await schedule.ReadAsync(ct);
         List<TempBasal> fill = profile is null ? [] : Fill(leftToSchedule, profile);
-        var withoutSchedule = profile is null
+        var withoutSchedule = profile is null || (profile.Segments.Count == 0 && !HoldsAPumpRecord)
             ? IntervalSet.Empty
             : needsSchedule.Subtract(IntervalSet.Of(profile.Segments.Select(s => new MillsInterval(s.StartMills, s.EndMills))));
 
@@ -118,6 +118,10 @@ public sealed class BasalRecords
             [.. Doses().Order()],
             scheduleRead: profile is not null);
     }
+
+    /// <summary>Whether a record read shows a pump: a person on none has no basal schedule to miss.</summary>
+    private bool HoldsAPumpRecord =>
+        _temps.Count > 0 || _algorithmBoluses.Count > 0 || Suspensions.RecordedChanges.Any();
 
     /// <summary>
     /// When the basal was injections, and when no record tells what it was. The rest of the window is a pump's, which
@@ -269,7 +273,8 @@ public sealed class DeliveredBasal
 
     /// <summary>
     /// How many hours of <c>[fromMills, toMills)</c> had basal only a schedule could tell, and no schedule in force, to
-    /// one decimal. Zero when the schedule was not read: the caller cannot tell whether there is one.
+    /// one decimal. Zero when the schedule was not read, since the caller cannot tell whether there is one, and when
+    /// neither a pump record nor a schedule was found, since the person may have no pump.
     /// </summary>
     public double ScheduleMissingHoursWithin(long fromMills, long toMills) =>
         HoursOf(_withoutSchedule.Intersect(IntervalSet.Of(fromMills, toMills)));

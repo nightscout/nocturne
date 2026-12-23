@@ -74,7 +74,7 @@ internal sealed class BasalDeliveryDataset : ReportDataset<BasalDeliveryParamete
         if (series.All(p => p.Rate is null))
             series = [];
         if (series.Count > 0)
-            request.ReadLog.Record(ReportReadCategory.Treatments, series.Count);
+            request.ReadLog.Record(ReportReadCategory.Treatments, series.Count(p => p.Rate is not null));
 
         // The series is built on the profile's schedule whatever the token holds (a scheduled or
         // inferred row's delivered rate is the schedule's), so the profile is read in every case.
@@ -102,7 +102,7 @@ internal sealed class BasalDeliveryDataset : ReportDataset<BasalDeliveryParamete
                 : "Changes by origin: " + string.Join(", ", series.GroupBy(p => p.Origin).OrderByDescending(g => g.Count())
                     .Select(g => $"{g.Key} {g.Count()}")) + ".",
             SentenceAbout = series.Count == 0 ? null : ["delivered"],
-            Context = $"{ReportFacts.Window(request.From, request.To, request.Clock)}. {ReportFacts.Plural(series.Count, "rate change")}.",
+            Context = $"{ReportFacts.Window(request.From, request.To, request.Clock)}. {ReportFacts.Plural(series.Count(p => p.Rate is not null), "rate change")}.",
             Omitted = omitted,
             Resolution = new ReportResolution(1, interval, series.Count, rows.Count, rows.Count < series.Count),
         };
@@ -164,7 +164,7 @@ internal sealed class BasalDeliveryDataset : ReportDataset<BasalDeliveryParamete
         else
         {
             var rates = series.Select(p => p.Rate).OfType<double>().ToList();
-            lines.Add($"Rate changes: {series.Count}. Delivered rate from {N(rates.Min())} to {N(rates.Max())} U/h.");
+            lines.Add($"Rate changes: {rates.Count}. Delivered rate from {N(rates.Min())} to {N(rates.Max())} U/h.");
             var scheduled = series.Where(p => p.ScheduledRate is not null).Select(p => p.ScheduledRate!.Value).ToList();
             if (therapy && scheduled.Count > 0)
             {

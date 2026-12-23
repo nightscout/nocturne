@@ -3,7 +3,6 @@
   preferences and print state, so a page composing its own tracks passes only the data.
 -->
 <script lang="ts">
-  import { page } from "$app/state";
   import type { ComponentProps } from "svelte";
   import { GlucoseChartShell, type ChartDataView } from "@nocturne/charts";
   import {
@@ -20,12 +19,17 @@
     ComponentProps<typeof GlucoseChartShell>,
     "view" | "glucoseUnits" | "labels" | "format" | "printing"
   > & {
+    /**
+     * The chart is on a public share. The server renders this outside the app, so it cannot read
+     * it.
+     */
+    shared?: boolean;
     engine: ChartDataView;
     /** Units the chart's glucose values are written in. Unset means the viewer's preference. */
     glucoseUnits?: GlucoseUnits;
   };
 
-  let { engine, glucoseUnits, rangePalette, ...rest }: Props = $props();
+  let { engine, glucoseUnits, rangePalette, shared, ...rest }: Props = $props();
 
   const print = new PrintMode();
   const units = $derived(glucoseUnits ?? glucoseUnitsPreference.current);
@@ -36,7 +40,7 @@
   view={engine}
   glucoseUnits={units}
   rangePalette={rangePalette ?? glucoseRangePalette.current}
-  labels={glucoseChartLabels(!!page.data.isShareHost)}
+  labels={glucoseChartLabels(shared)}
   format={chartFormat()}
   printing={print.active}
   {...rest}

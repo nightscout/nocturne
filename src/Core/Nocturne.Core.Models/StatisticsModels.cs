@@ -1854,7 +1854,8 @@ public class InsulinDeliveryStatistics
 
     /// <summary>
     /// Hours whose basal could only come from the basal schedule, where no schedule is in force, to one decimal.
-    /// <see cref="TotalBasal"/> leaves them out. Zero when the caller may not read the schedule.
+    /// <see cref="TotalBasal"/> leaves them out. Zero when the caller may not read the schedule, or when neither a
+    /// pump record nor a schedule was found.
     /// </summary>
     public double BasalScheduleMissingHours { get; set; }
 

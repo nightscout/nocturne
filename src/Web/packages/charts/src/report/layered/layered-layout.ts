@@ -541,7 +541,6 @@ export function layerColor(layer: ReportLayer): string {
 type XPixel = (raw: number) => number;
 type YPixel = (value: number) => number;
 
-/** A line through the rows' values of one field, in pixels, a step field drawn as steps. */
 /**
  * The rows of a step field with each run closed where the row after it has no value: a step is
  * drawn only towards a following point of its own run, so without this the last value before a gap
@@ -561,6 +560,7 @@ function closedRuns(
   });
 }
 
+/** A line through the rows' values of one field, in pixels, a step field drawn as steps. */
 export function linePath(
   rows: readonly ReportRow[],
   xName: string,
