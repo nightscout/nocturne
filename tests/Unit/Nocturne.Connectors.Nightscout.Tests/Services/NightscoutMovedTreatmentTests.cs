@@ -135,18 +135,52 @@ public class NightscoutMovedTreatmentTests
         harness.Deleted.Should().BeEmpty();
     }
 
-    /// <summary>The crawl reads the new time and stores the document under its own <c>_id</c>, so the old row is one too many.</summary>
+    /// <summary>
+    /// The crawl reads the new time and stores the document under its own <c>_id</c>. The row under the key takes the
+    /// new time and the crawl's copy goes, since the store resolves the hash to the key from then on.
+    /// </summary>
     [Fact]
-    public async Task A_row_named_by_a_hash_goes_when_the_crawl_stored_its_moved_treatment_under_its_own_id()
+    public async Task A_treatment_the_crawl_stored_under_its_own_id_goes_once_the_row_its_hash_names_has_moved()
     {
         var harness = new Harness();
         harness.AddHashed(StoredAt.AddHours(40));
 
         await harness.SyncAsync();
 
-        harness.Store.Keys.Should().BeEquivalentTo(Canary, HashedUpstreamId);
-        harness.Store[HashedUpstreamId].Should().Be(StoredAt.UtcDateTime.AddHours(40));
-        harness.Deleted.Should().Equal(HashedKey);
+        harness.Store.Keys.Should().BeEquivalentTo(Canary, HashedKey);
+        harness.Store[HashedKey].Should().Be(StoredAt.UtcDateTime.AddHours(40));
+        harness.Deleted.Should().Equal(HashedUpstreamId);
+    }
+
+    [Fact]
+    public async Task The_copy_of_a_row_named_by_a_hash_stays_while_the_store_refuses_the_move()
+    {
+        var harness = new Harness { Refuses = HashedKey };
+        harness.AddHashed(StoredAt.AddHours(40));
+
+        (await harness.SyncAsync()).Success.Should().BeFalse();
+        harness.Store.Keys.Should().BeEquivalentTo(Canary, HashedKey, HashedUpstreamId);
+        harness.Store[HashedKey].Should().Be(StoredAt.UtcDateTime);
+        harness.Deleted.Should().BeEmpty();
+
+        harness.Refuses = null;
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+        harness.Store.Keys.Should().BeEquivalentTo(Canary, HashedKey);
+        harness.Store[HashedKey].Should().Be(StoredAt.UtcDateTime.AddHours(40));
+    }
+
+    /// <summary>A publish can succeed and write nothing, as for a row stored without a fingerprint.</summary>
+    [Fact]
+    public async Task The_copy_of_a_row_named_by_a_hash_stays_when_the_publish_did_not_move_the_row()
+    {
+        var harness = new Harness { LeavesAsStored = HashedKey };
+        harness.AddHashed(StoredAt.AddHours(40));
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Store[HashedKey].Should().Be(StoredAt.UtcDateTime);
+        harness.Store.Should().ContainKey(HashedUpstreamId);
+        harness.Deleted.Should().BeEmpty();
     }
 
     /// <summary>A find by <c>_id</c> also serves a document with no time to read, which a publish would date now.</summary>
@@ -333,6 +367,9 @@ public class NightscoutMovedTreatmentTests
         /// <summary>The id of the treatment the store refuses.</summary>
         public string? Refuses { get; set; }
 
+        /// <summary>The id of the treatment the store accepts and does not write.</summary>
+        public string? LeavesAsStored { get; init; }
+
         /// <summary>A treatment of two hours ago that the source and the store both hold.</summary>
         public void AddBoth(string id, bool asObjectId = true)
         {
@@ -366,7 +403,7 @@ public class NightscoutMovedTreatmentTests
             if (treatments.Any(t => t.Id == Refuses))
                 return false;
 
-            foreach (var treatment in treatments)
+            foreach (var treatment in treatments.Where(t => t.Id != LeavesAsStored))
             {
                 var id = treatment.UpstreamIdentifier is { } key && Store.ContainsKey(key) ? key : treatment.Id!;
                 var at = DateTimeOffset.Parse(treatment.CreatedAt!, CultureInfo.InvariantCulture).UtcDateTime;

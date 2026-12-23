@@ -1085,7 +1085,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     ///     <see cref="IMetadataPublisher.PublishRecentActivityAsync"/>). Nightscout's v1 API hard-deletes and
     ///     leaves no tombstone to page for. Stored rows the read did not return are therefore deleted
     ///     once the source confirms them gone (<see cref="DeleteGoneUpstreamAsync"/>), and a treatment it holds
-    ///     at another time is published at that time (<see cref="FoundUpstreamAsync"/>).
+    ///     at another time is published at that time (<see cref="FoundUpstream"/>).
     /// </summary>
     /// <param name="crawledFrom">The crawl's own lower bound; it already published what lies above.</param>
     /// <param name="held">What the crawl held back (<see cref="CrawledPublish{T}.Held"/>).</param>
@@ -1115,15 +1115,16 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             source, recent.WindowStart, recent.Served, recent.Unreadable, kept, stillHeld, cancellationToken);
 
         string[] named = [.. stillHeld, .. kept.Where(k => stillHeld.Contains(k.Id)).Select(k => k.SourceId)];
-        var found = await FoundUpstreamAsync(source, named, recent.Copies, cancellationToken);
+        var found = FoundUpstream(source, named, recent.Copies);
         // Both read the source's ids, which what follows rewrites.
         CountUnreadDoses([.. found.Where(t => t.UnreadDoses != UnreadDoses.None)], "FollowMovedTreatments");
         var readable = found.Where(t => t.UnreadDoses == UnreadDoses.None)
             .Select(t => LegacyIdCase.Stored(t.Id)!).ToHashSet(StringComparer.Ordinal);
-        PointAtHashedRows(found, named);
+        var pointed = PointAtHashedRows(found, named);
         var followed = await PublishRecentAsync(found, config, cancellationToken);
         if (followed.Success)
         {
+            await DeleteCopiesOfHashedRowsAsync(source, pointed, cancellationToken);
             var until = Clock.GetUtcNow().UtcDateTime + LookUpAgainAfter;
             foreach (var id in stillHeld)
                 _lookups.Remember(LookupSource, id, until);
@@ -1162,7 +1163,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     {
         /// <summary>
         ///     The treatments the lookups served, those of a canary and of a source that ignored the find among them
-        ///     (<see cref="FoundUpstreamAsync"/>). Empty for every other collection.
+        ///     (<see cref="FoundUpstream"/>). Empty for every other collection.
         /// </summary>
         public List<Treatment> Found { get; init; } = [];
     }
@@ -1170,12 +1171,9 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     private GoneUpstream TreatmentsGoneUpstream(IConnectorPublisher publisher)
     {
         var found = new List<Treatment>();
-        Task<IReadOnlyDictionary<string, DateTime>> StoredAsync(DateTime from, DateTime to, CancellationToken ct) =>
-            publisher.Treatments.GetStoredTreatmentIdsAsync(ConnectorSource, from, to, ct);
-
         return new GoneUpstream(
             "treatments",
-            StoredAsync,
+            (from, to, ct) => publisher.Treatments.GetStoredTreatmentIdsAsync(ConnectorSource, from, to, ct),
             _ => true,
             async (id, at, ct) =>
             {
@@ -1190,7 +1188,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                 found.AddRange(copies);
                 return copies.Count > 0 || mayHold;
             },
-            (ids, held, ct) => FindMovedTreatmentsAsync(StoredAsync, ids, found, held, ct))
+            (ids, held, ct) => FindTreatmentsAtAnyDateAsync(ids, found, held, ct))
         {
             Found = found,
         };

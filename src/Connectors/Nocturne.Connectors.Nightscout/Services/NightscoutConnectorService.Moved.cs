@@ -47,40 +47,6 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     }
 
     /// <summary>
-    ///     <see cref="FindTreatmentsAtAnyDateAsync"/>, where a treatment this source stores under its own <c>_id</c> as
-    ///     well does not hold the row it names by a hash. The crawl stores a treatment so when it moved further than the
-    ///     store resolves a hash, and the row left at the old time would show its doses twice. One with an unread dose
-    ///     holds the row, which can be the only copy of that dose.
-    /// </summary>
-    private async Task FindMovedTreatmentsAsync(
-        Func<DateTime, DateTime, CancellationToken, Task<IReadOnlyDictionary<string, DateTime>>> storedAsync,
-        IReadOnlyCollection<string> ids, List<Treatment> found, ISet<string> held, CancellationToken cancellationToken)
-    {
-        await FindTreatmentsAtAnyDateAsync(ids, found, held, cancellationToken);
-
-        foreach (var id in ids)
-        {
-            var holding = found.Where(t => Names(t, id)).ToList();
-            var storedTwice = holding.Count > 0
-                && holding.All(t => NamesByHash(t, id) && t.UnreadDoses == UnreadDoses.None);
-            foreach (var treatment in holding)
-                storedTwice = storedTwice && await IsStoredUnderOwnIdAsync(storedAsync, treatment, cancellationToken);
-
-            if (storedTwice)
-                held.Remove(id);
-        }
-    }
-
-    /// <summary>Whether this source stores <paramref name="treatment"/> at its time under the <c>_id</c> it was served with.</summary>
-    private static async Task<bool> IsStoredUnderOwnIdAsync(
-        Func<DateTime, DateTime, CancellationToken, Task<IReadOnlyDictionary<string, DateTime>>> storedAsync,
-        Treatment treatment, CancellationToken cancellationToken) =>
-        treatment.Id is { Length: > 0 } id
-        && TreatmentTime(treatment) is { } at
-        && (await storedAsync(at - ReconcileReadMargin, at + ReconcileReadMargin, cancellationToken))
-            .ContainsKey(LegacyIdCase.Stored(id)!);
-
-    /// <summary>
     ///     The documents stored under one of <paramref name="ids"/> as a string <c>_id</c>, at whatever time.
     ///     <c>[$in]</c> matches a string on every release, except a 24-hex one on 15.0.7 and 15.0.8, which cast it.
     /// </summary>
@@ -110,15 +76,12 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     ///     The documents the lookups of <paramref name="gone"/> served that are stored under one of <paramref name="ids"/>, for the
     ///     recent publish: the source holds each, but not where the window's read would have served it. Published, a
     ///     moved one takes its rows to its new time. One that did not change is not written. One with no time that can be
-    ///     read is left out, since the publish would date it now, and so is one that names its row by a hash and is
-    ///     stored under its own <c>_id</c> as well.
+    ///     read is left out, since the publish would date it now.
     /// </summary>
     /// <param name="gone">The delete pass, with what its lookups served (<see cref="GoneUpstream.Found"/>).</param>
     /// <param name="ids">The ids looked up and held.</param>
     /// <param name="served">The copies of the window's read.</param>
-    /// <param name="cancellationToken">Cancels the reads of the store.</param>
-    private async Task<List<Treatment>> FoundUpstreamAsync(
-        GoneUpstream gone, IReadOnlyCollection<string> ids, IdentifierCopies? served, CancellationToken cancellationToken)
+    private List<Treatment> FoundUpstream(GoneUpstream gone, IReadOnlyCollection<string> ids, IdentifierCopies? served)
     {
         var named = gone.Found
             .Where(t => t.Id is { Length: > 0 } && ids.Any(id => Names(t, id)))
@@ -128,29 +91,65 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         copies.Read(named);
         named.RemoveAll(t => TreatmentTime(t) is null || copies.Shadows(t) || served?.Shadows(t) == true);
 
-        var publish = new List<Treatment>();
         foreach (var treatment in named)
-        {
-            if (ids.Any(id => NamesByHash(treatment, id)) && await IsStoredUnderOwnIdAsync(gone.StoredAsync, treatment, cancellationToken))
-                continue;
-
             treatment.DataSource = ConnectorSource;
-            publish.Add(treatment);
-        }
-
-        return publish;
+        return named;
     }
+
+    /// <summary>A document published under the <paramref name="Key"/> of the row it names by a hash.</summary>
+    /// <param name="Key">The id of the row.</param>
+    /// <param name="OwnId">The document's own <c>_id</c>, as a row would be stored under it.</param>
+    /// <param name="At">The document's time.</param>
+    private readonly record struct HashedRow(string Key, string OwnId, DateTime At);
 
     /// <summary>
     ///     Gives each of <paramref name="found"/> that names its row by a hash the id of that row. The store resolves a
     ///     hash only among the rows timed near the document, so it would store one that moved further a second time.
     /// </summary>
-    private static void PointAtHashedRows(IReadOnlyList<Treatment> found, IReadOnlyCollection<string> ids)
+    /// <returns>The documents given another id.</returns>
+    private static List<HashedRow> PointAtHashedRows(IReadOnlyList<Treatment> found, IReadOnlyCollection<string> ids)
     {
+        var pointed = new List<HashedRow>();
         foreach (var treatment in found)
         {
-            if (ids.FirstOrDefault(id => NamesByHash(treatment, id)) is { } stored)
-                treatment.Id = stored;
+            if (ids.FirstOrDefault(id => NamesByHash(treatment, id)) is not { } key || TreatmentTime(treatment) is not { } at)
+                continue;
+
+            pointed.Add(new HashedRow(key, LegacyIdCase.Stored(treatment.Id)!, at));
+            treatment.Id = key;
         }
+
+        return pointed;
+    }
+
+    /// <summary>
+    ///     Deletes what the crawl stored under a document's own <c>_id</c> before the document was published under the
+    ///     key of its row. The row under the key stays, since that is what the store resolves the hash to from then on,
+    ///     from a deleted row as well. The publish does not say what it wrote, so a copy goes only while the store holds
+    ///     a row under the key at the time of the copy.
+    /// </summary>
+    /// <remarks>
+    ///     A copy is looked for within <see cref="ReconcileReadMargin"/> of the document's <c>created_at</c>. One the
+    ///     store dated by another field, further away than that, is not found and stays.
+    /// </remarks>
+    private async Task DeleteCopiesOfHashedRowsAsync(
+        GoneUpstream gone, IReadOnlyList<HashedRow> pointed, CancellationToken cancellationToken)
+    {
+        var copies = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (key, ownId, at) in pointed)
+        {
+            var around = await gone.StoredAsync(at - ReconcileReadMargin, at + ReconcileReadMargin, cancellationToken);
+            if (around.TryGetValue(ownId, out var copyAt)
+                && (await gone.StoredAsync(copyAt, copyAt, cancellationToken)).ContainsKey(key))
+                copies.Add(ownId);
+        }
+
+        if (copies.Count == 0)
+            return;
+
+        var deleted = await gone.DeleteAsync(copies, cancellationToken);
+        _logger.LogInformation(
+            "[{ConnectorSource}] Deleted {Records} records of {Copies} {Collection} that were stored a second time",
+            ConnectorSource, deleted, copies.Count, gone.Collection);
     }
 }
