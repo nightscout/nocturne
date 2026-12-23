@@ -754,9 +754,8 @@ public abstract class BaseV3Controller<T> : ControllerBase
     /// NIGHTSCOUT-COMPAT: Nightscout 15.0.9 checks each of these.
     /// <list type="bullet">
     /// <item>Its create always stores <c>date</c> and <c>utcOffset</c>, so its update compares them with stored
-    /// values. Food keeps neither, so a faithful check would refuse every v3 food PUT. A settings document
-    /// Nocturne took without them, as its create does not require them, takes a first one, as a document
-    /// without <c>app</c> or <c>device</c> does.</item>
+    /// values. A settings document Nocturne wrote itself without them, and a food stored before it kept them, take a
+    /// first one, as a document without <c>app</c> or <c>device</c> does.</item>
     /// <item>A profile that matched a create holds no <c>date</c> or <c>utcOffset</c> it can be compared on
     /// (<see cref="TakesFirstUploadTime"/>).</item>
     /// <item>An <c>eventType</c> sent for a stored Temp Basal is not refused: the update is answered as a
@@ -766,8 +765,8 @@ public abstract class BaseV3Controller<T> : ControllerBase
     private static bool IsUnchecked(V3Collection collection, string field, bool holds, JsonObject stored, bool deduplication) =>
         field switch
         {
-            "date" or "utcOffset" => collection == V3Collection.Food
-                || (!holds && (collection == V3Collection.Settings || TakesFirstUploadTime(collection, deduplication))),
+            "date" or "utcOffset" => !holds
+                && (collection == V3Collection.Settings || TakesFirstUploadTime(collection, deduplication)),
             "eventType" => collection == V3Collection.Treatments && StringOf(stored["eventType"]) == "Temp Basal",
             _ => false,
         };
@@ -780,10 +779,10 @@ public abstract class BaseV3Controller<T> : ControllerBase
     /// NIGHTSCOUT-COMPAT: Nightscout stores a document's <c>date</c> and <c>utcOffset</c> when it is created, from
     /// the <c>created_at</c> its client sent. A profile is served the time its row was written as its
     /// <c>created_at</c>, so a date read from that matches no upload, and a client posting the same profile again
-    /// without a <c>date</c> would be refused for it.
+    /// without a <c>date</c> would be refused for it. A food stored with no date is served such a <c>created_at</c> too.
     /// </remarks>
     private static bool TakesFirstUploadTime(V3Collection collection, bool deduplication) =>
-        deduplication && collection == V3Collection.Profile;
+        collection == V3Collection.Food || (deduplication && collection == V3Collection.Profile);
 
     /// <summary>
     /// The sent immutable text fields as Nightscout 15.0.9 compares them, which purifies the body before it

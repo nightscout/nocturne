@@ -6,6 +6,7 @@ using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Filters;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
@@ -163,6 +164,7 @@ public class FoodController : BaseV3Controller<Food>
             ["gi"] = f => f.Gi,
             ["position"] = f => f.Position,
             ["created_at"] = f => f.CreatedAt,
+            ["date"] = f => f.Date,
             ["srvModified"] = f => f.SrvModified,
             ["srvCreated"] = f => f.SrvCreated,
         };
@@ -268,6 +270,10 @@ public class FoodController : BaseV3Controller<Food>
             ["hidden"] = "Hidden",
             ["hideafteruse"] = "HideAfterUse",
             ["position"] = "Position",
+            ["date"] = "Date",
+            ["utcOffset"] = "UtcOffset",
+            ["srvModified"] = "SrvModified",
+            ["srvCreated"] = "SrvCreated",
         };
 
         if (!propertyMap.TryGetValue(fieldName, out var propName))
@@ -597,14 +603,56 @@ public class FoodController : BaseV3Controller<Food>
             $"Food with ID '{id}' was not found",
             cancellationToken);
 
+    /// <summary>
+    /// Change the fields of a food that the body names, and leave the rest as they are.
+    /// </summary>
+    /// <param name="id">Food ID</param>
+    /// <param name="patchData">The fields to set. An object or an array replaces the stored one whole.</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns><c>{"status": 200}</c> on success</returns>
+    /// <response code="400">The body names no field, changes one the client may not modify, such as <c>date</c>, or cannot be read.</response>
+    /// <response code="404">No food is stored under the ID.</response>
+    /// <response code="410">The food was deleted.</response>
+    [HttpPatch("{id}")]
+    [Authorize]
+    [RequireScope(Scope.FoodReadWrite)]
+    [NightscoutEndpoint("/api/v3/food/{id}")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(412)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 400)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(410)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 422)]
+    [ProducesResponseType(500)]
+    [ErrorEnvelope]
+    public async Task<ActionResult> PatchFood(
+        string id,
+        [FromBody] JsonElement patchData,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (EmptyBodyRefusal(patchData) is { } empty)
+            return empty;
+
+        if (await _foods.GetFoodByIdAsync(id, cancellationToken) is not { } stored)
+            return await FoodMissingAsync(id, cancellationToken);
+
+        if (UnwrittenUpdateAnswer(V3Collection.Food, patchData, ToV3Document(stored, stored.Id), id, replace: false) is { } unwritten)
+            return unwritten;
+
+        JsonMergePatch.ApplyClientPatch(stored, patchData);
+        _documentProcessingService.SanitizeNamed(stored, JsonMergePatch.NamesOf(patchData));
+        if (ProcessFoodForCreation(stored) is { } refused)
+            return refused;
+
+        return await _foodService.UpdateFoodAsync(id, stored, FoodWriteMode.Legacy, cancellationToken) is null
+            ? await FoodMissingAsync(id, cancellationToken)
+            : V3Patched();
+    }
+
     private Task<ActionResult> FoodMissingAsync(string id, CancellationToken ct) =>
         V3MissingAsync(_foods.GetFoodTombstonesAsync(id, ct), "Food not found", $"Food with ID '{id}' was not found");
 
-    /// <summary>
-    /// Fills what a v3 create or replace of a food may leave out, the id and the type.
-    /// </summary>
-    /// <param name="food">Food record to process</param>
-    /// <returns>The 400 to answer when the record has no name; null otherwise</returns>
     /// <summary>The id of a food sent without one, the same for each time it is sent, so a repeat replaces it.</summary>
     /// <remarks>
     /// NIGHTSCOUT-COMPAT: Nightscout takes foods of one <c>date</c> for the same document. Here they are the same only
@@ -613,6 +661,11 @@ public class FoodController : BaseV3Controller<Food>
     private static string DerivedId(JsonElement document, Food food) =>
         MongoObjectId.Derive($"v3/food\0{document.GetProperty("date").GetInt64()}\0{food.Type}\0{food.Name}");
 
+    /// <summary>
+    /// Fills what a v3 create or replace of a food may leave out, the id and the type.
+    /// </summary>
+    /// <param name="food">Food record to process</param>
+    /// <returns>The 400 to answer when the record has no name; null otherwise</returns>
     private ActionResult? ProcessFoodForCreation(Food food)
     {
         if (string.IsNullOrEmpty(food.Id))
@@ -625,19 +678,22 @@ public class FoodController : BaseV3Controller<Food>
             food.Type = "food";
         }
 
+        if (food.Date is not null)
+            food.UtcOffset ??= 0;
+
         return string.IsNullOrEmpty(food.Name)
             ? CreateV3ErrorResponse(400, "Invalid request data", "Food name is required")
             : null;
     }
+
+    private static Food? ReadFood(JsonElement document) =>
+        NightscoutJsonBody.ReadObject<Food>(document, (food, identifier) => food.Id = identifier);
 
     /// <summary>
     /// Parse create request from JsonElement for Food objects
     /// </summary>
     /// <param name="jsonElement">JsonElement containing food data (single object or array)</param>
     /// <returns>Collection of Food objects</returns>
-    private static Food? ReadFood(JsonElement document) =>
-        NightscoutJsonBody.ReadObject<Food>(document, (food, identifier) => food.Id = identifier);
-
     private List<Food> ParseCreateRequestFromJsonElement(JsonElement jsonElement)
     {
         try

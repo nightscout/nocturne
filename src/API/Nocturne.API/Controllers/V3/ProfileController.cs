@@ -6,6 +6,7 @@ using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Filters;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Legacy;
@@ -370,6 +371,57 @@ public class ProfileController : BaseV3Controller<Profile>
         _logger.LogDebug("Successfully updated profile with ID {Id}", id);
 
         return stored is null ? V3Created(nameof(GetProfileById), id) : V3Replaced();
+    }
+
+    /// <summary>
+    /// Change the fields of a profile that the body names, and leave the rest as they are.
+    /// </summary>
+    /// <param name="id">Profile ID</param>
+    /// <param name="patchData">The fields to set. An object or an array replaces the stored one whole.</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns><c>{"status": 200}</c> on success</returns>
+    /// <response code="400">The body names no field, changes one the client may not modify, such as <c>date</c>, or cannot be read.</response>
+    /// <response code="404">No profile is stored under the ID.</response>
+    /// <response code="410">The profile was deleted.</response>
+    [HttpPatch("{id}")]
+    [Authorize]
+    [RequireScope(Scope.TherapyReadWrite)]
+    [NightscoutEndpoint("/api/v3/profile/{id}")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(412)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 400)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(410)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 422)]
+    [ProducesResponseType(500)]
+    [ErrorEnvelope]
+    public async Task<ActionResult> PatchProfile(
+        string id,
+        [FromBody] JsonElement patchData,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (EmptyBodyRefusal(patchData) is { } empty)
+            return empty;
+
+        if (await _projectionService.GetProfileByIdAsync(id, cancellationToken) is not { } served)
+            return await ProfileMissingAsync(id, cancellationToken);
+
+        if (UnwrittenUpdateAnswer(V3Collection.Profile, patchData, ToV3Document(served, served.Id), id, replace: false) is { } refused)
+            return refused;
+
+        // The document as stored, since the write takes it whole. One served from the schedules alone is not stored yet,
+        // and this write stores it, as a PUT of it does.
+        var profile = await _projectionService.GetStoredProfileByIdAsync(id, cancellationToken) ?? served;
+        JsonMergePatch.ApplyClientPatch(profile, patchData);
+        _documentProcessingService.SanitizeNamed(profile, JsonMergePatch.NamesOf(patchData));
+
+        return await _writeService.UpdateProfileAsync(id, profile, cancellationToken) switch
+        {
+            null => await ProfileMissingAsync(id, cancellationToken),
+            { NothingToWrite: true } => NothingToWrite(),
+            _ => V3Patched(),
+        };
     }
 
     private ActionResult NothingToWrite() =>

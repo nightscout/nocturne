@@ -7,6 +7,7 @@ using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Filters;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Legacy;
@@ -364,6 +365,51 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
             "Device status not found",
             $"Device status with ID '{id}' was not found",
             cancellationToken);
+
+    /// <summary>
+    /// Change the fields of a device status that the body names, and leave the rest as they are.
+    /// </summary>
+    /// <param name="id">Device status ID</param>
+    /// <param name="patchData">The fields to set. An object or an array replaces the stored one whole.</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns><c>{"status": 200}</c> on success</returns>
+    /// <response code="400">The body names no field, changes one the client may not modify, such as <c>date</c>, or cannot be read.</response>
+    /// <response code="404">No device status is stored under the ID.</response>
+    /// <response code="410">The device status was deleted.</response>
+    [HttpPatch("{id}")]
+    [Authorize]
+    [RequireScope(Scope.DevicesReadWrite)]
+    [NightscoutEndpoint("/api/v3/devicestatus/{id}")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(412)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 400)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(410)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 422)]
+    [ProducesResponseType(500)]
+    [ErrorEnvelope]
+    public async Task<ActionResult> PatchDeviceStatus(
+        string id,
+        [FromBody] JsonElement patchData,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (EmptyBodyRefusal(patchData) is { } empty)
+            return empty;
+
+        if (await _deviceStatuses.GetDeviceStatusByIdAsync(id, cancellationToken) is not { } stored)
+            return await DeviceStatusMissingAsync(id, cancellationToken);
+
+        if (UnwrittenUpdateAnswer(V3Collection.DeviceStatus, patchData, ToDocument(stored), id, replace: false) is { } refused)
+            return refused;
+
+        JsonMergePatch.ApplyClientPatch(stored, patchData);
+        _documentProcessingService.SanitizeNamed(stored, JsonMergePatch.NamesOf(patchData));
+
+        return await _deviceStatuses.ReplaceDeviceStatusAsync(id, stored, cancellationToken) is null
+            ? await DeviceStatusMissingAsync(id, cancellationToken)
+            : V3Patched();
+    }
 
     /// <summary>
     /// The stored status a create is of: the one its id names, else, as in Nightscout, the one of the same device and

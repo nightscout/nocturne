@@ -149,6 +149,18 @@ public class Food
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CreatedAt { get; set; }
 
+    /// <summary>The time its uploader dated the food (Unix milliseconds), which v3 uploads need; null when none was sent.</summary>
+    [JsonPropertyName("date")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonConverter(typeof(FlexibleNullableLongConverter))]
+    public long? Date { get; set; }
+
+    /// <summary>The offset in minutes of the <see cref="Date"/> its uploader sent; null with no date.</summary>
+    [JsonPropertyName("utcOffset")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonConverter(typeof(FlexibleNullableLongConverter))]
+    public long? UtcOffset { get; set; }
+
     /// <summary>
     /// The server write stamp (Unix milliseconds) a v3 history read pages on, moved by every edit and
     /// by the delete.

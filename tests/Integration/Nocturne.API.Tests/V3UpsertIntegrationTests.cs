@@ -129,10 +129,14 @@ public class V3UpsertIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
 
         status.Should().Be(HttpStatusCode.Created, body.ToJsonString());
         body.Select(field => field.Key).Should().BeEquivalentTo("status", "identifier", "lastModified");
-        body["identifier"]!.GetValue<string>().Should().Be(id);
         location.Should().Be($"/api/v3/{collection}/{id}");
         var stored = await ReadAsync($"{collection}/{id}");
-        (stored["identifier"]!.GetValue<string>(), AmountOf(collection, stored)).Should().Be((id, 1));
+        AmountOf(collection, stored).Should().Be(1);
+        // A treatment is served under an id of its own, which the answer names and which reads the same document
+        var served = body["identifier"]!.GetValue<string>();
+        served.Should().Be(stored["identifier"]!.GetValue<string>());
+        if (collection != "treatments")
+            served.Should().Be(id);
 
         (await SendAsync(HttpMethod.Put, $"{collection}/{id}", Document(collection, amount: 3))).Status.Should().Be(HttpStatusCode.OK);
         AmountOf(collection, await ReadAsync($"{collection}/{id}")).Should().Be(3);
@@ -214,5 +218,74 @@ public class V3UpsertIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
         (await SendAsync(HttpMethod.Post, "treatments", document)).Status.Should().Be(HttpStatusCode.OK);
 
         AmountOf("treatments", (await OfThisDeviceAsync("treatments")).Should().ContainSingle().Subject!).Should().Be(4);
+    }
+
+    [Theory]
+    [InlineData("devicestatus")]
+    [InlineData("food")]
+    [InlineData("profile")]
+    public async Task A_patch_sets_the_fields_it_names_and_keeps_the_rest(string collection)
+    {
+        var id = await CreateAsync(collection, Document(collection));
+        var before = (await ReadAsync($"{collection}/{id}")).AsObject();
+        var patch = Document(collection, amount: 7);
+        patch.Remove("name");
+
+        var (status, body, _) = await SendAsync(HttpMethod.Patch, $"{collection}/{id}", patch);
+
+        status.Should().Be(HttpStatusCode.OK, body.ToJsonString());
+        body.ToJsonString().Should().Be("""{"status":200}""");
+        var after = (await ReadAsync($"{collection}/{id}")).AsObject();
+        AmountOf(collection, after).Should().Be(7);
+        string[] changed = ["pump", "carbs", "store", "srvModified"];
+        foreach (var (name, value) in before.Where(field => !changed.Contains(field.Key)))
+            JsonNode.DeepEquals(after[name], value).Should().BeTrue($"{name} was {value} and is {after[name]}");
+    }
+
+    [Theory]
+    [InlineData("devicestatus")]
+    [InlineData("food")]
+    [InlineData("profile")]
+    public async Task A_patch_is_refused_as_in_every_collection(string collection)
+    {
+        var id = await CreateAsync(collection, Document(collection));
+
+        async Task ShouldAnswerAsync(string path, JsonObject patch, HttpStatusCode expected, string? message)
+        {
+            var (status, body, _) = await SendAsync(HttpMethod.Patch, $"{collection}/{path}", patch);
+            (status, body["message"]?.GetValue<string>()).Should().Be((expected, message));
+        }
+
+        await ShouldAnswerAsync(id, [], HttpStatusCode.BadRequest, "Bad or missing request body");
+        foreach (var (field, value) in new (string, JsonNode)[] { ("date", _at + 60_000), ("utcOffset", 60), ("isValid", false) })
+        {
+            await ShouldAnswerAsync(
+                id, new JsonObject { [field] = value }, HttpStatusCode.BadRequest, $"Field {field} cannot be modified by the client");
+        }
+
+        (await SendAsync(HttpMethod.Patch, $"{collection}/{Guid.NewGuid().ToString("N")[..24]}", new JsonObject { ["x"] = 1 }))
+            .Status.Should().Be(HttpStatusCode.NotFound);
+        (await AuthenticatedClient.DeleteAsync($"/api/v3/{collection}/{id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await SendAsync(HttpMethod.Patch, $"{collection}/{id}", new JsonObject { ["x"] = 1 })).Status.Should().Be(HttpStatusCode.Gone);
+    }
+
+    [Fact]
+    public async Task A_food_keeps_the_date_and_offset_it_was_sent_with()
+    {
+        var document = Document("food");
+        document["date"] = DateTimeOffset.FromUnixTimeMilliseconds(_at / 1000 * 1000).ToOffset(TimeSpan.FromHours(2)).ToString("yyyy-MM-ddTHH:mm:sszzz");
+        document.Remove("utcOffset");
+
+        var id = await CreateAsync("food", document);
+
+        var stored = await ReadAsync($"food/{id}");
+        (stored["date"]!.GetValue<long>(), stored["utcOffset"]!.GetValue<int>()).Should().Be((_at / 1000 * 1000, 120));
+        DateTimeOffset.Parse(stored["created_at"]!.GetValue<string>()).ToUnixTimeMilliseconds().Should().Be(_at / 1000 * 1000);
+        (await ReadAsync($"food?date$eq={_at / 1000 * 1000}")).AsArray().Should().Contain(food => food!["identifier"]!.GetValue<string>() == id);
+
+        document["date"] = _at + 60_000;
+        document["utcOffset"] = 120;
+        (await SendAsync(HttpMethod.Put, $"food/{id}", document)).Body["message"]!.GetValue<string>()
+            .Should().Be("Field date cannot be modified by the client");
     }
 }
