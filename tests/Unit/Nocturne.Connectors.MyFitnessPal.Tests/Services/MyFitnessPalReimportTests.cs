@@ -374,6 +374,23 @@ public class MyFitnessPalReimportTests
         manual.CallsTo("entry_date=2026-01-10").Should().Be(0);
     }
 
+    /// <summary>The day's totals cover the entry that is not stored too, so the day is still asked for.</summary>
+    [Fact]
+    public async Task A_reimport_names_a_stored_entry_on_a_day_that_also_holds_one_that_is_not()
+    {
+        Stored("stored");
+        var source = MyFitnessPalDiary.Of(new("stored", "2026-07-18"), new("not-stored", "2026-07-18"))
+            .On("/v2/diary?entry_date=2026-07-18", _ => FakeHttpHandler.Json(
+                """
+                {"items":[{"type":"diary_meal","date":"2026-07-18","diary_meal":"Breakfast",
+                  "nutritional_contents":{"energy":{"unit":"calories","value":200},"protein":10}}]}
+                """));
+
+        await ReimportAsync(source);
+
+        _imported.Select(e => (e.ExternalEntryId, e.MealName, e.ConsumedAt.Hour)).Should().Equal(("stored", "Breakfast", 8));
+    }
+
     [Fact]
     public async Task A_diary_that_ends_on_the_last_page_allowed_is_a_finished_reimport()
     {
@@ -515,6 +532,24 @@ public class MyFitnessPalReimportTests
 
         MyFitnessPalDiary.PagesRead(source).Should().Be(MyFitnessPalConstants.MaxPagesPerSync);
         ShouldBeCovered(result, stored: inside);
+    }
+
+    /// <summary>
+    /// Pages run by last change, so an old entry edited lately can stand beside or ahead of the window's own.
+    /// Only pages that hold nothing of the window, one after the other, end the read.
+    /// </summary>
+    [Fact]
+    public async Task Old_entries_among_the_recent_ones_do_not_end_the_read()
+    {
+        _state.Resume[MyFitnessPalConstants.FullWalkStamp] = Now.UtcDateTime;
+        var old = PagesBeforeTheWindow(1)[0];
+        var source = MyFitnessPalDiary.WithMoreAfter(
+            [[.. old, Entry("a")], [.. old, Entry("b")], [.. old, Entry("c")], old, old, [Entry("d")], old, [Entry("e")], old, old, old]);
+
+        var result = await ScheduledAsync(source);
+
+        _imported.Select(e => e.ExternalEntryId).Should().Equal("a", "b", "c", "d", "e");
+        ShouldBeCovered(result, stored: 5);
     }
 
     [Fact]
