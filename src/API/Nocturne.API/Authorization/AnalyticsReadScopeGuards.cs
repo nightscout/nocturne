@@ -552,9 +552,11 @@ internal static class CurrentTherapyStateReadScopeGuard
 }
 
 /// <summary>
-/// Per-category read scopes for <c>GET /periods</c> and <c>GET /punch-card</c>, admitted on
-/// <c>glucose.read</c> or <c>reports.read</c>, which also summarise insulin and carbs and count
-/// sensor sessions from device events. Category row level security hides those categories only
+/// Per-category read scopes for the statistics reads that take in more than the category they are
+/// admitted on. <c>GET /periods</c> and <c>GET /punch-card</c>, admitted on <c>glucose.read</c> or
+/// <c>reports.read</c>, also summarise insulin and carbs and count sensor sessions from device
+/// events; <c>GET /site-change-impact</c>, admitted on <c>reports.read</c>, reads the site changes
+/// among them. Category row level security hides those categories only
 /// from shares, so for a member, guest, OAuth client or token the narrowing has to happen here.
 /// </summary>
 /// <remarks>

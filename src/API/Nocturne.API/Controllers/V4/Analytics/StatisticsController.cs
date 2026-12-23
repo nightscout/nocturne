@@ -50,9 +50,9 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 public class StatisticsController : ControllerBase
 {
     /// <summary>
-    /// Body ceiling for every action here that computes over a caller-supplied collection. A report
-    /// covering a year posts every reading in the range in one body, so the bound is set by the
-    /// longest range a report can ask for rather than by a typical request.
+    /// Body ceiling for every action here that computes over a caller-supplied collection. A client may
+    /// post a year of readings in one body, so the bound is set by the longest range a report covers
+    /// rather than by a typical request.
     /// </summary>
     public const int ComputeBodyLimitBytes = 100 * 1024 * 1024;
 

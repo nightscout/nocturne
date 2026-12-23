@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { page } from "$app/state";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
   import {
     Card,
     CardContent,
@@ -32,6 +34,9 @@
     { errorTitle: "Error loading site change data", dateParams: reportsParams }
   );
 
+  const canReadSiteChanges = $derived(
+    satisfiesScope(page.data.effectivePermissions ?? [], "devices.read")
+  );
   const isLoading = $derived(siteChangeResource.loading);
   const analysis = $derived(siteChangeResource.current ?? null);
   const startDate = $derived(siteChangeResource.date.from);
@@ -117,7 +122,7 @@
           </div>
         {:else if analysis !== null && analysis !== undefined}
           <div class="w-full">
-            <SiteChangeImpactChart {analysis} />
+            <SiteChangeImpactChart {analysis} {canReadSiteChanges} />
           </div>
         {/if}
       </CardContent>
