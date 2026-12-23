@@ -23,14 +23,16 @@ namespace Nocturne.API.Controllers.V4.Treatments;
 /// <see cref="V4RecordBase.Timestamp"/> must be set and no more than five minutes in the future, and —
 /// when the request carries a <c>PatientInsulinId</c> — the referenced <see cref="PatientInsulin"/> must
 /// exist with role <see cref="InsulinRole.Basal"/> or <see cref="InsulinRole.Both"/> and be active at the
-/// injection time. The server resolves <see cref="PatientInsulin"/> fresh on every write to populate the
-/// <see cref="TreatmentInsulinContext"/> snapshot.
+/// injection time. The server takes a new <see cref="TreatmentInsulinContext"/> snapshot of it, except on an
+/// update that names the insulin the injection is stored with, or the empty GUID of a snapshot linked to none: that
+/// keeps the stored snapshot, also when the insulin is deleted. Its active dates are then checked only for a new time.
 ///
 /// The insulin reference is optional, matching <see cref="BolusController"/>: uploader-style clients that
 /// know nothing about the patient's insulin catalog omit it, and the record is stored with a <c>null</c>
 /// <see cref="BasalInjection.InsulinContext"/>.
 ///
-/// On update, immutable fields (<see cref="V4RecordBase.LegacyId"/>, <see cref="V4RecordBase.CreatedAt"/>)
+/// On update, immutable fields (<see cref="V4RecordBase.LegacyId"/>, <see cref="V4RecordBase.CreatedAt"/>,
+/// <see cref="BasalInjection.PatientDeviceId"/>, <see cref="V4RecordBase.AdditionalProperties"/>)
 /// are preserved from the existing record. <see cref="V4RecordBase.CorrelationId"/> falls back to the
 /// existing value if the request does not supply one.
 /// </remarks>
@@ -78,7 +80,7 @@ public class BasalInjectionController(
             return Ok(existingBySync);
         }
 
-        return await ApplyInsulinContextAsync(model, request.PatientInsulinId, request.Timestamp, ct);
+        return await ApplyInsulinContextAsync(model, request.PatientInsulinId, request.Timestamp, existing: null, ct);
     }
 
     /// <inheritdoc/>
@@ -86,7 +88,7 @@ public class BasalInjectionController(
         BasalInjection model, UpdateBasalInjectionRequest request, BasalInjection existing, CancellationToken ct)
         => ValidateUnitsAndFutureTolerance(request.Units, request.Timestamp) is { } unitsOrTsProblem
             ? Task.FromResult<ObjectResult?>(unitsOrTsProblem)
-            : ApplyInsulinContextAsync(model, request.PatientInsulinId, request.Timestamp, ct);
+            : ApplyInsulinContextAsync(model, request.PatientInsulinId, request.Timestamp, existing, ct);
 
     /// <summary>Maps a <see cref="CreateBasalInjectionRequest"/> to a new <see cref="BasalInjection"/>.</summary>
     /// <param name="request">The inbound create request.</param>
@@ -106,14 +108,16 @@ public class BasalInjectionController(
     /// <returns>A fully-populated <see cref="BasalInjection"/> ready for persistence. <see cref="BasalInjection.InsulinContext"/> is populated by the caller after PatientInsulin resolution.</returns>
     protected override BasalInjection MapUpdateToModel(
         Guid id, UpdateBasalInjectionRequest request, BasalInjection existing) => new BasalInjection
-    {
-        Id = id,
-        Units = request.Units,
-        Notes = request.Notes,
-        CorrelationId = request.CorrelationId ?? existing.CorrelationId,
-        LegacyId = existing.LegacyId,
-        CreatedAt = existing.CreatedAt,
-    }.WithHeaderFrom(request);
+        {
+            Id = id,
+            Units = request.Units,
+            Notes = request.Notes,
+            CorrelationId = request.CorrelationId ?? existing.CorrelationId,
+            LegacyId = existing.LegacyId,
+            CreatedAt = existing.CreatedAt,
+            PatientDeviceId = existing.PatientDeviceId,
+            AdditionalProperties = existing.AdditionalProperties,
+        }.WithHeaderFrom(request);
 
     /// <inheritdoc/>
     protected override async Task<ObjectResult?> OnBeforeBulkCreateAsync(
@@ -126,7 +130,7 @@ public class BasalInjectionController(
 
             // Resolved per item: the active-at-injection-time window check depends on each
             // item's timestamp, so a per-insulin cache would skip it.
-            if (await ApplyInsulinContextAsync(models[i], requests[i].PatientInsulinId, requests[i].Timestamp, ct) is { } insulinProblem)
+            if (await ApplyInsulinContextAsync(models[i], requests[i].PatientInsulinId, requests[i].Timestamp, existing: null, ct) is { } insulinProblem)
                 return insulinProblem;
         }
 
@@ -208,22 +212,36 @@ public class BasalInjectionController(
     /// <param name="model">The mapped injection, enriched in place.</param>
     /// <param name="patientInsulinId">The requested insulin reference, or <c>null</c>.</param>
     /// <param name="timestamp">Injection time, checked against the insulin's active window.</param>
+    /// <param name="existing">The injection an update changes, or <c>null</c> on a create.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>
     /// <c>null</c> on success; a <c>400 Bad Request</c> problem when a supplied reference is
     /// unknown, is not a basal insulin, or was inactive at <paramref name="timestamp"/>.
     /// </returns>
     private async Task<ObjectResult?> ApplyInsulinContextAsync(
-        BasalInjection model, Guid? patientInsulinId, DateTimeOffset timestamp, CancellationToken ct)
+        BasalInjection model, Guid? patientInsulinId, DateTimeOffset timestamp,
+        BasalInjection? existing, CancellationToken ct)
     {
         if (patientInsulinId is not { } insulinId)
             return null;
 
+        var kept = existing?.InsulinContext is { } stored && (insulinId == stored.PatientInsulinId || insulinId == Guid.Empty)
+            ? stored
+            : null;
+        if (kept is not null && RecordTime.AtMillisecond(timestamp.UtcDateTime) == RecordTime.AtMillisecond(existing!.Timestamp))
+        {
+            model.InsulinContext = kept;
+            return null;
+        }
+
         var insulin = await insulinRepo.GetByIdAsync(insulinId, ct);
         if (insulin is null)
-            return this.BadRequestProblem("PatientInsulin not found.");
+        {
+            model.InsulinContext = kept;
+            return kept is null ? this.BadRequestProblem("PatientInsulin not found.") : null;
+        }
 
-        if (insulin.Role != InsulinRole.Basal && insulin.Role != InsulinRole.Both)
+        if (kept is null && insulin.Role != InsulinRole.Basal && insulin.Role != InsulinRole.Both)
             return this.BadRequestProblem("Referenced insulin is not a basal insulin.");
 
         var injectionDate = DateOnly.FromDateTime(timestamp.UtcDateTime);
@@ -233,7 +251,7 @@ public class BasalInjectionController(
             return this.BadRequestProblem("Referenced insulin was not active at injection time.");
         }
 
-        model.InsulinContext = TreatmentInsulinContext.From(insulin);
+        model.InsulinContext = kept ?? TreatmentInsulinContext.From(insulin);
 
         return null;
     }

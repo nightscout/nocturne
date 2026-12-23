@@ -13,10 +13,19 @@
 
   interface Props {
     bolus: Partial<Bolus>;
+    /** Set for a stored bolus: its update request has no type. */
+    typeLocked?: boolean;
+    /** Set when a save takes the action time that the bolus is stored with. */
+    losesActionTime?: boolean;
     onRemove?: () => void;
   }
 
-  let { bolus = $bindable(), onRemove }: Props = $props();
+  let {
+    bolus = $bindable(),
+    typeLocked = false,
+    losesActionTime = false,
+    onRemove,
+  }: Props = $props();
 
   let showAdvanced = $state(false);
 
@@ -68,12 +77,16 @@
       <Label for="bolus-type">Bolus type</Label>
       <Select.Root
         type="single"
+        disabled={typeLocked}
         value={bolus.bolusType ?? BolusType.Normal}
         onValueChange={(v) => {
           bolus.bolusType = enumValue(BolusType, v) ?? bolus.bolusType;
         }}
       >
-        <Select.Trigger id="bolus-type">
+        <Select.Trigger
+          id="bolus-type"
+          aria-describedby={typeLocked ? "bolus-type-locked" : undefined}
+        >
           {bolusTypeLabels[bolus.bolusType ?? BolusType.Normal]}
         </Select.Trigger>
         <Select.Content>
@@ -84,6 +97,12 @@
       </Select.Root>
     </div>
   </div>
+
+  {#if typeLocked}
+    <p id="bolus-type-locked" class="text-sm text-muted-foreground">
+      Nocturne cannot save a new type for a stored bolus. You cannot change it here.
+    </p>
+  {/if}
 
   {#if showDuration}
     <div class="grid grid-cols-2 gap-3">
@@ -149,7 +168,12 @@
 
         <div class="space-y-1.5">
           <Label for="bolus-insulin-type">Insulin type</Label>
-          <Input id="bolus-insulin-type" type="text" bind:value={bolus.insulinType} />
+          <Input
+            id="bolus-insulin-type"
+            type="text"
+            bind:value={bolus.insulinType}
+            aria-describedby={losesActionTime ? "bolus-insulin-type-changed" : undefined}
+          />
         </div>
 
         <div class="space-y-1.5">
@@ -164,6 +188,12 @@
           />
         </div>
       </div>
+      {#if losesActionTime}
+        <p id="bolus-insulin-type-changed" role="status" class="pt-2 text-sm text-muted-foreground">
+          This bolus is stored with the action time of its insulin. When you save another insulin
+          type, insulin on board uses the action time in the profile for this bolus.
+        </p>
+      {/if}
     </Collapsible.Content>
   </Collapsible.Root>
 </div>

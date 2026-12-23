@@ -22,10 +22,17 @@
       isBasalInsulin: boolean;
     };
     patientInsulins?: PatientInsulin[];
+    /** Set for a stored bolus: its update request has no type. */
+    typeLocked?: boolean;
     onAddInsulin?: () => void;
   }
 
-  let { form = $bindable(), patientInsulins = [], onAddInsulin }: Props = $props();
+  let {
+    form = $bindable(),
+    patientInsulins = [],
+    typeLocked = false,
+    onAddInsulin,
+  }: Props = $props();
 
   const bolusTypeOptions: BolusType[] = [BolusType.Normal, BolusType.Square, BolusType.Dual];
 
@@ -66,15 +73,19 @@
     <Input id="insulin" type="number" step="0.05" min="0" bind:value={form.insulin} />
   </div>
   <div class="space-y-2">
-    <Label>Bolus type</Label>
+    <Label for="bolus-type">Bolus type</Label>
     <Select.Root
       type="single"
+      disabled={typeLocked}
       value={form.bolusType ?? ""}
       onValueChange={(v) => {
         form.bolusType = enumValue(BolusType, v);
       }}
     >
-      <Select.Trigger>
+      <Select.Trigger
+        id="bolus-type"
+        aria-describedby={typeLocked ? "bolus-type-locked" : undefined}
+      >
         {form.bolusType || "Select..."}
       </Select.Trigger>
       <Select.Content>
@@ -85,6 +96,12 @@
     </Select.Root>
   </div>
 </div>
+
+{#if typeLocked}
+  <p id="bolus-type-locked" class="text-sm text-muted-foreground">
+    Nocturne cannot save a new type for a stored bolus. You cannot change it here.
+  </p>
+{/if}
 
 <div class="grid grid-cols-3 gap-4">
   <div class="space-y-2">

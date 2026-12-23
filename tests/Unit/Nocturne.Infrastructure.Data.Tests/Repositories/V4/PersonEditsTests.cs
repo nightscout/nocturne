@@ -565,7 +565,7 @@ public class PersonEditsTests : IDisposable
         (await StoredAsync(_boluses)).EditedFields.Should().BeNull();
     }
 
-    /// <summary>The dashboard's dialog sends the insulin's name without its settings, and no fat or protein.</summary>
+    /// <summary>A client can send the insulin's name without its settings.</summary>
     [Theory]
     [InlineData(AuthType.SessionCookie, null)]
     [InlineData(AuthType.OAuthAccessToken, "grant")]
@@ -633,6 +633,27 @@ public class PersonEditsTests : IDisposable
         await WriteAsync(_boluses, Path.ById, edit);
 
         (await StoredAsync(_boluses)).EditedFields.Should().Equal("Insulin");
+    }
+
+    [Theory]
+    [InlineData(null, "Unknown", true)]
+    [InlineData("Unknown", "", true)]
+    [InlineData(null, "Fiasp", false)]
+    [InlineData("Fiasp", "Unknown", false)]
+    public async Task A_name_for_an_insulin_that_had_none_is_an_edit_of_it(string? type, string snapshotName, bool isEdit)
+    {
+        var unlinked = Insulin(Guid.Empty, 4) with { InsulinName = snapshotName };
+        ActAsTheConnector();
+        var bolus = Bolus();
+        (bolus.InsulinType, bolus.InsulinContext) = (type, unlinked);
+        await WriteAsync(_boluses, Path.SyncBatch, bolus);
+
+        ActAsAPerson();
+        var edit = Bolus();
+        (edit.InsulinType, edit.InsulinContext) = ("fiasp", unlinked);
+        await WriteAsync(_boluses, Path.ById, edit);
+
+        (await StoredAsync(_boluses)).EditedFields.Should().BeEquivalentTo(isEdit ? ["InsulinType"] : null);
     }
 
     [Fact]

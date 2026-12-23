@@ -514,6 +514,7 @@
         <BolusFormFields
           bind:form={bolusForm}
           {patientInsulins}
+          typeLocked={!isCreate}
           onAddInsulin={() => {
             addInsulinSubmission.clear();
             showAddInsulin = !showAddInsulin;
