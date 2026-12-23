@@ -251,7 +251,7 @@ public interface IStateSpanRepository
     /// <summary>
     /// Whether a person corrected, at <paramref name="since"/> or later, the pump suspension that statuses from
     /// <paramref name="from"/> through <paramref name="through"/> repeat: deleted it, or edited it and it has ended. It is keyed to one of
-    /// <paramref name="statusKeys"/>, or a treatment opened it and it ran during them. One deleted while it was open
+    /// <paramref name="statusKeys"/>, or a device event opened it and it ran during them. One deleted while it was open
     /// ran during them when it started no earlier than <paramref name="openSince"/>.
     /// </summary>
     /// <remarks>

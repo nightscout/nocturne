@@ -16,7 +16,10 @@ namespace Nocturne.API.Services.V4;
 /// </remarks>
 /// <seealso cref="IGlucoseProcessingConfigProvider"/>
 /// <seealso cref="GlucoseProcessingResolver"/>
-public class GlucoseProcessingConfigProvider(ISettingsRepository settingsRepository, ITenantAccessor tenantAccessor)
+public class GlucoseProcessingConfigProvider(
+    ISettingsRepository settingsRepository,
+    ITenantAccessor tenantAccessor,
+    ILogger<GlucoseProcessingConfigProvider> logger)
     : IGlucoseProcessingConfigProvider
 {
     private const string PreferenceKey = "preferredGlucoseProcessing";
@@ -35,9 +38,12 @@ public class GlucoseProcessingConfigProvider(ISettingsRepository settingsReposit
         if (_preferred.TryGetValue(tenantAccessor.TenantId, out var cached))
             return cached;
 
-        var settings = await settingsRepository.GetSettingsByKeyAsync(PreferenceKey, ct);
-        var raw = settings?.Value?.ToString()?.Trim('"');
-        GlucoseProcessing? value = Enum.TryParse<GlucoseProcessing>(raw, ignoreCase: true, out var gp) ? gp : null;
+        var value = await ReadAsync<GlucoseProcessing?>(
+            PreferenceKey,
+            text => Enum.TryParse<GlucoseProcessing>(text.Trim('"'), ignoreCase: true, out var gp)
+                ? gp
+                : throw new JsonException("The value names no glucose processing."),
+            ct);
         _preferred[tenantAccessor.TenantId] = value;
         return value;
     }
@@ -47,16 +53,32 @@ public class GlucoseProcessingConfigProvider(ISettingsRepository settingsReposit
         if (_sourceDefaults.TryGetValue(tenantAccessor.TenantId, out var cached))
             return [.. cached];
 
-        var settings = await settingsRepository.GetSettingsByKeyAsync(SourceDefaultsKey, ct);
-        var json = settings?.Value is JsonElement element
-            ? element.GetRawText()
-            : settings?.Value?.ToString();
-
-        var defaults = string.IsNullOrWhiteSpace(json)
-            ? []
-            : JsonSerializer.Deserialize<List<GlucoseProcessingSourceDefault>>(json, JsonOptions) ?? [];
+        var defaults = await ReadAsync(
+            SourceDefaultsKey,
+            text => JsonSerializer.Deserialize<List<GlucoseProcessingSourceDefault>>(text, JsonOptions),
+            ct) ?? [];
         _sourceDefaults[tenantAccessor.TenantId] = defaults;
         return [.. defaults];
+    }
+
+    /// <summary>
+    /// The setting's value, whether it is stored as JSON or as a string that holds it. One that cannot be
+    /// read counts as unset, because glucose uploads read these settings and must not be refused for them.
+    /// </summary>
+    private async Task<T?> ReadAsync<T>(string key, Func<string, T?> parse, CancellationToken ct)
+    {
+        var setting = await settingsRepository.GetSettingsByKeyAsync(key, ct);
+        try
+        {
+            var text = KeptField.AnyKindAsText(setting?.Value);
+            return string.IsNullOrWhiteSpace(text) ? default : parse(text);
+        }
+        // A JSON string with half a surrogate pair throws InvalidOperationException.
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            logger.LogWarning(ex, "The setting {SettingKey} cannot be read and counts as unset", key);
+            return default;
+        }
     }
 
     public async Task SetPreferredProcessingAsync(GlucoseProcessing? processing, CancellationToken ct = default)

@@ -42,6 +42,34 @@ describe("an actogram whose profile has no target", () => {
   });
 });
 
+describe("an actogram with readings missing", () => {
+  it("breaks the line, and keeps a dot on paper only for a run too short for a line", async () => {
+    const day = servedDay("2026-10-06");
+    const at = (hour: number, startsRun = false) => ({
+      mills: day.startMills + hour * 3_600_000,
+      sgv: 120,
+      color: "red",
+      startsRun,
+    });
+    const { container } = await render(Actogram, {
+      props: {
+        data: [],
+        bgData: [at(1), at(2), at(10, true), at(11), at(20, true)],
+        days: [day],
+        thresholds: { low: 70, high: 180, veryLow: 54, veryHigh: 250 } as never,
+        glucoseMax: 120,
+        row: createRawSnippet(() => ({ render: () => "<g></g>" })),
+      },
+    });
+
+    await expect
+      .poll(() => container.querySelector("path.lc-spline-path, path.fill-none")?.getAttribute("d"))
+      .toMatch(/M.*M/);
+    expect(page.getByTestId("actogram-glucose-reading").elements()).toHaveLength(5);
+    expect(page.getByTestId("actogram-lone-reading").elements()).toHaveLength(1);
+  });
+});
+
 describe("keyboard navigation", () => {
   const days = servedDays("2026-09-01", 40);
   const row = createRawSnippet(() => ({ render: () => "<g></g>" }));

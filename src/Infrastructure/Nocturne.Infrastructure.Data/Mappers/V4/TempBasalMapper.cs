@@ -17,7 +17,7 @@ public static class TempBasalMapper
     /// <returns>A new instance of TempBasalEntity.</returns>
     public static TempBasalEntity ToEntity(TempBasal model)
     {
-        return new TempBasalEntity
+        var entity = new TempBasalEntity
         {
             Id = model.Id == Guid.Empty ? Guid.CreateVersion7() : model.Id,
             Timestamp = model.StartTimestamp,
@@ -47,6 +47,15 @@ public static class TempBasalMapper
                 ? JsonSerializer.Serialize(model.AdditionalProperties)
                 : null,
         };
+        SettleSuspendedRate(entity, model.Origin);
+        return entity;
+    }
+
+    /// <summary>A suspend delivers nothing, so none is stored with a rate, nor with a percent that resolves to one.</summary>
+    private static void SettleSuspendedRate(TempBasalEntity entity, TempBasalOrigin origin)
+    {
+        if (origin == TempBasalOrigin.Suspended)
+            (entity.Rate, entity.Percent, entity.RateFromSchedule) = (0, null, false);
     }
 
     /// <summary>
@@ -116,6 +125,7 @@ public static class TempBasalMapper
         entity.ScheduledRate = model.ScheduledRate;
         entity.Percent = model.Percent;
         entity.RateFromSchedule = model.RateFromSchedule;
+        SettleSuspendedRate(entity, origin.Origin);
         entity.Origin = origin.Origin.ToString();
         entity.OriginEvidence = origin.Evidence?.ToString();
         entity.ApsSnapshotId = origin.ApsSnapshotId;

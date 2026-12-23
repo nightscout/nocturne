@@ -140,12 +140,12 @@ public interface IDataSourceService
     );
 
     /// <summary>
-    /// Get statistics for a data source aggregated across all tables (V4 glucose repos,
+    /// Get statistics for each data source aggregated across all tables (V4 glucose repos,
     /// treatments, device status, state spans, etc.).
     /// </summary>
-    /// <returns>Aggregated statistics for the data source.</returns>
-    Task<DataSourceStats> GetDataSourceStatsAsync(
-        string dataSource,
+    /// <returns>The statistics of every data source asked for, all zero for one with no rows.</returns>
+    Task<IReadOnlyDictionary<string, DataSourceStats>> GetDataSourceStatsAsync(
+        IReadOnlyCollection<string> dataSources,
         CancellationToken cancellationToken = default
     );
 

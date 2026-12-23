@@ -10,6 +10,7 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
+using Nocturne.Infrastructure.Data.Repositories.V4;
 
 namespace Nocturne.API.Services.V4;
 
@@ -38,8 +39,8 @@ internal sealed class RemovedPumpEvents(
 
     /// <summary>The events among <paramref name="deviceEvents"/> the suspension fold reads.</summary>
     internal static IQueryable<DeviceEventEntity> Folded(IQueryable<DeviceEventEntity> deviceEvents) =>
-        deviceEvents.Where(e => (e.EventType == nameof(DeviceEventType.PumpSuspend) || e.EventType == nameof(DeviceEventType.PumpResume))
-            && e.CorrelationId != null && e.LegacyId != null && e.LegacyId != "");
+        deviceEvents.Where(e => e.EventType == nameof(DeviceEventType.PumpSuspend) || e.EventType == nameof(DeviceEventType.PumpResume))
+            .Where(DeviceEventRepository.ReadByTheSuspensionFold);
 
     /// <summary>
     /// Deletes the suspensions the suspends among the device events <paramref name="deleted"/> opened, less any still live.
@@ -64,7 +65,7 @@ internal sealed class RemovedPumpEvents(
         string[] keys =
         [
             .. removed.Where(e => e.EventType == nameof(DeviceEventType.PumpSuspend))
-                .SelectMany(e => PumpSuspensionSpanKeys.LookupForms(PumpSuspensionSpanKeys.OfTreatment(e.LegacyId)))
+                .SelectMany(e => PumpSuspensionSpanKeys.LookupForms(PumpSuspensionSpanKeys.OfDeviceEvent(e.LegacyId)))
                 .Distinct(StringComparer.Ordinal),
         ];
         if (keys.Length == 0)
@@ -128,7 +129,7 @@ internal sealed class RemovedPumpEvents(
     }
 
     private async Task<DateTime?> EndOfNextEventAsync(StateSpan open, CancellationToken ct) =>
-        (await events.GetFirstDecomposedAfterAsync(DeviceEventType.PumpResume, [open.StartTimestamp], [], storedBy: null, ct))
+        (await events.GetFirstKeyedAfterAsync(DeviceEventType.PumpResume, [open.StartTimestamp], [], storedBy: null, ct))
             .FirstOrDefault() is { } next
             ? PumpModeSpanClock.EndAt(open, new(next.Timestamp, next.CreatedAt))
             : null;
@@ -158,10 +159,10 @@ internal sealed class RemovedPumpEvents(
     private async Task FoldCoveredAsync(
         DateTime start, DateTime? end, Func<IReadOnlyCollection<Guid>, Task> foldAgain, WriteOrigin origin, CancellationToken ct)
     {
-        var inside = (await events.GetDecomposedTimelineAsync(
+        var inside = (await events.GetKeyedTimelineAsync(
                 start, end ?? DateTime.MaxValue, [DeviceEventType.PumpSuspend], storedBy: null, ct))
             .Where(e => end is null || e.Timestamp < end)
-            .Select(e => (e.Id, Keys: PumpSuspensionSpanKeys.LookupForms(PumpSuspensionSpanKeys.OfTreatment(e.LegacyId!))))
+            .Select(e => (e.Id, Keys: PumpSuspensionSpanKeys.LookupForms(PumpSuspensionSpanKeys.OfDeviceEvent(e.LegacyId!))))
             .ToList();
         if (inside.Count > 0)
         {

@@ -12,7 +12,7 @@
   import { getGlucoseChartContext } from "../context.svelte.js";
   import type { GlucosePoint } from "../view/chart-data-view.svelte.js";
   import { glucoseText, glucoseTickText } from "../format.js";
-  import { isDrawn, loneRunPoints, withRunBreaks } from "../view/glucose-runs.js";
+  import { glucoseMarks, isDrawn, pointsFit } from "../view/glucose-runs.js";
   import {
     distinctRangeStops,
     getGlucoseColor,
@@ -113,19 +113,15 @@
     return series.slice(start, bisectTime.right(series, to) + 2);
   }
   const drawnData = $derived(inView(glucoseData));
-  const lineData = $derived(withRunBreaks(drawnData));
   const drawnInvalid = $derived(inView(ctx.view.invalidGlucoseData));
   const glucoseScale = $derived(ctx.layout.glucose.scale);
   const glucoseAxisScale = $derived(ctx.layout.glucose.axisScale);
   const thresholds = $derived(ctx.view.thresholds);
 
-  // Only show points when density is reasonable (less than 0.5 points per pixel)
-  const pointDensity = $derived(glucoseData.length / chartCtx.width);
-  const effectiveShowPoints = $derived(showPoints ?? pointDensity < 0.5);
-  // A run too short for a line keeps a point wherever points are hidden.
-  const pointData = $derived(
-    effectiveShowPoints ? drawnData : showLine ? loneRunPoints(drawnData) : []
-  );
+  const effectiveShowPoints = $derived(showPoints ?? pointsFit(glucoseData.length, chartCtx.width));
+  const marks = $derived(glucoseMarks(drawnData, effectiveShowPoints));
+  const lineData = $derived(marks.line);
+  const pointData = $derived(effectiveShowPoints || showLine ? marks.dots : []);
 
   const line = $derived(glucoseColoring({ mode: lineColorMode, color: lineColor }, thresholds));
   const points = $derived(

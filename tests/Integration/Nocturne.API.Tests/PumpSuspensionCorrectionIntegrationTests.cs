@@ -6,6 +6,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Jobs;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Models.V4;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
@@ -505,6 +508,39 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
         await DeleteAsync(second, Delete.V4);
 
         (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)null)]);
+    }
+
+    [Theory]
+    [InlineData(DeviceEventType.PumpSuspend)]
+    [InlineData(DeviceEventType.PumpResume)]
+    public async Task Deleting_a_connectors_event_takes_back_what_it_did_and_the_next_sync_leaves_it_so(DeviceEventType type)
+    {
+        DeviceEvent Synced(DeviceEventType eventType, int minutes) => new()
+        {
+            EventType = eventType, Timestamp = At(minutes), LegacyId = $"sync-{minutes}", SyncIdentifier = $"sync-{minutes}",
+            DataSource = "glooko-connector", Device = "glooko-connector",
+        };
+        async Task SyncAsync()
+        {
+            await using var scope = TenantJobScope.Open(Fixture.Services, Tenant, "test:connector");
+            (await scope.ServiceProvider.GetRequiredService<IConnectorPublisher>().Device.PublishDeviceEventsAsync(
+                [Synced(DeviceEventType.PumpSuspend, 0), Synced(DeviceEventType.PumpResume, 10)], "glooko-connector", WriteOrigin.Live))
+                .Should().BeTrue();
+        }
+
+        await SyncAsync();
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(10))]);
+        await using var conn = await OpenPostgresAsync();
+        var id = (await conn.QueryAsync(
+            "SELECT id FROM device_events WHERE tenant_id = @tenant AND event_type = @type", r => r.GetGuid(0),
+            ("tenant", Fixture.TenantId), ("type", type.ToString()))).Should().ContainSingle().Subject;
+        List<(DateTime Start, DateTime? End)> expected = type == DeviceEventType.PumpSuspend ? [] : [(At(0), null)];
+
+        (await AuthenticatedClient.DeleteAsync($"/api/v4/observations/device-events/{id}")).EnsureSuccessStatusCode();
+
+        (await SuspensionsAsync()).Should().Equal(expected);
+        await SyncAsync();
+        (await SuspensionsAsync()).Should().Equal(expected);
     }
 
     /// <summary>How a treatment is taken back.</summary>

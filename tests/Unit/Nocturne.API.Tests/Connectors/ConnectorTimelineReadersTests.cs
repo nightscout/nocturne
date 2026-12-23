@@ -1,7 +1,10 @@
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Nocturne.Connectors.Core.Constants;
+using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Glooko.Services;
 using Nocturne.Connectors.MyFitnessPal.Configurations;
 using Nocturne.Core.Models.Services;
@@ -14,7 +17,7 @@ namespace Nocturne.API.Tests.Connectors;
 
 /// <summary>
 /// A connector is listed when it is enabled and its own stored settings have it read local clock
-/// time through the tenant's time zone history.
+/// time through the tenant's time zone history, for at least one data type.
 /// </summary>
 public class ConnectorTimelineReadersTests
 {
@@ -89,12 +92,27 @@ public class ConnectorTimelineReadersTests
     [Theory]
     [InlineData("{\"timezoneOffset\":10}")]
     [InlineData("{\"enabled\":false}")]
-    [InlineData("{\"syncFood\":false}")]
-    public async Task MyFitnessPal_WithItsOwnOffsetOrTurnedOffOrWithNoFood_IsNotListed(string stored)
+    public async Task MyFitnessPal_WithItsOwnOffsetOrTurnedOff_IsNotListed(string stored)
     {
         var readers = await ReadersAsync(("myfitnesspal", stored));
 
         readers.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("glooko")]
+    [InlineData("tandem")]
+    [InlineData("myfitnesspal")]
+    public async Task AConnector_IsListedOnlyWithASupportedDataTypeTurnedOn(string connector)
+    {
+        var supported = ConnectorMetadataService.GetRegistrationByConnectorId(connector)!.SupportedDataTypes;
+
+        (await ReadersAsync((connector, WithTypesOff(supported)))).Should().BeEmpty();
+        foreach (var on in supported)
+        {
+            var readers = await ReadersAsync((connector, WithTypesOff(supported.Where(type => type != on))));
+            readers.Select(r => r.ConnectorId).Should().Equal([connector], "{0} is on", on);
+        }
     }
 
     [Fact]
@@ -128,6 +146,9 @@ public class ConnectorTimelineReadersTests
 
         readers.Select(r => r.ConnectorId).Should().BeEquivalentTo("glooko", "tandem");
     }
+
+    private static string WithTypesOff(IEnumerable<SyncDataType> types) =>
+        JsonSerializer.Serialize(types.ToDictionary(type => $"sync{type}", _ => false));
 
     private static Task<IReadOnlyList<ConnectorTimelineReader>> ReadersAsync(
         params (string Connector, string Stored)[] stored) => ReadersAsync([], stored);

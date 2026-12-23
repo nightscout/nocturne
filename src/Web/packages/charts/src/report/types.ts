@@ -63,6 +63,11 @@ export interface ReportField {
    * category.
    */
   colorField?: string | null;
+  /**
+   * The field that says "yes" in each row a run of this field's values starts at: the line breaks
+   * before it.
+   */
+  runField?: string | null;
   /** How the field folds onto a chart's grid. */
   aggregate?: "sum" | "last" | "mean" | "max" | null;
   /**

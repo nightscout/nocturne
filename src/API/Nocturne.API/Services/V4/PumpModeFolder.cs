@@ -409,7 +409,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         }
 
         /// <remarks>
-        /// A suspension keeps the key of its first status, or of the treatment that opened it before one, and a resume
+        /// A suspension keeps the key of its first status, or of the event that opened it before one, and a resume
         /// names the last status before it, so every status between is asked. A last status that arrived after the correction
         /// is a new report, which the correction did not know of.
         /// </remarks>

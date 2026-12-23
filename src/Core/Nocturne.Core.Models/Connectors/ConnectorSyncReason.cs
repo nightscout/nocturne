@@ -135,6 +135,9 @@ public enum ConnectorSyncReason
     /// </summary>
     ReimportCutShort,
 
+    /// <summary>A sync stored the records it read, but it stopped before it had read its whole range.</summary>
+    SyncCutShort,
+
     /// <summary>New insulin is not stored, because the stored insulin could not all be moved to the correct time zone.</summary>
     GlookoInsulinHeld,
 

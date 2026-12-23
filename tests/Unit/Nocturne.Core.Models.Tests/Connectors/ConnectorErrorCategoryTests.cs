@@ -81,6 +81,7 @@ public class ConnectorErrorCategoryTests
     [InlineData(ConnectorSyncReason.NotSetUp, "config")]
     [InlineData(ConnectorSyncReason.FetchFailed, "upstream")]
     [InlineData(ConnectorSyncReason.ReimportCutShort, "upstream")]
+    [InlineData(ConnectorSyncReason.SyncCutShort, "upstream")]
     [InlineData(ConnectorSyncReason.Stalled, "config")]
     [InlineData(ConnectorSyncReason.AccessRefused, "auth")]
     [InlineData(ConnectorSyncReason.RateLimited, "rate_limited")]

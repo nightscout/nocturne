@@ -89,6 +89,18 @@ public partial class AnalyticsReadScopeGuardTests
         StepSeries = [new StepBubbleDto { Time = 1, Steps = 500 }],
     };
 
+    [Theory]
+    [InlineData(new[] { Scope.DevicesRead }, new[] { "pm" })]
+    [InlineData(new[] { Scope.TreatmentsRead }, new string[0])]
+    [InlineData(new[] { Scope.DevicesRead, Scope.TreatmentsRead }, new[] { "pm", "ls" })]
+    public void ChartData_ALoopSuspensionNeedsTheTreatmentsScopeBesideTheLanes(string[] scopes, string[] kept)
+    {
+        var data = OneRecordPerCategory();
+        data.PumpModeSpans.Add(new ChartStateSpanDto { Id = "ls", Category = StateSpanCategory.LoopSuspension });
+
+        ChartDataReadScopeGuard.Redact(data, Granted(scopes)).PumpModeSpans.Select(s => s.Id).Should().Equal(kept);
+    }
+
     [Fact]
     public void ChartData_GlucoseOnlyGrant_KeepsGlucoseAndItsBand()
     {
