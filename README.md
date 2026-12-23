@@ -59,7 +59,7 @@ Nocturne/
   build downloads the engine library that main published for your checkout's `crates/`.
 
 On Debian or Ubuntu, `scripts/setup.sh` installs all of these but Docker and Rust, under
-`/opt/nocturne`. The devcontainer runs it for you.
+`/opt/nocturne-dev`, and prints the two variables to export. The devcontainer runs it for you.
 
 Aspire orchestrates all services with a single command:
 

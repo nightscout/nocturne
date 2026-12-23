@@ -182,6 +182,18 @@ for source in src/API/a.cs src/Web/utils/a.ts crates/a.rs; do
 done
 builds "and once" ""
 
+sed -i 's/^cd .*/&; [ -z "${SWITCH:-}" ] || { echo b >src\/API\/a.cs; git add src\/API\/a.cs; }/' "$STUBS/dotnet"
+rm "$CLIENT"
+step api SWITCH=1
+check "a branch switch during the build fails the step" is "$STATUS" 1
+builds "and the next run builds again" "dotnet build"
+
+rm -rf "$WORK/owned"
+(NOCTURNE_TOOLS=$WORK/owned; claim_tools)
+check "the tools directory is made" test -w "$WORK/owned"
+check "it is not the directory of an installed instance" not grep -qx "INSTALL_DIR=$NOCTURNE_TOOLS" "$REPO/deploy/install/install.sh"
+check "a checkout git refuses ends the setup" not quietly timeout 5 env GIT_DIR="$WORK/none" bash "$REPO/scripts/setup.sh"
+
 # --- the hook --------------------------------------------------------------------------------------
 
 mkdir -p "$WORK/project/scripts" "$WORK/tmp"

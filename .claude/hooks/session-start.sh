@@ -4,7 +4,7 @@
 [ "${CLAUDE_CODE_REMOTE:-}" = true ] || exit 0
 
 root=${CLAUDE_PROJECT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}
-tools=${NOCTURNE_TOOLS:-/opt/nocturne}
+tools=${NOCTURNE_TOOLS:-/opt/nocturne-dev}
 log=${TMPDIR:-/tmp}/nocturne-setup.log
 
 if [ -n "${CLAUDE_ENV_FILE:-}" ]; then

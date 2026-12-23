@@ -11,7 +11,7 @@
 set -uo pipefail
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-NOCTURNE_TOOLS=${NOCTURNE_TOOLS:-/opt/nocturne}
+NOCTURNE_TOOLS=${NOCTURNE_TOOLS:-/opt/nocturne-dev}
 
 say() { echo "setup: $*" >&2; }
 
@@ -67,14 +67,17 @@ link_tool() { ln -sfn "$1" "$NOCTURNE_TOOLS/bin/$(basename "$1")"; }
 
 step_docker() {
   docker info >/dev/null 2>&1 && return 0
-  say "starting Docker"
-  as_root setsid nohup dockerd >"${TMPDIR:-/tmp}/dockerd.log" 2>&1 </dev/null &
+  command -v dockerd >/dev/null || { say "Docker is not installed"; return 1; }
+  if ! pgrep -x dockerd >/dev/null; then
+    say "starting Docker"
+    as_root setsid nohup dockerd >"${TMPDIR:-/tmp}/dockerd.log" 2>&1 </dev/null &
+  fi
   local tries
   for tries in {1..60}; do
     docker info >/dev/null 2>&1 && return 0
     sleep 1
   done
-  say "Docker did not start; see ${TMPDIR:-/tmp}/dockerd.log"
+  say "$(id -un) cannot reach Docker; see ${TMPDIR:-/tmp}/dockerd.log if this script started it"
   return 1
 }
 
@@ -253,12 +256,24 @@ step_api() {
   cd "$REPO_ROOT"
   dotnet build src/API/Nocturne.API/Nocturne.API.csproj
   outputs=$(api_outputs)
+  [ "$(api_inputs)" = "$inputs" ] || { say "the checkout changed during the API build"; return 1; }
   printf '%s\n' "$inputs" "$outputs" >"$stamp"
+}
+
+# Creates the tools directory for this user, and leaves one that someone else owns alone.
+claim_tools() {
+  if [ ! -e "$NOCTURNE_TOOLS" ]; then
+    as_root mkdir -p "$NOCTURNE_TOOLS" && as_root chown "$(id -u):$(id -g)" "$NOCTURNE_TOOLS"
+  elif [ ! -w "$NOCTURNE_TOOLS" ]; then
+    say "$NOCTURNE_TOOLS belongs to another user; set NOCTURNE_TOOLS to another directory"
+    return 1
+  fi
 }
 
 # --- run -------------------------------------------------------------------------------------------
 
 main() {
+  local caller_path=$PATH
   case "${1:-}" in
     versions) print_versions; return ;;
     '') ;;
@@ -266,18 +281,17 @@ main() {
   esac
   [ "$(uname -s)" = Linux ] || { say "this sets up a Linux machine"; return 2; }
 
-  # test-gate.sh takes the same slot, so a test run waits for a setup in progress, and so does a
-  # second setup.
+  local git_dir
+  git_dir=$(git -C "$REPO_ROOT" rev-parse --absolute-git-dir) || return 2
   # shellcheck source=lib/slots.sh
   . "$REPO_ROOT/scripts/lib/slots.sh" || return 2
-  slot_take "the other run in this worktree" "scripts/setup.sh" \
-    "$(git -C "$REPO_ROOT" rev-parse --absolute-git-dir)/test-gate.lock" || return
+  # test-gate.sh takes the same slot, so a test run waits for a setup in progress, and so does a
+  # second setup.
+  slot_take "the other run in this worktree" "scripts/setup.sh" "$git_dir/test-gate.lock" || return
 
   export PATH="$NOCTURNE_TOOLS/bin:$PATH" DOTNET_ROOT="$NOCTURNE_TOOLS/dotnet"
   export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
-  if [ ! -w "$NOCTURNE_TOOLS" ]; then
-    as_root mkdir -p "$NOCTURNE_TOOLS" && as_root chown "$(id -u):$(id -g)" "$NOCTURNE_TOOLS" || return 1
-  fi
+  claim_tools || return
   mkdir -p "$NOCTURNE_TOOLS/bin"
   # Every worktree on the machine shares the tools.
   slot_take "the setup of another worktree" "scripts/setup.sh" "$NOCTURNE_TOOLS/setup.lock" || return
@@ -300,6 +314,10 @@ main() {
     return 1
   fi
   say "ready in ${SECONDS}s"
+  case ":$caller_path:" in
+    *":$NOCTURNE_TOOLS/bin:"*) ;;
+    *) say "to use it: export PATH=\"$NOCTURNE_TOOLS/bin:\$PATH\" DOTNET_ROOT=\"$NOCTURNE_TOOLS/dotnet\"" ;;
+  esac
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then

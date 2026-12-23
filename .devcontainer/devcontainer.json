@@ -13,10 +13,12 @@
 		"aspire": "pgrep -f 'aspire run' >/dev/null || nohup bash -c 'cd /workspaces/nocturne && aspire run' > /tmp/aspire.log 2>&1 & disown; echo 'aspire run started in background; tail -f /tmp/aspire.log'"
 	},
 	"remoteEnv": {
-		"PATH": "/opt/nocturne/bin:${containerEnv:PATH}:/home/vscode/.dotnet/tools",
-		"DOTNET_ROOT": "/opt/nocturne/dotnet",
+		"PATH": "/opt/nocturne-dev/bin:${containerEnv:PATH}:/home/vscode/.dotnet/tools",
+		"DOTNET_ROOT": "/opt/nocturne-dev/dotnet",
 		// File events do not reach a container through a mount from macOS or Windows.
 		"DOTNET_USE_POLLING_FILE_WATCHER": "true",
+		// The checkout is a mount, and pnpm would put its store there, as an untracked directory.
+		"pnpm_config_store_dir": "/home/vscode/.local/share/pnpm/store",
 		// The type check of the web packages needs more than Node's default heap.
 		"NODE_OPTIONS": "--max-old-space-size=8192"
 	},
