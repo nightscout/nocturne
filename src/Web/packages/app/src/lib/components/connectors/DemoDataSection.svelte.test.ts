@@ -16,9 +16,7 @@ describe("DemoDataSection", () => {
     await page.getByRole("button", { name: "Delete demo data" }).click();
   });
 
-  const confirm = page
-    .getByRole("alertdialog")
-    .getByRole("button", { name: "Delete demo data" });
+  const confirm = page.getByRole("alertdialog").getByRole("button", { name: "Delete demo data" });
 
   it("deletes only after the word is typed", async () => {
     await expect.element(confirm).toBeDisabled();

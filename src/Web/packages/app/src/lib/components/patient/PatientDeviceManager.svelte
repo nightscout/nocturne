@@ -736,8 +736,8 @@
   onConfirm={handleDelete}
 >
   {#snippet description()}
-    Nocturne deletes <strong>{toDelete ? deviceName(toDelete) : ""}</strong> from your device list. You
-    cannot undo this action.
+    Nocturne deletes <strong>{toDelete ? deviceName(toDelete) : ""}</strong> from your device list.
+    You cannot undo this action.
   {/snippet}
 
   {#if deleteError}

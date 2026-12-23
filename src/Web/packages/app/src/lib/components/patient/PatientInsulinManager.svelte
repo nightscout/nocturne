@@ -562,8 +562,8 @@
   onConfirm={handleDelete}
 >
   {#snippet description()}
-    Nocturne deletes <strong>{toDelete ? insulinLabel(toDelete) : ""}</strong> from your insulin list. You
-    cannot undo this action.
+    Nocturne deletes <strong>{toDelete ? insulinLabel(toDelete) : ""}</strong> from your insulin
+    list. You cannot undo this action.
   {/snippet}
 
   {#if deleteError}

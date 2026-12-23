@@ -96,9 +96,7 @@ describe("DeleteRecordsConfirmDialog", () => {
 
     run.resolve({ success: true, totalDeleted: 3 });
 
-    await expect
-      .poll(() => toast.success.mock.calls)
-      .toEqual([["Deleted 3 records from Glooko"]]);
+    await expect.poll(() => toast.success.mock.calls).toEqual([["Deleted 3 records from Glooko"]]);
     expect(onDeleted).toHaveBeenCalledExactlyOnceWith(false);
     await expect.element(page.getByRole("alertdialog")).toMatchTextContent("Tidepool");
   });

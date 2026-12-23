@@ -52,9 +52,7 @@
 
   const phraseId = $props.id();
   let typedPhrase = $state("");
-  const phraseMissing = $derived(
-    !!confirmationPhrase && typedPhrase !== confirmationPhrase
-  );
+  const phraseMissing = $derived(!!confirmationPhrase && typedPhrase !== confirmationPhrase);
 
   $effect(() => {
     if (!open) typedPhrase = "";
