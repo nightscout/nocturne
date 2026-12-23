@@ -155,7 +155,8 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
             At(minutes);
             var excursion = await ExcursionAsync();
             (await Acknowledgements().AcknowledgeExcursionAsync(
-                Id, excursion.Id, by, AlertAcknowledgementAuthority.System, broadcast: false, CancellationToken.None))
+                Id, excursion.Id, by, AlertAcknowledgementAuthority.System, broadcast: false, CancellationToken.None,
+                new AcknowledgementOrigin("Phone app", Now)))
                 .Should().Be(AlertAcknowledgementOutcome.Acknowledged);
         }
 
@@ -244,6 +245,8 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         var excursion = await patient.ExcursionAsync();
         excursion.AcknowledgedAt.Should().BeNull();
         excursion.AcknowledgedBy.Should().BeNull();
+        excursion.AcknowledgedApp.Should().BeNull("the app goes with the acknowledgement it sent");
+        excursion.AcknowledgementGivenAt.Should().BeNull();
         excursion.WatchedUntil.Should().BeNull();
         excursion.EndedAt.Should().BeNull();
         excursion.StartedAt.Should().Be(T0);
