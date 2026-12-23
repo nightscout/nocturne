@@ -3,7 +3,7 @@ import { page } from "vitest/browser";
 import { describe, expect, it, vi } from "vitest";
 
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
-import { setListRead } from "#lib/test-stubs/test-realtime-store.js";
+import { awaitFirstReads, setListRead } from "#lib/test-stubs/test-realtime-store.js";
 import Harness from "./RecentTreatmentsCardHarness.test.svelte";
 
 const FAILED = "Could not load the recent entries.";
@@ -31,6 +31,31 @@ describe("RecentTreatmentsCard", () => {
       expect(page.getByText("No recent entries").elements()).toHaveLength(0);
     }
   );
+
+  it("shows the empty state only once the first read lands with no record", async () => {
+    let store!: RealtimeStore;
+    await render(Harness, {
+      onstore: (s) => {
+        store = s;
+        awaitFirstReads(s);
+      },
+    });
+
+    await expect.element(page.getByRole("status", { name: "Loading" })).toBeVisible();
+    expect(page.getByText("No recent entries").elements()).toHaveLength(0);
+
+    store.isReady = true;
+
+    await expect.element(page.getByText("No recent entries")).toBeVisible();
+    expect(page.getByRole("status", { name: "Loading" }).elements()).toHaveLength(0);
+  });
+
+  it("shows the empty state of the records it was given while the store still waits", async () => {
+    await render(Harness, { entries: [], onstore: awaitFirstReads });
+
+    await expect.element(page.getByText("No recent entries")).toBeVisible();
+    expect(page.getByRole("status", { name: "Loading" }).elements()).toHaveLength(0);
+  });
 
   it("shows the empty state when the records loaded with none", async () => {
     await render(Harness, {});
