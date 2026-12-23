@@ -11,7 +11,7 @@ import type { ReadGap } from "#lib/stores/window-list.svelte.js";
  * component init.
  */
 export function createTestRealtimeStore(): RealtimeStore {
-  return createRealtimeStore({
+  const store = createRealtimeStore({
     url: "",
     reconnectAttempts: 0,
     reconnectDelay: 0,
@@ -19,6 +19,15 @@ export function createTestRealtimeStore(): RealtimeStore {
     pingTimeout: 0,
     pingInterval: 0,
   });
+  store.readsLiveData = () => false;
+  return store;
+}
+
+/** Puts the store where `initialize()` leaves it until the first reads land. */
+export function awaitFirstReads(store: RealtimeStore): void {
+  store.readsLiveData = () => true;
+  store.currentReadingLoaded = false;
+  store.isReady = false;
 }
 
 /**

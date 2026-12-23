@@ -219,7 +219,6 @@ public class TenantController : ControllerBase
 
     /// <summary>Lists passkey credentials and OIDC identities for a member subject.</summary>
     [HttpGet("{id:guid}/members/{subjectId:guid}/credentials")]
-    [RemoteQuery]
     [ProducesResponseType(typeof(SubjectCredentialsDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> GetMemberCredentials(

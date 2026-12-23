@@ -138,6 +138,8 @@ type TestStore = StoreInternals &
     | "readFailed"
     | "grantedScopes"
     | "lacksRowsSince"
+    | "readsLiveData"
+    | "awaitsFirstRead"
     | "lastUpdated"
     | "timeSinceReading"
   >;
@@ -2871,6 +2873,38 @@ describe("RealtimeStore starting reads", () => {
     expect(store.boluses).toEqual([record]);
     expect(store.isReady).toBe(true);
     expect(connect).toHaveBeenCalledTimes(1);
+    store.destroy();
+  });
+
+  it("waits for each list's first read until it lands, and for none where the store never starts", async () => {
+    const definitions = deferred<unknown[]>();
+    api.getTrackerDefinitions.mockReturnValueOnce(definitions.promise);
+    const { store } = connectingStore();
+    const early = ["glucose", "therapyState"] as const;
+    const late = [
+      "boluses",
+      "carbIntakes",
+      "bgChecks",
+      "notes",
+      "deviceEvents",
+      "trackers",
+      "notifications",
+    ] as const;
+    const awaited = () => [...early, ...late].filter((list) => store.awaitsFirstRead(list));
+
+    expect(awaited()).toEqual([]);
+    store.readsLiveData = () => true;
+    expect(awaited()).toEqual([...early, ...late]);
+
+    const initialized = store.initialize();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(awaited()).toEqual(late);
+    expect(store.awaitsFirstRead("glucose", "boluses")).toBe(true);
+
+    definitions.resolve([]);
+    await vi.advanceTimersByTimeAsync(0);
+    await initialized;
+    expect(awaited()).toEqual([]);
     store.destroy();
   });
 
