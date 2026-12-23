@@ -96,7 +96,7 @@
 
 <ConfirmDialog
   bind:open
-  title="Permanently delete data from {name}"
+  title="Permanently delete {name} data"
   confirmLabel={allowReimport ? "Delete and allow re-import" : "Delete all data"}
   confirmationPhrase="DELETE"
   destructive

@@ -98,6 +98,8 @@ describe("DeleteRecordsConfirmDialog", () => {
 
     await expect.poll(() => toast.success.mock.calls).toEqual([["Deleted 3 records from Glooko"]]);
     expect(onDeleted).toHaveBeenCalledExactlyOnceWith(false);
+    // A dialog that is closing stays in the page for its animation.
+    await expect.element(page.getByRole("alertdialog")).toHaveAttribute("data-state", "open");
     await expect.element(page.getByRole("alertdialog")).toMatchTextContent("Tidepool");
   });
 });
