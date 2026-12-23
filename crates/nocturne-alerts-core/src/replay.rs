@@ -191,7 +191,7 @@ pub fn replay(
         .collect();
     let rules = rules.as_slice();
     let mut state = EngineState::new();
-    state.supersession = Supersession::of(rules.iter().map(|r| (r.id, r.supersedes.as_slice())));
+    state.supersession = Supersession::of(rules);
     let mut run = Run {
         rules: evaluation_order(rules)?
             .into_iter()
@@ -442,6 +442,9 @@ impl Run<'_> {
                     ReplayEventKind::Fired
                 };
                 self.state.supersession.open.insert(rule_id);
+                if kind == ReplayEventKind::SuppressedByDnd {
+                    self.state.supersession.muted.insert(rule_id);
+                }
                 self.ctx.active_alerts.insert(
                     rule_id,
                     ActiveAlertSnapshot {
@@ -478,6 +481,7 @@ impl Run<'_> {
     fn closed(&mut self, rule_id: Uuid) {
         self.ctx.active_alerts.remove(&rule_id);
         self.state.supersession.open.remove(&rule_id);
+        self.state.supersession.muted.remove(&rule_id);
     }
 
     fn push(&mut self, at: DateTime<Utc>, rule_id: Uuid, kind: ReplayEventKind) {

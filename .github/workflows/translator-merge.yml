@@ -34,7 +34,7 @@ jobs:
       actions: write
       contents: write
       pull-requests: write
-      statuses: read
+      statuses: write
     steps:
       # The default branch, never the pull request.
       - uses: actions/checkout@v5
@@ -50,6 +50,7 @@ jobs:
         env:
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           HEAD_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
         with:
           script: |
             const fs = require("fs");
@@ -62,6 +63,7 @@ jobs:
               allowlist,
               headSha: process.env.HEAD_SHA,
               headRepository: process.env.HEAD_REPOSITORY,
+              runId: Number(process.env.RUN_ID),
             });
             if (landed) {
               const { owner, repo } = context.repo;

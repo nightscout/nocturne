@@ -91,6 +91,24 @@ describe("Google Health connector page", () => {
     googleHealthMocks.preview.mockResolvedValue(connected());
   });
 
+  it("deletes imported data after the typed word, and says in the dialog why it could not", async () => {
+    googleHealthMocks.status.mockResolvedValue(status({ configured: true }));
+    googleHealthMocks.purge.mockRejectedValueOnce(new Error("down"));
+    await render(GoogleHealthPage);
+
+    await page.getByRole("button", { name: "Delete imported Google Health data" }).click();
+    const dialog = page.getByRole("alertdialog");
+    const confirm = dialog.getByRole("button", { name: "Delete imported data" });
+    await expect.element(confirm).toBeDisabled();
+    await page.getByRole("textbox").fill("DELETE");
+    await confirm.click();
+    await expect.element(dialog.getByRole("alert")).toBeVisible();
+
+    await confirm.click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(googleHealthMocks.purge).toHaveBeenCalledTimes(2);
+  });
+
   it("loads connection status without automatically scanning inventory", async () => {
     googleHealthMocks.status.mockResolvedValue(connected());
     await render(GoogleHealthPage);

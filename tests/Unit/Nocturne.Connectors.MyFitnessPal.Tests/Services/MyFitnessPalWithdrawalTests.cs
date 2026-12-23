@@ -1,0 +1,222 @@
+using System.Net;
+using FluentAssertions;
+using Microsoft.Extensions.Time.Testing;
+using Moq;
+using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.MyFitnessPal.Configurations;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models;
+using Nocturne.Tests.Shared.Connectors;
+using Xunit;
+
+namespace Nocturne.Connectors.MyFitnessPal.Tests.Services;
+
+/// <summary>
+/// A scheduled run withdraws a stored entry only when two reads of the whole diary do not mention it, and
+/// records the full read only when nothing is left to withdraw.
+/// </summary>
+public class MyFitnessPalWithdrawalTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 7, 20, 10, 0, 0, TimeSpan.Zero);
+
+    private readonly Mock<IMetadataPublisher> _store = new();
+    private readonly InMemoryConnectorStateStore _state = new();
+    private readonly HashSet<string> _pending = ["kept"];
+    private readonly List<string> _withdrawn = [];
+    private bool _findFails;
+    private bool _withdrawalFails;
+
+    public MyFitnessPalWithdrawalTests()
+    {
+        _store.Setup(p => p.PublishConnectorFoodEntriesAsync(
+                It.IsAny<IEnumerable<ConnectorFoodEntryImport>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _store.Setup(p => p.FindMissingConnectorFoodEntriesAsync(
+                It.IsAny<IEnumerable<string>>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<string> present, DateTimeOffset _, DateTimeOffset _, string _, CancellationToken _) =>
+                _findFails ? null : [.. _pending.Except(present)]);
+        _store.Setup(p => p.ReconcileConnectorFoodEntriesAsync(
+                It.IsAny<IEnumerable<string>>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(),
+                It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<string> present, DateTimeOffset _, DateTimeOffset _, string _, WriteOrigin _, CancellationToken _) =>
+            {
+                if (_withdrawalFails)
+                    return null;
+                var gone = _pending.Except(present).ToList();
+                _withdrawn.AddRange(gone);
+                _pending.ExceptWith(gone);
+                return gone.Count;
+            });
+    }
+
+    private async Task<SyncResult> SyncAsync(FakeHttpHandler source)
+    {
+        var publisher = new Mock<IConnectorPublisher>();
+        publisher.Setup(p => p.IsAvailable).Returns(true);
+        publisher.Setup(p => p.Metadata).Returns(_store.Object);
+        publisher.Setup(p => p.State).Returns(_state);
+        var fixture = new MyFitnessPalClockTests.Fixture(new FakeTimeProvider(Now), [], publisher.Object, source);
+        return await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Food] }, fixture.Config, CancellationToken.None);
+    }
+
+    private bool FullReadRecorded => _state.Resume.ContainsKey(MyFitnessPalConstants.FullWalkStamp);
+
+    private static MyFitnessPalDiaryEntry Entry(string id, bool deleted = false) =>
+        new(id, "2026-07-18", "12:00:00", Deleted: deleted);
+
+    [Fact]
+    public async Task A_diary_that_still_has_every_entry_is_read_once()
+    {
+        var source = MyFitnessPalDiary.Of(Entry("kept"));
+
+        await SyncAsync(source);
+
+        MyFitnessPalDiary.PagesRead(source).Should().Be(1);
+        _withdrawn.Should().BeEmpty();
+        FullReadRecorded.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("someday")]
+    [InlineData("")]
+    public async Task An_entry_sent_with_no_usable_date_is_kept(string date)
+    {
+        _pending.Add("undated");
+        var source = MyFitnessPalDiary.Of(Entry("kept"), new("undated", date, "12:00:00"));
+
+        await SyncAsync(source);
+
+        _withdrawn.Should().BeEmpty();
+        MyFitnessPalDiary.PagesRead(source).Should().Be(1);
+        FullReadRecorded.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task An_entry_that_neither_read_mentions_is_withdrawn()
+    {
+        _pending.Add("gone");
+        var source = MyFitnessPalDiary.Of(Entry("kept"));
+
+        var result = await SyncAsync(source);
+
+        result.Success.Should().BeTrue();
+        _withdrawn.Should().Equal("gone");
+        MyFitnessPalDiary.PagesRead(source).Should().Be(2);
+        FullReadRecorded.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_entry_reported_as_deleted_is_withdrawn(bool othersLeft)
+    {
+        _pending.Clear();
+        _pending.Add("gone");
+        MyFitnessPalDiaryEntry[] page = othersLeft ? [Entry("kept"), Entry("gone", deleted: true)] : [Entry("gone", deleted: true)];
+
+        await SyncAsync(MyFitnessPalDiary.Of(page));
+
+        _withdrawn.Should().Equal("gone");
+    }
+
+    [Fact]
+    public async Task An_entry_in_a_state_other_than_active_is_withdrawn_though_no_operation_says_it_was_deleted()
+    {
+        _pending.Add("gone");
+
+        await SyncAsync(MyFitnessPalDiary.Of(Entry("kept"), Entry("gone", deleted: true) with { SyncInfo = false }));
+
+        _withdrawn.Should().Equal("gone");
+    }
+
+    /// <summary>The entry sat on the second page when the first was read, and was on the first by the time the second was.</summary>
+    [Fact]
+    public async Task An_entry_edited_while_the_diary_was_read_is_kept_and_one_that_is_gone_is_not()
+    {
+        _pending.UnionWith(["edited", "gone"]);
+        var source = MyFitnessPalDiary.OfReads(
+            [[Entry("newest")], [Entry("kept")]],
+            [[Entry("edited"), Entry("newest")], [Entry("kept")]]);
+
+        await SyncAsync(source);
+
+        _withdrawn.Should().Equal("gone");
+        _pending.Should().BeEquivalentTo("kept", "edited");
+        MyFitnessPalDiary.PagesRead(source).Should().Be(4);
+    }
+
+    [Fact]
+    public async Task The_second_read_goes_to_the_end_of_the_diary_also_when_no_full_read_is_due()
+    {
+        _state.Resume[MyFitnessPalConstants.FullWalkStamp] = Now.UtcDateTime.AddHours(-1);
+        _pending.Add("edited");
+        IReadOnlyList<MyFitnessPalDiaryEntry> old = [new("old", "2023-02-01", "12:00:00")];
+        IReadOnlyList<MyFitnessPalDiaryEntry>[] second =
+            [.. Enumerable.Repeat(old, MyFitnessPalConstants.PreWindowPageLookahead + 1), [Entry("kept"), Entry("edited")]];
+
+        await SyncAsync(MyFitnessPalDiary.OfReads([[Entry("kept")]], second));
+
+        _withdrawn.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_withdrawal_that_failed_is_tried_again_by_the_next_run(bool onFind)
+    {
+        _pending.Add("gone");
+        (_findFails, _withdrawalFails) = (onFind, !onFind);
+
+        (await SyncAsync(MyFitnessPalDiary.Of(Entry("kept")))).Success.Should().BeTrue();
+
+        _withdrawn.Should().BeEmpty();
+        FullReadRecorded.Should().BeFalse();
+
+        (_findFails, _withdrawalFails) = (false, false);
+        await SyncAsync(MyFitnessPalDiary.Of(Entry("kept")));
+
+        _withdrawn.Should().Equal("gone");
+        FullReadRecorded.Should().BeTrue();
+    }
+
+    /// <summary>An answer with no entries at all, after one that had some, is no evidence.</summary>
+    [Fact]
+    public async Task A_second_read_that_answers_with_nothing_withdraws_nothing_and_is_tried_again()
+    {
+        _pending.Add("gone");
+
+        await SyncAsync(MyFitnessPalDiary.OfReads([[Entry("kept")]], [[]]));
+
+        _withdrawn.Should().BeEmpty();
+        FullReadRecorded.Should().BeFalse();
+    }
+
+    /// <summary>What the first read brought is stored by then, so the run has not failed.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(null)]
+    public async Task A_second_read_that_fails_leaves_the_sync_a_success_and_is_tried_again(HttpStatusCode? status)
+    {
+        _pending.Add("gone");
+        var diary = MyFitnessPalDiary.Of(Entry("kept"));
+        var pages = 0;
+        var source = new FakeHttpHandler()
+            .OnAsync("/oauth2/token", (request, ct) => new HttpMessageInvoker(diary).SendAsync(request, ct))
+            .OnAsync("/graphql", (request, ct) => ++pages == 1
+                ? new HttpMessageInvoker(diary).SendAsync(request, ct)
+                : status is { } refused
+                    ? Task.FromResult(FakeHttpHandler.Status(refused))
+                    : throw new TaskCanceledException("timed out"));
+
+        var result = await SyncAsync(source);
+
+        pages.Should().BeGreaterThan(1);
+        result.Success.Should().BeTrue();
+        result.ItemsSynced[SyncDataType.Food].Should().Be(1);
+        _withdrawn.Should().BeEmpty();
+        FullReadRecorded.Should().BeFalse();
+    }
+}

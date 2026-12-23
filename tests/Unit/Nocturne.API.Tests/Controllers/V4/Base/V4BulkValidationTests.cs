@@ -575,7 +575,7 @@ public class V4BulkValidationTests
         [.. Enumerable.Range(0, count).Select(_ => item())];
 
     private static PumpSnapshotController PumpController() =>
-        WithContext(new PumpSnapshotController(Mock.Of<IPumpSnapshotRepository>()));
+        WithContext(new PumpSnapshotController(Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IPumpModeFolder>()));
 
     private static UploaderSnapshotController UploaderController() =>
         WithContext(new UploaderSnapshotController(Mock.Of<IUploaderSnapshotRepository>()));

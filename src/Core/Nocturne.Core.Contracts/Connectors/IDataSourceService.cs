@@ -122,6 +122,14 @@ public interface IDataSourceService
     Task<bool> ConnectorHoldsDataAsync(string connectorId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The connectors that hold a record of any type timed from <paramref name="since"/> on, by their data
+    /// source id. Unlike <see cref="GetDataSourceStatsAsync"/> it leaves no type out: heart rate, steps,
+    /// weight, sleep and food entries count too.
+    /// </summary>
+    Task<IReadOnlySet<string>> ConnectorsWithRecordsSinceAsync(
+        DateTime since, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Get a summary of data counts for a specific connector.
     /// </summary>
     /// <param name="connectorId">The connector ID (e.g., "dexcom", "glooko")</param>

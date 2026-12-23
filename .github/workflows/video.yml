@@ -8,8 +8,9 @@ name: Films
 on:
   push:
     branches: [main]
-    # The files of the `video` filter below. Here rather than in the job, so that only another change
-    # to a film can replace a run that waits, and that newer run then builds both.
+    # The files of the `video` filter below, but for the script that only a pull request runs. Here
+    # rather than in the job, so that only another change to a film can replace a run that waits, and
+    # that newer run then builds both.
     paths:
       - '.github/workflows/video.yml'
       - '.github/actions/**'
@@ -33,29 +34,41 @@ permissions:
 
 # Drafts, pushes and main's runs share groups as in tests.yml, which explains them.
 concurrency:
-  group: video-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && 'main' || github.run_id }}${{ github.event.pull_request.draft && github.event.action != 'converted_to_draft' && '-draft' || '' }}
+  group: video-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && 'main' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
-    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      actions: write
       contents: read
       pull-requests: read
     outputs:
+      skip: ${{ steps.run.outputs.skip }}
       video: ${{ steps.filter.outputs.video == 'true' || github.event_name != 'pull_request' }}
     steps:
       - uses: actions/checkout@v5
+      - name: Must this run do the work?
+        id: run
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_DRAFT: ${{ github.event.pull_request.draft }}
+        run: bash .github/scripts/pull-request-run.sh
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
+        if: steps.run.outputs.skip != 'true'
         with:
           # The films bundle the app's pages and every package they import, so a change to any can
-          # break a build. The push trigger above has the same list.
+          # break a build. The push trigger above has the same list, without the script.
           filters: |
             video:
               - '.github/workflows/video.yml'
+              - '.github/scripts/pull-request-run.sh'
               - '.github/actions/**'
               - 'Directory.Packages.props'
               - 'global.json'
@@ -103,7 +116,7 @@ jobs:
     name: video-build (${{ matrix.films }})
     needs: [changes, client]
     if: >-
-      ${{ !cancelled() && needs.changes.result == 'success'
+      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.skip != 'true'
       && (needs.client.result == 'success' || needs.client.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30

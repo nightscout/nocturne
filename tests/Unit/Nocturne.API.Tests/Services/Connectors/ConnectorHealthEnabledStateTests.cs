@@ -1,3 +1,4 @@
+using Nocturne.Core.Models.Services;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -26,7 +27,7 @@ public class ConnectorHealthEnabledStateTests
         var statuses = await Service((key, "false")).GetConnectorStatusesAsync();
 
         statuses.Should().NotBeEmpty();
-        statuses.Should().OnlyContain(status => status.IsEnabled == false && status.State == "Disabled");
+        statuses.Should().OnlyContain(status => status.IsEnabled == false && status.Status == ConnectionStatus.Disabled);
     }
 
     /// <summary>
@@ -115,6 +116,9 @@ public class ConnectorHealthEnabledStateTests
             .Setup(s => s.GetDataSourceStatsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<string> asked, CancellationToken _) =>
                 asked.ToDictionary(dataSource => dataSource, DataSourceStats.Empty));
+        dataSources
+            .Setup(s => s.ConnectorsWithRecordsSinceAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<string>());
 
         return new ConnectorHealthService(
             configuration,

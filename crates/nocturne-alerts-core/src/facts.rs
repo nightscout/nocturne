@@ -227,7 +227,7 @@ pub fn references_any(rule: &RuleConditions<'_>, facts: &[ContextFact]) -> bool 
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{BTreeMap, HashMap};
+    use std::collections::{BTreeMap, HashMap, HashSet};
 
     use chrono::{DateTime, Duration, Utc};
     use rust_decimal::Decimal;
@@ -677,7 +677,15 @@ mod tests {
             transmitter_resistance: has(F::Transmitter).then(|| Decimal::from(1500)),
             transmitter_days: has(F::Transmitter).then(|| Decimal::from(100)),
             active_override: span(F::StateSpans),
+            active_override_unknown: spans,
             active_pump_suspension: span(F::StateSpans),
+            active_pump_suspension_unknown: spans,
+            active_pump_modes_unknown: spans,
+            active_state_spans_unknown: if spans {
+                HashSet::from([(StateSpanCategory::Illness, None)])
+            } else {
+                HashSet::new()
+            },
             active_pump_modes: if spans {
                 vec![PumpModeSnapshot {
                     mode: Some(PumpMode::Exercise),
@@ -704,6 +712,7 @@ mod tests {
                 HashMap::new()
             },
             sleep_session_active: has(F::Sleep),
+            sleep_session_unknown: has(F::Sleep),
             active_alerts: if has(F::ActiveAlerts) {
                 HashMap::from([(
                     ALERT_ID,
@@ -718,6 +727,7 @@ mod tests {
                 HashMap::new()
             },
             active_do_not_disturb: span(F::DoNotDisturb),
+            active_do_not_disturb_unknown: has(F::DoNotDisturb),
             tenant_time_zone_id: has(F::TimeZone).then(|| "Australia/Sydney".to_owned()),
             sensor_state: has(F::SensorState).then_some(SensorStateSnapshot {
                 state: Some(SensorState::Ok),

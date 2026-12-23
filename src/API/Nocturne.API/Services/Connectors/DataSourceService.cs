@@ -719,6 +719,30 @@ public class DataSourceService : IDataSourceService
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlySet<string>> ConnectorsWithRecordsSinceAsync(
+        DateTime since, CancellationToken cancellationToken = default)
+    {
+        var sources = await _sourceData.SourcesSinceAsync(since, cancellationToken);
+        var connectors = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var connector in ConnectorMetadataService.GetAll())
+        {
+            if (sources.Contains(connector.DataSourceId))
+            {
+                connectors.Add(connector.DataSourceId);
+                continue;
+            }
+
+            foreach (var purge in PurgesOf(connector))
+            {
+                if ((await purge.DescribeAsync(since, since, cancellationToken)).Any(stats => stats.Count > 0))
+                    connectors.Add(connector.DataSourceId);
+            }
+        }
+
+        return connectors;
+    }
+
+    /// <inheritdoc />
     public async Task<ConnectorDataSummary> GetConnectorDataSummaryAsync(
         string connectorId,
         CancellationToken cancellationToken = default

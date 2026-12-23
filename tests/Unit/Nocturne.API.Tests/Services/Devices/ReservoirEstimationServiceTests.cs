@@ -1,3 +1,4 @@
+using Nocturne.Infrastructure.Data.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Time.Testing;
@@ -48,7 +49,7 @@ public class ReservoirEstimationServiceTests
         var insulinDelivery = new InsulinDeliveryReader(
             _boluses.Object, Mock.Of<ICarbIntakeRepository>(), _tempBasals.Object,
             Mock.Of<IBasalInjectionRepository>(), _stateSpans.Object, _basalSegments.Object,
-            Mock.Of<IStatisticsService>(), TimeProvider.System);
+            Mock.Of<IStatisticsService>(), new CategoryReadContext(), TimeProvider.System);
         _sut = new ReservoirEstimationService(
             _pumpSnapshots.Object, _boluses.Object, _tempBasals.Object, insulinDelivery,
             new FakeTimeProvider(new DateTimeOffset(Now)), _activeProfiles.Object, _therapySettings.Object,
