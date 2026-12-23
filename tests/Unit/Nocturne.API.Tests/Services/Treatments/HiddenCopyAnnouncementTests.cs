@@ -522,13 +522,8 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             var stored = await db.Boluses.SingleAsync();
             db.Boluses.Add(new BolusEntity
             {
-                Id = Guid.CreateVersion7(),
-                TenantId = TenantId,
-                CorrelationId = stored.CorrelationId,
-                Insulin = 1,
-                Timestamp = stored.Timestamp,
-                DataSource = OtherPump,
-                LegacyId = "another-bolus",
+                Id = Guid.CreateVersion7(), TenantId = TenantId, CorrelationId = stored.CorrelationId, Insulin = 1,
+                Timestamp = stored.Timestamp, DataSource = OtherPump, LegacyId = "another-bolus",
             });
             await db.SaveChangesAsync();
             db.ChangeTracker.Clear();
@@ -1212,11 +1207,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             _contexts, DeduplicationModules.Linker(_contexts), new TestAuditActor(), NullLogger<CarbIntakeRepository>.Instance);
         return (await carbs.CreateAsync(new CarbIntake
         {
-            Timestamp = bolus.Timestamp,
-            CorrelationId = bolus.CorrelationId,
-            Carbs = grams,
-            DataSource = source,
-            LegacyId = "entered-beside",
+            Timestamp = bolus.Timestamp, CorrelationId = bolus.CorrelationId, Carbs = grams, DataSource = source, LegacyId = "entered-beside",
         }, WriteOrigin.Live)).Id;
     }
 
@@ -1326,11 +1317,8 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         var history = (await _service.GetTreatmentsModifiedSinceAsync(since, 500)).ToList();
         var search = await _service.QueryTreatmentsAsync(new TreatmentQuery
         {
-            Find = $"find[srvModified][$gt]={since}",
-            Count = 100,
-            SortField = ReadSortField.SrvModified,
-            ReverseResults = true,
-            IncludesDeletedWhenNamed = false,
+            Find = $"find[srvModified][$gt]={since}", Count = 100, SortField = ReadSortField.SrvModified,
+            ReverseResults = true, IncludesDeletedWhenNamed = false,
         });
         var served = (await _service.GetTreatmentsAsync(find: null, count: 100)).ToDictionary(t => t.Id!, t => (t.Insulin, t.Carbs));
         foreach (var changed in new[] { history, [.. search] })
