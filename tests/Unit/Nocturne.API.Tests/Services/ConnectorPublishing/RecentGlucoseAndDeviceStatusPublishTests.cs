@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
 using FluentAssertions;
@@ -381,14 +382,14 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         IApsSnapshotRepository aps,
         IPumpSnapshotRepository pump,
         IUploaderSnapshotRepository uploader) =>
-        new(deviceStatuses, Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(), new TestAuditActor(),
+        new(deviceStatuses, Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(), new AuditContext(),
             aps, Mock.Of<IPatientDeviceRepository>(), pump, uploader, Mock.Of<ITreatmentService>(), new PublishSkipTally(),
             new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<DevicePublisher>.Instance);
 
     private GlucosePublisher RealGlucosePublisher()
     {
         var ctxFactory = new TestNocturneDbContextFactory(_context);
-        var audit = new TestAuditActor();
+        var audit = new AuditContext();
         var sensorGlucose = new SensorGlucoseRepository(
             ctxFactory, Mock.Of<IDuplicateLinker>(), audit, NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System);
         var meterGlucose = new MeterGlucoseRepository(ctxFactory, audit, NullLogger<MeterGlucoseRepository>.Instance);

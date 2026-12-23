@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Audit;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Connectors.Core.Models;
@@ -15,7 +16,6 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
-using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.ConnectorPublishing;
@@ -54,7 +54,7 @@ public class DevicePublisherTests
             _mockDeviceStatuses.Object,
             _mockDeviceEventRepository.Object,
             _mockPatientDeviceStamper.Object,
-            new TestAuditActor(),
+            new AuditContext(),
             _mockApsSnapshotRepository.Object,
             _mockPatientDeviceRepository.Object,
             _mockPumpSnapshotRepository.Object,

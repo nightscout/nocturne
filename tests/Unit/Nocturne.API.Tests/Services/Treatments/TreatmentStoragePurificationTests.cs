@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Treatments;
@@ -18,7 +19,6 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
-using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Treatments;
@@ -89,7 +89,7 @@ public class TreatmentStoragePurificationTests
             Mock.Of<IPatientInsulinRepository>(),
             Mock.Of<IBasalRateResolver>(),
             Mock.Of<IPatientDeviceStamper>(),
-            new TestAuditActor(),
+            new AuditContext(),
             new PublishSkipTally(),
             new SettableTenantAccessor(),
             Processing,
@@ -178,7 +178,7 @@ public class TreatmentStoragePurificationTests
                 return batch;
             });
         var service = new FoodService(
-            repository.Object, Processing, Mock.Of<IDataEventSink<Food>>(), new TestAuditActor(), NullLogger<FoodService>.Instance);
+            repository.Object, Processing, Mock.Of<IDataEventSink<Food>>(), new AuditContext(), NullLogger<FoodService>.Instance);
 
         await service.ImportFoodAsync([new Food { Id = "f1", Name = sent, Category = sent }]);
         (await PurifyingMetadataPublisher.Create(foods: service).PublishFoodAsync(

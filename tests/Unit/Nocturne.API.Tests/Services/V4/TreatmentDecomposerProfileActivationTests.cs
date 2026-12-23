@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.TestDoubles;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -48,7 +49,7 @@ public class TreatmentDecomposerProfileActivationTests : IDisposable
             .ReturnsAsync((Guid?)null);
 
         _decomposer = TreatmentDecomposerDoubles.Stored(
-            _context.AsFactory(), Mock.Of<IDuplicateLinker>(), new TestAuditActor(),
+            _context.AsFactory(), Mock.Of<IDuplicateLinker>(), new AuditContext(),
             tempBasal: new Mock<ITempBasalRepository>().AnswersBatchFormsPerRecord().Object,
             devices: deviceService.Object);
     }

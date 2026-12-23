@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.ProfileActivations;
@@ -388,7 +389,7 @@ public class RecentActivityPublishTests : IDisposable
         Mock.Of<IProfileActivationRepository>(),
         new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
         Mock.Of<IBasalScheduleRepository>(),
-        new TestAuditActor(),
+        new AuditContext(),
         new PublishSkipTally(),
         Mock.Of<IDocumentProcessingService>(), NullLogger<MetadataPublisher>.Instance);
 }

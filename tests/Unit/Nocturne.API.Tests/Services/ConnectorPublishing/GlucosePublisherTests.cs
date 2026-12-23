@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Connectors.Core.Models;
 using FluentAssertions;
@@ -18,7 +19,6 @@ using Nocturne.Infrastructure.Data;
 using Xunit;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.Entries;
-using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.ConnectorPublishing;
 
@@ -48,7 +48,7 @@ public class GlucosePublisherTests
             _mockMeterGlucoseRepository.Object,
             _mockCalibrationRepository.Object,
             _mockPatientDeviceStamper.Object,
-            new TestAuditActor(),
+            new AuditContext(),
             _tally,
             new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), TimeProvider.System, NullLogger<GlucosePublisher>.Instance
         );

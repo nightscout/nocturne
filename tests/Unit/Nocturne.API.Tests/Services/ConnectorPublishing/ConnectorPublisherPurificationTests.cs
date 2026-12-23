@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Audit;
 using Nocturne.Core.Contracts.Treatments;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -70,7 +71,7 @@ public class ConnectorPublisherPurificationTests
             .ReturnsAsync((IEnumerable<DeviceEvent> batch, WriteOrigin _, CancellationToken _) => new BulkWrite<DeviceEvent>([.. batch], 0));
         var publisher = new DevicePublisher(
             Mock.Of<IDeviceStatusService>(), events.Object, Mock.Of<IPatientDeviceStamper>(),
-            new TestAuditActor(), Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPatientDeviceRepository>(),
+            new AuditContext(), Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPatientDeviceRepository>(),
             Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(), new PublishSkipTally(),
             new SettableTenantAccessor(), PurifyingMetadataPublisher.Processing, NullLogger<DevicePublisher>.Instance);
 
@@ -167,7 +168,7 @@ public class ConnectorPublisherPurificationTests
             .ReturnsAsync((PatientDevice device, WriteOrigin _, CancellationToken _) => device);
         var publisher = new DevicePublisher(
             Mock.Of<IDeviceStatusService>(), Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(),
-            new TestAuditActor(), Mock.Of<IApsSnapshotRepository>(), devices.Object,
+            new AuditContext(), Mock.Of<IApsSnapshotRepository>(), devices.Object,
             Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(), new PublishSkipTally(),
             new SettableTenantAccessor(), PurifyingMetadataPublisher.Processing, NullLogger<DevicePublisher>.Instance);
 

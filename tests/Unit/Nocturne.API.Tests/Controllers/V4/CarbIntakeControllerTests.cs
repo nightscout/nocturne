@@ -5,6 +5,7 @@ using Moq;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Controllers.V4.Treatments;
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
@@ -30,7 +31,7 @@ public class CarbIntakeControllerTests
     private CarbIntakeController CreateController()
     {
         var controller = new CarbIntakeController(_repoMock.Object, _foodServiceMock.Object,
-            new FoodLogCarbHolds(_repoMock.Object, _foodLines.Object, _foodEntries.Object, Mock.Of<IAuditContext>()));
+            new FoodLogCarbHolds(_repoMock.Object, _foodLines.Object, _foodEntries.Object, new AuditContext()));
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext()

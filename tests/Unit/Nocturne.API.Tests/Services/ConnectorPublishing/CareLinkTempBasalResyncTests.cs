@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.CareLink.Mappers;
@@ -37,7 +38,7 @@ public class CareLinkTempBasalResyncTests : IDisposable
     {
         _db = TestDbContextFactory.CreateSqliteWithTenant(Tenant);
         _context = _db.CreateContext();
-        var audit = new SystemAuditContext();
+        var audit = new AuditContext { IsSystem = true };
         var tempBasals = new TempBasalRepository(
             new TestNocturneDbContextFactory(_context),
             Mock.Of<IDuplicateLinker>(),

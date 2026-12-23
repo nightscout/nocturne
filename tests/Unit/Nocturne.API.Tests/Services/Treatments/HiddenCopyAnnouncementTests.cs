@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Tests.Services.V4;
@@ -93,7 +94,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     {
         var contexts = _contexts;
         var linker = new InterruptedLinker(DeduplicationModules.Linker(contexts), between);
-        var audit = new TestAuditActor { AuthType = nameof(AuthType.ApiKey), TokenId = Credential };
+        var audit = new AuditContext { AuthType = nameof(AuthType.ApiKey), TokenId = Credential };
         var hiddenCopies = new HiddenTreatmentCopies();
         var changes = new SubscribersPublisher(
             hiddenCopies, new SignalRRecordChangeSubscriber(_broadcast), new InterruptedAnnouncement(between));
@@ -551,7 +552,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await UploadAsync(Dose("Correction Bolus", Relay));
         await HoldsWhatV4ReadsShowAsync();
         var boluses = new BolusRepository(
-            _contexts, DeduplicationModules.Linker(_contexts), new TestAuditActor(), NullLogger<BolusRepository>.Instance,
+            _contexts, DeduplicationModules.Linker(_contexts), new AuditContext(), NullLogger<BolusRepository>.Instance,
             new SubscribersPublisher(new SignalRRecordChangeSubscriber(_broadcast)));
 
         await boluses.BulkUpsertReplacingAsync(
@@ -959,7 +960,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await using var db = await _contexts.CreateAsync();
         var bolus = await db.Boluses.AsNoTracking().SingleAsync();
         var carbs = new CarbIntakeRepository(
-            _contexts, DeduplicationModules.Linker(_contexts), new TestAuditActor(), NullLogger<CarbIntakeRepository>.Instance);
+            _contexts, DeduplicationModules.Linker(_contexts), new AuditContext(), NullLogger<CarbIntakeRepository>.Instance);
         return (await carbs.CreateAsync(new CarbIntake
         {
             Timestamp = bolus.Timestamp, CorrelationId = bolus.CorrelationId, Carbs = grams, DataSource = source, LegacyId = "entered-beside",
