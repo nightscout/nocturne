@@ -485,7 +485,12 @@
         </ToggleGroup.Root>
       {/if}
       <span class="w-full text-xs text-muted-foreground">
-        If the loop does not send a curve that you select, the rule waits and shows the cause.
+        {#if choice === "curve"}
+          If the loop does not send this curve, the rule waits and shows the cause.
+        {:else}
+          If the loop does not send one of these curves, the rule uses the others. If it sends none
+          of them, the rule waits and shows the cause.
+        {/if}
       </span>
     {/if}
     {@render targetNote(predicted)}

@@ -30,6 +30,10 @@
         </None>
     </ItemGroup>
     <ItemGroup>
+        <!-- Linked, since a reference to Nocturne.Tests.Shared brings the persistence layer. -->
+        <Compile Include="..\..\Shared\Nocturne.Tests.Shared\Infrastructure\CultureScope.cs" Link="TestSupport\CultureScope.cs" />
+    </ItemGroup>
+    <ItemGroup>
         <ProjectReference Include="..\..\Shared\Nocturne.Tests.RepoTree\Nocturne.Tests.RepoTree.csproj" />
         <ProjectReference Include="..\..\..\src\Core\Nocturne.Core.Models\Nocturne.Core.Models.csproj" />
     </ItemGroup>

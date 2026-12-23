@@ -134,6 +134,15 @@ public class MetadataController : ControllerBase
     }
 
     /// <summary>
+    /// Exists solely so NSwag generates the TypeScript enums of the <c>reason</c> parameter, which the
+    /// login and setup pages compare it to.
+    /// </summary>
+    [HttpGet("sign-in-refusals")]
+    [ApiExplorerSettings(IgnoreApi = false)]
+    [ProducesResponseType(typeof(SignInRefusalsMetadata), 200)]
+    public ActionResult<SignInRefusalsMetadata> GetSignInRefusals() => Ok(new SignInRefusalsMetadata());
+
+    /// <summary>
     /// Get tracker realtime actions metadata
     /// This endpoint ensures NSwag generates TypeScript types for TrackerRealtimeAction, the
     /// <c>action</c> of every <c>trackerUpdate</c> event, which the web app validates against
@@ -361,6 +370,15 @@ public class AuthErrorCodesMetadata
     /// Description of the auth error codes
     /// </summary>
     public string Description { get; set; } = string.Empty;
+}
+
+/// <summary>The names the <c>reason</c> parameter of a refused sign-in's redirect can hold.</summary>
+public class SignInRefusalsMetadata
+{
+    public SignInRefusal[] Refusals { get; set; } = Enum.GetValues<SignInRefusal>();
+
+    /// <summary>The names only setup's page is sent, beside <see cref="Refusals"/>.</summary>
+    public SetupSignInFailure[] SetupFailures { get; set; } = Enum.GetValues<SetupSignInFailure>();
 }
 
 /// <summary>
