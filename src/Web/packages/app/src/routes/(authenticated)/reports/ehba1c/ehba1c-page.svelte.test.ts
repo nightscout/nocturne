@@ -2,7 +2,7 @@ import type {} from "@vitest/browser-playwright";
 import { render } from "vitest-browser-svelte";
 import { cdp, page, userEvent } from "vitest/browser";
 import { resetLocalTimeZone } from "@internationalized/date";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page as appPage } from "$app/state";
 import { openingKey } from "#lib/reports/opening.js";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
@@ -270,6 +270,39 @@ describe("eHbA1c answers sent with the document", () => {
     arrive(labResults.slice(0, 1));
 
     await expect.element(page.getByTestId("ehba1c-line")).toBeVisible();
+    await expect
+      .poll(() => page.getByTestId("lab-marker").elements())
+      .toHaveLength(labResults.length);
+  });
+});
+
+describe("eHbA1c lab results when the list cannot be read again after a save", () => {
+  it("are still the ones the document brings", async () => {
+    asked.mockClear();
+    applyPreferences({ a1cName: "HbA1c", a1cUnits: "percent" });
+    let arrive: (results: typeof labResults) => void = () => {};
+    appPage.data.opening = {
+      servedAt: Date.now(),
+      answers: {
+        [openingKey("getAvailableYears")]: Promise.resolve({ years: [2025] }),
+        [openingKey("getLabResults")]: new Promise((resolve) => (arrive = resolve)),
+        [openingKey("getEHbA1cTimelines")]: Promise.resolve([timeline]),
+      },
+    };
+    onTestFinished(() => {
+      delete appPage.data.opening;
+    });
+    await render(EHbA1cPage, {});
+    asked.mockImplementationOnce(() => {
+      throw new Error("down");
+    });
+    await page.getByLabelText("Date of blood draw").fill("2025-01-04");
+    await page.getByLabelText("Result (%)").fill("6.8");
+    await page.getByRole("button", { name: "Add lab result" }).click();
+    await expect.poll(() => asked.mock.calls).toEqual([["labs"]]);
+
+    arrive(labResults);
+
     await expect
       .poll(() => page.getByTestId("lab-marker").elements())
       .toHaveLength(labResults.length);

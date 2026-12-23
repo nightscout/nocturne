@@ -226,8 +226,9 @@
   }
 
   async function rereadLabResults() {
+    const results = await fresh(labResultsApi.getAll());
     labResultsReread = true;
-    labResults = (await fresh(labResultsApi.getAll())) ?? [];
+    labResults = results ?? [];
   }
 
   function readTimelines(years: number[] | undefined): Promise<EHbA1cTimelineResponse[]> {
