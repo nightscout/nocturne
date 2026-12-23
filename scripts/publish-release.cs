@@ -1,9 +1,10 @@
 // scripts/publish-release.cs
 //
-// Generates the production Docker Compose bundle, the install scripts and the Home Assistant app into
-// deploy/ and docs/diagrams/. Run it in a pull request that changes an input (the AppHost, its install
-// or home-assistant sources); never edit the copies. The compose-bundle-drift job in .github/workflows/tests.yml regenerates it and fails a pull
-// request whose committed copy differs.
+// Generates the production Docker Compose bundle, the install scripts and the Home Assistant app
+// into deploy/, and docs/diagrams/. Run it in a pull request that changes an input (the AppHost, its
+// install or home-assistant sources, docs/postgres/container-init); never edit the copies. The
+// compose-bundle-drift job in .github/workflows/tests.yml regenerates it and fails a pull request
+// whose committed copy differs.
 //
 // Usage:
 //   dotnet run scripts/publish-release.cs

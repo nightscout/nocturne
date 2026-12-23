@@ -1,81 +1,10 @@
-## Project Overview
+# AGENTS.md
 
-Nocturne is a .NET 11 rewrite of the Nightscout diabetes management API with 1:1 API compatibility with the legacy JavaScript implementation. v1, v2, and v3 are all earmarked for keeping with the original API.
+`CLAUDE.md` comes first: what the project is, the commands, the code style, and which comment to read
+before you change something. This file adds how to shape code, how to test it on a shared machine and
+how to write a comment.
 
-## Running the application
-
-To run the application run the following command:
-
-```
-aspire run
-```
-
-If there is already an instance of the application running it will prompt to stop the existing instance. The `nocturne-api` resource runs under `dotnet watch`: method-body edits hot-reload, and a rude edit restarts only the API process. You only need to restart the application if code under `src/Aspire/` is changed, but if you experience problems it can be useful to reset everything to the starting state.
-
-The Aspire dashboard is off by default (`Aspire__OptionalServices__AspireDashboard__Enabled=true aspire run` turns it on). Without it, use `aspire describe`, `aspire logs <resource>` and `aspire resource <resource> <command>` (e.g. `aspire resource nocturne-api restart`; the tenant commands such as seed-tenant live on `nocturne-postgres-server`). A stack with no tenants seeds a `dev` tenant with sample data on start (`https://dev.nocturne.localhost:1612`), and dev auto-login signs you in. Start with `Dev__AutoLogin=false` when testing auth itself, and add `Dev__AutoSeed__Enabled=false` to reach the first-run wizard.
-
-## Development Commands
-
-```bash
-# Start with Aspire (orchestrates all services + PostgreSQL)
-aspire run
-
-# Build solution
-dotnet build
-
-# Run tests: only the ones near your change, always through the gate (see Testing)
-scripts/test-gate.sh dotnet tests/Unit/Nocturne.API.Tests "FullyQualifiedName~EntryServiceTests"
-scripts/test-gate.sh web-changed
-
-# Every guard (rules over the repository's files), before every push; the opt-in hook runs it
-scripts/test-gate.sh guards
-git config core.hooksPath .githooks    # once per clone: pre-push runs the guards (--no-verify skips)
-
-# End-to-end suite (CI only for agents): production images in docker compose, vitest API + Playwright web specs
-cd e2e && pnpm install && pnpm e2e     # build changed images, up, run all, down
-cd e2e && pnpm e2e:up                  # leave the stack up; prints URL, token, connection string
-cd e2e && pnpm e2e:upgrade             # latest release -> this checkout on one database
-cd e2e && pnpm e2e:overlap             # previous main build serving while this checkout migrates
-
-# Type checking for frontend
-cd src/Web/packages/app && pnpm run check
-
-# Lint the frontend before pushing (CI gate: no errors, warnings capped in each package.json)
-cd src/Web && pnpm --recursive --no-bail run lint:ci
-```
-
-Aspire orchestrates everything. The API build regenerates the NSwag client and all that is generated from it when the client is missing or older than the API's public surface (controllers, DTOs, attributes), `nswag.json` or `Directory.Packages.props` (which pins NSwag), and only the step concerned when the generator, config or version pin of a later step changed or a file it wrote is missing (`CLAUDE.md` lists them); `dotnet watch` rebuilds skip it. Force a regen with `dotnet build src/API/Nocturne.API/Nocturne.API.csproj -p:GenerateNSwagClient=true`.
-
-## Architecture
-
-Nocturne follows Clean Architecture. Frontend interfaces are also derived from the NSwag model (although due to NSwag peculiarities, models that need to be generated have to exist in an endpoint, which is what the metadata controller is for)
-
-```
-src/
-├── API/Nocturne.API           # REST API (Nightscout-compatible endpoints)
-├── Aspire/                    # .NET Aspire service orchestration
-├── Connectors/                # Data source integrations (Dexcom, Glooko, Libre, etc.)
-├── Core/
-│   ├── Nocturne.Core.Clinical     # Clinical calculators (statistics, IOB/COB, sleep)
-│   ├── Nocturne.Core.Contracts    # Interfaces used across projects
-│   ├── Nocturne.Core.Models       # Domain models
-│   ├── Nocturne.Core.Constants    # Shared constants (ServiceNames)
-│   └── oref                       # Oref rust library
-├── Infrastructure/            # Data access, caching, security
-├── Services/                  # Background services
-└── Web/                       # pnpm monorepo (SvelteKit app + WebSocket bridge)
-    └── packages/
-        ├── app/               # @nocturne/app - SvelteKit frontend
-        ├── portal/            # @nocturne/portal - SvelteKit frontend for the portal
-        └── bridge/            # @nocturne/bridge - SignalR to Socket.IO bridge
-
-tests/
-├── Unit/                      # Unit tests
-├── Integration/               # Integration tests (use Testcontainers)
-└── Performance/               # Performance benchmarks
-```
-
-## Key Patterns
+## Key patterns
 
 ### Layers and where an interface lives
 
@@ -131,28 +60,8 @@ Data connectors derive from `BaseConnectorService<TConfig>`, which implements `I
 - Configuration via `IConnectorConfiguration` with `Validate()` method
 - Reference: `src/Connectors/Nocturne.Connectors.Dexcom/`
 
-### Timestamp Handling
-
-Domain models use **mills-first** timestamps - Unix milliseconds is canonical:
-
-```csharp
-// Entry.Mills is the source of truth
-// Entry.Date and Entry.DateString are computed properties
-```
-
-## Database
-
-- **PostgreSQL** via Entity Framework Core
-- Domain models (`Entry`) → Database entities (`EntryEntity`) via mappers in `Infrastructure.Data/Mappers/`
-- EF migrations live in `Nocturne.Infrastructure.Data.Migrations` (loaded by the API at runtime, not referenced at compile time): `dotnet ef migrations add <Name> -p src/Infrastructure/Nocturne.Infrastructure.Data.Migrations -s src/API/Nocturne.API`. `dotnet watch` does not see that project, so restart the API afterwards: `aspire resource nocturne-api restart`. Declare each new migration `[OverlapSafe]` or `[NotOverlapSafe("reason")]` (`docs/postgres/overlap-safe-migrations.md`)
-- Tables use snake_case: `entries`, `treatments`
-- UUID v7 for new records, preserve `OriginalId` for MongoDB migration compatibility
-
 ## Testing
 
-- **xUnit** + **FluentAssertions** + **Moq**
-- Tests mirror source structure: `tests/Unit/Nocturne.{Project}.Tests/`
-- Use `[Trait("Category", "Integration")]` for integration tests
 - A test that reads the repository (source text, syntax trees, project files, routes) through
   `RepoTree` or a helper over it is a guard: it carries `[Trait("Category", "Guard")]` beside
   `Unit`, on the class or on each such method, and lives under `tests/Unit`. `GuardTraitTests`
@@ -209,27 +118,6 @@ vitest specs against the API (`e2e/src/api`) and Playwright specs against the we
 API image exposes only because the compose file sets `NOCTURNE_ENABLE_DEV_ONLY_ENDPOINTS=true`;
 it defaults off. No test anywhere starts Aspire. It runs in CI only. Details, including adding a
 fake vendor, are in `tests/README.md`.
-
-## Web Frontend
-
-- **SvelteKit 2** with **Svelte 5** (runes-based reactivity)
-- **Tailwind CSS 4** for styling
-- **shadcn-svelte** component patterns, including the variables
-- **layerchart** for data visualization
-- **Zod 4** for schema validation
-- Remote functions which wrap around the NSwag client for full type safety
-- Uses **pnpm** workspaces (requires Node.js 24+, pnpm 9+)
-
-## Important Code Style Requirements:
-
-- Messages and strings are always on the frontend- that's where our translation layer will live.
-- We always use remote functions, never raw requests.
-- We use the backend as the source of truth. Abstain from creating frontend models or interfaces that are not derived from the NSwag client.
-- We never perform calculations on the frontend.
-- We never commit plans or design documents to the repository- these are ephemeral and just create noise in the git history.
-- We never use emoji generally, and we prefer Lucide icons over unicode emoji for UI elements.
-
-This repository is set up to use Aspire. Aspire is an orchestrator for the entire application and will take care of configuring dependencies, building, and running the application. The resources that make up the application are defined in `apphost.cs` including application code and external dependencies.
 
 ## Comments
 
