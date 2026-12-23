@@ -59,16 +59,17 @@ public abstract class BaseV3Controller<T> : ControllerBase
     /// </summary>
     /// <returns>Parsed <see cref="V3QueryParameters"/> populated from the current request's query string.</returns>
     /// <exception cref="V3ParameterOutOfToleranceException">Thrown when limit is negative, matching Nightscout V3 behavior.</exception>
-    /// <exception cref="V3SortConflictException">Thrown when both <c>sort</c> and <c>sort$desc</c> are given and <paramref name="readSort"/> is set.</exception>
-    /// <param name="readSort">Whether the request's sort and limit are read; a read of one document by identifier ignores both, and the filters, as Nightscout does.</param>
-    protected V3QueryParameters ParseV3QueryParameters(bool readSort = true)
+    /// <exception cref="V3UnsupportedFilterOperatorException">Thrown when a filter names an unknown operator and <paramref name="isSearch"/> is set.</exception>
+    /// <exception cref="V3SortConflictException">Thrown when both <c>sort</c> and <c>sort$desc</c> are given and <paramref name="isSearch"/> is set.</exception>
+    /// <param name="isSearch">Whether the request's sort, limit and filters are read; a read of one document by identifier ignores them, as Nightscout does.</param>
+    protected V3QueryParameters ParseV3QueryParameters(bool isSearch = true)
     {
         var query = HttpContext.Request.Query;
 
         var rawLimit = ParseIntParameter(query, "limit", MaxLimit);
 
         // Nightscout V3 API returns 400 for negative limit with "Parameter limit out of tolerance"
-        if (readSort && rawLimit < 0)
+        if (isSearch && rawLimit < 0)
         {
             throw new V3ParameterOutOfToleranceException("limit");
         }
@@ -78,11 +79,11 @@ public abstract class BaseV3Controller<T> : ControllerBase
             Limit = rawLimit,
             Offset = ParseIntParameter(query, "offset", 0),
             Fields = ParseStringArrayParameter(query, "fields"),
-            Sort = readSort ? ParseSort(query) : V3Sort.Default,
+            Sort = isSearch ? ParseSort(query) : V3Sort.Default,
             Filter = ParseJsonParameter(query, "filter"),
             IfModifiedSince = ParseDateTimeParameter(query, "if-modified-since"),
             IfNoneMatch = ParseStringParameter(query, "if-none-match"),
-            FilterCriteria = readSort ? ParseV3FilterCriteria(query) : [],
+            FilterCriteria = isSearch ? ParseV3FilterCriteria(query) : [],
         };
 
         // Handle skip as alias for offset
@@ -838,8 +839,12 @@ public abstract class BaseV3Controller<T> : ControllerBase
     /// Whether the request's <c>If-Unmodified-Since</c> names a second before the one <paramref name="stored"/> was
     /// last written in. A header that is no date is not a condition, as in Nightscout.
     /// </summary>
+    /// <remarks>
+    /// A document put together from several rows can change while its <c>srvModified</c> stays
+    /// (<see cref="DocumentNotModified"/>), and such a change is not seen here.
+    /// </remarks>
     private bool IsModifiedSinceClientRead(JsonObject stored) =>
-        Request.GetTypedHeaders().IfUnmodifiedSince is { } since
+        UploaderTimestamp.TryParse(Request.Headers.IfUnmodifiedSince.ToString(), out var since)
         && NumberOf(stored["srvModified"]) is { } modified
         && Math.Floor(modified / 1000) > since.ToUnixTimeSeconds();
 

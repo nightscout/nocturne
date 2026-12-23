@@ -38,6 +38,9 @@ internal static class V3UploadTime
             : null;
     }
 
+    internal static bool IsNumber(string text) =>
+        double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
+
     private static (long Mills, int Offset)? FromNumber(double mills)
     {
         if (mills < MinMills)

@@ -87,6 +87,50 @@ public class V3RequestFormsIntegrationTests(ApiIntegrationTestFixture fixture, I
     }
 
     [Theory]
+    [InlineData("entries", false)]
+    [InlineData("entries", true)]
+    [InlineData("treatments", false)]
+    [InlineData("treatments", true)]
+    public async Task A_created_at_in_seconds_dates_a_document_without_a_date(string collection, bool asText)
+    {
+        var time = NewTime();
+        var seconds = time.ToUnixTimeSeconds();
+        var document = Document(collection, null);
+        document.Remove("date");
+        document["created_at"] = asText ? seconds.ToString(CultureInfo.InvariantCulture) : seconds;
+        var id = await CreateAsync(collection, document);
+        (await ReadAsync(collection, id)).GetProperty("date").GetInt64().Should().Be(time.ToUnixTimeMilliseconds());
+
+        var replaced = await SendAsync(HttpMethod.Put, $"/api/v3/{collection}/{id}", document);
+
+        replaced.StatusCode.Should().Be(HttpStatusCode.OK, await replaced.Content.ReadAsStringAsync());
+        (await ReadAsync(collection, id)).GetProperty("date").GetInt64().Should().Be(time.ToUnixTimeMilliseconds());
+    }
+
+    [Fact]
+    public async Task A_text_json_body_has_its_date_read_too()
+    {
+        var time = NewTime();
+        var body = JsonSerializer.Serialize(Document("entries", time.ToUnixTimeSeconds()));
+
+        var created = await AuthenticatedClient.PostAsync("/api/v3/entries", new StringContent(body, Encoding.UTF8, "text/json"));
+
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("identifier").GetString()!;
+        (await ReadAsync("entries", id)).GetProperty("date").GetInt64().Should().Be(time.ToUnixTimeMilliseconds());
+    }
+
+    [Fact]
+    public async Task A_body_with_half_a_surrogate_pair_is_a_400()
+    {
+        var body = $$"""{"date":{{NewTime().ToUnixTimeSeconds()}},"type":"sgv","sgv":100,"app":"it","notes":"cut \ud83d"}""";
+
+        var refused = await AuthenticatedClient.PostAsync("/api/v3/entries", new StringContent(body, Encoding.UTF8, "application/json"));
+
+        refused.StatusCode.Should().Be(HttpStatusCode.BadRequest, await refused.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
     [InlineData("entries")]
     [InlineData("treatments")]
     public async Task A_replace_with_its_date_in_another_form_is_not_a_changed_date(string collection)
@@ -206,6 +250,9 @@ public class V3RequestFormsIntegrationTests(ApiIntegrationTestFixture fixture, I
         await ExpectRefusalAsync(await SendAsync(HttpMethod.Put, url, document, Past), 412, message: null);
         if (collection is "entries" or "treatments")
             await ExpectRefusalAsync(await SendAsync(HttpMethod.Patch, url, new { notes = "x" }, Past), 412, message: null);
+
+        await ExpectRefusalAsync(
+            await SendAsync(HttpMethod.Put, url, document, "2000-01-01T00:00:00Z"), 412, message: null);
 
         foreach (var condition in new[] { later, "not a date", null })
         {

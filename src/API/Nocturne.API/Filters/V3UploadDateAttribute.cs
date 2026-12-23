@@ -1,31 +1,36 @@
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.Net.Http.Headers;
 using Nocturne.API.Extensions;
 using Nocturne.API.Helpers;
 
 namespace Nocturne.API.Filters;
 
 /// <summary>
-/// Gives a v3 create or replace its <c>date</c> in Unix milliseconds before the body is bound, as
-/// Nightscout 15.0.9's <c>parseDate</c> does (<c>lib/api3/generic/collection.js</c>). A client may also send
-/// Unix seconds or ISO 8601 text, whose offset becomes a missing <c>utcOffset</c>.
+/// Reads the time forms of Nightscout 15.0.9's v3 create and replace that model binding does not
+/// (<see cref="V3UploadTime"/>): <c>date</c> becomes Unix milliseconds, with a missing <c>utcOffset</c> taken from
+/// its text, and a <c>created_at</c> that is a number becomes ISO 8601 text.
 /// </summary>
 /// <remarks>
-/// A body whose <c>date</c> is already in milliseconds, is absent, or gives no time that can be stored, reaches the action as it was sent.
+/// A body with nothing to change reaches the action as it was sent, as does an array, which Nightscout does not
+/// take. Which of a <c>date</c> and a <c>created_at</c> that differ wins is left to the bound type.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class V3UploadDateAttribute : Attribute, IAsyncResourceFilter
 {
+    private static readonly long LastStoredMills = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
+
     public async Task OnResourceExecutionAsync(ResourceExecutingContext context, ResourceExecutionDelegate next)
     {
         var request = context.HttpContext.Request;
-        if (request.HasJsonContentType())
+        if (IsJson(request))
         {
             request.EnableBuffering();
-            var body = await ReadAsync(request, context.HttpContext.RequestAborted);
+            var rewritten = await RewriteAsync(request, context.HttpContext.RequestAborted);
             request.Body.Position = 0;
 
-            if (body is { } document && WithDateInMills(document) is { } rewritten)
+            if (rewritten is not null)
             {
                 request.Body = new MemoryStream(rewritten);
                 request.ContentLength = rewritten.Length;
@@ -36,29 +41,34 @@ public sealed class V3UploadDateAttribute : Attribute, IAsyncResourceFilter
         await next();
     }
 
-    /// <summary>The body, or null when it is not JSON, which model binding then refuses.</summary>
-    private static async Task<JsonElement?> ReadAsync(HttpRequest request, CancellationToken ct)
+    /// <summary>Whether the JSON input formatter takes the body, which is also so for <c>text/json</c>.</summary>
+    private static bool IsJson(HttpRequest request) =>
+        request.HasJsonContentType()
+        || (MediaTypeHeaderValue.TryParse(request.ContentType, out var type)
+            && type.MediaType.Equals("text/json", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The body to bind in place of the sent one, or null for the sent one, which binding refuses when it cannot be read.</summary>
+    private static async Task<byte[]?> RewriteAsync(HttpRequest request, CancellationToken ct)
     {
         try
         {
-            return await request.ReadBufferedJsonAsync(ct);
+            return WithReadableTimes(await request.ReadBufferedJsonAsync(ct));
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
+            // InvalidOperationException: a string holds half of a surrogate pair.
             return null;
         }
     }
 
-    private static readonly long LastStoredMills = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
-
-    /// <summary>The document with its <c>date</c> in milliseconds, or null when there is nothing to change.</summary>
-    internal static byte[]? WithDateInMills(JsonElement document)
+    private static byte[]? WithReadableTimes(JsonElement document)
     {
-        if (document.ValueKind != JsonValueKind.Object
-            || !document.TryGetProperty("date", out var date)
-            || (date.ValueKind == JsonValueKind.Number && date.TryGetInt64(out var mills) && mills >= V3UploadTime.MinMills)
-            || V3UploadTime.Read(date) is not { } time
-            || time.Mills > LastStoredMills)
+        if (document.ValueKind != JsonValueKind.Object)
+            return null;
+
+        var date = DateToRewrite(document);
+        var createdAt = CreatedAtToRewrite(document);
+        if (date is null && createdAt is null)
             return null;
 
         using var stream = new MemoryStream();
@@ -67,16 +77,40 @@ public sealed class V3UploadDateAttribute : Attribute, IAsyncResourceFilter
             writer.WriteStartObject();
             foreach (var property in document.EnumerateObject())
             {
-                if (!property.NameEquals("date"))
+                if (!(date is not null && property.NameEquals("date"))
+                    && !(createdAt is not null && property.NameEquals("created_at")))
                     property.WriteTo(writer);
             }
 
-            writer.WriteNumber("date", time.Mills);
-            if (!document.TryGetProperty("utcOffset", out _))
-                writer.WriteNumber("utcOffset", time.Offset);
+            if (date is { } time)
+            {
+                writer.WriteNumber("date", time.Mills);
+                if (!document.TryGetProperty("utcOffset", out _))
+                    writer.WriteNumber("utcOffset", time.Offset);
+            }
+
+            if (createdAt is not null)
+                writer.WriteString("created_at", createdAt);
             writer.WriteEndObject();
         }
 
         return stream.ToArray();
     }
+
+    private static (long Mills, int Offset)? DateToRewrite(JsonElement document) =>
+        document.TryGetProperty("date", out var date)
+        && !(date.ValueKind == JsonValueKind.Number && date.TryGetInt64(out var mills) && mills >= V3UploadTime.MinMills)
+            ? Storable(date)
+            : null;
+
+    private static string? CreatedAtToRewrite(JsonElement document) =>
+        document.TryGetProperty("created_at", out var createdAt)
+        && (createdAt.ValueKind == JsonValueKind.Number
+            || (createdAt.ValueKind == JsonValueKind.String && V3UploadTime.IsNumber(createdAt.GetString()!)))
+        && Storable(createdAt) is { } time
+            ? DateTimeOffset.FromUnixTimeMilliseconds(time.Mills).ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture)
+            : null;
+
+    private static (long Mills, int Offset)? Storable(JsonElement value) =>
+        V3UploadTime.Read(value) is { } time && time.Mills <= LastStoredMills ? time : null;
 }
