@@ -1,3 +1,5 @@
+using Nocturne.Core.Models;
+
 namespace Nocturne.Connectors.Nightscout.Services;
 
 public partial class NightscoutConnectorServiceBase<TConfig>
@@ -42,7 +44,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             return await finds(limited.Token);
         }
         catch (OperationCanceledException ex)
-            when (limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            when (limit.IsCancellationRequested && CallerCancellation.IsTimeout(ex, cancellationToken))
         {
             throw new FindsCutOffException(ex);
         }
