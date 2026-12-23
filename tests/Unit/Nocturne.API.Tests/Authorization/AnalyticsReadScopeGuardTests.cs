@@ -186,6 +186,20 @@ public partial class AnalyticsReadScopeGuardTests
         sleep.ActivitySpans.Should().ContainSingle().Which.Id.Should().Be("sl");
     }
 
+    [Theory]
+    [InlineData(null, false, 0)]
+    [InlineData(null, true, 1)]
+    [InlineData(0.8, false, 1)]
+    public void ChartData_ABasalSeriesWithNoKnownRate_NeedsTheDevicesScopeToo(double? rate, bool devices, int points)
+    {
+        var data = OneRecordPerCategory();
+        data.BasalSeries = [new BasalPoint { Timestamp = 1, Rate = rate }];
+
+        ChartDataReadScopeGuard.Redact(
+                data, devices ? Granted(Scope.TreatmentsRead, Scope.DevicesRead) : Granted(Scope.TreatmentsRead))
+            .BasalSeries.Should().HaveCount(points);
+    }
+
     [Fact]
     public void ChartData_LastPumpSync_NeedsBothTheBasalAndThePumpStatusScopes()
     {

@@ -55,6 +55,13 @@ internal static class ChartDataReadScopeGuard
         Scope.FoodRead,
     ];
 
+    /// <summary>
+    /// A series with no known rate is served because something shows a pump, which may be a status alone, so it needs
+    /// the devices scope too.
+    /// </summary>
+    public static List<BasalPoint> NarrowBasalSeries(List<BasalPoint> series, IReadOnlySet<string> grantedScopes) =>
+        AnalyticsReadScopes.Allows(grantedScopes, Scope.DevicesRead) || series.Any(p => p.Rate is not null) ? series : [];
+
     public static DashboardChartData Redact(
         DashboardChartData data,
         IReadOnlySet<string> grantedScopes)
@@ -97,6 +104,8 @@ internal static class ChartDataReadScopeGuard
             data.SystemEventMarkers = [];
             data.PumpModeSpans = [];
         }
+
+        data.BasalSeries = NarrowBasalSeries(data.BasalSeries, grantedScopes);
 
         // Read off both the basal delivery spans and the pump status, so it needs both scopes.
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead)

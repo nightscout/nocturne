@@ -469,6 +469,30 @@ public class LoopAnalysisServiceReadTests
     }
 
     [Theory]
+    [InlineData(null, true, 3)]
+    [InlineData(null, null, 8)]
+    [InlineData(null, false, 8)]
+    [InlineData(8, true, 8)]
+    public void ASuspensionWithNoEnd_StopsWhereALaterSnapshotReportsTheLoopClosed(int? endHour, bool? closedLoop, int openUntilHour)
+    {
+        StateSpan Suspended(int from, int? to) => new()
+        {
+            Category = StateSpanCategory.LoopSuspension,
+            State = "Suspended",
+            StartTimestamp = From.AddHours(from),
+            EndTimestamp = to is { } end ? From.AddHours(end) : null,
+        };
+        ApsLoopCycle Cycle(int hour, bool? closed) => new() { Timestamp = From.AddHours(hour), ClosedLoop = closed };
+
+        var open = LoopAnalysisService.OpenLoop(
+            new() { [StateSpanCategory.LoopSuspension] = [Suspended(1, endHour)] },
+            [], new DeviceDateClock(new TimezoneTimeline([]), null, null),
+            LoopAnalysisService.LoopStates([Cycle(0, true), Cycle(3, closedLoop)]), From.AddHours(8).ToMills());
+
+        open.Intervals.Should().Equal(new MillsInterval(From.AddHours(1).ToMills(), From.AddHours(openUntilHour).ToMills()));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task EveryPage_ReadsTheLoopSuspensions_OnlyForACallerWhoMaySeeThem(bool readable)
@@ -553,9 +577,9 @@ public class LoopAnalysisServiceReadTests
         var at = From.AddHours(3);
 
         LoopAnalysisService.LoopStates([new ApsLoopCycle { Timestamp = at, ClosedLoop = closedLoop }])
-            .Should().Equal(new ApsLoopState(at.ToMills(), closed));
+            .Should().Equal(new ApsLoopState(at.ToMills(), closed, ReportsClosed: closedLoop == true));
         LoopAnalysisService.LoopStates([SeriesPoints.Aps(at, null, closedLoop: closedLoop)])
-            .Should().Equal(new ApsLoopState(at.ToMills(), closed));
+            .Should().Equal(new ApsLoopState(at.ToMills(), closed, ReportsClosed: closedLoop == true));
     }
 
     [Theory]

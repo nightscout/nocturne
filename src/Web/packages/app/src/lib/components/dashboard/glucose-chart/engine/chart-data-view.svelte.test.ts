@@ -259,14 +259,24 @@ describe("createStaticChartView", () => {
     ]);
   });
 
-  it("does not close a last scheduled rate that starts after now", () => {
+  it("draws no step of the schedule that starts after now", () => {
     const engine = engineFor(
-      { basalSeries: [{ timestamp: at(30), rate: 0.8, scheduledRate: 0.8 }] },
+      {
+        basalSeries: [
+          { timestamp: at(0), rate: 0.8, scheduledRate: 0.8 },
+          { timestamp: at(30), rate: 1.2, scheduledRate: 1.2 },
+          { timestamp: at(60), rate: 0.5, scheduledRate: 0.5 },
+        ],
+      },
       undefined,
       at(20)
     );
 
-    expect(engine.scheduledBasalData).toEqual([{ timestamp: at(30), rate: 0.8 }]);
+    expect(engine.basalData.map((p) => p.timestamp)).toEqual([at(0)]);
+    expect(engine.scheduledBasalData).toEqual([
+      { timestamp: at(0), rate: 0.8 },
+      { timestamp: at(20), rate: 0.8 },
+    ]);
   });
 
   it("has no scheduled basal line when no point has a schedule", () => {

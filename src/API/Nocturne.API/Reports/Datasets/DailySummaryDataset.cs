@@ -293,12 +293,11 @@ internal sealed class DailySummaryDataset : ReportDataset<DailySummaryParameters
             lines.Add(Equals(least["totalInsulin"], most["totalInsulin"])
                 ? $"Insulin by day: {N(most["totalInsulin"], "0.#")} U on every day."
                 : $"Insulin by day: from {N(least["totalInsulin"], "0.#")} U on {least["date"]} to {N(most["totalInsulin"], "0.#")} U on {most["date"]}.");
-            foreach (var row in rows)
-            {
-                if (GlucoseStatisticsDataset.ScheduleMissingNote(
-                        row.GetValueOrDefault(GlucoseStatisticsDataset.BasalScheduleMissingField.Name), $" on {row["date"]}") is { Length: > 0 } note)
-                    lines.Add(note.TrimStart());
-            }
+            var missing = rows.Select(r => r.GetValueOrDefault(GlucoseStatisticsDataset.BasalScheduleMissingField.Name))
+                .OfType<double>().Where(hours => hours > 0).ToList();
+            if (missing.Count > 0)
+                lines.Add(GlucoseStatisticsDataset.ScheduleMissingNote(
+                    missing.Sum(), $" over {ReportFacts.Plural(missing.Count, "day")}").TrimStart());
             lines.Add($"Most carbs: {N(carbs["totalCarbs"], "0")} g on {carbs["date"]}.");
         }
 

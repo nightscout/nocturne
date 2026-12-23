@@ -290,11 +290,11 @@ internal sealed partial class LoopAnalysisService(
     /// the loop ran, whether or not it enacted anything.
     /// </summary>
     internal static List<ApsLoopState> LoopStates(IEnumerable<ApsIobCobPoint> snapshots) =>
-        [.. snapshots.Select(s => new ApsLoopState(s.Timestamp.ToMills(), ApsLoopCycle.IsLoopClosed(s.ClosedLoop)))];
+        [.. snapshots.Select(s => new ApsLoopState(s.Timestamp.ToMills(), ApsLoopCycle.IsLoopClosed(s.ClosedLoop), s.ClosedLoop == true))];
 
     /// <inheritdoc cref="LoopStates(IEnumerable{ApsIobCobPoint})"/>
     internal static List<ApsLoopState> LoopStates(IEnumerable<ApsLoopCycle> cycles) =>
-        [.. cycles.Select(c => new ApsLoopState(c.Mills, c.LoopClosed))];
+        [.. cycles.Select(c => new ApsLoopState(c.Mills, c.LoopClosed, c.ClosedLoop == true))];
 
     /// <summary><see cref="MaskSources"/> over <paramref name="common"/>'s spans, devices and profiles.</summary>
     private static LoopAnalysisMaskSources Sources(
@@ -351,13 +351,28 @@ internal sealed partial class LoopAnalysisService(
         return LoopAnalysisMask.OpenLoop(
             StateSpanIntervals.Of(spans, StateSpanCategory.PumpMode, to)
                 .Where(s => PumpModeLines.ModeOf(s.Span.State) is PumpModeState.Manual or PumpModeState.Off)
-                .Concat(StateSpanIntervals.Of(spans, StateSpanCategory.LoopSuspension, to)
-                    .Where(s => string.Equals(s.Span.State, nameof(LoopSuspensionState.Suspended), StringComparison.OrdinalIgnoreCase)))
-                .Select(s => s.Interval),
+                .Select(s => s.Interval)
+                .Concat(LoopSuspensions(spans, snapshots, to)),
             pumps.Where(p => p.AidAlgorithm == AidAlgorithm.None).Select(Window),
             pumps.Where(p => p.AidAlgorithm != AidAlgorithm.None).Select(Window),
             snapshots);
     }
+
+    /// <summary>
+    /// When the loop was suspended. A suspension with no end stops at the first later snapshot that reports the loop
+    /// closed: only its own app ends it, which never happens for a person who moved to another app.
+    /// </summary>
+    private static IEnumerable<MillsInterval> LoopSuspensions(
+        Dictionary<StateSpanCategory, List<StateSpan>> spans, IReadOnlyList<ApsLoopState> snapshots, long to) =>
+        StateSpanIntervals.Of(spans, StateSpanCategory.LoopSuspension, to)
+            .Where(s => string.Equals(s.Span.State, nameof(LoopSuspensionState.Suspended), StringComparison.OrdinalIgnoreCase))
+            .Select(s => s.Span.EndMills is null
+                ? s.Interval with
+                {
+                    End = snapshots.Where(p => p.ReportsClosed && p.Mills > s.Span.StartMills)
+                        .Select(p => p.Mills).DefaultIfEmpty(to).Min(),
+                }
+                : s.Interval);
 
     private readonly record struct Window(long From, long To)
     {

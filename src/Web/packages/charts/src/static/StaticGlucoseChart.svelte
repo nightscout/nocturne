@@ -111,7 +111,7 @@
     if (maxRate === null) return steps;
     for (const [i, point] of basal.entries()) {
       const until = basal[i + 1]?.timestamp ?? view.basalUntil;
-      if (!point.rate || until <= (point.timestamp ?? 0)) continue;
+      if (!point.rate) continue;
       const x0 = xScale(new Date(point.timestamp ?? 0));
       const x1 = xScale(new Date(until));
       const depth = (point.rate / maxRate) * (lane - 4);

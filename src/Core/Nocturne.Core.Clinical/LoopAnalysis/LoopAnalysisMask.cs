@@ -23,7 +23,8 @@ public readonly record struct ProfileInterval(string ProfileName, long Start, lo
 
 /// <summary>An APS snapshot as the open-loop mask reads it.</summary>
 /// <param name="LoopClosed"><see cref="Nocturne.Core.Models.V4.ApsLoopCycle.IsLoopClosed"/> of the snapshot.</param>
-public readonly record struct ApsLoopState(long Mills, bool LoopClosed);
+/// <param name="ReportsClosed">The snapshot itself says the loop was closed; one that says nothing only reads as closed.</param>
+public readonly record struct ApsLoopState(long Mills, bool LoopClosed, bool ReportsClosed = false);
 
 /// <summary>
 /// The time a range is analysed over once its <see cref="LoopAnalysisMasks"/> are applied, which every

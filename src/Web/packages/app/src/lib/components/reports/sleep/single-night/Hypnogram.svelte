@@ -61,10 +61,12 @@
   const glucoseYMax = $derived(glucoseAxisMax(actogramQuery.current?.glucoseMax));
   const hasGlucose = $derived(glucosePoints.length > 0 && glucoseYMax !== null);
 
+  // The last point holds to here.
+  const basalUntil = $derived(new Date(Math.min(windowEnd.getTime(), Date.now())));
   const basalPoints = $derived.by(() => {
     if (basalQuery.error) return [];
     return (basalQuery.current?.points ?? [])
-      .filter((p) => p.timestamp != null)
+      .filter((p) => p.timestamp != null && p.timestamp < basalUntil.getTime())
       .toSorted((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0));
   });
   // A gap beside no rate above 0 still needs a lane to be drawn on.
@@ -74,8 +76,6 @@
     return max === 0 && basalPoints.some((p) => p.rate == null) ? 1 : max;
   });
   const basalAxisMax = $derived(maxBasalRate === undefined ? null : paddedAxisMax(0, maxBasalRate));
-  // The last point holds to here.
-  const basalUntil = $derived(new Date(Math.min(windowEnd.getTime(), Date.now())));
   const hasBasal = $derived(basalPoints.length > 0 && basalAxisMax !== null);
 
   interface StageSpan {

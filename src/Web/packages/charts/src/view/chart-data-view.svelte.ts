@@ -439,7 +439,10 @@ export function createChartDataView(
   const fluidMarkers = $derived(serverChartData?.fluidMarkers ?? []);
   const iobData = $derived(serverChartData?.iobSeries ?? []);
   const cobData = $derived(serverChartData?.cobSeries ?? []);
-  const basalData = $derived(serverChartData?.basalSeries ?? []);
+  // The server fills the schedule to the end of the window, which can be after now.
+  const basalData = $derived(
+    (serverChartData?.basalSeries ?? []).filter((p) => (p.timestamp ?? 0) < source.nowMinute)
+  );
   const maxIOB = $derived(serverChartData?.maxIob);
   const minIOB = $derived(serverChartData?.minIob);
   const maxCob = $derived(serverChartData?.maxCob);

@@ -100,10 +100,13 @@ describe("Hypnogram basal lane", () => {
   it("holds the last rate to now in a night that is not over", async () => {
     vi.useFakeTimers({ now: start.getTime() + 3 * 3_600_000, toFake: ["Date"] });
     try {
-      basal = basalOf(1);
+      const [now] = basalOf(1).points;
+      const later = { ...now, timestamp: end.getTime() - 3_600_000 };
+      basal = { maxBasalRate: 1, points: [now, later] };
       const { container } = await render(Hypnogram, { stages: [], startTime: start, endTime: end });
 
       await expect.element(page.getByText("Basal", { exact: true })).toBeVisible();
+      expect(container.querySelectorAll('rect[opacity="0.6"]')).toHaveLength(1);
       const rate = container.querySelector('rect[opacity="0.6"]');
       const width = (r: Element | null) => Number(r?.getAttribute("width"));
       // The lane is the 6 hour night with half an hour at each side.

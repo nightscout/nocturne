@@ -1202,7 +1202,7 @@ public class RecordDatasetTests
         var rows = panel.Rows.ToDictionary(r => (string)r["date"]!, r => r["basalScheduleMissingHours"]);
         rows["2026-10-27"].Should().Be(0.0);
         rows["2026-10-28"].Should().Be(13.0);
-        panel.Summary.Should().Contain("Basal schedule missing for 13 h on 2026-10-28.").And.NotContain("h on 2026-10-27");
+        panel.Summary.Should().Contain("Basal schedule missing for 13 h over 1 day.");
     }
 
     [Fact]
