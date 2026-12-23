@@ -92,7 +92,7 @@ describe("toastFor", () => {
       CHROME
     );
 
-    expect(toast?.options.title).toBe("Your sharing link has been replaced");
+    expect(toast?.options.title).toBe("Your sharing link was replaced");
     expect(toast?.options.message).toBe("");
     expect(toast?.options.requireInteraction).toBe(false);
     expect(toast?.options.buttons).toEqual([{ title: "Dismiss" }]);

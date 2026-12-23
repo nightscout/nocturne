@@ -514,6 +514,9 @@ internal sealed record ReportDatasetOutput
     /// <summary>The range the dataset read, where it differs from the one asked for: whole local days, say.</summary>
     public ReportWindow? Window { get; init; }
 
+    /// <inheritdoc cref="ReportPanelResult.Periods"/>
+    public IReadOnlyList<ReportWindow>? Periods { get; init; }
+
     /// <summary>Every cohort the panel asked for, in order, with its label, shown or not.</summary>
     public IReadOnlyList<ReportCohort> Cohorts { get; init; } = [];
 

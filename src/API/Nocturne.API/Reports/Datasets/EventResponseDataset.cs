@@ -927,20 +927,19 @@ internal sealed class EventResponseDataset : ReportDataset<EventResponseParamete
         if (report.TimeZoneUnavailableReason is not null)
             return [];
         var unit = ReportFacts.GlucoseUnit(useMmol);
-        string G(double mgdl) => GlucoseSummary.Format(Math.Abs(mgdl), useMmol);
         return
         [
             .. report.Definition.Cohorts.Select(cohort =>
             {
                 var result = report.Primary.Cohorts.FirstOrDefault(c => c.Cohort == cohort.Cohort);
                 var events = result?.Events ?? 0;
-                string? note = null;
+                ReportText? note = null;
                 if (result is { Events: > 0 } && result.Response == EventResponseKind.Rise && result.Metrics.PeakRise is { } rise
                     && result.Metrics.MinutesToPeak is { } toPeak)
-                    note = $"median rise {(rise.P50 >= 0 ? "+" : "-")}{G(rise.P50)} {unit} at {Number(toPeak.P50, "0")} min";
+                    note = $"median rise {ReportFacts.GlucoseNumber(rise.P50, useMmol, signed: true)} {unit} at {new ReportNumber(toPeak.P50, "0")} min";
                 else if (result is { Events: > 0 } && result.Metrics.Drop is { } drop)
-                    note = $"median drop {(drop.P50 < 0 ? "-" : "")}{G(drop.P50)} {unit}";
-                return new ReportFact(labels[cohort.Cohort], events.ToString(CultureInfo.InvariantCulture), events == 1 ? "event" : "events", note, [GlucoseFields]);
+                    note = $"median drop {ReportFacts.GlucoseNumber(drop.P50, useMmol)} {unit}";
+                return ReportFacts.Count(labels[cohort.Cohort], events, events == 1 ? "event" : "events", note).Of(GlucoseFields);
             }),
         ];
     }

@@ -22,7 +22,7 @@ const ports = { E2E_API_PORT: "1640", E2E_WEB_PORT: "1641", E2E_POSTGRES_PORT: "
 const API = `http://127.0.0.1:${ports.E2E_API_PORT}`;
 const BASE_DOMAIN = `nocturne.localhost:${ports.E2E_WEB_PORT}`;
 const TENANTS = 3;
-const { call, psql, host, snapshot, seedTenant, assertSame } = upgradeStack(PROJECT, API, BASE_DOMAIN);
+const { call, psql, host, snapshot, seedTenant, walkGlucoseStreams, assertSame } = upgradeStack(PROJECT, API, BASE_DOMAIN);
 
 async function main() {
   const started = Date.now();
@@ -86,6 +86,7 @@ async function main() {
     // 4. Everything written by the previous release reads back the same, through a credential
     // it issued (the api-secret survives) and through a session the new API issues.
     for (const t of tenants) {
+      await walkGlucoseStreams(t.slug);
       assertSame(await snapshot(t.slug, { secret: t.apiToken }), t.expected, `${t.slug} (api-secret)`);
       const login = await call<{ accessToken: string }>("POST", "/api/v4/dev-only/auth/login", { host: host(t.slug), body: { tenant: t.slug } });
       assertSame(await snapshot(t.slug, { token: login.accessToken }), t.expected, `${t.slug} (new session)`);

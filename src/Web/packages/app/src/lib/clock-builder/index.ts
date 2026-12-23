@@ -12,3 +12,5 @@ export * from "./utils";
 
 // Factory functions
 export * from "./factories";
+
+export * from "./moves";

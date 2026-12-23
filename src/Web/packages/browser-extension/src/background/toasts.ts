@@ -3,7 +3,7 @@ import {
   NotificationUrgency,
   type InAppNotificationDto,
 } from "@nocturne/api-client";
-import { resolveNotificationLabel } from "@nocturne/app/utils/notification-labels";
+import { resolveNotificationLabel } from "@nocturne/app/utils/notification-labels.svelte";
 import type { Settings } from "../lib/settings";
 import type { NotificationFeatures } from "../lib/target";
 

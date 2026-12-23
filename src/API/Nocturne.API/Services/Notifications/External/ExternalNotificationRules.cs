@@ -153,17 +153,9 @@ public static partial class ExternalNotificationRules
                 or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator);
     }
 
-    /// <summary>The URL when it is an absolute https URL with a host and no user information.</summary>
-    public static Uri? ParseHttpsUrl(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value) || value.Length > MaxLinkUrlLength)
-            return null;
-        if (!Uri.TryCreate(value, UriKind.Absolute, out var url))
-            return null;
-        if (url.Scheme != Uri.UriSchemeHttps || string.IsNullOrEmpty(url.Host) || url.UserInfo.Length > 0)
-            return null;
-        return url;
-    }
+    /// <summary><see cref="HttpsUrl.Parse"/>, for a value of at most <see cref="MaxLinkUrlLength"/> characters.</summary>
+    public static Uri? ParseHttpsUrl(string? value) =>
+        value is { Length: <= MaxLinkUrlLength } ? HttpsUrl.Parse(value) : null;
 
     /// <summary>
     /// Whether the URL's host is one of <paramref name="domains"/> or a subdomain of one. Hosts and

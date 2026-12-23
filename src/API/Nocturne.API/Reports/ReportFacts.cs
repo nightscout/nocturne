@@ -1,23 +1,126 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Text.Json.Serialization;
 
 namespace Nocturne.API.Reports;
 
 /// <summary>
-/// One figure the view prints under a panel, label above value: its words, its value as the API
-/// wrote it, its unit (printed muted, apart from the value) and an optional short note under it.
+/// One figure the view prints under a panel, label above value: its words, its value, its unit (printed muted, apart
+/// from the value) and an optional short note under it. <see cref="ReportFacts"/> builds it.
 /// <paramref name="About"/> are the fields the figure is about (<see cref="ReportAbout"/>): a chart layer prints it only
 /// when it draws every one of them. Null for a figure only a table or tiles panel prints.
 /// </summary>
-internal sealed record ReportFact(string Label, string Value, string? Unit = null, string? Note = null,
-    [property: System.Text.Json.Serialization.JsonIgnore] IReadOnlyList<string>? About = null)
+internal sealed record ReportFact(
+    string Label,
+    [property: JsonIgnore] ReportText ValueText,
+    string? Unit = null,
+    [property: JsonIgnore] ReportText? NoteText = null,
+    [property: JsonIgnore] IReadOnlyList<string>? About = null)
 {
+    public string Value => ValueText.Text;
+
+    /// <inheritdoc cref="ReportText.Parts"/>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ReportTextPart>? ValueParts => ValueText.Parts;
+
+    public string? Note => NoteText?.Text;
+
+    /// <inheritdoc cref="ReportText.Parts"/>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ReportTextPart>? NoteParts => NoteText?.Parts;
+
     public ReportFact Of(params string[] fields) => this with { About = fields };
 
     /// <summary>A figure that sets the data against the profile's settings: a layer that draws both may print it, a panel's headline never does.</summary>
-    [System.Text.Json.Serialization.JsonIgnore]
+    [JsonIgnore]
     public bool ComparesSettings { get; init; }
 
     public ReportFact AgainstSettings() => this with { ComparesSettings = true };
+}
+
+/// <summary>A piece of a <see cref="ReportText"/>: its <paramref name="Text"/>, or a number with the fewest and the most decimals to write.</summary>
+/// <param name="Percent">The number has its percent sign with it, where the reader's region puts it.</param>
+/// <param name="Signed">A number above zero has a "+".</param>
+internal sealed record ReportTextPart(
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Text,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? Number = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? MinPlaces = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? MaxPlaces = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Percent = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Signed = false);
+
+/// <summary>A number inside a <see cref="ReportText"/>.</summary>
+/// <param name="Format">Its places, as zeros and number signs after the point: "0.0#" is one or two.</param>
+/// <param name="Percent"><inheritdoc cref="ReportTextPart" path="/param[@name='Percent']"/></param>
+/// <param name="Signed"><inheritdoc cref="ReportTextPart" path="/param[@name='Signed']"/></param>
+internal readonly record struct ReportNumber(double Value, string Format = "0.#", bool Percent = false, bool Signed = false);
+
+/// <summary>
+/// A fact's value or note, written as an interpolated string whose numbers are <see cref="ReportNumber"/>s. The view
+/// writes the numbers in its reader's regional format from <see cref="Parts"/>; <see cref="Text"/> is the same text in
+/// the invariant culture, for a reader of the result that has no view.
+/// </summary>
+/// <remarks>
+/// There is no conversion from a string, as it would take the text of an interpolated string and lose the numbers; words
+/// alone go through <see cref="Words"/>.
+/// </remarks>
+[InterpolatedStringHandler]
+internal sealed class ReportText
+{
+    private readonly List<ReportTextPart> _parts;
+
+    public ReportText(int literalLength, int formattedCount) => _parts = new(2 * formattedCount + 1);
+
+    /// <summary>The text of an interpolated string, where a conditional expression would otherwise make it a string.</summary>
+    public static ReportText Of(ReportText text) => text;
+
+    [return: NotNullIfNotNull(nameof(words))]
+    public static ReportText? Words(string? words)
+    {
+        if (words is null)
+            return null;
+        var text = new ReportText(words.Length, 0);
+        text.AppendLiteral(words);
+        return text;
+    }
+
+    public void AppendLiteral(string text) => _parts.Add(new ReportTextPart(text));
+
+    public void AppendFormatted(string? text) => AppendLiteral(text ?? string.Empty);
+
+    public void AppendFormatted(ReportText text) => _parts.AddRange(text._parts);
+
+    public void AppendFormatted(int count) => AppendFormatted(new ReportNumber(count, "0"));
+
+    public void AppendFormatted(ReportNumber number)
+    {
+        if (!double.IsFinite(number.Value))
+        {
+            AppendLiteral(ReportFacts.NoValue);
+            return;
+        }
+
+        var point = number.Format.IndexOf('.', StringComparison.Ordinal);
+        var places = point < 0 ? string.Empty : number.Format[(point + 1)..];
+        // The number the text shows, so the view and the text never round apart; adding zero turns -0 into 0.
+        var shown = double.Parse(
+            number.Value.ToString(number.Format, CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture) + 0d;
+        _parts.Add(new ReportTextPart(null, shown, places.Count(c => c == '0'), places.Length, number.Percent, number.Signed));
+    }
+
+    public string Text => string.Concat(_parts.Select(Written));
+
+    /// <summary>The text's pieces, in order; null where it holds no number.</summary>
+    public IReadOnlyList<ReportTextPart>? Parts => _parts.Exists(p => p.Number is not null) ? _parts : null;
+
+    public override string ToString() => Text;
+
+    private static string Written(ReportTextPart part) =>
+        part.Number is not { } number ? part.Text!
+        : (part.Signed && number > 0 ? "+" : string.Empty)
+            + number.ToString("0." + new string('0', part.MinPlaces!.Value).PadRight(part.MaxPlaces!.Value, '#'), CultureInfo.InvariantCulture)
+            + (part.Percent ? "%" : string.Empty);
 }
 
 /// <summary>
@@ -31,21 +134,39 @@ internal static class ReportAbout
         about.Count > 0 && about.All(entry => entry.Split('|').Any(drawn.Contains));
 }
 
-/// <summary>Builds a panel's <see cref="ReportFact"/>s in the display unit, invariant culture.</summary>
+/// <summary>Builds a panel's <see cref="ReportFact"/>s in the display unit.</summary>
 internal static class ReportFacts
 {
     /// <summary>The most facts a panel carries; the summary carries the rest.</summary>
     public const int Max = 6;
 
+    /// <summary>What stands for a figure the data does not give.</summary>
+    public const string NoValue = "–";
+
+    /// <summary>A number in a sentence or a summary, which the API writes in the invariant culture. In a fact it is a <see cref="ReportNumber"/>.</summary>
     public static string Number(double value, string format = "0.#") => value.ToString(format, CultureInfo.InvariantCulture);
 
-    public static ReportFact Percent(string label, double value, string? note = null) => new(label, Number(value), "%", note);
+    /// <summary>A fact that is one number; <see cref="NoValue"/> for none.</summary>
+    public static ReportFact Figure(
+        string label, double? value, string? unit = null, string format = "0.#", ReportText? note = null, bool signed = false) =>
+        value is { } number
+            ? new(label, $"{new ReportNumber(number, format, Signed: signed)}", unit, note)
+            : new(label, ReportText.Words(NoValue), unit, note);
 
-    public static ReportFact Glucose(string label, double mgdl, bool useMmol, string? note = null) =>
-        new(label, GlucoseSummary.Format(mgdl, useMmol), GlucoseUnit(useMmol), note);
+    public static ReportFact Percent(string label, double? value, ReportText? note = null) => Figure(label, value, "%", note: note);
 
-    public static ReportFact Count(string label, int count, string? unit = null, string? note = null) =>
-        new(label, count.ToString(CultureInfo.InvariantCulture), unit, note);
+    public static ReportFact Glucose(string label, double mgdl, bool useMmol, ReportText? note = null) =>
+        Figure(label, ReportGlucose.Scale(mgdl, useMmol), GlucoseUnit(useMmol), GlucoseFormat(useMmol), note);
+
+    public static ReportFact Count(string label, int count, string? unit = null, ReportText? note = null) =>
+        Figure(label, count, unit, "0", note);
+
+    /// <summary>A mg/dL value inside a fact's text, in the display unit.</summary>
+    public static ReportNumber GlucoseNumber(double mgdl, bool useMmol, bool signed = false) =>
+        new(ReportGlucose.Scale(mgdl, useMmol), GlucoseFormat(useMmol), Signed: signed);
+
+    /// <summary>The places of a value in the display unit: one for mmol/L, none for mg/dL.</summary>
+    public static string GlucoseFormat(bool useMmol) => useMmol ? "0.0" : "0";
 
     public static string GlucoseUnit(bool useMmol) => useMmol ? "mmol/L" : "mg/dL";
 
@@ -66,6 +187,12 @@ internal static class ReportFacts
         clock ??= ReportClock.Utc;
         return $"{clock.DateTime(at)} {clock.ZoneName}";
     }
+
+    /// <summary>"7 readings in 13.5 days", in a note.</summary>
+    public static ReportText InDays(int count, string noun, double days) => $"{Counted(count, noun)} in {new ReportNumber(days)} days";
+
+    /// <summary><see cref="Plural"/>, in a note.</summary>
+    public static ReportText Counted(int count, string noun) => $"{count} {(count == 1 ? noun : noun + "s")}";
 
     /// <summary>"1 reading" or "4025 readings".</summary>
     public static string Plural(int count, string noun) =>

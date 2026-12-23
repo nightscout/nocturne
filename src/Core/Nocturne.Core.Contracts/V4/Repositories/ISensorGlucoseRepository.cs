@@ -80,6 +80,9 @@ public interface ISensorGlucoseRepository
     /// </summary>
     Task<int> CountTrustedAsync(DateTime? from, DateTime? to, CancellationToken ct = default);
 
+    /// <summary>When each reading <see cref="CountTrustedAsync"/> counts was taken, in no order.</summary>
+    Task<IReadOnlyList<DateTime>> GetTrustedTimesAsync(DateTime from, DateTime to, CancellationToken ct = default);
+
     Task<int> IV4Repository<SensorGlucose>.CountAsync(
         DateTime? from, DateTime? to, string? device, string? source, CancellationToken ct)
         => CountAsync(from, to, device, source, patientDeviceId: null, ct: ct);
