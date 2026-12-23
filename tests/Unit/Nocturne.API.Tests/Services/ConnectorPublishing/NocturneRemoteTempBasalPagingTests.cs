@@ -72,17 +72,17 @@ public sealed class NocturneRemoteTempBasalPagingTests : IDisposable
     private static object Span(
         char name, double minute, TempBasalOriginEvidence? evidence = null,
         TempBasalOrigin origin = TempBasalOrigin.Algorithm, Guid? snapshot = null) => new Dictionary<string, object?>
-    {
-        ["id"] = IdOf(name),
-        ["startTimestamp"] = Noon.AddMinutes(minute),
-        ["endTimestamp"] = Noon.AddMinutes(minute + 5),
-        ["rate"] = 1.5,
-        ["origin"] = origin,
-        ["originEvidence"] = evidence,
-        ["apsSnapshotId"] = snapshot,
-        ["device"] = "Trio",
-        ["legacyId"] = $"treatment-{name}",
-    };
+        {
+            ["id"] = IdOf(name),
+            ["startTimestamp"] = Noon.AddMinutes(minute),
+            ["endTimestamp"] = Noon.AddMinutes(minute + 5),
+            ["rate"] = 1.5,
+            ["origin"] = origin,
+            ["originEvidence"] = evidence,
+            ["apsSnapshotId"] = snapshot,
+            ["device"] = "Trio",
+            ["legacyId"] = $"treatment-{name}",
+        };
 
     /// <summary>Syncs the whole history of a remote that lists <paramref name="spans"/> in this order.</summary>
     private Task SyncAsync(params object[] spans) => SyncAsync(succeeds: true, spans);

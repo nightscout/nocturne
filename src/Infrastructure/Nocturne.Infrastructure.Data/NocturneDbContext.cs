@@ -856,7 +856,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// it: on production the index went unscanned on each while it held hundreds of megabytes on
     /// the two largest record tables. The reads that do filter by correlation here are rare (the
     /// v4 correlation endpoint, adoption of a legacy id by correlation, write-back's sent-row
-    /// lookup) and every one is tenant-scoped, so it falls back to a tenant-leading index.
+    /// lookup, the notes of a treatment group that moves) and every one is tenant-scoped, so it falls back to a tenant-leading index.
     /// </summary>
     internal static readonly Type[] V4CorrelationUnindexedEntities =
     [

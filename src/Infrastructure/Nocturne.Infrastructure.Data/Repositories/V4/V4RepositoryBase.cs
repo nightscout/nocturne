@@ -1811,6 +1811,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
         try
         {
+            if (regrouped.Count > 0)
+                await ReportWrittenAsync(regrouped);
             if (inserted.Count > 0 || upserts.UpdatedInPlace.Count > 0)
             {
                 var moves = await DedupCommittedAsync(inserted, upserts.MateriallyChanged, ct);
@@ -1830,9 +1832,6 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     [.. inserted.Select(e => e.Id), .. upserts.MateriallyChanged.Select(e => e.Id)],
                     origin, ct);
             }
-
-            if (regrouped.Count > 0)
-                await ReportWrittenAsync(regrouped);
         }
         catch (Exception ex)
         {

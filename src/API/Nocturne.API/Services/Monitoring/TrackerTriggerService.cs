@@ -280,14 +280,15 @@ public class TrackerTriggerService : IDeviceEventReactor
                 ? await _trackerRepository.GetInstanceByIdAsync(runId, ct)
                 : null;
             var runs = await _trackerRepository.GetStartedByAsync(copies, ct);
-            foreach (var run in runs.Where(run => run.CompletedAt is not null))
-            {
-                var replacedBySurvivor = manual is null
+            bool ReplacedBySurvivor(TrackerInstance run) =>
+                run.CompletedAt is not null
+                && (manual is null
                     ? run.CompleteTreatmentId == survivor.Id.ToString()
-                    : run.DefinitionId == manual.DefinitionId && run.CompletedAt == manual.StartedAt;
-                if (replacedBySurvivor)
-                    await WithdrawAsync(run, ct);
-            }
+                    : run.DefinitionId == manual.DefinitionId && run.CompletedAt == manual.StartedAt);
+
+            // A withdrawal ends the run before it at the survivor, and that one can be another copy's.
+            while (runs.FirstOrDefault(ReplacedBySurvivor) is { } run && await WithdrawAsync(run, ct))
+                runs = await _trackerRepository.GetStartedByAsync(copies, ct);
 
             if (runs.All(run => run.CompletedAt is not null))
                 continue;
@@ -300,10 +301,10 @@ public class TrackerTriggerService : IDeviceEventReactor
         await OnReplayedAsync(replayed, ct);
     }
 
-    private async Task WithdrawAsync(TrackerInstance run, CancellationToken ct)
+    private async Task<bool> WithdrawAsync(TrackerInstance run, CancellationToken ct)
     {
         if (await TrackerSuccession.WithdrawAsync(_trackerRepository, run, ct) is not { } endedInstead)
-            return;
+            return false;
 
         _logger.LogInformation(
             "Withdrew tracker instance {InstanceId} for {DefinitionName}: the run after it stands for the same change",
@@ -313,6 +314,7 @@ public class TrackerTriggerService : IDeviceEventReactor
         foreach (var instance in endedInstead)
             await _broadcast.BroadcastTrackerUpdateAsync(
                 TrackerRealtimeAction.Complete, TrackerInstanceDto.From(instance, UtcNow));
+        return true;
     }
 
     /// <inheritdoc />

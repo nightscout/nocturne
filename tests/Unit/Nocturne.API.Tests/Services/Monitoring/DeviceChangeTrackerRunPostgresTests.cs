@@ -273,6 +273,25 @@ public sealed class DeviceChangeTrackerRunPostgresTests(DeviceChangeTrackerRunPo
     }
 
     [Fact]
+    public async Task An_entry_that_now_stands_for_two_copies_takes_back_the_run_of_each()
+    {
+        var first = await ApartAsync(Inferred(), reacts: true);
+        var second = await ApartAsync(Inferred(ChangedAt.AddMinutes(5)), reacts: true);
+        var entry = await ApartAsync(Entry(20), reacts: true);
+        await using (var db = await _contexts.CreateAsync())
+        {
+            var group = Guid.CreateVersion7();
+            await db.LinkedRecords.ExecuteUpdateAsync(s => s
+                .SetProperty(l => l.CanonicalId, group).SetProperty(l => l.IsPrimary, l => l.RecordId == entry.Id));
+        }
+
+        (await Trigger().GetReactedAsync([first.Id, second.Id])).Should().BeEquivalentTo([first.Id, second.Id]);
+        await Trigger().OnRepickedAsync([entry]);
+
+        await OneRunSinceAsync(entry.Timestamp, entry.Id);
+    }
+
+    [Fact]
     public async Task A_merge_leaves_a_copys_run_that_a_later_change_ended()
     {
         var inferred = await ApartAsync(Inferred(), reacts: true);

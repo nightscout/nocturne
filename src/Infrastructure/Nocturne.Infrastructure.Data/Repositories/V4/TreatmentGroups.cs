@@ -16,7 +16,7 @@ namespace Nocturne.Infrastructure.Data.Repositories.V4;
 /// The source's own records stay where they are, because it names the group of each itself: two of them that it
 /// now sends apart are apart. A record that comes with no correlation id says nothing of its group and moves
 /// nothing. Temp basals are left out: they are not part of a meal, and theirs is a large table with no index on the
-/// correlation id. Notes have none either, but a group moves once, when its source first sends the other id.
+/// correlation id. Notes have none either, but are read only when a stored record is sent with another id.
 /// </remarks>
 internal static class TreatmentGroups
 {
