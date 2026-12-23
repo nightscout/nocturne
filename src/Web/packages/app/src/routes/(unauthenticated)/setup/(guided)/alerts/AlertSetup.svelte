@@ -18,6 +18,7 @@
   import {
     confirmSetupTestAlertReceived,
     getSetupTestAlert,
+    keepSetupChannel,
     saveAlertSetup,
     sendSetupTestAlert,
     setUrgentLowRecipient,
@@ -33,8 +34,14 @@
   } from "#lib/api/index.js";
   import ChannelsSection from "#lib/components/alerts/ChannelsSection.svelte";
   import { findChannelMeta } from "#lib/components/alerts/channelMeta.js";
+  import { isNotSending } from "#lib/components/alerts/channelState.svelte.js";
   import { channelLabel as channelKindLabel } from "#lib/components/alerts/channelText.svelte.js";
-  import { toChannelDef, toChannelRequest, type ChannelDef } from "#lib/components/alerts/types.js";
+  import {
+    channelStateOf,
+    toChannelDef,
+    toChannelRequest,
+    type ChannelDef,
+  } from "#lib/components/alerts/types.js";
   import {
     getNotificationPermission,
     requestNotificationPermission,
@@ -73,8 +80,11 @@
   const needsClosedChannel = $derived(
     status.needsDeliveryWhileClosed && !status.deliversWhileClosed
   );
+  const savedChannelNotSending = $derived(
+    (status.channels ?? []).map(channelStateOf).some(isNotSending)
+  );
   const needsAcknowledgement = $derived(
-    !status.deliversWhileClosed && !status.needsDeliveryWhileClosed
+    !status.deliversWhileClosed && !status.needsDeliveryWhileClosed && !savedChannelNotSending
   );
 
   function copyRules(from: AlertSetupStatus) {
@@ -133,6 +143,13 @@
       channels: elsewhere ? channels.map(toChannelRequest) : undefined,
     });
     rules = copyRules(status);
+    // A save gives every channel a new id, which keeping a channel needs.
+    if (!status.toThisDevice) channels = (status.channels ?? []).map(toChannelDef);
+  }
+
+  async function keepChannel(channelId: string) {
+    status = await keepSetupChannel(channelId);
+    return status.channels;
   }
 
   const saveOnly = () => run(save, "We could not save your alerts.");
@@ -279,6 +296,7 @@
           bind:channels
           kinds={status.channelTypesOffered ?? []}
           requirement={status.relayRequirement}
+          onKeep={keepChannel}
         />
         <Button
           variant="link-underlined"
@@ -316,7 +334,7 @@
     </section>
 
     <section class="flex flex-col gap-3" data-testid="alerts-test">
-      {#if answer === "yes" || (status.verified && answer === null)}
+      {#if (answer === "yes" || (status.verified && answer === null)) && !savedChannelNotSending}
         <p class="flex items-center gap-2 text-sm text-success" data-testid="alerts-verified">
           <Check class="h-4 w-4" />
           The test alert arrived. Alerts are set up.
