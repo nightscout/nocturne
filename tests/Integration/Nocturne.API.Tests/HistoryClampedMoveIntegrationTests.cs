@@ -226,6 +226,14 @@ public class HistoryClampedMoveIntegrationTests(ApiIntegrationTestFixture fixtur
                    (@id, @tenant, @key, 'Override', 'Custom', @source, @at, @at + interval '1 day', @superseder, '{"collection":"treatments"}')
             """,
             hidden, ("id", Guid.CreateVersion7()), ("superseder", Guid.CreateVersion7()), ("supersederKey", superseder), ("source", source), ("at", at));
+        // The year overview counts days in the zone of the tenant's profile.
+        await PostAsync(AuthenticatedClient, "/api/v1/profile", new
+        {
+            defaultProfile = "Default",
+            startDate = "2024-01-01T00:00:00.000Z",
+            units = "mg/dl",
+            store = new Dictionary<string, object> { ["Default"] = new { dia = 4, timezone = "UTC", units = "mg/dl" } },
+        });
         using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
         (await clamped.GetStringAsync("/api/v4/state-spans?limit=1000")).Should().NotContain(hidden);
 
