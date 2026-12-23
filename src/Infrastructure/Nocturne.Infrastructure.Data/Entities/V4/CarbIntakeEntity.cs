@@ -15,6 +15,7 @@ public class CarbIntakeEntity : V4TimeSeriesEntityBase, ISyncDedupable, IUpstrea
 {
     /// <inheritdoc />
     [AuditIgnored]
+    [ConcurrencyCheck]
     [Column("edited_fields")]
     public string[]? EditedFields { get; set; }
 

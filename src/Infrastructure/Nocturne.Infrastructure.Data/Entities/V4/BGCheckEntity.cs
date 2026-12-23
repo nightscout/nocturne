@@ -13,6 +13,7 @@ public class BGCheckEntity : V4TimeSeriesEntityBase, ISyncDedupable, IUpstreamFi
 {
     /// <inheritdoc />
     [AuditIgnored]
+    [ConcurrencyCheck]
     [Column("edited_fields")]
     public string[]? EditedFields { get; set; }
 

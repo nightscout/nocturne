@@ -129,6 +129,7 @@ public class ConnectorKeepsPersonEditsIntegrationTests(ApiIntegrationTestFixture
 
         var body = kind.Body(40);
         body["timestamp"] = Edited;
+        body["utcOffset"] = 60;
         using var client = signedIn ? await SignedInAsync() : CreateAuthenticatedClient();
         var response = await client.PutAsJsonAsync($"{kind.Route}/{stored.Id}", body);
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
@@ -159,5 +160,35 @@ public class ConnectorKeepsPersonEditsIntegrationTests(ApiIntegrationTestFixture
         var row = await EditAndReadAgainAsync(Kinds[kind], signedIn: false, reimport);
 
         row.Should().Be((Corrected, SourceOffset, reimport ? 40 : 50));
+    }
+
+    private static Treatment Meal(string id, DateTime at, double insulin, double carbs) => new()
+    {
+        Id = id,
+        EventType = "Meal Bolus",
+        Mills = new DateTimeOffset(at).ToUnixTimeMilliseconds(),
+        Insulin = insulin,
+        Carbs = carbs,
+        DataSource = DataSources.NightscoutConnector,
+    };
+
+    [Fact]
+    public async Task A_meal_the_Nightscout_connector_pulled_keeps_the_carbs_a_person_changed_when_its_document_changes()
+    {
+        var id = MongoObjectId.NewObjectId();
+        await PublishAsync(p => p.Treatments.PublishTreatmentsAsync(
+            [Meal(id, Stored, 4, 40)], DataSources.NightscoutConnector, WriteOrigin.Backfill));
+        var carbs = await RowAsync("carb_intakes", "carbs", id);
+        using var client = await SignedInAsync();
+        (await client.PutAsJsonAsync($"/api/v4/nutrition/carbs/{carbs.Id}", new JsonObject { ["timestamp"] = Stored, ["carbs"] = 30 }))
+            .EnsureSuccessStatusCode();
+
+        await PublishAsync(p => p.Treatments.PublishTreatmentsAsync(
+            [Meal(id, Corrected, 5, 50)], DataSources.NightscoutConnector, WriteOrigin.Backfill));
+
+        var after = await RowAsync("carb_intakes", "carbs", id);
+        (after.Id, after.At, after.Value).Should().Be((carbs.Id, Corrected, 30));
+        var bolus = await RowAsync("boluses", "insulin", id);
+        (bolus.At, bolus.Value).Should().Be((Corrected, 5));
     }
 }

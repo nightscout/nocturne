@@ -15,6 +15,7 @@ public class BolusEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceAttrib
 {
     /// <inheritdoc />
     [AuditIgnored]
+    [ConcurrencyCheck]
     [Column("edited_fields")]
     public string[]? EditedFields { get; set; }
 

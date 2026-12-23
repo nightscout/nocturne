@@ -15,6 +15,7 @@ public class DeviceEventEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDevice
 {
     /// <inheritdoc />
     [AuditIgnored]
+    [ConcurrencyCheck]
     [Column("edited_fields")]
     public string[]? EditedFields { get; set; }
 

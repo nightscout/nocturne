@@ -34,7 +34,6 @@ public class PersonEditsTests : IDisposable
     private static readonly Guid Fiasp = Guid.NewGuid();
     private static readonly Guid PumpA = Guid.NewGuid();
     private static readonly Guid PumpB = Guid.NewGuid();
-    private static readonly Guid PumpC = Guid.NewGuid();
 
     private readonly SqliteTestDatabase _db = TestDbContextFactory.CreateSqliteWithTenant(Tenant, "tenant-c");
     private readonly NocturneDbContext _context;
@@ -48,7 +47,7 @@ public class PersonEditsTests : IDisposable
     public PersonEditsTests()
     {
         _context = _db.CreateContext();
-        _context.PatientDevices.AddRange(new[] { PumpA, PumpB, PumpC }.Select(id => new PatientDeviceEntity { Id = id, TenantId = Tenant }));
+        _context.PatientDevices.AddRange(new[] { PumpA, PumpB }.Select(id => new PatientDeviceEntity { Id = id, TenantId = Tenant }));
         _context.SaveChanges();
         var contexts = new TestNocturneDbContextFactory(_context);
         var linker = Mock.Of<IDuplicateLinker>();
@@ -186,7 +185,6 @@ public class PersonEditsTests : IDisposable
     private static readonly Case<Bolus>[] BolusCases =
     [
         new("Timestamp", r => r.Timestamp = Noon.AddMinutes(7), r => r.Timestamp = Noon.AddHours(-5), r => r.Timestamp),
-        new("UtcOffset", r => r.UtcOffset = 120, r => r.UtcOffset = 0, r => r.UtcOffset),
         new("Insulin", r => r.Insulin = 3, r => r.Insulin = 4.5, r => r.Insulin),
         new("Programmed", r => r.Programmed = 6, r => r.Programmed = 7, r => r.Programmed),
         new("Programmed", r => r.Programmed = null, r => r.Programmed = 7, r => r.Programmed),
@@ -200,13 +198,11 @@ public class PersonEditsTests : IDisposable
         new("InsulinType", r => (r.InsulinType, r.InsulinContext) = ("Fiasp", null),
             r => (r.InsulinType, r.InsulinContext) = ("Novolog", Insulin(Humalog, 5)), r => (r.InsulinType, r.InsulinContext)),
         new("Unabsorbed", r => r.Unabsorbed = 2, r => r.Unabsorbed = 3, r => r.Unabsorbed),
-        new("PatientDeviceId", r => r.PatientDeviceId = PumpB, r => r.PatientDeviceId = PumpC, r => r.PatientDeviceId),
     ];
 
     private static readonly Case<CarbIntake>[] CarbCases =
     [
         new("Timestamp", r => r.Timestamp = Noon.AddMinutes(7), r => r.Timestamp = Noon.AddHours(-5), r => r.Timestamp),
-        new("UtcOffset", r => r.UtcOffset = 120, r => r.UtcOffset = 0, r => r.UtcOffset),
         new("Carbs", r => r.Carbs = 30, r => r.Carbs = 50, r => r.Carbs),
         new("CarbTime", r => r.CarbTime = 10, r => r.CarbTime = 15, r => r.CarbTime),
         new("CarbTime", r => r.CarbTime = null, r => r.CarbTime = 15, r => r.CarbTime),
@@ -218,7 +214,6 @@ public class PersonEditsTests : IDisposable
     private static readonly Case<BGCheck>[] CheckCases =
     [
         new("Timestamp", r => r.Timestamp = Noon.AddMinutes(7), r => r.Timestamp = Noon.AddHours(-5), r => r.Timestamp),
-        new("UtcOffset", r => r.UtcOffset = 120, r => r.UtcOffset = 0, r => r.UtcOffset),
         new("Glucose", r => r.Glucose = 100, r => (r.Glucose, r.Units) = (7, GlucoseUnit.Mmol), r => (r.Glucose, r.Units)),
         new("Glucose", r => (r.Glucose, r.Units) = (6, GlucoseUnit.Mmol), r => r.Glucose = 130, r => (r.Glucose, r.Units)),
         new("GlucoseType", r => r.GlucoseType = GlucoseType.Sensor, _ => { }, r => r.GlucoseType),
@@ -227,11 +222,9 @@ public class PersonEditsTests : IDisposable
     private static readonly Case<DeviceEvent>[] ChangeCases =
     [
         new("Timestamp", r => r.Timestamp = Noon.AddMinutes(7), r => r.Timestamp = Noon.AddHours(-5), r => r.Timestamp),
-        new("UtcOffset", r => r.UtcOffset = 120, r => r.UtcOffset = 0, r => r.UtcOffset),
         new("EventType", r => r.EventType = DeviceEventType.SensorChange, r => r.EventType = DeviceEventType.InsulinChange, r => r.EventType),
         new("Notes", r => r.Notes = "right", r => r.Notes = "abdomen", r => r.Notes),
         new("Notes", r => r.Notes = null, r => r.Notes = "abdomen", r => r.Notes),
-        new("PatientDeviceId", r => r.PatientDeviceId = null, r => r.PatientDeviceId = PumpC, r => r.PatientDeviceId),
     ];
 
     public static TheoryData<string, int, Path> Edits()
@@ -479,6 +472,74 @@ public class PersonEditsTests : IDisposable
         (carbs.Carbs, carbs.UtcOffset, carbs.FatGrams, carbs.ProteinGrams).Should().Be((30, 60, 10, 12));
     }
 
+    /// <summary>What the treatments report sends: the browser's offset, and the server attributes an unattributed record.</summary>
+    [Fact]
+    public async Task An_offset_and_a_device_an_edit_filled_in_are_not_the_persons()
+    {
+        Bolus Unattributed()
+        {
+            var bolus = Bolus();
+            (bolus.UtcOffset, bolus.PatientDeviceId) = (null, null);
+            return bolus;
+        }
+
+        ActAsTheConnector();
+        await WriteAsync(_boluses, Path.SyncBatch, Unattributed());
+        ActAsAPerson();
+        var edit = Unattributed();
+        (edit.Insulin, edit.UtcOffset, edit.PatientDeviceId) = (3, 60, PumpA);
+        await WriteAsync(_boluses, Path.ById, edit);
+        (await StoredAsync(_boluses)).EditedFields.Should().Equal("Insulin");
+
+        ActAsTheConnector();
+        var again = Unattributed();
+        again.PatientDeviceId = PumpB;
+        await WriteAsync(_boluses, Path.SyncBatch, again);
+
+        var stored = await StoredAsync(_boluses);
+        (stored.Insulin, stored.UtcOffset, stored.PatientDeviceId).Should().Be((3, null, PumpB));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_apps_write_of_the_same_insulin_leaves_it_the_persons(bool named)
+    {
+        ActAsTheConnector();
+        await WriteAsync(_boluses, Path.SyncBatch, Bolus());
+        ActAsAPerson();
+        var edit = Bolus();
+        (edit.InsulinType, edit.InsulinContext) = ("Fiasp", Insulin(Fiasp, 3));
+        await WriteAsync(_boluses, Path.ById, edit);
+
+        ActAs(AuthType.OAuthAccessToken, Guid.NewGuid());
+        (edit.Timestamp, edit.InsulinContext) = (Noon.AddMinutes(1), named ? Insulin(Fiasp, 4) : null);
+        await WriteAsync(_boluses, Path.ById, edit);
+        (await StoredAsync(_boluses)).EditedFields.Should().Equal("InsulinType");
+
+        ActAs(AuthType.OAuthAccessToken, Guid.NewGuid());
+        (edit.InsulinType, edit.InsulinContext) = ("Humalog", Insulin(Humalog, 4));
+        await WriteAsync(_boluses, Path.ById, edit);
+        (await StoredAsync(_boluses)).EditedFields.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_sync_that_read_the_row_before_an_edit_does_not_write_over_it()
+    {
+        ActAsTheConnector();
+        await WriteAsync(_boluses, Path.SyncBatch, Bolus());
+        await using var sync = _db.CreateContext();
+        (await sync.Boluses.SingleAsync()).Insulin = 5;
+
+        ActAsAPerson();
+        var edit = Bolus();
+        edit.Insulin = 3;
+        await WriteAsync(_boluses, Path.ById, edit);
+
+        await sync.Invoking(s => s.SaveChangesAsync()).Should().ThrowAsync<DbUpdateConcurrencyException>();
+        (await StoredAsync(_boluses)).Insulin.Should().Be(3);
+    }
+
     [Fact]
     public async Task The_same_insulin_with_the_settings_of_today_is_no_edit_of_it()
     {
@@ -596,16 +657,16 @@ public class PersonEditsTests : IDisposable
     private static readonly HashSet<string> FollowTheSource =
     [
         "Id", "TenantId", "Device", "App", "DataSource", "WriterGrantId", "CorrelationId", "LegacyId", "SyncIdentifier",
-        "SysCreatedAt", "SysUpdatedAt", "DeletedAt", "AdditionalPropertiesJson", "EditedFields", "IsDuplicate",
+        "UtcOffset", "PatientDeviceId", "SysCreatedAt", "SysUpdatedAt", "DeletedAt", "AdditionalPropertiesJson", "EditedFields", "IsDuplicate",
         "WrittenLive", "WriteBackSentFingerprint", "UpstreamFingerprint", "DeviceId", "PumpRecordId",
         "BolusCalculationId", "ApsSnapshotId", "IsInferred", "InferenceHidden", "LatestPossibleMills",
     ];
 
     [Theory]
-    [InlineData(typeof(BolusEntity), "Timestamp,UtcOffset,Insulin,Programmed,Delivered,BolusType,Automatic,BolusKind,Duration,InsulinType,InsulinContextJson,Unabsorbed,PatientDeviceId")]
-    [InlineData(typeof(CarbIntakeEntity), "Timestamp,UtcOffset,Carbs,CarbTime,AbsorptionTime,FatGrams,ProteinGrams")]
-    [InlineData(typeof(BGCheckEntity), "Timestamp,UtcOffset,Glucose,Units,GlucoseType")]
-    [InlineData(typeof(DeviceEventEntity), "Timestamp,UtcOffset,EventType,Notes,PatientDeviceId")]
+    [InlineData(typeof(BolusEntity), "Timestamp,Insulin,Programmed,Delivered,BolusType,Automatic,BolusKind,Duration,InsulinType,InsulinContextJson,Unabsorbed")]
+    [InlineData(typeof(CarbIntakeEntity), "Timestamp,Carbs,CarbTime,AbsorptionTime,FatGrams,ProteinGrams")]
+    [InlineData(typeof(BGCheckEntity), "Timestamp,Glucose,Units,GlucoseType")]
+    [InlineData(typeof(DeviceEventEntity), "Timestamp,EventType,Notes")]
     public void Every_column_is_a_persons_to_change_or_follows_the_source(Type entity, string editable)
     {
         var columns = _context.Model.FindEntityType(entity)!.GetProperties().Where(p => !p.IsShadowProperty()).Select(p => p.Name);

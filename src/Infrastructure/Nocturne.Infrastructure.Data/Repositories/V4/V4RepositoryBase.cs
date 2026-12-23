@@ -349,7 +349,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
     /// <summary>
     /// Runs <paramref name="write"/>, which applies a write onto the stored <paramref name="row"/>, by the rule of
-    /// <see cref="PersonEdits"/>. Every write onto a stored row goes through it.
+    /// <see cref="PersonEdits"/>. Every write that maps a record onto a stored row goes through it.
     /// </summary>
     protected void WriteOnto(TEntity row, Action write) => PersonEdits.Write(row, AuditContext, write);
 

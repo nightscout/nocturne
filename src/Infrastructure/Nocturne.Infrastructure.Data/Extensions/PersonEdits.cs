@@ -19,15 +19,16 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// the marked fields as they are. An uploader's or an API client's write is neither: it is stored whole, and a
 /// marked field it changes is no longer the person's.
 /// <para>
-/// A field that is not the person's to change (a key, provenance, a link to another record) is never marked, so it
-/// follows the source. Values that only mean something together are one field.
+/// A field that no form lets a person change (a key, provenance, a link to another record or to a device, the UTC
+/// offset, which a form fills in from the browser) is never marked, so it follows the source. Values that only mean
+/// something together are one field.
 /// </para>
 /// </remarks>
 public static class PersonEdits
 {
     private static readonly Field<BolusEntity>[] BolusFields =
     [
-        ..Header<BolusEntity>(),
+        Time<BolusEntity>(),
         Of<BolusEntity, double>(nameof(Bolus.Insulin), e => e.Insulin, (e, v) => e.Insulin = v),
         Of<BolusEntity, double?>(nameof(Bolus.Programmed), e => e.Programmed, (e, v) => e.Programmed = v),
         Of<BolusEntity, double?>(nameof(Bolus.Delivered), e => e.Delivered, (e, v) => e.Delivered = v),
@@ -42,14 +43,14 @@ public static class PersonEdits
             nameof(Bolus.InsulinType),
             e => (e.InsulinType, e.InsulinContextJson),
             (e, v) => (e.InsulinType, e.InsulinContextJson) = v,
+            IsAnotherInsulin,
             IsAnotherInsulin),
         Of<BolusEntity, double?>(nameof(Bolus.Unabsorbed), e => e.Unabsorbed, (e, v) => e.Unabsorbed = v, UnlessLeftOut),
-        Of<BolusEntity, Guid?>(nameof(Bolus.PatientDeviceId), e => e.PatientDeviceId, (e, v) => e.PatientDeviceId = v),
     ];
 
     private static readonly Field<CarbIntakeEntity>[] CarbIntakeFields =
     [
-        ..Header<CarbIntakeEntity>(),
+        Time<CarbIntakeEntity>(),
         Of<CarbIntakeEntity, double>(nameof(CarbIntake.Carbs), e => e.Carbs, (e, v) => e.Carbs = v),
         Of<CarbIntakeEntity, double?>(nameof(CarbIntake.CarbTime), e => e.CarbTime, (e, v) => e.CarbTime = v),
         Of<CarbIntakeEntity, int?>(nameof(CarbIntake.AbsorptionTime), e => e.AbsorptionTime, (e, v) => e.AbsorptionTime = v),
@@ -59,7 +60,7 @@ public static class PersonEdits
 
     private static readonly Field<BGCheckEntity>[] BGCheckFields =
     [
-        ..Header<BGCheckEntity>(),
+        Time<BGCheckEntity>(),
         Of<BGCheckEntity, (double Glucose, string? Units)>(
             nameof(BGCheck.Glucose),
             e => (e.Glucose, e.Units),
@@ -72,12 +73,11 @@ public static class PersonEdits
 
     private static readonly Field<DeviceEventEntity>[] DeviceEventFields =
     [
-        ..Header<DeviceEventEntity>(),
+        Time<DeviceEventEntity>(),
         Of<DeviceEventEntity, string>(nameof(DeviceEvent.EventType), e => e.EventType, (e, v) => e.EventType = v),
         Of<DeviceEventEntity, string?>(
             nameof(DeviceEvent.Notes), e => e.Notes, (e, v) => e.Notes = v,
             (before, after) => (before ?? "") != (after ?? "")),
-        Of<DeviceEventEntity, Guid?>(nameof(DeviceEvent.PatientDeviceId), e => e.PatientDeviceId, (e, v) => e.PatientDeviceId = v),
     ];
 
     /// <summary>
@@ -138,13 +138,10 @@ public static class PersonEdits
             row.EditedFields = edited.Length == 0 ? null : edited;
     }
 
-    private static IEnumerable<Field<T>> Header<T>() where T : V4TimeSeriesEntityBase =>
-    [
+    private static Field<T> Time<T>() where T : V4TimeSeriesEntityBase =>
         Of<T, DateTime>(
             nameof(V4RecordBase.Timestamp), e => e.Timestamp, (e, v) => e.Timestamp = v,
-            (before, after) => RecordTime.AtMillisecond(before) != RecordTime.AtMillisecond(after)),
-        Of<T, int?>(nameof(V4RecordBase.UtcOffset), e => e.UtcOffset, (e, v) => e.UtcOffset = v, UnlessLeftOut),
-    ];
+            (before, after) => RecordTime.AtMillisecond(before) != RecordTime.AtMillisecond(after));
 
     /// <summary>
     /// Whether the value changed to another one, for a field the web app's forms do not send, or send a default for: an
@@ -171,11 +168,12 @@ public static class PersonEdits
         context is null ? null : JsonSerializer.Deserialize<TreatmentInsulinContext>(context)?.PatientInsulinId;
 
     private static Field<T> Of<T, TValue>(
-        string name, Func<T, TValue> read, Action<T, TValue> write, Func<TValue, TValue, bool>? edited = null) =>
+        string name, Func<T, TValue> read, Action<T, TValue> write, Func<TValue, TValue, bool>? edited = null,
+        Func<TValue, TValue, bool>? differs = null) =>
         new(name, row =>
         {
             var before = read(row);
-            bool Differs() => !EqualityComparer<TValue>.Default.Equals(before, read(row));
+            bool Differs() => differs?.Invoke(before, read(row)) ?? !EqualityComparer<TValue>.Default.Equals(before, read(row));
             return new HeldValue(
                 edited is null ? Differs : () => edited(before, read(row)), Differs, () => write(row, before));
         });
