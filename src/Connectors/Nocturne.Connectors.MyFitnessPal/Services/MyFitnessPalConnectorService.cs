@@ -471,7 +471,7 @@ public class MyFitnessPalConnectorService
         {
             second = await FetchDiaryAsync(config, clock, from, walkToEnd: true, cancellationToken);
         }
-        catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken) && !ConnectorFaults.IsFinalRefusal(ex))
         {
             // The first read is stored, so this does not fail the run.
             _logger.LogWarning(ex, "[{ConnectorSource}] The second read of the diary failed", ConnectorSource);
