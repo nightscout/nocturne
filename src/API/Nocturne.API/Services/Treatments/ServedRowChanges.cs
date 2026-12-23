@@ -59,25 +59,18 @@ internal sealed class ServedRowChanges(
 
     /// <summary>
     /// Runs <paramref name="write"/>, a live delete or restore of <paramref name="rows"/>, and sends what it changed,
-    /// whatever ended it: it can fail after its commit. Rows of a type no treatment is served from are left out. When
-    /// what clients hold cannot be read, before or after, nothing is sent and the write stands: a guess could take a
-    /// dose that a copy still serves from a client.
+    /// whatever ended it: it can fail after its commit. The rows are looked up once the write has its turn, since a
+    /// time range deletes what is in it by then. When what clients hold cannot be read, before or after, nothing is sent
+    /// and the write stands: a guess could take a dose that a copy still serves from a client.
     /// </summary>
     public async Task<T> AnnounceAsync<T>(
         Func<Task<IReadOnlyCollection<StoredTreatmentRow>>> rows, Func<Task<T>> write, CancellationToken ct)
     {
-        var named = await ReadAsync(
-            async _ => (IReadOnlyList<StoredTreatmentRow>)
-                [.. (await rows()).Where(r => LegacyTreatmentTables.Models.Contains(r.Model)).Distinct()],
-            []);
-        if (named.Count == 0)
-            return await write();
-
         var gate = Gates.GetOrAdd(services.GetService<ITenantAccessor>()?.TenantId ?? Guid.Empty, _ => new SemaphoreSlim(1, 1));
         var entered = await gate.WaitAsync(TurnWithin, ct);
         try
         {
-            return await AnnounceNamedAsync(named, write, ct);
+            return await AnnounceInTurnAsync(rows, write, ct);
         }
         finally
         {
@@ -86,13 +79,14 @@ internal sealed class ServedRowChanges(
         }
     }
 
-    private async Task<T> AnnounceNamedAsync<T>(IReadOnlyList<StoredTreatmentRow> named, Func<Task<T>> write, CancellationToken ct)
+    private async Task<T> AnnounceInTurnAsync<T>(
+        Func<Task<IReadOnlyCollection<StoredTreatmentRow>>> rows, Func<Task<T>> write, CancellationToken ct)
     {
         var before = await ReadAsync(
             async projection =>
             {
                 List<ServedRows> served = [];
-                foreach (var chunk in named.Chunk(RowsPerRead))
+                foreach (var chunk in (await rows()).Distinct().Chunk(RowsPerRead))
                     served.Add(await projection.GetServedAroundAsync(chunk, ct));
                 return served;
             },

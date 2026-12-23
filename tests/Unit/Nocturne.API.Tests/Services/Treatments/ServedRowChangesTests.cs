@@ -216,6 +216,24 @@ public sealed class ServedRowChangesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_dose_that_enters_a_time_range_while_its_delete_waits_is_taken_from_clients()
+    {
+        await UploadAsync(Dose("Correction Bolus", First), Dose("Correction Bolus", First, minutes: 60));
+        var later = await SingleIdAsync(db => db.Boluses.OrderByDescending(b => b.Timestamp).Take(1).Select(b => b.Id));
+        var release = new TaskCompletionSource();
+        var underWay = DeleteAsync(typeof(Bolus), later, () => release.Task);
+        var range = _service.DeleteTreatmentsAsync(Window(At.AddMinutes(-20), At.AddMinutes(1)));
+        range.IsCompleted.Should().BeFalse("the write under way has its turn");
+        await UploadAsync(Dose("Carb Correction", First, minutes: -10));
+
+        release.SetResult();
+        await underWay;
+        await range;
+
+        await HoldsWhatReadsServeAsync(1);
+    }
+
+    [Fact]
     public async Task A_copy_outside_the_time_range_is_sent()
     {
         await UploadAsync(Dose("Correction Bolus", First));

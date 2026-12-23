@@ -316,8 +316,10 @@ internal class TreatmentService : ITreatmentService
     public Task<T> AnnouncingRowsAsync<T>(
         Type recordType, Func<Task<IReadOnlyCollection<Guid>>> ids, Func<Task<T>> write,
         CancellationToken cancellationToken = default) =>
-        AnnouncingAsync(
-            async () => [.. (await ids()).Select(id => new StoredTreatmentRow(recordType, id))], write, cancellationToken);
+        LegacyTreatmentTables.Models.Contains(recordType)
+            ? AnnouncingAsync(
+                async () => [.. (await ids()).Select(id => new StoredTreatmentRow(recordType, id))], write, cancellationToken)
+            : write();
 
     /// <inheritdoc />
     public Task<int> RekeyClientIdRecordsAsync(
