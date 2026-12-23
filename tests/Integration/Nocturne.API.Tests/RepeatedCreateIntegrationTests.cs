@@ -157,7 +157,7 @@ public class RepeatedCreateIntegrationTests(ApiIntegrationTestFixture fixture, I
     }
 
     [Fact]
-    public async Task A_history_limited_member_can_repeat_the_same_entry_from_before_the_limit()
+    public async Task A_history_limited_member_stores_an_entry_from_before_the_limit_once()
     {
         using var clamped = await CreateHistoryClampedClientAsync();
         var body = Body("bolus", Guid.NewGuid());
@@ -165,9 +165,8 @@ public class RepeatedCreateIntegrationTests(ApiIntegrationTestFixture fixture, I
         await OkAsync(await SendAsync(clamped, "bolus", body));
         body["isRepeat"] = true;
 
-        var answer = await OkAsync(await SendAsync(clamped, "bolus", body));
+        (await SendAsync(clamped, "bolus", body)).StatusCode.Should().Be(HttpStatusCode.Conflict);
 
-        answer["insulin"]!.GetValue<double>().Should().Be(4);
         (await StoredAsync("bolus")).Should().ContainSingle();
     }
 
@@ -250,8 +249,8 @@ public class RepeatedCreateIntegrationTests(ApiIntegrationTestFixture fixture, I
     public async Task A_repeated_reservoir_fill_is_one_reading_and_one_change()
     {
         var id = Guid.NewGuid();
-        Task<HttpResponseMessage> ReportAsync(double units, bool repeat) => AuthenticatedClient.PostAsJsonAsync(
-            "/api/v4/reservoir/reports", new { recordId = id, isRepeat = repeat, units, kind = "Fill", timestamp = At });
+        Task<HttpResponseMessage> ReportAsync(double units, bool repeat, string kind = "Fill") => AuthenticatedClient.PostAsJsonAsync(
+            "/api/v4/reservoir/reports", new { recordId = id, isRepeat = repeat, units, kind, timestamp = At });
 
         await OkAsync(await ReportAsync(85, repeat: false));
         await OkAsync(await ReportAsync(80, repeat: true));
@@ -259,6 +258,10 @@ public class RepeatedCreateIntegrationTests(ApiIntegrationTestFixture fixture, I
         var snapshots = await OkAsync(await AuthenticatedClient.GetAsync("/api/v4/device-status/pump"));
         snapshots["data"]!.AsArray().Should().ContainSingle().Subject!["reservoir"]!.GetValue<double>().Should().Be(80);
         (await StoredAsync("deviceEvent")).Should().ContainSingle();
+
+        await OkAsync(await ReportAsync(80, repeat: true, kind: "Reading"));
+
+        (await StoredAsync("deviceEvent")).Should().BeEmpty("the report is no longer a fill");
     }
 
     [Fact]

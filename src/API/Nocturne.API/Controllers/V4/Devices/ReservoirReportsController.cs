@@ -88,6 +88,11 @@ public class ReservoirReportsController(
                 EventType = DeviceEventType.ReservoirChange,
             }, request, ct);
         }
+        else if (request is { RecordId: { } id, IsRepeat: true } && await deviceEvents.GetByIdAsync(id, ct) is not null)
+        {
+            // The first attempt was a fill, which this one corrects.
+            await deviceEvents.DeleteAsync(id, WriteOrigin.Live, ct);
+        }
 
         return Ok(snapshot);
     }

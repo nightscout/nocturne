@@ -131,7 +131,8 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     /// <inheritdoc cref="IRepeatableCreateRepository{T}.CreateOnceAsync" />
     /// <remarks>
     /// Two creates of one id can run at the same time, when the sender repeats one the server still works on. The one
-    /// that loses the insert runs again and then finds the row. When it still finds none, another tenant holds the id.
+    /// that loses the insert runs again and then finds the row. When it still finds none, the row is one the writer cannot reach:
+    /// another tenant's, or one the history clamp hides, which the writer could not edit by its id either.
     /// </remarks>
     public async Task<TModel> CreateOnceAsync(TModel model, bool repeat, WriteOrigin origin, CancellationToken ct = default)
     {
@@ -153,41 +154,34 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
         new(typeof(TModel).Name, RecreationBlockedException.RecordIdIdentity(id));
 
     /// <remarks>
-    /// A row the history clamp hides is matched, since the writer's own first attempt can have stored it, but never
-    /// written: the writer could not edit it by its id either. So a repeat that changes nothing succeeds, and any
-    /// other is refused.
+    /// Only the lookup is cancelled with the request: a row stored or changed without its links and reactions would
+    /// wait for a repeat.
     /// </remarks>
     private async Task<TModel> StoreOnceAsync(TModel model, bool repeat, WriteOrigin origin, CancellationToken ct)
     {
         using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
         using var untold = UntoldGroups.Watch(origin);
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var stored = await ctx.WriteWithHistoryClampLiftedAsync(
-            token => ctx.Set<TEntity>().IncludingDeleted().FirstOrDefaultAsync(e => e.Id == model.Id, token), ct);
-        // Not cancelled with the request: a row stored without its links and reactions would wait for a repeat.
+        var stored = await ctx.Set<TEntity>().IncludingDeleted().FirstOrDefaultAsync(e => e.Id == model.Id, ct);
         if (stored is null)
             return await InsertAsync(ctx, ToEntity(model), origin, CancellationToken.None);
 
         if (stored.DeletedAt is not null || stored.SyncKey() is not null || DataSources.IsConnector(stored.DataSource))
             throw IdBlocked(model.Id);
 
-        var hidden = (await HiddenAsync(ctx, [stored], ct)).Count > 0;
         if (!repeat)
-            return hidden ? throw IdBlocked(model.Id) : ToDomain(stored);
+            return ToDomain(stored);
 
         var before = ToDomain(stored);
         model.LegacyId = before.LegacyId;
         model.AdditionalProperties ??= before.AdditionalProperties;
-        WriteSyncUpsert(stored, model, hidden);
+        WriteSyncUpsert(stored, model, hidden: false);
         V4RecordTables.CutRecordTimes(ctx.Entry(stored));
         var changed = HasMaterialChange(ctx, stored);
-        if (hidden)
-            return changed ? throw IdBlocked(model.Id) : AsSent(ToEntity(model), stored);
-
         if (stored is IPatientDeviceLinkedEntity { PatientDeviceId: var link } && model is IDeviceAttributed attributed)
             attributed.PatientDeviceId = link;
         if (changed)
-            await UpdateAsync(model.Id, model, origin, ct);
+            await UpdateAsync(model.Id, model, origin, CancellationToken.None);
         return await CompleteCreateAsync(model.Id, before, changed, origin, CancellationToken.None);
     }
 
