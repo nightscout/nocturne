@@ -260,11 +260,14 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     /// <summary>Whether a read of the stored boluses and carb intakes, or a replacement of them, fails as a store that is down does.</summary>
     public bool FailReplacements { get; set; }
 
+    /// <summary>As <see cref="FailReplacements"/>, for the replacement of boluses alone.</summary>
+    public bool FailBolusReplacements { get; set; }
+
     public Task<IReadOnlyList<Bolus>> GetStoredBolusesAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) => StoredBetween<Bolus>(from, to);
     public Task<IReadOnlyList<CarbIntake>> GetStoredCarbIntakesAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) => StoredBetween<CarbIntake>(from, to);
     public Task<IReadOnlyList<Bolus>> GetStoredBolusesAsync(string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default) => StoredUnder<Bolus>(legacyIds);
     public Task<IReadOnlyList<CarbIntake>> GetStoredCarbIntakesAsync(string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default) => StoredUnder<CarbIntake>(legacyIds);
-    public Task<int> ReplaceChangedBolusesAsync(IReadOnlyList<ChangedRecord<Bolus>> changes, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Replace(changes, bolus => bolus.Insulin);
+    public Task<int> ReplaceChangedBolusesAsync(IReadOnlyList<ChangedRecord<Bolus>> changes, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => FailBolusReplacements ? Down<int>() : Replace(changes, bolus => bolus.Insulin);
     public Task<int> ReplaceChangedCarbIntakesAsync(IReadOnlyList<ChangedRecord<CarbIntake>> changes, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Replace(changes, intake => intake.Carbs);
 
     private Task<IReadOnlyList<T>> StoredBetween<T>(DateTime from, DateTime to) where T : IV4Record
@@ -285,8 +288,8 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
 
     /// <summary>
     ///     Writes each change onto the stored record it names, as the store does: the record keeps its legacy id and
-    ///     is held under the key it was stored with. A change whose record holds another amount by now, or whose new
-    ///     sync key is held, is left out.
+    ///     is held under the key it was stored with. A change whose record holds another amount by now, whose new
+    ///     sync key is held, or that names the same record as another change is left out.
     /// </summary>
     private Task<int> Replace<T>(IReadOnlyList<ChangedRecord<T>> changes, Func<T, double> amountOf)
         where T : class, IV4Record, ISyncIdentified
@@ -296,14 +299,19 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
         var replaced = 0;
         lock (_gate)
         {
-            foreach (var change in changes)
+            var matched = changes
+                .Select(change => (Change: change, Rows: _stored
+                    .Where(held => held.Value is T row && change.StoredKeys.Contains(row.SyncIdentifier ?? row.LegacyId!))
+                    .ToList()))
+                .Where(match => match.Rows.Count == 1
+                    && amountOf((T)match.Rows[0].Value) == match.Change.StoredAmount
+                    && HolderOf<T>(match.Change.Record.SyncIdentifier) is null)
+                .ToList();
+            foreach (var claims in matched.GroupBy(match => match.Rows[0].Key).Where(claims => claims.Count() == 1))
             {
-                var rows = _stored.Where(held => held.Value is T row && change.StoredKeys.Contains(row.SyncIdentifier ?? row.LegacyId!)).ToList();
-                if (rows.Count != 1 || rows[0].Value is not T stored || amountOf(stored) != change.StoredAmount
-                    || HolderOf<T>(change.Record.SyncIdentifier) is not null)
-                    continue;
+                var (change, rows) = claims.Single();
                 var written = (T)Copy.Invoke(change.Record, null)!;
-                written.LegacyId = stored.LegacyId;
+                written.LegacyId = ((T)rows[0].Value).LegacyId;
                 _stored[rows[0].Key] = written;
                 replaced++;
             }

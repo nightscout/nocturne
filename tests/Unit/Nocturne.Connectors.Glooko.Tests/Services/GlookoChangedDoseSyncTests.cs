@@ -35,7 +35,8 @@ public class GlookoChangedDoseSyncTests
 
     private Task<SyncResult> SyncAsync(
         bool useV3Api, double? units, bool withEveryBolusSeries = true, SyncDataType[]? types = null,
-        Func<string, string>? edit = null, int hoursIntoWindow = 48, DateTime? to = null)
+        Func<string, string>? edit = null, int hoursIntoWindow = 48, DateTime? from = null,
+        DateTime? to = null)
     {
         var amount = units?.ToString(CultureInfo.InvariantCulture) ?? "null";
         var handler = new GlookoEndpointHandler(
@@ -49,7 +50,7 @@ public class GlookoChangedDoseSyncTests
             new SyncRequest
             {
                 DataTypes = [.. types ?? [SyncDataType.Boluses, SyncDataType.CarbIntake]],
-                From = Now.AddDays(-3),
+                From = from ?? Now.AddDays(-3),
                 To = to,
             },
             GlookoSyncHarness.Config(useV3Api), CancellationToken.None);
@@ -114,6 +115,53 @@ public class GlookoChangedDoseSyncTests
 
         await SyncAsync(useV3Api, last);
         StoredDoses.Should().Equal(stored);
+        StoredCarbs.Should().Be(carbs);
+    }
+
+    /// <summary>
+    /// The first answer after the change proves which carbs changed. The next one is published too and proves nothing:
+    /// on V2 the window starts two days later, so the same bolus lies in its first hours, and on V3 a bolus is null.
+    /// </summary>
+    [Theory]
+    [InlineData(false, null, false)]
+    [InlineData(false, 0d, false)]
+    [InlineData(false, 3d, true)]
+    [InlineData(true, null, false)]
+    [InlineData(true, 0d, false)]
+    [InlineData(true, 3d, true)]
+    public async Task Carbs_whose_bolus_row_did_not_change_are_not_stored_again_by_an_answer_that_proves_nothing(
+        bool useV3Api, double? units, bool carbsOnly)
+    {
+        SyncDataType[]? types = carbsOnly ? [SyncDataType.CarbIntake] : null;
+        await SyncAsync(useV3Api, 2);
+        var carbs = StoredCarbs;
+        await SyncAsync(useV3Api, units, types: types);
+
+        if (useV3Api)
+            await SyncAsync(useV3Api, units, types: types,
+                edit: body => body.Replace("\"deliveredBolus\":[", "\"deliveredBolus\":[null,"));
+        else
+            await SyncAsync(useV3Api, units, types: types, hoursIntoWindow: 0, from: Now.AddDays(-1));
+
+        StoredDoses.Should().Equal(2);
+        StoredCarbs.Should().Be(carbs);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(3d)]
+    public async Task A_bolus_that_one_answer_holds_twice_leaves_one_row_of_carbs(double? units)
+    {
+        const string Series = "{\"normalBoluses\":[";
+        await SyncAsync(useV3Api: false, 2);
+        var carbs = StoredCarbs;
+
+        await SyncAsync(useV3Api: false, units, edit: body =>
+            body.StartsWith(Series, StringComparison.Ordinal)
+                ? $"{Series}{body[Series.Length..^2]},{body[Series.Length..]}"
+                : body);
+
+        StoredDoses.Should().Equal(units ?? 2);
         StoredCarbs.Should().Be(carbs);
     }
 
@@ -222,6 +270,32 @@ public class GlookoChangedDoseSyncTests
         (await SyncAsync(useV3Api, 1.5)).Success.Should().BeTrue();
 
         StoredDoses.Should().Equal(1.5);
+    }
+
+    /// <summary>The carbs have the new id by then, and the bolus row still has the old one.</summary>
+    [Theory]
+    [InlineData(false, 1.5)]
+    [InlineData(true, 1.5)]
+    [InlineData(false, 2.25)]
+    [InlineData(true, 2.25)]
+    [InlineData(false, 6d)]
+    [InlineData(true, 6d)]
+    public async Task A_store_that_fails_between_the_carbs_and_the_bolus_ends_with_one_row_of_each(bool useV3Api, double next)
+    {
+        await SyncAsync(useV3Api, 6);
+        var carbs = StoredCarbs;
+        _store.FailBolusReplacements = true;
+
+        (await SyncAsync(useV3Api, 1.5)).Success.Should().BeFalse();
+
+        StoredDoses.Should().Equal(6);
+        StoredCarbs.Should().Be(carbs);
+
+        _store.FailBolusReplacements = false;
+        (await SyncAsync(useV3Api, next)).Success.Should().BeTrue();
+
+        StoredDoses.Should().Equal(next);
+        StoredCarbs.Should().Be(carbs);
     }
 
     [Theory]

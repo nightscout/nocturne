@@ -25,13 +25,8 @@ public sealed record GlookoDoses(IReadOnlyList<GlookoDose> Doses, bool Unreadabl
 
 /// <summary>What the changed amounts of an answer do to the stored rows.</summary>
 /// <param name="Boluses">The boluses to write onto their stored rows.</param>
-/// <param name="Carbs">The carb intakes to write onto their stored rows, which take the new id with their bolus.</param>
-/// <param name="Kept">The carb intakes whose stored rows keep their id, as their bolus does not take the new one.</param>
-public sealed record GlookoDoseChanges(
-    List<ChangedRecord<Bolus>> Boluses, List<ChangedRecord<CarbIntake>> Carbs, List<GlookoKeptCarbs> Kept);
-
-/// <summary>A carb intake of an answer, and the row it is stored in under an id with another amount.</summary>
-public sealed record GlookoKeptCarbs(CarbIntake Stored, CarbIntake Record);
+/// <param name="Carbs">The carb intakes to write onto their stored rows.</param>
+public sealed record GlookoDoseChanges(List<ChangedRecord<Bolus>> Boluses, List<ChangedRecord<CarbIntake>> Carbs);
 
 /// <summary>
 /// Finds the stored rows of boluses whose amount Glooko changed. The id of a row holds the amount, so a changed
@@ -47,9 +42,10 @@ public sealed record GlookoKeptCarbs(CarbIntake Stored, CarbIntake Record);
 /// seen and deleted, and a dose that disappeared cannot be seen.
 /// </para>
 /// <para>
-/// The id of a carbs row holds the amount of its bolus, and the amount in the bolus row is what finds it again. So a
-/// carbs row takes the new id only when its bolus row has it after this run. Carbs with no such bolus row, as when
-/// boluses are not synced, are found by their time and value (<see cref="GlookoV4TreatmentMapper.IsOfBolus"/>).
+/// The id of a carbs row holds the amount of its bolus. The row takes the id of the answer also when its bolus row
+/// does not change, as when the dose is unknown or boluses are not synced. A later answer that proves nothing is
+/// published too, and it finds the row only by that id. Carbs whose id does not follow from the bolus row are found by
+/// their time and value (<see cref="GlookoV4TreatmentMapper.IsOfBolus"/>).
 /// </para>
 /// </remarks>
 public static class GlookoChangedDoses
@@ -79,7 +75,7 @@ public static class GlookoChangedDoses
 
     /// <param name="answer">The boluses of the answer.</param>
     /// <param name="window">The raw times the answer is complete between. A bolus on its edge is left alone.</param>
-    /// <param name="writesBoluses">Whether this run stores boluses.</param>
+    /// <param name="writesBoluses">Whether this run stores boluses. Carbs change either way.</param>
     /// <param name="boluses">The boluses mapped from the answer.</param>
     /// <param name="carbs">The carb intakes mapped from the answer.</param>
     /// <param name="storedBoluses">The live boluses of the source within <see cref="Reach"/> of the answer's.</param>
@@ -89,7 +85,7 @@ public static class GlookoChangedDoses
         IReadOnlyList<Bolus> boluses, IReadOnlyList<CarbIntake> carbs,
         IReadOnlyList<Bolus> storedBoluses, IReadOnlyList<CarbIntake> storedCarbs)
     {
-        var changes = new GlookoDoseChanges([], [], []);
+        var changes = new GlookoDoseChanges([], []);
 
         var sent = answer.Select(dose => dose.Ids.Bolus).ToHashSet(StringComparer.Ordinal);
         var sentCarbs = answer.Select(dose => dose.Ids.Carbs).ToHashSet(StringComparer.Ordinal);
@@ -131,9 +127,8 @@ public static class GlookoChangedDoses
                 {
                     if (stored.Automatic != changed.Automatic)
                         continue;
-                    if (WillBeWritten(changed))
-                        changes.Boluses.Add(new ChangedRecord<Bolus>(
-                            [KeyOf(stored)!], stored.Insulin, bolusOf[changed.Ids.Bolus]));
+                    if (writesBoluses && bolusOf.TryGetValue(changed.Ids.Bolus, out var bolus))
+                        changes.Boluses.Add(new ChangedRecord<Bolus>([KeyOf(stored)!], stored.Insulin, bolus));
                 }
 
                 var newCarbs = group
@@ -147,20 +142,13 @@ public static class GlookoChangedDoses
                     (stored is not null && meal.Ids == changed?.Ids ? UnsentCarbs(meal, stored.Insulin) : null)
                     ?? UnsentCarbs(meal, meal.UnitsWhileUnknown)
                     ?? OnlyCarbsAt(at, meal.Carbs, doses);
-                if (carbsRow is null)
-                    continue;
-
-                var intake = carbsOf[meal.Ids.Carbs];
-                if (storedKeys.Contains(meal.Ids.Bolus) || WillBeWritten(meal))
-                    changes.Carbs.Add(new ChangedRecord<CarbIntake>([KeyOf(carbsRow)!], carbsRow.Carbs, intake));
-                else
-                    changes.Kept.Add(new GlookoKeptCarbs(carbsRow, intake));
+                if (carbsRow is not null)
+                    changes.Carbs.Add(new ChangedRecord<CarbIntake>(
+                        [KeyOf(carbsRow)!], carbsRow.Carbs, carbsOf[meal.Ids.Carbs]));
             }
         }
 
         return changes;
-
-        bool WillBeWritten(GlookoDose dose) => writesBoluses && bolusOf.ContainsKey(dose.Ids.Bolus);
 
         IEnumerable<Bolus> RowsNear(DateTime at) =>
             Enumerable.Range(-2, 5)
@@ -178,20 +166,6 @@ public static class GlookoChangedDoses
             return fitting.Count == 1 && unsentRows.TrueForAll(row => doses.Exists(dose => dose.Carbs == row.Carbs))
                 ? fitting[0]
                 : null;
-        }
-    }
-
-    /// <summary>
-    /// Gives each carb intake the ids of the row it is stored in, so the publish updates that row, time zone
-    /// correction included, and inserts none. Its bolus is not written in this run, so the row keeps its correlation id.
-    /// </summary>
-    public static void PublishOntoStoredRows(IEnumerable<GlookoKeptCarbs> kept)
-    {
-        foreach (var (stored, record) in kept)
-        {
-            record.SyncIdentifier = KeyOf(stored);
-            record.LegacyId = stored.LegacyId;
-            record.CorrelationId = stored.CorrelationId ?? record.CorrelationId;
         }
     }
 
