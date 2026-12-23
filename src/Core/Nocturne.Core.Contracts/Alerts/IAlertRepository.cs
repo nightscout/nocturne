@@ -132,11 +132,13 @@ public interface IAlertRepository
     /// stored since loses it, and the snooze stays lapsed for the next resume to decide. The
     /// re-notification is recorded at <paramref name="level"/>, the escalation level the engine gave
     /// it, and the excursion's repeat clock moves to <paramref name="renotifyFrom"/>, the engine's,
-    /// when it has one (docs/alerts/engine-semantics.md §6.5.7).
+    /// when it has one (docs/alerts/engine-semantics.md §6.5.7). Without a
+    /// <paramref name="renotifyAt"/>, <paramref name="mutedBy"/> is the Do Not Disturb reason that stopped the
+    /// send, marked in the same write on an instance never sent, as <see cref="MarkInstanceSuppressedAsync"/> does.
     /// </summary>
     Task<QuietEnd> EndLapsedSnoozeAsync(
         Guid instanceId, DateTime lapsedUntil, DateTime? silencedAt, DateTime? renotifyAt, int level,
-        DateTime? renotifyFrom, CancellationToken ct);
+        DateTime? renotifyFrom, string? mutedBy, CancellationToken ct);
 
     /// <summary>
     /// Stores the snoozes the engine decided, each claim's instance until its
@@ -194,11 +196,11 @@ public interface IAlertRepository
     /// that an entry into hysteresis overtook keeps the silence for the resume to release
     /// (docs/alerts/engine-semantics.md §6.5.6). The re-notification is recorded at
     /// <paramref name="level"/> with the repeat clock <paramref name="renotifyFrom"/>, as
-    /// <see cref="EndLapsedSnoozeAsync"/> records them.
+    /// <see cref="EndLapsedSnoozeAsync"/> records them, as it does <paramref name="mutedBy"/>.
     /// </summary>
     Task<QuietEnd> EndSilenceAsync(
         Guid excursionId, DateTime silencedSince, DateTime endedAt, DateTime? hysteresisStartedAt, DateTime? renotifyAt,
-        int level, DateTime? renotifyFrom, CancellationToken ct);
+        int level, DateTime? renotifyFrom, string? mutedBy, CancellationToken ct);
 
     /// <summary>
     /// The open excursions of a condition, a test fire aside, that are neither acknowledged nor

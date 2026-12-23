@@ -442,11 +442,11 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
 
         public override async Task<QuietEnd> EndLapsedSnoozeAsync(
             Guid instanceId, DateTime lapsedUntil, DateTime? silencedAt, DateTime? renotifyAt, int level,
-            DateTime? renotifyFrom, CancellationToken ct)
+            DateTime? renotifyFrom, string? mutedBy, CancellationToken ct)
         {
             if (BeforeEndLapsedSnooze is { } before)
                 await before();
-            var end = await base.EndLapsedSnoozeAsync(instanceId, lapsedUntil, silencedAt, renotifyAt, level, renotifyFrom, ct);
+            var end = await base.EndLapsedSnoozeAsync(instanceId, lapsedUntil, silencedAt, renotifyAt, level, renotifyFrom, mutedBy, ct);
             if (AfterEndLapsedSnooze is { } after)
                 await after();
             return end;
@@ -454,11 +454,11 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
 
         public override async Task<QuietEnd> EndSilenceAsync(
             Guid excursionId, DateTime silencedSince, DateTime endedAt, DateTime? hysteresisStartedAt, DateTime? renotifyAt, int level,
-            DateTime? renotifyFrom, CancellationToken ct)
+            DateTime? renotifyFrom, string? mutedBy, CancellationToken ct)
         {
             if (BeforeEndSilence is { } before)
                 await before();
-            var end = await base.EndSilenceAsync(excursionId, silencedSince, endedAt, hysteresisStartedAt, renotifyAt, level, renotifyFrom, ct);
+            var end = await base.EndSilenceAsync(excursionId, silencedSince, endedAt, hysteresisStartedAt, renotifyAt, level, renotifyFrom, mutedBy, ct);
             if (AfterEndSilence is { } after)
                 await after();
             return end;
@@ -683,7 +683,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         instance.SuppressionReason.Should().Be("dnd:all");
         await tenant.LapseSnoozeAsync(instance.Id);
         (await tenant.Repository().EndLapsedSnoozeAsync(
-                instance.Id, Opened, silencedAt: null, renotifyAt: Opened, level: 0, renotifyFrom: null, CancellationToken.None))
+                instance.Id, Opened, silencedAt: null, renotifyAt: Opened, level: 0, renotifyFrom: null, mutedBy: null, CancellationToken.None))
             .Should().Be(QuietEnd.EndedHoldingOpening);
 
         await tenant.SweepAsync(process, AfterLease);
@@ -1769,6 +1769,24 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         tenant.Sends.Should().Be(openedSilent ? 0 : 1);
         (await tenant.Repository().GetSupersessionAsync(CancellationToken.None)).Muted
             .Should().BeEquivalentTo(openedSilent ? [tenant.Rule.Id] : Array.Empty<Guid>());
+    }
+
+    [Fact]
+    public async Task A_release_under_Do_Not_Disturb_that_dies_once_the_silence_has_ended_has_muted_the_alert()
+    {
+        var tenant = await SeedAsync(AlertRuleSeverity.Warning);
+        var higher = await tenant.HigherRuleAsync();
+        var excursion = await tenant.OpenAsync(silent: true);
+        await tenant.HandleOpenedAsync(tenant.Process(), excursion);
+        tenant.Dnd = new HashSet<DndScope> { DndScope.All };
+        await tenant.EndAsync(higher);
+        var dying = tenant.Hooked();
+        dying.AfterEndSilence = () => throw new NpgsqlException("the process dies once the silence has ended");
+
+        await tenant.CheckSupersessionAsync(tenant.Process(dying));
+
+        (await tenant.SilencedAtAsync(excursion)).Should().BeNull();
+        (await tenant.Repository().GetSupersessionAsync(CancellationToken.None)).Muted.Should().Equal(tenant.Rule.Id);
     }
 
     [Fact]
