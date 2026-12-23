@@ -32,14 +32,14 @@ it("compares up to the day its document brought, and asks for none", async () =>
     servedAt: Date.now(),
     answers: { [openingKey("getReportsToday", {})]: Promise.resolve("sent day") },
   };
-  render(ComparisonPage);
+  await render(ComparisonPage);
 
   await vi.waitFor(() => expect(shown).toHaveBeenCalledWith("sent day"));
   expect(asked).not.toHaveBeenCalled();
 });
 
 it("asks for the day when no document brought it", async () => {
-  render(ComparisonPage);
+  await render(ComparisonPage);
 
   await vi.waitFor(() => expect(shown).toHaveBeenCalledWith("asked day"));
 });

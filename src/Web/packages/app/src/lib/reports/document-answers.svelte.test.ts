@@ -85,7 +85,7 @@ describe("the answers a document brings", () => {
     vi.setSystemTime(Date.now() + 3_600_000);
     await view.rerender({ arg: ARG });
 
-    await expect.element(shown()).toHaveTextContent("asked");
+    await expect.element(shown()).toMatchTextContent("asked");
   });
 
   it.each<[string, () => PageOpening | null, object?]>([

@@ -118,11 +118,11 @@ describe("chart data engine — realtime merge window", () => {
   describe("whose page gives its read", () => {
     const dateRange = { from: new Date(7 * MINUTE), to: new Date(HOUR + 1) };
 
-    function engineReading(query: ReturnType<typeof remoteQuery<typeof served>>) {
+    async function engineReading(query: ReturnType<typeof remoteQuery<typeof served>>) {
       vi.mocked(getChartData).mockClear();
       const readChartData = vi.fn(() => query);
       let engine!: ChartDataView;
-      render(Harness, {
+      await render(Harness, {
         props: {
           entries,
           options: { dateRange, enablePredictions: false, readChartData },
@@ -133,7 +133,7 @@ describe("chart data engine — realtime merge window", () => {
     }
 
     it("reads its window through it", async () => {
-      const { engine, readChartData } = engineReading(remoteQuery(() => served));
+      const { engine, readChartData } = await engineReading(remoteQuery(() => served));
 
       await vi.waitFor(() => expect(engine.serverChartData).toEqual(served));
       expect(readChartData).toHaveBeenCalledExactlyOnceWith({
@@ -151,7 +151,7 @@ describe("chart data engine — realtime merge window", () => {
           answer = { ...served, maxIob: 7 };
         },
       });
-      const { engine } = engineReading(query);
+      const { engine } = await engineReading(query);
       await vi.waitFor(() => expect(engine.serverChartData?.maxIob).toBe(0));
 
       await query.refresh();
@@ -161,7 +161,7 @@ describe("chart data engine — realtime merge window", () => {
 
     it("says why it could not be read", async () => {
       vi.spyOn(console, "error").mockImplementation(() => {});
-      const { engine } = engineReading(remoteQueryError(new Error("down")));
+      const { engine } = await engineReading(remoteQueryError(new Error("down")));
 
       await vi.waitFor(() => expect(engine.chartDataError).not.toBeNull());
       expect(engine.serverChartData).toBeNull();

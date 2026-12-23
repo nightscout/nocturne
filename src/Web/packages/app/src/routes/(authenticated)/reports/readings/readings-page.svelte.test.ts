@@ -98,12 +98,12 @@ describe("readings report", () => {
     });
 
     it("draws the one it opens on, and asks for a window it comes to later", async () => {
-      render(ReadingsPage);
-      await expect.element(read()).toHaveTextContent("sent 1");
+      await render(ReadingsPage);
+      await expect.element(read()).toMatchTextContent("sent 1");
 
       await page.getByRole("button", { name: "Next window" }).click();
 
-      await expect.element(read()).toHaveTextContent("asked");
+      await expect.element(read()).toMatchTextContent("asked");
     });
   });
 });
