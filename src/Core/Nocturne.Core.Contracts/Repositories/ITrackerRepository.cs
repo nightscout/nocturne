@@ -192,7 +192,7 @@ public interface ITrackerRepository
     /// Undoes an end: reopens the runs of <paramref name="definitionId"/> that one of
     /// <paramref name="completeTreatmentIds"/> completed. Not reopened are a run that a later run of the
     /// definition has followed, which makes it history, also when a person has since moved that later
-    /// run to another definition (<see cref="CorrectInstanceAsync"/>), and a run whose definition has
+    /// run to another definition of its category (<see cref="CorrectInstanceAsync"/>), and a run whose definition has
     /// another one running. Call it under the definition's lock
     /// (<see cref="ExecuteUnderDefinitionLockAsync{T}"/>).
     /// </summary>

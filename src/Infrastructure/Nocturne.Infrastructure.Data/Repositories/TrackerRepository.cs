@@ -598,7 +598,8 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
             .Where(i => !db.TrackerInstances.Any(
                 started => started.StartTreatmentId != null && ids.Contains(started.StartTreatmentId)
                     && started.Id != i.Id && started.DefinitionId != definitionId && started.CompletedAt != null
-                    && started.StartedAt > i.StartedAt))
+                    && started.StartedAt > i.StartedAt
+                    && started.Definition.Category == i.Definition.Category))
             .Where(i => !db.TrackerInstances.Any(
                 later => later.DefinitionId == definitionId && later.Id != i.Id
                     && (later.StartedAt > i.StartedAt || later.CompletedAt == null)));

@@ -289,6 +289,22 @@ public class TrackerCorrectionPostgresTests(TrackerCorrectionPostgresTests.Datab
         (await StoredAsync(ended)).CompletedAt.Should().Be(Now);
     }
 
+    [Fact]
+    public async Task DeletingAnEvent_ReopensTheRunItEnded_WhenItAlsoStartedATrackerOfAnotherCategory()
+    {
+        var ended = await SeedRunAsync(await SeedDefinitionAsync("Sensor"), completed: true);
+        var pod = await SeedDefinitionAsync("Pod", TrackerCategory.Pod);
+        await using var db = Context();
+        var repository = new TrackerRepository(db.AsFactory(), TimeProvider.System);
+        var other = await repository.StartInstanceAsync(
+            pod, "member", startTreatmentId: "completed-by", startedAt: Now.AddHours(-1));
+        await repository.CompleteInstanceAsync(other.Id, CompletionReason.Completed, completedAt: Now);
+
+        await repository.ReopenCompletedByAsync((await StoredAsync(ended)).DefinitionId, ["completed-by"]);
+
+        (await StoredAsync(ended)).CompletedAt.Should().BeNull();
+    }
+
     [Theory]
     [InlineData("started-by", true)]
     [InlineData("another", false)]
