@@ -46,6 +46,11 @@ The page and PebbleKit JS talk through the Pebble app's `Pebble.sendMessage`, `P
 the person saves, then takes the code from the watch, or from the settings page opened again. The
 watch hides the code while it has a fresh reading from Prelude.
 
+## Store
+
+`store/LISTING.md` has the text of the Pebble store listing, and `store/PUBLISHING.md` the steps to
+release a version and take the screenshots.
+
 ## Layout
 
 ```
@@ -56,6 +61,7 @@ watch/            Rust workspace (no_std)
   app/            the SDK binding: FFI, callbacks, drawing; a static library per platform
 src/pkjs/         PebbleKit JS: Nocturne client, settings page (Clay), feeder
 test/             node tests for src/pkjs
+store/            the store listing, its screenshots, and how to publish
 Dockerfile        SDK and emulator image (the SDK does not run on Windows)
 ```
 

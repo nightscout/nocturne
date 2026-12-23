@@ -37,6 +37,7 @@ export const DOCS_SECTION_IDS = [
   'observability',
   'windows-widget',
   'browser-extension',
+  'pebble',
   'connecting-apps',
   'sdks',
   'ai-skills',
