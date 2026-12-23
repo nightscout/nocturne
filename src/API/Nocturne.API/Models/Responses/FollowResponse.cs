@@ -97,7 +97,8 @@ public class FollowVersion
 
     /// <summary>
     /// Text to compare with the one the phone last saw, and nothing else. A different one means that the phone
-    /// must fetch again, and then keep this version, not one read after the fetch. Null when it was not read, which says nothing about whether it changed.
+    /// must fetch again, and then keep this version, not one read after the fetch. Null when it was not read,
+    /// which says nothing about whether it changed.
     /// </summary>
     public string? Version { get; set; }
 }

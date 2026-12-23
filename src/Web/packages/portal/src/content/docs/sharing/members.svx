@@ -40,10 +40,14 @@ access:
 | Role | What they can do |
 |------|------------------|
 | Viewer | Read-only: blood glucose and the whole Reports section. For a quick glance. |
+| Follower | Read-only: glucose, insulin, carbs, device status, alerts and alert rules. For a parent or a partner whose own phone app needs the alert rules. If a Follower acknowledges an alert, it stops for them only. |
 | Clinician | Read-only access across all data, including therapy settings and reports. For a doctor reviewing your numbers. |
 | Caretaker | Everything a Clinician sees. They can also log treatments, manage alerts, and set up data sources: connect, change, sync, and remove them. For someone who actively helps day to day. |
 | Administrator | Full access to data and settings, including inviting and managing other people. For a co-parent or trusted manager. |
 | Owner | You. Full control of the account. Nobody can remove the owner. |
+
+The Follower role lets a phone app read the alert rules. It does not make a phone sound. A phone can
+be off, silent or without a network, so do not rely on it as the only way to know about a low.
 
 If a role is close but not quite right, you can give an individual member extra
 **permissions** on top of it, without changing what the role means for everyone
@@ -69,6 +73,12 @@ works.
   remove them in one step.
 
 </Callout>
+
+### Sites with a Follower role of their own
+
+An update adds the Follower role to a site that does not have it. If a site already has a role with the
+name Follower, Nocturne keeps that role as it is and does not add another. To check what a role can do, open
+**Site settings > Sharing & privacy** and look at its permissions.
 
 ## Access end date
 

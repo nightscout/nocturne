@@ -44,6 +44,7 @@ public class AlertRulesReadScopeTests
     [InlineData(RoleSeeds.Admin)]
     [InlineData(RoleSeeds.Caretaker)]
     [InlineData(RoleSeeds.Clinician)]
+    [InlineData(RoleSeeds.Follower)]
     public void AlertHoldingSeedRoles_KeepReadingRules(string role)
     {
         Evaluate(nameof(AlertRulesController.GetRules), authenticated: true, SeedRoleScopes(role))

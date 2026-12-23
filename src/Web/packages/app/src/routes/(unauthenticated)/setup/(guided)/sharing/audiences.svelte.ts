@@ -5,6 +5,7 @@ import UserRound from "@lucide/svelte/icons/user-round";
 import type { Component } from "svelte";
 import { RoleAccessLevel, type TenantRoleDto } from "#lib/api/index.js";
 import type { InviteRoleChoice } from "#lib/components/members/CreateInviteCard.svelte";
+import { roleSummary } from "#lib/components/members/role-summary.svelte.js";
 import type { PatientVoice } from "#lib/onboarding/patient-voice.svelte.js";
 
 export type SharingAudienceId = "family" | "temporary" | "public" | "just-me";
@@ -102,10 +103,24 @@ export function familyRoleChoices(roles: TenantRoleDto[]): InviteRoleChoice[] {
     },
   ];
 
-  return levels.flatMap(({ slug, level, label, description }) => {
+  const follower = roles.find((r) => r.slug === "follower");
+  const followerWords = follower && roleSummary(follower);
+  const followerChoice =
+    follower?.id && followerWords
+      ? [
+          {
+            roleId: follower.id,
+            label: "Can follow glucose and alerts",
+            description: followerWords,
+          },
+        ]
+      : [];
+
+  const others = levels.flatMap(({ slug, level, label, description }) => {
     const role = roles.find((r) => r.slug === slug);
     return role?.id && role.accessLevel === level ? [{ roleId: role.id, label, description }] : [];
   });
+  return [...followerChoice, ...others];
 }
 
 /** The owner role, the one thing a helper's invite grants: the person they hand Nocturne over to. */

@@ -50,6 +50,31 @@ describe("CreateInviteCard", () => {
     expect(page.getByRole("checkbox", { name: "Owner" }).elements()).toHaveLength(0);
   });
 
+  it("says what the built-in Follower role can see and do, beside its box", async () => {
+    render(CreateInviteCard, {
+      roles: [
+        ...administratorRoles,
+        {
+          id: "66666666-6666-6666-6666-666666666666",
+          name: "Follower",
+          slug: "follower",
+          isSystem: true,
+          permissions: ["glucose.read", "treatments.read", "devices.read", "alerts.read"],
+          accessLevel: RoleAccessLevel.ReadOnly,
+          canGrant: true,
+        },
+      ],
+      onCancel: () => {},
+    });
+
+    await expect
+      .element(page.getByRole("checkbox", { name: "Follower" }))
+      .toHaveAccessibleDescription(/cannot change them.*it stops for them only/);
+    await expect
+      .element(page.getByRole("checkbox", { name: "Caretaker" }))
+      .not.toHaveAccessibleDescription();
+  });
+
   it("does not offer a role that gives no access", async () => {
     render(CreateInviteCard, {
       roles: [

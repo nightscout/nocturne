@@ -12,6 +12,7 @@
   import MessageSquare from "@lucide/svelte/icons/message-square";
   import type { MembershipRequestDto, TenantRoleDto } from "@nocturne/api-client";
   import { relativeAge } from "#lib/utils/formatting.js";
+  import { roleSummary } from "#lib/components/members/role-summary.svelte.js";
   import AccessEndField from "#lib/components/members/AccessEndField.svelte";
   import { accessEndInstant, isAccessEndChoiceValid } from "#lib/components/members/access-end.js";
   import { Now } from "#lib/hooks/now.svelte.js";
@@ -132,19 +133,33 @@
           <Label>Assign roles</Label>
           <div class="grid gap-2 @sm:grid-cols-2">
             {#each grantableRoles as role (role.id)}
-              <div class="flex items-center gap-2">
-                <Checkbox
-                  id="request-role-{request.id}-{role.id}"
-                  checked={getSelectedRoles(request.id ?? "").includes(role.id ?? "")}
-                  disabled={isBusy}
-                  onCheckedChange={() => toggleRole(request.id ?? "", role.id ?? "")}
-                />
-                <label
-                  for="request-role-{request.id}-{role.id}"
-                  class="text-sm text-foreground cursor-pointer select-none"
-                >
-                  {role.name}
-                </label>
+              {@const summary = roleSummary(role)}
+              <div>
+                <div class="flex items-center gap-2">
+                  <Checkbox
+                    id="request-role-{request.id}-{role.id}"
+                    checked={getSelectedRoles(request.id ?? "").includes(role.id ?? "")}
+                    disabled={isBusy}
+                    aria-describedby={summary
+                      ? `request-role-summary-${request.id}-${role.id}`
+                      : undefined}
+                    onCheckedChange={() => toggleRole(request.id ?? "", role.id ?? "")}
+                  />
+                  <label
+                    for="request-role-{request.id}-{role.id}"
+                    class="text-sm text-foreground cursor-pointer select-none"
+                  >
+                    {role.name}
+                  </label>
+                </div>
+                {#if summary}
+                  <p
+                    id="request-role-summary-{request.id}-{role.id}"
+                    class="mt-1 pl-6 text-xs text-muted-foreground"
+                  >
+                    {summary}
+                  </p>
+                {/if}
               </div>
             {/each}
           </div>

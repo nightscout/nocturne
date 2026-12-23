@@ -55,6 +55,7 @@ public class ScopeDataOnlyTests
     [InlineData(RoleSeeds.Caretaker, true)]
     [InlineData(RoleSeeds.Clinician, true)]
     [InlineData(RoleSeeds.Viewer, true)]
+    [InlineData(RoleSeeds.Follower, true)]
     [InlineData(RoleSeeds.Admin, false)]
     [InlineData(RoleSeeds.Owner, false)]
     public void The_seed_roles_a_team_may_be_offered_are_those_for_data(string slug, bool dataOnly) =>
