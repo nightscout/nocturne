@@ -67844,6 +67844,7 @@ msgid "An alert-state condition uses a rule that does not exist."
 msgstr "An alert-state condition uses a rule that does not exist."
 
 #: src/lib/components/alerts/conditionIssues.svelte.ts
+#: src/lib/components/alerts/conditionIssues.svelte.ts
 msgid "Choose another rule, or remove the condition."
 msgstr "Choose another rule, or remove the condition."
 
@@ -68277,3 +68278,7 @@ msgstr "To finish, keep the channel that stopped, or replace it with one that wo
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 msgid "Nocturne Relay does not send alerts now. To finish, send another test when it sends alerts again, or add a channel that does not use it."
 msgstr "Nocturne Relay does not send alerts now. To finish, send another test when it sends alerts again, or add a channel that does not use it."
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "An alert-state condition uses a rule that does not exist, so this rule cannot alert."
+msgstr "An alert-state condition uses a rule that does not exist, so this rule cannot alert."
