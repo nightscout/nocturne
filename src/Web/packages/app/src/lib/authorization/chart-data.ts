@@ -1,6 +1,6 @@
 import { satisfiesScope } from "./scopes";
 
-/** The scopes the dashboard chart endpoint admits, any one of which is enough. */
+/** The API's `ChartDataReadScopeGuard.AdmissionScopes`: any one of them opens the dashboard chart. */
 const CHART_SCOPES = [
   "glucose.read",
   "treatments.read",

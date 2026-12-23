@@ -165,6 +165,22 @@ describe.each([
     expect(tip.changes).not.toContain("tip on screen (quick-tour.chart)");
   });
 
+  it("gives a viewer who may not read glucose no chart step, which describes readings", async () => {
+    const tip = watchTip();
+    render(DashboardTourHarness, {
+      props: {
+        data: { ...pageData, effectivePermissions: ["treatments.read"] },
+        currentReadingLoaded: false,
+      },
+    });
+
+    await expect.element(page.getByRole("dialog", { name: "Customisable widgets" })).toBeVisible();
+    await settle();
+    tip.stop();
+
+    expect(tip.changes).not.toContain("tip on screen (quick-tour.chart)");
+  });
+
   it("shows the chart step once the first reading draws the chart", async () => {
     const screen = render(DashboardTourHarness, {
       props: { data: pageData, currentReadingLoaded: true },

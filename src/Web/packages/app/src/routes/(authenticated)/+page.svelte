@@ -143,7 +143,7 @@
       {#if showsChart}
         {#snippet glucoseChart(chartStays: boolean)}
           <div
-            {@attach chartStays
+            {@attach chartStays && readsGlucose
               ? coachmark([
                   coachFor("quick-tour.chart"),
                   coachFor("guest-tour.chart"),
