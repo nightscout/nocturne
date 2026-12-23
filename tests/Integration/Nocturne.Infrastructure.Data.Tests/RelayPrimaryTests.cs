@@ -2,6 +2,7 @@ using Moq;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data.Entities.V4;
@@ -44,6 +45,80 @@ public class RelayPrimaryTests(RelayPrimaryTests.Database database) : IClassFixt
         links.Single(l => l.IsPrimary).DataSource.Should().Be(primary);
         (await check.Boluses.AsNoTracking().Where(b => !b.IsDuplicate).Select(b => b.Id).ToListAsync())
             .Should().Equal([(firstBolus.DataSource == primary ? firstBolus : secondBolus).Id]);
+    }
+
+    [Theory]
+    [InlineData(DataSources.TwiistConnector, Device)]
+    [InlineData(Device, DataSources.TwiistConnector)]
+    public async Task The_linker_leads_a_glucose_group_with_the_cgms_own_reading_over_twiists(string first, string second)
+    {
+        var tenant = await SeedTenantAsync();
+
+        await ArriveReadingAsync(tenant, first, _at);
+        await ArriveReadingAsync(tenant, second, _at.AddSeconds(5));
+
+        await using var check = Context(tenant);
+        var links = await check.LinkedRecords.AsNoTracking().ToListAsync();
+        links.Select(l => l.CanonicalId).Distinct().Should().ContainSingle("the two copies are one reading");
+        links.Single(l => l.IsPrimary).DataSource.Should().Be(Device);
+    }
+
+    [Theory]
+    [InlineData(DataSources.TwiistConnector, Relay)]
+    [InlineData(Relay, DataSources.TwiistConnector)]
+    public async Task The_linker_leads_a_bolus_group_with_twiists_own_record_over_a_relays_copy(string first, string second)
+    {
+        var tenant = await SeedTenantAsync();
+
+        await ArriveAsync(tenant, first, _at);
+        await ArriveAsync(tenant, second, _at.AddSeconds(5));
+
+        await using var check = Context(tenant);
+        var links = await check.LinkedRecords.AsNoTracking().ToListAsync();
+        links.Select(l => l.CanonicalId).Distinct().Should().ContainSingle("the two copies are one dose");
+        links.Single(l => l.IsPrimary).DataSource.Should().Be(DataSources.TwiistConnector);
+    }
+
+    [Fact]
+    public async Task The_repick_moves_a_twiist_led_glucose_group_onto_the_cgm_and_leaves_a_twiist_led_bolus_group()
+    {
+        var tenant = await SeedTenantAsync();
+        await using (var seed = Context(tenant))
+        {
+            var twiistReading = Reading(tenant, DataSources.TwiistConnector, _at);
+            var cgmReading = Reading(tenant, Device, _at.AddSeconds(5));
+            seed.SensorGlucose.AddRange(twiistReading, cgmReading);
+            var canonical = Guid.CreateVersion7();
+            seed.LinkedRecords.AddRange(
+                ReadingLink(tenant, canonical, twiistReading, isPrimary: true),
+                ReadingLink(tenant, canonical, cgmReading, isPrimary: false));
+
+            var twiistBolus = Bolus(tenant, DataSources.TwiistConnector, _at);
+            var relayBolus = Bolus(tenant, Relay, _at.AddSeconds(5));
+            seed.Boluses.AddRange(twiistBolus, relayBolus);
+            await LinkAsync(seed, twiistBolus, relayBolus);
+            await seed.SaveChangesAsync();
+        }
+
+        await using var before = Context(tenant);
+        await before.SensorGlucose.Where(e => e.DataSource == Device)
+            .ExecuteUpdateAsync(set => set.SetProperty(e => e.IsSecondaryStream, true));
+        var readingStamps = await before.SensorGlucose.AsNoTracking().OrderBy(e => e.Id).Select(e => e.SysUpdatedAt).ToListAsync();
+        (await before.SensorGlucose.AsNoTracking().Where(e => e.DataSource == Device).Select(e => e.IsSecondaryStream).SingleAsync())
+            .Should().BeTrue("the reading starts hidden behind the other stream's");
+
+        (await RepickToEndAsync(tenant, Mock.Of<IRecordChangePublisher>())).Should().Equal(
+            [typeof(Nocturne.Core.Models.V4.SensorGlucose)]);
+
+        await using var check = Context(tenant);
+        (await check.SensorGlucose.AsNoTracking().Where(e => e.DataSource == Device).Select(e => e.IsSecondaryStream).SingleAsync())
+            .Should().BeFalse("the reading the repick shows is the bucket's only reading, so it is canonical");
+        (await check.SensorGlucose.AsNoTracking().OrderBy(e => e.Id).Select(e => e.SysUpdatedAt).ToListAsync())
+            .Should().Equal(readingStamps, "a repair writes the flag only, so no follower is sent the reading it makes canonical");
+        var primaries = await check.LinkedRecords.AsNoTracking().Where(l => l.IsPrimary).ToListAsync();
+        primaries.Should().HaveCount(2);
+        primaries.Single(l => l.RecordType == RecordTypeKeys.Key(RecordType.SensorGlucose)).DataSource.Should().Be(Device);
+        primaries.Single(l => l.RecordType == RecordTypeKeys.Key(RecordType.Bolus)).DataSource.Should().Be(DataSources.TwiistConnector);
     }
 
     [Fact]
@@ -133,7 +208,7 @@ public class RelayPrimaryTests(RelayPrimaryTests.Database database) : IClassFixt
         }
 
         await using var ctx = Context(tenant);
-        var shown = await new SourceOwnedDataRepository(ctx.AsFactory(), SystemAuditContext.ForService("test"))
+        var shown = await new SourceOwnedDataRepository(ctx.AsFactory(), SystemAuditContext.ForService("test"), Mock.Of<IStatusOverrideKeeper>())
             .WriterBucketsAsync(_at.AddDays(-1), _at.AddDays(-1), shownOnly: true, default);
 
         shown.Where(b => b.DataType == SourceDataTypes.Glucose).Should().ContainSingle()
@@ -228,10 +303,31 @@ public class RelayPrimaryTests(RelayPrimaryTests.Database database) : IClassFixt
         await conn.OpenAsync();
         await using var command = new NpgsqlCommand(
             "SELECT count(*) FROM job_ledger WHERE job = @job AND tenant_id = @tenant", conn);
-        command.Parameters.AddWithValue("job", ISensorGlucoseRepository.RecomputeStreamsJob);
+        command.Parameters.AddWithValue("job", ISensorGlucoseRepository.RecomputeStreamsRepairJob);
         command.Parameters.AddWithValue("tenant", tenant);
         return (long)(await command.ExecuteScalarAsync())!;
     }
+
+    private static SensorGlucoseEntity Reading(Guid tenant, string source, DateTime at) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        TenantId = tenant,
+        Timestamp = at,
+        Mgdl = 100,
+        DataSource = source,
+    };
+
+    private static LinkedRecordEntity ReadingLink(Guid tenant, Guid canonical, SensorGlucoseEntity reading, bool isPrimary) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        TenantId = tenant,
+        CanonicalId = canonical,
+        RecordType = RecordTypeKeys.Key(RecordType.SensorGlucose),
+        RecordId = reading.Id,
+        SourceTimestamp = new DateTimeOffset(reading.Timestamp).ToUnixTimeMilliseconds(),
+        DataSource = reading.DataSource!,
+        IsPrimary = isPrimary,
+    };
 
     private static BolusEntity Bolus(Guid tenant, string source, DateTime at) => new()
     {

@@ -7,6 +7,7 @@ using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
@@ -19,7 +20,7 @@ using Nocturne.Tests.Shared.Infrastructure;
 namespace Nocturne.API.Tests.Services.Treatments;
 
 /// <summary>
-/// A food a Nightscout pull re-publishes is announced as the pull's, so the write-back sink does not
+/// A food a Nightscout pull re-publishes is announced inside the pull, so the write-back sink does not
 /// post it back to its own Nightscout, while the food's stored owner stays the one it was created under.
 /// </summary>
 [Trait("Category", "Unit")]
@@ -59,7 +60,7 @@ public class FoodServiceWriteBackEchoTests : IDisposable
             NullLogger<NightscoutFoodWriteBackSink>.Instance);
 
         _service = new FoodService(
-            _repository, documents.Object, sink, Mock.Of<IAuditContext>(), NullLogger<FoodService>.Instance);
+            _repository, documents.Object, sink, new TestAuditActor(), NullLogger<FoodService>.Instance);
     }
 
     public void Dispose()
@@ -82,9 +83,7 @@ public class FoodServiceWriteBackEchoTests : IDisposable
     {
         var created = await _service.CreateNativeFoodAsync(new Food { Name = "Oats", Carbs = 30 });
 
-        await _service.CreateFoodAsync(
-            [new Food { Id = created.Id, Name = "Oats", Carbs = 30, DataSource = DataSources.NightscoutConnector }],
-            FoodWriteMode.Native);
+        await PullAsync(new Food { Id = created.Id, Name = "Oats", Carbs = 30, DataSource = DataSources.NightscoutConnector });
 
         _upstream.CallsTo("/api/v1/food").Should().Be(1);
         (await _repository.GetFoodByIdAsync(created.Id!))!.DataSource.Should().BeNull();
@@ -94,9 +93,7 @@ public class FoodServiceWriteBackEchoTests : IDisposable
     public async Task AUserEditOfAFoodCreatedInNocturne_IsPostedAfterItWasRePulled()
     {
         var created = await _service.CreateNativeFoodAsync(new Food { Name = "Oats", Carbs = 30 });
-        await _service.CreateFoodAsync(
-            [new Food { Id = created.Id, Name = "Oats", Carbs = 30, DataSource = DataSources.NightscoutConnector }],
-            FoodWriteMode.Native);
+        await PullAsync(new Food { Id = created.Id, Name = "Oats", Carbs = 30, DataSource = DataSources.NightscoutConnector });
 
         await _service.UpdateFoodAsync(created.Id!, new Food { Name = "Porridge oats", Carbs = 28 }, FoodWriteMode.Native);
 
@@ -106,10 +103,29 @@ public class FoodServiceWriteBackEchoTests : IDisposable
     [Fact]
     public async Task AFoodTheNightscoutConnectorPulled_IsNotPostedBack()
     {
-        await _service.CreateFoodAsync(
-            [new Food { Name = "Pulled", Carbs = 10, DataSource = DataSources.NightscoutConnector }],
-            FoodWriteMode.Native);
+        await PullAsync(new Food { Name = "Pulled", Carbs = 10, DataSource = DataSources.NightscoutConnector });
 
         _upstream.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AUserEditOfAPulledFood_IsSentOnce_AndThePullOfItSendsNothing()
+    {
+        const string id = "65f0a1b2c3d4e5f601234567";
+        await PullAsync(new Food { Id = id, Name = "Oats", Carbs = 30, DataSource = DataSources.NightscoutConnector });
+
+        await _service.UpdateFoodAsync(id, new Food { Name = "Porridge oats", Carbs = 28 }, FoodWriteMode.Native);
+        await PullAsync(new Food { Id = id, Name = "Porridge oats", Carbs = 28, DataSource = DataSources.NightscoutConnector });
+
+        var sent = _upstream.Requests.Should().ContainSingle().Subject;
+        sent.Method.Should().Be(HttpMethod.Put);
+        sent.Body.Should().Contain(id).And.Contain("Porridge oats");
+        (await _repository.GetFoodByIdAsync(id))!.DataSource.Should().Be(DataSources.NightscoutConnector);
+    }
+
+    private async Task PullAsync(Food food)
+    {
+        using var pull = NightscoutPull.Begin();
+        await _service.CreateFoodAsync([food], FoodWriteMode.Native);
     }
 }

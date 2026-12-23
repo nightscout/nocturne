@@ -65,7 +65,7 @@ public class ActogramReportServiceTests
         result.Thresholds.VeryHigh.Should().Be(250);
         result.Thresholds.TargetLow.Should().BeNull();
         result.Thresholds.TargetHigh.Should().BeNull();
-        result.Thresholds.GlucoseYMax.Should().Be(300);
+        result.GlucoseMax.Should().BeNull();
     }
 
     [Fact]
@@ -175,6 +175,7 @@ public class ActogramReportServiceTests
         var result = await CreateService().GetAsync(StartMills, EndMills);
 
         result.Glucose.Should().ContainSingle().Which.Sgv.Should().Be(142);
+        result.GlucoseMax.Should().Be(142);
         result.HeartRates.Should().ContainSingle().Which.Bpm.Should().Be(72);
         result.StepCounts.Should().ContainSingle().Which.Steps.Should().Be(250);
         result.StepDayTotals["2023-11-14"].Should().Be(250);
@@ -182,6 +183,35 @@ public class ActogramReportServiceTests
         result.SleepSpans[0].State.Should().Be("deep");
         result.SleepSpans[0].StartMills.Should().Be(StartMills + 300_000);
         result.SleepSpans[0].EndMills.Should().Be(StartMills + 600_000);
+    }
+
+    [Fact]
+    public async Task GetAsync_MarksARunOnlyWhereNoStreamHasAReading()
+    {
+        SetupEmpty();
+        SetupZone("UTC");
+        SensorGlucose At(double minutes, string source) => new()
+        {
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(StartMills + (long)(minutes * 60_000)).UtcDateTime,
+            Mgdl = 100,
+            DataSource = source,
+        };
+        // "a" stops at 30 while "b" goes on to 60; both are silent until "a" is back at 120.
+        SensorGlucose[] readings =
+        [
+            .. Enumerable.Range(0, 7).Select(i => At(i * 5, "a")),
+            .. Enumerable.Range(0, 12).Select(i => At(2 + i * 5, "b")),
+            .. Enumerable.Range(0, 6).Select(i => At(120 + i * 5, "a")),
+        ];
+        _glucose
+            .Setup(g => g.GetForAnalyticsAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null,
+                It.IsAny<int>(), 0, false, It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
+            .ReturnsAsync(readings);
+
+        var result = await CreateService().GetAsync(StartMills, EndMills);
+
+        result.Glucose.Should().HaveCount(readings.Length);
+        result.Glucose.Where(g => g.StartsRun).Select(g => (g.Time - StartMills) / 60_000).Should().Equal(120);
     }
 
     [Fact]

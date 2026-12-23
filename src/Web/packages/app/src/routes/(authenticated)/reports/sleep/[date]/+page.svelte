@@ -3,6 +3,7 @@
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
   import { getSingleNightByDate } from "#lib/api/generated/sleepReports.generated.remote.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
@@ -14,12 +15,22 @@
   import BiometricsCard from "#lib/components/reports/sleep/single-night/BiometricsCard.svelte";
   import OvernightLowsCard from "#lib/components/reports/sleep/single-night/OvernightLowsCard.svelte";
   import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
-  import { bg, bgLabel, formatLocale, time, toDate } from "#lib/utils/formatting.js";
+  import {
+    bgLabel,
+    formatLocale,
+    time,
+    toDate,
+    bgText,
+    percentFigure,
+  } from "#lib/utils/formatting.js";
   import { setReportPrintMeta } from "#lib/components/reports/print/report-print.svelte.js";
 
   const date = $derived(page.params.date ?? "");
 
-  const nightResource = contextResource(() => getSingleNightByDate(date), {
+  const readNight = documentAnswers().over("getSingleNightByDate", ({ date }: { date: string }) =>
+    getSingleNightByDate(date)
+  );
+  const nightResource = contextResource(() => readNight({ date }), {
     errorTitle: "Error loading night report",
   });
 
@@ -85,8 +96,7 @@
     if (session?.efficiency != null) {
       list.push({
         label: "Efficiency",
-        value: Math.round(session.efficiency).toString(),
-        unit: "%",
+        value: percentFigure(session.efficiency, 0),
       });
     }
     return list;
@@ -119,7 +129,7 @@
       {#if timeSpan}
         <!-- The printed header's period already carries the time span. -->
         <p class="text-muted-foreground tabular-nums">
-          <span class="print:hidden">{timeSpan} · </span>{subtitleDetail}
+          <span class="print:hidden">{timeSpan} ·</span>{subtitleDetail}
         </p>
       {/if}
     </div>
@@ -155,7 +165,7 @@
               <TIRStackedChart percentages={tirPercentages} />
             </div>
             <p class="text-center text-sm text-muted-foreground tabular-nums">
-              Mean {bg(report.overnightTir?.meanBg ?? 0)}
+              Mean {bgText(report.overnightTir?.meanBg ?? 0)}
               {bgLabel()}
             </p>
           {:else}

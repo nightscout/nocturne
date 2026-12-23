@@ -64,7 +64,7 @@ public class GlobalRoleMemberHistoryPostgresTests(GlobalRoleMemberHistoryPostgre
         await members.SeedRolesAsync(tenant, Ct);
         var owner = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Owner, Ct))!.Value;
         var caretaker = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Caretaker, Ct))!.Value;
-        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System);
         var manager = await subjects.CreateAsync(new NewSubject($"{slug}-manager"), Ct);
         var person = await subjects.CreateAsync(new NewSubject($"{slug}-person"), Ct);
         (await members.AddMemberAsync(new NewTenantMember(tenant, manager, [owner]) { How = MembershipJoinHow.Direct, By = null }, Ct))
@@ -76,11 +76,11 @@ public class GlobalRoleMemberHistoryPostgresTests(GlobalRoleMemberHistoryPostgre
             contexts, new HttpContextAccessor { HttpContext = new DefaultHttpContext() }, new AuditContext(),
             NullLogger<AuthAuditService>.Instance);
         var service = new SubjectService(
-            subjects, audit, Mock.Of<IRecoveryCodeService>(), NullLogger<SubjectService>.Instance, TimeProvider.System, Mock.Of<IEmailConfirmedNotifier>());
+            subjects, audit, Mock.Of<IRecoveryCodeService>(), new NoProviderGrants(), NullLogger<SubjectService>.Instance, TimeProvider.System, Mock.Of<IEmailConfirmedNotifier>());
         var deletion = new SubjectDeletion(
             contexts, subjects, AccountLinkRoutes.Off,
             new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
-            audit, TimeProvider.System, InertTeamStaff.Announcer(), InertTeamStaff.Sites(), NullLogger<SubjectDeletion>.Instance);
+            new NoProviderGrants(), TimeProvider.System, InertTeamStaff.Announcer(), InertTeamStaff.Sites(), NullLogger<SubjectDeletion>.Instance);
         return new Scenario(tenant, person, role, service, deletion, new MemberHistoryReader(contexts));
     }
 

@@ -40,9 +40,9 @@ public class EntryDecomposerBulkDeleteBoundsTests : IDisposable
     private EntryDecomposer CreateDecomposer()
     {
         var factory = new TestNocturneDbContextFactory(_context);
-        var audit = Mock.Of<IAuditContext>();
+        var audit = new TestAuditActor();
         return EntryDecomposerDoubles.Build(
-            sensorGlucose: new SensorGlucoseRepository(factory, Mock.Of<IDuplicateLinker>(), audit, NullLogger<SensorGlucoseRepository>.Instance),
+            sensorGlucose: new SensorGlucoseRepository(factory, Mock.Of<IDuplicateLinker>(), audit, NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System),
             meterGlucose: new MeterGlucoseRepository(factory, audit, NullLogger<MeterGlucoseRepository>.Instance),
             calibration: new CalibrationRepository(factory, audit, NullLogger<CalibrationRepository>.Instance),
             audit: audit);

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.NotificationActionHandlers;
+using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Treatments;
@@ -15,6 +16,9 @@ namespace Nocturne.API.Tests.Services.NotificationActionHandlers;
 [Trait("Category", "Unit")]
 public class MealMatchActionHandlerTests
 {
+    private static readonly AlertAcknowledgementAuthority Caller =
+        new(Guid.NewGuid(), new HashSet<string> { Scope.TreatmentsReadWrite, Scope.FoodReadWrite });
+
     private readonly Mock<IConnectorFoodEntryRepository> _foodEntries = new();
 
     private readonly Mock<IMealMatchLinker> _linker = new();
@@ -36,7 +40,7 @@ public class MealMatchActionHandlerTests
             .ReturnsAsync((Guid id, CancellationToken _) => new ConnectorFoodEntry { Id = id, Carbs = 12.5m });
 
     private Task<NotificationActionResult> Accept(string? sourceId, Dictionary<string, object>? metadata) =>
-        Handler().HandleAsync(Guid.NewGuid(), "accept", "user-1", sourceId, metadata);
+        Handler().HandleAsync(Guid.NewGuid(), "accept", "user-1", Caller, sourceId, metadata);
 
     private void VerifyNothingLinked() =>
         _linker.Verify(
@@ -117,7 +121,7 @@ public class MealMatchActionHandlerTests
     }
 
     private Task<NotificationActionResult> Dismiss(string? sourceId) =>
-        Handler().HandleAsync(Guid.NewGuid(), "dismiss", "user-1", sourceId, null);
+        Handler().HandleAsync(Guid.NewGuid(), "dismiss", "user-1", Caller, sourceId, null);
 
     private MealMatchActionHandler Handler() =>
         new(_foodEntries.Object, _linker.Object, NullLogger<MealMatchActionHandler>.Instance);

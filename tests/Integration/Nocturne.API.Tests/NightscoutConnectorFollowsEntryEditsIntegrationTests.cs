@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -76,6 +75,7 @@ public class NightscoutConnectorFollowsEntryEditsIntegrationTests(ApiIntegration
             registration.Object,
             _lookups,
             SettableTenantAccessor.Resolved(),
+            TimeProvider.System,
             publisher.Object);
         return await connector.SyncDataAsync(request, _config, CancellationToken.None);
     }
@@ -148,6 +148,58 @@ public class NightscoutConnectorFollowsEntryEditsIntegrationTests(ApiIntegration
 
         await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
             (await db.MeterGlucose.AnyAsync(e => e.LegacyId == id)).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// The entry was dated two days ago and is now dated ten: outside the 72 hours the full reconcile reads. The row keeps
+    /// its id, so nothing of the entry is left at its old time.
+    /// </summary>
+    [Theory]
+    [InlineData("sgv")]
+    [InlineData("mbg")]
+    [InlineData("cal")]
+    public async Task An_entry_moved_out_of_the_window_keeps_its_row_and_takes_its_new_time(string type)
+    {
+        var id = await ImportOldReadingAsync(e =>
+        {
+            e["type"] = type;
+            e["device"] = "synthetic-uploader";
+            if (type != "cal")
+            {
+                e[type] = 140;
+                return;
+            }
+
+            e["slope"] = 850;
+            e["intercept"] = 32000;
+            e["scale"] = 1;
+        });
+        var before = (await StoredRowsAsync(type, id)).Should().ContainSingle().Which;
+        before.Timestamp.Should().BeCloseTo(_old.UtcDateTime, TimeSpan.FromMilliseconds(1));
+
+        var moved = _old.AddDays(-8);
+        _upstream.Edit(id, e =>
+        {
+            e["date"] = moved.ToUnixTimeMilliseconds();
+            e["dateString"] = moved.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+        });
+        await CatchUpAsync();
+
+        var after = (await StoredRowsAsync(type, id)).Should().ContainSingle().Which;
+        after.Id.Should().Be(before.Id);
+        after.Timestamp.Should().BeCloseTo(moved.UtcDateTime, TimeSpan.FromMilliseconds(1));
+    }
+
+    private async Task<List<(Guid Id, DateTime Timestamp)>> StoredRowsAsync(string type, string legacyId)
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var rows = type switch
+        {
+            "sgv" => db.SensorGlucose.Where(e => e.LegacyId == legacyId).Select(e => new { e.Id, e.Timestamp }),
+            "mbg" => db.MeterGlucose.Where(e => e.LegacyId == legacyId).Select(e => new { e.Id, e.Timestamp }),
+            _ => db.Calibrations.Where(e => e.LegacyId == legacyId).Select(e => new { e.Id, e.Timestamp }),
+        };
+        return [.. (await rows.ToListAsync()).Select(r => (r.Id, r.Timestamp))];
     }
 
     [Fact]
@@ -260,78 +312,5 @@ public class NightscoutConnectorFollowsEntryEditsIntegrationTests(ApiIntegration
             : await rows.ExecuteUpdateAsync(s => s
                 .SetProperty(e => e.Mgdl, mgdl)
                 .SetProperty(e => e.UpstreamFingerprint, (string?)null))).Should().Be(1);
-    }
-
-    /// <summary>
-    /// The entries collection of a cgm-remote-monitor instance: a find bounds `date` in Unix
-    /// milliseconds, `find[_id]` of a 24-hex value matches that ObjectId and any other value is a 500,
-    /// and reads serve newest `date` first and honour `count`.
-    /// </summary>
-    private sealed class FakeNightscoutEntries : HttpMessageHandler
-    {
-        private static readonly Regex ObjectIdShape = new("^[0-9a-fA-F]{24}$");
-
-        private readonly List<JsonObject> _documents = [];
-        private readonly List<string> _reads = [];
-
-        /// <summary>The finds that named an id, as unescaped queries.</summary>
-        public IEnumerable<string> IdReads => _reads.Where(q => q.Contains("find[_id]", StringComparison.Ordinal));
-
-        /// <summary>When set, the status every find naming an id answers with.</summary>
-        public HttpStatusCode? IdReadAnswer { get; set; }
-
-        public void Add(string id, DateTimeOffset at, Action<JsonObject> fill)
-        {
-            var doc = new JsonObject
-            {
-                ["_id"] = id,
-                ["date"] = at.ToUnixTimeMilliseconds(),
-                ["dateString"] = at.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture),
-            };
-            fill(doc);
-            _documents.Add(doc);
-        }
-
-        public void Edit(string id, Action<JsonObject> edit) => edit(_documents.Single(d => (string)d["_id"]! == id));
-
-        public void Remove(string id) => _documents.RemoveAll(d => (string)d["_id"]! == id);
-
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-        {
-            if (request.Method != HttpMethod.Get || !request.RequestUri!.AbsolutePath.EndsWith("/api/v1/entries.json", StringComparison.Ordinal))
-                return Task.FromResult(Json(HttpStatusCode.OK, new JsonArray()));
-
-            var query = Uri.UnescapeDataString(request.RequestUri.Query.TrimStart('?'));
-            _reads.Add(query);
-            var find = query.Split('&', StringSplitOptions.RemoveEmptyEntries)
-                .Select(p => p.Split('=', 2))
-                .ToDictionary(p => p[0], p => p.ElementAtOrDefault(1) ?? "");
-
-            var id = find.GetValueOrDefault("find[_id]");
-            if (id is not null && IdReadAnswer is { } answer)
-                return Task.FromResult(Json(answer, new JsonObject()));
-            if (id is not null && !ObjectIdShape.IsMatch(id))
-                return Task.FromResult(Json(HttpStatusCode.InternalServerError, new JsonObject()));
-
-            long? Bound(string op) => find.TryGetValue($"find[date][{op}]", out var v) ? long.Parse(v, CultureInfo.InvariantCulture) : null;
-            var (gte, lte, gt, lt) = (Bound("$gte"), Bound("$lte"), Bound("$gt"), Bound("$lt"));
-            var count = find.TryGetValue("count", out var c) ? int.Parse(c, CultureInfo.InvariantCulture) : 10;
-
-            var found = _documents
-                .Where(d => id is null || (string)d["_id"]! == id)
-                .Where(d =>
-                {
-                    var date = (long)d["date"]!;
-                    return (gte is null || date >= gte) && (lte is null || date <= lte)
-                        && (gt is null || date > gt) && (lt is null || date < lt);
-                })
-                .OrderByDescending(d => (long)d["date"]!)
-                .Take(count)
-                .Select(d => d.DeepClone());
-            return Task.FromResult(Json(HttpStatusCode.OK, new JsonArray([.. found])));
-        }
-
-        private static HttpResponseMessage Json(HttpStatusCode status, JsonNode body) =>
-            new(status) { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") };
     }
 }

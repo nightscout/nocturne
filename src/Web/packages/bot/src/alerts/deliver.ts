@@ -2,6 +2,8 @@ import type { Chat } from "chat";
 import type { BotApiClient, ChatAlertDispatch } from "../types.js";
 import { AlertCard } from "../cards/alert.js";
 import { withAlertAccent } from "../lib/severity.js";
+import { withAlertSend } from "../lib/alert-send.js";
+import { RelayDiscordError } from "../adapters/relay-discord.js";
 import { createLogger } from "../lib/logger.js";
 import { errorMessage, fitFailureError } from "../lib/error-message.js";
 import {
@@ -45,7 +47,7 @@ export class AlertDeliveryHandler {
   }
 
   async deliver(event: ChatAlertDispatch): Promise<void> {
-    const { deliveryId, channelType, destination, payload } = event;
+    const { deliveryId, channelType, destination, payload, recipient } = event;
     const window = channelType === "whatsapp_dm" ? new WhatsAppWindow(this.bot.getState()) : null;
     let threadId: string | undefined;
 
@@ -59,10 +61,8 @@ export class AlertDeliveryHandler {
       }
 
       const sentAt = Date.now();
-      const card = AlertCard({ payload });
-      const sent = await withAlertAccent(payload.severity, () =>
-        target.post(card),
-      );
+      const card = AlertCard({ payload, recipient });
+      const sent = await withAlertSend(() => withAlertAccent(payload.severity, () => target.post(card)));
 
       if (window && sent?.id) {
         const template = this.whatsapp()?.alertTemplate;
@@ -110,7 +110,7 @@ export class AlertDeliveryHandler {
         await this.sendTemplateOrFail(event, window, threadId);
         return;
       }
-      await this.fail(deliveryId, errorMessage(err));
+      await this.fail(deliveryId, errorMessage(err), undefined, err instanceof RelayDiscordError ? err : undefined);
     }
   }
 
@@ -190,9 +190,18 @@ export class AlertDeliveryHandler {
     logger.info(`Alert delivered via whatsapp_dm as the template ${message.name}`);
   }
 
-  private async fail(deliveryId: string, error: string, platformMessageId?: string): Promise<void> {
+  /**
+   * `relay`: Nocturne Relay refused the send. Its code goes to the API, and a refusal that is the
+   * relay's fault, not its destination's, makes the alert fall back.
+   */
+  private async fail(deliveryId: string, error: string, platformMessageId?: string, relay?: RelayDiscordError): Promise<void> {
     await this.api.alerts
-      .markFailed(deliveryId, { error: fitFailureError(error), platformMessageId })
+      .markFailed(deliveryId, {
+        error: fitFailureError(error),
+        platformMessageId,
+        ...(relay ? { relayError: relay.code } : {}),
+        ...(relay?.relayFault ? { relayFault: true } : {}),
+      })
       .catch((e: unknown) => logger.error("Failed to report delivery failure:", e));
   }
 }

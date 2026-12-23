@@ -4,6 +4,7 @@ title: Estimated HbA1c
 
 <script>
   import Video from '#lib/components/docs/Video.svelte';
+  import Cite from '#lib/components/docs/Cite.svelte';
 </script>
 
 # Estimated HbA1c
@@ -22,7 +23,7 @@ For each day, the report takes the average glucose of the 90 days before it.
 The recent days count more than the older days: the most recent 30 days give
 about half of the estimate. This is similar to how a lab HbA1c reflects your
 glucose over the life of a red blood cell. The report then changes the average
-glucose to an HbA1c with the ADAG formula:
+glucose to an HbA1c with the ADAG formula, from <Cite id="nathan2008" />:
 
 eHbA1c (%) = (average glucose in mg/dL + 46.7) / 28.7
 

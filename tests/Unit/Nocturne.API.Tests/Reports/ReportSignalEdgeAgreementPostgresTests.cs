@@ -36,11 +36,7 @@ public class ReportSignalEdgeAgreementPostgresTests(ReportSignalEdgeAgreementPos
     private static readonly DateTimeOffset Now = new(2026, 6, 15, 12, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset From = Now.AddHours(-Hours);
 
-    private static readonly string[] Everything =
-    [
-        Scope.GlucoseRead, Scope.TreatmentsRead, Scope.DevicesRead, Scope.TherapyRead, Scope.HeartRateRead, Scope.StepCountRead,
-        Scope.SleepRead, Scope.AlertsRead,
-    ];
+    private static readonly string[] Everything = ReportCatalogueTests.AllScopes;
 
     private static readonly string[] SpanSignals =
     [
@@ -165,9 +161,9 @@ public class ReportSignalEdgeAgreementPostgresTests(ReportSignalEdgeAgreementPos
         var states = new StateSpanRepository(
             factory, Mock.Of<IDuplicateLinker>(), new SystemAuditContext(), NullLogger<StateSpanRepository>.Instance);
         await using var services = new ServiceCollection().AddSingleton(factory)
-            .AddSingleton<Nocturne.Core.Contracts.Alerts.IDndWindowRepository>(new DndWindowRepository(factory))
-            .AddSingleton<ISleepSessionRepository>(new SleepSessionRepository(factory))
-            .AddSingleton<ITrackerRepository>(new TrackerRepository(factory))
+            .AddSingleton<Nocturne.Core.Contracts.Alerts.IDndWindowRepository>(new DndWindowRepository(factory, time: TimeProvider.System))
+            .AddSingleton<ISleepSessionRepository>(new SleepSessionRepository(factory, time: TimeProvider.System))
+            .AddSingleton<ITrackerRepository>(new TrackerRepository(factory, timeProvider: TimeProvider.System))
             .AddSingleton<Nocturne.Core.Contracts.Glucose.IStateSpanService>(
                 new StateSpanService(states, NullLogger<StateSpanService>.Instance))
             .BuildServiceProvider();
@@ -268,6 +264,17 @@ public class ReportSignalEdgeAgreementPostgresTests(ReportSignalEdgeAgreementPos
         StateSpansDataset.Spans(
                 ChartSpansEndingAt(From.AddSeconds(1)), ChartKinds, From.ToUnixTimeMilliseconds(), Now.ToUnixTimeMilliseconds())
             .Select(span => span.Kind).Should().BeEquivalentTo(ChartKinds);
+    }
+
+    /// <summary>The pump-mode signal says which data it reads by the stored pump modes, which no loop suspension is one of.</summary>
+    [Fact]
+    public void A_loop_suspension_in_the_charts_pump_mode_lane_is_no_pump_mode()
+    {
+        var data = ChartSpansEndingAt(From.AddSeconds(1));
+        data.PumpModeSpans.Single().Category = StateSpanCategory.LoopSuspension;
+
+        StateSpansDataset.Spans(data, [ReportSpanKind.PumpMode], From.ToUnixTimeMilliseconds(), Now.ToUnixTimeMilliseconds())
+            .Should().BeEmpty();
     }
 
     [Fact]

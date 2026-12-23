@@ -5,10 +5,13 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Nocturne.API.Extensions;
+using Nocturne.API.Helpers;
 using Nocturne.API.Models.OAuth;
+using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Docs;
 using Nocturne.API.Services.Identity;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using OpenApi.Remote.Attributes;
 
@@ -143,7 +146,7 @@ public class OAuthController : ControllerBase
             return BadRequest(new OAuthError
             {
                 Error = "invalid_scope",
-                ErrorDescription = $"Invalid scope(s): {string.Join(", ", invalidScopes)}",
+                ErrorDescription = $"Invalid scope(s): {LogText.QuoteList(invalidScopes)}",
             });
         }
 
@@ -412,7 +415,7 @@ public class OAuthController : ControllerBase
                 return BadRequest(new OAuthError
                 {
                     Error = "unsupported_grant_type",
-                    ErrorDescription = $"Unsupported grant_type: {request.GrantType}",
+                    ErrorDescription = $"Unsupported grant_type: {LogText.Quote(request.GrantType)}",
                 });
         }
 
@@ -460,7 +463,7 @@ public class OAuthController : ControllerBase
             return BadRequest(new OAuthError
             {
                 Error = "invalid_scope",
-                ErrorDescription = $"Invalid scope(s): {string.Join(", ", invalidScopes)}",
+                ErrorDescription = $"Invalid scope(s): {LogText.QuoteList(invalidScopes)}",
             });
         }
 
@@ -490,9 +493,7 @@ public class OAuthController : ControllerBase
         // Create device code pair
         var result = await _deviceCodeService.CreateDeviceCodeAsync(client_id, normalizedScopes);
 
-        // The approval page is on this site, whoever asked: a cross-origin caller's Origin (another
-        // site, or chrome-extension://) names a place that has no approval page.
-        var verificationUri = $"{Request.PublicScheme()}://{Request.Host}/oauth/device";
+        var verificationUri = $"{HttpContext.PublicSiteOrigin()}/oauth/device";
         var verificationUriComplete = $"{verificationUri}?user_code={Uri.EscapeDataString(result.UserCode)}";
 
         _logger.LogInformation(
@@ -881,12 +882,13 @@ public class OAuthController : ControllerBase
 
             return Ok(MapToDto(updated));
         }
-        catch (ArgumentException ex)
+        catch (InputRefusedException ex)
         {
+            _logger.LogWarning(ex, "Refused a change to the scopes of grant {GrantId}", grantId);
             return BadRequest(new OAuthError
             {
                 Error = "invalid_scope",
-                ErrorDescription = ex.Message,
+                ErrorDescription = "A scope is not valid for this grant, or the grant has none.",
             });
         }
         catch (GrantCeilingViolationException ex)
@@ -1044,7 +1046,7 @@ public class OAuthController : ControllerBase
                 {
                     Error = "invalid_redirect_uri",
                     ErrorDescription =
-                        $"The following redirect_uris are not allowed: {string.Join(", ", invalidUris)}.",
+                        $"The following redirect_uris are not allowed: {LogText.QuoteList(invalidUris)}.",
                 });
             }
         }
@@ -1057,7 +1059,7 @@ public class OAuthController : ControllerBase
             {
                 Error = "invalid_client_metadata",
                 ErrorDescription =
-                    $"Unknown scopes: {string.Join(", ", unknownScopes)}.",
+                    $"Unknown scopes: {LogText.QuoteList(unknownScopes)}.",
             });
         }
 

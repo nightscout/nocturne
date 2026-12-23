@@ -1,14 +1,20 @@
+using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.V4;
+using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.SetupHub;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.V4;
 
@@ -18,7 +24,8 @@ namespace Nocturne.API.Controllers.V4.Profiles;
 /// Therapy profiles: their settings, and their basal, carb ratio, sensitivity, and target range
 /// schedules. Read the profile summary, active schedules, and profile records. Create, update, and
 /// delete settings and schedules, and set the default profile. Deleting a profile by name removes
-/// its settings and all of its schedules.
+/// its settings and all of its schedules. The writes of one settings or schedule record are for an app
+/// that uploads its own profile. A person changes a profile with the edit and copy actions.
 /// </summary>
 /// <seealso cref="ITherapySettingsRepository"/>
 /// <seealso cref="IBasalScheduleRepository"/>
@@ -52,6 +59,10 @@ public class ProfileController : ControllerBase, IWriteScopedController
     private readonly ITempBasalRateReresolver _tempBasalRates;
     private readonly ILoopClosedLoopStamper _closedLoop;
     private readonly IRawMmolProfileDetector _rawMmol;
+    private readonly IProfileMoveStamper _moves;
+    private readonly IProfileOrigins _origins;
+    private readonly IHandEnteredProfiles _handEntered;
+    private readonly IAuditContext _audit;
 
     /// <summary>
     /// Initializes a new instance of <see cref="ProfileController"/>.
@@ -66,6 +77,10 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// <param name="tempBasalRates">Re-resolves the percent temp basals a written basal schedule covers.</param>
     /// <param name="closedLoop">Restamps the Loop snapshots written therapy settings govern.</param>
     /// <param name="rawMmol">Finds the schedules that still hold mmol/L values.</param>
+    /// <param name="moves">Stamps the rows that depended on a moved therapy settings row.</param>
+    /// <param name="origins">Decides where each profile comes from.</param>
+    /// <param name="handEntered">Writes the profiles a person enters.</param>
+    /// <param name="audit">Tells an app's credential from a person's session.</param>
     public ProfileController(
         ITherapySettingsRepository therapyRepo,
         IBasalScheduleRepository basalRepo,
@@ -76,7 +91,11 @@ public class ProfileController : ControllerBase, IWriteScopedController
         IProfileDeletionService deletionService,
         ITempBasalRateReresolver tempBasalRates,
         ILoopClosedLoopStamper closedLoop,
-        IRawMmolProfileDetector rawMmol
+        IRawMmolProfileDetector rawMmol,
+        IProfileMoveStamper moves,
+        IProfileOrigins origins,
+        IHandEnteredProfiles handEntered,
+        IAuditContext audit
     )
     {
         _therapyRepo = therapyRepo;
@@ -89,6 +108,10 @@ public class ProfileController : ControllerBase, IWriteScopedController
         _tempBasalRates = tempBasalRates;
         _closedLoop = closedLoop;
         _rawMmol = rawMmol;
+        _moves = moves;
+        _origins = origins;
+        _handEntered = handEntered;
+        _audit = audit;
     }
 
     #region Summary
@@ -109,12 +132,14 @@ public class ProfileController : ControllerBase, IWriteScopedController
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(ProfileSummary), StatusCodes.Status200OK)]
     public async Task<ActionResult<ProfileSummary>> GetProfileSummary(
+        [FromServices] IActiveProfileResolver activeProfiles,
+        [FromServices] TimeProvider time,
         [FromQuery] DateTime? from = null,
         [FromQuery] DateTime? to = null,
         CancellationToken ct = default
     )
     {
-        var therapySettings = await _therapyRepo.GetAsync(
+        var therapySettings = (await _therapyRepo.GetAsync(
             null,
             null,
             null,
@@ -123,7 +148,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
             0,
             true,
             ct
-        );
+        )).ToList();
         var basalSchedules = await _basalRepo.GetAsync(null, null, null, null, 1000, 0, true, ct);
         var carbRatioSchedules = await _carbRatioRepo.GetAsync(
             null,
@@ -158,6 +183,11 @@ public class ProfileController : ControllerBase, IWriteScopedController
 
         var summary = new ProfileSummary
         {
+            // The resolver names an implicit "Default" when nothing is stored.
+            DefaultProfileName = therapySettings.Count == 0
+                ? null
+                : await activeProfiles.GetDefaultProfileNameAsync(time.GetUtcNow().ToUnixTimeMilliseconds(), ct),
+            Origins = (await _origins.ReadAllAsync(ct)).Values.OrderBy(o => o.ProfileName, StringComparer.Ordinal).ToList(),
             TherapySettings = therapySettings,
             BasalSchedules = basalSchedules,
             CarbRatioSchedules = carbRatioSchedules,
@@ -212,11 +242,12 @@ public class ProfileController : ControllerBase, IWriteScopedController
 
     /// <summary>
     /// Make the newest settings row of the profile <see cref="ResolveProfile"/> finds for
-    /// <paramref name="profileName"/> the tenant's only default profile.
+    /// <paramref name="profileName"/> the tenant's only default profile. A profile entered by hand is refused
+    /// while the default profile is an uploaded one that had an update in the last 30 days.
     /// </summary>
     [HttpPost("set-default/{profileName}")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetProfileSummary", "GetTherapySettings"])]
+    [RemoteCommand(Invalidates = ["GetProfileSummary", "ProfileActivations_GetActivationStatus"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -236,6 +267,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
         if (target is null)
             return NotFound();
 
+        await _handEntered.CheckMayBecomeDefaultAsync(target.ProfileName, ct);
         await _therapyRepo.SetDefaultAsync(target.Id, ct);
         await _tempBasalRates.AfterProfilesChangedAsync(ct);
 
@@ -297,7 +329,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </remarks>
     [HttpDelete("by-name/{profileName}")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetProfileSummary", "GetTherapySettings"])]
+    [RemoteCommand(Invalidates = ["GetProfileSummary", "ProfileActivations_GetActivationStatus"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -321,6 +353,94 @@ public class ProfileController : ControllerBase, IWriteScopedController
             _ => NoContent(),
         };
     }
+
+    #endregion
+
+    #region Hand-Entered Profiles
+
+    /// <summary>
+    /// Change the values of a profile that was entered by hand. The change is a complete new version from now, with
+    /// the settings and all schedules, so the past keeps the old values. A schedule left out stays as it is. A
+    /// profile that an app uploaded or an import brought is refused.
+    /// </summary>
+    [HttpPost("edit")]
+    [RequireDeclaredWriteScope]
+    [RemoteCommand(Invalidates = ["GetProfileSummary", "ProfileActivations_GetActivationStatus"])]
+    [ProducesResponseType(typeof(TherapySettings), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<TherapySettings>> EditProfile(
+        [FromBody] EditProfileRequest request, CancellationToken ct = default) =>
+        await _handEntered.EditAsync(
+            request.ProfileName,
+            new ProfileEdit(
+                request.VersionId, request.GlucoseUnits, request.Basal, request.CarbRatio, request.Sensitivity,
+                request.TargetRange),
+            ct) is { } version
+            ? Ok(version)
+            : NotFound();
+
+    /// <summary>
+    /// Copy the current values of an uploaded or imported profile to a new profile that can be changed here.
+    /// <c>makeDefault: true</c> is refused while the copied profile, or the default one, is an uploaded profile
+    /// that had an update in the last 30 days.
+    /// </summary>
+    [HttpPost("copy")]
+    [RequireDeclaredWriteScope]
+    [RemoteCommand(Invalidates = ["GetProfileSummary", "ProfileActivations_GetActivationStatus"])]
+    [ProducesResponseType(typeof(TherapySettings), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<TherapySettings>> CopyProfile(
+        [FromBody] CopyProfileRequest request, CancellationToken ct = default) =>
+        await _handEntered.CopyAsync(request.ProfileName, request.NewName, request.MakeDefault, ct) is { } copy
+            ? Ok(copy)
+            : NotFound();
+
+    /// <summary>
+    /// Refuses a write of one record when it is a person's edit: one made with a person's own session, or one that
+    /// says it, or the row it changes, was entered by hand. The record writes are for an app that uploads its own
+    /// profile under its own credential.
+    /// </summary>
+    /// <remarks>
+    /// An uploaded profile is what an app doses with, so a person's change of it here would make Nocturne calculate
+    /// with other values. A hand-entered one is changed as a complete version (<see cref="EditProfile"/>).
+    /// </remarks>
+    private void RefusePersonsEdit(V4RecordBase? written, V4RecordBase? stored)
+    {
+        if (IsPersonsEdit(written, stored))
+            throw new ConflictRefusedException(
+                "This record belongs to a therapy profile. Change a profile that was entered by hand with the edit endpoint. A profile that an app uploaded cannot be changed here.");
+    }
+
+    /// <summary>
+    /// <see cref="RefusePersonsEdit"/>, except for a schedule listed as still holding mmol/L values, which the
+    /// owner corrects in place.
+    /// </summary>
+    private async Task RefusePersonsEditUnlessRawMmolAsync(
+        Guid id, V4RecordBase written, V4RecordBase? stored, CancellationToken ct)
+    {
+        if (!IsPersonsEdit(written, stored))
+            return;
+        if ((await _rawMmol.DetectAsync(ct)).All(listed => listed.Id != id))
+            RefusePersonsEditOf(written, stored);
+        (written.AdditionalProperties ??= [])[ProfileOrigins.CorrectedHereKey] = true;
+    }
+
+    /// <summary><see cref="RefusePersonsEdit"/> for a write of a stored row; one that is not stored is not found.</summary>
+    private void RefusePersonsEditOf(V4RecordBase? written, V4RecordBase? stored)
+    {
+        if (stored is not null)
+            RefusePersonsEdit(written, stored);
+    }
+
+    private bool IsPersonsEdit(V4RecordBase? written, V4RecordBase? stored) =>
+        _audit.GrantId() is null
+        || Enum.TryParse<AuthType>(_audit.AuthType, out var credential) && SessionCredentials.IsSession(credential)
+        || written?.DataSource == DataSources.ManualEntry
+        || stored?.DataSource == DataSources.ManualEntry;
 
     #endregion
 
@@ -402,7 +522,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// <param name="ct">Cancels the operation.</param>
     [HttpGet("settings")]
     [RequireScope(Scope.TherapyRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(PaginatedResponse<TherapySettings>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PaginatedResponse<TherapySettings>>> GetTherapySettings(
@@ -447,7 +566,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpGet("settings/by-name/{profileName}")]
     [RequireScope(Scope.TherapyRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(IEnumerable<TherapySettings>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IEnumerable<TherapySettings>>> GetTherapySettingsByName(
         string profileName,
@@ -463,7 +581,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpGet("settings/{id:guid}")]
     [RequireScope(Scope.TherapyRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(TherapySettings), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TherapySettings>> GetTherapySettingsById(
@@ -485,14 +602,15 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </remarks>
     [HttpPost("settings")]
     [RequireDeclaredWriteScope]
-    [RemoteForm(Invalidates = ["GetProfileSummary", "GetTherapySettings"])]
     [ProducesResponseType(typeof(TherapySettings), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TherapySettings>> CreateTherapySettings(
         [FromBody] TherapySettings model,
         CancellationToken ct = default
     )
     {
+        RefusePersonsEdit(model, null);
         var makeDefault = model.IsDefault;
         model.IsDefault = false;
         var created = await _therapyRepo.CreateAsync(model, WriteOrigin.Live, ct);
@@ -517,12 +635,10 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </remarks>
     [HttpPut("settings/{id:guid}")]
     [RequireDeclaredWriteScope]
-    [RemoteForm(
-        Invalidates = ["GetProfileSummary", "GetTherapySettings", "GetTherapySettingsById"]
-    )]
     [ProducesResponseType(typeof(TherapySettings), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TherapySettings>> UpdateTherapySettings(
         Guid id,
         [FromBody] TherapySettings model,
@@ -530,7 +646,9 @@ public class ProfileController : ControllerBase, IWriteScopedController
     )
     {
         var stored = await _therapyRepo.GetByIdAsync(id, ct);
+        RefusePersonsEditOf(model, stored);
         model.DocumentDefaultProfile = stored?.DocumentDefaultProfile;
+        var move = stored is null ? null : await _moves.BeforeWriteAsync(stored, model.Timestamp, ct);
         TherapySettings updated;
         try
         {
@@ -545,6 +663,8 @@ public class ProfileController : ControllerBase, IWriteScopedController
             await _therapyRepo.SetDefaultAsync(id, ct);
             updated.IsDefault = true;
         }
+        if (move is not null)
+            await _moves.AfterWriteAsync(move, updated, ct);
         await _tempBasalRates.AfterProfilesChangedAsync(ct);
         await _closedLoop.AfterLoopSettingsWrittenAsync(
             stored is null ? [updated.Timestamp] : [stored.Timestamp, updated.Timestamp], ct);
@@ -556,12 +676,13 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpDelete("settings/{id:guid}")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetProfileSummary", "GetTherapySettings"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult> DeleteTherapySettings(Guid id, CancellationToken ct = default)
     {
         var stored = await _therapyRepo.GetByIdAsync(id, ct);
+        RefusePersonsEditOf(null, stored);
         try
         {
             await _therapyRepo.DeleteAsync(id, WriteOrigin.Live, ct);
@@ -585,7 +706,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpGet("basal/{profileName}")]
     [RequireScope(Scope.TherapyRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(IEnumerable<BasalSchedule>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IEnumerable<BasalSchedule>>> GetBasalSchedulesByName(
         string profileName,
@@ -601,7 +721,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpGet("basal/by-id/{id:guid}")]
     [RequireScope(Scope.TherapyRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(BasalSchedule), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<BasalSchedule>> GetBasalScheduleById(
@@ -618,14 +737,15 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpPost("basal")]
     [RequireDeclaredWriteScope]
-    [RemoteForm(Invalidates = ["GetProfileSummary", "GetBasalSchedulesByName"])]
     [ProducesResponseType(typeof(BasalSchedule), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<BasalSchedule>> CreateBasalSchedule(
         [FromBody] BasalSchedule model,
         CancellationToken ct = default
     )
     {
+        RefusePersonsEdit(model, null);
         var created = await _basalRepo.CreateAsync(model, WriteOrigin.Live, ct);
         await _tempBasalRates.AfterSchedulesWrittenAsync([(created.ProfileName, created.Timestamp)], ct);
         return CreatedAtAction(nameof(GetBasalScheduleById), new { id = created.Id }, created);
@@ -636,12 +756,10 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpPut("basal/{id:guid}")]
     [RequireDeclaredWriteScope]
-    [RemoteForm(
-        Invalidates = ["GetProfileSummary", "GetBasalSchedulesByName", "GetBasalScheduleById"]
-    )]
     [ProducesResponseType(typeof(BasalSchedule), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<BasalSchedule>> UpdateBasalSchedule(
         Guid id,
         [FromBody] BasalSchedule model,
@@ -649,6 +767,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     )
     {
         var stored = await _basalRepo.GetByIdAsync(id, ct);
+        RefusePersonsEditOf(model, stored);
         BasalSchedule updated;
         try
         {
@@ -672,12 +791,13 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpDelete("basal/{id:guid}")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetProfileSummary", "GetBasalSchedulesByName"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult> DeleteBasalSchedule(Guid id, CancellationToken ct = default)
     {
         var stored = await _basalRepo.GetByIdAsync(id, ct);
+        RefusePersonsEditOf(null, stored);
         try
         {
             await _basalRepo.DeleteAsync(id, WriteOrigin.Live, ct);
@@ -701,7 +821,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpGet("carb-ratio/{profileName}")]
     [RequireScope(Scope.TherapyRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(IEnumerable<CarbRatioSchedule>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IEnumerable<CarbRatioSchedule>>> GetCarbRatioSchedulesByName(
         string profileName,
@@ -717,7 +836,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpGet("carb-ratio/by-id/{id:guid}")]
     [RequireScope(Scope.TherapyRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(CarbRatioSchedule), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<CarbRatioSchedule>> GetCarbRatioScheduleById(
@@ -734,14 +852,15 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpPost("carb-ratio")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetProfileSummary", "GetCarbRatioSchedulesByName"])]
     [ProducesResponseType(typeof(CarbRatioSchedule), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<CarbRatioSchedule>> CreateCarbRatioSchedule(
         [FromBody] CarbRatioSchedule model,
         CancellationToken ct = default
     )
     {
+        RefusePersonsEdit(model, null);
         var created = await _carbRatioRepo.CreateAsync(model, WriteOrigin.Live, ct);
         return CreatedAtAction(nameof(GetCarbRatioScheduleById), new { id = created.Id }, created);
     }
@@ -751,22 +870,17 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpPut("carb-ratio/{id:guid}")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(
-        Invalidates = [
-            "GetProfileSummary",
-            "GetCarbRatioSchedulesByName",
-            "GetCarbRatioScheduleById",
-        ]
-    )]
     [ProducesResponseType(typeof(CarbRatioSchedule), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<CarbRatioSchedule>> UpdateCarbRatioSchedule(
         Guid id,
         [FromBody] CarbRatioSchedule model,
         CancellationToken ct = default
     )
     {
+        RefusePersonsEditOf(model, await _carbRatioRepo.GetByIdAsync(id, ct));
         try
         {
             var updated = await _carbRatioRepo.UpdateAsync(id, model, WriteOrigin.Live, ct);
@@ -783,11 +897,12 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpDelete("carb-ratio/{id:guid}")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetProfileSummary", "GetCarbRatioSchedulesByName"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult> DeleteCarbRatioSchedule(Guid id, CancellationToken ct = default)
     {
+        RefusePersonsEditOf(null, await _carbRatioRepo.GetByIdAsync(id, ct));
         try
         {
             await _carbRatioRepo.DeleteAsync(id, WriteOrigin.Live, ct);
@@ -808,7 +923,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpGet("sensitivity/{profileName}")]
     [RequireScope(Scope.TherapyRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(IEnumerable<SensitivitySchedule>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IEnumerable<SensitivitySchedule>>> GetSensitivitySchedulesByName(
         string profileName,
@@ -841,14 +955,15 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpPost("sensitivity")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetProfileSummary", "GetSensitivitySchedulesByName"])]
     [ProducesResponseType(typeof(SensitivitySchedule), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<SensitivitySchedule>> CreateSensitivitySchedule(
         [FromBody] SensitivitySchedule model,
         CancellationToken ct = default
     )
     {
+        RefusePersonsEdit(model, null);
         var created = await _sensitivityRepo.CreateAsync(model, WriteOrigin.Live, ct);
         return CreatedAtAction(
             nameof(GetSensitivityScheduleById),
@@ -862,23 +977,18 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpPut("sensitivity/{id:guid}")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(
-        Invalidates = [
-            "GetProfileSummary",
-            "GetSensitivitySchedulesByName",
-            "GetSensitivityScheduleById",
-            "GetRawMmolSchedules",
-        ]
-    )]
+    [RemoteCommand(Invalidates = ["GetProfileSummary", "GetSensitivityScheduleById", "GetRawMmolSchedules"])]
     [ProducesResponseType(typeof(SensitivitySchedule), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<SensitivitySchedule>> UpdateSensitivitySchedule(
         Guid id,
         [FromBody] SensitivitySchedule model,
         CancellationToken ct = default
     )
     {
+        await RefusePersonsEditUnlessRawMmolAsync(id, model, await _sensitivityRepo.GetByIdAsync(id, ct), ct);
         try
         {
             var updated = await _sensitivityRepo.UpdateAsync(id, model, WriteOrigin.Live, ct);
@@ -895,14 +1005,15 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpDelete("sensitivity/{id:guid}")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetProfileSummary", "GetSensitivitySchedulesByName"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult> DeleteSensitivitySchedule(
         Guid id,
         CancellationToken ct = default
     )
     {
+        RefusePersonsEditOf(null, await _sensitivityRepo.GetByIdAsync(id, ct));
         try
         {
             await _sensitivityRepo.DeleteAsync(id, WriteOrigin.Live, ct);
@@ -923,7 +1034,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpGet("target-range/{profileName}")]
     [RequireScope(Scope.TherapyRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(IEnumerable<TargetRangeSchedule>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IEnumerable<TargetRangeSchedule>>> GetTargetRangeSchedulesByName(
         string profileName,
@@ -956,14 +1066,15 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpPost("target-range")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetProfileSummary", "GetTargetRangeSchedulesByName"])]
     [ProducesResponseType(typeof(TargetRangeSchedule), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TargetRangeSchedule>> CreateTargetRangeSchedule(
         [FromBody] TargetRangeSchedule model,
         CancellationToken ct = default
     )
     {
+        RefusePersonsEdit(model, null);
         var created = await _targetRangeRepo.CreateAsync(model, WriteOrigin.Live, ct);
         return CreatedAtAction(
             nameof(GetTargetRangeScheduleById),
@@ -977,23 +1088,18 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpPut("target-range/{id:guid}")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(
-        Invalidates = [
-            "GetProfileSummary",
-            "GetTargetRangeSchedulesByName",
-            "GetTargetRangeScheduleById",
-            "GetRawMmolSchedules",
-        ]
-    )]
+    [RemoteCommand(Invalidates = ["GetProfileSummary", "GetTargetRangeScheduleById", "GetRawMmolSchedules"])]
     [ProducesResponseType(typeof(TargetRangeSchedule), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TargetRangeSchedule>> UpdateTargetRangeSchedule(
         Guid id,
         [FromBody] TargetRangeSchedule model,
         CancellationToken ct = default
     )
     {
+        await RefusePersonsEditUnlessRawMmolAsync(id, model, await _targetRangeRepo.GetByIdAsync(id, ct), ct);
         try
         {
             var updated = await _targetRangeRepo.UpdateAsync(id, model, WriteOrigin.Live, ct);
@@ -1010,14 +1116,15 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpDelete("target-range/{id:guid}")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetProfileSummary", "GetTargetRangeSchedulesByName"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult> DeleteTargetRangeSchedule(
         Guid id,
         CancellationToken ct = default
     )
     {
+        RefusePersonsEditOf(null, await _targetRangeRepo.GetByIdAsync(id, ct));
         try
         {
             await _targetRangeRepo.DeleteAsync(id, WriteOrigin.Live, ct);
@@ -1056,4 +1163,42 @@ public class ProfileController : ControllerBase, IWriteScopedController
             ChangeCount = inRange.Count,
         };
     }
+}
+
+/// <summary>A change of a hand-entered profile. A schedule left out stays as it is.</summary>
+public record EditProfileRequest
+{
+    [JsonRequired]
+    public string ProfileName { get; init; } = "";
+
+    /// <summary>The id of the settings record the values were read with, so a change made since is not lost.</summary>
+    [JsonRequired]
+    public Guid VersionId { get; init; }
+
+    /// <summary>"mg/dl" or "mmol": the units of <see cref="Sensitivity"/> and <see cref="TargetRange"/>.</summary>
+    [JsonRequired]
+    [RegularExpression("^(mg/dl|mmol)$")]
+    public string GlucoseUnits { get; init; } = "";
+
+    public List<TherapyEntryInput>? Basal { get; init; }
+
+    public List<TherapyEntryInput>? CarbRatio { get; init; }
+
+    public List<TherapyEntryInput>? Sensitivity { get; init; }
+
+    public List<TargetEntryInput>? TargetRange { get; init; }
+}
+
+/// <summary>A copy of an uploaded or imported profile, which can be changed in Nocturne.</summary>
+public record CopyProfileRequest
+{
+    [JsonRequired]
+    public string ProfileName { get; init; } = "";
+
+    /// <summary>The name of the copy, which no other profile has.</summary>
+    [JsonRequired]
+    public string NewName { get; init; } = "";
+
+    /// <summary>Whether the copy becomes the default profile.</summary>
+    public bool MakeDefault { get; init; }
 }

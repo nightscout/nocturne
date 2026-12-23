@@ -1,7 +1,9 @@
 using System.Diagnostics;
+using Nocturne.API.Authorization;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Services.Alerts.Providers;
 
@@ -25,25 +27,25 @@ internal sealed class InAppProvider(
     ILogger<InAppProvider> logger)
 {
     /// <summary>Every notification type an excursion or a notice can create.</summary>
-    public static readonly IReadOnlyList<string> AllNotificationTypes =
+    public static readonly IReadOnlyList<InAppNotificationType> AllNotificationTypes =
     [
-        InAppNotificationType.AlertFiring.ToWireString(),
-        InAppNotificationType.AlertUnevaluable.ToWireString(),
-        InAppNotificationType.AlertHeld.ToWireString(),
+        InAppNotificationType.AlertFiring,
+        InAppNotificationType.AlertUnevaluable,
+        InAppNotificationType.AlertHeld,
     ];
 
     /// <summary>The type of the notifications the excursion, or notice, of <paramref name="rule"/> created.</summary>
-    public static string NotificationTypeFor(ExcursionRuleSnapshot rule) =>
-        rule.IsUnevaluableNotice ? InAppNotificationType.AlertUnevaluable.ToWireString()
-        : rule.IsHeldNotice ? InAppNotificationType.AlertHeld.ToWireString()
-        : InAppNotificationType.AlertFiring.ToWireString();
+    public static InAppNotificationType NotificationTypeFor(ExcursionRuleSnapshot rule) =>
+        rule.IsUnevaluableNotice ? InAppNotificationType.AlertUnevaluable
+        : rule.IsHeldNotice ? InAppNotificationType.AlertHeld
+        : InAppNotificationType.AlertFiring;
 
-    private static string NotificationTypeFor(AlertPayloadKind kind) => kind switch
+    private static InAppNotificationType NotificationTypeFor(AlertPayloadKind kind) => kind switch
     {
         AlertPayloadKind.Unevaluable or AlertPayloadKind.PartlyUnevaluable or AlertPayloadKind.RepeatUnevaluable
-            or AlertPayloadKind.NoLevelZeroChannel or AlertPayloadKind.ForecastOff => InAppNotificationType.AlertUnevaluable.ToWireString(),
-        AlertPayloadKind.Held or AlertPayloadKind.HeldClosed => InAppNotificationType.AlertHeld.ToWireString(),
-        _ => InAppNotificationType.AlertFiring.ToWireString(),
+            or AlertPayloadKind.NoLevelZeroChannel or AlertPayloadKind.ForecastOff => InAppNotificationType.AlertUnevaluable,
+        AlertPayloadKind.Held or AlertPayloadKind.HeldClosed => InAppNotificationType.AlertHeld,
+        _ => InAppNotificationType.AlertFiring,
     };
 
     private static string? NoticeSubtitle(AlertPayloadKind kind) => kind switch
@@ -61,10 +63,25 @@ internal sealed class InAppProvider(
     /// <summary>The metadata key the web app reads to name the setting a <see cref="AlertPayloadKind.ForecastOff"/> notice is about.</summary>
     internal const string MissingSettingMetadata = "missingSetting";
 
+    /// <summary>The metadata key the web app reads to say what met an alert's conditions (<see cref="AlertMetPoints.ToJson"/>).</summary>
+    internal const string MetByMetadata = "metBy";
+
+    private static readonly HashSet<string> GlucoseOnly = [Scope.GlucoseRead];
+
     /// <summary>What a notice carries beyond its subtitle: the missing setting of a forecast notice, by its wire name.</summary>
     private static Dictionary<string, object>? NoticeMetadata(AlertPayload payload) =>
         payload.MissingSetting is { } missing
             ? new Dictionary<string, object> { [MissingSettingMetadata] = EnumWireNames<MissingTherapySetting>.Of(missing) }
+            : null;
+
+    /// <summary>
+    /// What an alert carries beyond its subtitle: what met its conditions, as far as a reader of glucose may
+    /// see it. A notification is read and broadcast with no check of a scope, and its subtitle shows
+    /// glucose already.
+    /// </summary>
+    private static Dictionary<string, object>? AlertMetadata(AlertPayload payload) =>
+        AlertMetPoints.ToJson(AlertMetByReadScopeGuard.Redact(payload.MetBy, GlucoseOnly)) is { } metBy
+            ? new Dictionary<string, object> { [MetByMetadata] = metBy }
             : null;
 
     private static readonly List<NotificationActionDto> AlertActions = new()
@@ -99,7 +116,7 @@ internal sealed class InAppProvider(
             subtitle: notice ? NoticeSubtitle(payload.Kind) : BuildSubtitle(payload),
             sourceId: payload.ExcursionId.ToString(),
             actions: notice ? null : AlertActions,
-            metadata: notice ? NoticeMetadata(payload) : null,
+            metadata: notice ? NoticeMetadata(payload) : AlertMetadata(payload),
             cancellationToken: ct);
 
         logger.LogDebug(

@@ -27,6 +27,11 @@ const statsFor = (name: string) => {
   stats.set(name, created);
   return created;
 };
+const payloadKeys: Record<string, string> = {
+  "heart-rate": "heartRate",
+  "nutrition-log": "nutritionLog",
+  "hydration-log": "hydrationLog",
+};
 const failure = (error: string): VendorReply => ({ status: 400, body: { error } });
 const secret = () => randomBytes(24).toString("base64url");
 
@@ -53,6 +58,24 @@ function points(type: string, account: Account): Record<string, unknown>[] {
       case "sleep": return { name, sleep: {
         interval: { startTime: iso(start - 30 * 60_000), endTime: iso(start) },
         stages: [{ startTime: iso(start - 30 * 60_000), endTime: iso(start), type: "LIGHT" }],
+      } };
+      case "nutrition-log": return { name, nutritionLog: {
+        interval: { startTime: iso(start), startUtcOffset: "0s", endTime: iso(start) },
+        foodDisplayName: ["Oatmeal", "Apple"][index],
+        mealType: "BREAKFAST",
+        serving: { amount: 1, foodMeasurementUnitDisplayName: "cup" },
+        energy: { kcal: 150 + index * 10 },
+        totalCarbohydrate: { grams: 27 + index },
+        totalFat: { grams: 3 },
+        nutrients: [
+          { nutrient: "PROTEIN", quantity: { grams: 5 } },
+          { nutrient: "DIETARY_FIBER", quantity: { grams: 4 } },
+          { nutrient: "SODIUM", quantity: { grams: 0.1 } },
+        ],
+      } };
+      case "hydration-log": return { name, hydrationLog: {
+        interval: { startTime: iso(start), startUtcOffset: "0s", endTime: iso(start) },
+        amountConsumed: { milliliters: 250 + index * 50 },
       } };
       default: return {};
     }
@@ -135,7 +158,7 @@ export const googleHealth: Vendor = {
       const times = [...(request.query.filter ?? "").matchAll(/"([^\"]+)"/g)].map((m) => Date.parse(m[1]!));
       if (times.length !== 2 || times.some(Number.isNaN)) return failure("invalid_request");
       const inRange = data.filter((point) => {
-        const payload = point[match[1] === "heart-rate" ? "heartRate" : match[1]!] as Record<string, Record<string, string>>;
+        const payload = point[payloadKeys[match[1]!] ?? match[1]!] as Record<string, Record<string, string>>;
         const time = Date.parse(match[1] === "sleep" ? payload.interval!.endTime! :
           payload.interval?.startTime ?? payload.sampleTime?.physicalTime ?? "");
         return time >= times[0]! && time < times[1]!;

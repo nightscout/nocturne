@@ -107,7 +107,7 @@ internal sealed class ClockAnomalyNotice(
 
     /// <summary>Instants the host writes from its own clock (docs/alerts/engine-semantics.md §5.4).</summary>
     internal static readonly IReadOnlySet<string> HostFacts =
-        new HashSet<string> { "enabled_at", "sustained", "hysteresis_started_at", "held_since", "updated_at", "active_alerts" };
+        new HashSet<string> { "enabled_at", "sustained", "hysteresis_started_at", "held_since", "updated_at", "watched_until", "active_alerts" };
 
     /// <summary>
     /// The reading facts are observed by the reading selection, which sees every stored reading;
@@ -238,13 +238,13 @@ internal sealed class ClockAnomalyNotice(
             {
                 if (!Covers(fact, stored))
                 {
-                    await notifications.ReplaceMetadataBySourceAsync(owner, InAppNotificationType.AlertsDeviceClockAhead.ToWireString(), sourceOf.GetValueOrDefault(fact, fact), metadata, ct);
+                    await notifications.ReplaceMetadataBySourceAsync(owner, InAppNotificationType.AlertsDeviceClockAhead, sourceOf.GetValueOrDefault(fact, fact), metadata, ct);
                     standing[fact] = aheadUntil;
                 }
                 continue;
             }
             if (await notifications.CreateNotificationUnlessActiveAsync(
-                    owner, InAppNotificationType.AlertsDeviceClockAhead.ToWireString(), NotificationLabel.DeviceClockAhead.ToWireString(), fact,
+                    owner, InAppNotificationType.AlertsDeviceClockAhead, NotificationLabel.DeviceClockAhead.ToWireString(), fact,
                     category: NotificationCategory.Alert,
                     source: NotificationSource,
                     subtitle: NotificationLabel.DeviceClockAheadSubtitle.ToWireString(),
@@ -258,7 +258,7 @@ internal sealed class ClockAnomalyNotice(
 
         foreach (var (fact, _) in standing.Where(f => Clears(f.Key, f.Value)).ToList())
         {
-            await notifications.ArchiveBySourceAsync(owner, InAppNotificationType.AlertsDeviceClockAhead.ToWireString(), sourceOf.GetValueOrDefault(fact, fact), NotificationArchiveReason.ConditionMet, ct);
+            await notifications.ArchiveBySourceAsync(owner, InAppNotificationType.AlertsDeviceClockAhead, sourceOf.GetValueOrDefault(fact, fact), NotificationArchiveReason.ConditionMet, ct);
             standing.Remove(fact);
         }
 
@@ -273,6 +273,7 @@ internal sealed class ClockAnomalyNotice(
         ["last_site_change_at"] = context.LastSiteChangeAt,
         ["last_sensor_start_at"] = context.LastSensorStartAt,
         ["last_carb_at"] = context.LastCarbAt,
+        ["last_fluid_at"] = context.LastFluidAt,
         ["last_bolus_at"] = context.LastBolusAt,
         ["aps_determination"] = context.ApsDetermination?.At,
         ["active_pump_suspension"] = context.ActivePumpSuspension?.StartedAt,

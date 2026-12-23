@@ -133,15 +133,16 @@
 <GlucoseMonthGrid {initialMonth} {maxValue} {locale} onGridLeave={onMouseLeave}>
   {#snippet status()}
     {#if pendingStart}
-      <span class="ml-2 text-xs text-muted-foreground font-normal"> Select end date </span>
+      <span class="ml-2 text-xs text-muted-foreground font-normal">Select end date</span>
     {/if}
   {/snippet}
-  {#snippet day({ date, inMonth, disabled, entries })}
+  {#snippet day({ date, inMonth, disabled, entries, ceiling })}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div onmouseenter={() => onCellHover(date)}>
       <GlucosePickerCell
         {date}
         {entries}
+        {ceiling}
         {inMonth}
         disabled={disabled || isOutsideSpan(date)}
         isStart={isRangeStart(date)}

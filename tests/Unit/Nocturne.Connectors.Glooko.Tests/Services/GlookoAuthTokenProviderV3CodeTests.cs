@@ -6,6 +6,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Services;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Outbound;
 using Xunit;
 using Nocturne.Tests.Shared.Connectors;
@@ -78,15 +79,16 @@ public class GlookoAuthTokenProviderV3CodeTests
     [Fact]
     public async Task GetValidTokenAsync_V3ProfileFinallyRefused_IsNotSentAgainAndNamesTheRefusal()
     {
-        const string reason = "Nocturne will not send requests to that address.";
-        var handler = new V3Handler(() => throw new OutboundRefusedException(reason, isFinal: true), CodeProfile);
+        var handler = new V3Handler(
+            () => throw new OutboundRefusedException("Nocturne will not send requests to that address.", isFinal: true),
+            CodeProfile);
 
         var (token, failure) = await AuthenticateAsync(handler, maxRetryAttempts: 3);
 
         token.Should().BeNull();
         handler.SignInCount.Should().Be(1);
         handler.ProfileCount.Should().Be(1);
-        failure.Should().Be(reason);
+        failure.Should().Be(ConnectorSyncReason.RequestRefused);
     }
 
     [Fact]
@@ -98,7 +100,7 @@ public class GlookoAuthTokenProviderV3CodeTests
 
         token.Should().BeNull();
         handler.SignInCount.Should().Be(3);
-        reason.Should().Contain("usually temporary").And.NotContain("did not accept this sign-in");
+        reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
     }
 
     /// <summary>
@@ -117,10 +119,10 @@ public class GlookoAuthTokenProviderV3CodeTests
         token.Should().BeNull();
         handler.SignInCount.Should().Be(1);
         handler.ProfileCount.Should().Be(1);
-        reason.Should().Contain("usually temporary").And.NotContain("did not accept this sign-in");
+        reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
     }
 
-    private static async Task<(string? Token, string Reason)> AuthenticateAsync(
+    private static async Task<(string? Token, ConnectorSyncReason Reason)> AuthenticateAsync(
         V3Handler handler, int maxRetryAttempts)
     {
         using var httpClient = new HttpClient(handler);
@@ -132,11 +134,11 @@ public class GlookoAuthTokenProviderV3CodeTests
 
         var provider = new GlookoAuthTokenProvider(
             httpClient,
-            new ConnectorTokenCache(),
+            new ConnectorTokenCache(TimeProvider.System),
             new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
             tenantAccessor,
             NullLogger<GlookoAuthTokenProvider>.Instance,
-            retryDelay.Object);
+            retryDelay.Object, timeProvider: TimeProvider.System);
 
         var config = new GlookoConnectorConfiguration
         {

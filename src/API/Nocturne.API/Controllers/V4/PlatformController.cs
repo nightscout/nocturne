@@ -46,7 +46,6 @@ public class PlatformController : ControllerBase
     /// Returns all tenants the authenticated subject is a member of.
     /// </summary>
     [HttpGet("tenants")]
-    [RemoteQuery]
     [ProducesResponseType(typeof(List<TenantDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> GetTenants(CancellationToken ct)
@@ -65,7 +64,7 @@ public class PlatformController : ControllerBase
     /// </summary>
     [HttpPost("tenants")]
     [DenyDemoSubject]
-    [RemoteCommand(Invalidates = ["GetTenants"])]
+    [RemoteCommand]
     [ProducesResponseType(typeof(TenantCreatedDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

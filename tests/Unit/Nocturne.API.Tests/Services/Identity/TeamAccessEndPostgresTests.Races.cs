@@ -1,8 +1,10 @@
 using Microsoft.Extensions.Caching.Memory;
 using FluentAssertions;
+using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -27,7 +29,7 @@ public partial class TeamAccessEndPostgresTests
 
     private async Task IsGoneAsync(Guid subject)
     {
-        (await new SubjectRepository(Contexts(Guid.Empty), AccountLinkRoutes.Off).GetAsync(subject, Ct)).Should().BeNull();
+        (await new SubjectRepository(Contexts(Guid.Empty), AccountLinkRoutes.Off, time: TimeProvider.System).GetAsync(subject, Ct)).Should().BeNull();
         (await ReadAsync($"SELECT count(*)::text FROM tenant_members WHERE subject_id = '{subject}'")).Should().Equal("0");
         (await ReadAsync($"SELECT count(*)::text FROM team_members WHERE subject_id = '{subject}'")).Should().Equal("0");
     }
@@ -35,7 +37,10 @@ public partial class TeamAccessEndPostgresTests
     private Task<TenantRoleUpdate> EditNightAsync(Site site, Guid night) =>
         TeamReasonWrites.EditRoleAsync(
             Contexts(site.Tenant, site.Owner), new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())), site.Tenant, night, NightWithReports,
-            site.Owner, Now, Ct);
+            OwnerEdits(site), Now, Ct);
+
+    /// <summary>The site's owner as the caller of a role edit, whose membership need only be in force.</summary>
+    private static CallerStanding OwnerEdits(Site site) => new(site.Owner, new FakeTimeProvider(new DateTimeOffset(Now)), _ => true);
 
     /// <remarks>
     /// The approval first holds the staff member's row and waits at their membership; the deletion first

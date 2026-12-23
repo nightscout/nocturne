@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
 using Nocturne.API.Extensions;
+using Nocturne.API.Helpers;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -27,7 +28,7 @@ using Nocturne.API.Services.Identity;
 namespace Nocturne.API.Tests.Services.Auth;
 
 /// <summary>
-/// Unit tests for PasskeyService: DB operations, removal protection, credential cap, challenge
+/// Unit tests for PasskeyService: DB operations, credential cap, challenge
 /// tokens, and ceremonies signed by a software key.
 /// </summary>
 public class PasskeyServiceTests
@@ -148,79 +149,6 @@ public class PasskeyServiceTests
         var count = await service.GetCredentialCountAsync(_subjectId, _tenantId);
 
         count.Should().Be(1);
-    }
-
-    #endregion
-
-    #region RemoveCredentialAsync
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task RemoveCredentialAsync_RemovesCredentialWhenMultipleExist()
-    {
-        var cred1 = CreateCredentialEntity(_subjectId,"Key 1");
-        var cred2 = CreateCredentialEntity(_subjectId,"Key 2");
-        _dbContext.PasskeyCredentials.AddRange(cred1, cred2);
-        await _dbContext.SaveChangesAsync();
-
-        var service = CreateService();
-
-        await service.RemoveCredentialAsync(cred1.Id, _subjectId, _tenantId);
-
-        var remaining = _dbContext.PasskeyCredentials
-            .Where(c => c.SubjectId == _subjectId)
-            .ToList();
-        remaining.Should().HaveCount(1);
-        remaining[0].Id.Should().Be(cred2.Id);
-    }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task RemoveCredentialAsync_ThrowsWhenCredentialNotFound()
-    {
-        var service = CreateService();
-
-        var act = () => service.RemoveCredentialAsync(Guid.CreateVersion7(), _subjectId, _tenantId);
-
-        await act.Should().ThrowExactlyAsync<InvalidOperationException>()
-            .WithMessage("Credential not found.");
-    }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task RemoveCredentialAsync_RemovesLastPasskey_GuardIsNowOnController()
-    {
-        // Guard logic has been moved to the controller via SubjectService.CountPrimaryAuthFactorsAsync.
-        // PasskeyService now simply removes the credential without checking alternatives.
-        var cred = CreateCredentialEntity(_subjectId);
-        _dbContext.PasskeyCredentials.Add(cred);
-        await _dbContext.SaveChangesAsync();
-
-        var service = CreateService();
-
-        await service.RemoveCredentialAsync(cred.Id, _subjectId, _tenantId);
-
-        var remaining = _dbContext.PasskeyCredentials
-            .Where(c => c.SubjectId == _subjectId)
-            .ToList();
-        remaining.Should().BeEmpty();
-    }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task RemoveCredentialAsync_ThrowsWhenCredentialBelongsToDifferentSubject()
-    {
-        var otherSubjectId = Guid.CreateVersion7();
-        var cred = CreateCredentialEntity(otherSubjectId);
-        _dbContext.PasskeyCredentials.Add(cred);
-        await _dbContext.SaveChangesAsync();
-
-        var service = CreateService();
-
-        var act = () => service.RemoveCredentialAsync(cred.Id, _subjectId, _tenantId);
-
-        await act.Should().ThrowExactlyAsync<InvalidOperationException>()
-            .WithMessage("Credential not found.");
     }
 
     #endregion
@@ -999,7 +927,7 @@ public class PasskeyServiceTests
             provider,
             new PasskeyCredentialRepository(contexts),
             _spent,
-            new SubjectRepository(contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             new TenantMemberService(new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), TimeProvider.System),
             dataProtection ?? new EphemeralDataProtectionProvider(),
             Mock.Of<IHostEnvironment>(e => e.EnvironmentName == environmentName),
@@ -1233,7 +1161,7 @@ public class PasskeyServiceTests
             PasskeyRegistrationFlow.MemberInvite, _tenantId, _subjectId));
 
         thrown.Should().BeSameAs(fault);
-        passkeys.Verify(p => p.CreateAsync(It.IsAny<Nocturne.Core.Models.Authorization.NewPasskeyCredential>(), It.IsAny<CancellationToken>()), Times.Never);
+        passkeys.Verify(p => p.CreateAsync(It.IsAny<Nocturne.Core.Models.Authorization.NewPasskeyCredential>(), It.IsAny<CancellationToken>(), It.IsAny<Guid?>()), Times.Never);
     }
 
     [Fact]
@@ -1252,7 +1180,7 @@ public class PasskeyServiceTests
             PasskeyRegistrationFlow.MemberInvite, _tenantId, _subjectId));
 
         thrown.Should().BeOfType<PasskeyRegistrationRefusedException>().Which.InnerException.Should().BeNull();
-        passkeys.Verify(p => p.CreateAsync(It.IsAny<Nocturne.Core.Models.Authorization.NewPasskeyCredential>(), It.IsAny<CancellationToken>()), Times.Never);
+        passkeys.Verify(p => p.CreateAsync(It.IsAny<Nocturne.Core.Models.Authorization.NewPasskeyCredential>(), It.IsAny<CancellationToken>(), It.IsAny<Guid?>()), Times.Never);
     }
 
     /// <summary>A service whose credential store is <paramref name="passkeys"/>, for a server whose base domain is <c>localhost</c>.</summary>
@@ -1919,6 +1847,19 @@ public class PasskeyServiceTests
 
     [Fact]
     [Trait("Category", "Unit")]
+    public void DescribeRpIdMismatch_QuotesALongHostToOneShortLine()
+    {
+        var host = new string('h', 30) + "\n" + new string('x', 470) + ".example.com";
+
+        var detail = CreateService("Production", "cgm.example.com").DescribeRpIdMismatch(host);
+
+        detail.Should().Contain($"page is served from '{LogText.Quote(host)}'.")
+            .And.NotContain("\n")
+            .And.NotContain(new string('x', 100));
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
     public void DescribeRpIdMismatch_InDevelopment_AllowsAnyHost()
     {
         // What the exemption buys is reaching the API or the web app directly on localhost,
@@ -1926,6 +1867,19 @@ public class PasskeyServiceTests
         var service = CreateService("Development", "nocturne.localhost");
 
         service.DescribeRpIdMismatch("localhost").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_unknown_username_is_quoted_to_one_short_line_in_the_refusal()
+    {
+        var username = new string('u', 30) + "\n" + new string('v', 470);
+
+        var act = () => CreateService().GenerateAssertionOptionsAsync(username, Guid.CreateVersion7());
+
+        var refusal = await act.Should().ThrowAsync<PasskeyRefusedException>();
+        refusal.Which.Message.Should().Be(
+            $"No active subject found with username '{LogText.Quote(username)}' in this tenant.");
+        LogText.Quote(username).Should().HaveLength(LogText.MaxQuotedLength);
     }
 
     #endregion
@@ -1942,7 +1896,7 @@ public class PasskeyServiceTests
         var environment = Mock.Of<IHostEnvironment>(e => e.EnvironmentName == environmentName);
         var contexts = _dbContext.AsFactory();
         return new PasskeyService(
-            new PasskeyCredentialRepository(contexts), _spent, new SubjectRepository(contexts, AccountLinkRoutes.Off), new TenantMemberService(new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), TimeProvider.System),
+            new PasskeyCredentialRepository(contexts), _spent, new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System), new TenantMemberService(new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), TimeProvider.System),
             dataProtectionProvider, RelyingParty(rpId), logger, environment, TimeProvider.System);
     }
 

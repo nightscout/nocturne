@@ -1,6 +1,7 @@
 using Nocturne.Core.Contracts;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -18,6 +19,7 @@ internal sealed class DeviceStatusService(
     IDeviceStatusDecomposer decomposer,
     IRecordChangePublisher changes,
     IDataEventSink<DeviceStatus> events,
+    IDocumentProcessingService processing,
     ILogger<DeviceStatusService> logger) : IDeviceStatusService
 {
     private const int BulkDeleteLimit = 10_000;
@@ -52,6 +54,8 @@ internal sealed class DeviceStatusService(
         IReadOnlyList<DeviceStatus> statuses, string? source = null, WriteOrigin origin = WriteOrigin.Live,
         CancellationToken cancellationToken = default)
     {
+        processing.PurifyDocuments(statuses);
+
         var announce = origin == WriteOrigin.Live;
         var result = new DeviceStatusDecomposition();
         var named = announce ? await ReadInvalidatedAsync(statuses, cancellationToken) : null;
@@ -64,7 +68,7 @@ internal sealed class DeviceStatusService(
         {
             if (announce)
             {
-                served = await AnnounceCreatedAsync(statuses, result.Wrote, source);
+                served = await AnnounceWrittenAsync(statuses, result);
                 await AnnounceInvalidatedAsync(result.Invalidated, named!);
             }
         }
@@ -76,12 +80,20 @@ internal sealed class DeviceStatusService(
     }
 
     public async Task<DecompositionResult> ImportDeviceStatusesAsync(
-        IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken cancellationToken = default) =>
-        await decomposer.DecomposeBatchAsync(statuses, source, WriteOrigin.Backfill, cancellationToken);
+        IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken cancellationToken = default)
+    {
+        processing.PurifyDocuments(statuses);
+
+        return await decomposer.DecomposeBatchAsync(statuses, source, WriteOrigin.Backfill, cancellationToken);
+    }
 
     public Task<IReadOnlyList<(DateTime At, Guid Id)>> ImportSeededDeviceStatusesAsync(
-        IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken cancellationToken = default) =>
-        decomposer.ImportSeededAsync(statuses, source, cancellationToken);
+        IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken cancellationToken = default)
+    {
+        processing.PurifyDocuments(statuses);
+
+        return decomposer.ImportSeededAsync(statuses, source, cancellationToken);
+    }
 
     public Task<DateTime> PumpSuspensionWindowStartAsync(
         DateTime from, DateTime through, CancellationToken cancellationToken = default) =>
@@ -92,8 +104,9 @@ internal sealed class DeviceStatusService(
         decomposer.GetPumpSuspensionInputsAsync(from, storedAfter, count, cancellationToken);
 
     public Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpModesAsync(
-        IReadOnlyCollection<Guid> snapshotIds, CancellationToken cancellationToken = default) =>
-        decomposer.ReplayPumpModesAsync(snapshotIds, cancellationToken);
+        IReadOnlyCollection<Guid> snapshotIds, WriteOrigin origin,
+        bool moveEndsWithStarts = false, CancellationToken cancellationToken = default) =>
+        decomposer.ReplayPumpModesAsync(snapshotIds, origin, moveEndsWithStarts, cancellationToken);
 
     public Task<IReadOnlySet<Guid>> GetPumpModeTransitionsAsync(
         DateTime from, DateTime? storedAfter, DateTime storedThrough, CancellationToken cancellationToken = default) =>
@@ -142,6 +155,12 @@ internal sealed class DeviceStatusService(
         return true;
     }
 
+    public async Task<IReadOnlyList<StoredTombstone>> GetErasableRowsAsync(string id, CancellationToken cancellationToken = default)
+    {
+        var status = await store.GetTombstonesAsync(id, cancellationToken);
+        return [.. status, .. await decomposer.GetErasableOverridesAsync(status, cancellationToken)];
+    }
+
     public async Task<long> DeleteDeviceStatusesAsync(FindQuery find, CancellationToken cancellationToken = default)
     {
         var matching = await store.GetMatchingAsync(find, BulkDeleteLimit, skip: 0, cancellationToken);
@@ -166,29 +185,37 @@ internal sealed class DeviceStatusService(
 
     /// <summary>
     /// Reads each status back as reads serve it, and announces those that wrote a record, which before
-    /// the batch resolved its groups is none. A read carries no data source, so each is stamped with
-    /// <paramref name="source"/> for the write-back to skip on.
+    /// the batch resolved its groups is none.
     /// </summary>
+    /// <remarks>
+    /// Clients hear every one as created. The sinks hear a change to a stored status as an update, since
+    /// Nightscout refuses a second create under the same id.
+    /// </remarks>
     /// <returns>Every status, as read back or else as given.</returns>
-    private async Task<IReadOnlyList<DeviceStatus>> AnnounceCreatedAsync(
-        IReadOnlyList<DeviceStatus> statuses, IReadOnlyList<bool> wrote, string? source)
+    private async Task<IReadOnlyList<DeviceStatus>> AnnounceWrittenAsync(
+        IReadOnlyList<DeviceStatus> statuses, DeviceStatusDecomposition result)
     {
         var served = new List<DeviceStatus>(statuses.Count);
         var announced = new List<DeviceStatus>(statuses.Count);
+        var created = new List<DeviceStatus>(statuses.Count);
+        var changed = new List<DeviceStatus>();
+        var wrote = result.Wrote;
         for (var i = 0; i < statuses.Count; i++)
         {
             var read = await ReadBackAsync(statuses[i]) ?? statuses[i];
-            read.DataSource = source;
             served.Add(read);
-            if (wrote.Count == statuses.Count && wrote[i])
-                announced.Add(read);
+            if (wrote.Count != statuses.Count || !wrote[i])
+                continue;
+
+            announced.Add(read);
+            (result.Stored.Contains(statuses[i]) ? changed : created).Add(read);
         }
 
-        if (announced.Count > 0)
-        {
-            await PublishAsync(created: announced);
-            await events.OnCreatedAsync(announced, CancellationToken.None);
-        }
+        await PublishAsync(created: announced);
+        if (created.Count > 0)
+            await events.OnCreatedAsync(created, CancellationToken.None);
+        foreach (var status in changed)
+            await events.OnUpdatedAsync(status, CancellationToken.None);
 
         return served;
     }

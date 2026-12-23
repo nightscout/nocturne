@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Moq;
 using Nocturne.API.Services.Profiles;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
@@ -54,7 +55,8 @@ public class ProfileHistoryTests
             _carbRatioRepo.Object,
             _sensitivityRepo.Object,
             _targetRangeRepo.Object,
-            Mock.Of<IRemoteControlRegistrationRepository>());
+            Mock.Of<IRemoteControlRegistrationRepository>(),
+            Mock.Of<ITenantAccessor>());
     }
 
     [Fact]
@@ -305,6 +307,33 @@ public class ProfileHistoryTests
             .Should().Equal(1.1, 2.2, 3.3);
         page.Records[3].Store.Keys.Should().Equal("Gone");
         page.CursorMills.Should().Be(Mills(deletedAt));
+    }
+
+    [Fact]
+    public async Task OneScheduleOfATwoStoreDocumentDeleted_ReSendsTheWholeDocumentAtTheDeleteStamp()
+    {
+        const string documentId = "65f000000000000000000abe";
+        var deletedAt = Cursor.AddMinutes(2);
+        var dayCorrelation = Guid.CreateVersion7();
+        var day = Settings(dayCorrelation, modified: Created);
+        day.LegacyId = $"{documentId}:Default";
+        var nightCorrelation = Guid.CreateVersion7();
+        var night = Settings(nightCorrelation, modified: Created);
+        night.ProfileName = "Night";
+        night.LegacyId = $"{documentId}:Night";
+        var deletedBasal = Basal(nightCorrelation, modified: deletedAt);
+        deletedBasal.ProfileName = "Night";
+        _basalRepo.Setup(r => r.GetModifiedSinceAsync(Mills(Cursor), 10, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new HistoryRecord<BasalSchedule>(deletedBasal, Deleted: true)]);
+        SetupProfile(day, Basal(dayCorrelation, modified: Created));
+        _owners.Add(night);
+        SetupDocument(day, night);
+
+        var page = await _sut.GetProfilesModifiedSinceAsync(Mills(Cursor), 10);
+
+        var profile = page.Records.Should().ContainSingle().Subject;
+        profile.Id.Should().Be(documentId);
+        profile.SrvModified.Should().Be(Mills(deletedAt));
     }
 
     private void SetupProfile(TherapySettings settings, BasalSchedule basal)

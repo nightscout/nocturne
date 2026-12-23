@@ -25,6 +25,20 @@ public class StatisticsServiceReportsTests
             from, to, zone ?? TimeZoneInfo.Utc, now ?? Now);
 
     [Fact]
+    public void PunchCard_MarksTheEntryAfterMissingReadings()
+    {
+        var midnight = new DateTime(2026, 1, 5, 0, 0, 0, DateTimeKind.Utc);
+        double[] minutes = [0, 5, 10, 15, 60, 65, 70];
+
+        var card = PunchCard(
+            minutes.Select(m => new SensorGlucose { Timestamp = midnight.AddMinutes(m), Mgdl = 110 }).Reverse(),
+            new DateOnly(2026, 1, 5), new DateOnly(2026, 1, 5));
+
+        card.Months.Single().Days.Single().Entries.Select(e => e.StartsRun)
+            .Should().Equal(false, false, false, false, true, false, false);
+    }
+
+    [Fact]
     public void Buckets_PutARecordInEveryWindowContainingIt()
     {
         PunchCardDayWindow[] windows = [new(0, 99), new(60, 159), new(100, 199)];
@@ -226,7 +240,7 @@ public class StatisticsServiceReportsTests
     }
 
     [Fact]
-    public void PunchCard_AveragesTddOverTheDaysSoFarOfTheCurrentMonth()
+    public void PunchCard_AveragesTddOverTheDaysOfTheCurrentMonthThatAreOver()
     {
         var bolus = new Bolus { Timestamp = June1.AddHours(12), Insulin = 12 };
         var readings = Enumerable.Range(1, 10).Select(d => Reading(June1.AddDays(d - 1).AddHours(1), 100)).ToList();
@@ -236,7 +250,7 @@ public class StatisticsServiceReportsTests
             now: new DateTimeOffset(2026, 6, 10, 12, 0, 0, TimeSpan.Zero),
             boluses: [bolus]).Months.Single().Summary!;
 
-        summary.Tdd.Should().BeApproximately(12.0 / 10, 1e-9);
+        summary.Tdd.Should().BeApproximately(12.0 / 9, 1e-9);
     }
 
     [Fact]

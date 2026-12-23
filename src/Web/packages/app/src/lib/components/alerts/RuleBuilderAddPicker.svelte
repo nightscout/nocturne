@@ -25,6 +25,7 @@
   import CalendarDays from "@lucide/svelte/icons/calendar-days";
   import Moon from "@lucide/svelte/icons/moon";
   import Timer from "@lucide/svelte/icons/timer";
+  import GlassWater from "@lucide/svelte/icons/glass-water";
   import {
     LEAF_FACTS,
     FACT_GROUP_ORDER,
@@ -64,6 +65,7 @@
     "calendar-days": CalendarDays,
     moon: Moon,
     timer: Timer,
+    "glass-water": GlassWater,
   };
 </script>
 
@@ -96,9 +98,9 @@
             </span>
             <span class="flex flex-col">
               <span class="text-sm font-medium">{factLabel(f.kind)}</span>
-              <span class="text-xs text-muted-foreground leading-tight"
-                >{factDescription(f.kind)}</span
-              >
+              <span class="text-xs text-muted-foreground leading-tight">
+                {factDescription(f.kind)}
+              </span>
             </span>
           </DropdownMenu.Item>
         {/each}
@@ -119,9 +121,9 @@
       </span>
       <span class="flex flex-col">
         <span class="text-sm font-medium">Group: all of</span>
-        <span class="text-xs text-muted-foreground leading-tight"
-          >Every condition in the group must be true</span
-        >
+        <span class="text-xs text-muted-foreground leading-tight">
+          Every condition in the group must be true
+        </span>
       </span>
     </DropdownMenu.Item>
     <DropdownMenu.Item class="items-start" onSelect={() => onAddGroup("or")}>
@@ -132,9 +134,9 @@
       </span>
       <span class="flex flex-col">
         <span class="text-sm font-medium">Group: any of</span>
-        <span class="text-xs text-muted-foreground leading-tight"
-          >One condition in the group is enough</span
-        >
+        <span class="text-xs text-muted-foreground leading-tight">
+          One condition in the group is enough
+        </span>
       </span>
     </DropdownMenu.Item>
   </DropdownMenu.Content>

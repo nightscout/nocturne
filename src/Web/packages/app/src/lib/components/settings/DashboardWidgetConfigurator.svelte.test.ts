@@ -40,16 +40,12 @@ const CATALOGUE = [
 let current: { definitions: unknown[] } | undefined;
 let error: unknown;
 
-vi.mock("#lib/api/generated/metadatas.generated.remote.js", () => ({
-  getWidgetDefinitions: () => ({
-    get current() {
-      return current;
-    },
-    get error() {
-      return error;
-    },
-  }),
-}));
+vi.mock("#lib/api/generated/metadatas.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getWidgetDefinitions: () => remoteQuery(() => current, { error: () => error }),
+  };
+});
 
 import DashboardWidgetConfigurator from "./DashboardWidgetConfigurator.svelte";
 
@@ -72,7 +68,7 @@ describe("DashboardWidgetConfigurator", () => {
   });
 
   it("offers the catalogue's top widgets the grid can render, under their catalogue names", async () => {
-    render(DashboardWidgetConfigurator, { props: { value: [] } });
+    await render(DashboardWidgetConfigurator, { props: { value: [] } });
 
     for (const name of OFFERED) {
       await expect.element(page.getByRole("button", { name })).toBeVisible();
@@ -83,7 +79,7 @@ describe("DashboardWidgetConfigurator", () => {
   it("invents no selection of its own", async () => {
     // @ts-expect-error - `value` is required: the top-grid default lives in one
     // place, and it is not here.
-    render(DashboardWidgetConfigurator, { props: {} });
+    await render(DashboardWidgetConfigurator, { props: {} });
 
     await expect.element(page.getByText("No widgets selected")).toBeVisible();
     expect(page.getByRole("listitem").elements()).toHaveLength(0);
@@ -94,7 +90,7 @@ describe("DashboardWidgetConfigurator", () => {
       definitions: [top(WidgetId.BgDelta, "Current Glucose"), top(WidgetId.Clock, "Clock", false)],
     };
 
-    render(DashboardWidgetConfigurator, { props: { value: [] } });
+    await render(DashboardWidgetConfigurator, { props: { value: [] } });
 
     await expect.element(page.getByRole("button", { name: "Current Glucose" })).toBeVisible();
     expect(page.getByRole("button").elements()).toHaveLength(1);
@@ -102,7 +98,7 @@ describe("DashboardWidgetConfigurator", () => {
 
   it("ignores a stored widget id the grid cannot render", async () => {
     const writes: TopWidgetId[][] = [];
-    render(DashboardWidgetConfigurator, {
+    await render(DashboardWidgetConfigurator, {
       props: {
         value: [WidgetId.BgDelta, WidgetId.GlucoseChart, WidgetId.Tdd],
         onchange: (widgets) => writes.push(widgets),
@@ -121,7 +117,7 @@ describe("DashboardWidgetConfigurator", () => {
   it("labels an active widget the catalogue does not name with its id", async () => {
     current = { definitions: CATALOGUE.filter((d) => d.id !== WidgetId.Meals) };
 
-    render(DashboardWidgetConfigurator, {
+    await render(DashboardWidgetConfigurator, {
       props: { value: [WidgetId.Meals] },
     });
 
@@ -133,7 +129,7 @@ describe("DashboardWidgetConfigurator", () => {
     current = undefined;
     error = new Error("boom");
 
-    render(DashboardWidgetConfigurator, {
+    await render(DashboardWidgetConfigurator, {
       props: { value: [WidgetId.BgDelta] },
     });
 

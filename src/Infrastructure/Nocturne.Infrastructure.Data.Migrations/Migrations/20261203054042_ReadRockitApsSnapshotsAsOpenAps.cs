@@ -16,6 +16,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// the migrator too, hence the per-tenant GUC. <c>Down</c> restores nothing: the earlier build reads
     /// <c>OpenAps</c> as oref as well.
     /// </remarks>
+    [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Rewrites aps_snapshots.aps_system from Rockit to OpenAps, and the same on patient devices. Algorithm name only: no insulin, carbs, time, duration or rate and no identity column.")]
     public partial class ReadRockitApsSnapshotsAsOpenAps : Migration
     {
         /// <inheritdoc />

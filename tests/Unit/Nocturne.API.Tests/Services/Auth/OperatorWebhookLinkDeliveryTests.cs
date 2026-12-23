@@ -75,6 +75,24 @@ public class OperatorWebhookLinkDeliveryTests
     }
 
     [Fact]
+    public async Task ASignInMethodNotice_NamesTheProviderAndHasNoExpiry()
+    {
+        var handler = Answering(HttpStatusCode.Accepted);
+        var notice = new AccountLinkMessage(
+            AccountLinkKind.SignInMethodAdded, Address, "https://alpha.nocturne.example/settings/account", null,
+            "alpha", "Alpha household", "Rhys", "Google");
+
+        (await Delivery(handler).DeliverAsync(notice, default)).Should().BeTrue();
+
+        using var json = JsonDocument.Parse(handler.Requests.Single().Body);
+        json.RootElement.EnumerateObject().Select(p => p.Name).Should().Equal(
+            "kind", "email", "link", "expiresAt", "siteSlug", "siteDisplayName", "accountDisplayName", "providerName");
+        json.RootElement.GetProperty("kind").GetString().Should().Be("sign_in_method_added");
+        json.RootElement.GetProperty("expiresAt").ValueKind.Should().Be(JsonValueKind.Null);
+        json.RootElement.GetProperty("providerName").GetString().Should().Be("Google");
+    }
+
+    [Fact]
     public async Task ARecoveryLink_IsKindRecovery()
     {
         var handler = Answering(HttpStatusCode.OK);

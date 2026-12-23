@@ -86,6 +86,25 @@ describe("createMessageState", () => {
     expect(state.current?.text).toBe("Failed again.");
   });
 
+  it("keeps a neutral message until it is replaced", () => {
+    const state = createHarness(3000);
+
+    state.neutral("Nothing changed.");
+    vi.advanceTimersByTime(60_000);
+    expect(state.current).toEqual({ kind: "neutral", text: "Nothing changed." });
+  });
+
+  it("does not let an earlier success's timer clear a newer neutral message", () => {
+    const state = createHarness(3000);
+
+    state.success("Saved.", { wash: true });
+    vi.advanceTimersByTime(2000);
+    state.neutral("Nothing changed.");
+
+    vi.advanceTimersByTime(60_000);
+    expect(state.current).toEqual({ kind: "neutral", text: "Nothing changed." });
+  });
+
   it("starts the clear when a success replaces an error", () => {
     const state = createHarness(3000);
 

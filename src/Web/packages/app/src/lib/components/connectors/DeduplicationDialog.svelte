@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatNumber } from "#lib/utils/formatting.js";
+  import { formatNumber, onePlacePercent } from "#lib/utils/formatting.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { toast } from "svelte-sonner";
@@ -112,7 +112,7 @@
           void getCurrentJobStatus().refresh();
 
           if (status.state === DeduplicationJobState.Failed) {
-            deduplicationError = status.result?.errorMessage ?? "Job failed";
+            deduplicationError = "The deduplication job failed. Try again.";
           }
 
           const elapsed = deduplicationStartTime
@@ -129,7 +129,7 @@
               });
             } else if (status.state === DeduplicationJobState.Failed) {
               toast.error("Deduplication failed", {
-                description: status.result?.errorMessage ?? "An unknown error occurred",
+                description: "The job did not finish. Try again.",
               });
             } else if (status.state === DeduplicationJobState.Cancelled) {
               toast.info("Deduplication canceled");
@@ -248,7 +248,7 @@
               <div class="flex justify-between text-sm">
                 <span class="text-muted-foreground">Progress</span>
                 <span class="font-medium">
-                  {deduplicationStatus.progress.percentComplete?.toFixed(1) ?? 0}%
+                  {onePlacePercent(deduplicationStatus.progress.percentComplete ?? 0)}
                 </span>
               </div>
               <div class="w-full h-2 bg-muted rounded-full overflow-hidden">
@@ -259,8 +259,8 @@
               </div>
               <div class="grid grid-cols-2 gap-2 text-xs text-muted-foreground">
                 <div>
-                  Processed: {formatNumber(deduplicationStatus.progress.processedRecords)}
-                  / {formatNumber(deduplicationStatus.progress.totalRecords)}
+                  Processed: {formatNumber(deduplicationStatus.progress.processedRecords)} /
+                  {formatNumber(deduplicationStatus.progress.totalRecords)}
                 </div>
                 <div class="text-right">
                   Groups: {formatNumber(deduplicationStatus.progress.groupsFound)}
@@ -298,7 +298,12 @@
         <Button variant="destructive" disabled={cancelRequested} onclick={cancelDeduplication}>
           {cancelRequested ? "Canceling..." : "Cancel job"}
         </Button>
-      {:else if currentRunRead && (!deduplicationStatus || deduplicationStatus.state === DeduplicationJobState.Failed || deduplicationStatus.state === DeduplicationJobState.Cancelled)}
+      {:else if
+        currentRunRead &&
+        (!deduplicationStatus ||
+          deduplicationStatus.state === DeduplicationJobState.Failed ||
+          deduplicationStatus.state === DeduplicationJobState.Cancelled)
+      }
         <Button onclick={startDeduplication}>
           <Link2 class="h-4 w-4" />
           Start deduplication

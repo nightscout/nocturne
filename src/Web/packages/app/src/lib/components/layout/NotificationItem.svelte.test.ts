@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { page as pageState } from "$app/state";
 import {
   InAppNotificationType,
@@ -44,8 +44,15 @@ function notice(state: string, metadata: Record<string, unknown> = {}): InAppNot
 }
 
 describe("NotificationItem alert channel notice", () => {
+  beforeEach(() => {
+    pageState.data = { effectivePermissions: ["alerts.read"] };
+  });
+  afterEach(() => {
+    pageState.data = {};
+  });
+
   it("titles, words and links a stopped channel", async () => {
-    render(NotificationItem, {
+    await render(NotificationItem, {
       notification: notice("stopped", { stopsAt: STOP, destinationLabel: "Family hook" }),
     });
 
@@ -59,7 +66,7 @@ describe("NotificationItem alert channel notice", () => {
   });
 
   it("titles, words and links a channel with no recipient", async () => {
-    render(NotificationItem, { notification: notice("no_recipient") });
+    await render(NotificationItem, { notification: notice("no_recipient") });
 
     await expect.element(page.getByText("An alert channel has no recipient")).toBeVisible();
     await expect.element(page.getByText("Low: Webhook has no recipient.")).toBeVisible();
@@ -69,7 +76,7 @@ describe("NotificationItem alert channel notice", () => {
   });
 
   it("shortens the sentence for a field the metadata lacks", async () => {
-    render(NotificationItem, {
+    await render(NotificationItem, {
       notification: notice("stopped", { alertRuleName: undefined, stopsAt: undefined }),
     });
 
@@ -78,10 +85,57 @@ describe("NotificationItem alert channel notice", () => {
   });
 
   it("offers no link when the metadata names no rule", async () => {
-    render(NotificationItem, { notification: notice("no_recipient", { alertRuleId: undefined }) });
+    await render(NotificationItem, {
+      notification: notice("no_recipient", { alertRuleId: undefined }),
+    });
 
     await expect.element(page.getByText("An alert channel has no recipient")).toBeVisible();
     expect(page.getByRole("link", { name: "Edit this alert" }).elements()).toHaveLength(0);
+  });
+});
+
+describe("NotificationItem alert channel notice for a reader who cannot open the rule", () => {
+  it("states the channel and offers no link", async () => {
+    await render(NotificationItem, { notification: notice("no_recipient") });
+
+    await expect.element(page.getByText("Low: Webhook has no recipient.")).toBeVisible();
+    expect(page.getByRole("link", { name: "Edit this alert" }).elements()).toHaveLength(0);
+  });
+});
+
+describe("NotificationItem rule notice", () => {
+  afterEach(() => {
+    pageState.data = {};
+  });
+
+  it.each([
+    {
+      granted: ["alerts.readwrite"],
+      instruction: " Open the rule, check its settings, and save it.",
+    },
+    { granted: ["alerts.read"], instruction: "" },
+  ])("words the notice for a reader with $granted", async ({ granted, instruction }) => {
+    pageState.data = { effectivePermissions: granted };
+    await render(NotificationItem, {
+      notification: {
+        id: "r1",
+        type: InAppNotificationType.AlertUnevaluable,
+        urgency: NotificationUrgency.Urgent,
+        title: "Urgent low",
+        subtitle: NotificationLabel.AlertUnevaluableSubtitle,
+        createdAt: new Date().toISOString(),
+        shownInBell: true,
+        raisedOnDevice: true,
+      } as InAppNotificationDto,
+    });
+
+    await expect
+      .element(
+        page.getByText(`This rule cannot run as set, so it sends no alerts.${instruction}`, {
+          exact: true,
+        })
+      )
+      .toBeVisible();
   });
 });
 
@@ -98,14 +152,16 @@ describe("NotificationItem team rename notice", () => {
   }
 
   it("words the notice from the old and the new name", async () => {
-    render(NotificationItem, { notification: renamed({ oldName: "Clinic", newName: "Ward 4" }) });
+    await render(NotificationItem, {
+      notification: renamed({ oldName: "Clinic", newName: "Ward 4" }),
+    });
 
     await expect.element(page.getByText("The team Clinic is now named Ward 4.")).toBeVisible();
     expect(page.getByText(NotificationLabel.TeamRenamed).elements()).toHaveLength(0);
   });
 
   it("never shows the raw title when the metadata lacks a name", async () => {
-    render(NotificationItem, { notification: renamed({ newName: "Ward 4" }) });
+    await render(NotificationItem, { notification: renamed({ newName: "Ward 4" }) });
 
     await expect.element(page.getByText("A team has a new name")).toBeVisible();
     expect(page.getByText(NotificationLabel.TeamRenamed).elements()).toHaveLength(0);
@@ -139,7 +195,9 @@ describe("NotificationItem team staff notice", () => {
     );
 
   it("says that one staff member waits", async () => {
-    render(NotificationItem, { notification: waiting({ team: "Ward 4", teamId: TEAM, count: 1 }) });
+    await render(NotificationItem, {
+      notification: waiting({ team: "Ward 4", teamId: TEAM, count: 1 }),
+    });
 
     await expect.element(page.getByText("Team staff are waiting for your approval")).toBeVisible();
     await expect
@@ -158,7 +216,7 @@ describe("NotificationItem team staff notice", () => {
   });
 
   it("says how many staff members wait", async () => {
-    render(NotificationItem, {
+    await render(NotificationItem, {
       notification: waiting({ team: "Ward 4", teamId: TEAM, count: 11 }),
     });
 
@@ -172,7 +230,7 @@ describe("NotificationItem team staff notice", () => {
   });
 
   it("says that the team has new staff who can see the site", async () => {
-    render(NotificationItem, {
+    await render(NotificationItem, {
       notification: staffNotice(
         InAppNotificationType.TeamStaffJoined,
         NotificationLabel.TeamStaffJoined,
@@ -188,7 +246,7 @@ describe("NotificationItem team staff notice", () => {
   });
 
   it("shows the title alone, never the raw key, when the metadata names no team", async () => {
-    render(NotificationItem, { notification: waiting({ count: 3 }) });
+    await render(NotificationItem, { notification: waiting({ count: 3 }) });
 
     await expect.element(page.getByText("Team staff are waiting for your approval")).toBeVisible();
     expect(page.getByText(NotificationLabel.TeamStaffWaiting).elements()).toHaveLength(0);
@@ -214,7 +272,7 @@ describe("NotificationItem external notice", () => {
   }
 
   it("shows the operator's text as written, under the operator's name", async () => {
-    render(NotificationItem, {
+    await render(NotificationItem, {
       notification: external(InAppNotificationType.ExternalOperator, {
         senderKind: "operator",
         senderName: "Nocturne.run",
@@ -228,7 +286,7 @@ describe("NotificationItem external notice", () => {
   });
 
   it("marks an app's notice as from a connected app", async () => {
-    render(NotificationItem, {
+    await render(NotificationItem, {
       notification: external(InAppNotificationType.ExternalApp, {
         senderKind: "app",
         senderName: "Sugarmate",
@@ -240,7 +298,7 @@ describe("NotificationItem external notice", () => {
 
   it("opens the link in a new tab and archives the notice", async () => {
     const actions: string[] = [];
-    render(NotificationItem, {
+    await render(NotificationItem, {
       notification: external(InAppNotificationType.ExternalApp, {
         senderName: "Sugarmate",
         linkUrl: "https://app.sugarmate.io/plan",
@@ -259,7 +317,7 @@ describe("NotificationItem external notice", () => {
   });
 
   it("offers no link that is not https", async () => {
-    render(NotificationItem, {
+    await render(NotificationItem, {
       notification: external(InAppNotificationType.ExternalOperator, {
         senderName: "Nocturne.run",
         linkUrl: "javascript:alert(1)",
@@ -290,7 +348,7 @@ describe("NotificationItem served actions", () => {
     pageState.data = { effectivePermissions: ["alerts.readwrite"] };
     const actions: string[] = [];
 
-    render(NotificationItem, {
+    await render(NotificationItem, {
       notification: alert(NotificationLabel.MuteForMe),
       onAction: (id: string) => actions.push(id),
     });
@@ -302,7 +360,7 @@ describe("NotificationItem served actions", () => {
   it("labels an ack Acknowledge when the server serves it so, whatever the page's permissions", async () => {
     pageState.data = { effectivePermissions: [] };
 
-    render(NotificationItem, { notification: alert(NotificationLabel.Acknowledge) });
+    await render(NotificationItem, { notification: alert(NotificationLabel.Acknowledge) });
 
     await expect.element(page.getByRole("button", { name: "Acknowledge" })).toBeVisible();
     expect(page.getByRole("button", { name: "Mute for me" }).elements()).toHaveLength(0);
@@ -324,15 +382,20 @@ describe("NotificationItem forecast notice", () => {
     } as InAppNotificationDto;
   }
 
+  afterEach(() => {
+    pageState.data = {};
+  });
+
   it("names the missing setting and links to where it is set", async () => {
-    render(NotificationItem, {
+    pageState.data = { effectivePermissions: ["*"] };
+    await render(NotificationItem, {
       notification: forecastNotice({ missingSetting: MissingTherapySetting.InsulinActionTime }),
     });
 
     await expect.element(page.getByText("This rule uses the glucose forecast.")).toBeVisible();
     await expect
       .element(page.getByTestId("forecast-off"))
-      .toHaveTextContent("Forecast off: no insulin action time set.");
+      .toMatchTextContent("Forecast off: no insulin action time set.");
     await expect
       .element(
         page.getByRole("link", {
@@ -342,8 +405,31 @@ describe("NotificationItem forecast notice", () => {
       .toHaveAttribute("href", expect.stringMatching(/\/setup\/devices$/));
   });
 
+  it("says that the app that manages the profile did not send the setting, when the page can ask", async () => {
+    pageState.data = { effectivePermissions: ["*"] };
+    await render(NotificationItem, {
+      notification: forecastNotice({ missingSetting: MissingTherapySetting.CarbRatio }),
+      profileManager: () => ({ app: "MyLife", imported: false, profileName: "Default" }),
+    });
+
+    await expect
+      .element(page.getByTestId("forecast-off"))
+      .toMatchTextContent("MyLife manages this profile and did not send a carb ratio.");
+  });
+
+  it("only links to the profile where nothing can ask who manages it, as in the browser extension", async () => {
+    pageState.data = { effectivePermissions: ["*"] };
+    await render(NotificationItem, {
+      notification: forecastNotice({ missingSetting: MissingTherapySetting.CarbRatio }),
+    });
+
+    await expect
+      .element(page.getByRole("link", { name: "View the therapy profile." }))
+      .toHaveAttribute("href", expect.stringMatching(/\/settings\/profile$/));
+  });
+
   it("words a notice that names no setting it knows with the label's own text", async () => {
-    render(NotificationItem, { notification: forecastNotice({ missingSetting: "max_iob" }) });
+    await render(NotificationItem, { notification: forecastNotice({ missingSetting: "max_iob" }) });
 
     await expect
       .element(
@@ -353,5 +439,154 @@ describe("NotificationItem forecast notice", () => {
       )
       .toBeVisible();
     expect(page.getByTestId("forecast-off").elements()).toHaveLength(0);
+  });
+});
+
+describe("NotificationItem urgency tint", () => {
+  function raised(urgency: NotificationUrgency): InAppNotificationDto {
+    return {
+      id: "n3",
+      type: InAppNotificationType.TeamRenamed,
+      urgency,
+      title: NotificationLabel.TeamRenamed,
+      shownInBell: true,
+      raisedOnDevice: false,
+      createdAt: new Date().toISOString(),
+      metadata: { oldName: "Clinic", newName: "Ward 4" },
+    } as InAppNotificationDto;
+  }
+
+  function rowOf(text: string) {
+    return page.getByText(text).element().closest("div.border-b");
+  }
+
+  it("draws an Info notification without the info tint", async () => {
+    await render(NotificationItem, { notification: raised(NotificationUrgency.Info) });
+
+    const row = rowOf("The team Clinic is now named Ward 4.");
+    expect(row?.className).not.toContain("severity-info");
+  });
+
+  it("draws a Warn notification with the warn tint", async () => {
+    await render(NotificationItem, { notification: raised(NotificationUrgency.Warn) });
+
+    const row = rowOf("The team Clinic is now named Ward 4.");
+    expect(row?.className).toContain("bg-severity-warn/10");
+  });
+});
+
+describe("NotificationItem relay notice", () => {
+  function relay(metadata: Record<string, unknown>): InAppNotificationDto {
+    return {
+      id: "n9",
+      type: InAppNotificationType.SystemRelayEnding,
+      urgency: NotificationUrgency.Warn,
+      title: NotificationLabel.RelayEnding,
+      shownInBell: true,
+      raisedOnDevice: false,
+      createdAt: new Date().toISOString(),
+      metadata,
+    } as InAppNotificationDto;
+  }
+
+  it("gives the stop date without saying it is still to come", async () => {
+    await render(NotificationItem, {
+      notification: relay({ GraceUntil: STOP, Ended: false, ServerAdmin: true }),
+    });
+
+    await expect
+      .element(page.getByText(/Stop date for alerts that go through Nocturne Relay/))
+      .toBeVisible();
+    await expect.element(page.getByText(/Pay for the plan in your Nocturne account/)).toBeVisible();
+  });
+
+  it("says alerts are not sent once the plan ended, and asks an owner to tell the admin", async () => {
+    await render(NotificationItem, {
+      notification: relay({ GraceUntil: STOP, Ended: true, ServerAdmin: false }),
+    });
+
+    await expect
+      .element(page.getByText(/Alerts that go through Nocturne Relay are not sent/))
+      .toBeVisible();
+    await expect.element(page.getByText(/Tell the admin of this server/)).toBeVisible();
+  });
+});
+
+describe("NotificationItem relay outage", () => {
+  function outage(metadata: Record<string, unknown>): InAppNotificationDto {
+    const restored = metadata.Restored === true;
+    return {
+      id: "n10",
+      type: InAppNotificationType.SystemRelayOutage,
+      urgency: restored ? NotificationUrgency.Info : NotificationUrgency.Urgent,
+      title: restored ? NotificationLabel.RelayRestored : NotificationLabel.RelayDown,
+      shownInBell: true,
+      raisedOnDevice: false,
+      createdAt: new Date().toISOString(),
+      metadata,
+    } as InAppNotificationDto;
+  }
+
+  it("says why the relay does not send alerts and where they go instead", async () => {
+    await render(NotificationItem, {
+      notification: outage({
+        Restored: false,
+        Hold: "sends_failing",
+        Since: STOP,
+        Channels: ["in_app", "webhook"],
+      }),
+    });
+
+    await expect.element(page.getByText("Nocturne Relay does not send alerts")).toBeVisible();
+    await expect
+      .element(page.getByText(/The last 3 sends through Nocturne Relay failed/))
+      .toBeVisible();
+    await expect
+      .element(page.getByText(/Alerts go to these channels: In-app and Webhook/))
+      .toBeVisible();
+  });
+
+  it("says the relay sends alerts again", async () => {
+    await render(NotificationItem, {
+      notification: outage({ Restored: true, Hold: "none", Since: STOP, Channels: [] }),
+    });
+
+    await expect.element(page.getByText("Nocturne Relay sends alerts again")).toBeVisible();
+    await expect.element(page.getByText("Alerts go through Nocturne Relay again.")).toBeVisible();
+  });
+});
+
+describe("NotificationItem for an alert", () => {
+  const alert = (metBy: unknown, type = InAppNotificationType.AlertFiring) =>
+    ({
+      id: "n2",
+      type,
+      urgency: NotificationUrgency.Warn,
+      title: "Low soon",
+      subtitle: "95 ↘",
+      createdAt: new Date().toISOString(),
+      shownInBell: true,
+      raisedOnDevice: false,
+      metadata: { metBy },
+    }) as InAppNotificationDto;
+
+  it("says which forecast met it, and leaves out what it cannot read", async () => {
+    await render(NotificationItem, {
+      notification: alert([
+        { leafId: 0, kind: "predicted", curve: "cob", offsetMinutes: 25, value: 62 },
+        { leafId: 1, kind: "predicted", curve: "a_newer_curve", offsetMinutes: 5, value: 50 },
+        "not a point",
+      ]),
+    });
+
+    await expect.element(page.getByText("COB forecast: 62 mg/dL in 25 minutes")).toBeVisible();
+    expect(page.getByTestId("alert-met-by").getByRole("listitem").elements()).toHaveLength(1);
+  });
+
+  it("says nothing without met points", async () => {
+    await render(NotificationItem, { notification: alert(undefined) });
+
+    await expect.element(page.getByText("Low soon")).toBeVisible();
+    expect(page.getByTestId("alert-met-by").elements()).toHaveLength(0);
   });
 });

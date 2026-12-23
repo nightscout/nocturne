@@ -72,7 +72,7 @@ public sealed partial class TeamRenameAnnouncer(
                 if (live is not null)
                 {
                     await notifications.ArchiveBySourceAsync(
-                        user, InAppNotificationType.TeamRenamed.ToWireString(), source,
+                        user, InAppNotificationType.TeamRenamed, source,
                         known == approver.TeamName ? NotificationArchiveReason.ConditionMet : NotificationArchiveReason.Superseded,
                         CancellationToken.None);
                 }
@@ -81,7 +81,7 @@ public sealed partial class TeamRenameAnnouncer(
                     return;
 
                 if (await notifications.CreateNotificationUnlessActiveAsync(
-                        user, InAppNotificationType.TeamRenamed.ToWireString(), NotificationLabel.TeamRenamed.ToWireString(), source,
+                        user, InAppNotificationType.TeamRenamed, NotificationLabel.TeamRenamed.ToWireString(), source,
                         metadata: new Dictionary<string, object> { [OldNameKey] = known, [NewNameKey] = approver.TeamName },
                         cancellationToken: CancellationToken.None))
                     return;

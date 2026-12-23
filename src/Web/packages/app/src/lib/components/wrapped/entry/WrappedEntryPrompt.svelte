@@ -1,7 +1,7 @@
 <!--
   The year in review's card on the dashboard, until the person dismisses it. A dismissal is kept
-  with the coach marks, per person per tenant, for one version of one year: the year-to-date story
-  and the final one are each announced.
+  with the coach marks, per person per tenant, for one version of one year: a story whose period
+  is still running and the final one are each announced.
 -->
 <script lang="ts">
   import { resolve } from "$app/paths";
@@ -14,7 +14,7 @@
 
   interface Props {
     year: number;
-    /** Whether the story is the full year's rather than the year to date. */
+    /** Whether the story's period is over, so its numbers no longer change. */
     final: boolean;
   }
 

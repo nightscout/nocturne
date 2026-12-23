@@ -8,6 +8,7 @@
 // instruments. Without this the OTLP SDK never starts and the web emits no telemetry.
 import { setServerClose } from "./build/server/instrumentation.server.js";
 
+import { compressResponse } from "./server-compression.js";
 import { warnOnOriginMismatch } from "./server-origin-warning.js";
 
 // Hardcoded WebSocket bridge tuning. These were previously env vars but are
@@ -20,6 +21,9 @@ const WEBSOCKET_PING_TIMEOUT_MS = 60_000;
 const WEBSOCKET_PING_INTERVAL_MS = 20_000;
 
 const PORT = process.env.PORT || 5173;
+// Unset listens on every interface. The Home Assistant app sets 127.0.0.1: its Caddy is the only
+// hop that may reach the web server and vouch for the forwarded headers.
+const HOST = process.env.HOST || undefined;
 const API_URL =
   process.env.NOCTURNE_API_URL || process.env.PUBLIC_API_URL || "http://localhost:1612";
 const BASE_DOMAIN = process.env.BASE_DOMAIN || "";
@@ -51,7 +55,7 @@ async function start() {
     req.headers["x-forwarded-proto"] ??= req.socket.encrypted ? "https" : "http";
     req.headers["x-forwarded-host"] ??= req.headers.host;
     warnOnOriginMismatch(req, res);
-    return handler(req, res);
+    compressResponse(req, res, () => handler(req, res));
   });
 
   // The one stop (lib/server/shutdown.ts) calls this on a stop signal, and is
@@ -97,8 +101,8 @@ async function start() {
   }
 
   // Start server
-  server.listen(PORT, () => {
-    console.log(`Nocturne Web listening on port ${PORT}`);
+  server.listen(PORT, HOST, () => {
+    console.log(`Nocturne Web listening on ${HOST ?? "every interface"}, port ${PORT}`);
   });
 }
 

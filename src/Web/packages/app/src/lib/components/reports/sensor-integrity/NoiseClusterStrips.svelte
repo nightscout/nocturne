@@ -6,11 +6,12 @@
   import { type DayBucket } from "./buckets";
   import NoiseDayChart from "./NoiseDayChart.svelte";
   import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
+  import { glucoseAxisMax, highestGlucose } from "@nocturne/charts/core";
   import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     buckets: DayBucket[];
-    thresholds?: { low: number; high: number };
+    thresholds?: { low: number; high: number } | null;
     selectedDateMs?: number | null;
     onSelectDay?: (bucket: DayBucket) => void;
   }
@@ -25,14 +26,10 @@
   const tenantThresholds = tenantChartThresholds();
   const thresholds = $derived(suppliedThresholds ?? tenantThresholds.current);
 
-  // Shared y-axis ceiling so every row is comparable; rounded up to a sensible bound.
-  const yMax = $derived.by(() => {
-    let max = 220;
-    for (const b of buckets) {
-      for (const p of b.points) if (p.y > max) max = p.y;
-    }
-    return Math.ceil(max / 20) * 20;
-  });
+  // Shared y-axis ceiling so every row is comparable.
+  const yMax = $derived(
+    glucoseAxisMax(highestGlucose(buckets.flatMap((b) => b.points.map((p) => p.y))))
+  );
 </script>
 
 <div class="space-y-1">

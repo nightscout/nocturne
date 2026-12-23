@@ -258,8 +258,7 @@ public class DocumentProcessingServiceTests
     [Theory]
     [InlineData(null)]
     [InlineData("")]
-    [InlineData("   ")]
-    public void SanitizeHtml_WithNullOrWhitespace_ReturnsEmptyString(string? input)
+    public void SanitizeHtml_WithNullOrEmpty_ReturnsEmptyString(string? input)
     {
         // Act
         var result = _service.SanitizeHtml(input);
@@ -267,6 +266,9 @@ public class DocumentProcessingServiceTests
         // Assert
         Assert.Equal(string.Empty, result);
     }
+
+    [Fact]
+    public void SanitizeHtml_WithWhitespace_ReturnsItAsSent() => Assert.Equal("   ", _service.SanitizeHtml("   "));
 
     #region Complex Validation Scenarios
 

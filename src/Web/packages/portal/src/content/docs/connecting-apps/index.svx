@@ -5,6 +5,7 @@ title: Connecting your app
 <script>
   import Callout from '@nocturne/cms/components/Callout.svelte';
   import OAuthScopeTable from '#lib/components/docs/OAuthScopeTable.svelte';
+  import Screenshot from '#lib/components/docs/Screenshot.svelte';
 </script>
 
 # Connecting your app to Nocturne
@@ -33,14 +34,14 @@ your app registers itself by calling a single endpoint.
 
 ```typescript
 const response = await fetch(
-  "https://your-nocturne-instance.com/api/oauth/register",
+  "https://nocturne.example.com/api/oauth/register",
   {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       client_name: "GlucoTracker",
       software_id: "com.example.glucotracker",
-      redirect_uris: ["glucotracker://oauth/callback"],
+      redirect_uris: ["com.example.glucotracker:/oauth/callback"],
       scope: "glucose.read treatments.read",
     }),
   }
@@ -50,12 +51,14 @@ const registration = await response.json();
 // {
 //   "client_id": "a1b2c3d4-...",
 //   "client_name": "GlucoTracker",
-//   "redirect_uris": ["glucotracker://oauth/callback"],
+//   "redirect_uris": ["com.example.glucotracker:/oauth/callback"],
 //   "grant_types": ["authorization_code", "refresh_token"],
 //   "token_endpoint_auth_method": "none",
 //   "software_id": "com.example.glucotracker"
 // }
 ```
+
+A custom scheme must be a reverse domain name that your app owns, as in `com.example.glucotracker`.
 
 Every registration creates a new client, even for the same `software_id`, so each install of
 your app has its own `client_id` and the user can revoke it on its own. Store the `client_id`
@@ -117,7 +120,7 @@ sessionStorage.setItem("pkce_code_verifier", codeVerifier);
 
 const params = new URLSearchParams({
   client_id: registration.client_id,
-  redirect_uri: "glucotracker://oauth/callback",
+  redirect_uri: "com.example.glucotracker:/oauth/callback",
   response_type: "code",
   scope: "glucose.read treatments.read",
   code_challenge: codeChallenge,
@@ -126,20 +129,23 @@ const params = new URLSearchParams({
 });
 
 window.location.href =
-  `https://your-nocturne-instance.com/api/oauth/authorize?${params}`;
+  `https://nocturne.example.com/api/oauth/authorize?${params}`;
 ```
 
 The user will see a consent screen showing your app name and the requested scopes.
+
+<Screenshot id="oauth-consent" />
+
 If they approve, Nocturne redirects back to your `redirect_uri` with an authorization code:
 
 ```
-glucotracker://oauth/callback?code=abc123&state=...
+com.example.glucotracker:/oauth/callback?code=abc123&state=...
 ```
 
 If they deny, you will receive an error instead:
 
 ```
-glucotracker://oauth/callback?error=access_denied&state=...
+com.example.glucotracker:/oauth/callback?error=access_denied&state=...
 ```
 
 ## 3. Exchange the code for tokens
@@ -152,14 +158,14 @@ const code = new URL(callbackUrl).searchParams.get("code");
 const codeVerifier = sessionStorage.getItem("pkce_code_verifier");
 
 const tokenResponse = await fetch(
-  "https://your-nocturne-instance.com/api/oauth/token",
+  "https://nocturne.example.com/api/oauth/token",
   {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       grant_type: "authorization_code",
       code,
-      redirect_uri: "glucotracker://oauth/callback",
+      redirect_uri: "com.example.glucotracker:/oauth/callback",
       client_id: registration.client_id,
       code_verifier: codeVerifier,
     }),
@@ -170,7 +176,7 @@ const tokens = await tokenResponse.json();
 // {
 //   "access_token": "eyJhbGciOiJIUzI1NiIs...",
 //   "token_type": "Bearer",
-//   "expires_in": 3600,
+//   "expires_in": 900,
 //   "refresh_token": "dGhpcyBpcyBhIHJlZnJl...",
 //   "scope": "glucose.read treatments.read"
 // }
@@ -194,7 +200,7 @@ Use the access token as a Bearer token in the `Authorization` header:
 
 ```typescript
 const response = await fetch(
-  "https://your-nocturne-instance.com/api/v4/glucose/sensor?limit=10",
+  "https://nocturne.example.com/api/v4/glucose/sensor?limit=10",
   {
     headers: {
       Authorization: `Bearer ${tokens.access_token}`,
@@ -208,7 +214,7 @@ const { data, pagination } = await response.json();
 //     {
 //       "id": "01966c3a-...",
 //       "timestamp": "2026-06-25T12:30:00Z",
-//       "mills": 1713100800000,
+//       "mills": 1782390600000,
 //       "mgdl": 142,
 //       "mmol": 7.88,
 //       "direction": "Flat",
@@ -234,7 +240,7 @@ expires, use the refresh token to get a new pair:
 
 ```typescript
 const refreshResponse = await fetch(
-  "https://your-nocturne-instance.com/api/oauth/token",
+  "https://nocturne.example.com/api/oauth/token",
   {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -253,9 +259,15 @@ const newTokens = await refreshResponse.json();
 
 <Callout type="danger" title="Refresh tokens rotate">
 
-  Each refresh returns a <strong>new</strong> refresh token and invalidates the old one.
-  Always store the latest refresh token. If you replay an old refresh token,
-  the entire grant is revoked for security and the user will need to re-authorize.
+  Each refresh returns a <strong>new</strong> refresh token. Store it before you use it, and
+  discard the old one. If you use the new token and then send the old one again, Nocturne revokes
+  the entire grant for security, and the user must authorize your app again.
+
+  If the answer to a refresh does not arrive, send the refresh again with the token you have.
+  It works until one of its replacements is used. Keep only the tokens from the last
+  refresh that you sent: Nocturne retires the replacements that it gave before.
+
+  Do not revoke the old token after a refresh. That can sign your app out.
 
 </Callout>
 
@@ -264,7 +276,7 @@ const newTokens = await refreshResponse.json();
 When the user signs out or disconnects your app, revoke the token:
 
 ```typescript
-await fetch("https://your-nocturne-instance.com/api/oauth/revoke", {
+await fetch("https://nocturne.example.com/api/oauth/revoke", {
   method: "POST",
   headers: { "Content-Type": "application/x-www-form-urlencoded" },
   body: new URLSearchParams({
@@ -288,6 +300,6 @@ A `readwrite` scope always implies `read`. You do not need to request both.
 
   <code>health.read</code> and <code>health.readwrite</code> are convenience aliases.
   When you request one, the consent screen shows the individual scopes it expands to:
-  glucose, treatments, devices, therapy, heart rate, step count, and food.
+  glucose, treatments, devices, therapy, heart rate, step count, sleep, and food.
 
 </Callout>

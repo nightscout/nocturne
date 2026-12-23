@@ -72,6 +72,12 @@ public class PatientInsulinEntity : ITenantScoped, IAuditable, ISoftDeletable, I
     public string? FormulationId { get; set; }
 
     /// <summary>
+    /// Whether this is the person's own insulin, not a catalogue one; name matching skips it
+    /// </summary>
+    [Column("is_own_insulin")]
+    public bool IsOwnInsulin { get; set; }
+
+    /// <summary>
     /// Duration of insulin action in hours
     /// </summary>
     [Column("dia")]
@@ -91,10 +97,10 @@ public class PatientInsulinEntity : ITenantScoped, IAuditable, ISoftDeletable, I
     public string Curve { get; set; } = "rapid-acting";
 
     /// <summary>
-    /// Insulin concentration in units/mL (e.g. 100 for U-100)
+    /// Insulin concentration in units/mL (e.g. 100 for U-100); null when nobody set it
     /// </summary>
     [Column("concentration")]
-    public int Concentration { get; set; } = 100;
+    public int? Concentration { get; set; }
 
     /// <summary>
     /// Role of the insulin: Bolus, Basal, or Both

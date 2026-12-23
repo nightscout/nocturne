@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import { URGENCIES_BY_RANK } from "#lib/utils/notification-urgency.js";
   import { plural } from "#lib/utils/plural.js";
+  import { severityStyle } from "#lib/utils/severity-style.js";
   import { NotificationUrgency, TrackerMode } from "#lib/api/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { enumValue } from "#lib/components/ui/enum-value.js";
@@ -35,13 +36,6 @@
 
   let { notification, index, mode, lifespanHours, canOpenRule, onChange, onRemove }: Props =
     $props();
-
-  const URGENCY_COLORS: Record<NotificationUrgency, string> = {
-    [NotificationUrgency.Info]: "text-severity-info",
-    [NotificationUrgency.Warn]: "text-severity-warn",
-    [NotificationUrgency.Hazard]: "text-severity-hazard",
-    [NotificationUrgency.Urgent]: "text-severity-urgent",
-  };
 
   function urgencyLabel(urgency: NotificationUrgency): string {
     switch (urgency) {
@@ -124,14 +118,14 @@
         }}
       >
         <Select.Trigger id="threshold-level-{index}" class="w-full">
-          <span class={URGENCY_COLORS[notification.urgency]}>
+          <span class={severityStyle(notification.urgency).text}>
             {urgencyLabel(notification.urgency)}
           </span>
         </Select.Trigger>
         <Select.Content>
           {#each URGENCIES_BY_RANK as urgency (urgency)}
             <Select.Item value={urgency}>
-              <span class={URGENCY_COLORS[urgency]}>{urgencyLabel(urgency)}</span>
+              <span class={severityStyle(urgency).text}>{urgencyLabel(urgency)}</span>
             </Select.Item>
           {/each}
         </Select.Content>
@@ -229,7 +223,8 @@
       id="threshold-message-{index}"
       value={notification.description ?? ""}
       oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-        onChange({ description: e.currentTarget.value })}
+        onChange({ description: e.currentTarget.value })
+      }
       placeholder="The text of the notification"
     />
   </div>

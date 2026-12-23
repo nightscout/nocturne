@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.V4;
@@ -11,6 +12,16 @@ public interface IMetadataPublisher
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Every live basal schedule that <paramref name="source"/> stored for a profile in
+    /// <paramref name="profileNames"/>, each keyed by its document and name (<see cref="LegacyIdCase.DocumentKey"/>).
+    /// A read that fails throws, so a caller never takes the failure for a source with no stored schedules.
+    /// </summary>
+    Task<IReadOnlyList<BasalSchedule>> GetStoredBasalSchedulesAsync(
+        string source,
+        IReadOnlyCollection<string> profileNames,
+        CancellationToken cancellationToken = default);
+
     Task<bool> PublishFoodAsync(
         IEnumerable<Food> foods,
         string source,
@@ -20,6 +31,25 @@ public interface IMetadataPublisher
         IEnumerable<ConnectorFoodEntryImport> entries,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Every stored food entry of <paramref name="source"/> that is not deleted, by its external entry id. A
+    /// read that fails throws, so a caller never takes the failure for a source with no stored entries.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, StoredFoodEntry>> GetStoredFoodEntriesAsync(
+        string source,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The external entry ids of the food entries <see cref="ReconcileConnectorFoodEntriesAsync"/> would
+    /// withdraw, or <c>null</c> if they could not be read.
+    /// </summary>
+    Task<IReadOnlyList<string>?> FindMissingConnectorFoodEntriesAsync(
+        IEnumerable<string> presentExternalEntryIds,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        string source,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Withdraws pending food entries in <paramref name="from"/>..<paramref name="to"/> that
@@ -76,6 +106,23 @@ public interface IMetadataPublisher
         IEnumerable<StateSpan> stateSpans,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The state spans of <paramref name="category"/> that <paramref name="source"/> stored and that have
+    /// not ended, by legacy id, each with its start.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, DateTime>> GetOpenStateSpansAsync(
+        string source,
+        StateSpanCategory category,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The live state spans stored under any of <paramref name="originalIds"/>, whatever their source and category:
+    /// the rows a publish of those ids writes over.
+    /// </summary>
+    Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(
+        IReadOnlyCollection<string> originalIds,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Upserts the active-program readings a connector reports as effective
@@ -140,6 +187,7 @@ public interface IMetadataPublisher
     /// </summary>
     /// <param name="source">The connector data source (e.g. <c>nightscout-connector</c>).</param>
     /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
     Task<DateTime?> GetLatestActivityTimestampAsync(
         string source,
         DateTime notAfter,
@@ -153,6 +201,7 @@ public interface IMetadataPublisher
     /// </summary>
     /// <param name="source">The connector data source (e.g. <c>nocturne-remote-connector</c>).</param>
     /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
     Task<DateTime?> GetLatestStateSpanTimestampAsync(
         string source,
         DateTime notAfter,

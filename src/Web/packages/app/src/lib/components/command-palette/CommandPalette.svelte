@@ -1,6 +1,7 @@
 <script lang="ts">
   import * as Command from "#lib/components/ui/command/index.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+  import { statusPills } from "#lib/stores/status-pills.svelte.js";
   import { computeCommandScore } from "bits-ui";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
@@ -74,7 +75,7 @@
         anonymous: !page.data.user,
       },
       paletteKeywordWords(),
-      paletteStatValues(realtimeStore)
+      paletteStatValues(realtimeStore, statusPills(realtimeStore, realtimeStore.nowMinute))
     ).filter(
       (item) =>
         (!item.scope || satisfiesScope(page.data.effectivePermissions ?? [], item.scope)) &&

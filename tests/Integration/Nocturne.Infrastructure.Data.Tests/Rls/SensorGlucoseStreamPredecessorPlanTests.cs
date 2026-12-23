@@ -43,8 +43,8 @@ public class SensorGlucoseStreamPredecessorPlanTests(RlsCompletenessFixture fx)
         var repository = new SensorGlucoseRepository(
             new TestNocturneDbContextFactory(ctx),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
-            NullLogger<SensorGlucoseRepository>.Instance);
+            new TestAuditActor(),
+            NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System);
         var at = DateTime.UtcNow.AddHours(-2);
         var reading = new SensorGlucose
         {
@@ -123,8 +123,8 @@ public class SensorGlucoseStreamPredecessorPlanTests(RlsCompletenessFixture fx)
         var repository = new SensorGlucoseRepository(
             new TestNocturneDbContextFactory(ctx),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
-            NullLogger<SensorGlucoseRepository>.Instance);
+            new TestAuditActor(),
+            NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System);
         await read(repository, copy);
 
         capture.Commands.Should().NotBeEmpty();
@@ -158,8 +158,8 @@ public class SensorGlucoseStreamPredecessorPlanTests(RlsCompletenessFixture fx)
         var repository = new SensorGlucoseRepository(
             new TestNocturneDbContextFactory(ctx),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
-            NullLogger<SensorGlucoseRepository>.Instance);
+            new TestAuditActor(),
+            NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System);
         var at = DateTime.UtcNow.AddHours(-4);
         var newest = new SensorGlucose
         {

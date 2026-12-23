@@ -22,11 +22,12 @@ internal interface IEntryStore
     Task<IReadOnlyList<Entry>> QueryAsync(EntryQuery query, CancellationToken ct = default);
 
     /// <summary>
-    /// Returns the most recent entry for the current tenant.
+    /// Returns the most recent entry for the current tenant dated at or before <paramref name="notAfter"/>.
     /// </summary>
+    /// <param name="notAfter">The latest an entry may be dated (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     /// <param name="ct">Cancels the operation.</param>
-    /// <returns>The current <see cref="Entry"/>, or <c>null</c> if no entries exist.</returns>
-    Task<Entry?> GetCurrentAsync(CancellationToken ct = default);
+    /// <returns>The current <see cref="Entry"/>, or <c>null</c> if there is none.</returns>
+    Task<Entry?> GetCurrentAsync(DateTime notAfter, CancellationToken ct = default);
 
     /// <param name="id">The entry identifier (GUID or legacy MongoDB ObjectId).</param>
     /// <param name="ct">Cancels the operation.</param>

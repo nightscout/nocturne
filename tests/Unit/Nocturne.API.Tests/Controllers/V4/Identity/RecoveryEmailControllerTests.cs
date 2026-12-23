@@ -67,7 +67,7 @@ public class RecoveryEmailControllerTests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
-    private SubjectRepository Repository() => new(_contexts, AccountLinkRoutes.Off);
+    private SubjectRepository Repository() => new(_contexts, AccountLinkRoutes.Off, time: TimeProvider.System);
 
     private RecoveryEmailController Controller(
         Guid? signedIn, AuthType authType = AuthType.SessionCookie, bool deliveryConfigured = true,
@@ -87,7 +87,7 @@ public class RecoveryEmailControllerTests : IDisposable
             Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example" }),
             TimeProvider.System);
         var service = new SubjectService(
-            subjects, _audit.Object, Mock.Of<IRecoveryCodeService>(), NullLogger<SubjectService>.Instance, TimeProvider.System, Mock.Of<IEmailConfirmedNotifier>());
+            subjects, _audit.Object, Mock.Of<IRecoveryCodeService>(), new NoProviderGrants(), NullLogger<SubjectService>.Instance, TimeProvider.System, Mock.Of<IEmailConfirmedNotifier>());
         return new RecoveryEmailController(
             subjects, service, links, AccountLinkRoutes.Of(deliveryConfigured), _tenants.Object, Options.Create(_operator))
         {

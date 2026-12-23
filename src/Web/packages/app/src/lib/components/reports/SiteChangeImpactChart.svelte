@@ -1,10 +1,11 @@
 <script lang="ts">
+  import PercentFigure from "#lib/components/reports/PercentFigure.svelte";
   import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   import { AreaChart, Rule } from "layerchart";
-  import { patternClass } from "@nocturne/charts/core";
+  import { glucoseAxisMaxOrFloor, highestGlucose, patternClass } from "@nocturne/charts/core";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
   import { EmptyState } from "#lib/components/shared/index.js";
-  import { bg, bgValue, bgLabel, bgRange } from "#lib/utils/formatting.js";
+  import { bgValue, bgLabel, bgRange, bgText, glucoseTooltipText } from "#lib/utils/formatting.js";
   import type { SiteChangeImpactAnalysis, SiteChangeImpactDataPoint } from "#lib/api/index.js";
 
   type CheckedImpactFields = Required<
@@ -24,9 +25,14 @@
 
   interface Props {
     analysis: SiteChangeImpactAnalysis | null;
+    /**
+     * False when the reader's access leaves out device events, so the analysis counts no site
+     * change.
+     */
+    canReadSiteChanges?: boolean;
   }
 
-  let { analysis }: Props = $props();
+  let { analysis, canReadSiteChanges = true }: Props = $props();
 
   const targetRange = $derived(
     analysis?.thresholds?.targetBottom != null && analysis.thresholds.targetTop != null
@@ -97,11 +103,11 @@
 
   // chartData is already in display units; keep the domain/margins in the same units.
   const yDomain = $derived.by(() => {
-    if (chartData.length === 0) return [bgValue(40), bgValue(300)];
-    const allValues = chartData.flatMap((d) => [d.percentile10, d.percentile90]);
-    const min = Math.min(...allValues);
-    const max = Math.max(...allValues);
-    return [Math.max(bgValue(40), min - bgValue(20)), Math.min(bgValue(400), max + bgValue(20))];
+    const lowest = Math.min(...chartData.map((d) => d.percentile10));
+    const ceiling = glucoseAxisMaxOrFloor(
+      highestGlucose((analysis?.dataPoints ?? []).map((d) => d.percentile90))
+    );
+    return [Math.max(bgValue(40), lowest - bgValue(20)), bgValue(ceiling)];
   });
 
   const xDomain = $derived.by(() => {
@@ -195,6 +201,7 @@
           yAxis: {
             label: `Glucose (${bgLabel()})`,
           },
+          tooltip: { item: { format: (value) => glucoseTooltipText(value) } },
         }}
         padding={{ top: 20, right: 20, bottom: 40, left: 50 }}
       >
@@ -239,7 +246,7 @@
           <dt class="text-sm text-muted-foreground">Avg before</dt>
           <dd class="m-0 text-lg font-semibold tabular-nums">
             {analysis.summary.avgGlucoseBeforeChange != null
-              ? bg(analysis.summary.avgGlucoseBeforeChange)
+              ? bgText(analysis.summary.avgGlucoseBeforeChange)
               : "–"}
             <span class="text-xs font-normal text-muted-foreground">{bgLabel()}</span>
           </dd>
@@ -248,7 +255,7 @@
           <dt class="text-sm text-muted-foreground">Avg after</dt>
           <dd class="m-0 text-lg font-semibold tabular-nums">
             {analysis.summary.avgGlucoseAfterChange != null
-              ? bg(analysis.summary.avgGlucoseAfterChange)
+              ? bgText(analysis.summary.avgGlucoseAfterChange)
               : "–"}
             <span class="text-xs font-normal text-muted-foreground">{bgLabel()}</span>
           </dd>
@@ -256,28 +263,41 @@
         <div>
           <dt class="text-sm text-muted-foreground">TIR before</dt>
           <dd class="m-0 text-lg font-semibold tabular-nums">
-            {analysis.summary.timeInRangeBeforeChange?.toFixed(0)}<span
-              class="text-xs font-normal text-muted-foreground">%</span
-            >
+            <PercentFigure
+              value={analysis.summary.timeInRangeBeforeChange}
+              digits={0}
+              signClass="text-xs font-normal text-muted-foreground"
+            />
           </dd>
         </div>
         <div>
           <dt class="text-sm text-muted-foreground">TIR after</dt>
           <dd class="m-0 text-lg font-semibold tabular-nums">
-            {analysis.summary.timeInRangeAfterChange?.toFixed(0)}<span
-              class="text-xs font-normal text-muted-foreground">%</span
-            >
+            <PercentFigure
+              value={analysis.summary.timeInRangeAfterChange}
+              digits={0}
+              signClass="text-xs font-normal text-muted-foreground"
+            />
           </dd>
         </div>
       </dl>
     {/if}
+  {:else if !canReadSiteChanges}
+    <div class="flex h-[400px] w-full items-center justify-center">
+      <EmptyState
+        art="report-pages"
+        size="compact"
+        title="Site changes hidden"
+        body="Your access does not include pump and device data, so this report cannot show site changes."
+      />
+    </div>
   {:else if analysis && !analysis.hasSufficientData}
     <div class="flex h-[400px] w-full items-center justify-center">
       <EmptyState art="report-pages" size="compact" title="Insufficient data">
         <p>
           {#if (analysis.siteChangeCount ?? 0) < 2}
-            At least 2 site changes are required for meaningful analysis. Currently found: {analysis.siteChangeCount ??
-              0} site change(s).
+            At least 2 site changes are required for meaningful analysis. Currently found:
+            {analysis.siteChangeCount ?? 0} site change(s).
           {:else}
             Not enough glucose readings around your site changes to generate a reliable analysis.
           {/if}

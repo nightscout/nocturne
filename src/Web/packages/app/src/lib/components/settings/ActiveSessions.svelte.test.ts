@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
@@ -5,18 +6,19 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 let revokeImpl: () => Promise<unknown>;
 
 vi.mock("#lib/api/generated/sessions.generated.remote.js", () => ({
-  list: () => ({
-    current: [
-      {
-        sessionId: "other-session",
-        deviceDescription: "Firefox on Linux",
-        isCurrent: false,
-        lastActiveAt: "2026-09-01T00:00:00Z",
-        expiresAt: "2026-10-01T00:00:00Z",
-      },
-    ],
-    refresh: () => Promise.resolve(),
-  }),
+  list: () =>
+    remoteQuery(
+      () => [
+        {
+          sessionId: "other-session",
+          deviceDescription: "Firefox on Linux",
+          isCurrent: false,
+          lastActiveAt: "2026-09-01T00:00:00Z",
+          expiresAt: "2026-10-01T00:00:00Z",
+        },
+      ],
+      { refresh: () => Promise.resolve() }
+    ),
   revoke: () => revokeImpl(),
   revokeOthers: () => Promise.resolve({}),
 }));
@@ -30,7 +32,7 @@ function rejection(status: number, message: string) {
 }
 
 async function attemptRevoke() {
-  render(ActiveSessions);
+  await render(ActiveSessions);
 
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await page.getByRole("button", { name: "Sign out", exact: true }).last().click();
@@ -45,7 +47,7 @@ describe("ActiveSessions", () => {
     await attemptRevoke();
 
     const banner = page.getByRole("status");
-    await expect.element(banner).toHaveTextContent("Session signed out.");
+    await expect.element(banner).toMatchTextContent("Session signed out.");
     expect(banner.element().querySelector("canvas")).toBeNull();
   });
 
@@ -60,13 +62,13 @@ describe("ActiveSessions", () => {
   });
 
   it("confirms signing out every other session with a plain banner, no wash", async () => {
-    render(ActiveSessions);
+    await render(ActiveSessions);
 
     await page.getByRole("button", { name: "Sign out everywhere else" }).click();
     await page.getByRole("button", { name: "Sign out", exact: true }).last().click();
 
     const banner = page.getByRole("status");
-    await expect.element(banner).toHaveTextContent("All other sessions signed out.");
+    await expect.element(banner).toMatchTextContent("All other sessions signed out.");
     expect(banner.element().querySelector("canvas")).toBeNull();
   });
 

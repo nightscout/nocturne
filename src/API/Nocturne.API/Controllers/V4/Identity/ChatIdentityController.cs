@@ -2,7 +2,6 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
-using Nocturne.API.Controllers.V4.Base;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Services.Chat;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -139,19 +138,8 @@ public class ChatIdentityController : ControllerBase
 
         var tenantId = _tenantAccessor.TenantId;
         var userId = GetUserIdOrThrow();
-        try
-        {
-            var entry = await _service.ClaimPendingLinkAsync(tenantId, userId, body.Token, ct);
-            return Ok(MapResponse(entry, ownedByCaller: true));
-        }
-        catch (ChatLinkTokenRejectedException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
-        }
-        catch (ChatAccountLinkedToAnotherMemberException ex)
-        {
-            return Problem(detail: ex.Message, statusCode: StatusCodes.Status409Conflict, title: "Conflict");
-        }
+        var entry = await _service.ClaimPendingLinkAsync(tenantId, userId, body.Token, ct);
+        return Ok(MapResponse(entry, ownedByCaller: true));
     }
 
     /// <inheritdoc cref="ChatIdentityService.SetDefaultAsync"/>

@@ -123,8 +123,7 @@ internal sealed class LegacyFallbackService(
                             is { } fallback
                             ? await writer.CreateAsync(tx, unit, fallback.Spec, userId, withAlerts: true, token)
                             : null,
-                    async (tx, attempt, token) =>
-                        attempt is null || await ConsumableTrackerWriter.LandedAsync(tx, attempt, token),
+                    standsWithoutCheck: attempt => attempt is null,
                     ct);
             }
             catch (Exception ex) when (StoreFailure.Is(ex))

@@ -10,44 +10,46 @@ const mocks = vi.hoisted(() => ({
   deviceApprove: vi.fn(),
 }));
 
-vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
-  getActiveDataSources: () => ({
-    get current() {
-      return live.sources;
-    },
-    refresh: () => mocks.refresh(),
-  }),
-}));
+vi.mock("#lib/api/generated/services.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getActiveDataSources: () => remoteQuery(() => live.sources, { refresh: () => mocks.refresh() }),
+  };
+});
 
-vi.mock("#lib/api/generated/directGrants.generated.remote.js", () => ({
-  create: (...args: unknown[]) => mocks.createGrant(...args),
-}));
+vi.mock("#lib/api/generated/directGrants.generated.remote.js", async () => {
+  const { remoteCommand } = await import("#lib/test-stubs/remote-resource.js");
+  return { create: remoteCommand((...args) => mocks.createGrant(...args)) };
+});
 
-vi.mock("#routes/(authenticated)/oauth/oauth.remote.js", () => ({
-  getDeviceInfo: (args: unknown) => createQueryResource(() => mocks.lookup(args)),
-}));
+vi.mock("#routes/(authenticated)/oauth/oauth.remote.js", async () => {
+  const { createQueryResource } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getDeviceInfo: (args: unknown) => createQueryResource(() => mocks.lookup(args)),
+  };
+});
 
-vi.mock("#lib/api/generated/oAuths.generated.remote.js", () => ({
-  deviceApprove: (...args: unknown[]) => mocks.deviceApprove(...args),
-}));
+vi.mock("#lib/api/generated/oAuths.generated.remote.js", async () => {
+  const { remoteCommand } = await import("#lib/test-stubs/remote-resource.js");
+  return { deviceApprove: remoteCommand((...args) => mocks.deviceApprove(...args)) };
+});
 
 import UploaderSetupView from "./UploaderSetupView.svelte";
-import { createQueryResource } from "#lib/test-stubs/remote-resource.js";
 import { reactiveFields } from "#lib/test-stubs/reactive-fields.svelte.js";
 import { changeTabVisibility, setTabHidden } from "#lib/test-stubs/tab-visibility.js";
 import { words } from "#lib/test-utils/words.js";
 
 const live = reactiveFields({ sources: [] as unknown[] });
 
-const XDRIP: UploaderApp = { id: "xdrip", platform: UploaderPlatform.Android };
-const AAPS: UploaderApp = { id: "aaps", platform: UploaderPlatform.Android };
+const XDRIP: UploaderApp = { id: "xdrip", name: "xDrip+", platform: UploaderPlatform.Android };
+const AAPS: UploaderApp = { id: "aaps", name: "AndroidAPS", platform: UploaderPlatform.Android };
 
 const OAUTH_SETUP = { connectUrl: "https://demo.example/connect/xdrip" };
 const MANUAL_SETUP = { baseUrl: "https://demo.example" };
 
-function renderView(app: UploaderApp | null, setupResponse: object | null) {
+async function renderView(app: UploaderApp | null, setupResponse: object | null) {
   const onConnected = vi.fn();
-  render(UploaderSetupView, {
+  await render(UploaderSetupView, {
     props: { app, setupResponse, onBack: vi.fn(), onConnected },
   });
   return onConnected;
@@ -77,7 +79,7 @@ describe("UploaderSetupView", () => {
 
   describe("device authorization", () => {
     it("asks the user to scan the QR code and enter the code it shows", async () => {
-      renderView(XDRIP, OAUTH_SETUP);
+      await renderView(XDRIP, OAUTH_SETUP);
 
       await expect.element(page.getByText("Scan to connect")).toBeVisible();
       await expect.element(page.getByText("Enter authorization code")).toBeVisible();
@@ -88,7 +90,7 @@ describe("UploaderSetupView", () => {
 
     it("offers the dashboard once the approved device sends data", async () => {
       live.sources = [{ sourceType: "xdrip", entriesLast24h: 12 } satisfies DataSourceInfo];
-      const onConnected = renderView(XDRIP, OAUTH_SETUP);
+      const onConnected = await renderView(XDRIP, OAUTH_SETUP);
 
       await enterCode("ABCD-EFGH");
       await page.getByRole("button", { name: "Approve" }).click();
@@ -113,22 +115,22 @@ describe("UploaderSetupView", () => {
     });
 
     it("shows the connection details while the API key is generated", async () => {
-      renderView(AAPS, MANUAL_SETUP);
+      await renderView(AAPS, MANUAL_SETUP);
 
       await expect.element(page.getByText("Connection details")).toBeVisible();
       await expect
-        .element(page.getByText("Enter these values in AAPS's Nightscout settings."))
+        .element(page.getByText("Enter these values in AndroidAPS's Nightscout settings."))
         .toBeVisible();
       await expect.element(page.getByText("https://demo.example")).toBeVisible();
       await expect.element(page.getByText("Generating API key...")).toBeVisible();
       expect(mocks.createGrant).toHaveBeenCalledWith(
-        expect.objectContaining({ label: "AAPS", scopes: ["health.readwrite"] })
+        expect.objectContaining({ label: "AndroidAPS", scopes: ["health.readwrite"] })
       );
     });
 
     it("offers the dashboard once the app sends data", async () => {
       live.sources = [{ sourceType: "aaps", entriesLast24h: 5 } satisfies DataSourceInfo];
-      const onConnected = renderView(AAPS, MANUAL_SETUP);
+      const onConnected = await renderView(AAPS, MANUAL_SETUP);
 
       await expect.element(page.getByText("Receiving data")).toBeVisible();
       await page.getByRole("button", { name: "Continue to dashboard" }).click();
@@ -137,11 +139,11 @@ describe("UploaderSetupView", () => {
   });
 
   it("says the setup details could not load when there is no setup response", async () => {
-    renderView(AAPS, null);
+    await renderView(AAPS, null);
 
     await expect.element(page.getByText("Failed to load setup instructions")).toBeVisible();
     await expect
-      .element(page.getByText("Could not load setup details for AAPS. Try again."))
+      .element(page.getByText("Could not load setup details for AndroidAPS. Try again."))
       .toBeVisible();
   });
 });
@@ -164,7 +166,7 @@ describe("UploaderSetupView manual setup key and polling", () => {
 
   it("generates one key and starts polling once", async () => {
     mocks.createGrant.mockResolvedValue({ token: "noc_created" });
-    renderView(AAPS, MANUAL_SETUP);
+    await renderView(AAPS, MANUAL_SETUP);
 
     await expect.element(page.getByText("noc_created")).toBeVisible();
 
@@ -179,7 +181,7 @@ describe("UploaderSetupView manual setup key and polling", () => {
         resolveKey = resolve;
       })
     );
-    const screen = render(UploaderSetupView, {
+    const screen = await render(UploaderSetupView, {
       props: { app: AAPS, setupResponse: MANUAL_SETUP, onBack: vi.fn(), onConnected: vi.fn() },
     });
     await expect.element(page.getByText("Generating API key...")).toBeVisible();
@@ -196,7 +198,7 @@ describe("UploaderSetupView manual setup key and polling", () => {
       status: 400,
       body: { message: "Label already used." },
     });
-    renderView(AAPS, MANUAL_SETUP);
+    await renderView(AAPS, MANUAL_SETUP);
 
     await expect.element(page.getByText("Label already used.")).toBeVisible();
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -224,7 +226,7 @@ describe("UploaderSetupView refreshing the data sources", () => {
   });
 
   async function renderWithKey() {
-    const screen = render(UploaderSetupView, {
+    const screen = await render(UploaderSetupView, {
       props: { app: AAPS, setupResponse: MANUAL_SETUP, onBack: vi.fn(), onConnected: vi.fn() },
     });
     await expect.element(page.getByText("noc_created")).toBeVisible();
@@ -255,7 +257,7 @@ describe("UploaderSetupView refreshing the data sources", () => {
 
   it("reads none before there is a key or an approved code", async () => {
     mocks.createGrant.mockReturnValue(new Promise(() => {}));
-    render(UploaderSetupView, {
+    await render(UploaderSetupView, {
       props: { app: AAPS, setupResponse: MANUAL_SETUP, onBack: vi.fn(), onConnected: vi.fn() },
     });
     await expect.element(page.getByText("Generating API key...")).toBeVisible();
@@ -300,7 +302,7 @@ describe("UploaderSetupView refreshing the data sources", () => {
   });
 
   it("starts reading them when the code the app shows is approved", async () => {
-    render(UploaderSetupView, {
+    await render(UploaderSetupView, {
       props: { app: XDRIP, setupResponse: OAUTH_SETUP, onBack: vi.fn(), onConnected: vi.fn() },
     });
     mocks.lookup.mockResolvedValue({

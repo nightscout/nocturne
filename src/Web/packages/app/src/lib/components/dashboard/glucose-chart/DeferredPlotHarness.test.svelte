@@ -19,8 +19,17 @@
     carbMarkers?: { time: number; carbs: number; mealPeriod?: MealPeriod }[];
     bgCheckMarkers?: { time: number; glucose: number }[];
     bolusMarkers?: { time: number; insulin: number }[];
+    basalSeries?: { timestamp: number; rate: number; scheduledRate: number }[];
+    /** The person's own cuts, as the server sends them. */
+    thresholds?: { veryLow: number; low: number; high: number; veryHigh: number };
     /** The readings in the window; none leaves a plot with nothing for the pointer to find. */
-    glucoseData?: { time: number; sgv: number }[];
+    glucoseData?: {
+      time: number;
+      sgv: number;
+      direction?: string;
+      outsideSensorRange?: string;
+    }[];
+    plotSnapshot?: string;
     /** Hands the test the setter for `deferDrawing`. */
     onready: (setDeferred: (deferred: boolean) => void) => void;
   }
@@ -34,27 +43,34 @@
     carbMarkers = [],
     bgCheckMarkers = [],
     bolusMarkers = [],
+    basalSeries = [],
+    thresholds,
     glucoseData = [
       { time: Date.now() - 10 * 60 * 1000, sgv: 110 },
       { time: Date.now() - 5 * 60 * 1000, sgv: 120 },
     ],
+    plotSnapshot,
     onready,
   }: Props = $props();
 
   createTestRealtimeStore();
 
   // svelte-ignore state_referenced_locally
-  const initialChartData = transformChartData({
-    maxBasalRate: 0,
-    maxIob: 0,
-    minIob: 0,
-    maxCob: 0,
-    thresholds: { glucoseYMax: 300 },
-    glucoseData,
-    bolusMarkers,
-    carbMarkers,
-    bgCheckMarkers,
-  });
+  const initialChartData = {
+    readAt: 0,
+    ...transformChartData({
+      maxBasalRate: Math.max(0, ...basalSeries.map((point) => point.rate)),
+      maxIob: 0,
+      minIob: 0,
+      maxCob: 0,
+      glucoseData,
+      bolusMarkers,
+      carbMarkers,
+      bgCheckMarkers,
+      basalSeries,
+      thresholds,
+    }),
+  };
 
   // svelte-ignore state_referenced_locally
   let deferred = $state(initiallyDeferred);
@@ -68,6 +84,7 @@
     {showPredictions}
     {externalPredictionData}
     {glucoseUnits}
+    {plotSnapshot}
     deferDrawing={deferred}
   />
 </div>

@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CalendarDate } from "@internationalized/date";
 import { TimeZoneUnavailableReason } from "#lib/api/index.js";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
@@ -11,6 +12,7 @@ vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
 }));
 
 import GlucoseCalendarPicker from "./GlucoseCalendarPicker.svelte";
+import { CALM_AND_PEAK, expectOneGlucoseAxis } from "#lib/test-stubs/glucose-picker.js";
 
 const NOTE = /cannot show each day's glucose trace/;
 
@@ -24,17 +26,27 @@ describe("GlucoseCalendarPicker", () => {
       months: [],
       timeZoneUnavailableReason: TimeZoneUnavailableReason.NotConfigured,
     };
-    render(GlucoseCalendarPicker);
+    await render(GlucoseCalendarPicker);
 
     await expect.element(page.getByText(NOTE)).toBeVisible();
   });
 
   it("shows no note when the punch card has no reason", async () => {
     punchCard.response = { months: [] };
-    render(GlucoseCalendarPicker);
+    await render(GlucoseCalendarPicker);
 
     await expect.element(page.getByLabelText("Next month")).toBeVisible();
     await expect.element(page.getByText(NOTE)).not.toBeInTheDocument();
+  });
+
+  it("draws every day against one glucose axis", async () => {
+    punchCard.response = CALM_AND_PEAK;
+    const { container } = await render(GlucoseCalendarPicker, {
+      value: new CalendarDate(2000, 1, 10),
+      locale: "en-US",
+    });
+
+    await expectOneGlucoseAxis(container);
   });
 
   it("fits a 360px viewport", async () => {
@@ -42,7 +54,7 @@ describe("GlucoseCalendarPicker", () => {
     const original = [window.innerWidth, window.innerHeight] as const;
     await page.viewport(360, 800);
     try {
-      const screen = render(GlucoseCalendarPicker);
+      const screen = await render(GlucoseCalendarPicker);
       await expect.element(page.getByLabelText("Next month")).toBeVisible();
 
       const box = screen.container.firstElementChild!.getBoundingClientRect();

@@ -18,9 +18,11 @@
     hasRecentHistory: boolean;
     /** Reports whether the resolved decision is to show the empty state. */
     onResolve?: (showEmptyState: boolean) => void;
+    /** Reports whether the check has finished and found a reading, so the chart stays. */
+    onChartConfirmed?: (confirmed: boolean) => void;
   }
 
-  let { recentHistoryReady, hasRecentHistory, onResolve }: Props = $props();
+  let { recentHistoryReady, hasRecentHistory, onResolve, onChartConfirmed }: Props = $props();
 
   const connectorStatusesQuery = getConnectorStatuses();
 
@@ -41,11 +43,11 @@
 
   /**
    * Whether a reading has ever arrived. Read from the realtime store's recent history and each
-   * connector's lifetime import count — never the connector health flag, which reports a freshly
-   * synced connector that fetched nothing as healthy. Note the two counts differ:
-   * <c>ConnectorStatusDto.totalEntries</c> is genuinely lifetime, whereas the data-source count
-   * from the services overview is a trailing 30-day window, so it is not used here — the realtime
-   * recent-history fetch covers an uploader-only instance instead.
+   * connector's lifetime import count — never the connector status, which says nothing about older
+   * records. Note the two counts differ: <c>ConnectorStatusDto.totalEntries</c> is genuinely
+   * lifetime, whereas the data-source count from the services overview is a trailing 30-day window,
+   * so it is not used here — the realtime recent-history fetch covers an uploader-only instance
+   * instead.
    */
   const hasEverReceivedReading = $derived(
     hasRecentHistory || connectors.some((c) => (c.totalEntries ?? 0) > 0)
@@ -62,6 +64,10 @@
   // The chart stays up until the empty state can replace it.
   $effect(() => {
     onResolve?.(showEmpty && emptyState.component !== null);
+  });
+
+  $effect(() => {
+    onChartConfirmed?.(!loading && hasEverReceivedReading);
   });
 </script>
 

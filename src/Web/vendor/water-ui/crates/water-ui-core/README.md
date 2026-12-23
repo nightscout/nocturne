@@ -166,8 +166,9 @@ while the square-metric field's differ by more than 2.5×.
   low spot at the edge drains harder than a thin film on a high spot, which is what
   varies the dried rim's weight along the boundary.
 - Stroke water is `water · coverage · (1 + 0.5 · (0.5 − h) · 2)` (never negative).
-- Deposited pigment, suspended pigment and water depth are clamped to their
-  `sim` maxima (`MAX_DEPOSITED`, `MAX_SUSPENDED`, `MAX_WATER_DEPTH`) after each pass.
+- Water depth is clamped to `MAX_WATER_DEPTH` after each pass. Pigment is not clamped:
+  every pass hands on exactly what it takes (`sim::pass_pigment_share`), so the total is
+  conserved.
 - Deviations from Curtis (collocated velocities, advected water depth, depth-weighted
   pigment diffusion, no capillary destination threshold, depth- and height-scaled edge
   drain, paper-modulated stroke water) are listed in the module doc. The stability

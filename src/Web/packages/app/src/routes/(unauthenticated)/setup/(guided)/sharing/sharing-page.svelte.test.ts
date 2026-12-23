@@ -45,8 +45,8 @@ vi.mock("$app/navigation", async (importOriginal) => ({
 vi.mock("$app/state", () => ({ page: { data: { effectivePermissions: ["*"] } } }));
 vi.mock("#lib/api/generated/setupHubs.generated.remote.js", () => ({
   getSetupHub: () =>
-    Object.assign(
-      remoteQuery(() =>
+    remoteQuery(
+      () =>
         state.hubState === undefined
           ? undefined
           : {
@@ -57,8 +57,7 @@ vi.mock("#lib/api/generated/setupHubs.generated.remote.js", () => ({
               revision: "r",
               showStrip: false,
               handover: state.handover,
-            }
-      ),
+            },
       { refresh: commands.refreshHub }
     ),
   setSetupHubItemState: commands.setState,
@@ -108,7 +107,7 @@ beforeEach(() => {
 describe("sharing guided page", () => {
   it("offers a handed-off session a sign-in in place of each way to share", async () => {
     pageState.data.isHandedOffSession = true;
-    render(SharingPage);
+    await render(SharingPage);
 
     await card("family").click();
     await card("temporary").click();
@@ -131,7 +130,7 @@ describe("sharing guided page", () => {
   });
 
   it("asks who else should see the patient's data, with a card per kind of person", async () => {
-    render(SharingPage);
+    await render(SharingPage);
 
     await expect
       .element(page.getByRole("heading", { name: "Who else can see Sam's data?" }))
@@ -143,7 +142,7 @@ describe("sharing guided page", () => {
 
   it("opens the member invite with the roles in plain words, and refreshes the hub once someone is invited", async () => {
     commands.createInvite.mockResolvedValue({ inviteUrl: "https://example.test/invite/x" });
-    render(SharingPage);
+    await render(SharingPage);
 
     await card("family").click();
     const invite = flow("family");
@@ -170,7 +169,7 @@ describe("sharing guided page", () => {
     state.roles = SEEDED_ROLES.map((r) =>
       r.slug === "clinician" || r.slug === "caretaker" ? { ...r, accessLevel: "Manage" } : r
     );
-    render(SharingPage);
+    await render(SharingPage);
 
     await card("family").click();
     const invite = flow("family");
@@ -189,7 +188,7 @@ describe("sharing guided page", () => {
         canGrant: true,
       },
     ];
-    render(SharingPage);
+    await render(SharingPage);
 
     await card("family").click();
     const invite = flow("family");
@@ -203,7 +202,7 @@ describe("sharing guided page", () => {
       code: "ABC-DEFG",
       fullUrl: "https://example.test/guest/ABC-DEFG",
     });
-    render(SharingPage);
+    await render(SharingPage);
 
     await card("temporary").click();
     await expect.element(flow("temporary").getByTestId("guest-links")).toBeVisible();
@@ -226,7 +225,7 @@ describe("sharing guided page", () => {
       };
       return { ...share, url: "https://abc.share.test" };
     });
-    render(SharingPage);
+    await render(SharingPage);
 
     await card("public").click();
     const publicFlow = flow("public");
@@ -247,7 +246,7 @@ describe("sharing guided page", () => {
   it("clears the other choices for just me, and sets the item aside", async () => {
     commands.setState.mockResolvedValue({});
     commands.goto.mockResolvedValue(undefined);
-    render(SharingPage);
+    await render(SharingPage);
 
     await card("family").click();
     await card("public").click();
@@ -271,7 +270,7 @@ describe("sharing guided page", () => {
     state.hubState = undefined;
     commands.setState.mockResolvedValue({});
     commands.goto.mockResolvedValue(undefined);
-    render(SharingPage);
+    await render(SharingPage);
 
     await card("just-me").click();
     await page.getByTestId("sharing-keep-to-me").click();
@@ -287,7 +286,7 @@ describe("sharing guided page", () => {
   it("does not set aside an item that is already done", async () => {
     state.hubState = "Done";
     commands.goto.mockResolvedValue(undefined);
-    render(SharingPage);
+    await render(SharingPage);
 
     await card("just-me").click();
     await page.getByTestId("sharing-keep-to-me").click();
@@ -304,7 +303,7 @@ describe("sharing guided page", () => {
 
     it("offers a handed-off session a sign-in in place of the owner invite", async () => {
       pageState.data.isHandedOffSession = true;
-      render(SharingPage);
+      await render(SharingPage);
 
       const handover = page.getByTestId("sharing-handover");
       await expect
@@ -314,7 +313,7 @@ describe("sharing guided page", () => {
     });
 
     it("hands it over with a single-use owner invite and says what that gives away", async () => {
-      render(SharingPage);
+      await render(SharingPage);
 
       const handover = page.getByTestId("sharing-handover");
       await expect.element(handover.getByRole("heading", { name: "Hand it over" })).toBeVisible();
@@ -330,7 +329,7 @@ describe("sharing guided page", () => {
 
     it("creates the invite, shows the link, and waits for them to accept", async () => {
       commands.createInvite.mockResolvedValue({ inviteUrl: "https://example.test/invite/x" });
-      render(SharingPage);
+      await render(SharingPage);
 
       const handover = page.getByTestId("sharing-handover");
       await handover.getByRole("button", { name: "Create Link" }).click();
@@ -345,13 +344,13 @@ describe("sharing guided page", () => {
         .toHaveValue("https://example.test/invite/x");
       await expect
         .element(page.getByTestId("sharing-handover-waiting"))
-        .toHaveTextContent("Waiting for them to accept.");
+        .toMatchTextContent("Waiting for them to accept.");
       await vi.waitFor(() => expect(refreshHub).toHaveBeenCalled());
     });
 
     it("shows the person it was handed to the usual choices, not another owner invite", async () => {
       state.handover = { callerIsHelper: false };
-      render(SharingPage);
+      await render(SharingPage);
 
       await expect.element(card("family")).toBeVisible();
       for (const id of ["temporary", "public", "just-me"])

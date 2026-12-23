@@ -65,22 +65,44 @@ export type IconNode = readonly [tag: string, attrs: Record<string, string | num
 export type PigmentRole = 'base_wash' | 'shadow' | 'accent' | 'glow';
 
 /**
- * Per-icon tuning layered over the generic closed-subpath/open-subpath
- * mapping, keyed by Lucide name. Every field is optional; an absent one keeps
- * the library default. Serialised camelCase straight onto the `iconScene`
- * wire.
+ * Per-icon tuning layered over the ink-and-wash mapping (every Lucide stroke
+ * as a brush line, then a loose pale underwash), keyed by Lucide name.
+ * Every field is optional; an absent one keeps the library default.
+ * Serialised camelCase straight onto the `iconScene` wire.
  */
 export interface IconHints {
-  /** Indices of open subpaths to close and paint as bodies (flattened order). */
+  /**
+   * Indices of subpaths (flattened order) to tint: each is closed if open and
+   * takes a stencilled second tint in `tintRole` under its line. Nothing is
+   * filled unless named here or enclosed by a larger closed shape (see `tint`).
+   */
   fill?: number[];
-  /** Multiplier on the Lucide stroke half-width for marks. 1.0 = as drawn. */
+  /** Multiplier on the Lucide stroke half-width for the lines. 1.0 dries to about the Lucide weight. */
   markRadius?: number;
-  /** Marks kept at `DetailLevel.Small` (longest first). */
+  /** Lines kept at `DetailLevel.Small` (longest first). Default: all of them. */
   smallMarks?: number;
-  /** Circles lifted out of the wet body before it glazes, in 24-grid units: `[cx, cy, r]`. */
+  /** Circles lifted out of the wet underwash, in 24-grid units: `[cx, cy, r]`. */
   holes?: [number, number, number][];
+  /** Pigment role of the underwash. Default `base_wash`. */
   bodyRole?: PigmentRole;
+  /** Pigment role of the lines. Default `shadow`. */
   markRole?: PigmentRole;
+  /** Pigment role of the second tint. Default `accent`. */
+  tintRole?: PigmentRole;
+  /** Whether the loose underwash is laid. Default `true`. */
+  wash?: boolean;
+  /** Multiplier on the underwash's size about the icon's centre. Default `1`. */
+  washScale?: number;
+  /** Whether small closed shapes enclosed by a larger one are tinted automatically. Default `true`. */
+  tint?: boolean;
+  /**
+   * Lay the lines first and flood the wash over them once they are dry: the
+   * icon is legible from the start of the reveal and the wash keeps settling
+   * to its end. `false` lays the wash first and dries it before the lines;
+   * much the same finished picture, but the sheet is dry soon after the last
+   * line. Default `true`.
+   */
+  inkFirst?: boolean;
 }
 
 /**
@@ -138,6 +160,7 @@ export interface LiveClock {
 export interface ArtworkOptions {
   /** Default: the palette the artwork is baked in (`DEFAULT_PALETTE`), else moonlight. */
   palette?: PaletteId;
+  /** Default: the engine's `DEFAULT_SEED`, which the baked assets are painted on, so live and baked show one picture. */
   seed?: number;
   /** 0..1, default 0.7: scales pigment concentration. */
   intensity?: number;
@@ -213,6 +236,8 @@ export const ARTWORK_IDS: readonly ArtworkId[] = [
 export const PALETTE_IDS: readonly PaletteId[] = ['moonlight', 'water', 'dusk', 'ember', 'moss', 'slate'];
 
 export const DEFAULT_INTENSITY = 0.7;
+/** The detail the baked stills and strips are painted at (`scripts/bake-manifest.json`). */
+export const BAKED_DETAIL: DetailLevel = 'large';
 export const DEFAULT_DURATION_MS = 3000;
 export const DEFAULT_TAIL = 0.8;
 

@@ -66,6 +66,9 @@ public class TenantRepository : ITenantRepository
             ShareTokenSetAt = tenant.ShareTokenSetAt,
         };
         lease.Context.Tenants.Add(entity);
+        // An id the caller gives may be one this transaction has just deleted (NoteInserted).
+        if (tenant.Id is null)
+            lease.Context.NoteInserted(entity.Id);
         if (tenant.DemoConfig is { } demo)
         {
             lease.Context.TenantDemoConfigs.Add(new TenantDemoConfigEntity
@@ -268,24 +271,39 @@ public class TenantRepository : ITenantRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<bool> RecordShareAccessAsync(Guid id, DateTime at, CancellationToken ct)
+    public virtual async Task<bool> RecordShareAccessAsync(Guid id, string tokenHash, DateTime at, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
         return await lease.Context.Tenants
-            .Where(t => t.Id == id)
+            .Where(t => t.Id == id && t.ShareToken == tokenHash)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.ShareLastAccessedAt, at), ct) > 0;
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The cascade takes the site's <c>team_tenant_access</c> rows, which an approval and a staff join read under the
+    /// site's team access lock and then name in the rows they insert, so the delete holds that lock
+    /// (<see cref="TeamAccessLock"/>) to its commit. A writer that read the access before waits for it, and reads it
+    /// gone. On a unit it holds the lock in the owner's transaction.
+    /// </remarks>
     public virtual async Task<bool> DeleteAsync(Guid id, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
-        var entity = await lease.Context.Tenants.FirstOrDefaultAsync(t => t.Id == id, ct);
+        var db = lease.Context;
+        return _unit is null
+            ? await db.ExecuteInTransactionAsync(token => RemoveAsync(db, id, token), ct: ct)
+            : await RemoveAsync(db, id, ct);
+    }
+
+    private async Task<bool> RemoveAsync(NocturneDbContext db, Guid id, CancellationToken ct)
+    {
+        await db.LockTeamAccessAsync(id, ct);
+        var entity = await db.Tenants.FirstOrDefaultAsync(t => t.Id == id, ct);
         if (entity is null)
             return false;
 
-        lease.Context.Tenants.Remove(entity);
-        await SaveAsync(lease.Context, ct);
+        db.Tenants.Remove(entity);
+        await SaveAsync(db, ct);
         return true;
     }
 

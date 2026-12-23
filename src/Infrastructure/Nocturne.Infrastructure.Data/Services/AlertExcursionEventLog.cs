@@ -8,6 +8,10 @@ using Nocturne.Infrastructure.Data.Extensions;
 namespace Nocturne.Infrastructure.Data.Services;
 
 /// <summary>An event of an alarm's timeline as a read returns it, its actor named.</summary>
+/// <param name="ExcursionId">The excursion the event belongs to.</param>
+/// <param name="Kind">What happened to the excursion.</param>
+/// <param name="OccurredAt">When it happened.</param>
+/// <param name="ActorKind">Who did it, as a kind of actor.</param>
 /// <param name="ActorId">
 /// The actor as <see cref="AlertActor.Id"/> names it, for matching against the receipts; never
 /// returned to a caller, since a clock face's id is its public link.
@@ -17,6 +21,9 @@ namespace Nocturne.Infrastructure.Data.Services;
 /// link's or app's grant label (an app's client name when the grant has none), the clock face's name
 /// or the credential's fingerprint; null for the public link, a Nightscout client and the system.
 /// </param>
+/// <param name="SnoozedUntil">When a snooze or its extension ends; null for any other event.</param>
+/// <param name="EndedAt">When a long gap ended the acknowledgement or mute; null while it stands, and for any other event.</param>
+/// <param name="SupersededBy">The name the rule that silenced the alarm had then; null for any other event.</param>
 public sealed record AlertExcursionEvent(
     Guid ExcursionId,
     AlertExcursionEventKind Kind,
@@ -24,7 +31,9 @@ public sealed record AlertExcursionEvent(
     AlertActorKind ActorKind,
     Guid? ActorId,
     string? ActorName,
-    DateTime? SnoozedUntil);
+    DateTime? SnoozedUntil,
+    DateTime? EndedAt = null,
+    string? SupersededBy = null);
 
 /// <summary>
 /// Thrown when a change to an alarm is made in a scope that names no one to record it as: an
@@ -104,6 +113,31 @@ public static class AlertExcursionEventLog
         }).Entity;
 
     /// <summary>
+    /// Adds the event of a silence that began at <paramref name="at"/> while <paramref name="higherRuleId"/>
+    /// was open, naming that rule as it is now, to be saved with the silence. Only a job decides a silence.
+    /// </summary>
+    public static async Task AddSupersededAsync(
+        NocturneDbContext db, Guid excursionId, DateTime at, Guid? higherRuleId, CancellationToken ct)
+    {
+        var added = AddBySystem(db, excursionId, AlertExcursionEventKind.Superseded, at);
+        added.SupersededBy = await db.AlertRules.AsNoTracking()
+            .Where(r => r.Id == higherRuleId)
+            .Select(r => r.Name)
+            .FirstOrDefaultAsync(ct);
+    }
+
+    /// <summary>Adds the event of a silence that ended at <paramref name="at"/> with the alarm still open, to be saved with it.</summary>
+    public static void AddSupersessionEnded(NocturneDbContext db, Guid excursionId, DateTime at) =>
+        AddBySystem(db, excursionId, AlertExcursionEventKind.SupersessionEnded, at);
+
+    /// <summary>The system as the scope of <paramref name="db"/> names it: the job or endpoint that ran the engine.</summary>
+    public static AlertActor SystemOf(NocturneDbContext db) => AlertActor.System(db.AuditContext?.Endpoint);
+
+    private static AlertExcursionEventEntity AddBySystem(
+        NocturneDbContext db, Guid excursionId, AlertExcursionEventKind kind, DateTime at) =>
+        Add(db, db.TenantId, excursionId, kind, SystemOf(db), at);
+
+    /// <summary>
     /// The events of <paramref name="excursionIds"/>, oldest first, read in a batch with the names of
     /// their actors.
     /// </summary>
@@ -140,7 +174,8 @@ public static class AlertExcursionEventLog
 
         return events
             .Select(e => new AlertExcursionEvent(
-                e.AlertExcursionId, e.Kind, e.OccurredAt, e.ActorKind, e.ActorId, NameOf(e), e.SnoozedUntil))
+                e.AlertExcursionId, e.Kind, e.OccurredAt, e.ActorKind, e.ActorId, NameOf(e), e.SnoozedUntil, e.EndedAt,
+                e.SupersededBy))
             .ToList();
     }
 

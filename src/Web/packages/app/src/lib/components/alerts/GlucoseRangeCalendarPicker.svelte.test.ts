@@ -1,20 +1,37 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
+const punchCard = vi.hoisted(() => ({ response: { months: [] } as unknown }));
+
 vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
-  getPunchCardData: () => remoteQuery(() => ({ months: [] })),
+  getPunchCardData: () => remoteQuery(() => punchCard.response),
 }));
 
 import GlucoseRangeCalendarPicker from "./GlucoseRangeCalendarPicker.svelte";
+import { CALM_AND_PEAK, expectOneGlucoseAxis } from "#lib/test-stubs/glucose-picker.js";
 
 describe("GlucoseRangeCalendarPicker", () => {
+  beforeEach(() => {
+    punchCard.response = { months: [] };
+  });
+
+  it("draws every day against one glucose axis", async () => {
+    punchCard.response = CALM_AND_PEAK;
+    const { container } = await render(GlucoseRangeCalendarPicker, {
+      startDate: "2000-01-10",
+      endDate: "2000-01-11",
+    });
+
+    await expectOneGlucoseAxis(container);
+  });
+
   it("fits a 360px viewport", async () => {
     const original = [window.innerWidth, window.innerHeight] as const;
     await page.viewport(360, 800);
     try {
-      const screen = render(GlucoseRangeCalendarPicker);
+      const screen = await render(GlucoseRangeCalendarPicker);
       await expect.element(page.getByLabelText("Next month")).toBeVisible();
 
       const box = screen.container.firstElementChild!.getBoundingClientRect();
@@ -27,7 +44,7 @@ describe("GlucoseRangeCalendarPicker", () => {
   });
 
   it("disables the days that would stretch a range past the cap", async () => {
-    render(GlucoseRangeCalendarPicker, {
+    await render(GlucoseRangeCalendarPicker, {
       startDate: "2000-01-10",
       endDate: "2000-01-11",
       maxDate: "2000-01-31",
@@ -42,7 +59,7 @@ describe("GlucoseRangeCalendarPicker", () => {
   });
 
   it("allows any range when there is no cap", async () => {
-    render(GlucoseRangeCalendarPicker, {
+    await render(GlucoseRangeCalendarPicker, {
       startDate: "2000-01-10",
       endDate: "2000-01-11",
       maxDate: "2000-01-31",

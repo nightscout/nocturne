@@ -10,10 +10,12 @@ namespace Nocturne.API.Services.Caching;
 /// for the glucose tables, <see cref="TenantCacheFamily.Treatments"/> for every table of
 /// <see cref="LegacyTreatmentTables.All"/> and for the <see cref="TreatmentFood"/> breakdown a carb
 /// intake is served with (<see cref="CarbFoodIndex"/>) and for the <see cref="Food"/> whose name that
-/// breakdown reads. Every state span category clears treatments, though only the categories of
+/// breakdown reads, and for the <see cref="SitePlacement"/> a device event is served with. Every state
+/// span category clears treatments, though only the categories of
 /// <see cref="LegacyTreatmentTables.StateSpanTables"/> are served as one.
 /// The five profile-scoped schedule models clear <see cref="TenantCacheFamily.ProfileVersions"/>, and
-/// <see cref="ProfileActivation"/> clears <see cref="TenantCacheFamily.ProfileActivations"/>.
+/// <see cref="ProfileActivation"/> clears <see cref="TenantCacheFamily.ProfileActivations"/>, and a
+/// <see cref="PatientRecord"/> whose timezone changed clears <see cref="TenantCacheFamily.PatientRecord"/>.
 /// </summary>
 internal sealed class LegacyReadCacheInvalidation(
     ITenantCache cache, ILogger<LegacyReadCacheInvalidation> logger) : ILegacyReadCacheInvalidation
@@ -22,6 +24,7 @@ internal sealed class LegacyReadCacheInvalidation(
         LegacyTreatmentTables.All.Select(table => table.Model)
             .Append(typeof(TreatmentFood))
             .Append(typeof(Food))
+            .Append(typeof(SitePlacement))
             .Select(model => (Model: model, Family: TenantCacheFamily.Treatments))
             .Concat(new[] { typeof(SensorGlucose), typeof(MeterGlucose), typeof(Calibration) }
                 .Select(model => (Model: model, Family: TenantCacheFamily.Entries)))
@@ -32,6 +35,7 @@ internal sealed class LegacyReadCacheInvalidation(
                 }
                 .Select(model => (Model: model, Family: TenantCacheFamily.ProfileVersions)))
             .Append((Model: typeof(ProfileActivation), Family: TenantCacheFamily.ProfileActivations))
+            .Append((Model: typeof(PatientRecord), Family: TenantCacheFamily.PatientRecord))
             .GroupBy(pair => pair.Model)
             .ToDictionary(g => g.Key, g => g.Select(pair => pair.Family).Distinct().ToArray());
 

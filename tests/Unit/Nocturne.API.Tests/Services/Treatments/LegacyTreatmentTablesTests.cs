@@ -23,6 +23,39 @@ public class LegacyTreatmentTablesTests
     }
 
     [Fact]
+    public void ByCorrelationPrecedence_HoldsEveryKeyedTableOnce()
+    {
+        var keyed = LegacyTreatmentTables.All.OfType<ILegacyKeyedTreatmentTable>().ToList();
+
+        LegacyTreatmentTables.ByCorrelationPrecedence.Should().HaveCount(keyed.Count);
+        LegacyTreatmentTables.ByCorrelationPrecedence.ToHashSet().SetEquals(keyed).Should().BeTrue();
+    }
+
+    [Fact]
+    public void ACorrelationIsTakenFromABolusBeforeABolusCalculationBeforeADeviceEvent()
+    {
+        LegacyTreatmentTables.ByCorrelationPrecedence.Select(table => table.Model).Should().Equal(
+            typeof(Bolus), typeof(CarbIntake), typeof(BGCheck), typeof(Note), typeof(BolusCalculation),
+            typeof(DeviceEvent), typeof(TempBasal), typeof(ProfileActivation));
+    }
+
+    [Fact]
+    public void AModelNoKeyedTableReadsSortsAfterEveryKeyedTable()
+    {
+        LegacyTreatmentTables.CorrelationRank(typeof(StateSpan))
+            .Should().BeGreaterThan(LegacyTreatmentTables.CorrelationRank(typeof(ProfileActivation)));
+    }
+
+    [Fact]
+    public void TheDecomposedTablesAndTheKeyedTablesHoldTheSameModels()
+    {
+        var keyed = LegacyTreatmentTables.All.OfType<ILegacyKeyedTreatmentTable>().Select(table => table.Model);
+
+        DecomposedTreatmentTables.All.Select(table => table.Model)
+            .Should().BeEquivalentTo(keyed, "a decomposed table with no keyed table is never read back as stored, and the reverse is never written");
+    }
+
+    [Fact]
     public void All_OnlyStateSpanTablesAreUnkeyed()
     {
         LegacyTreatmentTables.All.Where(table => table is not ILegacyKeyedTreatmentTable).ToHashSet()
@@ -30,10 +63,11 @@ public class LegacyTreatmentTablesTests
     }
 
     [Fact]
-    public void TheSpanBackedTreatmentCategoriesAreTheOverrideExerciseAndTemporaryTargetSpans()
+    public void TheSpanBackedTreatmentCategoriesAreTheOverrideExerciseTemporaryTargetAndLoopSuspensionSpans()
     {
         StateSpanCategories.TreatmentSpans.Should().Equal(
-            StateSpanCategory.Override, StateSpanCategory.Exercise, StateSpanCategory.TemporaryTarget);
+            StateSpanCategory.Override, StateSpanCategory.Exercise, StateSpanCategory.TemporaryTarget,
+            StateSpanCategory.LoopSuspension);
     }
 
     [Fact]
@@ -51,6 +85,7 @@ public class LegacyTreatmentTablesTests
     [InlineData(StateSpanCategory.Override, "t1", true)]
     [InlineData(StateSpanCategory.TemporaryTarget, "t1", true)]
     [InlineData(StateSpanCategory.Exercise, "t1", true)]
+    [InlineData(StateSpanCategory.LoopSuspension, "t1", true)]
     [InlineData(StateSpanCategory.Override, null, false)]
     [InlineData(StateSpanCategory.PumpMode, "t1", false)]
     public void ServesStateSpan_IsTheServedCategoriesOfSpansWrittenFromATreatment(
@@ -107,7 +142,7 @@ public class LegacyTreatmentTablesTests
             TenantId = Guid.NewGuid(),
         };
 
-        var sql = LegacyTreatmentTables.OpenStateSpansFromSource(context, "nightscout-connector").ToQueryString();
+        var sql = LegacyTreatmentTables.OpenStateSpansFromSource(context, "nightscout-connector", DateTime.UtcNow).ToQueryString();
 
         sql.Should().Contain("lower(").And.Contain("'cancelled'");
         sql.Should().NotContain("'Cancelled'");

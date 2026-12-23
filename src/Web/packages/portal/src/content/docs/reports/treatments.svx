@@ -1,12 +1,18 @@
 ---
-title: Treatment Log
+title: Treatment log
 ---
+
+<script>
+  import Screenshot from '#lib/components/docs/Screenshot.svelte';
+</script>
 
 # Treatment Log
 
-The Treatment Log answers the question "what did I record in this period?". It
+The Treatment log answers the question "what did I record in this period?". It
 lists every insulin dose, carb entry, BG check, note and device event. You can
 search the list, add records, correct them and delete them.
+
+<Screenshot id="report-treatments" />
 
 ## What it shows
 
@@ -14,7 +20,7 @@ search the list, add records, correct them and delete them.
 
 The strip at the top shows three figures for the period:
 
-- **Total Records**: the number of records, with the count for each type.
+- **Total records**: the number of records, with the count for each type.
 - **Bolus insulin**: the total bolus insulin, the number of boluses, the
   boluses per day, and the average bolus.
 - **Carbs**: the total carbs, the number of carb entries, the carbs per day,
@@ -23,22 +29,23 @@ The strip at the top shows three figures for the period:
 ### The categories
 
 The tiles under the totals filter the list by type: **All**, **Insulin**,
-**Carbs**, **BG Checks**, **Notes** and **Device Events**. Each tile shows its
-count.
+**Carbs**, **BG checks**, **Notes**, **Device events** and **Long-acting
+injection**. Each tile shows its count.
 
 ### The list
 
 The table lists the records of the period. Select a row to open the record and
-edit it.
+edit it. If a connector stored the record, a later sync does not replace the
+values that you changed.
 
 ## How to use it
 
 The report opens on the last 7 days. To log a meal that is not in the list:
 
-1. Select **Add Treatment**.
+1. Select **Add treatment**.
 2. Select **Carbs**.
 3. Enter the grams of carbs in **Carbs (g)**.
-4. Select **Create Record**. The new record shows in the list, and the totals
+4. Select **Create record**. The new record shows in the list, and the totals
    include it.
 
 To find a record:
@@ -49,7 +56,7 @@ To find a record:
 
 To delete a record, select **Delete** (the bin icon) on its row, and then
 select **Delete** to confirm. To delete more than one record, select the boxes
-at the start of the rows, and then select **Delete Selected**.
+at the start of the rows, and then select **Delete selected**.
 
 ## Good to know
 

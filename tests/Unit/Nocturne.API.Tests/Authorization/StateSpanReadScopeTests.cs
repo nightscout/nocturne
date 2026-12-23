@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -81,6 +82,49 @@ public class StateSpanReadScopeTests
     }
 
     [Fact]
+    public async Task TheList_NamesTheCategoriesItLeftOut()
+    {
+        var page = await ListAsync(null, Scope.DevicesRead, Scope.GlucoseRead);
+
+        page.OmittedCategories.Should().BeEquivalentTo(
+            Enum.GetValues<StateSpanCategory>().Except(
+            [
+                StateSpanCategory.PumpMode, StateSpanCategory.PumpConnectivity, StateSpanCategory.DataExclusion,
+            ]));
+    }
+
+    [Fact]
+    public async Task TheList_ForACallerWithEveryScope_LeftNothingOut()
+    {
+        (await ListAsync(null, Scope.DevicesRead, Scope.GlucoseRead, Scope.TreatmentsRead, Scope.TherapyRead))
+            .OmittedCategories.Should().BeEmpty();
+        (await ListAsync(null, Scope.FullAccess)).OmittedCategories.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TheList_OfOneCategory_LeftNothingOut()
+    {
+        (await ListAsync(StateSpanCategory.PumpMode, Scope.DevicesRead)).OmittedCategories.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TheList_KeepsThePageAndAddsTheLeftOutCategoriesByName()
+    {
+        var page = await ListAsync(null, Scope.DevicesRead, Scope.GlucoseRead, Scope.TreatmentsRead);
+
+        using var json = JsonDocument.Parse(JsonSerializer.Serialize(page, JsonSerializerOptions.Web));
+        json.RootElement.GetProperty("data").ValueKind.Should().Be(JsonValueKind.Array);
+        json.RootElement.GetProperty("pagination").GetProperty("limit").GetInt32().Should().Be(100);
+        json.RootElement.GetProperty("omittedCategories").EnumerateArray().Select(e => e.GetString())
+            .Should().Equal(nameof(StateSpanCategory.Profile));
+    }
+
+    private static async Task<StateSpanPage> ListAsync(StateSpanCategory? category, params string[] scopes) =>
+        (await Build(new Mock<IStateSpanService>(), scopes).GetStateSpans(category: category))
+            .Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<StateSpanPage>().Subject;
+
+    [Fact]
     public async Task TheList_RefusesACategoryTheCallerCannotRead()
     {
         var service = new Mock<IStateSpanService>(MockBehavior.Strict);
@@ -109,7 +153,7 @@ public class StateSpanReadScopeTests
     {
         var httpContext = new DefaultHttpContext();
         httpContext.Items["GrantedScopes"] = (IReadOnlySet<string>)new HashSet<string>(scopes);
-        return new StateSpansController(service.Object, Mock.Of<ISignalRBroadcastService>())
+        return new StateSpansController(service.Object)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };

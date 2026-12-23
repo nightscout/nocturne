@@ -36,6 +36,7 @@ public class EntryServiceTests
             _decomposer.Object,
             _cache.Object,
             new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
+            TimeProvider.System,
             Mock.Of<ILogger<EntryService>>());
     }
 
@@ -69,35 +70,6 @@ public class EntryServiceTests
             x => x.QueryAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    [Trait("Category", "Parity")]
-    public async Task GetEntriesAsync_WithType_CacheHit_ReturnsFromCacheWithoutCallingStore()
-    {
-        // Arrange
-        var cachedEntries = new List<Entry>
-        {
-            new() { Id = "1", Type = "sgv", Sgv = 120, Mills = 1234567890 },
-        };
-
-        _cache
-            .Setup(x => x.GetOrComputeAsync(
-                It.IsAny<EntryQuery>(),
-                It.IsAny<Func<Task<IReadOnlyList<Entry>>>>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(cachedEntries);
-
-        // Act
-        var result = await _sut.GetEntriesAsync("sgv", 10, 0, CancellationToken.None);
-
-        // Assert
-        Assert.Single(result);
-        _store.Verify(
-            x => x.QueryAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-    }
-
     #endregion
 
     #region Read — Cache Miss
@@ -247,7 +219,7 @@ public class EntryServiceTests
                 It.IsAny<Func<Task<Entry?>>>(),
                 It.IsAny<CancellationToken>()),
             Times.Once);
-        _store.Verify(x => x.GetCurrentAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _store.Verify(x => x.GetCurrentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -261,12 +233,33 @@ public class EntryServiceTests
                 It.IsAny<Func<Task<Entry?>>>(),
                 It.IsAny<CancellationToken>()))
             .Returns<Func<Task<Entry?>>, CancellationToken>((compute, _) => compute());
-        _store.Setup(x => x.GetCurrentAsync(It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        _store.Setup(x => x.GetCurrentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(stored);
 
         var result = await _sut.GetCurrentEntryAsync(CancellationToken.None);
 
         result.Should().BeSameAs(stored);
-        _store.Verify(x => x.GetCurrentAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _store.Verify(x => x.GetCurrentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task GetCurrentEntryAsync_ReadsUnderTheClockSkewBound()
+    {
+        var now = new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
+        var sut = new EntryService(
+            _store.Object,
+            _decomposer.Object,
+            _cache.Object,
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
+            new Microsoft.Extensions.Time.Testing.FakeTimeProvider(now),
+            Mock.Of<ILogger<EntryService>>());
+        _cache
+            .Setup(x => x.GetOrComputeCurrentAsync(It.IsAny<Func<Task<Entry?>>>(), It.IsAny<CancellationToken>()))
+            .Returns<Func<Task<Entry?>>, CancellationToken>((compute, _) => compute());
+
+        await sut.GetCurrentEntryAsync(CancellationToken.None);
+
+        _store.Verify(x => x.GetCurrentAsync(now.UtcDateTime.AddMinutes(5), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -574,6 +567,31 @@ public class EntryServiceTests
         decomposedAs().Should().Be(primary.ToString());
         result!.Id.Should().Be(identity);
         result.Sgv.Should().Be(125);
+    }
+
+    /// <summary>
+    /// An edit naming a group's identity that changes the type moves the named reading alone, so the
+    /// decomposer is given the id the request named, and the group's other copies keep their type.
+    /// </summary>
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData("put")]
+    [InlineData("patch")]
+    public async Task An_edit_naming_a_groups_identity_that_changes_the_type_moves_the_named_reading(string edit)
+    {
+        const string identity = "60a1b2c3d4e5f6789012345a";
+        _store.Setup(x => x.GetForEditAsync(identity, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EditedEntry(new Entry { Id = identity, Type = "sgv", Sgv = 120, Mills = 1234567890 }, Guid.CreateVersion7()));
+        var decomposedAs = CaptureDecomposedId();
+
+        var result = edit == "put"
+            ? await _sut.UpdateEntryAsync(identity, new Entry { Id = identity, Type = "mbg", Mbg = 125, Mills = 1234567890 }, CancellationToken.None)
+            : await _sut.PatchEntryAsync(
+                identity, System.Text.Json.JsonDocument.Parse("""{"type":"mbg","mbg":125}""").RootElement, CancellationToken.None);
+
+        decomposedAs().Should().Be(identity);
+        result!.Id.Should().Be(identity);
+        result.Type.Should().Be("mbg");
     }
 
     /// <summary>A PATCH sanitizes the text fields it sets as the v1 write sanitizes them, and only those.</summary>

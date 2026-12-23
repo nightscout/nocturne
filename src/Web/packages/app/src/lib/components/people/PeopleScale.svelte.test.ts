@@ -28,12 +28,11 @@ function sortKey(args: { query?: { sort?: unknown; search?: string | null } | nu
   return JSON.stringify(args.query?.search ? [sort, args.query.search] : sort);
 }
 
-vi.mock("$app/navigation", () => ({
-  goto: async () => {},
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
   replaceState: (url: string | URL) => {
     nav.address = new URL(url, nav.address.href);
   },
-  afterNavigate: () => {},
 }));
 
 vi.mock("#lib/utils/refresh-on-return.svelte.js", () => ({
@@ -301,7 +300,7 @@ async function rosterQuiet() {
   const watcher = watchRoster(ALL_CHANGES);
   const deadline = performance.now() + 30_000;
   try {
-    for (let quiet = 0; quiet < 3; ) {
+    for (let quiet = 0; quiet < 3;) {
       if (performance.now() > deadline) throw new Error("The roster kept changing for 30 seconds");
       await frame();
       quiet = watcher.drain().length === 0 && !aValuePulses() ? quiet + 1 : 0;
@@ -547,7 +546,7 @@ describe.each(RATES)("a 300-person roster at %ix CPU", (rate) => {
         [NO_SORT]: answerOf(people),
         [JSON.stringify([null, found.slug])]: answerOf([found]),
       };
-      render(PeoplePage);
+      await render(PeoplePage);
       await expect.poll(() => rows().length, { timeout: 60_000 }).toBe(PEOPLE);
       typeSearch(found.slug!);
       await expect.poll(() => slugsShown(), { timeout: 30_000 }).toEqual([found.slug]);
@@ -576,7 +575,7 @@ describe.each(RATES)("a 300-person roster at %ix CPU", (rate) => {
         [NO_SORT]: answerOf(before),
         [JSON.stringify([null, "other"])]: answerOf(after),
       };
-      render(PeoplePage);
+      await render(PeoplePage);
       await expect.poll(() => rows().length, { timeout: 60_000 }).toBe(before.length);
       await cdp().send("Emulation.setCPUThrottlingRate", { rate });
 
@@ -598,7 +597,7 @@ describe("a poll answer for a 300-person roster", () => {
   it("changes only the rows of the people whose data changed", { timeout: 120_000 }, async () => {
     const people = crowd(PEOPLE);
     overviews = { [NO_SORT]: answerOf(people) };
-    render(PeoplePage);
+    await render(PeoplePage);
     await expect.poll(() => rows().length, { timeout: 60_000 }).toBe(PEOPLE);
     await pointerOffTheRoster();
     await rosterQuiet();

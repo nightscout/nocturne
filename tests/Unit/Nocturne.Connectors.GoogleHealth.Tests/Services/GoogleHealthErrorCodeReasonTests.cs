@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using FluentAssertions;
 using Nocturne.Connectors.GoogleHealth.Services;
 using Nocturne.Core.Models.Connectors;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Connectors.GoogleHealth.Tests.Services;
@@ -103,32 +104,42 @@ public partial class GoogleHealthErrorCodeReasonTests
 
         GoogleHealthErrorCode.Detail("rate_limited", [supported, supported, "not-a-type"]).Should().Be($"rate_limited:{supported}");
         GoogleHealthErrorCode.Detail("rate_limited", null).Should().Be("rate_limited");
-        GoogleHealthErrorCode.DataTypes($"rate_limited:{supported},not-a-type,{supported}").Should().Equal(supported);
-        GoogleHealthErrorCode.DataTypes("rate_limited").Should().BeEmpty();
-        GoogleHealthErrorCode.DataTypes(null).Should().BeEmpty();
-        GoogleHealthErrorCode.DataTypes(":" + supported).Should().Equal(supported);
+    }
+
+    [Fact]
+    public void The_failed_types_are_kept_for_the_reason_they_were_stored_under()
+    {
+        var supported = GoogleHealthClient.SupportedTypes[0];
+        var kept = GoogleHealthFailedTypes.Of(
+            ConnectorSyncReason.GoogleHealthRateLimited, [supported, supported, "not-a-type"]);
+
+        GoogleHealthFailedTypes.Read(kept, ConnectorSyncReason.GoogleHealthRateLimited).Should().Equal(supported);
+        GoogleHealthFailedTypes.Read(kept, ConnectorSyncReason.GoogleHealthGoogleUnavailable).Should().BeEmpty();
+        GoogleHealthFailedTypes.Read(kept, null).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("{\"Reason\":\"ReasonANewerBuildWrote\",\"DataTypes\":[\"steps\"]}")]
+    [InlineData("{\"Reason\":\"GoogleHealthRateLimited\"}")]
+    public void Stored_types_that_do_not_read_name_none(string stored) =>
+        GoogleHealthFailedTypes.Read(
+            System.Text.Json.Nodes.JsonNode.Parse(stored), ConnectorSyncReason.GoogleHealthRateLimited).Should().BeEmpty();
+
+    [Fact]
+    public void A_failure_that_names_no_supported_type_keeps_nothing()
+    {
+        GoogleHealthFailedTypes.Of(ConnectorSyncReason.GoogleHealthRateLimited, null).Should().BeNull();
+        GoogleHealthFailedTypes.Of(ConnectorSyncReason.GoogleHealthRateLimited, ["not-a-type"]).Should().BeNull();
+        GoogleHealthFailedTypes.Read(null, ConnectorSyncReason.GoogleHealthRateLimited).Should().BeEmpty();
     }
 
     private static string SourcePath(string file) =>
         Path.Combine(SourceRoot(), "Connectors", "Nocturne.Connectors.GoogleHealth", "Services", file);
 
-    private static IEnumerable<string> SourceFiles()
-    {
-        var separator = Path.DirectorySeparatorChar;
-        return Directory.EnumerateFiles(SourceRoot(), "*.cs", SearchOption.AllDirectories)
-            .Where(file => !file.Contains($"{separator}obj{separator}") && !file.Contains($"{separator}bin{separator}"));
-    }
+    private static IEnumerable<string> SourceFiles() => RepoTree.EnumerateFiles(SourceRoot(), "*.cs");
 
-    private static string SourceRoot()
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            var path = Path.Combine(dir.FullName, "src");
-            if (Directory.Exists(Path.Combine(path, "Connectors", "Nocturne.Connectors.GoogleHealth"))) return path;
-        }
-
-        throw new DirectoryNotFoundException("the src directory");
-    }
+    private static string SourceRoot() => Path.Combine(RepoTree.Root, "src");
 
     [GeneratedRegex("\"([a-z]+(?:_[a-z0-9]+)+)\"")]
     private static partial Regex SnakeCase();

@@ -24,12 +24,45 @@
 </script>
 
 {#each marks.steps as step (step.key)}
-  <Line x1={step.x1} x2={step.x2} y1={step.y} y2={step.y} stroke={paint(step.color)} strokeWidth={2} dashArray="6 4" data-testid="report-layer-step" />
+  <Line
+    x1={step.x1}
+    x2={step.x2}
+    y1={step.y}
+    y2={step.y}
+    stroke={paint(step.color)}
+    strokeWidth={2}
+    dashArray="6 4"
+    data-testid="report-layer-step"
+  />
 {/each}
 {#each marks.risers as riser (riser.key)}
-  <Line x1={riser.x} x2={riser.x} y1={riser.y1} y2={riser.y2} stroke={paint(riser.color)} strokeWidth={1.5} dashArray="6 4" />
+  <Line
+    x1={riser.x}
+    x2={riser.x}
+    y1={riser.y1}
+    y2={riser.y2}
+    stroke={paint(riser.color)}
+    strokeWidth={1.5}
+    dashArray="6 4"
+  />
 {/each}
 {#each marks.reached as mark (mark.key)}
-  <Circle cx={mark.cx} cy={mark.cy} r={4.5} fill={paint(mark.color)} stroke={paint("var(--background)")} strokeWidth={1.5} data-testid="report-layer-reached" />
-  <Text x={mark.cx} y={mark.cy - 9} value={formatDate(mark.at)} textAnchor="middle" fontSize={10} {...text.strong} data-testid="report-layer-reached-date" />
+  <Circle
+    cx={mark.cx}
+    cy={mark.cy}
+    r={4.5}
+    fill={paint(mark.color)}
+    stroke={paint("var(--background)")}
+    strokeWidth={1.5}
+    data-testid="report-layer-reached"
+  />
+  <Text
+    x={mark.cx}
+    y={mark.cy - 9}
+    value={formatDate(mark.at)}
+    textAnchor="middle"
+    fontSize={10}
+    {...text.strong}
+    data-testid="report-layer-reached-date"
+  />
 {/each}

@@ -35,6 +35,9 @@
   import StepArtwork, { type StepArt } from "#routes/(unauthenticated)/setup/StepArtwork.svelte";
   import RecoveryCodes from "#lib/components/auth/RecoveryCodes.svelte";
   import OidcProviderButtons from "#lib/components/auth/OidcProviderButtons.svelte";
+  import { choiceKey, choiceSignInAddress } from "#lib/components/auth/provider-choice.js";
+  import { hardNavigate } from "#lib/navigation/hard-navigate.js";
+  import type { OidcProviderInfo } from "@nocturne/api-client";
   import PasskeyRegistrationForm from "#lib/components/auth/PasskeyRegistrationForm.svelte";
   import CopyButton from "#lib/components/members/CopyButton.svelte";
   import AddressComposer from "#lib/components/tenants/AddressComposer.svelte";
@@ -70,7 +73,9 @@
 
   const oidcQuery = getOidcProviders();
   const oidc = $derived(oidcQuery.current);
-  const hasOidc = $derived(oidc?.enabled && (oidc?.providers?.length ?? 0) > 0);
+  // Nocturne Relay cannot make a site's owner: an owner signs in with a passkey first.
+  const ownerProviders = $derived((oidc?.providers ?? []).filter((p) => !p.isNocturneRelay));
+  const hasOidc = $derived(oidc?.enabled && ownerProviders.length > 0);
 
   // ── Steps ─────────────────────────────────────────────────────────
   const STEPS = [
@@ -108,6 +113,8 @@
   let signedInAfterRegistration = $state(false);
 
   const signedIn = $derived(signedInAfterRegistration || (info?.signedIn ?? false));
+  /** The owner of a site keeps a way to sign in that does not go through Nocturne Relay. */
+  const needsPasskey = $derived(!signedInAfterRegistration && (info?.viewerNeedsPasskey ?? false));
 
   let qrDataUrl = $state<string | null>(null);
   $effect(() => {
@@ -195,11 +202,10 @@
     return `${resolve("/(unauthenticated)/start")}?${params.toString()}`;
   }
 
-  function signInWithProvider(providerId: string) {
+  function signInWithProvider(provider: OidcProviderInfo) {
     isRedirecting = true;
-    selectedProvider = providerId;
-    const params = new URLSearchParams({ provider: providerId, returnUrl: returnHere() });
-    window.location.href = `/api/auth/oidc/login?${params.toString()}`;
+    selectedProvider = choiceKey(provider);
+    hardNavigate(choiceSignInAddress(provider, returnHere()));
   }
 
   function next() {
@@ -221,7 +227,9 @@
   }
 
   const canGoNext = $derived(
-    step === "welcome" || (step === "address" && addressReady) || (step === "done" && !!siteAddress)
+    (step === "welcome" && !needsPasskey) ||
+      (step === "address" && addressReady) ||
+      (step === "done" && !!siteAddress)
   );
   const canGoBack = $derived(step === "address" || (step === "account" && !isWorking));
   const nextLabel = $derived(
@@ -295,12 +303,10 @@
             class="flex items-center justify-between gap-2.5 border-b px-4 py-3.5 @xl/card:px-7 @xl/card:py-5"
           >
             <span class="flex items-center gap-3 text-xs text-muted-foreground">
-              <span class="font-mono uppercase tracking-wide"
-                >Step {String(stepIndex + 1).padStart(2, "0")} / {String(STEPS.length).padStart(
-                  2,
-                  "0"
-                )}</span
-              >
+              <span class="font-mono uppercase tracking-wide">
+                Step {String(stepIndex + 1).padStart(2, "0")} /
+                {String(STEPS.length).padStart(2, "0")}
+              </span>
               <span aria-hidden="true">·</span>
               <span>{current.label}</span>
             </span>
@@ -319,9 +325,9 @@
             {#if step === "welcome"}
               <div class="flex flex-col items-center gap-4 text-center">
                 {#if info.invite?.invitedByName}
-                  <span class="rounded-full border px-3 py-1 text-sm text-muted-foreground"
-                    >{info.invite.invitedByName} invited you</span
-                  >
+                  <span class="rounded-full border px-3 py-1 text-sm text-muted-foreground">
+                    {info.invite.invitedByName} invited you
+                  </span>
                 {/if}
                 <h1
                   class="max-w-[16ch] font-brand text-3xl font-hairline leading-tight tracking-tight text-balance @lg:text-5xl"
@@ -361,6 +367,15 @@
                   </div>
                 </div>
               </dl>
+              {#if needsPasskey}
+                <p
+                  class="mx-auto mt-4 max-w-lg text-center text-sm text-muted-foreground"
+                  data-testid="needs-passkey-welcome"
+                >
+                  You sign in only through Nocturne Relay. The owner of a site must have a passkey
+                  too. Add a passkey in your account settings, then open this link again.
+                </p>
+              {/if}
               {#if info.invite?.expiresAt}
                 <p class="mt-4 text-center text-sm text-muted-foreground">
                   This link stops working on {formatNumericDate(new Date(info.invite.expiresAt))}.
@@ -410,12 +425,18 @@
                 <h1
                   class="font-brand text-3xl font-hairline leading-tight tracking-tight @lg:text-5xl"
                 >
-                  {#if signedIn}Make your <em class="not-italic font-normal">site</em>.{:else}Make
-                    your <em class="not-italic font-normal">passkey</em>.{/if}
+                  {#if signedIn}
+                    Make your <em class="not-italic font-normal">site</em>.
+                  {:else}
+                    Make your <em class="not-italic font-normal">passkey</em>.
+                  {/if}
                 </h1>
                 <p class="max-w-prose text-base text-muted-foreground">
-                  {#if signedIn}You will own the new site.{:else}Your device keeps the passkey. You
-                    use it each time you sign in to your site.{/if}
+                  {#if signedIn}
+                    You will own the new site.
+                  {:else}
+                    Your device keeps the passkey. You use it each time you sign in to your site.
+                  {/if}
                 </p>
                 <span
                   class="inline-flex items-center gap-2 rounded-full bg-muted px-3 py-1.5 font-mono text-xs"
@@ -438,12 +459,24 @@
                   {/if}
                   <Button
                     size="lg"
-                    disabled={isWorking || availability.current.state !== "available"}
+                    disabled={
+                      isWorking || needsPasskey || availability.current.state !== "available"
+                    }
                     onclick={createAsSignedIn}
                   >
                     {#if isWorking}<Loader2 class="h-4 w-4 animate-spin" />{/if}
                     Make my site
                   </Button>
+                  {#if needsPasskey}
+                    <p
+                      class="text-center text-sm text-muted-foreground"
+                      data-testid="needs-passkey"
+                    >
+                      You sign in only through Nocturne Relay. The owner of a site must have a
+                      passkey too. Add a passkey in your account settings, then open this link
+                      again.
+                    </p>
+                  {/if}
                 {:else}
                   <PasskeyRegistrationForm
                     onRegister={registerWithPasskey}
@@ -452,7 +485,7 @@
                   />
                   {#if hasOidc && oidc}
                     <OidcProviderButtons
-                      providers={oidc.providers}
+                      providers={ownerProviders}
                       disabled={isRedirecting || isWorking}
                       onLogin={signInWithProvider}
                       {isRedirecting}
@@ -499,9 +532,9 @@
               >
                 <div class="flex flex-col gap-3 p-6">
                   <span class="text-xs text-muted-foreground">Your site address</span>
-                  <span class="font-brand text-2xl font-light tracking-tight break-all"
-                    >{siteAddress}</span
-                  >
+                  <span class="font-brand text-2xl font-light tracking-tight break-all">
+                    {siteAddress}
+                  </span>
                   <div><CopyButton text={siteAddress} label="Copy your site address" /></div>
                   <ul class="mt-1 grid gap-2 text-sm">
                     <li class="flex gap-2.5">
@@ -541,8 +574,9 @@
             >
               <div>
                 {#if canGoBack}
-                  <Button variant="outline" onclick={back}><ArrowLeft class="h-4 w-4" />Back</Button
-                  >
+                  <Button variant="outline" onclick={back}>
+                    <ArrowLeft class="h-4 w-4" />Back
+                  </Button>
                 {/if}
               </div>
               <Button onclick={next} disabled={!canGoNext}>
@@ -552,9 +586,9 @@
             </div>
           {:else if step === "account" && canGoBack}
             <div class="border-t px-4 py-3.5 @xl/card:px-7 @4xl/wizard:bg-muted/40">
-              <Button variant="outline" onclick={back}
-                ><ArrowLeft class="h-4 w-4" />Change the address</Button
-              >
+              <Button variant="outline" onclick={back}>
+                <ArrowLeft class="h-4 w-4" />Change the address
+              </Button>
             </div>
           {/if}
         </section>

@@ -11,7 +11,7 @@
     type HourlyPattern,
     type HourlyPatterns,
   } from "#lib/api/index.js";
-  import { bg, bgLabel } from "#lib/utils/formatting.js";
+  import { bgLabel, bgText, fixedPercent } from "#lib/utils/formatting.js";
   import HourBandStrip from "./HourBandStrip.svelte";
   import { hourSpan } from "./hour-labels";
 
@@ -32,7 +32,7 @@
   const low = $derived(report.thresholds?.low);
   const veryLow = $derived(report.thresholds?.veryLow);
 
-  const percent = (value: number | undefined, digits = 0) => `${(value ?? 0).toFixed(digits)}%`;
+  const percent = (value: number | undefined, digits = 0) => fixedPercent(value ?? 0, digits);
 
   function excursionText(hour: HourlyPattern): string {
     switch (hour.mainExcursion) {
@@ -72,8 +72,8 @@
 {#snippet noneStandsOut(direction: "above" | "below")}
   <p class="px-4 py-3 text-sm text-muted-foreground">
     {#if comparison === HourlyComparison.CloseTogether}
-      The compared hours were all within {spread} percentage points of each other in time in range. This
-      is too close to call any of them better or worse.
+      The compared hours were all within {spread} percentage points of each other in time in range.
+      This is too close to call any of them better or worse.
     {:else if direction === "above"}
       No hour stood out on its own above the rest. The hours at that end tied with one another.
     {:else}
@@ -91,8 +91,8 @@
         <p class="font-medium">Not enough data to compare hours yet</p>
         <p class="text-sm text-muted-foreground">
           An hour is compared with the others once it has readings on at least
-          {minimumDays} different days, and at least {minimumReadings} readings in all. Try a longer date
-          range.
+          {minimumDays} different days, and at least {minimumReadings} readings in all. Try a longer
+          date range.
         </p>
       </Card.Content>
     </Card.Root>
@@ -110,7 +110,7 @@
                 {@render hourRow(
                   hour,
                   percent(hour.inRange, 1),
-                  "in range",
+                  /* @wc-include */ "in range",
                   `${percent(hour.belowRange, 1)} below, ${percent(hour.aboveRange, 1)} above range`
                 )}
               {/each}
@@ -131,7 +131,7 @@
                 {@render hourRow(
                   hour,
                   percent(hour.inRange, 1),
-                  "in range",
+                  /* @wc-include */ "in range",
                   `${excursionText(hour)}: ${percent(hour.belowRange, 1)} below, ${percent(hour.aboveRange, 1)} above`
                 )}
               {/each}
@@ -144,7 +144,9 @@
         <div class="bg-card" data-testid="most-below-hours">
           {@render column(
             "Most time below range",
-            `The hours with the largest share of readings ${low != null ? `under ${bg(low)} ${bgLabel()}` : "below range"}, among those that went below range on at least ${minimumLowDays} days.`
+            low != null
+              ? `The hours with the largest share of readings under ${bgText(low)} ${bgLabel()}, among those that went below range on at least ${minimumLowDays} days.`
+              : `The hours with the largest share of readings below range, among those that went below range on at least ${minimumLowDays} days.`
           )}
           {#if mostBelow.length > 0}
             <ol class="divide-y">
@@ -152,9 +154,9 @@
                 {@render hourRow(
                   hour,
                   percent(hour.belowRange, 1),
-                  "below range",
+                  /* @wc-include */ "below range",
                   veryLow != null
-                    ? `${percent(hour.timeInRange?.veryLow, 1)} under ${bg(veryLow)} ${bgLabel()}`
+                    ? `${percent(hour.timeInRange?.veryLow, 1)} under ${bgText(veryLow)} ${bgLabel()}`
                     : `${percent(hour.timeInRange?.veryLow, 1)} very low`
                 )}
               {/each}

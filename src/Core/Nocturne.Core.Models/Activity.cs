@@ -43,11 +43,9 @@ public class Activity : ProcessableDocumentBase
     public override int? UtcOffset { get; set; }
 
     [JsonPropertyName("type")]
-    [Sanitizable]
     public string? Type { get; set; }
 
     [JsonPropertyName("description")]
-    [Sanitizable]
     public string? Description { get; set; }
 
     /// <summary>
@@ -60,11 +58,9 @@ public class Activity : ProcessableDocumentBase
     public string? Intensity { get; set; }
 
     [JsonPropertyName("notes")]
-    [Sanitizable]
     public string? Notes { get; set; }
 
     [JsonPropertyName("enteredBy")]
-    [Sanitizable]
     public string? EnteredBy { get; set; }
 
     /// <summary>
@@ -98,7 +94,6 @@ public class Activity : ProcessableDocumentBase
     public string? EnergyUnits { get; set; }
 
     [JsonPropertyName("name")]
-    [Sanitizable]
     public string? Name { get; set; }
 
     /// <summary>

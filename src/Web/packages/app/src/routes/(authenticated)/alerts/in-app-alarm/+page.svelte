@@ -205,7 +205,8 @@
             value={volumeText}
             disabled={!canWrite || saving}
             oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-              (volumeDraft = e.currentTarget.value)}
+              (volumeDraft = e.currentTarget.value)
+            }
             onchange={() => commitVolume(config)}
           />
           <p class="text-xs text-muted-foreground">
@@ -228,9 +229,11 @@
       defaults={alarmProfiles.defaults}
       {canWrite}
       {saving}
-      loadError={alarmProfiles.defaultsError
-        ? remoteErrorMessage(alarmProfiles.defaultsError, "Unknown error")
-        : null}
+      loadError={
+        alarmProfiles.defaultsError
+          ? remoteErrorMessage(alarmProfiles.defaultsError, "Unknown error")
+          : null
+      }
       onSave={saveProfile}
     />
   {/if}

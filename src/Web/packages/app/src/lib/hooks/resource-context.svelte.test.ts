@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { flushSync } from "svelte";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import Harness from "./ContextResourceHarness.test.svelte";
 import type { ReportsParamsReturn } from "./date-params.svelte";
 
@@ -14,23 +15,16 @@ import type { ReportsParamsReturn } from "./date-params.svelte";
  * the network showed the data arriving.
  */
 describe("contextResource with dateParams", () => {
-  function setup() {
+  async function setup() {
     let current = $state<string | undefined>(undefined);
     let loading = $state(true);
     let dayCount = $state(7);
 
-    const query = {
-      get loading() {
-        return loading;
-      },
-      get error() {
-        return null;
-      },
-      get current() {
-        return current;
-      },
-      refresh() {},
-    };
+    const query = remoteQuery(() => current, {
+      loading: () => loading,
+      error: () => null,
+      refresh: () => {},
+    });
 
     const dateParams = {
       get startDate() {
@@ -44,7 +38,7 @@ describe("contextResource with dateParams", () => {
       },
     } as unknown as ReportsParamsReturn;
 
-    const screen = render(Harness, { query, dateParams });
+    const screen = await render(Harness, { query, dateParams });
 
     return {
       screen,
@@ -61,24 +55,24 @@ describe("contextResource with dateParams", () => {
   }
 
   it("surfaces the value once the query resolves", async () => {
-    const { screen, resolve } = setup();
+    const { screen, resolve } = await setup();
 
-    await expect.element(screen.getByTestId("current")).toHaveTextContent("none");
-    await expect.element(screen.getByTestId("loading")).toHaveTextContent("true");
+    await expect.element(screen.getByTestId("current")).toMatchTextContent("none");
+    await expect.element(screen.getByTestId("loading")).toMatchTextContent("true");
 
     resolve("REPORT DATA");
 
-    await expect.element(screen.getByTestId("current")).toHaveTextContent("REPORT DATA");
-    await expect.element(screen.getByTestId("loading")).toHaveTextContent("false");
+    await expect.element(screen.getByTestId("current")).toMatchTextContent("REPORT DATA");
+    await expect.element(screen.getByTestId("loading")).toMatchTextContent("false");
   });
 
   it("keeps `date` live as the selected range changes", async () => {
-    const { screen, setDayCount } = setup();
+    const { screen, setDayCount } = await setup();
 
-    await expect.element(screen.getByTestId("day-count")).toHaveTextContent("7");
+    await expect.element(screen.getByTestId("day-count")).toMatchTextContent("7");
 
     setDayCount(30);
 
-    await expect.element(screen.getByTestId("day-count")).toHaveTextContent("30");
+    await expect.element(screen.getByTestId("day-count")).toMatchTextContent("30");
   });
 });

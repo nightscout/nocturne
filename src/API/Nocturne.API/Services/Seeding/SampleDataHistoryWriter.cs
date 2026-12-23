@@ -97,7 +97,7 @@ internal sealed class SampleDataHistoryWriter(
     public async Task CompleteAsync(CancellationToken ct)
     {
         foreach (var batch in _insertedPumps.OrderBy(p => p.At).Chunk(ChunkSize))
-            await statuses.ReplayPumpModesAsync([.. batch.Select(p => p.Id)], ct);
+            await statuses.ReplayPumpModesAsync([.. batch.Select(p => p.Id)], WriteOrigin.Backfill, cancellationToken: ct);
         _insertedPumps.Clear();
     }
 

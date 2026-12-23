@@ -11,6 +11,7 @@ const { deleteInsulin, updateInsulin, createInsulin } = vi.hoisted(() => ({
 
 let insulinsCurrent: unknown[] = [];
 let catalogCurrent: unknown[] = [];
+let nameMatches: Record<string, unknown> = {};
 
 vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
   getInsulins: () => remoteQuery(() => insulinsCurrent),
@@ -21,6 +22,8 @@ vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
 
 vi.mock("#lib/api/generated/insulinCatalogs.generated.remote.js", () => ({
   getCatalog: () => remoteQuery(() => catalogCurrent),
+  getNameMatch: (params: { name: string }) =>
+    remoteQuery(() => ({ formulation: nameMatches[params.name] })),
 }));
 
 import PatientInsulinManager from "./PatientInsulinManager.svelte";
@@ -30,7 +33,25 @@ describe("PatientInsulinManager", () => {
     vi.clearAllMocks();
     insulinsCurrent = [];
     catalogCurrent = [];
+    nameMatches = {};
   });
+
+  it.each(["inline", "dialog"] as const)(
+    "deletes an insulin in the %s variant only after the reader confirms its name",
+    async (variant) => {
+      insulinsCurrent = [{ id: "i1", name: "Fiasp", insulinCategory: "RapidActing" }];
+      await render(PatientInsulinManager, { variant });
+
+      await page.getByRole("button", { name: "Delete Fiasp" }).click();
+      const confirm = page.getByRole("alertdialog");
+      await expect.element(confirm).toMatchTextContent("Fiasp");
+      expect(deleteInsulin).not.toHaveBeenCalled();
+      await confirm.getByRole("button", { name: "Delete", exact: true }).click();
+
+      expect(deleteInsulin).toHaveBeenCalledExactlyOnceWith("i1");
+      await expect.element(confirm).not.toBeInTheDocument();
+    }
+  );
 
   describe("inline variant", () => {
     it("names an insulin with no name as unknown", async () => {
@@ -45,14 +66,14 @@ describe("PatientInsulinManager", () => {
         },
         { id: "i2", name: "", insulinCategory: "LongActing", role: "Basal" },
       ];
-      render(PatientInsulinManager, { variant: "inline" });
+      await render(PatientInsulinManager, { variant: "inline" });
 
       await expect.element(page.getByText("Fiasp")).toBeVisible();
       await expect.element(page.getByText("Unknown insulin")).toBeVisible();
     });
 
     it("opens the add form with its fields and a disabled add button", async () => {
-      render(PatientInsulinManager, { variant: "inline" });
+      await render(PatientInsulinManager, { variant: "inline" });
 
       await page.getByRole("button", { name: "Add insulin" }).click();
 
@@ -64,7 +85,7 @@ describe("PatientInsulinManager", () => {
     });
 
     it("closes the add form on cancel", async () => {
-      render(PatientInsulinManager, { variant: "inline" });
+      await render(PatientInsulinManager, { variant: "inline" });
 
       await page.getByRole("button", { name: "Add insulin" }).click();
       await page.getByRole("button", { name: "Cancel" }).click();
@@ -96,7 +117,7 @@ describe("PatientInsulinManager", () => {
     ] as const)(
       "starts the %s form with no action time, peak or curve",
       async (variant, opener) => {
-        render(PatientInsulinManager, { variant });
+        await render(PatientInsulinManager, { variant });
 
         await page.getByRole("button", { name: opener }).click();
 
@@ -106,7 +127,7 @@ describe("PatientInsulinManager", () => {
     );
 
     it("saves no action time, peak or curve for an insulin the person leaves without them", async () => {
-      render(PatientInsulinManager, { variant: "dialog" });
+      await render(PatientInsulinManager, { variant: "dialog" });
 
       await page.getByRole("button", { name: "Add insulin" }).click();
       await page.getByLabelText("Brand / name").fill("Custom insulin");
@@ -121,7 +142,7 @@ describe("PatientInsulinManager", () => {
     });
 
     it("keeps them empty when the category changes with no formulation picked", async () => {
-      render(PatientInsulinManager, { variant: "dialog" });
+      await render(PatientInsulinManager, { variant: "dialog" });
 
       await page.getByRole("button", { name: "Add insulin" }).click();
       await page.getByLabelText("Category").click();
@@ -136,7 +157,7 @@ describe("PatientInsulinManager", () => {
 
     it("fills them from the formulation's own label values, and leaves empty what it has none of", async () => {
       catalogCurrent = [humalog, noLabelValues];
-      render(PatientInsulinManager, { variant: "dialog" });
+      await render(PatientInsulinManager, { variant: "dialog" });
 
       await page.getByRole("button", { name: "Add insulin" }).click();
       await page.getByLabelText("Formulation").click();
@@ -163,7 +184,7 @@ describe("PatientInsulinManager", () => {
     };
 
     it("starts empty, and an insulin with no formulation sends none", async () => {
-      render(PatientInsulinManager, { variant: "dialog" });
+      await render(PatientInsulinManager, { variant: "dialog" });
 
       await page.getByRole("button", { name: "Add insulin" }).click();
       await expect.element(page.getByLabelText("Concentration")).toHaveValue(null);
@@ -176,7 +197,7 @@ describe("PatientInsulinManager", () => {
 
     it("takes the formulation's own concentration, and sends it", async () => {
       catalogCurrent = [humalogU200];
-      render(PatientInsulinManager, { variant: "dialog" });
+      await render(PatientInsulinManager, { variant: "dialog" });
 
       await page.getByRole("button", { name: "Add insulin" }).click();
       await page.getByLabelText("Formulation").click();
@@ -190,7 +211,7 @@ describe("PatientInsulinManager", () => {
 
     it("empties again when the person clears the field", async () => {
       catalogCurrent = [humalogU200];
-      render(PatientInsulinManager, { variant: "dialog" });
+      await render(PatientInsulinManager, { variant: "dialog" });
 
       await page.getByRole("button", { name: "Add insulin" }).click();
       await page.getByLabelText("Formulation").click();
@@ -203,35 +224,379 @@ describe("PatientInsulinManager", () => {
     });
   });
 
-  describe("formulation list", () => {
-    it("adds exactly one Custom item of its own to the named formulations", async () => {
+  describe("own insulin", () => {
+    const ownLabel = "This is my own insulin, not a catalog one";
+
+    beforeEach(() => {
       catalogCurrent = [
-        {
-          id: "f1",
-          name: "Humalog",
-          category: "RapidActing",
-          concentration: 100,
-        },
-        {
-          id: "f2",
-          name: "NovoRapid",
-          category: "RapidActing",
-          concentration: 100,
-        },
+        { id: "f1", name: "Humalog", category: "RapidActing", concentration: 100 },
+        { id: "f2", name: "NovoRapid", category: "RapidActing", concentration: 100 },
       ];
-      render(PatientInsulinManager, { variant: "dialog" });
+    });
+
+    it("offers no catalog entry for a custom insulin", async () => {
+      await render(PatientInsulinManager, { variant: "dialog" });
 
       await page.getByRole("button", { name: "Add insulin" }).click();
       await page.getByLabelText("Formulation").click();
 
       await expect.element(page.getByRole("option", { name: /Humalog/ })).toBeVisible();
-      expect(page.getByRole("option", { name: /Custom/ }).elements()).toHaveLength(1);
+      expect(page.getByRole("option", { name: /Custom/ }).elements()).toHaveLength(0);
+    });
+
+    it("shows the checkbox, unchecked, on a new insulin", async () => {
+      await render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+
+      await expect.element(page.getByRole("checkbox", { name: ownLabel })).not.toBeChecked();
+    });
+
+    it("checks it for a typed new insulin with no formulation, and sends the flag", async () => {
+      await render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await page.getByLabelText("Brand / name").fill("Fiasp (diluted U10)");
+
+      await expect.element(page.getByRole("checkbox", { name: ownLabel })).toBeChecked();
+      await page.getByRole("button", { name: "Add Insulin", exact: true }).click();
+
+      await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
+      expect(createInsulin.mock.calls[0][0].isOwnInsulin).toBe(true);
+      expect(createInsulin.mock.calls[0][0].formulationId).toBeUndefined();
+    });
+
+    it("unchecks it when a formulation is picked", async () => {
+      await render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await page.getByLabelText("Brand / name").fill("Fiasp (diluted U10)");
+      await expect.element(page.getByRole("checkbox", { name: ownLabel })).toBeChecked();
+      await page.getByLabelText("Formulation").click();
+      await page.getByRole("option", { name: /Humalog/ }).click();
+
+      await expect.element(page.getByRole("checkbox", { name: ownLabel })).not.toBeChecked();
+    });
+
+    it("leaves the name locked for a formulation and editable once it is checked", async () => {
+      await render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await page.getByLabelText("Formulation").click();
+      await page.getByRole("option", { name: /Humalog/ }).click();
+      await expect.element(page.getByLabelText("Brand / name")).toHaveAttribute("readonly");
+
+      await page.getByRole("checkbox", { name: ownLabel }).click();
+
+      await expect.element(page.getByLabelText("Brand / name")).not.toHaveAttribute("readonly");
+    });
+
+    it("keeps it unchecked for a typed name once the person has unchecked it", async () => {
+      await render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await page.getByLabelText("Brand / name").fill("F");
+      await page.getByRole("checkbox", { name: ownLabel }).click();
+      await page.getByLabelText("Brand / name").fill("Fiasp");
+
+      await expect.element(page.getByRole("checkbox", { name: ownLabel })).not.toBeChecked();
+    });
+
+    it("shows an own insulin being edited as checked, with an editable name", async () => {
+      insulinsCurrent = [
+        {
+          id: "i1",
+          name: "Fiasp (diluted U10)",
+          insulinCategory: "RapidActing",
+          role: "Bolus",
+          isOwnInsulin: true,
+        },
+      ];
+      await render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Edit insulin" }).click();
+
+      await expect.element(page.getByRole("checkbox", { name: ownLabel })).toBeChecked();
+      await expect.element(page.getByLabelText("Brand / name")).not.toHaveAttribute("readonly");
+    });
+
+    it("does not check an existing insulin when its name is edited", async () => {
+      insulinsCurrent = [
+        { id: "i1", name: "Fiasp", insulinCategory: "RapidActing", role: "Bolus" },
+      ];
+      await render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Edit insulin" }).click();
+      await page.getByLabelText("Brand / name").fill("Fiasp 2");
+
+      await expect.element(page.getByRole("checkbox", { name: ownLabel })).not.toBeChecked();
+    });
+
+    it("keeps an own insulin's box ticked when its category changes, and saves the flag", async () => {
+      insulinsCurrent = [
+        {
+          id: "i1",
+          name: "Fiasp (diluted U10)",
+          insulinCategory: "RapidActing",
+          role: "Bolus",
+          isOwnInsulin: true,
+        },
+      ];
+      await render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Edit insulin" }).click();
+      await page.getByLabelText("Category").click();
+      await page
+        .getByRole("option", { name: /Long acting/ })
+        .first()
+        .click();
+      await expect.element(page.getByRole("checkbox", { name: ownLabel })).toBeChecked();
+      await page.getByLabelText("Brand / name").fill("Fiasp (diluted U10)");
+      await page.getByRole("button", { name: "Update Insulin", exact: true }).click();
+
+      await vi.waitFor(() => expect(updateInsulin).toHaveBeenCalledOnce());
+      expect(updateInsulin.mock.calls[0][0].request.isOwnInsulin).toBe(true);
+    });
+
+    it("saves an own insulin as not own once its box is unticked", async () => {
+      insulinsCurrent = [
+        {
+          id: "i1",
+          name: "Fiasp (diluted U10)",
+          insulinCategory: "RapidActing",
+          role: "Bolus",
+          isOwnInsulin: true,
+        },
+      ];
+      await render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Edit insulin" }).click();
+      await page.getByRole("checkbox", { name: ownLabel }).click();
+      await expect.element(page.getByRole("checkbox", { name: ownLabel })).not.toBeChecked();
+      await page.getByRole("button", { name: "Update Insulin", exact: true }).click();
+
+      await vi.waitFor(() => expect(updateInsulin).toHaveBeenCalledOnce());
+      expect(updateInsulin.mock.calls[0][0].request.isOwnInsulin).toBeFalsy();
+    });
+
+    it("checks it for a typed new insulin in the inline form", async () => {
+      await render(PatientInsulinManager, { variant: "inline" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await page.getByLabelText("Brand / name").fill("My mix");
+
+      await expect.element(page.getByRole("checkbox", { name: ownLabel })).toBeChecked();
+    });
+  });
+
+  describe("catalog match for a typed name", () => {
+    const ownLabel = "This is my own insulin, not a catalog one";
+    const humalog = {
+      id: "humalog",
+      name: "Humalog (Insulin Lispro)",
+      category: "RapidActing",
+      defaultDia: 4,
+      defaultPeak: 75,
+      curve: "rapid-acting",
+      concentration: 100,
+    };
+    const lantus = {
+      id: "lantus",
+      name: "Lantus (Insulin Glargine)",
+      category: "LongActing",
+      defaultDia: 24,
+      concentration: 100,
+    };
+    const offer = "This name is in the catalog as Humalog (Insulin Lispro).";
+
+    beforeEach(() => {
+      catalogCurrent = [humalog, lantus];
+      nameMatches = { Humalog: humalog, Lantus: lantus };
+    });
+
+    it("offers the formulation a typed catalog name holds", async () => {
+      await render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await page.getByLabelText("Brand / name").fill("Humalog");
+
+      await expect.element(page.getByText(offer)).toBeVisible();
+    });
+
+    it("offers nothing for a name the catalog does not hold", async () => {
+      await render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await page.getByLabelText("Brand / name").fill("Fiasp (diluted U10)");
+
+      await expect.element(page.getByRole("checkbox", { name: ownLabel })).toBeChecked();
+      await expect.element(page.getByText(/This name is in the catalog/)).not.toBeInTheDocument();
+    });
+
+    it("links the formulation and clears the own flag when the person accepts", async () => {
+      await render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await page.getByLabelText("Brand / name").fill("Humalog");
+      await page.getByRole("button", { name: "Use Humalog (Insulin Lispro)" }).click();
+
+      await expect.element(page.getByRole("checkbox", { name: ownLabel })).not.toBeChecked();
+      await expect.element(page.getByText(offer)).not.toBeInTheDocument();
+      await page.getByRole("button", { name: "Add Insulin", exact: true }).click();
+
+      await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
+      const sent = createInsulin.mock.calls[0][0];
+      expect(sent.formulationId).toBe("humalog");
+      expect(sent.insulinCategory).toBe("RapidActing");
+      expect(sent.isOwnInsulin).toBeFalsy();
+    });
+
+    it("keeps the insulin as the person's own when they decline", async () => {
+      await render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await page.getByLabelText("Brand / name").fill("Humalog");
+      await page.getByRole("button", { name: "Keep as my own" }).click();
+
+      await expect.element(page.getByText(offer)).not.toBeInTheDocument();
+      await expect.element(page.getByRole("checkbox", { name: ownLabel })).toBeChecked();
+      await page.getByRole("button", { name: "Add Insulin", exact: true }).click();
+
+      await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
+      const sent = createInsulin.mock.calls[0][0];
+      expect(sent.isOwnInsulin).toBe(true);
+      expect(sent.formulationId).toBeUndefined();
+    });
+
+    it.each([
+      ["dialog", "Add insulin", "Add Insulin"],
+      ["inline", "Add insulin", "Add insulin"],
+    ] as const)(
+      "moves the %s form to the formulation's category and role when the person accepts",
+      async (variant, opener, submit) => {
+        await render(PatientInsulinManager, { variant });
+
+        await page.getByRole("button", { name: opener }).click();
+        await page.getByLabelText("Brand / name").fill("Lantus");
+        await page.getByRole("button", { name: "Use Lantus (Insulin Glargine)" }).click();
+
+        await expect.element(page.getByLabelText("Category")).toMatchTextContent("Long acting");
+        await expect
+          .element(page.getByLabelText("Brand / name"))
+          .toHaveValue("Lantus (Insulin Glargine)");
+        await page.getByRole("button", { name: submit, exact: true }).click();
+
+        await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
+        const sent = createInsulin.mock.calls[0][0];
+        expect(sent.insulinCategory).toBe("LongActing");
+        expect(sent.role).toBe("Basal");
+        expect(sent.formulationId).toBe("lantus");
+        expect(sent.isOwnInsulin).toBeFalsy();
+      }
+    );
+
+    it("withdraws the offer when the name changes without typing", async () => {
+      await render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await page.getByLabelText("Brand / name").fill("Humalog");
+      await expect.element(page.getByText(offer)).toBeVisible();
+      await page.getByLabelText("Category").click();
+      await page
+        .getByRole("option", { name: /Long acting/ })
+        .first()
+        .click();
+
+      await expect.element(page.getByText(offer)).not.toBeInTheDocument();
+    });
+
+    it("offers it again when the person changes the name after declining", async () => {
+      nameMatches = { Humalog: humalog, "Humalog KwikPen": humalog };
+      await render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await page.getByLabelText("Brand / name").fill("Humalog");
+      await page.getByRole("button", { name: "Keep as my own" }).click();
+      await page.getByLabelText("Brand / name").fill("Humalog KwikPen");
+
+      await expect.element(page.getByText(offer)).toBeVisible();
+    });
+
+    it("offers nothing for a saved own insulin until its name is edited", async () => {
+      insulinsCurrent = [
+        {
+          id: "i1",
+          name: "Humalog",
+          insulinCategory: "RapidActing",
+          role: "Bolus",
+          isOwnInsulin: true,
+        },
+      ];
+      await render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Edit insulin" }).click();
+      await expect.element(page.getByRole("checkbox", { name: ownLabel })).toBeChecked();
+      await expect.element(page.getByText(/This name is in the catalog/)).not.toBeInTheDocument();
+
+      await page.getByLabelText("Brand / name").fill("Humalog");
+
+      await expect.element(page.getByText(offer)).toBeVisible();
+    });
+
+    it("offers the formulation in the inline form too", async () => {
+      await render(PatientInsulinManager, { variant: "inline" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await page.getByLabelText("Brand / name").fill("Humalog");
+
+      await expect.element(page.getByText(offer)).toBeVisible();
+    });
+  });
+
+  describe("usage dates", () => {
+    const reason = "The end date is before the start date.";
+
+    it("shows the reason at the end date and offers no save until it is corrected", async () => {
+      await render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      const save = page.getByRole("button", { name: "Add Insulin", exact: true });
+      const end = page.getByLabelText("End date");
+      await page.getByLabelText("Start date").fill("2026-03-10");
+      await expect.element(save).toBeEnabled();
+
+      await end.fill("2026-03-09");
+      await expect.element(page.getByText(reason)).toBeVisible();
+      await expect.element(end).toHaveAttribute("aria-invalid", "true");
+      await expect.element(end).toHaveAccessibleDescription(reason);
+      await expect.element(save).toBeDisabled();
+
+      await end.fill("2026-03-10");
+      await expect.element(page.getByText(reason)).not.toBeInTheDocument();
+      await expect.element(save).toBeEnabled();
+    });
+
+    it("opens a stored insulin that ends before it starts, and lets the person correct it", async () => {
+      insulinsCurrent = [
+        { id: "i1", name: "Fiasp", startDate: "2026-03-10", endDate: "2026-03-09" },
+      ];
+      await render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Edit insulin" }).click();
+      const save = page.getByRole("button", { name: "Update Insulin", exact: true });
+      await expect.element(page.getByLabelText("End date")).toHaveValue("2026-03-09");
+      await expect.element(page.getByText(reason)).toBeVisible();
+      await expect.element(save).toBeDisabled();
+
+      await page.getByLabelText("End date").fill("");
+      await expect.element(page.getByText(reason)).not.toBeInTheDocument();
+      await expect.element(save).toBeEnabled();
     });
   });
 
   describe("dialog variant", () => {
     it("opens an add dialog with the extended fields", async () => {
-      render(PatientInsulinManager, { variant: "dialog" });
+      await render(PatientInsulinManager, { variant: "dialog" });
 
       await expect.element(page.getByText(/No insulins added yet/)).toBeVisible();
       await page.getByRole("button", { name: "Add insulin" }).click();
@@ -257,13 +622,13 @@ describe("PatientInsulinManager", () => {
           dia: 42,
         },
       ];
-      render(PatientInsulinManager, { variant: "dialog" });
+      await render(PatientInsulinManager, { variant: "dialog" });
 
       await expect.element(page.getByText("Tresiba")).toBeVisible();
       await page.getByRole("button", { name: "Edit insulin" }).click();
       await page.getByRole("button", { name: "Update Insulin" }).click();
 
-      await expect.element(page.getByRole("alert")).toHaveTextContent("Duration is too long");
+      await expect.element(page.getByRole("alert")).toMatchTextContent("Duration is too long");
       await expect.element(page.getByRole("heading", { name: "Edit insulin" })).toBeVisible();
     });
 
@@ -279,7 +644,7 @@ describe("PatientInsulinManager", () => {
           startDate: "2026-01-15T00:00:00Z",
         },
       ];
-      render(PatientInsulinManager, { variant: "dialog" });
+      await render(PatientInsulinManager, { variant: "dialog" });
 
       await expect.element(page.getByText("Tresiba")).toBeVisible();
       await page.getByRole("button", { name: "Edit insulin" }).click();

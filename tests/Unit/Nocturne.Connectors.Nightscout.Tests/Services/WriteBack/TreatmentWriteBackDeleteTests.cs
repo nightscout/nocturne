@@ -290,7 +290,7 @@ public class TreatmentWriteBackDeleteTests
         _config.Url = url;
         var upstream = new RecordingHttpMessageHandler();
         var sink = new NightscoutTreatmentWriteBackSink(
-            new HttpClient(upstream), Loader(_config).Object, new NightscoutCircuitBreaker(), Mock.Of<ITenantAccessor>(), Mock.Of<IWriteBackSentRecords>(),
+            new HttpClient(upstream), Loader(_config).Object, new NightscoutCircuitBreaker(TimeProvider.System), Mock.Of<ITenantAccessor>(), Mock.Of<IWriteBackSentRecords>(),
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 
         var delete = () => sink.DeleteUpstreamAsync(Meal(), [Key]);
@@ -306,7 +306,7 @@ public class TreatmentWriteBackDeleteTests
         loader.Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>()))
             .ThrowsAsync(new ConnectorStoreUnavailableException("The connection broke.", new InvalidOperationException()));
         var sink = new NightscoutTreatmentWriteBackSink(
-            new HttpClient(new RecordingHttpMessageHandler()), loader.Object, new NightscoutCircuitBreaker(), Mock.Of<ITenantAccessor>(), Mock.Of<IWriteBackSentRecords>(),
+            new HttpClient(new RecordingHttpMessageHandler()), loader.Object, new NightscoutCircuitBreaker(TimeProvider.System), Mock.Of<ITenantAccessor>(), Mock.Of<IWriteBackSentRecords>(),
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 
         var delete = () => sink.DeleteUpstreamAsync(Meal(), [Key]);
@@ -323,7 +323,7 @@ public class TreatmentWriteBackDeleteTests
         loader.Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>()))
             .ThrowsAsync((Exception)Activator.CreateInstance(defect)!);
         var sink = new NightscoutTreatmentWriteBackSink(
-            new HttpClient(new RecordingHttpMessageHandler()), loader.Object, new NightscoutCircuitBreaker(), Mock.Of<ITenantAccessor>(), Mock.Of<IWriteBackSentRecords>(),
+            new HttpClient(new RecordingHttpMessageHandler()), loader.Object, new NightscoutCircuitBreaker(TimeProvider.System), Mock.Of<ITenantAccessor>(), Mock.Of<IWriteBackSentRecords>(),
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 
         var delete = () => sink.DeleteUpstreamAsync(Meal(), [Key]);

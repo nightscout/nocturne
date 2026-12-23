@@ -6,6 +6,7 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.Core.Contracts.SetupHub;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.SetupHub;
 using Xunit;
@@ -71,18 +72,18 @@ public class SetupHubControllerTests
     }
 
     [Fact]
-    public async Task SetState_MapsAnUnlistedItemTo404_AndADoneItemTo409()
+    public async Task SetState_MapsAnUnlistedItemTo404_AndLeavesADoneItemsRefusalToTheSetupFilter()
     {
         var (controller, service) = Build(Scope.FullAccess);
         service.Setup(s => s.SetStateAsync(It.IsAny<Guid?>(), SetupHubItemKey.ConnectData, SetupHubItemState.NotForMe, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new KeyNotFoundException());
         service.Setup(s => s.SetStateAsync(It.IsAny<Guid?>(), SetupHubItemKey.Devices, SetupHubItemState.NotForMe, It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException());
+            .ThrowsAsync(new ConflictRefusedException("A done item stays done."));
         var notForMe = new SetSetupHubItemStateRequest { State = SetupHubItemState.NotForMe };
 
         (await controller.SetSetupHubItemState(SetupHubItemKey.ConnectData, notForMe, CancellationToken.None))
             .Result.Should().BeOfType<NotFoundResult>();
-        (await controller.SetSetupHubItemState(SetupHubItemKey.Devices, notForMe, CancellationToken.None))
-            .Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(409);
+        var done = () => controller.SetSetupHubItemState(SetupHubItemKey.Devices, notForMe, CancellationToken.None);
+        await done.Should().ThrowAsync<ConflictRefusedException>();
     }
 }

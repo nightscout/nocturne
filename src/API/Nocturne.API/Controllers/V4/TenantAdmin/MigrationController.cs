@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
-using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Migration;
@@ -76,6 +75,7 @@ public class MigrationController : ControllerBase
     [RemoteForm]
     [ProducesResponseType(typeof(MigrationJobInfo), StatusCodes.Status202Accepted)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<MigrationJobInfo>> StartMigration(
         [FromBody] StartMigrationRequest request,
@@ -93,18 +93,24 @@ public class MigrationController : ControllerBase
             }
             if (!NightscoutAddress.TryResolve(request.NightscoutUrl, out _))
             {
-                return this.BadRequestProblem(NightscoutAddress.InvalidUrlMessage);
+                return this.ProblemWithCode(MigrationProblemCodes.UrlInvalid, NightscoutAddress.InvalidUrlMessage, StatusCodes.Status400BadRequest);
             }
         }
         else
         {
             if (string.IsNullOrEmpty(request.MongoConnectionString))
             {
-                return this.BadRequestProblem("MongoDB connection string is required for MongoDB mode");
+                return this.ProblemWithCode(
+                    MigrationProblemCodes.MongoConnectionMissing,
+                    "MongoDB connection string is required for MongoDB mode",
+                    StatusCodes.Status400BadRequest);
             }
             if (string.IsNullOrEmpty(request.MongoDatabaseName))
             {
-                return this.BadRequestProblem("MongoDB database name is required for MongoDB mode");
+                return this.ProblemWithCode(
+                    MigrationProblemCodes.MongoDatabaseMissing,
+                    "MongoDB database name is required for MongoDB mode",
+                    StatusCodes.Status400BadRequest);
             }
         }
 
@@ -114,12 +120,17 @@ public class MigrationController : ControllerBase
                 request, _tenantAccessor.Context, await HttpContext.CredentialMakerAsync(ct), ct);
             return AcceptedAtAction(nameof(GetStatus), new { jobId = jobInfo.Id }, jobInfo);
         }
-        catch (MigrationAlreadyRunningException ex)
+        catch (MemberAccessChangedException)
         {
-            return Problem(
-                detail: $"A migration is already running for this tenant (job {ex.JobId}).",
-                statusCode: 409,
-                title: "Conflict");
+            return this.CallerAccessChangedProblem();
+        }
+        catch (MigrationAlreadyRunningException)
+        {
+            return this.ProblemWithCode(
+                MigrationProblemCodes.AlreadyRunning,
+                "A migration is already running for this tenant.",
+                StatusCodes.Status409Conflict,
+                "Conflict");
         }
     }
 
@@ -133,7 +144,8 @@ public class MigrationController : ControllerBase
             : requested;
 
     private ObjectResult NightscoutUrlRequired() =>
-        this.BadRequestProblem("Nightscout URL is required for API mode");
+        this.ProblemWithCode(
+            MigrationProblemCodes.UrlMissing, "Nightscout URL is required for API mode", StatusCodes.Status400BadRequest);
 
     /// <summary>
     /// Start a migration using saved connector credentials (e.g., after Nightscout connector setup),
@@ -143,6 +155,7 @@ public class MigrationController : ControllerBase
     [RemoteCommand(Invalidates = ["GetHistory"])]
     [ProducesResponseType(typeof(MigrationJobInfo), StatusCodes.Status202Accepted)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<MigrationJobInfo>> StartFromConnector(
         string connectorName, CancellationToken ct)
@@ -153,19 +166,25 @@ public class MigrationController : ControllerBase
         var source = await NightscoutConnectorSource.ReadAsync(_connectorConfigService, connectorName, ct);
         if (source is null)
         {
-            return this.BadRequestProblem($"No saved configuration found for connector '{connectorName}'");
+            return this.ProblemWithCode(
+                MigrationProblemCodes.ConnectorNotSaved,
+                "No saved configuration found for the connector",
+                StatusCodes.Status400BadRequest);
         }
 
         var (url, apiSecret, _) = source;
 
         if (string.IsNullOrEmpty(url))
         {
-            return this.BadRequestProblem("Nightscout URL not found in connector configuration");
+            return this.ProblemWithCode(
+                MigrationProblemCodes.ConnectorNoUrl,
+                "Nightscout URL not found in connector configuration",
+                StatusCodes.Status400BadRequest);
         }
 
         if (!NightscoutAddress.TryResolve(url, out _))
         {
-            return this.BadRequestProblem(NightscoutAddress.InvalidUrlMessage);
+            return this.ProblemWithCode(MigrationProblemCodes.UrlInvalid, NightscoutAddress.InvalidUrlMessage, StatusCodes.Status400BadRequest);
         }
 
         var request = new StartMigrationRequest
@@ -182,12 +201,17 @@ public class MigrationController : ControllerBase
                 request, _tenantAccessor.Context, await HttpContext.CredentialMakerAsync(ct), ct);
             return AcceptedAtAction(nameof(GetStatus), new { jobId = jobInfo.Id }, jobInfo);
         }
-        catch (MigrationAlreadyRunningException ex)
+        catch (MemberAccessChangedException)
         {
-            return Problem(
-                detail: $"A migration is already running for this tenant (job {ex.JobId}).",
-                statusCode: 409,
-                title: "Conflict");
+            return this.CallerAccessChangedProblem();
+        }
+        catch (MigrationAlreadyRunningException)
+        {
+            return this.ProblemWithCode(
+                MigrationProblemCodes.AlreadyRunning,
+                "A migration is already running for this tenant.",
+                StatusCodes.Status409Conflict,
+                "Conflict");
         }
     }
 
@@ -258,3 +282,14 @@ public class MigrationController : ControllerBase
     }
 }
 
+/// <summary>The problem codes the migration routes answer a refused start with, which the web app words itself.</summary>
+public static class MigrationProblemCodes
+{
+    public const string UrlInvalid = "migration_url_invalid";
+    public const string UrlMissing = "migration_url_missing";
+    public const string MongoConnectionMissing = "migration_mongo_connection_missing";
+    public const string MongoDatabaseMissing = "migration_mongo_database_missing";
+    public const string ConnectorNotSaved = "migration_connector_not_saved";
+    public const string ConnectorNoUrl = "migration_connector_no_url";
+    public const string AlreadyRunning = "migration_already_running";
+}

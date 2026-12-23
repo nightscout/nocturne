@@ -53,6 +53,7 @@
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import DataSourceManageDialog from "#lib/components/connectors/DataSourceManageDialog.svelte";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { connectionStreamName } from "#lib/utils/data-source-display.svelte.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { toast } from "svelte-sonner";
   import type { SyncRequestInput } from "@nocturne/api-client/schemas";
@@ -62,6 +63,8 @@
   import { canChangeTenantSettings } from "#lib/authorization/tenant-settings.js";
   import { canSetUpConnectors } from "#lib/authorization/connector-setup.js";
   import { page } from "$app/state";
+  import { replaceState } from "$app/navigation";
+  import { withoutQueryParam } from "#lib/navigation/query-param.js";
   import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import { resolve } from "$app/paths";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
@@ -114,9 +117,14 @@
     loadError !== null && connectionsQuery?.error !== dismissedLoadError
   );
 
+  /**
+   * A quiet connector still syncs, so it stays in the list; a quiet app or token is one nobody uses
+   * now.
+   */
   function isNotInUse(connection: Connection): boolean {
     return (
-      connection.status === ConnectionStatus.Quiet ||
+      (connection.status === ConnectionStatus.Quiet &&
+        connection.kind !== ConnectionKind.Connector) ||
       connection.status === ConnectionStatus.Disabled ||
       connection.status === ConnectionStatus.Revoked
     );
@@ -333,6 +341,20 @@
     showSetupDialog = true;
   }
 
+  // A link to /settings/connectors?connect=<app id>, as the docs and guides give, opens that
+  // app's setup. The parameter is dropped, so a reload or Back does not open it again.
+  $effect(() => {
+    const wanted = page.url.searchParams.get("connect");
+    const apps = servicesOverview?.uploaderApps;
+    if (!wanted || !apps) return;
+    const url = withoutQueryParam(page.url, "connect");
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL minus one param, already resolved
+    if (url) replaceState(url, {});
+    const app = apps.find((candidate) => candidate.id === wanted);
+    if (app && !handedOff) openUploaderSetup(app);
+    else showAddDialog = true;
+  });
+
   async function runManualSync(connectorIds: string[], request: SyncRequestInput) {
     if (isManualSyncing) return;
 
@@ -364,7 +386,8 @@
       manualSyncRefusals = refusals;
       manualSyncResults = results;
 
-      if (Object.values(results).some((r) => r.success)) {
+      const storedAny = (r: SyncResult) => Object.values(r.itemsSynced ?? {}).some((n) => n);
+      if (Object.values(results).some((r) => r.success || storedAny(r))) {
         await refreshAll();
       }
     } finally {
@@ -535,9 +558,11 @@
           <EmptyState
             art="plug"
             title="No connections"
-            body={canSetUp
-              ? "Add an app or a cloud account to send data to Nocturne."
-              : "Add an app to send data to Nocturne."}
+            body={
+              canSetUp
+                ? "Add an app or a cloud account to send data to Nocturne."
+                : "Add an app to send data to Nocturne."
+            }
           />
         {:else}
           {#if listedConnections.length > 0 || googleHealthConnection}
@@ -612,7 +637,9 @@
             </Collapsible.Trigger>
             <Collapsible.Content>
               <ul class="mt-3 divide-y border-y">
-                {#each otherSources as stream (`${stream.key}|${stream.dataSource ?? ""}|${stream.device ?? ""}`)}
+                {#each
+                  otherSources as stream (`${stream.key}|${stream.dataSource ?? ""}|${stream.device ?? ""}`)
+                }
                   {@const canDelete = canManage && stream.canDelete === true}
                   <li>
                     <Item variant="row" onclick={canDelete ? () => openStream(stream) : undefined}>
@@ -624,14 +651,14 @@
                       </span>
                       <span class="min-w-0 flex-1 space-y-0.5">
                         <span class="block truncate font-medium">
-                          {stream.device ?? stream.name ?? stream.key}
+                          {connectionStreamName(stream)}
                         </span>
                         <span
                           class="flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-muted-foreground"
                         >
                           <span>
-                            {plural(stream.totalRecords ?? 0, ["# record", "# records"])} in the last
-                            {windowDays} days
+                            {plural(stream.totalRecords ?? 0, ["# record", "# records"])} in the
+                            last {windowDays} days
                           </span>
                           <ConnectionTime label="Last record" at={stream.lastRecordAt} />
                         </span>
@@ -672,13 +699,15 @@
   uploaderApps={servicesOverview ? (servicesOverview.uploaderApps ?? []) : undefined}
   connectors={unconfiguredConnectors}
   listFailed={servicesFailed}
-  googleHealth={googleHealthOffered && !googleHealthConnection
-    ? {
-        status: googleHealth,
-        loading: googleHealthLoading,
-        failed: googleHealthFailed,
-      }
-    : null}
+  googleHealth={
+    googleHealthOffered && !googleHealthConnection
+      ? {
+          status: googleHealth,
+          loading: googleHealthLoading,
+          failed: googleHealthFailed,
+        }
+      : null
+  }
   baseUrl={servicesOverview?.apiEndpoint?.baseUrl}
   onSelectUploader={openUploaderSetup}
   onCreateToken={() => {
@@ -710,12 +739,14 @@
   supportsManualSync={selectedConnectorCapabilities?.supportsManualSync ?? true}
   signInRequired={handedOff}
   onQuickSync={triggerQuickSync}
-  onConnectorDetails={selectedConnectorStatus
-    ? () => {
-        showDetailDialog = false;
-        showConnectorDialog = true;
-      }
-    : undefined}
+  onConnectorDetails={
+    selectedConnectorStatus
+      ? () => {
+          showDetailDialog = false;
+          showConnectorDialog = true;
+        }
+      : undefined
+  }
   onDeleteStream={openStream}
 />
 

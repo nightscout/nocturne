@@ -9,6 +9,8 @@ using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Authorization;
 using Nocturne.API.Services.Alerts;
+using Nocturne.API.Services.Alerts.Providers;
+using Nocturne.Core.Contracts.Multitenancy;
 
 namespace Nocturne.API.Controllers.V4.Monitoring;
 
@@ -34,16 +36,69 @@ public class TenantAlertSettingsController : ControllerBase
 {
     private readonly ITenantAlertSettingsRepository _settings;
     private readonly IDoNotDisturbNow _doNotDisturb;
+    private readonly IRelayFallbackChannels _fallbackChannels;
+    private readonly ITenantMembershipRepository _members;
+    private readonly ITenantAccessor _tenant;
     private readonly TimeProvider _timeProvider;
 
     public TenantAlertSettingsController(
         ITenantAlertSettingsRepository settings,
         IDoNotDisturbNow doNotDisturb,
+        IRelayFallbackChannels fallbackChannels,
+        ITenantMembershipRepository members,
+        ITenantAccessor tenant,
         TimeProvider timeProvider)
     {
         _settings = settings;
         _doNotDisturb = doNotDisturb;
+        _fallbackChannels = fallbackChannels;
+        _members = members;
+        _tenant = tenant;
         _timeProvider = timeProvider;
+    }
+
+    /// <summary>
+    /// The channels an alert goes to when a channel on Nocturne Relay cannot deliver it. The
+    /// in-app notifications of the site's owners get it as well, whatever is set.
+    /// </summary>
+    [HttpGet("relay-fallback")]
+    [RequireScope(Scope.AlertsRead)]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(RelayFallbackChannelsResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<RelayFallbackChannelsResponse>> GetRelayFallback(CancellationToken ct) =>
+        Ok(new RelayFallbackChannelsResponse
+        {
+            Channels = [.. (await _fallbackChannels.ReadAsync(ct)).Select(RelayFallbackChannelDto.From)],
+            AllowedChannelTypes = [.. RelayFallbackChannel.Allowed],
+            ThroughWebAppChannelTypes = [.. RelayFallbackChannel.Allowed.Where(ChatBotProvider.SupportedChannelTypes.Contains)],
+        });
+
+    /// <summary>
+    /// Replace the channels an alert goes to when a channel on Nocturne Relay cannot deliver it. An
+    /// in-app channel names a member of the site.
+    /// </summary>
+    [HttpPut("relay-fallback")]
+    [RequireScope(Scope.AlertsReadWrite)]
+    [RemoteCommand(Invalidates = ["GetRelayFallback"])]
+    [ErrorEnvelope]
+    [ProducesResponseType(typeof(RelayFallbackChannelsResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<RelayFallbackChannelsResponse>> UpdateRelayFallback(
+        [FromBody] UpdateRelayFallbackChannelsRequest request, CancellationToken ct)
+    {
+        if (request.Channels.Any(c => c.ChannelType == ChannelType.InApp))
+        {
+            var live = (await _members.ListLivePeopleAsync(_tenant.TenantId, _timeProvider.GetUtcNow().UtcDateTime, ct))
+                .Select(m => m.SubjectId)
+                .ToHashSet();
+            if (request.Channels.Any(c => c.ChannelType == ChannelType.InApp
+                                          && (!Guid.TryParse(c.Destination, out var subject) || !live.Contains(subject))))
+                return this.BadRequestProblem("An in-app fallback goes to a member of this site.");
+        }
+
+        await _fallbackChannels.SaveAsync(
+            [.. request.Channels.Select(c => new RelayFallbackChannel(c.ChannelType, c.Destination.Trim()))], ct);
+        return await GetRelayFallback(ct);
     }
 
     /// <summary>
@@ -174,6 +229,36 @@ public class UpdateTenantAlertSettingsRequest
     public bool DndScheduleEnabled { get; set; }
     public TimeOnly? DndScheduleStart { get; set; }
     public TimeOnly? DndScheduleEnd { get; set; }
+}
+
+public class RelayFallbackChannelDto
+{
+    public ChannelType ChannelType { get; set; }
+
+    /// <summary>A member's subject id for <c>in_app</c>, a URL for a webhook, an email address, or a chat channel.</summary>
+    public string Destination { get; set; } = string.Empty;
+
+    internal static RelayFallbackChannelDto From(RelayFallbackChannel channel) =>
+        new() { ChannelType = channel.ChannelType, Destination = channel.Destination };
+}
+
+public class RelayFallbackChannelsResponse
+{
+    public List<RelayFallbackChannelDto> Channels { get; set; } = [];
+
+    /// <summary>The kinds of channel a fallback may use.</summary>
+    public List<ChannelType> AllowedChannelTypes { get; set; } = [];
+
+    /// <summary>
+    /// The allowed kinds this server sends through its web app, which may fail together with a
+    /// send through the relay.
+    /// </summary>
+    public List<ChannelType> ThroughWebAppChannelTypes { get; set; } = [];
+}
+
+public class UpdateRelayFallbackChannelsRequest
+{
+    public List<RelayFallbackChannelDto> Channels { get; set; } = [];
 }
 
 #endregion

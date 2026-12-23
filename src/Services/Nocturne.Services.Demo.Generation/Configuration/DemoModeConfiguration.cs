@@ -1,3 +1,5 @@
+using Nocturne.Services.Demo.Services;
+
 namespace Nocturne.Services.Demo.Configuration;
 
 /// <summary>
@@ -51,7 +53,7 @@ public class DemoModeConfiguration
     /// <summary>
     /// Device identifier for demo entries.
     /// </summary>
-    public string Device { get; set; } = "demo-cgm";
+    public string Device { get; set; } = DemoCoverageSeeds.PrimaryCgmSerial;
 
     /// <summary>
     /// Number of days of historical data the demo host is seeded with. The clinic's people hold

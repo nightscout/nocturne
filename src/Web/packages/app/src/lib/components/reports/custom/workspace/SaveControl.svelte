@@ -93,9 +93,9 @@
 </script>
 
 {#if blocked && showReason}
-  <span class="max-w-72 text-xs text-muted-foreground" id="{id}-blocked" data-testid="save-blocked"
-    >{blocked}</span
-  >
+  <span class="max-w-72 text-xs text-muted-foreground" id="{id}-blocked" data-testid="save-blocked">
+    {blocked}
+  </span>
 {/if}
 <Popover.Root bind:open>
   <Popover.Trigger disabled={disabled || blocked !== null}>

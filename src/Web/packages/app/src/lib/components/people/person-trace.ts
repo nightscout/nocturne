@@ -1,39 +1,25 @@
 import type { TenantOverviewPoint, TenantOverviewThresholds } from "@nocturne/api-client";
+import type { SparklineEntry } from "#lib/components/calendar/sparkline-entry.js";
 
-const Y_HEADROOM = 1.05;
-
-export interface TracePoint {
-  mills: number;
-  mgdl: number;
-}
-
-export function tracePoints(points: TenantOverviewPoint[] | undefined): TracePoint[] {
+export function tracePoints(points: TenantOverviewPoint[] | undefined): SparklineEntry[] {
   return (points ?? []).flatMap((point) =>
     point.timestamp && point.mgdl != null
-      ? [{ mills: new Date(point.timestamp).getTime(), mgdl: point.mgdl }]
+      ? [
+          {
+            mills: new Date(point.timestamp).getTime(),
+            mgdl: point.mgdl,
+            startsRun: point.startsRun,
+          },
+        ]
       : []
   );
 }
 
-/**
- * The ceiling of a trace: the highest of the urgent-high cut and the highest reading, with
- * headroom, so no reading is clipped. Null when there are no readings.
- */
-export function traceYMax(urgentHigh: number | undefined, points: TracePoint[]): number | null {
-  if (points.length === 0) return null;
-  const highest = Math.max(urgentHigh ?? 0, ...points.map((point) => point.mgdl));
-  return highest > 0 ? highest * Y_HEADROOM : null;
-}
-
-export function traceThresholds(
-  thresholds: TenantOverviewThresholds | undefined,
-  points: TracePoint[]
-) {
+export function traceThresholds(thresholds: TenantOverviewThresholds | undefined) {
   return {
     veryLow: thresholds?.urgentLow,
     low: thresholds?.low,
     high: thresholds?.high,
     veryHigh: thresholds?.urgentHigh,
-    glucoseYMax: traceYMax(thresholds?.urgentHigh, points) ?? undefined,
   };
 }

@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Services.Alerts;
+using Nocturne.API.Tests.Services.Relay;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
@@ -84,9 +85,10 @@ public class AlertRulesControllerLowCoverageTests
         }
 
         return new AlertRulesController(
+            TestRelayGate.Off,
             new TestNocturneDbContextFactory(db),
             new TenantMembershipRepository(new TestNocturneDbContextFactory(db), AccountLinkRoutes.Off),
-            new SubjectRepository(new TestNocturneDbContextFactory(db), AccountLinkRoutes.Off),
+            new SubjectRepository(new TestNocturneDbContextFactory(db), AccountLinkRoutes.Off, time: TimeProvider.System),
             new AlertRepository(new TestNocturneDbContextFactory(db)),
             new AlertRuleRepository(new TestNocturneDbContextFactory(db), TimeProvider.System),
             SettableTenantAccessor.Resolved(db.TenantId),
@@ -159,7 +161,7 @@ public class AlertRulesControllerLowCoverageTests
         var low = Rule("Low");
         var controller = Create(low);
 
-        var result = await controller.ToggleRule(low.Id, CancellationToken.None);
+        var result = await controller.SetRuleEnabled(low.Id, new() { Enabled = false }, CancellationToken.None);
 
         result.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<AlertRuleResponse>()

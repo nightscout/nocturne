@@ -86,9 +86,16 @@ const continueButton = () => page.getByRole("button", { name: "Continue" });
 const skipButton = () => page.getByRole("button", { name: "Skip for now" });
 
 async function renderAtPath() {
-  render(SetupPage);
+  await render(SetupPage);
   await skipButton().click();
   await expect.element(freshCard()).toBeVisible();
+}
+
+/** The step's own artwork: the choice cards' wash artwork is never given an autoplay. */
+async function stepArtwork() {
+  const find = () => document.querySelector('[data-testid="artwork"][data-autoplay]');
+  await vi.waitFor(() => expect(find()).not.toBeNull());
+  return page.elementLocator(find()!);
 }
 
 const sendingCopy = () => page.getByText(/Choose a cloud service/);
@@ -115,22 +122,20 @@ beforeEach(async () => {
 
 describe("setup who-for step", () => {
   it("asks who Nocturne is for first, as a named radio group", async () => {
-    render(SetupPage);
+    await render(SetupPage);
 
     const group = page.getByRole("radiogroup", { name: /Who is Nocturne for/ });
     await expect.element(group).toBeVisible();
     expect(group.getByRole("radio").elements()).toHaveLength(3);
     await expect.element(page.getByText("Step 1 of 6")).toBeVisible();
-    await expect
-      .element(page.getByTestId("artwork"))
-      .toHaveAttribute("data-artwork", "people-group");
+    await expect.element(await stepArtwork()).toHaveAttribute("data-artwork", "people-group");
   });
 
   it("paints the step's artwork inside the card, and folds the step list away on a phone", async () => {
     await page.viewport(360, 800);
-    render(SetupPage);
+    await render(SetupPage);
 
-    await expect.element(page.getByTestId("artwork")).toBeVisible();
+    await expect.element(await stepArtwork()).toBeVisible();
     expect(document.querySelector("section [data-testid=artwork]")).not.toBeNull();
     await expect
       .element(page.getByRole("button", { name: "Finish", exact: true }))
@@ -139,7 +144,7 @@ describe("setup who-for step", () => {
   });
 
   it("asks the patient's name only for someone else", async () => {
-    render(SetupPage);
+    await render(SetupPage);
     const name = page.getByLabelText("What is their name?");
 
     await page.getByRole("radio", { name: /^Me/ }).click();
@@ -156,7 +161,7 @@ describe("setup who-for step", () => {
     ["Someone I care for", "Caregiver"],
     ["setting it up for someone else", "Helper"],
   ])("saves %s with the name and speaks of them by it", async (label, value) => {
-    render(SetupPage);
+    await render(SetupPage);
 
     await page.getByRole("radio", { name: new RegExp(label) }).click();
     await page.getByLabelText("What is their name?").fill(" Sam ");
@@ -164,34 +169,34 @@ describe("setup who-for step", () => {
 
     expect(relationship.set).toHaveBeenCalledWith({ relationship: value, patientName: "Sam" });
     await skipToDataSource();
-    await expect.element(sendingCopy()).toHaveTextContent(/sending Sam's glucose/);
+    await expect.element(sendingCopy()).toMatchTextContent(/sending Sam's glucose/);
   });
 
   it("speaks to the patient when it is for me", async () => {
-    render(SetupPage);
+    await render(SetupPage);
 
     await page.getByRole("radio", { name: /^Me/ }).click();
     await continueButton().click();
 
     expect(relationship.set).toHaveBeenCalledWith({ relationship: "Self", patientName: undefined });
     await skipToDataSource();
-    await expect.element(sendingCopy()).toHaveTextContent(/sending your glucose/);
+    await expect.element(sendingCopy()).toMatchTextContent(/sending your glucose/);
   });
 
   it("stays neutral and saves nothing when skipped", async () => {
-    render(SetupPage);
+    await render(SetupPage);
 
     await page.getByRole("radio", { name: /Someone I care for/ }).click();
     await skipButton().click();
     await skipToDataSource();
 
     expect(relationship.set).not.toHaveBeenCalled();
-    await expect.element(sendingCopy()).toHaveTextContent(/sending the glucose/);
+    await expect.element(sendingCopy()).toMatchTextContent(/sending the glucose/);
   });
 
   it("keeps the tenant's earlier answer", async () => {
     relationship.stored = { relationship: "Caregiver", patientName: "Sam" };
-    render(SetupPage);
+    await render(SetupPage);
 
     await expect
       .element(page.getByRole("radio", { name: /Someone I care for/ }))
@@ -201,7 +206,7 @@ describe("setup who-for step", () => {
 
   it("saves a changed name under the stored answer", async () => {
     relationship.stored = { relationship: "Caregiver", patientName: "Sam" };
-    render(SetupPage);
+    await render(SetupPage);
 
     await page.getByLabelText("What is their name?").fill("Alex");
     await continueButton().click();
@@ -217,7 +222,7 @@ describe("setup who-for step", () => {
 
   it("does not save the stored answer again", async () => {
     relationship.stored = { relationship: "Helper", patientName: "Sam" };
-    render(SetupPage);
+    await render(SetupPage);
 
     await expect.element(page.getByLabelText("What is their name?")).toHaveValue("Sam");
     await continueButton().click();
@@ -228,7 +233,7 @@ describe("setup who-for step", () => {
 
   it("stays on the step when the answer cannot be saved", async () => {
     relationship.set.mockRejectedValueOnce(new Error("boom"));
-    render(SetupPage);
+    await render(SetupPage);
 
     await page.getByRole("radio", { name: /^Me/ }).click();
     await continueButton().click();
@@ -293,7 +298,7 @@ describe("setup chrome", () => {
   beforeEach(() => markSetupComplete.mockClear());
 
   it("follows the person's theme instead of forcing dark", async () => {
-    const { container } = render(SetupPage);
+    const { container } = await render(SetupPage);
 
     await skipButton().click();
     await expect.element(freshCard()).toBeVisible();
@@ -303,22 +308,24 @@ describe("setup chrome", () => {
   it("shows each step's artwork beside it", async () => {
     await renderAtPath();
 
-    const artwork = page.getByTestId("artwork");
-    await expect.element(artwork).toHaveAttribute("data-artwork", "crescent-moon");
+    await vi.waitFor(() =>
+      expect(document.querySelector("[data-choice-wash] [data-testid=artwork]")).not.toBeNull()
+    );
+    await expect.element(await stepArtwork()).toHaveAttribute("data-artwork", "crescent-moon");
 
     await continueButton().click();
 
-    await expect.element(artwork).toHaveAttribute("data-artwork", "world-globe");
+    await expect.element(await stepArtwork()).toHaveAttribute("data-artwork", "world-globe");
 
     await skipButton().click();
 
-    await expect.element(artwork).toHaveAttribute("data-artwork", "plug");
+    await expect.element(await stepArtwork()).toHaveAttribute("data-artwork", "plug");
   });
 
   // Leaving marks onboarding complete on the server, but nothing past the
   // steps actually finished is set up, so the control must not say otherwise.
   it("offers an exit that claims nothing was saved", async () => {
-    render(SetupPage);
+    await render(SetupPage);
 
     await expect.element(page.getByRole("button", { name: /Save/ })).not.toBeInTheDocument();
     await page.getByRole("button", { name: "Exit setup" }).click();
@@ -396,10 +403,23 @@ describe("setup import step", () => {
     await expect.poll(() => vi.mocked(goto).mock.calls.at(-1)?.[0]).toBe("/setup");
   });
 
-  it("words a refused start as a connection that isn't saved", async () => {
+  it.each([
+    ["migration_connector_not_saved", "Your Nightscout connection is not saved yet."],
+    [
+      "migration_connector_no_url",
+      "Your Nightscout connection has no URL. Enter it in the connection settings.",
+    ],
+    ["migration_url_invalid", "The Nightscout URL must start with http:// or https://."],
+    ["migration_already_running", "An import is already running. Wait for it to finish."],
+    [undefined, "Could not start the import. Try again."],
+    ["not_a_known_code", "Could not start the import. Try again."],
+  ])("words a refused start by its code (%s)", async (code, sentence) => {
     vi.mocked(startFromConnector).mockRejectedValueOnce({
       status: 400,
-      body: { message: "Nightscout URL not found in connector configuration" },
+      body: {
+        message: "Could not connect to mongodb://owner:hunter2@db.example/ns",
+        ...(code ? { code } : {}),
+      },
     });
     await renderAtPath();
     await migrationCard().click();
@@ -409,9 +429,8 @@ describe("setup import step", () => {
     await skipButton().click();
 
     await expect.element(page.getByText("Step 5 of 6")).toBeVisible();
-    await expect
-      .element(page.getByTestId("start-error"))
-      .toHaveTextContent("Your Nightscout connection is not saved yet.");
+    await expect.element(page.getByTestId("start-error")).toMatchTextContent(sentence);
+    await expect.element(page.getByText(/hunter2/)).not.toBeInTheDocument();
   });
 });
 
@@ -440,10 +459,10 @@ describe("setup units step", () => {
     await expect.element(page.getByText("Step 3 of 6")).toBeVisible();
     await expect.element(mmolCard()).toHaveAttribute("aria-checked", "true");
     await expect.element(mgdlCard()).toHaveAttribute("aria-checked", "false");
-    await expect.element(mmolCard()).toHaveTextContent(/6\.1\s*mmol\/L/);
-    await expect.element(mmolCard()).toHaveTextContent(/3\.9–10\.0 mmol\/L/);
-    await expect.element(mgdlCard()).toHaveTextContent(/110\s*mg\/dL/);
-    await expect.element(mgdlCard()).toHaveTextContent(/70–180 mg\/dL/);
+    await expect.element(mmolCard()).toMatchTextContent(/6\.1\s*mmol\/L/);
+    await expect.element(mmolCard()).toMatchTextContent(/3\.9–10\.0 mmol\/L/);
+    await expect.element(mgdlCard()).toMatchTextContent(/110\s*mg\/dL/);
+    await expect.element(mgdlCard()).toMatchTextContent(/70–180 mg\/dL/);
     expect(unitsAnswer.asked).toContainEqual({ locale: navigator.language, fromNightscout: false });
   });
 
@@ -462,7 +481,7 @@ describe("setup units step", () => {
     await reachUnits();
 
     await expect.element(page.getByText(/Detected from this device/)).toBeVisible();
-    await expect.element(page.getByRole("combobox")).toHaveTextContent(browserZone);
+    await expect.element(page.getByRole("combobox")).toMatchTextContent(browserZone);
   });
 
   it("saves the chosen units and timezone and shows the app in them", async () => {
@@ -564,8 +583,8 @@ describe("setup units step", () => {
     await reachUnitsFromNightscout();
 
     const mismatch = page.getByTestId("profile-units-mismatch");
-    await expect.element(mismatch).toHaveTextContent(/Your Nightscout profile uses mmol\/L/);
-    await expect.element(mismatch).toHaveTextContent(/you have chosen mg\/dL/);
+    await expect.element(mismatch).toMatchTextContent(/Your Nightscout profile uses mmol\/L/);
+    await expect.element(mismatch).toMatchTextContent(/you have chosen mg\/dL/);
 
     await mmolCard().click();
 

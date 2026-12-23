@@ -9,6 +9,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Services;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Outbound;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
@@ -68,15 +69,15 @@ public class GlookoRegionLookupTests
     [Fact]
     public async Task Auto_LookupFinallyRefused_IsNotSignedInOnAGuessAndNamesTheRefusal()
     {
-        const string reason = "Nocturne will not send requests to that address.";
-        var handler = new SignInHandler(() => throw new OutboundRefusedException(reason, isFinal: true));
+        var handler = new SignInHandler(
+            () => throw new OutboundRefusedException("Nocturne will not send requests to that address.", isFinal: true));
         var provider = Provider(handler);
 
         var token = await provider.GetValidTokenAsync(Config(GlookoConstants.RegionAuto));
 
         token.Should().BeNull();
         handler.SignIns.Should().BeEmpty("a lookup that will never be sent is not a reason to guess a region");
-        provider.SignInFailureReason.Should().Be(reason);
+        provider.SignInFailureReason.Should().Be(ConnectorSyncReason.RequestRefused);
     }
 
     [Fact]
@@ -95,11 +96,11 @@ public class GlookoRegionLookupTests
     }
 
     /// <summary>
-    /// A configured region that refuses the sign-in asks the lookup once. The refusal stands, and
-    /// names the region the lookup gives: the sign-in is neither sent again nor moved to another server.
+    /// A configured region that refuses the sign-in asks the lookup once. A lookup that gives another
+    /// region makes the refusal a wrong server: the sign-in is neither sent again nor moved there.
     /// </summary>
     [Fact]
-    public async Task ConfiguredRegionRefused_NamesTheRegionTheLookupGives()
+    public async Task ConfiguredRegionRefused_LookupGivesAnotherRegion_IsTheWrongServer()
     {
         var handler = new SignInHandler(() => Lookup("https://de-fr.patient-api.glooko.com"), refuses: true);
         var provider = Provider(handler);
@@ -109,25 +110,23 @@ public class GlookoRegionLookupTests
         token.Should().BeNull();
         handler.SignIns.Should().ContainSingle().Which.Host.Should().Be("eu.api.glooko.com");
         handler.Lookups.Should().ContainSingle();
-        provider.SignInFailureReason.Should().Contain("did not accept this sign-in")
-            .And.Contain("set the server to DE-FR or Automatic");
+        provider.SignInFailureReason.Should().Be(ConnectorSyncReason.SignInWrongServer);
     }
 
     [Fact]
-    public async Task ConfiguredRegionRefused_LookupGivesTheSameRegion_AddsNoHint()
+    public async Task ConfiguredRegionRefused_LookupGivesTheSameRegion_IsRefusedCredentials()
     {
         var handler = new SignInHandler(() => Lookup("https://eu.patient-api.glooko.com"), refuses: true);
         var provider = Provider(handler);
 
         await provider.GetValidTokenAsync(Config(GlookoConstants.RegionEU));
 
-        provider.SignInFailureReason.Should().Contain("did not accept this sign-in")
-            .And.NotContain("region lookup");
+        provider.SignInFailureReason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
     }
 
-    /// <summary>The hint belongs to the login that found it; the next login starts without one.</summary>
+    /// <summary>A wrong server belongs to the login that found it; the next login starts without one.</summary>
     [Fact]
-    public async Task ARefusalHint_DoesNotOutliveItsLogin()
+    public async Task AWrongServer_DoesNotOutliveItsLogin()
     {
         var lookups = 0;
         var handler = new SignInHandler(
@@ -136,13 +135,13 @@ public class GlookoRegionLookupTests
         var provider = Provider(handler);
 
         await provider.GetValidTokenAsync(Config(GlookoConstants.RegionEU));
-        provider.SignInFailureReason.Should().Contain("DE-FR");
+        provider.SignInFailureReason.Should().Be(ConnectorSyncReason.SignInWrongServer);
 
         await provider.GetValidTokenAsync(Config(GlookoConstants.RegionEU));
-        provider.SignInFailureReason.Should().Contain("did not accept this sign-in").And.NotContain("DE-FR");
+        provider.SignInFailureReason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
     }
 
-    /// <summary>The hint is only a hint: a lookup that fails leaves the refusal as it was.</summary>
+    /// <summary>A lookup that fails leaves the refusal as it was.</summary>
     [Fact]
     public async Task ConfiguredRegionRefused_LookupFails_StillReportsTheRefusal()
     {
@@ -153,7 +152,7 @@ public class GlookoRegionLookupTests
 
         token.Should().BeNull();
         handler.SignIns.Should().ContainSingle();
-        provider.SignInFailureReason.Should().Contain("did not accept this sign-in").And.NotContain("region lookup");
+        provider.SignInFailureReason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
     }
 
     /// <summary>
@@ -173,7 +172,7 @@ public class GlookoRegionLookupTests
 
         token.Should().BeNull();
         handler.SignIns.Should().ContainSingle("a 401 is not retried").Which.Host.Should().Be("api.glooko.com");
-        provider.SignInFailureReason.Should().Contain("usually temporary").And.NotContain("did not accept");
+        provider.SignInFailureReason.Should().Be(ConnectorSyncReason.SignInUnavailable);
     }
 
     [Fact]
@@ -185,7 +184,7 @@ public class GlookoRegionLookupTests
         await provider.GetValidTokenAsync(Config(GlookoConstants.RegionAuto));
 
         handler.SignIns.Should().ContainSingle().Which.Host.Should().Be("eu.api.glooko.com");
-        provider.SignInFailureReason.Should().Contain("did not accept this sign-in");
+        provider.SignInFailureReason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
     }
 
     /// <summary>
@@ -249,12 +248,12 @@ public class GlookoRegionLookupTests
 
         return new GlookoAuthTokenProvider(
             new HttpClient(handler),
-            new ConnectorTokenCache(),
+            new ConnectorTokenCache(TimeProvider.System),
             new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
             ResolvedTenant.Accessor(),
             NullLogger<GlookoAuthTokenProvider>.Instance,
             retryDelay.Object,
-            httpClientFactory: httpClientFactory);
+            httpClientFactory: httpClientFactory, timeProvider: TimeProvider.System);
     }
 
     private static string Sha256Hex(string value) =>

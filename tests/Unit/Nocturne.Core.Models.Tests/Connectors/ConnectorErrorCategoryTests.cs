@@ -9,11 +9,15 @@ public class ConnectorErrorCategoryTests
 {
     [Fact]
     public void AHealthyConnectorWithNoMessageHasNone() =>
-        ConnectorErrorCategory.Classify(isHealthy: true, null).Should().Be(ConnectorErrorCategory.None);
+        ConnectorErrorCategory.Classify(isHealthy: true, null, null).Should().Be(ConnectorErrorCategory.None);
+
+    [Fact]
+    public void AHealthyConnectorWithOnlyWhitespaceForAMessageHasNone() =>
+        ConnectorErrorCategory.Classify(isHealthy: true, null, "  ").Should().Be(ConnectorErrorCategory.None);
 
     [Fact]
     public void AnUnhealthyConnectorWithNoMessageIsUnknown() =>
-        ConnectorErrorCategory.Classify(isHealthy: false, "  ").Should().Be(ConnectorErrorCategory.Unknown);
+        ConnectorErrorCategory.Classify(isHealthy: false, null, "  ").Should().Be(ConnectorErrorCategory.Unknown);
 
     [Theory]
     [InlineData("HttpRequestException: Response status code does not indicate success: 429 (Too Many Requests).", "rate_limited")]
@@ -25,15 +29,25 @@ public class ConnectorErrorCategoryTests
     [InlineData("MyLife authentication failed; see connector logs for the failing step", "auth")]
     [InlineData("Re-authentication failed after Glooko rejected the session", "auth")]
     [InlineData("invalid_grant: refresh token expired", "auth")]
+    [InlineData("Sign-in failed: SignInCredentialsRefused", "auth")]
+    [InlineData("Sign-in failed: SignInSecretRefused", "auth")]
+    [InlineData("Sign-in failed: SignInAccountLocked", "auth")]
+    [InlineData("Sign-in failed: SignInReconnectRequired", "auth")]
+    [InlineData("Sign-in failed: SignInAccountActionRequired", "auth")]
+    [InlineData("Sign-in failed: SignInWrongServer", "auth")]
     [InlineData("HttpRequestException: Response status code does not indicate success: 503 (Service Unavailable).", "upstream")]
     [InlineData("Response status code does not indicate success: 504 (Gateway Timeout).", "upstream")]
     [InlineData("Could not sign in to Dexcom. This is usually temporary; the next sync will try again.", "upstream")]
+    [InlineData("Sign-in failed: SignInUnavailable", "upstream")]
     [InlineData("No data returned from any CareLink endpoint", "upstream")]
     [InlineData("CareLink sent its newer data format (patientData), which this version cannot read", "upstream")]
     [InlineData("JsonException: '<' is an invalid start of a value.", "upstream")]
     [InlineData("The Nightscout URL must be an http or https address.", "config")]
     [InlineData("UriFormatException: Invalid URI: The hostname could not be parsed.", "config")]
     [InlineData("Connector is not configured", "config")]
+    [InlineData("Sign-in failed: RequestRefused", "config")]
+    [InlineData("the saved account ID cannot be sent in a header", "config")]
+    [InlineData("MyFitnessPal gave an account ID that cannot be sent in a header", "unknown")]
     [InlineData("HttpRequestException: No such host is known. (share2.dexcom.com:443)", "network")]
     [InlineData("SocketException: Connection refused", "network")]
     [InlineData("The dexcom sync exceeded 00:05:00.", "network")]
@@ -41,10 +55,60 @@ public class ConnectorErrorCategoryTests
     [InlineData("Sync failed", "unknown")]
     [InlineData("Chunk 3/500 failed (2026-11-01 to 2026-11-02)", "unknown")]
     public void MapsAMessageToItsCategory(string message, string expected) =>
-        ConnectorErrorCategory.Classify(isHealthy: false, message).Should().Be(expected);
+        ConnectorErrorCategory.Classify(isHealthy: false, null, message).Should().Be(expected);
 
     [Fact]
     public void AMessageLeftOnAHealthyConnectorIsStillClassified() =>
-        ConnectorErrorCategory.Classify(isHealthy: true, "SocketException: Connection reset by peer")
+        ConnectorErrorCategory.Classify(isHealthy: true, null, "SocketException: Connection reset by peer")
             .Should().Be(ConnectorErrorCategory.Network);
+
+    [Fact]
+    public void EveryReasonMapsToACategoryOnPurpose()
+    {
+        foreach (var reason in Enum.GetValues<ConnectorSyncReason>())
+        {
+            var act = () => ConnectorErrorCategory.OfReason(reason);
+            act.Should().NotThrow($"{reason} needs a category in ConnectorErrorCategory.OfReason");
+        }
+    }
+
+    [Theory]
+    [InlineData(ConnectorSyncReason.Failed, "unknown")]
+    [InlineData(ConnectorSyncReason.SignInFailed, "auth")]
+    [InlineData(ConnectorSyncReason.GoogleHealthReconnectRequired, "auth")]
+    [InlineData(ConnectorSyncReason.GoogleHealthRateLimited, "rate_limited")]
+    [InlineData(ConnectorSyncReason.TimedOut, "network")]
+    [InlineData(ConnectorSyncReason.NotSetUp, "config")]
+    [InlineData(ConnectorSyncReason.FetchFailed, "upstream")]
+    [InlineData(ConnectorSyncReason.ReimportCutShort, "upstream")]
+    [InlineData(ConnectorSyncReason.SyncCutShort, "upstream")]
+    [InlineData(ConnectorSyncReason.Stalled, "config")]
+    [InlineData(ConnectorSyncReason.AccessRefused, "auth")]
+    [InlineData(ConnectorSyncReason.RateLimited, "rate_limited")]
+    [InlineData(ConnectorSyncReason.SourceUnreachable, "network")]
+    [InlineData(ConnectorSyncReason.SourceUnavailable, "upstream")]
+    [InlineData(ConnectorSyncReason.AnswerUnreadable, "upstream")]
+    public void AStoredReasonDecidesTheCategory(ConnectorSyncReason reason, string expected) =>
+        ConnectorErrorCategory.Classify(isHealthy: false, reason, null).Should().Be(expected);
+
+    [Theory]
+    [InlineData(ConnectorSyncReason.TimedOut, "HTTP 401 (Unauthorized)", "network")]
+    [InlineData(ConnectorSyncReason.SignInFailed, "SocketException: Connection refused", "auth")]
+    [InlineData(ConnectorSyncReason.NotSetUp, "HTTP 429 Too Many Requests", "config")]
+    [InlineData(ConnectorSyncReason.Failed, "HTTP 429 Too Many Requests", "unknown")]
+    [InlineData(ConnectorSyncReason.FetchFailed, "HTTP 401 (Unauthorized)", "upstream")]
+    public void AStoredReasonIgnoresTheMessage(ConnectorSyncReason reason, string message, string expected) =>
+        ConnectorErrorCategory.Classify(isHealthy: false, reason, message).Should().Be(expected);
+
+    [Fact]
+    public void AStoredReasonIsClassifiedOnAHealthyConnector() =>
+        ConnectorErrorCategory.Classify(isHealthy: true, ConnectorSyncReason.SignInFailed, null)
+            .Should().Be(ConnectorErrorCategory.Auth);
+
+    [Fact]
+    public void AnUndefinedReasonIsRefused()
+    {
+        var act = () => ConnectorErrorCategory.OfReason((ConnectorSyncReason)9999);
+        act.Should().Throw<ArgumentOutOfRangeException>();
+    }
 }

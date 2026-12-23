@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { wholePercent } from "#lib/utils/formatting.js";
   import { AreaChart, Spline, Tooltip } from "layerchart";
   import { curveStep } from "d3";
   import type {
@@ -229,11 +230,12 @@
           <div class="px-3 pt-3 first:pl-0 last:pr-0">
             <dt class="text-xs text-muted-foreground">{block.label}</dt>
             <dd class="m-0 mt-1 flex flex-wrap items-baseline gap-x-1">
-              <span class="text-lg font-semibold tabular-nums">{(block.units ?? 0).toFixed(2)}</span
-              >
+              <span class="text-lg font-semibold tabular-nums">
+                {(block.units ?? 0).toFixed(2)}
+              </span>
               <span class="text-xs text-muted-foreground">U</span>
               <span class="ml-1 text-xs text-muted-foreground tabular-nums">
-                {(block.percent ?? 0).toFixed(0)}%
+                {wholePercent(block.percent ?? 0)}
               </span>
             </dd>
           </div>
@@ -249,9 +251,11 @@
         art="report-pages"
         size="compact"
         title={showStacked ? "No insulin delivery data" : "No basal delivery data"}
-        body={showStacked
-          ? "No treatments found in this period"
-          : "No basal records found in this period"}
+        body={
+          showStacked
+            ? "No treatments found in this period"
+            : "No basal records found in this period"
+        }
       />
     </div>
   {/if}

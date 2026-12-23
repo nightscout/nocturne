@@ -4,20 +4,22 @@
    * glucose trace. The window drawn on it is the stretch the stage shows; a press or drag on the
    * track moves it.
    */
-  import { Chart, Svg, Area, Spline } from "layerchart";
+  import { Chart, Svg, Area, Circle, Spline } from "layerchart";
   import { scaleLinear } from "d3-scale";
   import { curveLinear } from "d3";
-  import type { GlucoseTracePoint, ProfileChange, ProfileVersion } from "#lib/api/index.js";
+  import type { GlucoseTrace, ProfileChange, ProfileVersion } from "#lib/api/index.js";
+  import { glucoseAxisMax, glucoseMarks, highestGlucose, isDrawn } from "@nocturne/charts/core";
   import { Button } from "#lib/components/ui/button/index.js";
   import { formatDateTimeCompact, formatShortDate } from "#lib/utils/formatting.js";
+  import GapNote from "./GapNote.svelte";
   import { fractionOf, isSwitch, versionLabel } from "./timeline-format.js";
+  import { DOT_RADIUS, tracePoints, type TracePoint } from "./trace-runs.js";
 
   interface Props {
     range: [number, number];
     versions: ProfileVersion[];
     changes: ProfileChange[];
-    glucose: GlucoseTracePoint[] | null;
-    glucoseYMax: number | null;
+    glucose: GlucoseTrace | null;
     /** The stage's window, or null when the stage does not draw one. */
     window: [number, number] | null;
     selectedChange: number | null;
@@ -30,7 +32,6 @@
     versions,
     changes,
     glucose,
-    glucoseYMax,
     window: stageWindow,
     selectedChange,
     onWindowMove,
@@ -51,14 +52,10 @@
     return (name: string | undefined) => TONES[names.indexOf(name ?? "") % TONES.length];
   });
 
-  const trace = $derived(
-    (glucose ?? []).map((p) => ({
-      t: p.mills ?? 0,
-      v: p.average ?? 0,
-      low: p.min ?? 0,
-      high: p.max ?? 0,
-    }))
-  );
+  const trace = $derived(tracePoints(glucose?.points ?? null));
+  const marks = $derived(glucoseMarks(trace, false));
+
+  const glucoseYMax = $derived(glucoseAxisMax(highestGlucose(trace.map((p) => p.high))));
 
   let track = $state<HTMLDivElement | null>(null);
   let dragStart = $state<number | null>(null);
@@ -157,7 +154,7 @@
       {/each}
     </div>
 
-    {#if trace.length > 1 && glucoseYMax !== null}
+    {#if trace.length > 0 && glucoseYMax !== null}
       <div class="h-12">
         <Chart
           data={[]}
@@ -169,20 +166,32 @@
         >
           <Svg>
             <Area
-              data={trace}
-              x={(d: { t: number }) => d.t}
-              y0={(d: { low: number }) => d.low}
-              y1={(d: { high: number }) => d.high}
+              data={marks.line}
+              x={(d: TracePoint) => d.t}
+              defined={isDrawn}
+              y0={(d: TracePoint) => d.low}
+              y1={(d: TracePoint) => d.high}
               curve={curveLinear}
               class="fill-glucose-in-range/20"
             />
             <Spline
-              data={trace}
-              x={(d: { t: number }) => d.t}
-              y={(d: { v: number }) => d.v}
+              data={marks.line}
+              x={(d: TracePoint) => d.t}
+              defined={isDrawn}
+              y={(d: TracePoint) => d.v}
               curve={curveLinear}
               class="fill-none stroke-glucose-in-range stroke-1"
             />
+            {#if marks.dots.length > 0}
+              <Circle
+                data={marks.dots}
+                key={(d: TracePoint) => d.t}
+                cx={(d: TracePoint) => d.t}
+                cy={(d: TracePoint) => d.v}
+                r={DOT_RADIUS}
+                class="fill-glucose-in-range"
+              />
+            {/if}
           </Svg>
         </Chart>
       </div>
@@ -209,4 +218,6 @@
       </span>
     {/each}
   </div>
+
+  <GapNote {glucose} drawing="strip" />
 </div>

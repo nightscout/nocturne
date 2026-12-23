@@ -176,7 +176,7 @@ public class OutboundSinkGuardTests
     {
         var factory = new RecordingClientFactory();
         var controller = new OidcProviderAdminController(
-            Mock.Of<IOidcProviderService>(), Mock.Of<ISubjectRepository>(), factory);
+            Mock.Of<IOidcProviderService>(), Mock.Of<ISubjectRepository>(), factory, Microsoft.Extensions.Logging.Abstractions.NullLogger<Nocturne.API.Controllers.V4.TenantAdmin.OidcProviderAdminController>.Instance);
 
         await controller.TestUnsaved(new TestProviderRequest("https://someones-idp.example"));
 

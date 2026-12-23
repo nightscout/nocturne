@@ -1,20 +1,13 @@
-using FluentAssertions;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
-using Nocturne.API.Configuration;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
-using Nocturne.Core.Contracts.Auth;
-using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Models;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Identity;
 
@@ -205,7 +198,7 @@ public partial class TeamAccessEndPostgresTests
                 await Service(Guid.Empty, staff).RemoveStaffAsync(team.Id, staff, staff, Ct);
                 break;
             case Ending.Stop:
-                await Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, Ct);
+                await Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, site.Owner, Ct);
                 break;
             case Ending.DeleteTeam:
                 (await Service(Guid.Empty, team.Manager).DeleteTeamAsync(team.Id, team.Manager, Ct)).Should().Be(TeamDeletion.Deleted);
@@ -240,7 +233,7 @@ public partial class TeamAccessEndPostgresTests
             .Should().BeTrue();
 
     private async Task ReplaceRoleAsync(Site site, Guid subject, Guid removed, Guid added) =>
-        (await Tenants(site.Tenant).ReplaceMemberRolesAsync(site.Tenant, await MemberIdAsync(site, subject), [removed], [added], Ct))
+        (await Tenants(site.Tenant).ReplaceMemberRolesAsync(site.Tenant, await MemberIdAsync(site, subject), [removed], [added], allows: null, Ct))
             .Should().Be(OwnerGuardedChange.Changed);
 
     /// <summary>A site whose team's staff wait for its approval, and a second owner of it who is one of those staff.</summary>
@@ -273,7 +266,7 @@ public partial class TeamAccessEndPostgresTests
     {
         var (site, removed) = await PendingStaffOwnerAsync("notice-remove-owner");
 
-        (await Tenants(site.Tenant).RemoveMemberAsync(site.Tenant, removed, Ct)).Ok.Should().BeTrue();
+        (await Tenants(site.Tenant).RemoveMemberAsync(site.Tenant, removed, allows: null, caller: null, Ct)).Ok.Should().BeTrue();
 
         CountOf(Waiting(site.Owner)).Should().Be(1);
     }
@@ -285,7 +278,7 @@ public partial class TeamAccessEndPostgresTests
         var (site, ending) = await PendingStaffOwnerAsync("notice-owner-end");
         var member = (await Members(site.Tenant).FindMemberAsync(site.Tenant, ending, Ct))!;
 
-        (await Tenants(site.Tenant).SetMemberAccessEndAsync(site.Tenant, member.Id, Now.AddDays(-1), Now, Ct))
+        (await Tenants(site.Tenant).SetMemberAccessEndAsync(site.Tenant, member.Id, Now.AddDays(-1), Now, allows: null, Ct))
             .Should().Be(OwnerGuardedChange.OwnerAccessEnds);
 
         Waiting(site.Owner).Should().BeNull();
@@ -469,19 +462,10 @@ public partial class TeamAccessEndPostgresTests
     private TenantService Tenants(Guid tenant)
     {
         var contexts = Contexts(tenant, null);
-        return new TenantService(
+        return TestTenantService.Build(
             contexts,
-            new TenantRepository(contexts),
-            new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
-            new SubjectRepository(contexts, AccountLinkRoutes.Off),
-            new MemoryCache(new MemoryCacheOptions()),
-            Options.Create(new OperatorConfiguration()),
-            Mock.Of<IHttpClientFactory>(),
-            Mock.Of<ITenantRoleService>(),
-            new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())),
-            new FakeTimeProvider(new DateTimeOffset(Now)),
-            NullLogger<TenantService>.Instance,
-            AccountLinkRoutes.Off,
-            Announcer(contexts));
+            revocation: new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())),
+            time: new FakeTimeProvider(new DateTimeOffset(Now)),
+            announcer: Announcer(contexts));
     }
 }

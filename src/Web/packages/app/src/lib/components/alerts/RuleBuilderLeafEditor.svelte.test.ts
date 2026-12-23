@@ -1,17 +1,28 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { afterEach, describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { page as pageState } from "$app/state";
 import RuleBuilderLeafEditor from "./RuleBuilderLeafEditor.svelte";
 
 const forecast = vi.hoisted(() => ({ missingSetting: null as string | null }));
+const fluid = vi.hoisted(() => ({ latest: [] as unknown[] | undefined }));
 
-vi.mock("#lib/api/predictions.remote.js", () => ({
-  getPredictionStatus: () => ({
-    get current() {
-      return { available: true, source: "OrefWasm", missingSetting: forecast.missingSetting };
-    },
-  }),
-}));
+vi.mock("#lib/api/generated/fluidIntakes.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return { getFluidIntakes: () => remoteQuery(() => fluid.latest) };
+});
+
+vi.mock("#lib/api/predictions.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getPredictionStatus: () =>
+      remoteQuery(() => ({
+        available: true,
+        source: "OrefWasm",
+        missingSetting: forecast.missingSetting,
+      })),
+  };
+});
 import {
   AlertLimitFact,
   AlertWindowExtreme,
@@ -35,7 +46,7 @@ describe("RuleBuilderLeafEditor is_active", () => {
     });
     const leaf = state.condition!.composite!.conditions[0];
 
-    render(RuleBuilderLeafEditor, { props: { node: leaf } });
+    await render(RuleBuilderLeafEditor, { props: { node: leaf } });
 
     await expect.element(page.getByRole("switch")).not.toBeChecked();
     await expect.element(page.getByText("inactive")).toBeVisible();
@@ -44,11 +55,44 @@ describe("RuleBuilderLeafEditor is_active", () => {
   it("shows a new leaf as on, as it is stored", async () => {
     const leaf = defaultPayload("pump_state");
 
-    render(RuleBuilderLeafEditor, { props: { node: leaf } });
+    await render(RuleBuilderLeafEditor, { props: { node: leaf } });
 
     await expect.element(page.getByRole("switch")).toBeChecked();
     await expect.element(page.getByText("active", { exact: true })).toBeVisible();
     expect(leaf.pump_state?.is_active).toBe(true);
+  });
+});
+
+describe("RuleBuilderLeafEditor time since last fluid", () => {
+  afterEach(() => {
+    fluid.latest = [];
+  });
+
+  it("says the condition is not true while there are no fluid records", async () => {
+    fluid.latest = [];
+
+    await render(RuleBuilderLeafEditor, {
+      props: { node: defaultPayload("time_since_last_fluid") },
+    });
+
+    await expect.element(page.getByTestId("fluid-no-data")).toBeVisible();
+  });
+
+  it("says nothing once a fluid record exists or while none can be read", async () => {
+    fluid.latest = [{ id: "a", volumeMl: 250 }];
+    const { unmount } = await render(RuleBuilderLeafEditor, {
+      props: { node: defaultPayload("time_since_last_fluid") },
+    });
+    await expect.element(page.getByLabelText("Minutes")).toBeVisible();
+    expect(page.getByTestId("fluid-no-data").elements()).toHaveLength(0);
+    unmount();
+
+    fluid.latest = undefined;
+    await render(RuleBuilderLeafEditor, {
+      props: { node: defaultPayload("time_since_last_fluid") },
+    });
+    await expect.element(page.getByLabelText("Minutes")).toBeVisible();
+    expect(page.getByTestId("fluid-no-data").elements()).toHaveLength(0);
   });
 });
 
@@ -81,7 +125,7 @@ describe("RuleBuilderLeafEditor clear margin", () => {
         type: "threshold",
         threshold: { operator: "<", value: 72, clear_margin: 18 },
       };
-      render(RuleBuilderLeafEditor, { props: { node: leaf } });
+      await render(RuleBuilderLeafEditor, { props: { node: leaf } });
 
       const input = page.getByRole("spinbutton", { name: "Clear margin" });
       await expect.element(input).toHaveValue(1);
@@ -93,7 +137,7 @@ describe("RuleBuilderLeafEditor clear margin", () => {
   });
 
   it("shows no margin input for a leaf without one", async () => {
-    render(RuleBuilderLeafEditor, { props: { node: defaultPayload("iob") } });
+    await render(RuleBuilderLeafEditor, { props: { node: defaultPayload("iob") } });
 
     await expect.element(page.getByRole("spinbutton", { name: "Value" })).toBeVisible();
     await expect
@@ -106,7 +150,7 @@ describe("RuleBuilderLeafEditor clear margin", () => {
       type: "iob",
       iob: { operator: ">", value: 2, clear_margin: 1 },
     };
-    render(RuleBuilderLeafEditor, { props: { node: leaf, purpose: "resolve" } });
+    await render(RuleBuilderLeafEditor, { props: { node: leaf, purpose: "resolve" } });
 
     await expect.element(page.getByRole("spinbutton", { name: "Value" })).toBeVisible();
     await expect
@@ -119,7 +163,7 @@ describe("RuleBuilderLeafEditor clear margin", () => {
       type: "iob",
       iob: { operator: "==", value: 2, clear_margin: 1 },
     };
-    render(RuleBuilderLeafEditor, { props: { node: leaf } });
+    await render(RuleBuilderLeafEditor, { props: { node: leaf } });
 
     await expect.element(page.getByRole("spinbutton", { name: "Value" })).toBeVisible();
     await expect
@@ -132,7 +176,7 @@ describe("RuleBuilderLeafEditor clear margin", () => {
       type: "cob",
       cob: { operator: "<", value: 10, clear_margin: 2 },
     };
-    render(RuleBuilderLeafEditor, { props: { node: leaf } });
+    await render(RuleBuilderLeafEditor, { props: { node: leaf } });
 
     await page.getByRole("spinbutton", { name: "Clear margin" }).fill("-3");
     expect(leaf.cob?.clear_margin).toBe(0);
@@ -197,7 +241,7 @@ describe("RuleBuilderLeafEditor clear margin", () => {
       glucoseUnits.current = units;
       try {
         for (const [node, label, mgdlStep, mmolStep] of cases) {
-          const { unmount } = render(RuleBuilderLeafEditor, { props: { node } });
+          const { unmount } = await render(RuleBuilderLeafEditor, { props: { node } });
           const expected = units === "mmol" ? mmolStep : mgdlStep;
           await expect
             .element(page.getByRole("spinbutton", { name: label }))
@@ -219,7 +263,7 @@ describe("RuleBuilderLeafEditor clear margin", () => {
       type: "rate_of_change",
       rate_of_change: { operator: "<=", value: -2, clear_margin: 1 },
     });
-    render(RuleBuilderLeafEditor, { props: { node: leaf } });
+    await render(RuleBuilderLeafEditor, { props: { node: leaf } });
 
     await page.getByRole("spinbutton", { name: "Clear margin" }).fill("0.4");
     expect(leaf.rate_of_change?.clear_margin).toBe(0.4);
@@ -236,7 +280,7 @@ describe("RuleBuilderLeafEditor clear margin", () => {
         type: "rate_of_change",
         rate_of_change: { operator: ">=", value: 2, clear_margin: 1 },
       });
-      render(RuleBuilderLeafEditor, { props: { node: leaf } });
+      await render(RuleBuilderLeafEditor, { props: { node: leaf } });
 
       await page.getByRole("spinbutton", { name: "Clear margin" }).fill("0.05");
       expect(leaf.rate_of_change?.clear_margin).toBe(0.9);
@@ -251,12 +295,37 @@ describe("RuleBuilderLeafEditor clear margin", () => {
     }
   });
 
+  it("says how to correct a margin inside “for at least” only to a reader who can change it", async () => {
+    const leaf: ConditionNode = {
+      type: "threshold",
+      threshold: { operator: "<", value: 70, clear_margin: 5 },
+    };
+    const wrong = () =>
+      page.getByText(/A condition inside “for at least” cannot have a clear margin\./);
+    const fix = () => page.getByText(/Remove the margin or the “for at least”\./);
+    try {
+      pageState.data = { effectivePermissions: ["alerts.readwrite"] };
+      const { unmount } = await render(RuleBuilderLeafEditor, {
+        props: { node: leaf, underSustained: true },
+      });
+      await expect.element(fix()).toBeVisible();
+      unmount();
+
+      pageState.data = { effectivePermissions: ["alerts.read"] };
+      await render(RuleBuilderLeafEditor, { props: { node: leaf, underSustained: true } });
+      await expect.element(wrong()).toBeVisible();
+      expect(fix().elements()).toHaveLength(0);
+    } finally {
+      pageState.data = {};
+    }
+  });
+
   it("says a stored margin inside “for at least” cannot run, and removes it", async () => {
     const leaf: ConditionNode = $state({
       type: "threshold",
       threshold: { operator: "<", value: 70, clear_margin: 5 },
     });
-    render(RuleBuilderLeafEditor, { props: { node: leaf, underSustained: true } });
+    await render(RuleBuilderLeafEditor, { props: { node: leaf, underSustained: true } });
 
     await expect
       .element(page.getByRole("spinbutton", { name: "Clear margin" }))
@@ -275,23 +344,23 @@ describe("RuleBuilderLeafEditor clear margin", () => {
 describe("RuleBuilderLeafEditor threshold and rate", () => {
   it("compares glucose by any operator the other glucose conditions offer", async () => {
     const leaf = $state<ConditionNode>(defaultPayload("threshold"));
-    render(RuleBuilderLeafEditor, { props: { node: leaf } });
+    await render(RuleBuilderLeafEditor, { props: { node: leaf } });
 
-    await expect.element(page.getByLabelText("Comparison")).toHaveTextContent("less than");
+    await expect.element(page.getByLabelText("Comparison")).toMatchTextContent("less than");
     await page.getByLabelText("Comparison").click();
     await page.getByRole("option", { name: "at least" }).click();
     flushSync();
 
     expect(leaf.threshold).toEqual({ operator: ">=", value: 70 });
-    await expect.element(page.getByLabelText("Comparison")).toHaveTextContent("at least");
+    await expect.element(page.getByLabelText("Comparison")).toMatchTextContent("at least");
   });
 
   it("edits a fall as a negative rate, with its unit and what the sign means", async () => {
     glucoseUnits.current = "mg/dl";
     const leaf = $state<ConditionNode>(defaultPayload("rate_of_change"));
-    render(RuleBuilderLeafEditor, { props: { node: leaf } });
+    await render(RuleBuilderLeafEditor, { props: { node: leaf } });
 
-    await expect.element(page.getByLabelText("Comparison")).toHaveTextContent("less than");
+    await expect.element(page.getByLabelText("Comparison")).toMatchTextContent("less than");
     await expect.element(page.getByRole("spinbutton", { name: "Value" })).toHaveValue(-3);
     await expect.element(page.getByText("mg/dL per minute").first()).toBeVisible();
     await expect.element(page.getByText("A fall is a negative number.")).toBeVisible();
@@ -313,11 +382,11 @@ describe("RuleBuilderLeafEditor durations", () => {
       [120, 2, "hours"],
       [90, 90, "minutes"],
     ] as const) {
-      const { unmount } = render(RuleBuilderLeafEditor, {
+      const { unmount } = await render(RuleBuilderLeafEditor, {
         props: { node: { type: "site_age", site_age: { operator: ">=", minutes } } },
       });
       await expect.element(page.getByRole("spinbutton", { name: "Duration" })).toHaveValue(amount);
-      await expect.element(page.getByLabelText("Unit")).toHaveTextContent(unit);
+      await expect.element(page.getByLabelText("Unit")).toMatchTextContent(unit);
       unmount();
     }
   });
@@ -327,7 +396,7 @@ describe("RuleBuilderLeafEditor durations", () => {
       type: "sensor_age",
       sensor_age: { operator: ">=", minutes: 14400 },
     });
-    render(RuleBuilderLeafEditor, { props: { node: leaf } });
+    await render(RuleBuilderLeafEditor, { props: { node: leaf } });
 
     await page.getByRole("spinbutton", { name: "Duration" }).fill("7");
     expect(leaf.sensor_age?.minutes).toBe(7 * 1440);
@@ -340,7 +409,7 @@ describe("RuleBuilderLeafEditor durations", () => {
     await page.getByRole("spinbutton", { name: "Duration" }).fill("1.5");
     expect(leaf.sensor_age?.minutes).toBe(90);
     await expect.element(page.getByRole("spinbutton", { name: "Duration" })).toHaveValue(1.5);
-    await expect.element(page.getByLabelText("Unit")).toHaveTextContent("hours");
+    await expect.element(page.getByLabelText("Unit")).toMatchTextContent("hours");
   });
 
   it("keeps the unit typed in while the number grows past the next unit", async () => {
@@ -348,14 +417,14 @@ describe("RuleBuilderLeafEditor durations", () => {
       type: "staleness",
       staleness: { operator: ">=", minutes: 60 },
     });
-    render(RuleBuilderLeafEditor, { props: { node: leaf } });
+    await render(RuleBuilderLeafEditor, { props: { node: leaf } });
 
-    await expect.element(page.getByLabelText("Unit")).toHaveTextContent("hours");
+    await expect.element(page.getByLabelText("Unit")).toMatchTextContent("hours");
     await page.getByRole("spinbutton", { name: "Duration" }).fill("24");
 
     expect(leaf.staleness?.minutes).toBe(1440);
     await expect.element(page.getByRole("spinbutton", { name: "Duration" })).toHaveValue(24);
-    await expect.element(page.getByLabelText("Unit")).toHaveTextContent("hours");
+    await expect.element(page.getByLabelText("Unit")).toMatchTextContent("hours");
   });
 
   it("refuses a value that is not a whole number of minutes, and keeps the stored one", async () => {
@@ -363,7 +432,7 @@ describe("RuleBuilderLeafEditor durations", () => {
       type: "staleness",
       staleness: { operator: ">=", minutes: 15 },
     });
-    render(RuleBuilderLeafEditor, { props: { node: leaf } });
+    await render(RuleBuilderLeafEditor, { props: { node: leaf } });
 
     await page.getByRole("spinbutton", { name: "Duration" }).fill("2.5");
 
@@ -390,7 +459,7 @@ describe("RuleBuilderLeafEditor sensor state minutes", () => {
       sensor_state: { states: [SensorState.Error] },
     };
 
-    render(RuleBuilderLeafEditor, { props: { node: leaf } });
+    await render(RuleBuilderLeafEditor, { props: { node: leaf } });
 
     await expect
       .element(page.getByRole("spinbutton", { name: "Minutes, optional" }))
@@ -406,7 +475,7 @@ describe("RuleBuilderLeafEditor sensor state minutes", () => {
       sensor_state: { states: [SensorState.NoValue], for_minutes: 30 },
     };
 
-    render(RuleBuilderLeafEditor, { props: { node: leaf } });
+    await render(RuleBuilderLeafEditor, { props: { node: leaf } });
 
     await expect.element(page.getByRole("spinbutton", { name: "Minutes, optional" })).toBeEnabled();
     await expect
@@ -423,7 +492,7 @@ describe("RuleBuilderLeafEditor sensor state minutes", () => {
       sensor_state: { states: [SensorState.NoValue], for_minutes: 30 },
     };
 
-    render(RuleBuilderLeafEditor, { props: { node: leaf } });
+    await render(RuleBuilderLeafEditor, { props: { node: leaf } });
     await page.getByRole("button", { name: "Error" }).click();
 
     expect(leaf.sensor_state?.states).toEqual([SensorState.NoValue, SensorState.Error]);
@@ -437,7 +506,7 @@ describe("RuleBuilderLeafEditor limit from a fact", () => {
       type: "threshold",
       threshold: { operator: "<", value: 70 },
     });
-    render(RuleBuilderLeafEditor, { props: { node: leaf } });
+    await render(RuleBuilderLeafEditor, { props: { node: leaf } });
 
     await page.getByLabelText("Compare with").click();
     await page.getByRole("option", { name: "Target low" }).click();
@@ -464,7 +533,7 @@ describe("RuleBuilderLeafEditor limit from a fact", () => {
       type: "eventual_glucose",
       eventual_glucose: { operator: "<", value_from: { fact: AlertLimitFact.TargetLow } },
     });
-    render(RuleBuilderLeafEditor, { props: { node: leaf } });
+    await render(RuleBuilderLeafEditor, { props: { node: leaf } });
 
     await page.getByRole("spinbutton", { name: "Offset" }).fill("-1");
 
@@ -473,7 +542,7 @@ describe("RuleBuilderLeafEditor limit from a fact", () => {
   });
 
   it("offers the latest glucose to a forecast but not to a threshold", async () => {
-    render(RuleBuilderLeafEditor, {
+    await render(RuleBuilderLeafEditor, {
       props: { node: { type: "threshold", threshold: { operator: "<", value: 70 } } },
     });
     await page.getByLabelText("Compare with").click();
@@ -491,7 +560,7 @@ describe("RuleBuilderLeafEditor limit from a fact", () => {
         value_from: { fact: AlertLimitFact.LatestGlucose, offset: -30 },
       },
     });
-    render(RuleBuilderLeafEditor, { props: { node: leaf } });
+    await render(RuleBuilderLeafEditor, { props: { node: leaf } });
 
     await page.getByLabelText("Compare with").click();
     await page.getByRole("option", { name: "Number" }).click();
@@ -509,15 +578,17 @@ describe("RuleBuilderLeafEditor forecast curve", () => {
   });
 
   it("shows no curve choice for a condition that reads the default forecast", async () => {
-    render(RuleBuilderLeafEditor, { props: { node: forecast() } });
+    await render(RuleBuilderLeafEditor, { props: { node: forecast() } });
 
     await expect.element(page.getByLabelText("Forecast choice")).not.toBeInTheDocument();
   });
 
   it("shows the one curve a condition reads, and says what an absent curve does", async () => {
-    render(RuleBuilderLeafEditor, { props: { node: forecast({ curve: ForecastCurve.Cob }) } });
+    await render(RuleBuilderLeafEditor, {
+      props: { node: forecast({ curve: ForecastCurve.Cob }) },
+    });
 
-    await expect.element(page.getByLabelText("Forecast curve")).toHaveTextContent("COB forecast");
+    await expect.element(page.getByLabelText("Forecast curve")).toMatchTextContent("COB forecast");
     await expect
       .element(
         page.getByText(
@@ -529,7 +600,7 @@ describe("RuleBuilderLeafEditor forecast curve", () => {
 
   it("keeps at least one curve in a lowest-of list", async () => {
     const leaf = forecast({ min_of: [ForecastCurve.Iob, ForecastCurve.Zt] });
-    render(RuleBuilderLeafEditor, { props: { node: leaf } });
+    await render(RuleBuilderLeafEditor, { props: { node: leaf } });
 
     await page.getByRole("button", { name: "UAM forecast" }).click();
     expect(leaf.predicted?.min_of).toEqual([
@@ -550,7 +621,7 @@ describe("RuleBuilderLeafEditor forecast curve", () => {
       type: "eventual_glucose",
       eventual_glucose: { operator: "<", value: 90 },
     };
-    render(RuleBuilderLeafEditor, { props: { node: leaf } });
+    await render(RuleBuilderLeafEditor, { props: { node: leaf } });
 
     await page.getByRole("spinbutton", { name: "Value" }).fill("4");
 
@@ -567,7 +638,7 @@ describe("RuleBuilderLeafEditor time window conditions", () => {
         type: "glucose_change",
         glucose_change: { operator: "<=", value: -36, window_minutes: 15, clear_margin: 9 },
       });
-      render(RuleBuilderLeafEditor, { props: { node: leaf } });
+      await render(RuleBuilderLeafEditor, { props: { node: leaf } });
 
       await expect.element(page.getByRole("spinbutton", { name: "Value" })).toHaveValue(-2);
       await expect.element(page.getByRole("spinbutton", { name: "Clear margin" })).toHaveValue(0.5);
@@ -591,9 +662,9 @@ describe("RuleBuilderLeafEditor time window conditions", () => {
   it("chooses the lowest or the highest reading of the window", async () => {
     glucoseUnits.current = "mg/dl";
     const leaf: ConditionNode = $state(defaultPayload("glucose_extreme"));
-    render(RuleBuilderLeafEditor, { props: { node: leaf } });
+    await render(RuleBuilderLeafEditor, { props: { node: leaf } });
 
-    await expect.element(page.getByLabelText("Lowest or highest")).toHaveTextContent("Lowest");
+    await expect.element(page.getByLabelText("Lowest or highest")).toMatchTextContent("Lowest");
     await page.getByLabelText("Lowest or highest").click();
     await page.getByRole("option", { name: "Highest" }).click();
     expect(leaf.glucose_extreme?.of).toBe(AlertWindowExtreme.Max);
@@ -605,7 +676,7 @@ describe("RuleBuilderLeafEditor time window conditions", () => {
   it("compares a number of readings, or a percent, never both", async () => {
     glucoseUnits.current = "mg/dl";
     const leaf: ConditionNode = $state(defaultPayload("glucose_count"));
-    render(RuleBuilderLeafEditor, { props: { node: leaf } });
+    await render(RuleBuilderLeafEditor, { props: { node: leaf } });
 
     await expect
       .element(page.getByRole("spinbutton", { name: "Number of readings" }))
@@ -625,7 +696,7 @@ describe("RuleBuilderLeafEditor time window conditions", () => {
   });
 
   it("offers no clear margin on a reading count", async () => {
-    render(RuleBuilderLeafEditor, { props: { node: defaultPayload("glucose_count") } });
+    await render(RuleBuilderLeafEditor, { props: { node: defaultPayload("glucose_count") } });
 
     await expect.element(page.getByRole("spinbutton", { name: "Window minutes" })).toBeVisible();
     await expect
@@ -635,7 +706,11 @@ describe("RuleBuilderLeafEditor time window conditions", () => {
 });
 
 describe("RuleBuilderLeafEditor with the forecast off", () => {
+  beforeEach(() => {
+    pageState.data = { effectivePermissions: ["*"] };
+  });
   afterEach(() => {
+    pageState.data = {};
     forecast.missingSetting = null;
   });
 
@@ -646,10 +721,10 @@ describe("RuleBuilderLeafEditor with the forecast off", () => {
 
   it("names the missing setting under a forecast condition, with a link to where it is set", async () => {
     forecast.missingSetting = "insulin_action_time";
-    render(RuleBuilderLeafEditor, { props: { node: forecastLeaf() } });
+    await render(RuleBuilderLeafEditor, { props: { node: forecastLeaf() } });
 
     const note = page.getByTestId("forecast-off");
-    await expect.element(note).toHaveTextContent("Forecast off: no insulin action time set.");
+    await expect.element(note).toMatchTextContent("Forecast off: no insulin action time set.");
     await expect
       .element(
         note.getByRole("link", {
@@ -660,7 +735,7 @@ describe("RuleBuilderLeafEditor with the forecast off", () => {
   });
 
   it("shows nothing under a forecast condition while the forecast runs", async () => {
-    render(RuleBuilderLeafEditor, { props: { node: forecastLeaf() } });
+    await render(RuleBuilderLeafEditor, { props: { node: forecastLeaf() } });
 
     await expect.element(page.getByRole("spinbutton").first()).toBeVisible();
     expect(page.getByTestId("forecast-off").elements()).toHaveLength(0);
@@ -668,7 +743,7 @@ describe("RuleBuilderLeafEditor with the forecast off", () => {
 
   it("shows nothing under a condition that does not use the forecast", async () => {
     forecast.missingSetting = "sensitivity";
-    render(RuleBuilderLeafEditor, { props: { node: defaultPayload("threshold") } });
+    await render(RuleBuilderLeafEditor, { props: { node: defaultPayload("threshold") } });
 
     await expect.element(page.getByRole("spinbutton").first()).toBeVisible();
     expect(page.getByTestId("forecast-off").elements()).toHaveLength(0);

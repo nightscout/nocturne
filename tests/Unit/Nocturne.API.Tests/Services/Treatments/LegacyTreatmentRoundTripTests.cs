@@ -1,4 +1,3 @@
-using Nocturne.API.Tests.TestDoubles;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.Services.V4;
 using System.Text.Json;
@@ -11,6 +10,7 @@ using Nocturne.API.Configuration;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Treatments;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Events;
@@ -94,20 +94,34 @@ public class LegacyTreatmentRoundTripTests : IDisposable
             audit: caller);
 
         var projection = new V4ToLegacyProjectionService(
-            bolusRepo, carbRepo, bgCheckRepo, noteRepo, deviceEventRepo,
-            tempBasalRepo, bolusCalcRepo,
-            ProfileActivationTestDeps.Repository(_context),
+            TestLegacyRepositories.Of(
+                boluses: bolusRepo,
+                carbIntakes: carbRepo,
+                bgChecks: bgCheckRepo,
+                notes: noteRepo,
+                deviceEvents: deviceEventRepo,
+                tempBasals: tempBasalRepo,
+                bolusCalculations: bolusCalcRepo,
+                profileActivations: ProfileActivationTestDeps.Repository(_context)),
             foods.Object,
             _context.AsFactory(),
             NullLogger<V4ToLegacyProjectionService>.Instance);
 
 
         _store = new TreatmentReadService(
-            projection, decomposer,
-            tempBasalRepo, bolusRepo, carbRepo, bgCheckRepo, noteRepo, deviceEventRepo, bolusCalcRepo,
-            ProfileActivationTestDeps.Repository(_context),
+            projection,
+            decomposer,
+            TestLegacyRepositories.Of(
+                tempBasals: tempBasalRepo,
+                boluses: bolusRepo,
+                carbIntakes: carbRepo,
+                bgChecks: bgCheckRepo,
+                notes: noteRepo,
+                deviceEvents: deviceEventRepo,
+                bolusCalculations: bolusCalcRepo,
+                profileActivations: ProfileActivationTestDeps.Repository(_context)),
             Mock.Of<IStateSpanService>(),
-            new NeverSentUpstream(),
+            new NothingSentRecords(),
             NullLogger<TreatmentReadService>.Instance);
 
         _service = new TreatmentService(
@@ -140,6 +154,110 @@ public class LegacyTreatmentRoundTripTests : IDisposable
             ["glucose"] = glucose,
             ["notes"] = notes,
         }.Where(kv => kv.Value is not null).ToDictionary());
+
+    #region Every other top-level field is served as it was uploaded
+
+    private static JsonElement Served(Treatment treatment) => JsonSerializer.SerializeToElement(treatment);
+
+    private static string UploadWith(string eventType, string own, string extra) =>
+        $$"""{"eventType":"{{eventType}}","created_at":"{{At}}",{{own}},{{extra}}}""";
+
+    public static TheoryData<string, string, string> Leftovers
+    {
+        get
+        {
+            var data = new TheoryData<string, string, string>();
+            (string EventType, string Own)[] kinds =
+            [
+                ("Correction Bolus", "\"insulin\":1.5"), ("Meal Bolus", "\"insulin\":1.5,\"carbs\":20"), ("Carb Correction", "\"carbs\":20"),
+                ("BG Check", "\"glucose\":120"), ("Note", "\"notes\":\"x\""), ("Site Change", "\"notes\":\"x\""),
+                ("Bolus Wizard", "\"bloodGlucoseInput\":120"), ("Temp Basal", "\"absolute\":0.8,\"duration\":30"),
+                ("Profile Switch", "\"profile\":\"Day\",\"duration\":0"),
+            ];
+            foreach (var (eventType, own) in kinds)
+            {
+                foreach (var extra in (string[])["\"remoteAddress\":\"caregiver\"", "\"madeUp\":{\"a\":[1,2.5,\"b\"]}", "\"fpuID\":\"group-1\"",
+                    "\"userEnteredAt\":\"2026-01-01T11:59:00Z\"", "\"bolusCalculatorResult\":\"{}\"", "\"insulinType\":\"Fiasp\"", "\"automatic\":true", "\"type\":\"NORMAL\""])
+                    data.Add(eventType, own, extra);
+            }
+
+            data.Add("Correction Bolus", "\"insulin\":1.5", "\"programmed\":2");
+            data.Add("Correction Bolus", "\"insulin\":1.5", "\"unabsorbed\":0.4");
+            data.Add("Correction Bolus", "\"insulin\":1.5", "\"isSMB\":true");
+            data.Add("Correction Bolus", "\"insulin\":1.5", "\"isSMB\":false");
+            data.Add("Correction Bolus", "\"insulin\":1.5", "\"insulinInjections\":\"[1.5]\"");
+            data.Add("Meal Bolus", "\"insulin\":1.5,\"carbs\":20", "\"programmed\":2");
+            data.Add("Temp Basal", "\"absolute\":0.8,\"duration\":30", "\"rawRate\":0.8");
+            data.Add("Temp Basal", "\"absolute\":0.8,\"duration\":30", "\"rawDuration\":30");
+            data.Add("Temp Basal", "\"percent\":50,\"duration\":30", "\"extendedEmulated\":{\"enteredinsulin\":0.4}");
+            return data;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Leftovers))]
+    public async Task AField_NoColumnHolds_IsServedAsUploaded_AndSurvivesAPatchOfAnother(string eventType, string own, string extra)
+    {
+        using var sent = JsonDocument.Parse("{" + extra + "}");
+        var field = sent.RootElement.EnumerateObject().Single();
+        await UploadAsync(UploadWith(eventType, own, extra));
+
+        var served = (await ReadAsync()).Should().ContainSingle().Subject;
+        Served(served).GetProperty(field.Name).GetRawText().Should().Be(field.Value.GetRawText());
+
+        await _service.PatchTreatmentAsync(served.Id!, JsonDocument.Parse("""{"enteredBy":"someone"}""").RootElement);
+
+        var patched = (await ReadAsync()).Should().ContainSingle().Subject;
+        patched.EnteredBy.Should().Be("someone");
+        Served(patched).GetProperty(field.Name).GetRawText().Should().Be(field.Value.GetRawText());
+    }
+
+    /// <summary>Left as it was, the field would say the dose the edit replaced.</summary>
+    [Theory]
+    [InlineData("Correction Bolus", "\"insulin\":1.5", "insulinInjections", "\"[1.5]\"", """{"insulin":2}""")]
+    [InlineData("Temp Basal", "\"absolute\":0.8,\"duration\":30", "rawRate", "0.8", """{"absolute":1.1,"rate":1.1}""")]
+    [InlineData("Temp Basal", "\"absolute\":0.8,\"duration\":30", "rawRate", "0.8", """{"absolute":1.1}""")]
+    [InlineData("Temp Basal", "\"absolute\":0.8,\"duration\":30", "rawDuration", "30", """{"duration":10}""")]
+    [InlineData("Correction Bolus", "\"insulin\":1.5", "isSMB", "true", """{"automatic":false}""")]
+    public async Task AFieldThatRestatesTheDose_GoesWhenAnEditChangesIt(
+        string eventType, string own, string name, string value, string patch)
+    {
+        await UploadAsync(UploadWith(eventType, own, $"\"{name}\":{value}"));
+        var id = (await ReadAsync()).Single().Id!;
+
+        await _service.PatchTreatmentAsync(id, JsonDocument.Parse(patch).RootElement);
+
+        Served((await ReadAsync()).Should().ContainSingle().Subject).TryGetProperty(name, out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ADoseEditedThroughTheV4Record_LeavesNoFieldThatRestatesTheOldOne()
+    {
+        await UploadAsync(UploadWith("Correction Bolus", "\"insulin\":1.5", "\"insulinInjections\":\"[1.5]\",\"madeUp\":1"));
+        await using (var ctx = _db.CreateContext())
+        {
+            (await ctx.Boluses.SingleAsync()).Insulin = 3;
+            await ctx.SaveChangesAsync();
+        }
+
+        var served = Served((await ReadAsync()).Should().ContainSingle().Subject);
+        served.TryGetProperty("insulinInjections", out _).Should().BeFalse();
+        served.GetProperty("madeUp").GetInt32().Should().Be(1);
+    }
+
+    [Fact]
+    public async Task AResendWithoutTheField_DropsIt()
+    {
+        const string id = "65a1b2c3d4e5f60718293a4b";
+        await UploadAsync(UploadWith("Correction Bolus", $"\"_id\":\"{id}\",\"insulin\":1.5", "\"madeUp\":1"));
+        await UploadAsync(UploadWith("Correction Bolus", $"\"_id\":\"{id}\",\"insulin\":1.5", "\"other\":2"));
+
+        var served = Served((await ReadAsync()).Should().ContainSingle().Subject);
+        served.TryGetProperty("madeUp", out _).Should().BeFalse();
+        served.GetProperty("other").GetInt32().Should().Be(2);
+    }
+
+    #endregion
 
     #region Notes are served on the treatment they were uploaded with (#2308)
 

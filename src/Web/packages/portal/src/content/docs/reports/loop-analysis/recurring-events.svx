@@ -15,7 +15,7 @@ occurred, the number for each week, and the time of day or the cause that
 occurred most. It also shows the ten most recent events. Select an event to open
 it in Day in review.
 
-The [Loop Analysis overview](/docs/reports/loop-analysis) tells you about the
+The [Loop analysis overview](/docs/reports/loop-analysis) tells you about the
 filters and the range. They are the same on all the pages.
 
 <Screenshot id="loop-analysis-recurring-events" />
@@ -88,8 +88,8 @@ low. The report does not check a night with less than 2 hours of time. It also d
 with less than 60% of its CGM readings. The card shows the median start time
 and the number of nights checked.
 
-**Long high.** A high of more than 3 hours, with no carbs and no rise with no
-carbs logged from 1 hour before it to its end. Each high shows its mean glucose,
+**Long high.** A high of more than 3 hours, with no carbs logged and no rise with
+no carbs logged, from 1 hour before it to its end. Each high shows its mean glucose,
 its length, and the day of the infusion site: day 1 is the first 24 hours after
 the last site change. A high that starts 10 days or more after the last site
 change has no site day.

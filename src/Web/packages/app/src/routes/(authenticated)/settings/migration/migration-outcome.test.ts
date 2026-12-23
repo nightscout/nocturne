@@ -11,17 +11,13 @@ describe("completedCleanly", () => {
   });
 
   it("celebrates a skip-only run, the ordinary hosted import", () => {
-    expect(completedCleanly(job({ errorMessage: "6 of 7 collections imported, 1 skipped." }))).toBe(
-      true
-    );
+    expect(completedCleanly(job({ hasUnimportedCollections: true }))).toBe(true);
   });
 
   it("does not celebrate a completed run with a failed collection", () => {
-    expect(
-      completedCleanly(
-        job({ hasFailures: true, errorMessage: "1 of 2 collections imported, 1 failed." })
-      )
-    ).toBe(false);
+    expect(completedCleanly(job({ hasFailures: true, hasUnimportedCollections: true }))).toBe(
+      false
+    );
   });
 
   it.each([

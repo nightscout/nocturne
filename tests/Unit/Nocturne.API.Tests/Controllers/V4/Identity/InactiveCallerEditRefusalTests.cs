@@ -15,7 +15,7 @@ using Xunit;
 namespace Nocturne.API.Tests.Controllers.V4.Identity;
 
 /// <summary>
-/// An edit that widens what an existing membership, role or share gives is refused to a caller whose
+/// A change to an existing membership, role, share or team access is refused to a caller whose
 /// subject was deactivated but whose session is still live, before anything is read or written.
 /// Every collaborator is a strict mock, so a call past the refusal fails the test.
 /// </summary>
@@ -59,10 +59,13 @@ public sealed class InactiveCallerEditRefusalTests
 
         IActionResult[] results =
         [
+            await controller.UpdateMember(id, new UpdateMemberRequest { ClearAccessEnd = true }, cache, TimeProvider.System, default),
             await controller.SetMemberRoles(id, new SetMemberRolesRequest([Guid.CreateVersion7()]), cache, default),
             await controller.SetMemberPermissions(id, new SetMemberPermissionsRequest([Scope.FullAccess]), cache, default),
             await controller.SetMemberLimitTo24Hours(id, new SetMemberLimitTo24HoursRequest(false), cache, default),
             await controller.SetMemberAccessEnd(id, new SetMemberAccessEndRequest(null), TimeProvider.System, default),
+            await controller.RemoveMember(id, default),
+            await controller.StopTeamAccess(id, null!, default),
         ];
 
         results.Should().AllBeOfType<ChallengeResult>();
@@ -72,14 +75,16 @@ public sealed class InactiveCallerEditRefusalTests
     }
 
     [Fact]
-    public async Task A_role_edit_is_refused_and_nothing_is_read_or_written()
+    public async Task A_role_edit_or_deletion_is_refused_and_nothing_is_read_or_written()
     {
         var controller = new RoleController(_roles.Object, _accessor) { ControllerContext = InactiveCaller() };
 
         var result = await controller.UpdateRole(
             Guid.CreateVersion7(), new UpdateRoleRequest("Role", null, [Scope.FullAccess]), TestPublicAccessCache.Create(), default);
+        var deletion = await controller.DeleteRole(Guid.CreateVersion7(), TestPublicAccessCache.Create(), default);
 
         result.Should().BeOfType<ChallengeResult>();
+        deletion.Should().BeOfType<ChallengeResult>();
         _roles.Invocations.Should().BeEmpty();
     }
 
@@ -93,9 +98,11 @@ public sealed class InactiveCallerEditRefusalTests
 
         var fullHistory = await controller.SetShareLinkFullHistory(new SetShareFullHistoryRequest(true), default);
         var scopes = await controller.SetShareLinkScopes(new SetShareScopesRequest([Scope.GlucoseRead]), default);
+        var disabled = await controller.DisableShareLink(default);
 
         fullHistory.Result.Should().BeOfType<ChallengeResult>();
         scopes.Result.Should().BeOfType<ChallengeResult>();
+        disabled.Result.Should().BeOfType<ChallengeResult>();
         _shareLinks.Invocations.Should().BeEmpty();
     }
 

@@ -32,6 +32,25 @@ async function inviteAGuest({ fetch }: ArrangeContext): Promise<Record<string, s
 }
 
 /**
+ * Registers the example app of the Connecting your app guide, so the consent screen names it. The
+ * guide's PKCE challenge is RFC 7636's worked example; the screen only shows that one was sent.
+ */
+async function registerGuideApp({ fetch }: ArrangeContext): Promise<Record<string, string>> {
+	const registered = await fetch('/api/oauth/register', {
+		method: 'POST',
+		body: {
+			client_name: 'GlucoTracker',
+			software_id: 'com.example.glucotracker',
+			redirect_uris: ['com.example.glucotracker:/oauth/callback'],
+			scope: 'glucose.read treatments.read',
+		},
+	});
+	const clientId = stringField(registered, 'client_id');
+	if (!clientId) throw new Error('registering the example app returned no client_id');
+	return { clientId };
+}
+
+/**
  * Clicks `trigger` until `opened` appears. The settle check cannot tell a server-rendered page from a
  * hydrated one, and a click that lands before hydration is dropped without a trace. Only for a
  * trigger that opens and never closes: once `opened` shows, or `trigger` is gone, it stops clicking.
@@ -127,11 +146,29 @@ async function showOnly(page: Page, container: string, keep: string[]): Promise<
 	await page.addStyleTag({ content: `${container} > :not(${keep.join(', ')}) { display: none !important; }` });
 }
 
-async function seededClockFace({ fetch }: ArrangeContext): Promise<Record<string, string>> {
+/** The face the sample data seeds; {@link aSecondClockFace} adds another beside it. */
+const SEEDED_CLOCK_NAME = 'Bedside Clock';
+const SECOND_CLOCK_NAME = 'Kitchen display';
+
+async function clockFaces({ fetch }: ArrangeContext): Promise<unknown[]> {
 	const faces = await fetch('/api/v4/clockfaces');
-	const clockId = stringField(Array.isArray(faces) ? faces[0] : undefined, 'id');
-	if (!clockId) throw new Error('the seeded tenant has no clock face');
+	return Array.isArray(faces) ? faces : [];
+}
+
+async function seededClockFace(context: ArrangeContext): Promise<Record<string, string>> {
+	const face = (await clockFaces(context)).find((f) => stringField(f, 'name') === SEEDED_CLOCK_NAME);
+	const clockId = stringField(face, 'id');
+	if (!clockId) throw new Error(`the seeded tenant has no "${SEEDED_CLOCK_NAME}" clock face`);
 	return { clockId };
+}
+
+/** A list of one face reads as a placeholder; a second, made from the starter face, reads as a list. */
+async function aSecondClockFace(context: ArrangeContext): Promise<Record<string, string>> {
+	const faces = await clockFaces(context);
+	if (!faces.some((f) => stringField(f, 'name') === SECOND_CLOCK_NAME)) {
+		await context.fetch('/api/v4/clockfaces', { method: 'POST', body: { name: SECOND_CLOCK_NAME } });
+	}
+	return {};
 }
 
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -400,6 +437,70 @@ async function replayPlayedThrough(page: Page): Promise<void> {
 	);
 }
 
+/** Opens Add a connection on the Connectors and apps page, and goes to `step` if one is given. */
+async function openAddConnection(page: Page, step?: string): Promise<void> {
+	const dialog = page.getByTestId('add-connection-dialog');
+	await openWith(page.getByRole('button', { name: 'Add a connection' }), dialog);
+	if (step) await openWith(dialog.getByText(step, { exact: true }), dialog.getByRole('searchbox'));
+	// The pointer stays where it clicked, and would leave a row of the list highlighted.
+	await page.mouse.move(0, 0);
+}
+
+/** The address readers see in the docs, in place of the seeded tenant's. */
+const EXAMPLE_SITE = 'https://nocturne.example.com';
+
+/**
+ * Waits for an app's setup box and shows {@link EXAMPLE_SITE} in it. The box focuses its copy
+ * button on open, whose ring would read as a pressed button.
+ */
+async function openUploaderSetup(page: Page, ready = page.getByTestId('uploader-setup-dialog')): Promise<void> {
+	await ready.waitFor();
+	await page.evaluate(() => {
+		if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+	});
+	await showExampleSite(page);
+}
+
+/** Shows {@link EXAMPLE_SITE} wherever the page prints its own origin. */
+async function showExampleSite(page: Page): Promise<void> {
+	await page.evaluate(
+		({ from, to }) => {
+			const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+			for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+				if (node.nodeValue?.includes(from)) node.nodeValue = node.nodeValue.replaceAll(from, to);
+			}
+			for (const input of document.querySelectorAll('input')) {
+				if (input.value.includes(from)) input.value = input.value.replaceAll(from, to);
+			}
+		},
+		{ from: new URL(page.url()).origin, to: EXAMPLE_SITE },
+	);
+}
+
+/**
+ * The cloud connectors the connecting guides cover, as a new reader first meets them: the
+ * Credentials card before a login is saved. Dexcom has its own entries, which the portal's docs
+ * embed; CareLink signs in through its own browser panel. `account` names the sign-in field by its
+ * schema key.
+ */
+const CLOUD_CONNECTORS: { id: string; name: string; account: 'username' | 'email'; fields: string }[] = [
+	{ id: 'librelinkup', name: 'LibreLinkUp', account: 'username', fields: 'Username, Patient ID and Password' },
+	{ id: 'eversense', name: 'Eversense', account: 'username', fields: 'Username, Patient username and Password' },
+	{ id: 'glooko', name: 'Glooko', account: 'email', fields: 'Email and Password' },
+	{ id: 'tidepool', name: 'Tidepool', account: 'username', fields: 'Username, optional Shared user ID and Password' },
+	{ id: 'mylife', name: 'mylife', account: 'username', fields: 'Username, Patient ID and Password' },
+	{ id: 'twiist', name: 'twiist', account: 'username', fields: 'Username and Password' },
+];
+
+/** The phone apps the connecting guides cover that take a Nocturne URL and an API token. */
+const TOKEN_UPLOADERS: { id: string; name: string }[] = [
+	{ id: 'loop', name: 'Loop' },
+	{ id: 'trio', name: 'Trio' },
+	{ id: 'iaps', name: 'iAPS' },
+	{ id: 'xdrip4ios', name: 'xDrip4iOS' },
+	{ id: 'juggluco', name: 'Juggluco' },
+];
+
 /**
  * The screenshots the documentation embeds, by id. An id is a permanent handle: renaming one
  * breaks every page that already points at it, so add rather than rename.
@@ -435,7 +536,7 @@ export const definitions: ScreenshotDefinition[] = [
 	},
 	{
 		id: 'connect-data-source',
-		route: '/setup/connect',
+		route: '/setup/connect-data',
 		scenario: 'first-run',
 		alt: 'The Connect a Data Source step of setup. Each service Nocturne can collect readings from, and each phone app that can send readings to it, is listed as a tile you pick from.',
 	},
@@ -458,6 +559,112 @@ export const definitions: ScreenshotDefinition[] = [
 		scenario: 'patient',
 		clip: '[data-testid="connector-enable"]',
 		alt: 'The Enable Connector card of the Dexcom connection page, with a switch that turns collection on or off.',
+	},
+	...CLOUD_CONNECTORS.map(
+		({ id, name, account, fields }): ScreenshotDefinition => ({
+			id: `connector-${id}-credentials`,
+			route: `/settings/connectors/${id}`,
+			scenario: 'patient',
+			clip: '[data-testid="connector-credentials"]',
+			alt: `The Credentials panel of the ${name} connection page before it is set up, marked Not configured. It holds the ${fields} boxes that Nocturne signs in to ${name} with.`,
+			anchors: {
+				account: `[data-testid="connector-credentials"] [data-connector-field="${account}"] input`,
+				password: '[data-testid="connector-credentials"] [data-connector-field="password"] input',
+			},
+		}),
+	),
+	{
+		id: 'connections-add',
+		route: '/settings/connectors',
+		scenario: 'patient',
+		prepare: (page) => openAddConnection(page),
+		clip: '[data-testid="add-connection-dialog"]',
+		alt: 'The Add a connection box, which asks where the data is now. It offers two choices: An app on your phone or computer, which sends data to Nocturne, and A cloud account, which Nocturne fetches data from.',
+	},
+	{
+		id: 'connections-add-cloud',
+		route: '/settings/connectors',
+		scenario: 'patient',
+		prepare: (page) => openAddConnection(page, 'A cloud account'),
+		clip: '[data-testid="add-connection-dialog"]',
+		alt: 'The cloud account step of Add a connection. A Back button and a search box sit above the list of services Nocturne can fetch data from, each with its logo and a line on what it collects.',
+	},
+	{
+		id: 'connections-add-manual',
+		route: '/settings/connectors',
+		scenario: 'patient',
+		prepare: async (page) => {
+			await openAddConnection(page, 'An app on your phone or computer');
+			await page.getByTestId('add-connection-manual').scrollIntoViewIfNeeded();
+			await showExampleSite(page);
+		},
+		clip: '[data-testid="add-connection-manual"]',
+		alt: 'The Set up manually part of Add a connection, under the list of apps. It offers Create API token, for an app that uses a token to send or read data, and Enter a device code, for an app that shows a code. Under them, API information gives the base URL of this site to enter in an app, with a button to copy it.',
+		anchors: {
+			'create-token': '[data-testid="add-connection-create-token"]',
+			'device-code': '[data-testid="add-connection-device-code"]',
+			'base-url': '[data-testid="add-connection-base-url"]',
+		},
+	},
+	{
+		id: 'api-token-create',
+		route: '/settings/connectors',
+		scenario: 'patient',
+		prepare: async (page) => {
+			await openAddConnection(page, 'An app on your phone or computer');
+			await openWith(page.getByTestId('add-connection-create-token'), page.getByTestId('api-token-dialog'));
+		},
+		clip: '[data-testid="api-token-dialog"]',
+		alt: 'The Create API token box. A Label box takes a name to know the token by later, such as xDrip uploader. Under Permissions, All health data is already set to Read & write, and the list under it gives each kind of health data and each platform area a setting of its own.',
+		anchors: {
+			label: '#token-label',
+			permissions: '[data-testid="api-token-permissions"] [aria-label="All health data"]',
+		},
+	},
+	...TOKEN_UPLOADERS.map(
+		({ id, name }): ScreenshotDefinition => ({
+			id: `uploader-setup-${id}`,
+			route: `/settings/connectors?connect=${id}`,
+			scenario: 'patient',
+			prepare: (page) => openUploaderSetup(page),
+			clip: '[data-testid="uploader-setup-dialog"]',
+			alt: `The Configure ${name} box, opened from a link to this app's setup. Under Connection details it gives the Nocturne URL of this site with a button to copy it, and a Create API token button that makes a token for ${name} with read and write access to health data, shown once to copy into the app.`,
+			anchors: {
+				url: '[data-testid="uploader-setup-url"]',
+				'create-token': '[data-testid="uploader-setup-create-token"]',
+			},
+		}),
+	),
+	{
+		id: 'uploader-setup-aaps',
+		route: '/settings/connectors?connect=aaps',
+		scenario: 'patient',
+		prepare: (page) => openUploaderSetup(page),
+		clip: '[data-testid="uploader-setup-dialog"]',
+		alt: 'The Configure AndroidAPS box. At the top, Connect AAPSClient with a QR code has a Make QR code button for a follower phone running AAPSClient, and a switch that lets that phone send commands to the AAPS phone. Under Connection details it gives the Nocturne URL of this site with a button to copy it, a Create API token button that makes a token with read and write access to health data, and a note on where AAPS takes the two: Nightscout URL and NS access token, in the NSClient V3 settings.',
+		anchors: {
+			url: '[data-testid="uploader-setup-url"]',
+			'create-token': '[data-testid="uploader-setup-create-token"]',
+		},
+	},
+	{
+		id: 'uploader-setup-xdrip',
+		route: '/settings/connectors?connect=xdrip',
+		scenario: 'patient',
+		prepare: (page) =>
+			openUploaderSetup(page, page.getByTestId('uploader-setup-dialog').getByAltText('QR code to connect xDrip+')),
+		clip: '[data-testid="uploader-setup-dialog"]',
+		alt: 'The Configure xDrip+ box as a computer shows it. Under Quick connect, a QR code to scan with the camera of the phone that runs xDrip+, which opens xDrip+ and asks it to connect to this site. Under it, a box takes the authorization code that xDrip+ can show, and a status line says Nocturne is waiting for data from xDrip+. Connection details start below.',
+	},
+	{
+		id: 'device-code-entry',
+		route: '/oauth/device',
+		scenario: 'patient',
+		clip: '[data-testid="device-code-card"]',
+		alt: 'The Link a device page. It asks for the code shown on your device, in one box shaped like XXXX-YYYY, with a button to continue.',
+		anchors: {
+			code: '[data-testid="device-code-card"] input',
+		},
 	},
 	{
 		id: 'carb-entry-edit',
@@ -506,6 +713,18 @@ export const definitions: ScreenshotDefinition[] = [
 		alt: 'The Add food form, expanded. The top row takes the name, the carbs, the portion those carbs are for, the unit that portion is measured in, and whether the food is low, medium or high GI. Underneath it, a second row adds fat, protein, energy in kilocalories, and a category and subcategory to group the food under.',
 	},
 	{
+		id: 'meals-list',
+		route: '/meals',
+		scenario: 'patient',
+		alt: 'The Meals page. A toolbar across the top holds the date range, a search box, a filter by food and an unattributed only filter. Under it the meals are grouped by day, newest first, with each row giving the time, the meal name, the carbs and the insulin given for it.',
+	},
+	{
+		id: 'connections-list',
+		route: '/settings/connectors',
+		scenario: 'patient',
+		alt: 'The Connectors and Apps page. Each app, API token and connector that sends data to this site is one row, with its name, its status and how many records it sent in the last 30 days.',
+	},
+	{
 		id: 'deduplication-card',
 		route: '/settings/data-quality',
 		scenario: 'patient',
@@ -523,14 +742,82 @@ export const definitions: ScreenshotDefinition[] = [
 		scenario: 'patient',
 		alt: 'The Ambulatory Glucose Profile report. It stacks every day of the chosen date range onto one 24-hour graph, drawing a middle line with shaded bands around it, and lists the share of time spent in each glucose range beside it.',
 	},
+	// The report pages below are photographed as the screen a reader lands on. Their figures come
+	// from the seeded data, so every one of them moves a little on each capture.
+	{
+		id: 'report-readings',
+		route: '/reports/readings',
+		scenario: 'patient',
+		alt: 'The Readings report for the last 7 days. One long chart plots every glucose reading as a dot, with markers for boluses and carb entries and tracks for basal, insulin on board and carbs on board underneath. A smaller chart of the whole period sits under it for zooming in.',
+	},
+	{
+		id: 'report-treatments',
+		route: '/reports/treatments',
+		scenario: 'patient',
+		alt: 'The Treatment Log for the last 7 days. A strip across the top gives the number of records, the total bolus insulin and the total carbs. Tiles under it filter by type: insulin, carbs, BG checks, notes and device events. The table below lists each record with its time, type and amounts.',
+	},
+	{
+		id: 'report-week-to-week',
+		route: '/reports/week-to-week',
+		scenario: 'patient',
+		alt: 'The Week to Week report. Seven coloured lines, one for each day of the week, are drawn on one 24-hour chart of glucose, with arrows above it to move back or forward a week.',
+	},
+	{
+		id: 'report-year-overview',
+		route: '/reports/year-overview',
+		scenario: 'patient',
+		alt: 'The Year Overview report. A calendar of the year has one small square for each day, coloured by that day\'s average glucose, with a menu above it to colour the days by another figure and a colour scale beside the menu.',
+	},
+	{
+		id: 'report-site-change-impact',
+		route: '/reports/site-change-impact',
+		scenario: 'patient',
+		alt: 'The Site Change Impact report. A chart lays the glucose around every site change on top of each other, from 12 hours before the change to 24 hours after it, as a middle line with shaded bands. Figures under it compare the average glucose and the time in range before and after the change.',
+	},
+	{
+		id: 'report-sleep',
+		route: '/reports/sleep',
+		scenario: 'patient',
+		alt: 'The Sleep and Overnight report. Two strips of figures across the top give the average sleep, the nights tracked, the sleep score and heart rate variability, then the overnight time in range, the dawn rise and the overnight lows. Charts of each night\'s sleep and glucose follow.',
+	},
+	{
+		id: 'report-steps',
+		route: '/reports/steps',
+		scenario: 'patient',
+		alt: 'The Step Count report. Figures across the top give the total steps, the daily average and the length of the period. Under them, the actogram has one row for each day, with bars for the steps and a line of glucose readings on the same row.',
+	},
+	{
+		id: 'custom-report-starters',
+		route: '/reports/custom/new',
+		scenario: 'patient',
+		// The whole list is several screens tall; the top of the page shows how it is laid out.
+		prepare: async (page) => {
+			await page.getByTestId('report-starters').waitFor();
+		},
+		alt: 'The New custom report page. Under the heading Start with a question, the questions are in groups, starting with Glucose and then Lows and highs. Each question has a line under it that tells what its chart shows, and an arrow to open it.',
+	},
+	{
+		id: 'custom-report-workspace',
+		route: '/reports/custom/new',
+		scenario: 'patient',
+		prepare: async (page) => {
+			await openWith(page.getByText('Is there a dawn rise?'), page.getByTestId('chart-preview'));
+		},
+		alt: 'A custom report started from the question Is there a dawn rise?. Above the chart, one sentence says what it shows. The chart draws glucose over a typical day as a middle line with shaded bands for the 10 to 90 and 25 to 75 percent ranges, over the target range. At the side, the list On this chart names its three signals, with Add a signal under them, then the settings for grouping the days.',
+		anchors: {
+			caption: '[data-testid="chart-caption"]',
+			signals: '[data-testid="signal-rail"]',
+		},
+	},
 	{
 		id: 'loop-analysis-filter-bar',
 		route: '/reports/loop-analysis/daily-profile?days=7',
 		scenario: 'patient',
 		// The Loop Analysis filters sit under the date range in the reports Filters panel, below
-		// the fold of its own scroll area.
+		// the fold of its own scroll area. The panel opens from the report actions menu.
 		prepare: async (page) => {
-			await page.getByRole('button', { name: 'Filters', exact: true }).click();
+			await page.getByRole('button', { name: 'Report actions' }).click();
+			await page.getByRole('menuitem', { name: 'Filters', exact: true }).click();
 			const filters = page.getByTestId('loop-analysis-filters');
 			await filters.waitFor();
 			await filters.scrollIntoViewIfNeeded();
@@ -702,7 +989,8 @@ export const definitions: ScreenshotDefinition[] = [
 		id: 'clock-list',
 		route: '/clock',
 		scenario: 'patient',
-		alt: 'The Clock page, listing the clock faces saved on this instance. One called Bedside Clock is shown as a card: a small live copy of the face on top, then the date it was last changed and buttons to edit it or open it full screen. A New Clock button sits in the page header.',
+		arrange: aSecondClockFace,
+		alt: 'The Clock page, listing the clock faces saved on this instance: one called Bedside Clock and one called Kitchen display. Each is a card with a small live copy of the face on top, then the date it was last changed and buttons to edit it or open it full screen. A New Clock button sits in the page header.',
 	},
 	{
 		id: 'clock-example',
@@ -737,6 +1025,15 @@ export const definitions: ScreenshotDefinition[] = [
 			passkey: '[data-testid="passkey-sign-in"]',
 			'request-membership': '[data-testid="request-membership-link"]',
 		},
+	},
+	{
+		id: 'oauth-consent',
+		route:
+			'/oauth/consent?client_id={clientId}&redirect_uri=com.example.glucotracker%3A%2Foauth%2Fcallback&scope=glucose.read%20treatments.read&state=docs&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256',
+		scenario: 'patient',
+		arrange: registerGuideApp,
+		clip: '[data-testid="oauth-consent-card"]',
+		alt: 'The consent screen Nocturne shows when an app asks for access. GlucoTracker wants to access your Nocturne data. A warning says the app is not in the known app directory, a line gives the address that approving sends access to, and a list gives what the app asks to do: view glucose readings and view treatments. A note says the app cannot delete your data. A box offers to share only the last 24 hours of data, and Deny and Approve buttons are at the bottom.',
 	},
 	{
 		id: 'request-membership-dialog',
@@ -951,9 +1248,11 @@ export const definitions: ScreenshotDefinition[] = [
 		route: '/trackers',
 		scenario: 'patient',
 		arrange: sensorTrackerWithThresholds,
+		// Three steps are taller than the editor's 90% of a desktop-high window.
+		viewport: 'desktop-tall',
 		prepare: (page) => centreInTrackerEditor(page, 'tracker-thresholds'),
 		clip: '[data-testid="tracker-thresholds"]',
-		alt: 'The Notification Thresholds list inside the tracker editor, with three steps: an Info notice a day before the sensor ends, a Warning two hours before, and an Urgent alert once it has run its full ten days. Each step has a level, a number of hours, a Channels button for choosing where it is delivered, and a message on the line below.',
+		alt: 'The Notification thresholds list inside the tracker editor, with three steps: an Info notice 1 day before the sensor ends, a Warning 2 hours before it ends, and an Urgent alert 10 days after it starts. Each step has a level, a time made of a number, a unit and before it ends or after it starts, a Channels button for choosing where it is delivered, and a message.',
 	},
 	{
 		id: 'tracker-complete-dialog',

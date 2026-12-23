@@ -19,7 +19,7 @@
   } from "#lib/utils/chart-option-labels.svelte.js";
   import { isStringEnumMember } from "#lib/utils/type-guards.js";
   import { a1cLabel } from "#lib/utils/a1c-formatting.js";
-  import { time } from "#lib/utils/formatting.js";
+  import { time, wholePercent } from "#lib/utils/formatting.js";
   import {
     getColorTheme,
     setColorTheme,
@@ -71,7 +71,7 @@
   import { getUiSettings } from "#lib/api/ui-settings.remote.js";
   import { patchFeatureSettings } from "#lib/api/generated/uiSettings.generated.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
-  import { SETTINGS_LOAD_FAILED } from "#lib/api/ui-settings-messages.js";
+  import { settingsLoadFailed } from "#lib/api/ui-settings-messages.svelte.js";
   import { toast } from "svelte-sonner";
   import {
     Card,
@@ -244,7 +244,7 @@
     <Card variant="destructive">
       <CardContent class="flex items-center gap-3 py-6">
         <AlertCircle class="h-5 w-5 text-destructive" />
-        <p class="font-medium">{remoteErrorMessage(uiSettingsQuery.error, SETTINGS_LOAD_FAILED)}</p>
+        <p class="font-medium">{remoteErrorMessage(uiSettingsQuery.error, settingsLoadFailed())}</p>
       </CardContent>
     </Card>
   {:else}
@@ -539,9 +539,11 @@
         <div class="space-y-2">
           <Label>Display language</Label>
           <LanguageSelector
-            onLanguageChange={page.data.isAuthenticated
-              ? (locale: string) => updateLanguagePreference({ preferredLanguage: locale })
-              : undefined}
+            onLanguageChange={
+              page.data.isAuthenticated
+                ? (locale: string) => updateLanguagePreference({ preferredLanguage: locale })
+                : undefined
+            }
           />
         </div>
         <p class="text-xs text-muted-foreground">
@@ -734,11 +736,9 @@
                 if (isStringEnumMember(A1cUnitsPreference, value)) a1cUnits.current = value;
               }}
             >
-              <SelectTrigger id="a1c-units"
-                >{a1cUnits.current === A1cUnitsPreference.Percent
-                  ? "% (NGSP)"
-                  : "mmol/mol (IFCC)"}</SelectTrigger
-              >
+              <SelectTrigger id="a1c-units">
+                {a1cUnits.current === A1cUnitsPreference.Percent ? "% (NGSP)" : "mmol/mol (IFCC)"}
+              </SelectTrigger>
               <SelectContent>
                 <SelectItem value={A1cUnitsPreference.Percent}>% (NGSP)</SelectItem>
                 <SelectItem value={A1cUnitsPreference.MmolPerMol}>mmol/mol (IFCC)</SelectItem>
@@ -801,7 +801,8 @@
                 type="single"
                 value={String(focusHours)}
                 onValueChange={(value: string) =>
-                  saveFeatures({ display: { focusHours: parseInt(value) } })}
+                  saveFeatures({ display: { focusHours: parseInt(value) } })
+                }
               >
                 <SelectTrigger>
                   <span>{focusHours} hours</span>
@@ -941,7 +942,7 @@
         <!-- Area Opacity (visible only when area fill is not off) -->
         {#if chartAreaMode.current !== ChartAreaMode.Off}
           <div class="mt-4 space-y-2">
-            <FormLabel>Area opacity: {Math.round(chartAreaOpacity.current * 100)}%</FormLabel>
+            <FormLabel>Area opacity: {wholePercent(chartAreaOpacity.current * 100)}</FormLabel>
             <Slider
               type="single"
               min={0}
@@ -1077,8 +1078,10 @@
               variant="outline"
               size="sm"
               disabled={!canChangeGlucoseProcessing || !sourceDefaultsLoaded}
-              onclick={() => (sourceDefaultsDialogOpen = true)}>Configure</Button
+              onclick={() => (sourceDefaultsDialogOpen = true)}
             >
+              Configure
+            </Button>
           </div>
 
           <GlucoseSourceDefaultsDialog
@@ -1117,13 +1120,14 @@
             <Switch
               checked={trackerPillsEnabled}
               onCheckedChange={(checked: boolean) =>
-                saveFeatures({ trackerPills: { enabled: checked } })}
+                saveFeatures({ trackerPills: { enabled: checked } })
+              }
             />
           </div>
 
           <p class="text-xs text-muted-foreground">
             Each tracker's dashboard visibility is configured in
-            <a href={resolve("trackers")} class="text-primary hover:underline"> Trackers </a>
+            <a href={resolve("trackers")} class="text-primary hover:underline">Trackers</a>
           </p>
         </CardContent>
       </Card>

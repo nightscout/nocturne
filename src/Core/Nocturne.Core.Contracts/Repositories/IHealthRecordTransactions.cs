@@ -17,4 +17,5 @@ public sealed record HealthRecordRepositories(
     IHeartRateRepository HeartRateRecords,
     IObservedHealthSeriesRepository<StepCount> StepCountRecords,
     IHealthSeriesRepository<BodyWeight> BodyWeightRecords,
-    ISleepSessionRepository SleepSessionRecords);
+    ISleepSessionRepository SleepSessionRecords,
+    IObservedHealthSeriesRepository<FluidIntake> FluidIntakeRecords);

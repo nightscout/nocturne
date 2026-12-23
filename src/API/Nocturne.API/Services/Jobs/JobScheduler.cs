@@ -292,7 +292,7 @@ public sealed class JobScheduler : BackgroundService
                 var error = $"{thrown.GetType().Name}: {thrown.Message}";
                 await _ledger.FailAsync(
                     lease,
-                    error.Length > MaxErrorLength ? error[..MaxErrorLength] : error,
+                    ColumnText.Fit(error, MaxErrorLength),
                     givesUp ? null : _time.GetUtcNow() + Backoff(attempts, job.MaxBackoff),
                     CancellationToken.None);
             }

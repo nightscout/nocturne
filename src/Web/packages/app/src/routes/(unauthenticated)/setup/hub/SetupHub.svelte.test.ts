@@ -108,9 +108,9 @@ function handingOver(handover: SetupHubStatus["handover"]): SetupHubStatus {
 describe("SetupHub", () => {
   it("lists every item with where it stands, and counts the resolved ones", async () => {
     hub.status = hubWith(3);
-    render(SetupHub);
+    await render(SetupHub);
 
-    await expect.element(page.getByTestId("hub-progress")).toHaveTextContent(/3 of 6 set up/);
+    await expect.element(page.getByTestId("hub-progress")).toMatchTextContent(/3 of 6 set up/);
     const done = page.getByTestId("hub-item-connect-data");
     await expect.element(done).toHaveAttribute("data-state", "Done");
     await expect.element(done).toHaveAttribute("data-mark-shown", "false");
@@ -155,37 +155,36 @@ describe("SetupHub", () => {
         },
       ],
     };
-    render(SetupHub);
+    await render(SetupHub);
 
     const gaps = page
       .getByTestId("hub-item-therapy-settings-incomplete")
       .getByTestId("therapy-setting-gaps");
     await expect
       .element(gaps)
-      .toHaveTextContent(
+      .toMatchTextContent(
         "No insulin action time. Not known without it: Insulin on board on the chart, Insulin on board in the retrospective, Carbs on board on the chart, Carbs on board in the retrospective."
       );
     await expect
       .element(gaps)
-      .toHaveTextContent(
+      .toMatchTextContent(
         "No carbs absorbed per hour. Not known without it: Carbs on board on the chart, Carbs on board in the retrospective, Carbs on board on the dashboard."
       );
     expect(gaps.element().querySelector("a")).toBeNull();
   });
 
-  it("paints one stop per resolved item", async () => {
-    const { fakePlayer } = await import("#lib/test-stubs/Artwork.test-stub.svelte");
-    fakePlayer.seeks = [];
+  it("shows no painting in the header", async () => {
     hub.status = hubWith(4);
-    render(SetupHub);
+    await render(SetupHub);
 
-    await expect.poll(() => fakePlayer.seeks.at(-1)).toBe(4 / 6);
+    await expect.element(page.getByTestId("hub-header")).toBeVisible();
+    expect(page.getByTestId("hub-header").getByTestId("artwork").query()).toBeNull();
   });
 
   it("speaks of the patient by name", async () => {
     hub.status = hubWith(0);
     tenant.relationship = { relationship: "Caregiver", patientName: "Sam" };
-    render(SetupHub);
+    await render(SetupHub);
 
     await expect
       .element(page.getByRole("heading", { name: "Set Nocturne up for Sam." }))
@@ -193,43 +192,42 @@ describe("SetupHub", () => {
     await expect.element(page.getByText("Choose who else can see Sam's data.")).toBeVisible();
     await expect
       .element(page.getByTestId("basics-who"))
-      .toHaveTextContent("Sam, someone you care for");
+      .toMatchTextContent("Sam, someone you care for");
   });
 
   it("opens a finished hub collapsed to all set up", async () => {
     hub.status = hubWith(6);
-    render(SetupHub);
+    await render(SetupHub);
 
     await expect.element(page.getByTestId("hub-all-set")).toBeVisible();
     await expect.element(page.getByTestId("hub-header")).not.toBeInTheDocument();
   });
 
-  it("paints the last stage, then washes, then collapses, when it was last seen unfinished", async () => {
-    const { fakePlayer } = await import("#lib/test-stubs/Artwork.test-stub.svelte");
-    Object.assign(fakePlayer.state, { mode: "live", motion: "full", progress: 0, playing: false });
-    sessionStorage.setItem("nocturne.setup-hub.stop", "5");
+  it("washes, then collapses, when it was last seen unfinished", async () => {
+    sessionStorage.setItem("nocturne.setup-hub.open", "true");
     hub.status = hubWith(6);
-    render(SetupHub);
+    await render(SetupHub);
 
-    await expect.poll(() => fakePlayer.state.playing).toBe(true);
-    // Longer than the wash: the collapse waits on the painting, not on a clock.
-    await new Promise((resolve) => setTimeout(resolve, 3500));
     await expect.element(page.getByTestId("hub-header")).toBeVisible();
-
-    fakePlayer.state.progress = 1;
-    fakePlayer.present();
-    fakePlayer.present();
-
     await expect
-      .poll(() => page.getByTestId("hub-all-set").query(), { timeout: 5000 })
+      .poll(() => page.getByTestId("hub-all-set").query(), { timeout: 6000 })
       .not.toBeNull();
+    expect(sessionStorage.getItem("nocturne.setup-hub.open")).toBe("false");
+  });
+
+  it("remembers an unfinished hub as open", async () => {
+    hub.status = hubWith(2);
+    await render(SetupHub);
+
+    await expect.element(page.getByTestId("hub-header")).toBeVisible();
+    await expect.poll(() => sessionStorage.getItem("nocturne.setup-hub.open")).toBe("true");
   });
 
   it("edits the units from Basics, saying which unit therapy settings are entered in", async () => {
     hub.status = hubWith(2);
-    render(SetupHub);
+    await render(SetupHub);
 
-    await expect.element(page.getByTestId("basics-units")).toHaveTextContent(/mmol\/L/);
+    await expect.element(page.getByTestId("basics-units")).toMatchTextContent(/mmol\/L/);
     await expect.element(page.getByText(words("are entered in this unit"))).toBeVisible();
 
     await page.getByRole("button", { name: "Change" }).nth(1).click();
@@ -257,7 +255,7 @@ describe("SetupHub", () => {
 
     it("tells the recipient who set it up, and asks who it is for without the helper's answer", async () => {
       hub.status = handingOver(recipient);
-      render(SetupHub);
+      await render(SetupHub);
 
       await expect
         .element(page.getByRole("heading", { name: "Alex set up Nocturne for you." }))
@@ -271,7 +269,7 @@ describe("SetupHub", () => {
       expect(
         question.getByRole("radio", { name: /setting it up for someone else/ }).elements()
       ).toHaveLength(0);
-      await expect.element(page.getByTestId("basics-who")).toHaveTextContent("Not answered yet");
+      await expect.element(page.getByTestId("basics-who")).toMatchTextContent("Not answered yet");
       await expect
         .element(page.getByTestId("hub-item-connect-data"))
         .toHaveAttribute("data-state", "Done");
@@ -284,7 +282,7 @@ describe("SetupHub", () => {
         hub.status = handingOver({ ...recipient, recipientAnswered: true });
         return {};
       });
-      render(SetupHub);
+      await render(SetupHub);
 
       const question = page.getByTestId("hub-recipient-question");
       await question.getByRole("radio", { name: /^Me/ }).click();
@@ -304,18 +302,18 @@ describe("SetupHub", () => {
     it("stops asking once the recipient has answered", async () => {
       hub.status = handingOver({ ...recipient, recipientAnswered: true });
       tenant.relationship = { relationship: "Self" };
-      render(SetupHub);
+      await render(SetupHub);
 
       await expect
         .element(page.getByRole("heading", { name: "Make Nocturne yours." }))
         .toBeVisible();
       expect(page.getByTestId("hub-recipient-question").query()).toBeNull();
-      await expect.element(page.getByTestId("basics-who")).toHaveTextContent("You");
+      await expect.element(page.getByTestId("basics-who")).toMatchTextContent("You");
     });
 
     it("offers the helper no step down before the recipient has joined", async () => {
       hub.status = handingOver({ ...recipient, callerIsHelper: true, recipientJoined: false });
-      render(SetupHub);
+      await render(SetupHub);
 
       await expect
         .element(page.getByRole("heading", { name: "Set Nocturne up for Sam." }))
@@ -326,7 +324,7 @@ describe("SetupHub", () => {
 
     it("lets the helper step down once they can, and sends them to the dashboard", async () => {
       hub.status = handingOver({ ...recipient, callerIsHelper: true, canStepDown: true });
-      render(SetupHub);
+      await render(SetupHub);
 
       const card = page.getByTestId("hub-step-down");
       await expect.element(card.getByText("Can see and log treatments")).toBeVisible();

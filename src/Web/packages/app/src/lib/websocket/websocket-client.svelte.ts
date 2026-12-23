@@ -15,7 +15,6 @@ import {
   parseArchivedNotification,
   parseDataUpdate,
   parseNotification,
-  parseStatus,
   parseStorageEvent,
   parseSyncProgress,
   parseTrackerDefinitionUpdate,
@@ -142,7 +141,7 @@ export class WebSocketClient {
       return;
     }
 
-    if (this.config.disabled) {
+    if (this.config.shareHost) {
       this.connectionStatus = "unauthorized";
       return;
     }
@@ -211,7 +210,7 @@ export class WebSocketClient {
    * does before `connect()`.
    */
   prefetchTicket(): void {
-    if (!this.config.url || this.config.disabled || this.socket || this.prefetchedTicket) return;
+    if (!this.config.url || this.config.shareHost || this.socket || this.prefetchedTicket) return;
     const requestedAt = Date.now();
     this.prefetchedTicket = { result: this.fetchTicket(), requestedAt };
   }
@@ -466,11 +465,6 @@ export class WebSocketClient {
       this.eventHandlers.clear_alarm?.();
     });
 
-    this.socket.on("status", (data: unknown) => {
-      this.updateMessageStats();
-      this.eventHandlers.status?.(parseStatus(data));
-    });
-
     // In-app notification events
     this.socket.on("notificationCreated", (data: unknown) => {
       this.updateMessageStats();
@@ -525,21 +519,6 @@ export class WebSocketClient {
     delete this.eventHandlers[event];
   }
 
-  /** Join a room (for targeted messaging) */
-  joinRoom(room: string): void {
-    this.socket?.emit("join", room);
-  }
-
-  /** Leave a room */
-  leaveRoom(room: string): void {
-    this.socket?.emit("leave", room);
-  }
-
-  /** Authenticate with the WebSocket bridge */
-  authenticate(apiSecret: string): void {
-    this.socket?.emit("authenticate", { secret: apiSecret });
-  }
-
   /** Handle errors consistently */
   private handleError(type: WebSocketError["type"], message: string, details?: unknown): void {
     this.connectionStatus = "error";
@@ -555,17 +534,6 @@ export class WebSocketClient {
   private updateMessageStats(): void {
     this.stats.messageCount++;
     this.lastMessageTime = Date.now();
-  }
-
-  /** Get current connection info */
-  getConnectionInfo(): ConnectionInfo | null {
-    if (!this.socket?.connected) return null;
-
-    return {
-      clientId: this.socket.id || "",
-      serverTime: isoNow(),
-      version: "1.0.0",
-    };
   }
 
   /** Cleanup on destroy */

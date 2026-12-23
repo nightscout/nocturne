@@ -103,7 +103,15 @@ public interface ITreatmentService
     /// meal matches. Only a preBolus meal is matched; a hidden treatment of another type re-sent without an
     /// id is stored again (#5305).
     /// </summary>
-    Task<Treatment?> ReplaceHiddenSameEventAsync(Treatment treatment, CancellationToken cancellationToken = default);
+    /// <param name="treatment">The meal sent without an id.</param>
+    /// <param name="upload">
+    /// Whether the replace is an upload (a POST), which claims a stored meal that names no source or an import
+    /// label, as <see cref="ReplaceV1TreatmentAsync"/> does, or an edit (a PUT), which claims none, as
+    /// <see cref="UpdateV1TreatmentAsync"/> does.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the replace.</param>
+    Task<Treatment?> ReplaceHiddenSameEventAsync(
+        Treatment treatment, bool upload, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Get treatments modified since a given timestamp, including StateSpan-derived temp basals.
@@ -147,7 +155,8 @@ public interface ITreatmentService
     /// <summary>
     /// <see cref="CreateTreatmentsAsync"/> for treatments written through the v1 API, where a meal with a
     /// <c>preBolus</c> is stored as a bolus and its carbs at the preBolus offset, as Nightscout's
-    /// POST stores it. Both halves are returned, the bolus first.
+    /// POST stores it. Both halves are returned, the bolus first. A POST is an <paramref name="upload"/>, which
+    /// claims a stored record that names no source or an import label; a PUT is an edit, which claims none.
     /// </summary>
     /// <exception cref="TreatmentBatchFailedException">
     /// The batch could not be stored. <see cref="TreatmentBatchFailedException.Written"/> names the
@@ -156,6 +165,7 @@ public interface ITreatmentService
     Task<BulkWrite<Treatment>> CreateV1TreatmentsAsync(
         IEnumerable<Treatment> treatments,
         WriteOrigin origin = WriteOrigin.Live,
+        bool upload = true,
         CancellationToken cancellationToken = default
     );
 
@@ -183,10 +193,17 @@ public interface ITreatmentService
         string source, DateTime from, DateTime to, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Up to <paramref name="limit"/> of the overrides and temporary targets <paramref name="source"/>
-    /// stored as state spans that are still open, or that are served as indefinite, ordered by start
-    /// and then legacy id, from just after <paramref name="after"/>; from the first when it is null.
-    /// Each says whether its span has no end yet.
+    /// Those of <paramref name="treatments"/> for which <paramref name="source"/> has a live row that keeps its dose
+    /// because the treatment's own cannot be read (<see cref="Treatment.UnreadDoses"/>), by reference, each with the
+    /// legacy id the row is stored under and the row's time, the latest when it keeps more than one. A treatment
+    /// published in this scope is found under the id it was stored under, whatever id the create gave it since.
+    /// </summary>
+    Task<IReadOnlyDictionary<Treatment, StoredTreatmentKey>> GetKeptDosesAsync(
+        string source, IReadOnlyCollection<Treatment> treatments, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Page open or indefinite spans and active or recently ended Trio overrides from
+    /// <paramref name="source"/> in start time and legacy id order, starting after <paramref name="after"/>.
     /// </summary>
     Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpansFromSourceAsync(
         string source, StoredTreatmentKey? after, int limit, CancellationToken cancellationToken = default);
@@ -266,6 +283,17 @@ public interface ITreatmentService
     );
 
     /// <summary>
+    /// <see cref="UpdateV1TreatmentAsync"/> for a POST that replaces the stored treatment its document matches
+    /// by its time and event type. A POST is an upload, so the replace claims a stored treatment that names no
+    /// source or an import label, as any upload does; a PUT is an edit and never claims.
+    /// </summary>
+    Task<Treatment?> ReplaceV1TreatmentAsync(
+        string id,
+        Treatment treatment,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
     /// Partially update a treatment via JSON merge-patch with StateSpan awareness.
     /// If the treatment is a temp basal backed by a StateSpan, the StateSpan is also updated.
     /// Only a <c>created_at</c> the patch names moves the treatment, as a classic socket update moves
@@ -307,7 +335,23 @@ public interface ITreatmentService
     /// (<see cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.CarryPumpModeSpansAsync"/>).
     /// </returns>
     Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(
-        IReadOnlyCollection<Guid> deviceEventIds, CancellationToken cancellationToken = default);
+        IReadOnlyCollection<Guid> deviceEventIds, WriteOrigin origin,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Folds <paramref name="stored"/>, device events a connector just wrote, into the pump suspensions as one upload:
+    /// those the fold reads (<see cref="PumpSuspensionEvents.Reads"/>), in the order given. Events folded before write
+    /// nothing.
+    /// </summary>
+    Task FoldPumpSuspensionsAsync(IReadOnlyList<DeviceEvent> stored, WriteOrigin origin, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Moves what <paramref name="redated"/>, device events of a connector about to be written at another time than they
+    /// are stored at, gave the pump suspensions: the start of a span its suspend opened, and an end or a start a resume
+    /// gave. A time a person set stays. Call it before the events are written, since it reads the times they are stored
+    /// at; run again after them it moves nothing.
+    /// </summary>
+    Task MovePumpSuspensionsAsync(IReadOnlyCollection<DeviceEvent> redated, WriteOrigin origin, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Delete multiple treatments with optional filtering
@@ -328,5 +372,17 @@ public interface ITreatmentService
 /// </param>
 public sealed record TreatmentRepublish(IReadOnlyList<Treatment> Decompose, IReadOnlyList<Treatment> Spans)
 {
+    /// <summary>The write-back echoes among the treatments delivered, which are not written.</summary>
+    public IReadOnlyList<Treatment> Echoes { get; init; } = [];
+
+    /// <summary>
+    /// The treatments delivered that are left as they are stored, since the source has not changed them. The stored
+    /// record may be of another type than the treatment: an edit made in Nocturne stands.
+    /// </summary>
+    public IReadOnlyList<Treatment> Unchanged { get; init; } = [];
+
+    /// <summary>The other treatments delivered that are not decomposed again, <see cref="Spans"/> among them.</summary>
+    public IReadOnlyList<Treatment> Unwritten { get; init; } = [];
+
     public int Count => Decompose.Count + Spans.Count;
 }

@@ -1,6 +1,4 @@
 <script lang="ts">
-    import { ArtworkHero } from "water-ui";
-    import { DOCS_HERO } from "#lib/data/docs-artwork.js";
     import Callout from "@nocturne/cms/components/Callout.svelte";
     import NextSteps from "#lib/components/docs/NextSteps.svelte";
     import SupportNocturne from "#lib/components/docs/SupportNocturne.svelte";
@@ -50,19 +48,9 @@
             description: "The account stays Always Free and cannot be billed. A research client runs on the server for two hours each night.",
         },
     ];
-
-    const hero = DOCS_HERO["installation/oracle-cloud"];
 </script>
 
 <div class="max-w-3xl">
-    <ArtworkHero
-        artwork={hero.artwork}
-        palette={hero.palette}
-        motion="auto"
-        autoplay="once"
-        size={400}
-        wrap={hero.wrap ?? true}
-    />
     <h1 class="text-4xl font-bold tracking-tight mb-4">Oracle Cloud</h1>
     <p class="text-lg text-muted-foreground mb-8">
         Run Nocturne on Oracle Cloud's Always Free tier. One command in the browser sets
@@ -88,7 +76,7 @@
         </li>
     </ul>
 
-    <InstallGuideBar steps={STEPS} placeholder="yourname.duckdns.org" />
+    <InstallGuideBar steps={STEPS} />
 
     {#if !guide.host || duckDns}
     <h2 id="duckdns" class="text-2xl font-bold mt-8 mb-4 scroll-mt-36">
@@ -100,7 +88,7 @@
             The installer uses the token in
             <a href="#step-2" class="text-primary hover:underline">Step 2</a>.
         {:else}
-            Then enter your domain in the bar at the top of the page. If you already own a
+            Then enter your domain in the docs menu. If you already own a
             domain, enter that domain instead and ignore this section.
         {/if}
     </p>
@@ -175,7 +163,7 @@
         </p>
     {:else}
         <p class="text-muted-foreground mb-4">
-            Enter your domain in the bar at the top of the page, such as
+            Enter your domain in the docs menu, such as
             <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded">yourname.duckdns.org</code>.
             The command below then contains it. Nocturne will answer on that name. Every site
             you create gets a subdomain under it, so pick something you are happy to keep.
@@ -276,6 +264,7 @@
     </p>
 
     <h2 class="text-2xl font-bold mt-8 mb-4">Afterwards</h2>
+    <p class="text-muted-foreground mb-2">Read these notes after the installation:</p>
     <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-8">
         <li>
             The script ends by printing your <strong>instance key</strong>. It is the master
@@ -302,6 +291,30 @@
         </li>
         <li>
             Nothing backs up your data automatically. In the Oracle console, under Block Storage, you can take a backup of the server's boot volume at any time. The free tier includes five volume backups. Take them by hand and delete old ones. Do not attach a scheduled policy, because it would keep more than five and be charged.
+        </li>
+        <li>
+            The script writes <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded">DATA_PROTECTION_KEY</code>
+            to <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded">/opt/nocturne/.env</code>.
+            Nocturne uses it to encrypt the keys that protect authenticator app secrets, sign-in
+            provider (OIDC) client secrets and the server signing key. Keep a copy of that file in
+            a different location from your database backups. If you lose the value, Nocturne does
+            not start until you set the original value again. As a last resort only, you can delete
+            the encrypted keys. That loses every authenticator app setup, the stored client secrets
+            of sign-in providers, the identity of this server to other servers, and guest-link
+            sessions. Sign-in through a provider with a stored client secret fails until the
+            secret is entered again. The steps are in
+            <a href="{resolve('/docs/installation/docker-compose')}#lose-data-protection-key" class="text-primary hover:underline">"If you lose DATA_PROTECTION_KEY"</a>
+            in the Docker Compose guide. Run them on the server in
+            <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded">/opt/nocturne</code>, and put
+            <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded">sudo</code> in front of each
+            <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded">docker</code> command. A boot volume backup holds the
+            database and the file together, so keep each boot volume backup as safe as the server.
+        </li>
+        <li>
+            If you installed before <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded">DATA_PROTECTION_KEY</code>
+            was added, run <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded">sudo /usr/local/sbin/nocturne-up</code>
+            on the server one time. It adds the key, and Nocturne then encrypts the stored keys.
+            Data that these keys protect stays readable.
         </li>
         <li>
             To remove everything, terminate the instance in the Oracle console, then delete the

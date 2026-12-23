@@ -48,7 +48,8 @@ public class WrappedControllerTests
     [Fact]
     public async Task AvailabilityIsServed()
     {
-        var availability = new WrappedAvailability(true, 2026, false, new DateOnly(2026, 12, 1), new DateOnly(2027, 1, 31), null);
+        var availability = new WrappedAvailability(
+            true, 2026, true, new DateOnly(2025, 12, 1), new DateOnly(2026, 11, 30), new DateOnly(2026, 12, 1), new DateOnly(2027, 1, 31), null);
         var service = new Mock<IWrappedService>();
         service.Setup(s => s.GetAvailabilityAsync(It.IsAny<WrappedCaller>(), It.IsAny<CancellationToken>())).ReturnsAsync(availability);
 

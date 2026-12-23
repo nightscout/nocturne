@@ -3,6 +3,7 @@ using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.SetupHub;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.SetupHub;
 using Nocturne.Infrastructure.Data;
@@ -57,7 +58,7 @@ public class SetupHubService : ISetupHubService
         var row = rows.FirstOrDefault(r => r.ItemKey == key)
             ?? throw new KeyNotFoundException($"{key} is not on this tenant's setup hub.");
         if (row.State == SetupHubItemState.Done)
-            throw new InvalidOperationException($"{key} is done.");
+            throw new ConflictRefusedException("A done item stays done.");
 
         if (row.State != state)
         {
@@ -73,7 +74,7 @@ public class SetupHubService : ISetupHubService
         await using (var db = await _contexts.CreateAsync(ct))
         {
             var recordId = await db.PatientRecords.AsNoTracking().Select(r => (Guid?)r.Id).FirstOrDefaultAsync(ct)
-                ?? throw new InvalidOperationException("There is no patient record to confirm.");
+                ?? throw new ConflictRefusedException("There is no patient record to confirm.");
 
             var rows = await SettleAsync(db, ct);
             var row = rows.FirstOrDefault(r => r.ItemKey == SetupHubItemKey.About)

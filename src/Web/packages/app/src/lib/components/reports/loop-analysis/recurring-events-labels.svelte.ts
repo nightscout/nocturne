@@ -13,7 +13,7 @@ import {
   type RecurringEventResult,
   type RecurringEventsRules,
 } from "#lib/api/index.js";
-import { bg, bgDelta, bgLabel, hourLabel, time } from "#lib/utils/formatting.js";
+import { bgDelta, bgLabel, hourLabel, time, bgText, wholePercent } from "#lib/utils/formatting.js";
 import { plural } from "#lib/utils/plural.js";
 import { atMinute, twoPlaces } from "./daily-profile-view";
 import type { HourBar } from "./loop-health-view";
@@ -61,7 +61,7 @@ const minutesText = (ms: number | undefined) =>
   plural(Math.round((ms ?? 0) / MINUTE_MS), ["# minute", "# minutes"]);
 const hoursText = (ms: number | undefined) => plural((ms ?? 0) / HOUR_MS, ["# hour", "# hours"]);
 const clock = (hour: number | undefined) => hourLabel(atMinute((hour ?? 0) * 60));
-const glucose = (mgdl: number | undefined) => `${bg(mgdl ?? 0)} ${bgLabel()}`;
+const glucose = (mgdl: number | undefined) => `${bgText(mgdl ?? 0)} ${bgLabel()}`;
 
 /** How the report finds each event, stated from the rules the API applied. */
 export function howFound(
@@ -78,7 +78,7 @@ export function howFound(
     case RecurringEventKind.OvernightLow:
       return `A low is glucose below ${low} for ${episode} or more. The report counts a low that starts from ${clock(r?.overnightFromHour)} to ${clock(r?.overnightToHour)}.`;
     case RecurringEventKind.EarlyMorningRise:
-      return `For each night, the report finds the largest increase from ${clock(r?.earlyRiseFromHour)} to ${clock(r?.earlyRiseToHour)}. It counts the increase when it is more than ${bgDelta(r?.earlyRiseMgdl ?? 0, false)} ${bgLabel()}. From ${clock(r?.earlyRiseCutoffFromHour)}, the time stops at the first carbs or the first manual bolus. It also stops at the first rise with no carbs logged that increases ${bgDelta(r?.earlyRiseFastMgdl ?? 0, false)} ${bgLabel()} or more in ${minutesText(r?.earlyRiseFastWithinMs)}. A slower rise does not stop the time. A night with a low after midnight is not counted. An increase that starts below ${low} is not counted. The report does not check a night with less than ${hoursText(r?.earlyRiseMinimumWindowMs)} of time. It also does not check a night with less than ${Math.round((r?.earlyRiseMinimumReadingShare ?? 0) * 100)}% of its CGM readings.`;
+      return `For each night, the report finds the largest increase from ${clock(r?.earlyRiseFromHour)} to ${clock(r?.earlyRiseToHour)}. It counts the increase when it is more than ${bgDelta(r?.earlyRiseMgdl ?? 0, false)} ${bgLabel()}. From ${clock(r?.earlyRiseCutoffFromHour)}, the time stops at the first carbs or the first manual bolus. It also stops at the first rise with no carbs logged that increases ${bgDelta(r?.earlyRiseFastMgdl ?? 0, false)} ${bgLabel()} or more in ${minutesText(r?.earlyRiseFastWithinMs)}. A slower rise does not stop the time. A night with a low after midnight is not counted. An increase that starts below ${low} is not counted. The report does not check a night with less than ${hoursText(r?.earlyRiseMinimumWindowMs)} of time. It also does not check a night with less than ${wholePercent((r?.earlyRiseMinimumReadingShare ?? 0) * 100)} of its CGM readings.`;
     case RecurringEventKind.LongHigh:
       return (
         `A high is glucose above ${high} for ${episode} or more. The report counts a high of more than ${hoursText(r?.longHighMs)}. There must be no carbs and no rise with no carbs logged from ${hoursText(r?.longHighCarbFreeBeforeMs)} before it to its end.` +
@@ -126,18 +126,35 @@ export function exerciseSessionsText(
   return `Of ${plural(sessions, ["# exercise session", "# exercise sessions"])}, ${plural(notChecked, ["# is not checked because the filters remove part of its time.", "# are not checked because the filters remove part of their time."])}`;
 }
 
-export function causeLabel(cause: LowAfterDoseCause | undefined): string {
+/** One low's cause, as a figure of the occurrence. */
+function causeFigure(cause: LowAfterDoseCause): string {
   switch (cause) {
     case LowAfterDoseCause.CorrectionBolus:
-      return "a correction bolus";
+      return "After a correction bolus";
     case LowAfterDoseCause.MealBolus:
-      return "a meal bolus";
+      return "After a meal bolus";
     case LowAfterDoseCause.BolusBeforeRise:
-      return "a bolus for a rise with no carbs logged";
+      return "After a bolus for a rise with no carbs logged";
     case LowAfterDoseCause.AutomaticBolusesAfterRise:
-      return "automatic boluses for a rise with no carbs logged";
+      return "After automatic boluses for a rise with no carbs logged";
     default:
-      return "a dose";
+      return "After a dose";
+  }
+}
+
+/** How many of the lows, `part`, had one cause. */
+function causeLine(part: string, cause: LowAfterDoseCause | undefined): string {
+  switch (cause) {
+    case LowAfterDoseCause.CorrectionBolus:
+      return `${part} came after a correction bolus.`;
+    case LowAfterDoseCause.MealBolus:
+      return `${part} came after a meal bolus.`;
+    case LowAfterDoseCause.BolusBeforeRise:
+      return `${part} came after a bolus for a rise with no carbs logged.`;
+    case LowAfterDoseCause.AutomaticBolusesAfterRise:
+      return `${part} came after automatic boluses for a rise with no carbs logged.`;
+    default:
+      return `${part} came after a dose.`;
   }
 }
 
@@ -158,21 +175,23 @@ const MEAL_SLOT: Record<
   [RecurringEventMealSlot.Dinner]: [17, 22],
 };
 
-function timeOfDayText(slot: RecurringEventTimeOfDay | undefined): string {
+function timeOfDayLine(part: string, slot: RecurringEventTimeOfDay | undefined): string {
   const [from, to] = TIME_OF_DAY[slot ?? RecurringEventTimeOfDay.Night];
-  return `from ${clock(from)} to ${clock(to)}`;
+  return `${part} occurred from ${clock(from)} to ${clock(to)}.`;
 }
 
-function mealSlotText(slot: RecurringEventMealSlot | undefined): string {
-  if (slot == null || slot === RecurringEventMealSlot.Other) return "outside meal times";
+function mealSlotLine(part: string, slot: RecurringEventMealSlot | undefined): string {
+  if (slot == null || slot === RecurringEventMealSlot.Other)
+    return `${part} occurred outside meal times.`;
   const [from, to] = MEAL_SLOT[slot];
-  const name =
-    slot === RecurringEventMealSlot.Breakfast
-      ? "breakfast"
-      : slot === RecurringEventMealSlot.Lunch
-        ? "lunch"
-        : "dinner";
-  return `at ${name} time, from ${clock(from)} to ${clock(to)}`;
+  switch (slot) {
+    case RecurringEventMealSlot.Breakfast:
+      return `${part} occurred at breakfast time, from ${clock(from)} to ${clock(to)}.`;
+    case RecurringEventMealSlot.Lunch:
+      return `${part} occurred at lunch time, from ${clock(from)} to ${clock(to)}.`;
+    case RecurringEventMealSlot.Dinner:
+      return `${part} occurred at dinner time, from ${clock(from)} to ${clock(to)}.`;
+  }
 }
 
 /** The first buckets a breakdown names; the rest are in the occurrences. */
@@ -190,7 +209,7 @@ export function breakdownLines(
   const buckets = (breakdown.buckets ?? []).slice(0, BUCKETS_SHOWN);
   switch (breakdown.kind) {
     case RecurringEventBreakdownKind.Cause:
-      return buckets.map((b) => `${part(b)} came after ${causeLabel(b.cause)}.`);
+      return buckets.map((b) => causeLine(part(b), b.cause));
     case RecurringEventBreakdownKind.TwoHourWindow:
       return buckets.map(
         (b) => `${part(b)} started from ${clock(b.startHour)} to ${clock((b.startHour ?? 0) + 2)}.`
@@ -205,9 +224,9 @@ export function breakdownLines(
         (b) => `${part(b)} occurred on day ${b.siteDay ?? 0} of an infusion site.`
       );
     case RecurringEventBreakdownKind.TimeOfDay:
-      return buckets.map((b) => `${part(b)} occurred ${timeOfDayText(b.timeOfDay)}.`);
+      return buckets.map((b) => timeOfDayLine(part(b), b.timeOfDay));
     case RecurringEventBreakdownKind.MealSlot:
-      return buckets.map((b) => `${part(b)} occurred ${mealSlotText(b.mealSlot)}.`);
+      return buckets.map((b) => mealSlotLine(part(b), b.mealSlot));
     case RecurringEventBreakdownKind.ManualBolusNearRise:
       return buckets.map(
         (b) =>
@@ -227,27 +246,25 @@ export function breakdownLines(
 export function occurrenceFigures(o: RecurringEventOccurrence): string[] {
   const units = bgLabel();
   const figures: string[] = [];
-  if (o.cause != null) figures.push(`After ${causeLabel(o.cause)}`);
+  if (o.cause != null) figures.push(causeFigure(o.cause));
   if (o.hoursAfterDose != null) figures.push(`${twoPlaces(o.hoursAfterDose)} h after the dose`);
   if (o.grams != null) figures.push(`${o.grams} g carbs`);
   if (o.fatGrams != null) figures.push(`${o.fatGrams} g fat`);
   if (o.proteinGrams != null) figures.push(`${o.proteinGrams} g protein`);
   if (o.startGlucose != null && o.peak != null)
-    figures.push(`${bg(o.startGlucose)} to ${bg(o.peak)} ${units}`);
-  else if (o.startGlucose != null) figures.push(`Start ${bg(o.startGlucose)} ${units}`);
-  else if (o.peak != null) figures.push(`Peak ${bg(o.peak)} ${units}`);
+    figures.push(`${bgText(o.startGlucose)} to ${bgText(o.peak)} ${units}`);
+  else if (o.startGlucose != null) figures.push(`Start ${bgText(o.startGlucose)} ${units}`);
+  else if (o.peak != null) figures.push(`Peak ${bgText(o.peak)} ${units}`);
   if (o.rise != null) figures.push(`Increase ${bgDelta(o.rise, false)} ${units}`);
   if (o.drop != null) figures.push(`Decrease ${bgDelta(o.drop, false)} ${units}`);
-  if (o.nadir != null) figures.push(`Lowest ${bg(o.nadir)} ${units}`);
-  if (o.mean != null) figures.push(`Mean ${bg(o.mean)} ${units}`);
+  if (o.nadir != null) figures.push(`Lowest ${bgText(o.nadir)} ${units}`);
+  if (o.mean != null) figures.push(`Mean ${bgText(o.mean)} ${units}`);
   if (o.hoursAfterMeal != null)
     figures.push(`Peak ${twoPlaces(o.hoursAfterMeal)} h after the meal`);
   if (o.minutes != null) figures.push(plural(Math.round(o.minutes), ["# minute", "# minutes"]));
   if (o.siteDay != null) figures.push(`Site day ${o.siteDay}`);
   if (o.manualBolusUnits != null)
-    figures.push(
-      `Manual bolus ${twoPlaces(o.manualBolusUnits)} U, ${bolusTiming(o.manualBolusMinutesFromRise ?? 0)}`
-    );
+    figures.push(manualBolusFigure(o.manualBolusUnits, o.manualBolusMinutesFromRise ?? 0));
   if (o.automaticBolusUnits != null)
     figures.push(`Automatic boluses ${twoPlaces(o.automaticBolusUnits)} U`);
   if (o.iob != null) figures.push(`IOB ${twoPlaces(o.iob)} U`);
@@ -269,24 +286,17 @@ export function mealAnnouncementText(profile: MealAnnouncementProfile | undefine
 }
 
 /**
- * When a rise's manual bolus was given, from the minutes between the start of the rise and the
- * bolus.
+ * A rise's manual bolus and when it was given, from the minutes between the start of the rise and
+ * the bolus.
  */
-export function bolusTiming(minutesFromRise: number): string {
+function manualBolusFigure(units: number, minutesFromRise: number): string {
   const minutes = Math.round(minutesFromRise);
+  const bolus = `Manual bolus ${twoPlaces(units)} U`;
   if (minutes < 0)
-    return plural(-minutes, [
-      "# minute before the rise started",
-      "# minutes before the rise started",
-    ]);
+    return `${bolus}, ${plural(-minutes, ["# minute before the rise started", "# minutes before the rise started"])}`;
   if (minutes > 0)
-    return plural(minutes, ["# minute after the rise started", "# minutes after the rise started"]);
-  return "when the rise started";
-}
-
-/** A rule's rate, as the card states it beside its count. */
-export function perWeekText(event: RecurringEventResult | null | undefined): string {
-  return event?.perWeek == null ? "no rate for each week" : `${twoPlaces(event.perWeek)} each week`;
+    return `${bolus}, ${plural(minutes, ["# minute after the rise started", "# minutes after the rise started"])}`;
+  return `${bolus}, when the rise started`;
 }
 
 export function countText(count: number): string {
@@ -300,7 +310,10 @@ export function countText(count: number): string {
 export function comparedText(other: RecurringEventResult | null): string {
   if (other == null) return "Compared range: no result.";
   if (other.notCheckedReason != null) return "Compared range: not checked.";
-  return `Compared range: ${plural(other.count ?? 0, ["# time", "# times"])}, ${perWeekText(other)}.`;
+  const times = plural(other.count ?? 0, ["# time", "# times"]);
+  return other.perWeek == null
+    ? `Compared range: ${times}, no rate for each week.`
+    : `Compared range: ${times}, ${twoPlaces(other.perWeek)} each week.`;
 }
 
 /** The hour of the day as a span, for the chart's readout. */

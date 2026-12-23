@@ -48,14 +48,14 @@ public interface ISetupHubService
     /// Marks a listed item <see cref="SetupHubItemState.NotForMe"/> or reopens it.
     /// </summary>
     /// <exception cref="KeyNotFoundException">The item is not listed for this tenant.</exception>
-    /// <exception cref="InvalidOperationException">The item is done, which never reverts.</exception>
+    /// <exception cref="ConflictRefusedException">The item is done, which never reverts.</exception>
     Task<SetupHubStatus> SetStateAsync(Guid? callerId, SetupHubItemKey key, SetupHubItemState state, CancellationToken ct);
 
     /// <summary>
     /// Records that the owner saved the About step, so it is done even with every optional field
     /// left blank. Kept against the patient record's id, like a confirmed therapy profile.
     /// </summary>
-    /// <exception cref="InvalidOperationException">There is no patient record to confirm.</exception>
+    /// <exception cref="ConflictRefusedException">There is no patient record to confirm.</exception>
     Task<SetupHubStatus> ConfirmAboutAsync(Guid? callerId, CancellationToken ct);
 
     /// <summary>Hides the dashboard strip until the hub's revision moves on from <paramref name="revision"/>.</summary>

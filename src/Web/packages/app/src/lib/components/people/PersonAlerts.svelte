@@ -5,10 +5,7 @@
 -->
 <script lang="ts">
   import { TenantOverviewAttentionKind, type TenantOverviewItem } from "@nocturne/api-client";
-  import {
-    VALUE_TONE,
-    alertLevel,
-  } from "#lib/components/status-pills/tracker-pill-style.svelte.js";
+  import { alertLevel, SEVERITY_STYLES } from "#lib/utils/severity-style.js";
   import { formatNumber } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import Lock from "@lucide/svelte/icons/lock";
@@ -34,7 +31,7 @@
     const word = ruleLevelLabel(reason.level);
     return (count ?? 0) > 1 ? `Highest level: ${word}` : `Level: ${word}`;
   });
-  const tone = $derived(VALUE_TONE[alertLevel(reason?.level ?? null)]);
+  const tone = $derived(SEVERITY_STYLES[alertLevel(reason?.level ?? null)].text);
 </script>
 
 {#if count == null}
@@ -54,9 +51,9 @@
   >
     {#snippet trigger()}
       {#if count > 1}
-        <span class="tabular-nums {tone}" aria-hidden="true" data-testid="alert-count"
-          >{formatNumber(count)}</span
-        >
+        <span class="tabular-nums {tone}" aria-hidden="true" data-testid="alert-count">
+          {formatNumber(count)}
+        </span>
       {/if}
       <TriangleAlert class="size-4 {tone}" aria-hidden="true" data-testid="alert-mark" />
     {/snippet}

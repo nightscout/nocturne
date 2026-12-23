@@ -83,7 +83,7 @@ public class DemoSessionTrimPostgresTests(DemoSessionTrimPostgresTests.Database 
         new(Contexts(interceptors));
 
     private async Task<Guid> SubjectAsync(bool isDemoSubject) =>
-        await new SubjectRepository(Contexts(), AccountLinkRoutes.Off).CreateAsync(
+        await new SubjectRepository(Contexts(), AccountLinkRoutes.Off, time: TimeProvider.System).CreateAsync(
             new NewSubject($"visitor-{Guid.NewGuid():N}", IsDemoSubject: isDemoSubject), CancellationToken.None);
 
     /// <summary>Token hashes are unique across the database the test class shares.</summary>
@@ -164,6 +164,56 @@ public class DemoSessionTrimPostgresTests(DemoSessionTrimPostgresTests.Database 
 
         (await LabelsAsync(demoSubjectId)).Should().HaveCount(DemoSessionLimits.MaxLiveSessions,
             "the next caller brings the subject back to the cap");
+    }
+
+    [Fact]
+    public async Task A_trim_leaves_a_surplus_row_another_transaction_holds_and_does_not_wait_for_it()
+    {
+        var demoSubjectId = await SubjectAsync(isDemoSubject: true);
+        await SeedAsync(demoSubjectId, "held", revokedAt: DateTime.UtcNow.AddMinutes(-5));
+        await SeedAsync(demoSubjectId, "free", revokedAt: DateTime.UtcNow.AddMinutes(-5));
+        await using var holding = TestContexts.Context(database.AppConnectionString);
+        await using var held = await holding.Database.BeginTransactionAsync();
+        var heldHash = Hash(demoSubjectId, "held");
+        await holding.Database.ExecuteSqlAsync(
+            $"SELECT 1 FROM refresh_tokens WHERE token_hash = {heldHash} FOR UPDATE");
+
+        await Tokens().CreateAsync(NewRecord(demoSubjectId, "new")).WaitAsync(Eventually.DefaultPatience);
+
+        (await LabelsAsync(demoSubjectId)).Should().BeEquivalentTo(["held", "new"]);
+        await held.RollbackAsync();
+
+        await Tokens().CreateAsync(NewRecord(demoSubjectId, "next"));
+
+        (await LabelsAsync(demoSubjectId)).Should().BeEquivalentTo(["new", "next"], "the next caller trims what was held");
+    }
+
+    /// <remarks>
+    /// Each refresh holds its own presented token, which is surplus to the other's trim. The contexts do not
+    /// retry, so two trims that waited for each other would fail one refresh as a deadlock.
+    /// </remarks>
+    [Fact]
+    public async Task Two_refreshes_whose_tokens_are_surplus_to_each_other_both_finish()
+    {
+        var demoSubjectId = await SubjectAsync(isDemoSubject: true);
+        var issuedAt = DateTime.UtcNow.AddHours(-2);
+        var firstId = Guid.CreateVersion7();
+        var secondId = Guid.CreateVersion7();
+        await SeedAsync(demoSubjectId, "first", issuedAt: issuedAt, id: firstId);
+        await SeedAsync(demoSubjectId, "second", issuedAt: issuedAt.AddMinutes(1), id: secondId);
+        for (var i = 0; i < DemoSessionLimits.MaxLiveSessions; i++)
+            await SeedAsync(demoSubjectId, $"newer-{i}", issuedAt: issuedAt.AddMinutes(i + 2));
+        var firstGate = new HoldAfterStatement(BeforeStatement.UpdateOf("refresh_tokens"));
+        var secondGate = new HoldAfterStatement(BeforeStatement.UpdateOf("refresh_tokens"));
+
+        var first = Tokens(firstGate).TryRotateAsync(firstId, NewRecord(demoSubjectId, "first-next"));
+        var second = Tokens(secondGate).TryRotateAsync(secondId, NewRecord(demoSubjectId, "second-next"));
+        await Task.WhenAll(firstGate.Reached.Task, secondGate.Reached.Task).WaitAsync(Eventually.DefaultPatience);
+        firstGate.Release.SetResult();
+        secondGate.Release.SetResult();
+
+        (await Task.WhenAll(first, second).WaitAsync(Eventually.DefaultPatience)).Should().Equal(true, true);
+        (await LabelsAsync(demoSubjectId)).Should().Contain(["first-next", "second-next"]);
     }
 
     /// <summary>

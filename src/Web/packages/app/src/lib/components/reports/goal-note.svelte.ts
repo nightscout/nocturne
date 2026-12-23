@@ -1,7 +1,13 @@
 import { FlagFactGlucose, GoalComparison, GoalState, type GoalView } from "@nocturne/api-client";
 import type { PinnedGoal } from "#lib/components/goals/goal-phrases.svelte.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-import { bg, bgLabel, formatLocale, formatMediumDateRange } from "#lib/utils/formatting.js";
+import {
+  bgLabel,
+  formatLocale,
+  formatMediumDateRange,
+  bgText,
+  typedPercent,
+} from "#lib/utils/formatting.js";
 import { startOfLocalDay } from "#lib/utils/now.js";
 import { plural } from "#lib/utils/plural.js";
 
@@ -71,10 +77,10 @@ function goalValue(goal: Pick<GoalView, "value" | "unit" | "glucose">): string {
   const stored = (n: number) => n.toLocaleString(formatLocale(), { maximumFractionDigits: 20 });
   if (goal.glucose === FlagFactGlucose.Level)
     return glucoseUnits.current === "mmol"
-      ? `${bg(value)} ${bgLabel()}`
+      ? `${bgText(value)} ${bgLabel()}`
       : `${stored(value)} ${bgLabel()}`;
   if (!unit) return stored(value);
-  return unit === "%" ? `${stored(value)}%` : `${stored(value)} ${unit}`;
+  return unit === "%" ? typedPercent(value) : `${stored(value)} ${unit}`;
 }
 
 /**
@@ -95,8 +101,9 @@ function showsGoalWindow(goal: GoalView, report: ReportRange, now: number): bool
 export function goalNote(goal: GoalView, report: ReportRange, now: number): string {
   const value = goalValue(goal);
   const window =
-    // eslint-disable-next-line count/no-count-guard -- one day is worded "last 24 hours", not counted
-    goal.days === 1 ? "last 24 hours" : plural(goal.days, ["last # day", "last # days"]);
+    goal.days === 1
+      ? plural(24, ["last # hour", "last # hours"])
+      : plural(goal.days, ["last # day", "last # days"]);
   const atMost = goal.comparison === GoalComparison.AtMost;
   if (showsGoalWindow(goal, report, now))
     return atMost ? `Goal: at most ${value}, ${window}` : `Goal: at least ${value}, ${window}`;

@@ -25,6 +25,7 @@ const NO_PROVIDERS: OidcProviderResponse[] = [];
 
 function default_props(overrides: Record<string, unknown> = {}) {
   return {
+    message: null,
     providers: NO_PROVIDERS,
     configManaged: false,
     loading: false,
@@ -39,14 +40,14 @@ function default_props(overrides: Record<string, unknown> = {}) {
 
 describe("OidcProvidersTabContent", () => {
   it("renders nothing when configManaged is true", async () => {
-    render(OidcProvidersTabContent, default_props({ configManaged: true }));
+    await render(OidcProvidersTabContent, default_props({ configManaged: true }));
 
     await expect.element(page.getByText("Identity providers")).not.toBeInTheDocument();
     await expect.element(page.getByText("Add provider")).not.toBeInTheDocument();
   });
 
   it("renders title and description when configManaged is false", async () => {
-    render(OidcProvidersTabContent, default_props());
+    await render(OidcProvidersTabContent, default_props());
 
     await expect.element(page.getByText("Identity providers", { exact: true })).toBeVisible();
     await expect
@@ -55,27 +56,27 @@ describe("OidcProvidersTabContent", () => {
   });
 
   it("renders Add Provider button", async () => {
-    render(OidcProvidersTabContent, default_props());
+    await render(OidcProvidersTabContent, default_props());
 
     await expect.element(page.getByRole("button", { name: /Add Provider/i })).toBeVisible();
   });
 
   it("calls onAdd when Add Provider button is clicked", async () => {
     const on_add = vi.fn();
-    render(OidcProvidersTabContent, default_props({ onAdd: on_add }));
+    await render(OidcProvidersTabContent, default_props({ onAdd: on_add }));
 
     await page.getByRole("button", { name: /Add Provider/i }).click();
     expect(on_add).toHaveBeenCalledOnce();
   });
 
   it("shows empty state when providers list is empty", async () => {
-    render(OidcProvidersTabContent, default_props({ providers: [] }));
+    await render(OidcProvidersTabContent, default_props({ providers: [] }));
 
     await expect.element(page.getByText("No identity providers configured")).toBeVisible();
   });
 
   it("shows error alert when error is set", async () => {
-    render(OidcProvidersTabContent, default_props({ error: "Failed to load providers" }));
+    await render(OidcProvidersTabContent, default_props({ error: "Failed to load providers" }));
 
     await expect.element(page.getByText("Failed to load providers")).toBeVisible();
   });
@@ -88,7 +89,7 @@ describe("OidcProvidersTabContent", () => {
       }),
     ];
 
-    render(OidcProvidersTabContent, default_props({ providers }));
+    await render(OidcProvidersTabContent, default_props({ providers }));
 
     await expect.element(page.getByText("Google", { exact: true })).toBeVisible();
     await expect.element(page.getByText("https://accounts.google.com")).toBeVisible();
@@ -97,7 +98,7 @@ describe("OidcProvidersTabContent", () => {
   it("shows Enabled badge for enabled providers", async () => {
     const providers = [make_provider({ isEnabled: true })];
 
-    render(OidcProvidersTabContent, default_props({ providers }));
+    await render(OidcProvidersTabContent, default_props({ providers }));
 
     await expect.element(page.getByText("Enabled")).toBeVisible();
   });
@@ -105,7 +106,7 @@ describe("OidcProvidersTabContent", () => {
   it("shows Disabled badge for disabled providers", async () => {
     const providers = [make_provider({ isEnabled: false })];
 
-    render(OidcProvidersTabContent, default_props({ providers }));
+    await render(OidcProvidersTabContent, default_props({ providers }));
 
     await expect.element(page.getByText("Disabled")).toBeVisible();
   });
@@ -113,7 +114,7 @@ describe("OidcProvidersTabContent", () => {
   it("renders action buttons for each provider", async () => {
     const providers = [make_provider()];
 
-    render(OidcProvidersTabContent, default_props({ providers }));
+    await render(OidcProvidersTabContent, default_props({ providers }));
 
     await expect.element(page.getByRole("button", { name: "Edit" })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Delete" })).toBeVisible();
@@ -123,7 +124,7 @@ describe("OidcProvidersTabContent", () => {
   it("shows Enable button for disabled providers", async () => {
     const providers = [make_provider({ isEnabled: false })];
 
-    render(OidcProvidersTabContent, default_props({ providers }));
+    await render(OidcProvidersTabContent, default_props({ providers }));
 
     await expect.element(page.getByRole("button", { name: "Enable" })).toBeVisible();
   });
@@ -132,7 +133,10 @@ describe("OidcProvidersTabContent", () => {
     const provider = make_provider({ name: "Google" });
     const on_edit = vi.fn();
 
-    render(OidcProvidersTabContent, default_props({ providers: [provider], onEdit: on_edit }));
+    await render(
+      OidcProvidersTabContent,
+      default_props({ providers: [provider], onEdit: on_edit })
+    );
 
     await page.getByRole("button", { name: "Edit" }).click();
     expect(on_edit).toHaveBeenCalledOnce();
@@ -143,7 +147,10 @@ describe("OidcProvidersTabContent", () => {
     const provider = make_provider({ name: "Google" });
     const on_delete = vi.fn();
 
-    render(OidcProvidersTabContent, default_props({ providers: [provider], onDelete: on_delete }));
+    await render(
+      OidcProvidersTabContent,
+      default_props({ providers: [provider], onDelete: on_delete })
+    );
 
     await page.getByRole("button", { name: "Delete" }).click();
     expect(on_delete).toHaveBeenCalledOnce();
@@ -154,7 +161,10 @@ describe("OidcProvidersTabContent", () => {
     const provider = make_provider({ isEnabled: true });
     const on_toggle = vi.fn();
 
-    render(OidcProvidersTabContent, default_props({ providers: [provider], onToggle: on_toggle }));
+    await render(
+      OidcProvidersTabContent,
+      default_props({ providers: [provider], onToggle: on_toggle })
+    );
 
     await page.getByRole("button", { name: "Disable" }).click();
     expect(on_toggle).toHaveBeenCalledOnce();
@@ -176,11 +186,55 @@ describe("OidcProvidersTabContent", () => {
       }),
     ];
 
-    render(OidcProvidersTabContent, default_props({ providers }));
+    await render(OidcProvidersTabContent, default_props({ providers }));
 
     await expect.element(page.getByText("Google", { exact: true })).toBeVisible();
     await expect.element(page.getByText("GitHub", { exact: true })).toBeVisible();
     await expect.element(page.getByText("https://accounts.google.com")).toBeVisible();
     await expect.element(page.getByText("https://github.com")).toBeVisible();
+  });
+
+  it("keeps the provider and its buttons beside a failure message", async () => {
+    const providers = [make_provider({ name: "Google" })];
+
+    await render(
+      OidcProvidersTabContent,
+      default_props({
+        providers,
+        message: { kind: "error", text: "Failed to delete provider." },
+      })
+    );
+
+    await expect.element(page.getByText("Failed to delete provider.")).toBeVisible();
+    await expect.element(page.getByText("Google", { exact: true })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Disable" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Edit" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Delete" })).toBeVisible();
+  });
+
+  it("keeps the provider and its buttons beside the message of a declined change", async () => {
+    const providers = [make_provider({ name: "Google" })];
+
+    await render(
+      OidcProvidersTabContent,
+      default_props({
+        providers,
+        message: { kind: "neutral", text: "Nocturne did not change the provider." },
+      })
+    );
+
+    await expect.element(page.getByText("Nocturne did not change the provider.")).toBeVisible();
+    await expect.element(page.getByText("Google", { exact: true })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Delete" })).toBeVisible();
+  });
+
+  it("shows a load failure in place of the list, not as a message", async () => {
+    await render(
+      OidcProvidersTabContent,
+      default_props({ providers: [make_provider()], error: "Failed to load providers" })
+    );
+
+    await expect.element(page.getByText("Failed to load providers")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Delete" })).not.toBeInTheDocument();
   });
 });

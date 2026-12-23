@@ -1,5 +1,6 @@
 <!-- The rhythm of the year: the golden hour, the best weekday, the typical day and the archetype. -->
 <script lang="ts">
+  import { typedPercent, wholePercent } from "#lib/utils/formatting.js";
   import {
     WrappedArchetype,
     WrappedSlideKind,
@@ -24,7 +25,6 @@
   import { archetypeLine, archetypeName, traitText } from "./names.svelte.js";
   import {
     hourText,
-    numberText,
     parseIsoDate,
     storyView,
     weekdayDateText,
@@ -109,8 +109,8 @@
   {@const hour = slide.goldenHour.hour ?? 0}
   <SlideBody>
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
-      Your golden hour is <em>{hourText(hour, view.hour12)} to {hourText(hour + 1, view.hour12)}</em
-      >.
+      Your golden hour is
+      <em>{hourText(hour, view.hour12)} to {hourText(hour + 1, view.hour12)}</em>.
     </p>
     <div class="plot clock" use:plot={{ slide: entry, build: dayClock(hour) }}>
       <svg viewBox="0 0 100 100" aria-hidden="true" class="wrapped-rise" style:--d="1500ms">
@@ -123,8 +123,10 @@
             x={50 + Math.cos(a) * 55}
             y={50 + Math.sin(a) * 55 + 1.2}
             text-anchor="middle"
-            class="tick">{hourText(h, view.hour12)}</text
+            class="tick"
           >
+            {hourText(h, view.hour12)}
+          </text>
         {/each}
       </svg>
     </div>
@@ -133,9 +135,9 @@
       class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
       style:--d="1800ms"
     >
-      A sample of readings from across your year, by time of day. In this hour you were in range {numberText(
-        slide.goldenHour.tirPercent ?? 0
-      )}% of the time, more than in any other waking hour.
+      A sample of readings from across your year, by time of day. In this hour you were in range
+      {wholePercent(slide.goldenHour.tirPercent ?? 0)} of the time, more than in any other waking
+      hour.
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.Weekday && slide.weekday}
@@ -152,7 +154,7 @@
           style:--d="1500ms"
           style:--top="{(1 - level(p, SWARM.lo, SWARM.hi)) * 100}%"
         >
-          <span>{p}%</span>
+          <span>{typedPercent(p)}</span>
         </div>
       {/each}
       <div
@@ -160,10 +162,11 @@
         class="letters text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
         style:--d="1500ms"
       >
-        {#each [1, 2, 3, 4, 5, 6, 7] as d (d)}<span
-            class:best={d === weekday}
-            data-card-labels={d === weekday ? "accent" : undefined}>{weekdayText(d, "short")}</span
-          >{/each}
+        {#each [1, 2, 3, 4, 5, 6, 7] as d (d)}
+          <span class:best={d === weekday} data-card-labels={d === weekday ? "accent" : undefined}>
+            {weekdayText(d, "short")}
+          </span>
+        {/each}
       </div>
     </div>
     <p
@@ -172,7 +175,7 @@
       style:--d="1800ms"
     >
       Each dot is one day, placed by its time in range. On this day of the week you were in range
-      {numberText(slide.weekday.tirPercent ?? 0)}% of the time, more than on any other.
+      {wholePercent(slide.weekday.tirPercent ?? 0)} of the time, more than on any other.
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.TypicalDay && slide.typicalDay}
@@ -205,7 +208,11 @@
       is that one day. If your year were one day, it would look like this.
     </p>
   </SlideBody>
-{:else if slide.kind === WrappedSlideKind.Archetype && slide.archetype && archetypeName(slide.archetype.archetype)}
+{:else if
+  slide.kind === WrappedSlideKind.Archetype &&
+  slide.archetype &&
+  archetypeName(slide.archetype.archetype)
+}
   {@const archetype = slide.archetype}
   {@const chart = archetypeChart(archetype.archetype)}
   <SlideBody class="pt-8.5">
@@ -225,9 +232,9 @@
           style:--left="{chart.shade.from * 100}%"
           style:--width="{(chart.shade.to - chart.shade.from) * 100}%"
         >
-          <span data-card-labels class="text-wrapped-caption font-medium text-(--story-ink)/64"
-            >{chart.shade.label}</span
-          >
+          <span data-card-labels class="text-wrapped-caption font-medium text-(--story-ink)/64">
+            {chart.shade.label}
+          </span>
         </div>
       {/if}
       <div

@@ -4,12 +4,14 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Identity;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Sleep;
@@ -48,6 +50,7 @@ public sealed class MetadataPublisherProfileActivationTests : IDisposable
             Mock.Of<IFoodService>(),
             Mock.Of<IConnectorFoodEntryService>(),
             Mock.Of<IActivityService>(),
+            ActivityDecomposerDoubles.Build(),
             _stateSpans.Object,
             Mock.Of<ISystemEventRepository>(),
             Mock.Of<INoteRepository>(),
@@ -57,12 +60,13 @@ public sealed class MetadataPublisherProfileActivationTests : IDisposable
             Mock.Of<ISleepService>(),
             Mock.Of<ITenantOwnerResolver>(),
             new SettableTenantAccessor(),
-            new DecomposedActivityKeys(_context.AsFactory()),
+            new DecomposedActivityKeys(_context.AsFactory(), TimeProvider.System),
             ProfileActivationTestDeps.Repository(_context),
             ProfileActivationTestDeps.Writer(_context),
-            Mock.Of<IAuditContext>(),
+            Mock.Of<IBasalScheduleRepository>(),
+            new TestAuditActor(),
             new PublishSkipTally(),
-            NullLogger<MetadataPublisher>.Instance);
+            Mock.Of<IDocumentProcessingService>(), NullLogger<MetadataPublisher>.Instance);
     }
 
     public void Dispose() => _context.Dispose();
@@ -133,6 +137,6 @@ public sealed class MetadataPublisherProfileActivationTests : IDisposable
         (await _publisher.PublishStateSpansAsync([span], Source, WriteOrigin.Live)).Should().BeTrue();
 
         (await _context.ProfileActivations.SingleAsync()).BaseProfileName.Should().Be("Weekday");
-        _stateSpans.Verify(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()), Times.Never);
+        _stateSpans.Verify(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

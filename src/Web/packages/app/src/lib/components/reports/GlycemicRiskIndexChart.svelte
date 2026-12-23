@@ -2,7 +2,7 @@
   import { Chart, Svg, Axis, Circle, Line, Polygon, Points, Tooltip } from "layerchart";
   import { scaleLinear } from "d3-scale";
   import { GRIZone, type GlycemicRiskIndex, type GriTimelinePeriod } from "@nocturne/api-client";
-  import { formatGlucoseValue, formatMonthYear, getUnitLabel } from "#lib/utils/formatting.js";
+  import { formatMonthYear, getUnitLabel, bgText } from "#lib/utils/formatting.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { patternClass, type TextureKey } from "@nocturne/charts/core";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
@@ -329,7 +329,7 @@
                       <div class="flex justify-between gap-4">
                         <span class="text-muted-foreground">Avg glucose</span>
                         <span class="font-medium tabular-nums">
-                          {formatGlucoseValue(d.averageGlucoseMgdl, glucoseUnits.current)}
+                          {bgText(d.averageGlucoseMgdl, glucoseUnits.current)}
                           {getUnitLabel(glucoseUnits.current)}
                         </span>
                       </div>
@@ -384,9 +384,8 @@
           {#each timeSeriesPoints as point (point.index)}
             <li class="tabular-nums">
               <span class="font-semibold text-foreground">{point.index}</span>
-              {formatPeriodLabel(point.periodStart)} &middot; GRI {Math.round(
-                point.gri?.score ?? 0
-              )}
+              {formatPeriodLabel(point.periodStart)} &middot; GRI
+              {Math.round(point.gri?.score ?? 0)}
             </li>
           {/each}
         </ol>

@@ -54,9 +54,12 @@ Nocturne/
 - [.NET 11.0 SDK](https://dotnet.microsoft.com/download/dotnet/11.0) or later
 - [Docker Desktop](https://www.docker.com/products/docker-desktop)
 - [Node.js 24+](https://nodejs.org/)
-- [pnpm 9+](https://pnpm.io/)
+- [pnpm 11](https://pnpm.io/)
 - Optional: [Rust](https://rustup.rs/), only to change the alert engine (`crates/`). Without it, the
   build downloads the engine library that main published for your checkout's `crates/`.
+
+On Debian or Ubuntu, `scripts/setup.sh` installs all of these but Docker and Rust, under
+`/opt/nocturne-dev`, and prints the two variables to export. The devcontainer runs it for you.
 
 Aspire orchestrates all services with a single command:
 

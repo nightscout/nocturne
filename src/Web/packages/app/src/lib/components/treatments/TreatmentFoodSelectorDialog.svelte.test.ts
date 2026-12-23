@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -13,9 +14,9 @@ const { addFavorite, toastError } = vi.hoisted(() => ({
 vi.mock("svelte-sonner", () => ({ toast: { error: toastError, success: vi.fn() } }));
 
 vi.mock("#lib/api/generated/foods.generated.remote.js", () => ({
-  getFoods: () => Promise.resolve(allFoods),
-  getFavorites: () => Promise.resolve(favoriteFoods),
-  getRecentFoods: () => Promise.resolve(recentFoods),
+  getFoods: () => remoteQuery(() => allFoods),
+  getFavorites: () => remoteQuery(() => favoriteFoods),
+  getRecentFoods: () => remoteQuery(() => recentFoods),
   createFood: vi.fn(),
   updateFood: vi.fn(),
   addFavorite,
@@ -26,8 +27,8 @@ import TreatmentFoodSelectorDialog from "./TreatmentFoodSelectorDialog.svelte";
 
 const toast = { _id: "f1", type: "food", name: "Toast", carbs: 15, portion: 1, unit: "slice" };
 
-function renderDialog(onSubmit = vi.fn()) {
-  render(TreatmentFoodSelectorDialog, {
+async function renderDialog(onSubmit = vi.fn()) {
+  await render(TreatmentFoodSelectorDialog, {
     props: { open: true, onOpenChange: vi.fn(), onSubmit, totalCarbs: 60, unspecifiedCarbs: 30 },
   });
   return onSubmit;
@@ -43,7 +44,7 @@ describe("TreatmentFoodSelectorDialog", () => {
   });
 
   it("opens with nothing selected and the add button disabled", async () => {
-    renderDialog();
+    await renderDialog();
 
     await expect.element(page.getByRole("heading", { name: "Add food" })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Add food" })).toBeDisabled();
@@ -52,7 +53,7 @@ describe("TreatmentFoodSelectorDialog", () => {
   it("adds a recent food by one portion", async () => {
     recentFoods = [toast];
     allFoods = [toast];
-    const onSubmit = renderDialog();
+    const onSubmit = await renderDialog();
 
     await page.getByRole("option", { name: /Toast/ }).click();
 
@@ -66,7 +67,7 @@ describe("TreatmentFoodSelectorDialog", () => {
   });
 
   it("logs carbs without saving a food, with the search text as the note", async () => {
-    const onSubmit = renderDialog();
+    const onSubmit = await renderDialog();
 
     await page.getByPlaceholder("Search foods...").fill("Birthday cake");
     await page.getByRole("option", { name: "Log without saving food" }).click();
@@ -92,7 +93,7 @@ describe("TreatmentFoodSelectorDialog", () => {
     async function selectToast() {
       recentFoods = [toast];
       allFoods = [toast];
-      renderDialog();
+      await renderDialog();
       await page.getByRole("option", { name: /Toast/ }).click();
     }
 

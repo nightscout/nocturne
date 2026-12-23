@@ -56,7 +56,7 @@ public class InAppProviderTests
 
         _notification.Verify(n => n.CreateNotificationAsync(
             Recipient,
-            InAppNotificationType.AlertFiring.ToWireString(),
+            InAppNotificationType.AlertFiring,
             "Low glucose",
             NotificationCategory.Alert,
             NotificationUrgency.Warn,
@@ -74,6 +74,40 @@ public class InAppProviderTests
     }
 
     [Fact]
+    public async Task SendAsync_CarriesWhatMetTheAlertForTheWebAppToWord()
+    {
+        Dictionary<string, object>? metadata = null;
+        _notification
+            .Setup(n => n.CreateNotificationAsync(
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(), It.IsAny<NotificationCategory?>(),
+                It.IsAny<NotificationUrgency>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
+                It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
+            .Callback((IInvocation call) => metadata = (Dictionary<string, object>?)call.Arguments[11]);
+
+        await _sut.SendAsync(
+            Recipient,
+            MakePayload() with
+            {
+                MetBy =
+                [
+                    new AlertMetPoint(0, AlertConditionType.Predicted, ForecastCurve.Cob, 25, 62.5m, 70m, AlertLimitFact.TargetLow),
+                    new AlertMetPoint(1, AlertConditionType.CarbsRequired, null, null, 12m),
+                ],
+            },
+            CancellationToken.None);
+
+        var points = metadata.Should().ContainKey("metBy").WhoseValue.Should().BeOfType<System.Text.Json.JsonElement>().Subject;
+        points.GetArrayLength().Should().Be(1, "a notification is read with no scope for treatments");
+        var point = points[0];
+        point.TryGetProperty("limit", out _).Should().BeFalse("nor for therapy");
+        point.GetProperty("kind").GetString().Should().Be("predicted");
+        point.GetProperty("curve").GetString().Should().Be("cob");
+        point.GetProperty("offsetMinutes").GetInt32().Should().Be(25);
+        point.GetProperty("value").GetDecimal().Should().Be(62.5m);
+    }
+
+    [Fact]
     public async Task SendAsync_TakesTheUrgencyFromTheSeverityMap()
     {
         var expected = NotificationUrgency.Urgent;
@@ -83,7 +117,7 @@ public class InAppProviderTests
 
         _notification.Verify(n => n.CreateNotificationAsync(
             It.IsAny<string>(),
-            It.IsAny<string>(),
+            It.IsAny<InAppNotificationType>(),
             It.IsAny<string>(),
             It.IsAny<NotificationCategory?>(),
             expected,
@@ -116,7 +150,7 @@ public class InAppProviderTests
 
         _notification.Verify(n => n.CreateNotificationAsync(
             It.IsAny<string>(),
-            It.IsAny<string>(),
+            It.IsAny<InAppNotificationType>(),
             It.IsAny<string>(),
             It.IsAny<NotificationCategory?>(),
             It.IsAny<NotificationUrgency?>(),
@@ -149,7 +183,7 @@ public class InAppProviderTests
 
         _notification.Verify(n => n.CreateNotificationAsync(
             It.IsAny<string>(),
-            It.IsAny<string>(),
+            It.IsAny<InAppNotificationType>(),
             It.IsAny<string>(),
             It.IsAny<NotificationCategory?>(),
             It.IsAny<NotificationUrgency?>(),
@@ -172,7 +206,7 @@ public class InAppProviderTests
 
         _notification.Verify(n => n.CreateNotificationAsync(
             It.IsAny<string>(),
-            It.IsAny<string>(),
+            It.IsAny<InAppNotificationType>(),
             It.IsAny<string>(),
             It.IsAny<NotificationCategory?>(),
             It.IsAny<NotificationUrgency?>(),
@@ -194,16 +228,16 @@ public class InAppProviderTests
         NotificationUrgency? urgency = null;
         _notification
             .Setup(n => n.CreateNotificationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
-            .Callback<string, string, string, NotificationCategory?, NotificationUrgency?, string?, string?, string?, string?,
+            .Callback<string, InAppNotificationType, string, NotificationCategory?, NotificationUrgency?, string?, string?, string?, string?,
                 List<NotificationActionDto>?, ResolutionConditions?, Dictionary<string, object>?, CancellationToken>(
                 (_, t, ti, c, u, _, _, s, _, _, _, _, _) =>
                 {
-                    (type, title, category, urgency, subtitle) = (t, ti, c, u, s);
+                    (type, title, category, urgency, subtitle) = (t.ToWireString(), ti, c, u, s);
                 })
             .ReturnsAsync(new InAppNotificationDto());
 
@@ -230,16 +264,16 @@ public class InAppProviderTests
         List<NotificationActionDto>? actions = null;
         _notification
             .Setup(n => n.CreateNotificationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
-            .Callback<string, string, string, NotificationCategory?, NotificationUrgency?, string?, string?, string?, string?,
+            .Callback<string, InAppNotificationType, string, NotificationCategory?, NotificationUrgency?, string?, string?, string?, string?,
                 List<NotificationActionDto>?, ResolutionConditions?, Dictionary<string, object>?, CancellationToken>(
                 (_, t, ti, _, _, _, _, s, _, a, _, _, _) =>
                 {
-                    (type, title, subtitle, actions) = (t, ti, s, a);
+                    (type, title, subtitle, actions) = (t.ToWireString(), ti, s, a);
                 })
             .ReturnsAsync(new InAppNotificationDto());
         var payload = MakePayload(AlertRuleSeverity.Info) with { Kind = AlertPayloadKind.PartlyUnevaluable };
@@ -249,7 +283,7 @@ public class InAppProviderTests
         (type, title, subtitle).Should().Be(
             (InAppNotificationType.AlertUnevaluable.ToWireString(), payload.RuleName, NotificationLabel.AlertPartlyUnevaluableSubtitle.ToWireString()));
         actions.Should().BeNullOrEmpty("there is no excursion to acknowledge");
-        InAppProvider.NotificationTypeFor(new ExcursionRuleSnapshot(Guid.NewGuid(), payload.RuleName, IsUnevaluableNotice: true))
+        InAppProvider.NotificationTypeFor(new ExcursionRuleSnapshot(Guid.NewGuid(), payload.RuleName, IsUnevaluableNotice: true)).ToWireString()
             .Should().Be(type, "resolving the notice archives the notifications of the type it created");
     }
 
@@ -262,16 +296,16 @@ public class InAppProviderTests
         Dictionary<string, object>? metadata = null;
         _notification
             .Setup(n => n.CreateNotificationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
-            .Callback<string, string, string, NotificationCategory?, NotificationUrgency?, string?, string?, string?, string?,
+            .Callback<string, InAppNotificationType, string, NotificationCategory?, NotificationUrgency?, string?, string?, string?, string?,
                 List<NotificationActionDto>?, ResolutionConditions?, Dictionary<string, object>?, CancellationToken>(
                 (_, t, ti, c, u, _, _, s, _, _, _, m, _) =>
                 {
-                    (type, title, category, urgency, subtitle, metadata) = (t, ti, c, u, s, m);
+                    (type, title, category, urgency, subtitle, metadata) = (t.ToWireString(), ti, c, u, s, m);
                 })
             .ReturnsAsync(new InAppNotificationDto());
 
@@ -303,7 +337,7 @@ public class InAppProviderTests
         await _sut.SendAsync(Recipient, MakePayload() with { MissingSetting = MissingTherapySetting.Sensitivity }, CancellationToken.None);
 
         _notification.Verify(n => n.CreateNotificationAsync(
-            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(),
             It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
             It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
             It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
@@ -335,7 +369,7 @@ public class InAppProviderTests
 
         _notification.Verify(n => n.CreateNotificationAsync(
             Recipient,
-            It.IsAny<string>(),
+            It.IsAny<InAppNotificationType>(),
             It.IsAny<string>(),
             It.IsAny<NotificationCategory?>(),
             It.IsAny<NotificationUrgency?>(),
@@ -352,7 +386,7 @@ public class InAppProviderTests
     private void CreationThrows(Exception failure) =>
         _notification.Setup(n => n.CreateNotificationAsync(
                 It.IsAny<string>(),
-                It.IsAny<string>(),
+                It.IsAny<InAppNotificationType>(),
                 It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(),
                 It.IsAny<NotificationUrgency?>(),

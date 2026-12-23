@@ -59,9 +59,10 @@ public interface IAlertRuleRepository
     Task<bool> RestampChannelAsync(Guid ruleId, Guid channelId, Guid addedBySubjectId, DateTime? stopsAt, CancellationToken ct);
 
     /// <summary>
-    /// Flips the rule's enablement and stamps it updated. Returns the enablement before the flip.
+    /// Turns the rule on or off and stamps it updated. A rule already in that state is not written.
+    /// Returns the enablement before the call, null when the rule is not of the tenant.
     /// </summary>
-    Task<bool?> ToggleEnabledAsync(Guid ruleId, CancellationToken ct);
+    Task<bool?> SetEnabledAsync(Guid ruleId, bool enabled, CancellationToken ct);
 
     /// <summary>Deletes the rule; its channels go with it.</summary>
     Task<bool> DeleteAsync(Guid ruleId, CancellationToken ct);
@@ -92,6 +93,12 @@ public interface IAlertRuleRepository
 
     /// <summary>The distinct destinations of the tenant's stored <c>in_app</c> channels.</summary>
     Task<IReadOnlySet<string>> GetInAppDestinationsAsync(CancellationToken ct);
+
+    /// <summary>
+    /// The scope class of the rule an alert instance was raised for, null when the instance, its
+    /// excursion or its rule is gone or the rule was never classified.
+    /// </summary>
+    Task<RuleScopeClass?> GetScopeClassOfInstanceAsync(Guid alertInstanceId, CancellationToken ct);
 
     /// <summary>
     /// Sets <paramref name="scopeClass"/> on each of <paramref name="rules"/> of <paramref name="tenantId"/>

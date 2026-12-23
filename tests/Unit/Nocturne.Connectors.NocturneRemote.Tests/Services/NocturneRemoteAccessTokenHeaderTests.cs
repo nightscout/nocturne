@@ -184,6 +184,7 @@ public class NocturneRemoteAccessTokenHeaderTests
             Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
             logger,
             Mock.Of<IRetryDelayStrategy>(),
+            TimeProvider.System,
             new StoringConnectorPublisher());
     }
 }

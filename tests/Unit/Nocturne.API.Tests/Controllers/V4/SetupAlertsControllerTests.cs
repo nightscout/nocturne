@@ -10,8 +10,11 @@ using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.SetupHub;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.SetupHub;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
@@ -43,23 +46,19 @@ public class SetupAlertsControllerTests
     }
 
     [Fact]
-    public async Task ARefusalTheServiceMeans_IsA409WithItsText()
+    public async Task ARefusalTheServiceMeans_LeavesItsTextToTheSetupFilter()
     {
-        var result = await Controller(Service()).SendSetupTestAlert(CancellationToken.None);
+        var send = () => Controller(Service()).SendSetupTestAlert(CancellationToken.None);
 
-        result.Result.ShouldBeProblem(StatusCodes.Status409Conflict, detail: "No starter alert is switched on.");
+        await send.Should().ThrowAsync<ConflictRefusedException>().WithMessage("No starter alert is switched on.");
     }
 
     [Fact]
-    public async Task SecretEncryptionNotConfigured_IsTheCoded400ThatCarriesNoExceptionText()
+    public async Task SecretEncryptionNotConfigured_IsLeftToTheRefusalFilter()
     {
-        var result = await Controller(Service(new SecretEncryptionNotConfiguredException())).SendSetupTestAlert(CancellationToken.None);
+        var send = () => Controller(Service(new SecretEncryptionNotConfiguredException())).SendSetupTestAlert(CancellationToken.None);
 
-        var problem = result.Result.ShouldBeProblem(
-            StatusCodes.Status400BadRequest,
-            V4Problems.SecretEncryptionNotConfiguredCode,
-            "Secrets cannot be saved until secret encryption is configured.");
-        problem.Title.Should().Be("Bad Request");
+        await send.Should().ThrowAsync<SecretEncryptionNotConfiguredException>();
     }
 
     [Fact]
@@ -88,7 +87,7 @@ public class SetupAlertsControllerTests
         return new AlertSetupService(
             contexts.Object, Mock.Of<ITenantRepository>(), Mock.Of<ITenantGlucoseUnits>(), Mock.Of<ITenantMembershipRepository>(),
             Mock.Of<ISubjectRepository>(), rules.Object, Mock.Of<IRuleScopeClassifier>(), Mock.Of<ISecretEncryptionService>(),
-            Mock.Of<IAlertDeliveryService>(), null!, null!, TimeProvider.System);
+            Mock.Of<IAlertDeliveryService>(), null!, null!, TimeProvider.System, TestRelayGate.Off);
     }
 
     private static SetupAlertsController Controller(AlertSetupService service) => new(service)

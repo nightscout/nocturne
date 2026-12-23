@@ -28,6 +28,8 @@ const reason = (err: string, body: string) =>
 
 export default {
   openApiPath: './packages/api-client/src/openapi.json',
+  // In the app and not in api-client: SvelteKit takes a .remote.ts file as remote functions only
+  // under the app's src.
   outputDir: './packages/app/src/lib',
   remoteFunctionsOutput: 'api/generated',
   apiClientOutput: 'api/api-client.generated.ts',
@@ -46,8 +48,8 @@ export default {
     // `parseErrorBody` recovers the reason from an error body NSwag left unparsed;
     // both the 403 and 500 arms read it. `parseIssues` validates the structured
     // issues the 400/409 arm forwards, `parseFieldErrors` the per-field messages
-    // it forwards, and `parseCode` the problem code the 400, 404, 409 and 429
-    // arms forward. See `#lib/api/error-body`.
+    // it forwards, and `parseCode` the problem code every forwarded 4xx
+    // carries. See `#lib/api/error-body`.
     imports: [
       `import { parseCode, parseErrorBody, parseFieldErrors, parseIssues } from '#lib/api/error-body.js';`,
     ],
@@ -79,12 +81,14 @@ export default {
       `      const c403 = parseCode(e403?.code) ?? b403?.code;\n` +
       `      throw error(403, ${reason('e403', 'b403')} ?? 'Forbidden', c403 ? { code: c403 } : {})`,
 
-    // The default `on500` swallows every non-401/403 status as a 500 with a
-    // generic message. Forward 400 (validation, e.g. cyclic alert_state
-    // references) and 409 (resource conflict, e.g. revoking an already-redeemed
-    // alert invite) with the server's response body so the FE can show a useful
-    // message to the user. Falls through to a 500 with the extracted message
-    // so the real error is still visible in dev.
+    // Every 4xx is forwarded with its own status; only a 5xx or a failure with
+    // no status becomes a 500, with the extracted message so the real error is
+    // still visible in dev. 400 (validation, e.g. cyclic alert_state references)
+    // and 409 (resource conflict, e.g. revoking an already-redeemed alert
+    // invite) forward the server's response body so the FE can show a useful
+    // message to the user. Any other 4xx these arms do not name (410, 422, ...)
+    // forwards the extracted message and code: it is the API's verdict on the
+    // caller, and a 500 would read as an outage (`isApiOutage`).
     //
     // The status is read off the thrown value, so an error body must declare a
     // `status` of its own to reach these arms — a plain payload flattens to a
@@ -100,7 +104,7 @@ export default {
     // `describeSubmitError` and `remoteErrorMessage` resolve the wording from
     // the status.
     //
-    // Each of those four statuses also forwards a well-formed `code`, the stable
+    // Every forwarded status also forwards a well-formed `code`, the stable
     // machine code a ProblemDetails carries as an extension, as `body.code`, so
     // the page can pick its own translated sentence for a status that has
     // several causes. On 404 and 429 it is the only thing taken from the body:
@@ -132,6 +136,7 @@ export default {
       `    if (status === 429) throw error(429, 'Too many requests', coded);\n` +
       `    if (status === 404) throw error(404, 'Not found', coded);\n` +
       `    if (status === 400 || status === 409) throw error(status, message ?? 'Request rejected', { ...(issues ? { issues } : {}), ...(fields ? { fields } : {}), ...coded });\n` +
+      `    if (status >= 400 && status < 500) throw error(status, message ?? \`Request failed (\${status})\`, coded);\n` +
       `    ${logError};\n` +
       `    throw error(500, message ?? 'Failed to ${functionName}')`,
   },

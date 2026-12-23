@@ -37,8 +37,11 @@ export interface WebSocketConfig {
    * absent.
    */
   ticketPath?: string;
-  /** The host has no realtime feed, so the client never asks for a ticket or opens a socket. */
-  disabled?: boolean;
+  /**
+   * The host is a public share, which has no realtime feed and no current therapy state: the client
+   * never asks for a ticket or opens a socket.
+   */
+  shareHost?: boolean;
   reconnectAttempts: number;
   reconnectDelay: number;
   maxReconnectDelay: number;
@@ -82,12 +85,6 @@ export interface AlarmEvent {
   plugin?: string;
   timestamp?: string;
   key?: string;
-}
-
-export interface StatusEvent {
-  status: string;
-  message?: string;
-  timestamp?: string;
 }
 
 export interface TrackerUpdateEvent {
@@ -151,7 +148,6 @@ export interface WebSocketEventHandlers {
   announcement: (event: AnnouncementEvent) => void;
   alarm: (event: AlarmEvent) => void;
   clear_alarm: () => void;
-  status: (event: StatusEvent) => void;
 
   // Tracker events
   trackerUpdate: (event: TrackerUpdateEvent) => void;

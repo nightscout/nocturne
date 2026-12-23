@@ -321,6 +321,7 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
         var response = await Client.SendAsync(request);
 
         response.StatusCode.Should().Be(HttpStatusCode.NotModified);
+        (await response.Content.ReadAsStringAsync()).Should().BeEmpty();
         response.Content.Headers.LastModified.Should()
             .Be(DateTimeOffset.FromUnixTimeMilliseconds(entryMills));
     }
@@ -350,6 +351,7 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
         var response = await Client.SendAsync(request);
 
         response.StatusCode.Should().Be(HttpStatusCode.NotModified);
+        (await response.Content.ReadAsStringAsync()).Should().BeEmpty();
         response.Content.Headers.LastModified.Should()
             .Be(DateTimeOffset.FromUnixTimeMilliseconds(BaseMillis));
     }
@@ -366,6 +368,28 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         document.RootElement.GetArrayLength().Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("/api/v1/entries/current", 0, HttpStatusCode.NotModified)]
+    [InlineData("/api/v1/entries/current", 250, HttpStatusCode.OK)]
+    [InlineData("/api/v1/entries/sgv.json", 0, HttpStatusCode.NotModified)]
+    [InlineData("/api/v1/entries/sgv.json", 250, HttpStatusCode.OK)]
+    public async Task ConditionalOnTheLastModifiedItSent_SendsANewestReadingAtAFractionOfASecondAgain(
+        string url, int millisecond, HttpStatusCode expected)
+    {
+        var newest = CreateSgvEntry(0);
+        newest.Timestamp = newest.Timestamp.AddMilliseconds(millisecond);
+        await SeedSensorGlucose(newest);
+        var sent = (await Client.GetAsync(url)).Content.Headers.LastModified;
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.IfModifiedSince = sent;
+        var response = await Client.SendAsync(request);
+
+        response.StatusCode.Should().Be(expected);
+        var body = await response.Content.ReadAsStringAsync();
+        (body.Length > 0).Should().Be(expected == HttpStatusCode.OK, "the reading is sent whole, or not at all");
     }
 
     [Theory]
@@ -439,6 +463,7 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
         var response = await Client.SendAsync(request);
 
         response.StatusCode.Should().Be(HttpStatusCode.NotModified);
+        (await response.Content.ReadAsStringAsync()).Should().BeEmpty();
         response.Content.Headers.LastModified.Should()
             .Be(DateTimeOffset.FromUnixTimeMilliseconds(BaseMillis));
     }
@@ -511,7 +536,7 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
         var payload = new
         {
             app = "AAPS",
-            date = 1768563315863L,
+            date = 1711456215863L,
             device = "Libre3",
             sgv = 100,
             type = "sgv",
@@ -535,7 +560,7 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
         var payload = new
         {
             app = "AAPS",
-            date = 1768563315863L,
+            date = 1711456215863L,
             device = "Libre3",
             direction = "Flat",
             filtered = 0,
@@ -581,7 +606,7 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
     {
         var payload = new
         {
-            date = 1768563315863L,
+            date = 1711456215863L,
             device = "xDrip-DexcomG7",
             sgv = 100,
             type = "sgv",
@@ -622,10 +647,10 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
     public async Task PostThenRead_InvalidSgv_IsHiddenFromEveryLegacyRead()
     {
         var trusted = await PostJsonAsync("/api/v1/entries",
-            new { date = 1768563315863L, device = "xDrip-DexcomG7", sgv = 100, type = "sgv" });
+            new { date = 1711456215863L, device = "xDrip-DexcomG7", sgv = 100, type = "sgv" });
         await trusted.ShouldSucceedAsync();
         var invalid = await PostJsonAsync("/api/v1/entries",
-            new { date = 1768563615863L, device = "xDrip-DexcomG7", sgv = 40, type = "sgv", quality = "invalid" });
+            new { date = 1711456515863L, device = "xDrip-DexcomG7", sgv = 40, type = "sgv", quality = "invalid" });
         await invalid.ShouldSucceedAsync();
         using var body = JsonDocument.Parse(await invalid.Content.ReadAsStringAsync());
         var id = body.RootElement[0].GetProperty("_id").GetString();
@@ -647,7 +672,7 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
     [Fact]
     public async Task PostEntries_QualityAndSensorStatusSentAsNumbers_StoresTheReading()
     {
-        var posted = await PostJsonAsync("/api/v1/entries", new { date = 1768563315863L, sgv = 100, type = "sgv", quality = 1, sensorStatus = 2 });
+        var posted = await PostJsonAsync("/api/v1/entries", new { date = 1711456215863L, sgv = 100, type = "sgv", quality = 1, sensorStatus = 2 });
 
         await posted.ShouldSucceedAsync();
         var read = JsonNode.Parse(await Client.GetStringAsync("/api/v1/entries"))!.AsArray().Single()!;
@@ -661,7 +686,7 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
     {
         var posted = await PostJsonAsync("/api/v1/entries", new
         {
-            date = 1768563315863L,
+            date = 1711456215863L,
             sgv = 100,
             type = "sgv",
             quality = new { code = 2 },
@@ -695,8 +720,8 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
     {
         var batch = $$"""
             [
-              {"date":1768563315863,"sgv":100,"type":"sgv"},
-              {"date":1768563615863,"sgv":110,"type":"sgv","{{key}}":{{json}}}
+              {"date":1711456215863,"sgv":100,"type":"sgv"},
+              {"date":1711456515863,"sgv":110,"type":"sgv","{{key}}":{{json}}}
             ]
             """;
 
@@ -721,8 +746,8 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
     {
         var batch = $$"""
             [
-              {"date":1768563315863,"sgv":100,"type":"sgv"},
-              {"date":1768563615863,"sgv":110,"type":"sgv","{{key}}":{{json}}}
+              {"date":1711456215863,"sgv":100,"type":"sgv"},
+              {"date":1711456515863,"sgv":110,"type":"sgv","{{key}}":{{json}}}
             ]
             """;
 
@@ -732,7 +757,7 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
         var read = JsonNode.Parse(await Client.GetStringAsync("/api/v1/entries"))!.AsArray();
         read.Should().HaveCount(2);
         var sent = read.Single(e => e!["sgv"]!.GetValue<double>() == 110)!;
-        var derived = IsoTimestamp.Format(DateTimeOffset.FromUnixTimeMilliseconds(1768563615863));
+        var derived = IsoTimestamp.Format(DateTimeOffset.FromUnixTimeMilliseconds(1711456515863));
         sent[key]!.GetValue<string>().Should().Be(derived);
     }
 
@@ -745,8 +770,8 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
     {
         var batch = $$"""
             [
-              {"date":1768563315863,"sgv":100,"type":"sgv"},
-              {"date":1768563615863,"sgv":110,"type":"sgv","direction":{{json}}}
+              {"date":1711456215863,"sgv":100,"type":"sgv"},
+              {"date":1711456515863,"sgv":110,"type":"sgv","direction":{{json}}}
             ]
             """;
 
@@ -769,8 +794,8 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
     {
         var batch = $$"""
             [
-              {"date":1768563315863,"sgv":100,"type":"sgv"},
-              {"date":1768563615863,"sgv":110,"type":{{json}}}
+              {"date":1711456215863,"sgv":100,"type":"sgv"},
+              {"date":1711456515863,"sgv":110,"type":{{json}}}
             ]
             """;
 
@@ -790,7 +815,7 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
     {
         var batch = $$"""
             [
-              {"date":1768563315863,"sgv":100,"type":"sgv"},
+              {"date":1711456215863,"sgv":100,"type":"sgv"},
               {"dateString":{{json}}}
             ]
             """;

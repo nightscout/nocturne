@@ -19,15 +19,11 @@ namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 /// configuration ends it.
 /// Registered as singleton — all fields must be thread-safe.
 /// </summary>
-/// <param name="timeProvider">
-/// Clock used for the recovery window. The container supplies
-/// <see cref="TimeProvider.System"/>, so the default applies only to direct construction.
-/// </param>
-public class NightscoutCircuitBreaker(TimeProvider? timeProvider = null) : IConnectorWriteBackPauses
+public class NightscoutCircuitBreaker(TimeProvider timeProvider) : IConnectorWriteBackPauses, IConnectorWriteBackBreaker
 {
     private const string ConnectorId = "nightscout";
 
-    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ConcurrentDictionary<Guid, Refusal> _paused = new();
     private readonly ConcurrentDictionary<(Guid TenantId, NightscoutBreakerTraffic Traffic), Failures> _failures = new();
     private const int FailureThreshold = 5;
@@ -39,6 +35,9 @@ public class NightscoutCircuitBreaker(TimeProvider? timeProvider = null) : IConn
         _failures.TryGetValue((tenantId, traffic), out var failures)
         && failures.Count >= FailureThreshold
         && _timeProvider.GetUtcNow().Ticks - failures.LastAtTicks < RecoveryTimeout.Ticks;
+
+    /// <inheritdoc />
+    public bool IsWriteBackOpen(Guid tenantId) => IsOpen(tenantId, NightscoutBreakerTraffic.WriteBack);
 
     public void RecordSuccess(Guid tenantId, NightscoutBreakerTraffic traffic) =>
         _failures.TryRemove((tenantId, traffic), out _);

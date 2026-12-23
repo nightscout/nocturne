@@ -38,8 +38,8 @@ public class LegacyIdUuidPrefixLookupPlanTests(RlsCompletenessFixture fx)
             "(id, tenant_id, timestamp, mgdl, legacy_id, deleted_at, deleted_by_user, sys_created_at, sys_updated_at)",
             $"gen_random_uuid(), @tid, now() - make_interval(mins => g), 100, {SeedLegacyId}, {SeedDeletion}, now(), now()",
             factory => new SensorGlucoseRepository(
-                    factory, new Mock<IDuplicateLinker>().Object, new Mock<IAuditContext>().Object,
-                    NullLogger<SensorGlucoseRepository>.Instance)
+                    factory, new Mock<IDuplicateLinker>().Object, new TestAuditActor(),
+                    NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System)
                 .ResolveUuidLegacyIdsAsync,
             ["ix_sensor_glucose_tenant_legacy_id", "ix_sensor_glucose_tenant_legacy_id_deleted"],
             onlyLegacyIdIndexes: true);
@@ -51,7 +51,7 @@ public class LegacyIdUuidPrefixLookupPlanTests(RlsCompletenessFixture fx)
             "(id, tenant_id, start_timestamp, rate, origin, legacy_id, deleted_at, deleted_by_user, sys_created_at, sys_updated_at)",
             $"gen_random_uuid(), @tid, now() - make_interval(mins => g), 1.0, 'Algorithm', {SeedLegacyId}, {SeedDeletion}, now(), now()",
             factory => new TempBasalRepository(
-                    factory, new Mock<IDuplicateLinker>().Object, new Mock<IAuditContext>().Object,
+                    factory, new Mock<IDuplicateLinker>().Object, new TestAuditActor(),
                     NullLogger<TempBasalRepository>.Instance)
                 .ResolveUuidLegacyIdsAsync,
             ["ix_temp_basals_tenant_legacy_id", "ix_temp_basals_tenant_legacy_id_deleted"],

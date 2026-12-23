@@ -3,6 +3,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
+using Nocturne.Core.Contracts.Connectors;
 
 namespace Nocturne.Connectors.Glooko.Services;
 
@@ -82,11 +83,53 @@ internal sealed class GlookoSyncContext
     /// </summary>
     internal Dictionary<string, GlookoSsv2Cursor> PendingSsv2Cursors { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>
+    ///     The V2 and SSV2 feeds the current batch read to their last record, by path. Each batch starts it empty,
+    ///     so a feed it does not read counts as short.
+    /// </summary>
+    internal HashSet<string> FeedsReadInFull { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The V3 basal series this run has already warned are missing.</summary>
+    internal HashSet<string> MissingSeriesWarned { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>How the V3 bolus doses of this pass were read, one entry per series and chunk.</summary>
+    internal List<GlookoV3BolusDoses> V3BolusDoses { get; } = [];
+
     /// <summary>Meter units from the V3 profile; fetched once per run.</summary>
     internal string? MeterUnits { get; set; }
 
     /// <summary>The account's home timezone from the V3 profile; seeds the timeline origin.</summary>
     internal string? Timezone { get; set; }
+
+    /// <summary>
+    ///     The V2 and SSV2 feeds that failed in the current batch, by path. Each batch starts it empty.
+    /// </summary>
+    internal HashSet<string> FailedFeeds { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    ///     The profile zones this run reads times in, while it reads CGM readings again that may be stored at
+    ///     another hour (<see cref="GlookoConstants.GlucoseWalkZonesKey"/>); else null.
+    /// </summary>
+    internal IReadOnlyList<ConnectorProfileZone>? UnwalkedGlucoseZones { get; set; }
+
+    /// <summary>
+    ///     The profile zones this run reads times in, while stored rows of any type may be at another hour
+    ///     (<see cref="GlookoConstants.RecordWalkZonesKey"/>, <see cref="GlookoConstants.Ssv2ReadZonesKey"/>);
+    ///     else null.
+    /// </summary>
+    internal IReadOnlyList<ConnectorProfileZone>? UnwalkedRecordZones { get; set; }
+
+    /// <summary>
+    ///     Whether the current chunk (for SSV2, the pass) stores no insulin, because its stored insulin could not
+    ///     all be moved: a reader would see boluses and basals on two clocks.
+    /// </summary>
+    internal bool InsulinHeld { get; set; }
+
+    /// <summary>
+    ///     Whether some stored insulin of a synced type was not moved, so the zones do not count as walked
+    ///     (<see cref="UnwalkedRecordZones"/>).
+    /// </summary>
+    internal bool InsulinLeftBehind { get; set; }
 
     /// <summary>
     ///     Drops everything Glooko told this run about the account — the session and the profile

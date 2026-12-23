@@ -354,6 +354,27 @@ public class PumpModeSpanClockTests
     }
 
     /// <summary>
+    /// A suspension that ends exactly where another starts was ended by a record when a status opened it, unless that
+    /// other one ends nothing. A treatment's was not: its end may be one a person set.
+    /// </summary>
+    [Theory]
+    [InlineData(PumpSuspensionSpanKeys.StatusPrefix, 60, true)]
+    [InlineData(PumpSuspensionSpanKeys.StatusPrefix, 40, false)]
+    [InlineData(PumpSuspensionSpanKeys.DeviceEventPrefix, 60, false)]
+    public void ASuspensionEndedWhereAnotherStarts_IsARecordsEnd_WhenAStatusOpenedIt(
+        string prefix, int nextEndMinute, bool expected)
+    {
+        var span = Ended(Suspended);
+        span.OriginalId = prefix + "suspend";
+        span.EndTimestamp = Arrived.AddMinutes(40);
+        var next = Ended(Suspended);
+        next.StartTimestamp = Arrived.AddMinutes(40);
+        next.EndTimestamp = Arrived.AddMinutes(nextEndMinute);
+
+        new PumpSuspensionEnds([span, next], [], []).EndedByARecord(span).Should().Be(expected);
+    }
+
+    /// <summary>
     /// A suspension the fold opens ends where the store ends it, at the first suspension after it that ends
     /// something, ended by hand or by anyone: a resume after that reaches it no more. It takes a carried end only
     /// when no such suspension starts first, and the store ends the open suspensions before it at its start.
@@ -389,6 +410,41 @@ public class PumpModeSpanClockTests
 
         carried.EndTimestamp.Should().Be(Arrived.AddMinutes(60));
         ends.OpenAt(carried, Arrived.AddMinutes(55)).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// A suspension the fold opens inside a cut ends one it opened before, which the store was to end at a later
+    /// suspension, where it starts. Outside a cut that one keeps the end the store was to give it.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 20)]
+    [InlineData(false, 60)]
+    public void AnOpenedSuspension_EndsOneTheStoreWasToEndLater_OnlyInsideACut(bool insideACut, int firstEndMinute)
+    {
+        var next = Ended(Suspended);
+        next.StartTimestamp = Arrived.AddMinutes(60);
+        next.EndTimestamp = Arrived.AddMinutes(90);
+        var cutOne = Ended(Suspended);
+        cutOne.EndTimestamp = Arrived.AddMinutes(60);
+        cutOne.SupersededById = "next";
+        var pumpModes = new List<StateSpan> { cutOne, next };
+        var ends = new PumpSuspensionEnds(pumpModes, [], []);
+        if (insideACut)
+        {
+            cutOne.EndTimestamp = ends.Cut(
+                cutOne, new PumpModeSpanClock.Transition(Arrived.AddMinutes(5), Arrived.AddHours(2)));
+        }
+
+        var first = Span(Arrived.AddMinutes(10), Arrived.AddHours(2));
+        ends.Open(first, new(first.StartTimestamp, Arrived.AddHours(2)));
+        pumpModes.Add(first);
+        ends.EndOf(first).Should().Be(Arrived.AddMinutes(60));
+
+        var second = Span(Arrived.AddMinutes(20), Arrived.AddHours(2));
+        ends.Open(second, new(second.StartTimestamp, Arrived.AddHours(2)));
+
+        ends.EndOf(first).Should().Be(Arrived.AddMinutes(firstEndMinute));
+        ends.EndOf(second).Should().Be(Arrived.AddMinutes(60));
     }
 
     /// <summary>

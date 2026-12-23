@@ -36,12 +36,12 @@ public class ConnectorConfigurationHealthReasonTests : IDisposable
         _dbContext.SaveChanges();
 
         _service = new ConnectorConfigurationService(
-            new ConnectorConfigurationRepository(_dbContext.AsFactory()),
-            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
+            new ConnectorConfigurationRepository(_dbContext.AsFactory(), time: TimeProvider.System),
+            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             new OAuthGrantRepository(_dbContext.AsFactory()),
             Mock.Of<ISecretEncryptionService>(),
             Mock.Of<ISignalRBroadcastService>(),
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             new ConfigurationBuilder().Build(),
             Mock.Of<IHostEnvironment>(),
             [],
@@ -101,22 +101,26 @@ public class ConnectorConfigurationHealthReasonTests : IDisposable
     }
 
     [Fact]
-    public async Task AHealthyWriteWithNeitherMessageNorReasonClearsTheReason()
+    public async Task AHealthyWriteWithNeitherMessageNorReasonClearsBoth()
     {
         await Fail(ConnectorSyncReason.SignInFailed);
 
         await _service.UpdateHealthStateAsync(ConnectorName, lastSuccessfulSync: DateTime.UtcNow, isHealthy: true);
 
-        (await _service.GetHealthStateAsync(ConnectorName))!.LastErrorReason.Should().BeNull();
+        var state = await _service.GetHealthStateAsync(ConnectorName);
+        state!.LastErrorReason.Should().BeNull();
+        state.LastErrorMessage.Should().BeNull();
     }
 
     [Fact]
-    public async Task AnUnhealthyWriteWithNeitherMessageNorReasonKeepsTheReason()
+    public async Task AnUnhealthyWriteWithNeitherMessageNorReasonKeepsBoth()
     {
         await Fail(ConnectorSyncReason.SignInFailed);
 
         await _service.UpdateHealthStateAsync(ConnectorName, lastSyncAttempt: DateTime.UtcNow, isHealthy: false);
 
-        (await _service.GetHealthStateAsync(ConnectorName))!.LastErrorReason.Should().Be(ConnectorSyncReason.SignInFailed);
+        var state = await _service.GetHealthStateAsync(ConnectorName);
+        state!.LastErrorReason.Should().Be(ConnectorSyncReason.SignInFailed);
+        state.LastErrorMessage.Should().Be("detail");
     }
 }

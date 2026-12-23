@@ -34,18 +34,26 @@ public class PebbleControllerTests
     private readonly Mock<ITargetRangeResolver> _targetRange = new();
     private List<UploaderSnapshot> _uploaderSnapshotsNewestFirst = [];
     private int _requestedSgvCount;
+    private long? _requestedSgvToMills;
     private int _requestedCalCount;
+    private Entry[] _calsNewestFirst = [];
 
     private PebbleController NewController(string? tenantUnits, params Entry[] newestFirst)
     {
         _entryService
-            .Setup(s => s.GetEntriesAsync("sgv", It.IsAny<int>(), 0, It.IsAny<CancellationToken>()))
-            .Callback<string?, int, int, CancellationToken>((_, count, _, _) => _requestedSgvCount = count)
-            .ReturnsAsync(() => newestFirst.Take(_requestedSgvCount).ToArray());
+            .Setup(s => s.QueryEntriesAsync(It.Is<EntryQuery>(q => q.Type == "sgv"), It.IsAny<CancellationToken>()))
+            .Callback<EntryQuery, CancellationToken>((q, _) =>
+            {
+                _requestedSgvCount = q.Count;
+                _requestedSgvToMills = q.ToMills;
+            })
+            .ReturnsAsync((EntryQuery q, CancellationToken _) =>
+                newestFirst.Where(e => e.Mills <= (q.ToMills ?? long.MaxValue)).Take(q.Count).ToArray());
         _entryService
-            .Setup(s => s.GetEntriesAsync("cal", It.IsAny<int>(), 0, It.IsAny<CancellationToken>()))
-            .Callback<string?, int, int, CancellationToken>((_, count, _, _) => _requestedCalCount = count)
-            .ReturnsAsync(Array.Empty<Entry>());
+            .Setup(s => s.QueryEntriesAsync(It.Is<EntryQuery>(q => q.Type == "cal"), It.IsAny<CancellationToken>()))
+            .Callback<EntryQuery, CancellationToken>((q, _) => _requestedCalCount = q.Count)
+            .ReturnsAsync((EntryQuery q, CancellationToken _) =>
+                _calsNewestFirst.Where(e => e.Mills <= (q.ToMills ?? long.MaxValue)).Take(q.Count).ToArray());
 
         _appearance
             .Setup(a => a.GetTenantAppearanceAsync(TenantId, It.IsAny<CancellationToken>()))
@@ -53,10 +61,10 @@ public class PebbleControllerTests
         var tenantAccessor = SettableTenantAccessor.Resolved(TenantId);
 
         _uploaders
-            .Setup(u => u.GetLatestWithUploaderBlockAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Setup(u => u.GetLatestWithUploaderAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime from, CancellationToken _) =>
                 _uploaderSnapshotsNewestFirst
-                    .Where(u => u.HasUploaderBlock && u.Timestamp >= from)
+                    .Where(u => (u.HasUploaderBlock || u.Battery != null) && u.Timestamp >= from)
                     .OrderByDescending(u => u.Timestamp)
                     .FirstOrDefault());
 
@@ -85,10 +93,13 @@ public class PebbleControllerTests
             Mills = Now - minutesAgo * 60_000L,
         };
 
+    private static Entry Cal(double slope, int minutesAgo) =>
+        new() { Type = "cal", Slope = slope, Intercept = 30_000, Scale = 1, Mills = Now - minutesAgo * 60_000L };
+
     private static async Task<PebbleResponse> Get(
         PebbleController controller,
         string? units = null,
-        int count = 1
+        string? count = null
     )
     {
         var result = await controller.GetPebbleData(units, count);
@@ -111,6 +122,49 @@ public class PebbleControllerTests
         var bg = FirstBg(await Get(controller));
 
         bg.GetProperty("sgv").GetString().Should().Be("113");
+    }
+
+    [Fact]
+    public async Task AReadingDatedHoursAhead_IsNotTheCurrentOne()
+    {
+        var controller = NewController("mg/dl", Sgv(300, -180), Sgv(113, 5));
+
+        var bg = FirstBg(await Get(controller));
+
+        bg.GetProperty("sgv").GetString().Should().Be("113");
+        _requestedSgvToMills.Should().Be(Now + 5 * 60_000L);
+    }
+
+    [Fact]
+    public async Task ACalibrationDatedHoursAhead_IsNotTheCurrentOne()
+    {
+        _calsNewestFirst = [Cal(900, -180), Cal(800, 60)];
+        var controller = NewController("mg/dl", Sgv(113, 5));
+
+        var response = await Get(controller);
+
+        response.Cals.Should().ContainSingle().Which.Slope.Should().Be(800);
+    }
+
+    [Fact]
+    public async Task ACalibrationDatedFourMinutesAhead_IsStillTheCurrentOne()
+    {
+        _calsNewestFirst = [Cal(900, -4), Cal(800, 60)];
+        var controller = NewController("mg/dl", Sgv(113, 5));
+
+        var response = await Get(controller);
+
+        response.Cals.Should().ContainSingle().Which.Slope.Should().Be(900);
+    }
+
+    [Fact]
+    public async Task AReadingDatedFourMinutesAhead_IsStillTheCurrentOne()
+    {
+        var controller = NewController("mg/dl", Sgv(300, -4), Sgv(113, 5));
+
+        var bg = FirstBg(await Get(controller));
+
+        bg.GetProperty("sgv").GetString().Should().Be("300");
     }
 
     [Fact]
@@ -253,19 +307,7 @@ public class PebbleControllerTests
     }
 
     [Fact]
-    public async Task ABatteryFromAStatusWithoutAnUploaderKey_IsLeftOff()
-    {
-        _uploaderSnapshotsNewestFirst =
-            [new UploaderSnapshot { Timestamp = DateTime.UtcNow, Battery = 64, HasUploaderBlock = false }];
-        var controller = NewController("mg/dl", Sgv(113, 0));
-
-        var bg = FirstBg(await Get(controller));
-
-        bg.TryGetProperty("battery", out _).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task AStatusWithoutAnUploaderKey_IsSkippedForTheNewestOneWithIt()
+    public async Task ABatteryFromAStatusWithoutAnUploaderKey_IsServed()
     {
         _uploaderSnapshotsNewestFirst =
         [
@@ -276,7 +318,7 @@ public class PebbleControllerTests
 
         var bg = FirstBg(await Get(controller));
 
-        bg.GetProperty("battery").GetString().Should().Be("64");
+        bg.GetProperty("battery").GetString().Should().Be("20");
     }
 
     [Fact]
@@ -370,7 +412,7 @@ public class PebbleControllerTests
     {
         var controller = NewController("mg/dl", Sgv(200, 0));
         _uploaders
-            .Setup(u => u.GetLatestWithUploaderBlockAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Setup(u => u.GetLatestWithUploaderAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new OperationCanceledException());
 
         var result = await controller.GetPebbleData("mg/dl");
@@ -560,10 +602,63 @@ public class PebbleControllerTests
             .ToArray();
         var controller = NewController("mg/dl", entries);
 
-        var response = await Get(controller, count: requested);
+        var response = await Get(controller, count: requested.ToString(CultureInfo.InvariantCulture));
 
         response.Bgs.Should().HaveCount(expectedBgs);
         _requestedCalCount.Should().Be(expectedBgs);
+    }
+
+    [Theory]
+    [InlineData("", 1)]
+    [InlineData("abc", 1)]
+    [InlineData("-3", 1)]
+    [InlineData("2.9", 2)]
+    [InlineData(" 2abc", 2)]
+    [InlineData("+2", 2)]
+    [InlineData("++2", 1)]
+    [InlineData("1e3", 1)]
+    [InlineData("99999999999", 5)]
+    public async Task Count_IsTheWholeNumberTheTextStartsWith(string requested, int expectedBgs)
+    {
+        var controller = NewController("mg/dl", [.. Enumerable.Range(0, 5).Select(i => Sgv(100, i * 5))]);
+
+        var response = await Get(controller, count: requested);
+
+        response.Bgs.Should().HaveCount(expectedBgs);
+    }
+
+    [Fact]
+    public async Task Bgdelta_IsOnTheNewestReadingAlone()
+    {
+        var controller = NewController("mg/dl", Sgv(113, 0), Sgv(108, 5));
+
+        var response = await Get(controller, count: "2");
+
+        var bgs = JsonSerializer.SerializeToElement(response, new JsonSerializerOptions(JsonSerializerDefaults.Web)).GetProperty("bgs");
+        bgs[0].TryGetProperty("bgdelta", out _).Should().BeTrue();
+        bgs[1].TryGetProperty("bgdelta", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task BgdeltaOfAReadingAMinute_IsTheChangeBetweenTheMeansOfTheBuckets()
+    {
+        var controller = NewController("mg/dl", [.. Enumerable.Range(0, 30).Select(i => Sgv(200 - 4 * i, i))]);
+
+        var bg = FirstBg(await Get(controller));
+
+        bg.GetProperty("bgdelta").GetRawText().Should().Be("16");
+    }
+
+    [Theory]
+    [InlineData(39, 80, 5)]
+    [InlineData(150, 100, 21)]
+    public async Task Bgdelta_IsZeroWhenTheNewestIsNotAValidReadingAndAcrossALongGap(double newest, double previous, int minutesAgo)
+    {
+        var controller = NewController("mg/dl", Sgv(newest, 0), Sgv(previous, minutesAgo));
+
+        var bg = FirstBg(await Get(controller));
+
+        bg.GetProperty("bgdelta").GetRawText().Should().Be("0");
     }
 
     [Fact]

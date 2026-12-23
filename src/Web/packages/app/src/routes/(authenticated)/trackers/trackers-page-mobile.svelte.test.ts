@@ -20,8 +20,8 @@ const data = vi.hoisted(() => ({
 }));
 
 vi.mock("#lib/api/generated/trackers.generated.remote.js", async () => {
-  const { remoteFormFields } = await import("#lib/test-stubs/remote-resource.js");
-  const query = (read: () => unknown) => () => ({ current: read(), refresh: async () => {} });
+  const { remoteFormFields, remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  const query = (read: () => unknown) => () => remoteQuery(read, { refresh: async () => {} });
   const form = () => {
     const instance = {
       result: undefined,
@@ -191,7 +191,7 @@ describe("trackers on a phone", () => {
       "Insulin Change",
     ];
     await page.viewport(PHONE, 780);
-    render(WithTooltipProvider, { props: { component: TrackersPage } });
+    await render(WithTooltipProvider, { props: { component: TrackersPage } });
     await expect.element(page.getByRole("tab", { name: /Definitions/ })).toBeVisible();
   });
 
@@ -253,7 +253,7 @@ describe.each([430, 500, 536, 600, 640, 768])("trackers at %ipx", (width) => {
     data.history = history;
     data.presets = presets;
     await page.viewport(width, 780);
-    render(WithTooltipProvider, { props: { component: TrackersPage } });
+    await render(WithTooltipProvider, { props: { component: TrackersPage } });
     await expect.element(page.getByRole("tab", { name: /Definitions/ })).toBeVisible();
   });
 

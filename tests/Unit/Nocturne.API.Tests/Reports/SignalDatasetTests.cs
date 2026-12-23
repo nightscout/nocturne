@@ -219,6 +219,25 @@ public class SignalDatasetTests
     }
 
     [Fact]
+    public void A_long_device_message_is_cut_without_splitting_an_emoji_at_the_cut()
+    {
+        var said = new string('a', TreatmentsDataset.MaxDetailLength - 1) + "\U0001F600 after";
+
+        SystemEventsDataset.LabelOf(new SystemEvent { EventType = SystemEventType.Warning, Description = said })
+            .Should().Be($"Warning: {new string('a', TreatmentsDataset.MaxDetailLength - 1)}...");
+    }
+
+    [Fact]
+    public void A_long_treatment_detail_is_cut_without_splitting_an_emoji_at_the_cut()
+    {
+        var note = new string('a', TreatmentsDataset.MaxDetailLength - 1) + "\U0001F600 after";
+
+        TreatmentsDataset.Cut($"  {note}  ").Should().Be(new string('a', TreatmentsDataset.MaxDetailLength - 1) + "...");
+        TreatmentsDataset.Cut("  Felt low ").Should().Be("Felt low");
+        TreatmentsDataset.Cut("   ").Should().BeNull();
+    }
+
+    [Fact]
     public async Task Sleep_stages_lie_in_lanes_awake_first_and_deep_last_whatever_order_they_came_in()
     {
         var start = To.AddHours(-8).UtcDateTime;
@@ -498,6 +517,25 @@ public class SignalDatasetTests
             [ReportSpanKind.TemporaryTarget], from, to).ToList();
 
         spans.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_stored_temporary_target_is_drawn_to_its_cancel()
+    {
+        var (from, to) = (Ms(To.AddDays(-1)), Ms(To));
+        StateSpan Target(string state, long start, long? end) => new()
+        {
+            Category = StateSpanCategory.TemporaryTarget,
+            State = state,
+            StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(start).UtcDateTime,
+            EndTimestamp = end is { } e ? DateTimeOffset.FromUnixTimeMilliseconds(e).UtcDateTime : null,
+        };
+
+        var spans = StateSpansDataset.Stored(
+            [Target("Cancelled", from + 120_000, null), Target("Active", from + 60_000, from + 600_000)],
+            [ReportSpanKind.TemporaryTarget], from, to).ToList();
+
+        spans.Select(s => (s.Start, s.End)).Should().Equal((from + 60_000, from + 120_000));
     }
 
     [Fact]

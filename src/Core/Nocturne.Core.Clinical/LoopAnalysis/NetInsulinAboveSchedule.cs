@@ -74,7 +74,7 @@ public sealed record BasalEvidence(IntervalSet Recorded, IntervalSet Unknown, In
 /// <remarks>
 /// Time where either delivery or the schedule is unknown contributes no basal delta, rather than
 /// a delta against zero; <see cref="NetInsulin.CoveredMs"/> says how much of an interval had both.
-/// Boluses count wherever they fall.
+/// Bolus insulin counts wherever it was given.
 /// </remarks>
 public sealed class NetInsulinAboveSchedule
 {
@@ -92,24 +92,31 @@ public sealed class NetInsulinAboveSchedule
 
     private readonly BasalPiece[] _pieces;
     private readonly InsulinDose[] _doses;
+    private readonly InsulinDose[] _given;
 
     /// <param name="delivered">Non-overlapping; see <see cref="DeliveredFromSeries"/>.</param>
     /// <param name="scheduled">Non-overlapping; see <see cref="ScheduledBasal.Segments"/>.</param>
     /// <param name="doses">Boluses and other doses taken; one of no units is ignored.</param>
+    /// <param name="given">
+    /// The insulin of the doses at the times it was given, with an extended bolus in its parts
+    /// (<see cref="BolusDelivery"/>), which <see cref="Over"/> sums; null when every dose was given at once.
+    /// </param>
     public NetInsulinAboveSchedule(
         IEnumerable<DeliveredBasalSegment> delivered,
         IEnumerable<RateSegment> scheduled,
-        IEnumerable<InsulinDose> doses)
+        IEnumerable<InsulinDose> doses,
+        IEnumerable<InsulinDose>? given = null)
     {
         _pieces = [.. Merge(
             [.. delivered.Where(d => d.End > d.Start).OrderBy(d => d.Start)],
             [.. scheduled.Where(s => s.End > s.Start).OrderBy(s => s.Start)])];
         _doses = [.. doses.Where(d => d.Units > 0).OrderBy(d => d.Mills)];
+        _given = given is null ? _doses : [.. given.Where(d => d.Units > 0).OrderBy(d => d.Mills)];
     }
 
     public IReadOnlyList<BasalPiece> Pieces => _pieces;
 
-    /// <summary>Doses with insulin, by time.</summary>
+    /// <summary>Doses with insulin, each whole at its start, by time.</summary>
     public IReadOnlyList<InsulinDose> Doses => _doses;
 
     public NetInsulin Over(long start, long end)
@@ -136,12 +143,12 @@ public sealed class NetInsulinAboveSchedule
             }
         }
 
-        for (var i = SortedSearch.FirstEndingAfter(_doses, start - 1, static d => d.Mills); i < _doses.Length && _doses[i].Mills < end; i++)
+        for (var i = SortedSearch.FirstEndingAfter(_given, start - 1, static d => d.Mills); i < _given.Length && _given[i].Mills < end; i++)
         {
-            if (_doses[i].Automatic)
-                automaticBolus += _doses[i].Units;
+            if (_given[i].Automatic)
+                automaticBolus += _given[i].Units;
             else
-                manualBolus += _doses[i].Units;
+                manualBolus += _given[i].Units;
         }
 
         return new NetInsulin(algorithm, automaticBolus, manualTemp, suspend, inferred, manualBolus, covered);
@@ -174,7 +181,7 @@ public sealed class NetInsulinAboveSchedule
         {
             tb.OriginEvidence = TempBasalOriginProvenance.EvidenceOf(tb);
             recorded.Add(new MillsInterval(tb.StartMills, tb.EndMills!.Value));
-            if (tb.Rate is null && tb.Origin != TempBasalOrigin.Suspended)
+            if (tb.DeliveredRate() is null)
                 unknown.Add(new MillsInterval(tb.StartMills, tb.EndMills!.Value));
         }
 
@@ -195,7 +202,7 @@ public sealed class NetInsulinAboveSchedule
     /// Delivered basal from a step series in which each point holds until the next, as
     /// <c>IBasalSeriesBuilder</c> builds it from temp basals with schedule-filled gaps. A recorded
     /// point holds only within <see cref="BasalEvidence.Recorded"/> and a schedule-filled one only
-    /// within <see cref="BasalEvidence.Inferable"/>; everywhere else delivery is absent.
+    /// within <see cref="BasalEvidence.Inferable"/>; everywhere else, and at a point with no rate, delivery is absent.
     /// </summary>
     /// <remarks>
     /// A fill that straddles <paramref name="end"/> relies on <c>IBasalSeriesBuilder</c> clamping
@@ -217,9 +224,11 @@ public sealed class NetInsulinAboveSchedule
                 continue;
 
             var point = points[i];
+            if (point.Rate is not { } rate)
+                continue;
             void Add(long pieceStart, long pieceEnd) =>
                 evidence.Unknown.ForEachGap(pieceStart, pieceEnd, (knownStart, knownEnd) =>
-                    result.Add(new DeliveredBasalSegment(knownStart, knownEnd, point.Rate, point.Origin)));
+                    result.Add(new DeliveredBasalSegment(knownStart, knownEnd, rate, point.Origin)));
 
             (point.Origin == BasalDeliveryOrigin.Inferred ? evidence.Inferable : evidence.Recorded)
                 .ForEachOverlap(start, stop, Add);

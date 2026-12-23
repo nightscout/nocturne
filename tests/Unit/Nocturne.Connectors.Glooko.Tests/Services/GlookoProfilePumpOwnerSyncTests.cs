@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Core.Models.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.Glooko.Tests.Services;
@@ -90,7 +91,7 @@ public class GlookoProfilePumpOwnerSyncTests
         private static GlookoConnectorService Service(HttpMessageHandler handler, Mock<IConnectorPublisher> publisher) =>
             new(new HttpClient(handler), new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
                 NullLogger<GlookoConnectorService>.Instance, Mock.Of<IRetryDelayStrategy>(), new StaticGlookoTokenProvider(),
-                publisher.Object, mealMatchLinker: null, timezoneTimelineService: null, timeProvider: null,
+                TimeProvider.System, publisher.Object, mealMatchLinker: null, timezoneTimelineService: null,
                 endpointPause: TimeSpan.Zero);
 
         private Mock<IConnectorPublisher> Publisher()
@@ -211,6 +212,7 @@ public class GlookoProfilePumpOwnerSyncTests
         run.Activations.Should().BePositive();
         run.Result.Errors.Should().ContainMatch("*Profiles*");
         run.Result.Success.Should().BeFalse();
+        run.Result.Reason.Should().Be(ConnectorSyncReason.PublishFailed);
     }
 
     [Fact]

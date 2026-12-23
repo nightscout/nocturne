@@ -14,11 +14,8 @@ import { mintRealtimeTicket } from "#lib/server/realtime-ticket.js";
  * rooms.
  */
 export const GET: RequestHandler = (event) =>
-  mintRealtimeTicket<RealtimeAdmission>(
-    event,
-    REALTIME_ADMISSION_PATH,
-    (secret, host, admission) =>
-      admission.tenantId
-        ? signHandshakeTicket(secret, host, admission.tenantId, readRealtimeGrant(admission))
-        : null
+  mintRealtimeTicket<RealtimeAdmission>(event, REALTIME_ADMISSION_PATH, (secret, host, admission) =>
+    admission.tenantId
+      ? signHandshakeTicket(secret, host, admission.tenantId, readRealtimeGrant(admission))
+      : null
   );

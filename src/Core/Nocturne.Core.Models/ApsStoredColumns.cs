@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models;
@@ -102,10 +103,7 @@ public static class ApsStoredColumns
     /// to zero is zero.
     /// </summary>
     public static double? ParseNumber(string? text) =>
-        double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var cob)
-        && double.IsFinite(cob)
-            ? cob
-            : null;
+        SourceNumber.TryParseInvariant(text, out var number) ? number : null;
 
     private static string? LoopIobTimestamp(string? json)
     {
@@ -131,6 +129,48 @@ public static class ApsStoredColumns
                 && cob.TryGetProperty(TimestampName, out var timestamp)
                     ? TextOf(timestamp)
                     : null;
+        }
+    }
+
+    /// <summary>
+    /// How the cycle of a stored Loop status failed (<see cref="DeviceStatusJson.LoopFailure"/>), and Loop's own
+    /// words for it when it gave any. Null when it did not fail.
+    /// </summary>
+    public static (LoopFailureKind Kind, string? Reason)? LoopFailure(string? loopJson)
+    {
+        if (ParseNode(loopJson) is not { } loop || DeviceStatusJson.LoopFailure(loop) is not { } kind)
+            return null;
+
+        var reason = kind == LoopFailureKind.Reported ? loop["failureReason"]!.ToString() : null;
+        return (kind, string.IsNullOrWhiteSpace(reason) ? null : reason);
+    }
+
+    /// <summary>
+    /// When the command <paramref name="aps"/> reports as enacted was enacted. Uploaders send the last enacted
+    /// command again with every status (<see cref="FreshestCommand"/>), so it is the command's own time, as the v2
+    /// properties read it. The status dates a command that gives no time, one that cannot be read, or one after
+    /// <paramref name="latestCredible"/> (<see cref="DeviceClockSkew.LatestCredible"/>).
+    /// </summary>
+    public static long EnactedMills(ApsSnapshot aps, DateTime latestCredible)
+    {
+        var own = aps.AidAlgorithm == AidAlgorithm.Loop
+            ? ParseNode(aps.LoopJson)?["enacted"] is JsonObject loopCommand ? DeviceStatusJson.LoopEnactedMoment(loopCommand) : null
+            : ParseNode(aps.EnactedJson) is { } command ? DeviceStatusJson.OpenApsEnactedMoment(command) : null;
+        return own is { } mills && mills <= latestCredible.ToMills() ? mills : aps.Mills;
+    }
+
+    private static JsonObject? ParseNode(string? json)
+    {
+        if (string.IsNullOrEmpty(json))
+            return null;
+
+        try
+        {
+            return JsonNode.Parse(json) as JsonObject;
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 

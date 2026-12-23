@@ -87,6 +87,70 @@ public class TandemProfileAndUserModeTests
         profile.DefaultProfile.Should().Be("Weekend");
     }
 
+    private static TandemEventBuilder Exercise(long at, uint seqNum, byte action, byte choice = 0, byte stoppedByTimer = 0) =>
+        new TandemEventBuilder(229, Raw + at, seqNum).UInt8(1, action).UInt8(10, choice).UInt8(11, stoppedByTimer);
+
+    private static List<StateSpan> MapExercises(params TandemEventBuilder[] events) =>
+        new TandemUserModeMapper(NullLogger.Instance, TandemPumpClock.Of(Time, [], []), TandemTestPump.Bare)
+            .Map(TandemEventDecoder.Decode(TandemEventBuilder.ToBase64(events)));
+
+    [Fact]
+    public void An_exercise_is_named_by_its_start_while_it_runs_and_after_it_ends()
+    {
+        var running = MapExercises(Exercise(0, 1, 3)).Single();
+        var ended = MapExercises(Exercise(0, 1, 3), Exercise(3600, 2, 4)).Single();
+
+        running.OriginalId.Should().Be("tandem_usermode_1");
+        ended.OriginalId.Should().Be(running.OriginalId);
+        ended.EndTimestamp.Should().Be(Time.ToUtc(Raw + 3600));
+    }
+
+    [Fact]
+    public void A_second_start_with_no_stop_before_it_ends_the_first_exercise()
+    {
+        var spans = MapExercises(Exercise(0, 1, 3, choice: 1), Exercise(1800, 2, 3), Exercise(3600, 3, 4, stoppedByTimer: 1));
+
+        spans.Select(s => (s.OriginalId, s.StartTimestamp, s.EndTimestamp, s.State)).Should().Equal(
+            ("tandem_usermode_1", Time.ToUtc(Raw), Time.ToUtc(Raw + 1800), "Exercise (Timed)"),
+            ("tandem_usermode_2", Time.ToUtc(Raw + 1800), Time.ToUtc(Raw + 3600), "Exercise (Stopped by timer)"));
+    }
+
+    [Theory]
+    [InlineData(0, 0, "Exercise")]
+    [InlineData(1, 0, "Exercise (Timed)")]
+    [InlineData(0, 1, "Exercise (Stopped by timer)")]
+    [InlineData(1, 1, "Exercise (Timed) (Stopped by timer)")]
+    public void The_state_says_whether_the_exercise_was_timed_and_whether_its_timer_stopped_it(int choice, int stoppedByTimer, string state) =>
+        MapExercises(Exercise(0, 1, 3, (byte)choice), Exercise(3600, 2, 4, stoppedByTimer: (byte)stoppedByTimer)).Single().State.Should().Be(state);
+
+    [Fact]
+    public void A_running_exercise_is_not_stopped_by_a_timer()
+    {
+        var timedStart = Exercise(0, 1, 3, choice: 1, stoppedByTimer: 1);
+
+        MapExercises(timedStart).Single().State.Should().Be("Exercise (Timed)");
+        MapExercises(timedStart, Exercise(1800, 2, 3, stoppedByTimer: 1))[0].State.Should().Be("Exercise (Timed)");
+    }
+
+    [Theory]
+    [InlineData(null, "tandem_usermode_5", true)]
+    [InlineData(null, "tandem_usermode_3-5", true)]
+    [InlineData(null, "tandem_usermode_5_6", false)]
+    [InlineData(null, "tandem_usermode_1111111.5", false)]
+    [InlineData(null, "tandem_basal_5", false)]
+    [InlineData(null, "tandem_usermode_", false)]
+    [InlineData("1111111", "tandem_usermode_1111111.5", true)]
+    [InlineData("1111111", "tandem_usermode_1111111.3-5", true)]
+    [InlineData("1111111", "tandem_usermode_1111111.5_1111111.6", false)]
+    [InlineData("1111111", "tandem_usermode_2222222.5", false)]
+    [InlineData("1111111", "tandem_usermode_5", false)]
+    public void An_exercise_id_names_its_pump(string? serial, string legacyId, bool named)
+    {
+        var pump = serial is null ? TandemPumpKey.Bare("a") : new TandemPumpKey("b", serial);
+
+        TandemUserModeMapper.IsExerciseOf(pump, legacyId).Should().Be(named);
+    }
+
     [Fact]
     public void UserModeMapper_ignores_sleep_mode_events()
     {

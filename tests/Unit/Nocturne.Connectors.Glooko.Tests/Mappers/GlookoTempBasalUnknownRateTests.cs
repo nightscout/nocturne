@@ -1,0 +1,139 @@
+using System.Text.Json;
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Connectors.Glooko.Mappers;
+using Nocturne.Connectors.Glooko.Models;
+using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Connectors;
+using Xunit;
+
+namespace Nocturne.Connectors.Glooko.Tests.Mappers;
+
+/// <summary>A basal rate Glooko does not give, or gives in a form that cannot be read, is unknown and not 0 U/h.</summary>
+public class GlookoTempBasalUnknownRateTests
+{
+    private static readonly DateTime Start = new(2026, 12, 3, 10, 0, 0, DateTimeKind.Utc);
+
+    private static bool IsV2(string feed) => feed.EndsWith("Basals", StringComparison.Ordinal);
+
+    private static GlookoTempBasals Map(params (string Feed, string Record)[] records)
+    {
+        var mapper = new GlookoTempBasalMapper("glooko-connector", OneZoneGlookoTime.In("UTC"), NullLogger.Instance);
+        var feeds = string.Join(",", records.GroupBy(r => r.Feed)
+            .Select(feed => $"\"{feed.Key}\":[{string.Join(",", feed.Select(r => r.Record))}]"));
+        return IsV2(records[0].Feed)
+            ? mapper.TransformV2ToTempBasals(JsonSerializer.Deserialize<GlookoBatchData>($"{{{feeds}}}")!)
+            : mapper.TransformV3ToTempBasals(
+                JsonSerializer.Deserialize<GlookoV3GraphResponse>($"{{\"series\":{{{feeds}}}}}")!);
+    }
+
+    /// <summary>A record of <paramref name="feed"/>, in the V2 shape for a V2 feed and the V3 shape for a V3 series.</summary>
+    private static (string Feed, string Record) At(string feed, int minutes, string? rate, int? duration)
+    {
+        var at = Start.AddMinutes(minutes);
+        var isV2 = IsV2(feed);
+        List<string> fields =
+        [
+            isV2 ? $"\"timestamp\":\"{at:s}Z\"" : $"\"x\":{new DateTimeOffset(at).ToUnixTimeSeconds()}",
+        ];
+        if (rate is not null)
+            fields.Add($"\"{(isV2 ? "rate" : "y")}\":{rate}");
+        if (duration is not null)
+            fields.Add($"\"duration\":{duration}");
+        return (feed, $"{{{string.Join(",", fields)}}}");
+    }
+
+    public static TheoryData<string, TempBasalOrigin> Feeds => new()
+    {
+        { "temporaryBasal", TempBasalOrigin.Manual },
+        { "scheduledBasal", TempBasalOrigin.Scheduled },
+        { "temporaryBasals", TempBasalOrigin.Manual },
+        { "scheduledBasals", TempBasalOrigin.Scheduled },
+    };
+
+    [Theory]
+    [MemberData(nameof(Feeds))]
+    public void A_record_with_a_duration_and_no_rate_is_unknown_for_its_length(string feed, TempBasalOrigin origin)
+    {
+        var span = Map(At(feed, 0, rate: null, duration: 3600)).Spans.Should().ContainSingle().Subject;
+
+        span.Rate.Should().BeNull();
+        span.StartTimestamp.Should().Be(Start);
+        span.EndTimestamp.Should().Be(Start.AddHours(1));
+        span.Origin.Should().Be(origin);
+    }
+
+    [Theory]
+    [MemberData(nameof(Feeds))]
+    public void A_rate_that_cannot_be_read_is_unknown_and_one_that_can_is_kept(string feed, TempBasalOrigin origin)
+    {
+        string[] rates = ["null", "\"\"", "\"0,8\"", "\"NaN\"", "-1", "0", "\"0.8\"", "0.8"];
+
+        var mapped = Map([.. rates.Select((rate, i) => At(feed, i * 60, rate, 3600))]);
+
+        mapped.Spans.Select(span => span.Rate).Should().Equal(null, null, null, null, null, 0, 0.8, 0.8);
+        mapped.Spans.Should().OnlyContain(span => span.Origin == origin);
+        mapped.SkippedRecords.Should().Be(0);
+    }
+
+    [Theory]
+    [MemberData(nameof(Feeds))]
+    public void A_record_with_no_rate_and_no_duration_is_unknown_with_no_end_where_nothing_known_runs(
+        string feed, TempBasalOrigin origin)
+    {
+        var mapped = Map(
+            At(feed, 0, "1", 3600), At(feed, 60, rate: null, duration: null), At(feed, 120, "1", 3600));
+
+        mapped.Spans.Should().HaveCount(3);
+        mapped.Spans[1].Rate.Should().BeNull();
+        mapped.Spans[1].EndTimestamp.Should().BeNull();
+        mapped.Spans[1].Origin.Should().Be(origin);
+        mapped.SkippedRecords.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("temporaryBasal", "scheduledBasal")]
+    [InlineData("scheduledBasal", "suspendBasal")]
+    [InlineData("scheduledBasal", "lgsPlgs")]
+    [InlineData("temporaryBasals", "scheduledBasals")]
+    [InlineData("scheduledBasals", "suspendBasals")]
+    public void A_record_with_no_rate_and_no_duration_is_left_out_where_a_known_one_starts(string feed, string knownFeed)
+    {
+        var unknownId = Map(At(feed, 0, rate: null, duration: null)).Spans.Should().ContainSingle().Subject.LegacyId;
+
+        var mapped = Map(At(feed, 0, rate: null, duration: null), At(knownFeed, 0, "0", 3600));
+
+        mapped.Spans.Should().ContainSingle().Which.Rate.Should().Be(0);
+        mapped.LeftOutIds.Should().Equal(unknownId!);
+        mapped.SkippedRecords.Should().Be(0, "the record was read, so the batch is still complete");
+    }
+
+    [Theory]
+    [InlineData("temporaryBasal", "scheduledBasal", 3600)]
+    [InlineData("temporaryBasal", "scheduledBasal", null)]
+    [InlineData("temporaryBasals", "scheduledBasals", 3600)]
+    [InlineData("temporaryBasals", "scheduledBasals", null)]
+    public void A_record_with_no_rate_and_no_duration_that_starts_after_a_known_one_is_unknown(
+        string feed, string knownFeed, int? knownDuration)
+    {
+        var mapped = Map(At(feed, 30, rate: null, duration: null), At(knownFeed, 0, "1", knownDuration));
+
+        mapped.Spans.Should().HaveCount(2);
+        var unknown = mapped.Spans.Should().ContainSingle(span => span.Rate == null).Subject;
+        unknown.StartTimestamp.Should().Be(Start.AddMinutes(30));
+        unknown.EndTimestamp.Should().BeNull();
+        mapped.LeftOutIds.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("temporaryBasal", "scheduledBasal")]
+    [InlineData("temporaryBasals", "scheduledBasals")]
+    public void Two_records_with_no_rate_at_one_start_are_both_unknown(string feed, string otherFeed)
+    {
+        var mapped = Map(
+            At(feed, 0, rate: null, duration: null), At(otherFeed, 0, rate: null, duration: null));
+
+        mapped.Spans.Should().HaveCount(2).And.OnlyContain(span => span.Rate == null && span.EndTimestamp == null);
+        mapped.LeftOutIds.Should().BeEmpty();
+    }
+}

@@ -10,6 +10,8 @@
   import type { ChartLabels } from "../../labels.js";
   import { markerPath } from "../static/static-marks.js";
   import { labelledGlyphs, placeGlyphs, type TrackBand } from "../layered/layered-layout.js";
+  import type { ChartFormat } from "../../format.js";
+  import { bgCheckText } from "./marker-amount.js";
   import type { ReportLayer, ReportTrack } from "../types.js";
   import type { MarkText } from "./mark-text.js";
 
@@ -22,9 +24,10 @@
     paint: (css: string) => string;
     labels?: ChartLabels;
     text: MarkText;
+    format: ChartFormat;
   }
 
-  let { layer, track, band, x, yOf, paint, labels, text }: Props = $props();
+  let { layer, track, band, x, yOf, paint, labels, text, format }: Props = $props();
 
   const glyphs = $derived(placeGlyphs(layer, track, band, x, yOf));
   /** The pixels an amount takes, so two written amounts of one kind never touch. */
@@ -40,7 +43,7 @@
 
   function amountText(kind: keyof typeof COLORS, amount: number, words: ChartLabels): string {
     if (kind === "carbs") return words.carbAmount(String(Math.round(amount)));
-    if (kind === "bg_check") return String(amount);
+    if (kind === "bg_check") return bgCheckText(amount, layer, format);
     return words.insulinAmount(amount.toFixed(1));
   }
 </script>
@@ -49,7 +52,15 @@
   {#each glyphs as glyph (glyph.key)}
     {@const color = paint(COLORS[glyph.kind])}
     {#if glyph.kind === "bg_check"}
-      <Circle cx={glyph.x} cy={glyph.y} r={4} fill="none" stroke={color} strokeWidth={1.5} data-testid="report-marker" />
+      <Circle
+        cx={glyph.x}
+        cy={glyph.y}
+        r={4}
+        fill="none"
+        stroke={color}
+        strokeWidth={1.5}
+        data-testid="report-marker"
+      />
     {:else}
       <Path
         pathData={markerPath(glyph.kind === "carbs" ? "carbs" : "bolus", glyph.x, glyph.y)}
@@ -61,15 +72,21 @@
       />
     {/if}
     {#if written.has(glyph.key)}
-    <Text
-      x={glyph.x}
-      y={glyph.kind === "carbs" ? glyph.y - 11 : glyph.kind === "bg_check" ? glyph.y - 8 : glyph.y + 20}
-      value={amountText(glyph.kind, glyph.amount, labels)}
-      textAnchor="middle"
-      fontSize={10}
-      {...text.strong}
-      fill={color}
-    />
+      <Text
+        x={glyph.x}
+        y={
+          glyph.kind === "carbs"
+            ? glyph.y - 11
+            : glyph.kind === "bg_check"
+              ? glyph.y - 8
+              : glyph.y + 20
+        }
+        value={amountText(glyph.kind, glyph.amount, labels)}
+        textAnchor="middle"
+        fontSize={10}
+        {...text.strong}
+        fill={color}
+      />
     {/if}
   {/each}
 {/if}

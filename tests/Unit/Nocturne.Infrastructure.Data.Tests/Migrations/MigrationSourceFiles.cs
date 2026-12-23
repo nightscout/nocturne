@@ -107,6 +107,11 @@ internal static class MigrationSourceFiles
     /// index just the same. Each has the table it names, which is <see cref="UnresolvedTable"/> when
     /// not a literal.
     /// </summary>
+    /// <remarks>
+    /// Not seen: <c>ADD CONSTRAINT … EXCLUDE</c>, which builds an index and has no <c>USING INDEX</c> form;
+    /// a clause after a <c>;</c> inside its statement; a key after a comma inside a literal or a quoted name
+    /// (<c>DEFAULT 'a,b' UNIQUE</c>). A key word in a column default (<c>DEFAULT 'UNIQUE'</c>) reads as a key.
+    /// </remarks>
     public static IEnumerable<KeyConstraint> KeyConstraintsIn(string up)
     {
         foreach (Match match in FluentKeyConstraint.Matches(up))
@@ -439,31 +444,123 @@ internal static class MigrationSourceFiles
     }
 
     /// <summary>
-    /// The text of a migration's <c>Up</c>, followed by the declarations of the class-level string
-    /// constants and fields it reads, directly or through another of them: the house style keeps a
-    /// migration's SQL there, and a guard reads it as it reads <c>Up</c>.
+    /// A migration's source as the chain runs it: the whole class without the body of <c>Down</c>, and without
+    /// the string members (<c>const</c>, <c>static readonly</c>, get-only properties) and the helper methods that only
+    /// <c>Down</c> reads, to a fixpoint: a helper only a blanked helper calls goes too.
+    /// What <c>Up</c> runs, then, includes the SQL a constant or a property holds and a helper method declared
+    /// before or after <c>Up</c> returns. Every guard of a migration's writes or risks reads this text.
     /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The source has no <c>Up</c>: a guard cannot scan a method it cannot find.
+    /// </exception>
     public static string UpAndItsSql(string source)
     {
-        var up = UpBodyOf(source, "the source");
-        var declarations = StringDeclarations(source);
-        var read = new List<string>();
-        var reached = up;
-        var added = true;
-        while (added)
+        UpBodyOf(source, "the source");
+        var code = CodeOnly(source);
+        var chars = source.ToCharArray();
+        var down = code.IndexOf("void Down(", StringComparison.Ordinal);
+        var downText = "";
+        if (down >= 0)
         {
-            added = false;
-            foreach (var (name, declaration) in declarations)
+            var end = EndOfMember(code, down);
+            downText = code[down..end];
+            BlankRange(chars, down, end);
+        }
+
+        var restCode = CodeOnly(new string(chars));
+        var className = Regex.Match(restCode, @"\bclass\s+(\w+)") is { Success: true } owner ? Regex.Escape(owner.Groups[1].Value) : "this";
+        var blanked = true;
+        while (blanked)
+        {
+            blanked = false;
+            foreach (var (name, from, end) in DeclaredMembers(restCode))
             {
-                if (read.Contains(name) || !Regex.IsMatch(CodeOnly(reached), $@"(?<![\w.""]){Regex.Escape(name)}\b"))
+                var escaped = Regex.Escape(name);
+                var word = new Regex($@"(?<![\w.]){escaped}\b");
+                var reference = new Regex($@"(?:(?<![\w.])|(?<![\w.])(?:this|{className})\s*\.\s*){escaped}\b");
+                var elsewhere = restCode[..from] + restCode[end..];
+                if (!word.IsMatch(downText) || reference.IsMatch(elsewhere) || NamedInAHole(chars, name, from, end))
                     continue;
-                read.Add(name);
-                reached += "\n" + declaration;
-                added = true;
+                downText += restCode[from..end];
+                BlankRange(chars, from, end);
+                restCode = CodeOnly(new string(chars));
+                blanked = true;
+                break;
             }
         }
 
-        return reached;
+        return new string(chars);
+    }
+
+    /// <summary>
+    /// Whether an interpolated literal outside <c>[from, end)</c> holds <paramref name="name"/>: <c>CodeOnly</c>
+    /// blanks a hole with the rest of the literal, so a member only a hole names would look unused.
+    /// </summary>
+    private static bool NamedInAHole(char[] chars, string name, int from, int end)
+    {
+        var text = new string(chars);
+        var word = new Regex($@"\b{Regex.Escape(name)}\b");
+        return Scan(text).Literals.Any(l => l.Interpolated && (l.Start < from || l.Start >= end)
+            && word.IsMatch(text.AsSpan(l.Start, l.End - l.Start).ToString()));
+    }
+
+    /// <summary>
+    /// The string members and the methods (other than <c>Up</c>, <c>Down</c> and <c>BuildTargetModel</c>) a source
+    /// declares, each with the range it spans.
+    /// </summary>
+    private static IEnumerable<(string Name, int From, int End)> DeclaredMembers(string code)
+    {
+        foreach (Match member in StringMember.Matches(code))
+        {
+            var end = code.IndexOf(';', member.Index + member.Length);
+            yield return (member.Groups["name"].Value, member.Index, end < 0 ? code.Length : end + 1);
+        }
+
+        foreach (Match method in MethodMember.Matches(code))
+        {
+            var name = method.Groups["name"].Value;
+            if (name is "Up" or "Down" or "BuildTargetModel")
+                continue;
+            yield return (name, method.Index, EndOfMember(code, method.Index + method.Length));
+        }
+    }
+
+    private static readonly Regex MethodMember = new(
+        @"(?<![\w.])(?:(?:public|private|internal|protected|static|async|virtual|sealed)\s+)+[\w<>\[\],.?]+(?:\s*<[^<>()]*>)?\s+(?<name>\w+)\s*(?:<[^<>()]*>)?\s*\(",
+        RegexOptions.Compiled);
+
+    private static void BlankRange(char[] text, int from, int to)
+    {
+        for (var i = from; i < to; i++)
+            if (text[i] is not ('\r' or '\n'))
+                text[i] = ' ';
+    }
+
+    private static readonly Regex StringMember = new(
+        @"\b(?:const\s+|static\s+|readonly\s+|internal\s+|private\s+|public\s+)*string\s+(?<name>\w+)\s*(?:\{\s*get;\s*\}\s*=|=>|=)(?!=)",
+        RegexOptions.Compiled);
+
+    /// <summary>The end of the method whose signature starts at <paramref name="start"/>: its braces, or its <c>=&gt;</c> to a semicolon.</summary>
+    private static int EndOfMember(string code, int start)
+    {
+        var arrow = code.IndexOf("=>", start, StringComparison.Ordinal);
+        var open = code.IndexOf('{', start);
+        if (open < 0 || arrow >= 0 && arrow < open)
+        {
+            var semicolon = code.IndexOf(';', start);
+            return semicolon < 0 ? code.Length : semicolon + 1;
+        }
+
+        var depth = 0;
+        for (var i = open; i < code.Length; i++)
+        {
+            if (code[i] == '{')
+                depth++;
+            else if (code[i] == '}' && --depth == 0)
+                return i + 1;
+        }
+
+        return code.Length;
     }
 
     /// <summary>

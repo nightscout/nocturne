@@ -7,6 +7,7 @@ const { createInsulin } = vi.hoisted(() => ({ createInsulin: vi.fn() }));
 
 let insulinsCurrent: unknown[] = [];
 let catalogCurrent: unknown[] = [];
+let nameMatches: Record<string, unknown> = {};
 
 vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
   getInsulins: () => remoteQuery(() => insulinsCurrent),
@@ -15,14 +16,16 @@ vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
 
 vi.mock("#lib/api/generated/insulinCatalogs.generated.remote.js", () => ({
   getCatalog: () => remoteQuery(() => catalogCurrent),
+  getNameMatch: (params: { name: string }) =>
+    remoteQuery(() => ({ formulation: nameMatches[params.name] })),
 }));
 
 import TreatmentEditDialog from "./TreatmentEditDialog.svelte";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
 import { toUpdateEntryInput } from "#routes/(authenticated)/reports/treatments/entry-request.js";
 
-function renderDialog(record: EntryRecord | null, onSave = vi.fn()) {
-  render(TreatmentEditDialog, {
+async function renderDialog(record: EntryRecord | null, onSave = vi.fn()) {
+  await render(TreatmentEditDialog, {
     props: { open: true, record, onClose: vi.fn(), onSave },
   });
   return onSave;
@@ -34,10 +37,11 @@ describe("TreatmentEditDialog", () => {
   beforeEach(() => {
     insulinsCurrent = [];
     catalogCurrent = [];
+    nameMatches = {};
   });
 
   it("titles an existing record as an edit and shows its carbs fields", async () => {
-    renderDialog({
+    await renderDialog({
       kind: "carbs",
       data: { id: "c1", mills, carbs: 45, absorptionTime: 180, dataSource: "manual" },
     });
@@ -51,7 +55,7 @@ describe("TreatmentEditDialog", () => {
   });
 
   it("titles a record without an id as an add", async () => {
-    renderDialog({ kind: "carbs", data: { mills, carbs: 0 } });
+    await renderDialog({ kind: "carbs", data: { mills, carbs: 0 } });
 
     await expect.element(page.getByText("Add record")).toBeVisible();
     await expect.element(page.getByText("Log a new record.")).toBeVisible();
@@ -59,7 +63,7 @@ describe("TreatmentEditDialog", () => {
   });
 
   it("saves the edited carbs fields", async () => {
-    const onSave = renderDialog({ kind: "carbs", data: { id: "c1", mills, carbs: 45 } });
+    const onSave = await renderDialog({ kind: "carbs", data: { id: "c1", mills, carbs: 45 } });
 
     await page.getByLabelText("Absorption time (min)").fill("120");
     await page.getByRole("button", { name: "Save changes" }).click();
@@ -93,7 +97,7 @@ describe("TreatmentEditDialog", () => {
 
   it("links an unlinked bolus to the insulin chosen in the picker", async () => {
     insulinsCurrent = [fiasp, humalog];
-    const onSave = renderDialog({
+    const onSave = await renderDialog({
       kind: "bolus",
       data: { id: "b1", mills, insulin: 2, insulinType: "FIASP" },
     });
@@ -117,7 +121,7 @@ describe("TreatmentEditDialog", () => {
 
   it("relinks a linked bolus to another insulin", async () => {
     insulinsCurrent = [fiasp, humalog];
-    const onSave = renderDialog({
+    const onSave = await renderDialog({
       kind: "bolus",
       data: {
         id: "b1",
@@ -137,7 +141,7 @@ describe("TreatmentEditDialog", () => {
   });
 
   it("says no record is selected when given none", async () => {
-    renderDialog(null);
+    await renderDialog(null);
 
     await expect.element(page.getByText("No record selected")).toBeVisible();
     await expect
@@ -146,7 +150,7 @@ describe("TreatmentEditDialog", () => {
   });
 
   it("opens the add-insulin form from a bolus's insulin picker", async () => {
-    renderDialog({ kind: "bolus", data: { id: "b1", mills, insulin: 2 } });
+    await renderDialog({ kind: "bolus", data: { id: "b1", mills, insulin: 2 } });
 
     await page.getByText("Select insulin...").click();
     await page.getByRole("option", { name: "Add new insulin..." }).click();
@@ -162,7 +166,7 @@ describe("TreatmentEditDialog", () => {
       status: 400,
       body: { message: "That insulin already exists" },
     });
-    renderDialog({ kind: "bolus", data: { id: "b1", mills, insulin: 2 } });
+    await renderDialog({ kind: "bolus", data: { id: "b1", mills, insulin: 2 } });
 
     await page.getByText("Select insulin...").click();
     await page.getByRole("option", { name: "Add new insulin..." }).click();
@@ -171,14 +175,14 @@ describe("TreatmentEditDialog", () => {
     await page.getByLabelText("Brand / name").fill("Fiasp");
     await page.getByRole("button", { name: "Add insulin" }).click();
 
-    await expect.element(page.getByRole("alert")).toHaveTextContent("That insulin already exists");
+    await expect.element(page.getByRole("alert")).toMatchTextContent("That insulin already exists");
     await expect.element(page.getByLabelText("Brand / name")).toHaveValue("Fiasp");
     await expect.element(page.getByRole("button", { name: "Add insulin" })).toBeEnabled();
   });
 
   describe("the new insulin's action time", () => {
     async function openAddInsulin() {
-      renderDialog({ kind: "bolus", data: { id: "b1", mills, insulin: 2 } });
+      await renderDialog({ kind: "bolus", data: { id: "b1", mills, insulin: 2 } });
       await page.getByText("Select insulin...").click();
       await page.getByRole("option", { name: "Add new insulin..." }).click();
       await page.getByText("Select category").click();
@@ -199,6 +203,43 @@ describe("TreatmentEditDialog", () => {
       expect(sent.dia).toBeUndefined();
       expect(sent.peak).toBeUndefined();
       expect(sent.curve).toBeUndefined();
+    });
+
+    it("sets the role of the category an accepted catalog match belongs to", async () => {
+      const lantus = {
+        id: "lantus",
+        name: "Lantus (Insulin Glargine)",
+        category: "LongActing",
+        defaultDia: 24,
+        concentration: 100,
+      };
+      catalogCurrent = [lantus];
+      nameMatches = { Lantus: lantus };
+      createInsulin.mockClear();
+      await openAddInsulin();
+
+      await page.getByLabelText("Brand / name").fill("Lantus");
+      await page.getByRole("button", { name: "Use Lantus (Insulin Glargine)" }).click();
+      await page.getByRole("button", { name: "Add insulin" }).click();
+
+      await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
+      const sent = createInsulin.mock.calls[0][0];
+      expect(sent.formulationId).toBe("lantus");
+      expect(sent.role).toBe("Basal");
+    });
+
+    it("sends the own-insulin flag for a typed insulin with no formulation", async () => {
+      createInsulin.mockClear();
+      await openAddInsulin();
+
+      await page.getByLabelText("Brand / name").fill("Custom insulin");
+      await expect
+        .element(page.getByRole("checkbox", { name: "This is my own insulin, not a catalog one" }))
+        .toBeChecked();
+      await page.getByRole("button", { name: "Add insulin" }).click();
+
+      await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
+      expect(createInsulin.mock.calls[0][0].isOwnInsulin).toBe(true);
     });
 
     it("starts the concentration empty and sends none for an insulin with no formulation", async () => {

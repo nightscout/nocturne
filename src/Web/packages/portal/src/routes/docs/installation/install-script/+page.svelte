@@ -1,7 +1,5 @@
 <script lang="ts">
-    import { ArtworkHero } from "water-ui";
     import { resolve } from "$app/paths";
-    import { DOCS_HERO } from "#lib/data/docs-artwork.js";
     import Callout from "@nocturne/cms/components/Callout.svelte";
     import SystemRequirements from "#lib/components/docs/SystemRequirements.svelte";
     import NextSteps from "#lib/components/docs/NextSteps.svelte";
@@ -14,8 +12,6 @@
     import DuckDnsSteps from "#lib/components/docs/install/DuckDnsSteps.svelte";
     import { createInstallGuide } from "#lib/components/docs/install/guide.svelte.js";
     import installScript from "#lib/release/install/install.sh?raw";
-
-    const hero = DOCS_HERO["installation/install-script"];
 
     const guide = createInstallGuide({ id: "install-script" });
     // The installer sets the DNS record of a name under duckdns.org itself.
@@ -37,6 +33,8 @@
         `${domainName}      A   <the IP address of your server>\n*.${domainName}    A   <the IP address of your server>`,
     );
     // @wc-ignore
+    const proxyCommand = $derived(`sudo BASE_DOMAIN=${domainName} EDGE=proxy bash install.sh`);
+    // @wc-ignore
     const repairCommand = "sudo /usr/local/sbin/nocturne-up";
     // @wc-ignore
     const updateCommand = "cd /opt/nocturne && sudo docker compose pull && sudo docker compose up -d";
@@ -56,14 +54,6 @@
 </script>
 
 <div class="max-w-3xl">
-    <ArtworkHero
-        artwork={hero.artwork}
-        palette={hero.palette}
-        motion="auto"
-        autoplay="once"
-        size={400}
-        wrap={hero.wrap ?? true}
-    />
     <h1 class="text-4xl font-bold tracking-tight mb-4">Install script</h1>
     <p class="text-lg text-muted-foreground mb-8">
         One script installs Nocturne on a Linux server. It installs Docker, makes the keys
@@ -72,6 +62,7 @@
     </p>
 
     <h2 class="text-2xl font-bold mt-8 mb-4">Before you start</h2>
+    <p class="text-muted-foreground mb-2">You need:</p>
     <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-4">
         <li>
             A Linux server where you can run commands as root. A VPS, a home server, or a
@@ -90,7 +81,7 @@
     </ul>
     <SystemRequirements />
 
-    <InstallGuideBar steps={STEPS} placeholder="yourname.duckdns.org" />
+    <InstallGuideBar steps={STEPS} />
 
     {#if !guide.host || duckDns}
         <h2 id="duckdns" class="text-2xl font-bold mt-8 mb-4 scroll-mt-36">
@@ -102,7 +93,7 @@
                 The installer uses the token in
                 <a href="#step-2" class="text-primary hover:underline">Step 2</a>.
             {:else}
-                Then enter your domain in the bar at the top of the page. If you already own a
+                Then enter your domain in the docs menu. If you already own a
                 domain, enter that domain instead and ignore this section.
             {/if}
         </p>
@@ -141,7 +132,7 @@
         </p>
     {:else}
         <p class="text-muted-foreground mb-4">
-            Enter your domain in the bar at the top of the page. The commands below then
+            Enter your domain in the docs menu. The commands below then
             contain it. Then connect to your server and run the two commands.
         </p>
     {/if}
@@ -153,6 +144,17 @@
             <strong>Nothing appears on screen as you paste it</strong>. The token is hidden. The
             installer tells you how many characters it read, so you can see that the paste landed.
             If DuckDNS does not accept it, you can paste another.
+        </p>
+        <p class="text-muted-foreground mb-4">
+            The server keeps the token in <code class={CODE}>/opt/nocturne/install.env</code>,
+            which only root can read. Every five minutes, the server compares its public address
+            with the last one it sent to DuckDNS. If the address changed, the server changes the
+            record. The token controls every name on your DuckDNS account. If you do not want the
+            server to keep it, press Enter at the token prompt and set the record yourself. To remove a token that the server keeps, delete the value after
+            <code class={CODE}>DUCKDNS_TOKEN=</code> in that file. If you set
+            <code class={CODE}>PUBLIC_IP</code>, the server does not keep the token.
+            On a server that already runs Nocturne, download the installer again and run it to
+            give it the token.
         </p>
     {/if}
     <p class="text-muted-foreground mb-4">
@@ -169,7 +171,7 @@
         <summary class={SUMMARY}>What the script does</summary>
         <ul class="list-disc list-inside space-y-1 text-sm text-muted-foreground mt-2 mb-2">
             <li>Finds the public IP address of the server</li>
-            <li>Points your DuckDNS name at that address when you give it the token. For any other domain, it prints the two records to create by hand</li>
+            <li>Points your DuckDNS name at that address when you give it the token, and keeps the record current. For any other domain, it prints the two records to create by hand</li>
             <li>Opens ports 80 and 443 in a ufw firewall on the server</li>
             <li>Installs Docker on a server that does not have it</li>
             <li>Downloads the Nocturne release bundle to <code class={CODE}>/opt/nocturne</code></li>
@@ -213,44 +215,80 @@
             Watchtower updates images, not the compose file. To get the compose file of the
             latest release, run <code class={CODE}>{repairCommand}</code>.
         </p>
+        <p class="text-muted-foreground mb-4">
+            If you installed before <code class={CODE}>DATA_PROTECTION_KEY</code> was added, run
+            <code class={CODE}>{repairCommand}</code> one time. It adds the key to
+            <code class={CODE}>.env</code>. When Nocturne starts, it uses the key to encrypt the
+            keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and the
+            server signing key. Data that these keys protect stays readable. Until you run it, Nocturne writes a warning to the log, and
+            each platform administrator gets a notification.
+        </p>
     </details>
     <details class="mb-3">
         <summary class={SUMMARY}>Files, logs and restarts</summary>
         <p class="text-muted-foreground mt-2 mb-4">
             Everything is in <code class={CODE}>/opt/nocturne</code>. The keys and passwords are
             in <code class={CODE}>.env</code> there. Keep a copy of that file in a location that
-            is not this server. Nocturne starts again by itself when the server restarts.
+            is not this server, and not with your database backups. A person who has a database
+            backup and the <code class={CODE}>DATA_PROTECTION_KEY</code> value from that file can
+            read authenticator app secrets, sign-in provider (OIDC) client secrets and the server
+            signing key. If you lose the value, Nocturne does not start until you set the original
+            value again. As a last resort only, you can delete the encrypted keys. That loses every
+            authenticator app setup, the stored client secrets of sign-in providers, the identity
+            of this server to other servers, and guest-link sessions. Sign-in through a provider
+            with a stored client secret fails until the secret is entered again. The steps are in
+            <a href="{resolve('/docs/installation/docker-compose')}#lose-data-protection-key" class="text-primary hover:underline">"If you lose DATA_PROTECTION_KEY"</a>
+            in the Docker Compose guide. Run them in <code class={CODE}>/opt/nocturne</code>, and
+            put <code class={CODE}>sudo</code> in front of each <code class={CODE}>docker</code>
+            command. Nocturne starts again by itself when the server restarts.
             To see the logs:
         </p>
         <CodeBlock code={logsCommand} class="mb-4" />
         <p class="text-muted-foreground mb-4">
             The <a href={resolve("/docs/installation/docker-compose")} class="text-primary hover:underline">Docker Compose guide</a>
-            has the procedures for a lost <code class={CODE}>.env</code> file and for
-            troubleshooting. Run its commands in <code class={CODE}>/opt/nocturne</code>.
+            has the troubleshooting steps. Run its commands in <code class={CODE}>/opt/nocturne</code>.
         </p>
         <p class="text-muted-foreground mb-4">
-            The guide also has the procedure to move Nocturne to another server. Before you use it,
-            run <code class={CODE}>sudo systemctl disable nocturne</code> on the old server.
-            Without this, the old server starts the stack again when it restarts.
+            If you lose <code class={CODE}>.env</code>, see
+            <a href={resolve("/docs/installation/lost-env-file")} class="text-primary hover:underline">Lost the .env file</a>.
+            To move Nocturne to new hardware, see
+            <a href={resolve("/docs/installation/move-server")} class="text-primary hover:underline">Move to another server</a>.
+        </p>
+    </details>
+    <details class="mb-3">
+        <summary class={SUMMARY}>Use your own reverse proxy</summary>
+        <p class="text-muted-foreground mt-2 mb-4">
+            If you already operate a reverse proxy, such as nginx, Traefik or Caddy, it can serve
+            HTTPS for Nocturne. Add <code class={CODE}>EDGE=proxy</code> to the command in Step 2.
+            The installer then does not start its own HTTPS server and does not wait for DNS:
+        </p>
+        <CodeBlock code={proxyCommand} class="mb-4" />
+        <p class="text-muted-foreground mb-4">
+            Nocturne answers on port 8080 of the server. To use another port, also add
+            <code class={CODE}>PROXY_PORT=</code> with that port.
+            This port does not go through your proxy, so it listens only on
+            <code class={CODE}>127.0.0.1</code>, for a proxy on the same server. For a proxy on
+            another computer, also add <code class={CODE}>PROXY_BIND=</code> with the LAN address of
+            the server. Do not forward this port from the internet.
         </p>
         <p class="text-muted-foreground mb-4">
-            The install script made <code class={CODE}>/opt/nocturne</code> and its
-            <code class={CODE}>.env</code> file as root. Put <code class={CODE}>sudo</code> before each
-            <code class={CODE}>docker</code> command in the move procedure, and use
-            <code class={CODE}>sudo</code> to remove the archive. To copy <code class={CODE}>.env</code>, first make a copy that you can read:
-            <code class={CODE}>sudo install -m 600 -o "$(id -un)" .env ~/nocturne.env</code>. Send
-            <code class={CODE}>~/nocturne.env</code>, and on the new server, name it
-            <code class={CODE}>.env</code>. Then remove <code class={CODE}>~/nocturne.env</code> on
-            both servers.
+            Point your proxy at this port of the server.
+            <a href={resolve("/docs/[...slug]", { slug: "installation/reverse-proxy" })} class="text-primary hover:underline">Bring your own reverse proxy</a>
+            has the headers that your proxy must send, and configurations for nginx, Traefik and
+            Caddy.
         </p>
     </details>
     <details class="mb-8">
         <summary class={SUMMARY}>When to use a different guide</summary>
         <ul class="list-disc list-inside space-y-2 text-muted-foreground mt-2 mb-4">
             <li>
-                You operate your own reverse proxy, or you want the PostgreSQL data in a host
-                directory: use the
+                You want the PostgreSQL data in a host directory: use the
                 <a href={resolve("/docs/installation/docker-compose")} class="text-primary hover:underline">Docker Compose guide</a>.
+            </li>
+            <li>
+                You use a Proxmox VE server: the
+                <a href={resolve("/docs/[...slug]", { slug: "installation/proxmox" })} class="text-primary hover:underline">Proxmox VE guide</a>
+                makes a container and runs this same installer in it.
             </li>
             <li>
                 You manage your server with Portainer: use the

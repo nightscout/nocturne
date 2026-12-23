@@ -1,5 +1,10 @@
 <script lang="ts">
-  import { formatFileSize, formatNumber, formatNumericDate } from "#lib/utils/formatting.js";
+  import {
+    formatFileSize,
+    formatNumber,
+    formatNumericDate,
+    typedPercent,
+  } from "#lib/utils/formatting.js";
   import {
     Card,
     CardContent,
@@ -24,10 +29,13 @@
   import { Debounced } from "runed";
   import * as Alert from "#lib/components/ui/alert/index.js";
   import * as tenantRemote from "#lib/api/generated/tenants.generated.remote.js";
-  import { createTenant, validateSlug } from "#lib/api/generated/myTenants.generated.remote.js";
+  import {
+    createTenant,
+    getMyTenants,
+    validateSlug,
+  } from "#lib/api/generated/myTenants.generated.remote.js";
   import { setPlatformAdmin } from "#lib/api/generated/subjectAdmins.generated.remote.js";
   import type { TenantDetailDto, TenantDto, TenantMemberDto } from "#lib/api/index.js";
-  import { getCurrentTenantId } from "../../current-tenant.remote";
   import { getTransitionStatus } from "#lib/api/generated/platforms.generated.remote.js";
   import { get as getDatabaseCapacity } from "#lib/api/generated/databaseCapacities.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
@@ -37,8 +45,14 @@
   import { SHELL_DATA_KEY } from "#lib/constants/shell-data.js";
   import { fresh } from "#lib/api/fresh-query.js";
 
-  const tenantIdQuery = getCurrentTenantId();
-  const currentTenantId = $derived(tenantIdQuery.current ?? undefined);
+  // A host that names no tenant (the apex of a single-tenant install) falls back to the first
+  // tenant the API lists.
+  const myTenantsQuery = getMyTenants({ reachableOnly: true });
+  const currentTenantId = $derived.by(() => {
+    const reachable = myTenantsQuery.current;
+    if (!reachable) return undefined;
+    return (reachable.find((t) => t.slug === page.data.tenantSlug) ?? reachable[0])?.id;
+  });
 
   // Transition status
   const transitionQuery = getTransitionStatus();
@@ -129,7 +143,13 @@
 
   $effect(() => {
     // Deferred so this effect does not track what the load reads.
-    if (currentTenantId) {
+    if (myTenantsQuery.error) {
+      membersError = remoteErrorMessage(
+        myTenantsQuery.error,
+        "Could not find the tenant that you are viewing."
+      );
+      membersLoading = false;
+    } else if (myTenantsQuery.current !== undefined) {
       queueMicrotask(loadCurrentTenant);
     }
   });
@@ -283,8 +303,8 @@
       <Info class="h-4 w-4" />
       <Alert.Title>Tenant created</Alert.Title>
       <Alert.Description>
-        <code class="break-all rounded bg-muted px-1 py-0.5 font-mono text-xs">{createdSlug}</code> is
-        ready. Switch to it from the tenant selector in the sidebar.
+        <code class="break-all rounded bg-muted px-1 py-0.5 font-mono text-xs">{createdSlug}</code>
+        is ready. Switch to it from the tenant selector in the sidebar.
       </Alert.Description>
     </Alert.Root>
   {/if}
@@ -296,9 +316,9 @@
       <Alert.Description class="flex items-start justify-between gap-4">
         <span>
           All app sessions were invalidated. Reconfigure your apps to use
-          <code class="break-all rounded bg-muted px-1 py-0.5 font-mono text-xs"
-            >{"{slug}"}.{transitionStatus?.baseDomain}</code
-          >.
+          <code class="break-all rounded bg-muted px-1 py-0.5 font-mono text-xs">
+            {"{slug}"}.{transitionStatus?.baseDomain}
+          </code>.
         </span>
         <Button
           variant="ghost-muted"
@@ -351,7 +371,7 @@
               </div>
               <p class="text-xs text-muted-foreground">
                 <span class="font-mono">{row.slug}</span>
-                <span aria-hidden="true"> · </span>
+                <span aria-hidden="true">·</span>
                 Created {row.sysCreatedAt ? formatNumericDate(new Date(row.sysCreatedAt)) : "---"}
               </p>
             </div>
@@ -386,8 +406,11 @@
     <CardContent class="space-y-3">
       {#if currentTenant}
         <p class="text-sm">
-          Members of <span class="font-medium">{currentTenant.displayName}</span>
-          (<span class="font-mono">{currentTenant.slug}</span>)
+          Members of <span class="font-medium">{currentTenant.displayName}</span> (<span
+            class="font-mono"
+          >
+            {currentTenant.slug}
+          </span>)
         </p>
       {/if}
       {#if platformAdminError}
@@ -430,9 +453,11 @@
                   () => member.isPlatformAdmin ?? false, () => togglePlatformAdmin(member)
                 }
                 disabled={platformAdminSavingId === member.subjectId}
-                aria-label={member.isPlatformAdmin
-                  ? `Revoke platform admin from ${member.name}`
-                  : `Grant platform admin to ${member.name}`}
+                aria-label={
+                  member.isPlatformAdmin
+                    ? `Revoke platform admin from ${member.name}`
+                    : `Grant platform admin to ${member.name}`
+                }
               />
             </div>
           </div>
@@ -513,7 +538,8 @@
             </dd>
             <dt class="text-muted-foreground">Used</dt>
             <dd class="text-right">
-              {formatNumber(capacity.usedPercent)}% of {formatFileSize(capacity.budgetBytes ?? 0)}
+              {typedPercent(capacity.usedPercent ?? 0)} of
+              {formatFileSize(capacity.budgetBytes ?? 0)}
             </dd>
           </dl>
         </div>

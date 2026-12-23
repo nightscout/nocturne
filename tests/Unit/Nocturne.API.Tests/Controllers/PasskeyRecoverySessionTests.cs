@@ -202,7 +202,7 @@ public class PasskeyRecoverySessionTests : IClassFixture<PasskeyRecoverySessionT
         response.StatusCode.Should().Be(HttpStatusCode.Redirect);
         response.Headers.Location!.OriginalString.Should().StartWith("/auth/error");
         _factory.Oidc.Verify(s => s.HandleRecoveryLinkCallbackAsync(
-            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>()), Times.Never);
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string?>()), Times.Never);
     }
 
     [Fact]
@@ -319,7 +319,7 @@ public class PasskeyRecoverySessionTests : IClassFixture<PasskeyRecoverySessionT
         response.StatusCode.Should().Be(HttpStatusCode.Redirect);
         response.Headers.Location!.OriginalString.Should().StartWith("/auth/error");
         _factory.Oidc.Verify(s => s.HandleRecoveryLinkCallbackAsync(
-            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>()), Times.Never);
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string?>()), Times.Never);
     }
 
     [Theory]
@@ -451,7 +451,7 @@ public class PasskeyRecoverySessionTests : IClassFixture<PasskeyRecoverySessionT
             holder = await db.DeviceSubjectOf(TestDatabaseSeeder.TenantId);
         using var scope = _factory.Services.CreateScope();
         var created = await scope.ServiceProvider.GetRequiredService<IDirectGrantService>().CreateAsync(
-            TestDatabaseSeeder.TenantId, holder, "Loop", [Scope.GlucoseReadWrite], null, false, null, null, createdBySubjectId: null);
+            TestDatabaseSeeder.TenantId, holder, "Loop", [Scope.GlucoseReadWrite], null, false, null, null, maker: null);
         return created.Response!.Token;
     }
 

@@ -93,7 +93,7 @@ internal sealed class AlertRepeatCheck(
         var (count, level) = (response.Transition.Count, response.Transition.Level);
         var sent = await renotifier.RenotifyAsync(
             rule.Rule, alert.ExcursionId, alert.InstanceId, now,
-            async renotifyAt => renotifyAt is { } at
+            async (renotifyAt, _) => renotifyAt is { } at
                 ? await repository.RecordRepeatAsync(alert, count, level, at, renotifyFrom ?? at, ct)
                 : QuietEnd.Ended,
             ct,

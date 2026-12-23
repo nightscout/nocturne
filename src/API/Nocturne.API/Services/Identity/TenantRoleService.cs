@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.API.Services.Auth;
@@ -43,7 +44,7 @@ public partial class TenantRoleService(
     }
 
     public async Task<RoleHolders> GetRoleHoldersAsync(
-        Guid tenantId, DateTime? callerEnd, CancellationToken ct = default)
+        Guid tenantId, DateTime? callerEnd, bool callerLimited, CancellationToken ct = default)
     {
         var all = await members.ListMembersAsync(tenantId, ct);
         var heldByPublic = all
@@ -52,21 +53,31 @@ public partial class TenantRoleService(
             .ToHashSet();
         var heldByTeam = await teams.ListRolesHeldByTeamsAsync(tenantId, ct);
 
-        if (callerEnd is null)
+        if (callerEnd is null && !callerLimited)
             return new RoleHolders([], [], heldByPublic, heldByTeam);
 
-        var heldPast = all
-            .Where(m => MembershipLiveness.Outlasts(callerEnd, m.AccessEndsAt))
-            .SelectMany(m => m.Roles.Select(r => r.RoleId))
-            .ToHashSet();
+        var readers = new List<TenantMemberRecord>();
+        if (callerLimited)
+        {
+            foreach (var member in all)
+                readers.Add(member.WithLimitOfLink(linkOn: !await members.IsShareLinkOffAsync(member, ct)));
+        }
 
         var now = time.GetUtcNow().UtcDateTime;
-        var invitedPast = (await invites.GetForTenantAsync(tenantId, ct))
-            .Where(i => i.IsValidAt(now) && MembershipLiveness.Outlasts(callerEnd, i.AccessEndsAt))
-            .SelectMany(i => i.RoleIds)
-            .ToHashSet();
-
-        return new RoleHolders(heldPast, invitedPast, heldByPublic, heldByTeam);
+        var live = (await invites.GetForTenantAsync(tenantId, ct)).Where(i => i.IsValidAt(now)).ToList();
+        return new RoleHolders(
+            all.Where(m => MembershipLiveness.Outlasts(callerEnd, m.AccessEndsAt))
+                .SelectMany(m => m.Roles.Select(r => r.RoleId))
+                .ToHashSet(),
+            live.Where(i => MembershipLiveness.Outlasts(callerEnd, i.AccessEndsAt)).SelectMany(i => i.RoleIds).ToHashSet(),
+            heldByPublic,
+            heldByTeam)
+        {
+            HeldWithFullHistory = readers.Where(m => m.HeldAccess.ReadsFullHistory)
+                .SelectMany(m => m.Roles.Concat(m.HeldReasons.SelectMany(r => r.Roles)).Select(r => r.RoleId))
+                .ToHashSet(),
+            InvitedWithFullHistory = live.Where(i => callerLimited && !i.LimitTo24Hours).SelectMany(i => i.RoleIds).ToHashSet(),
+        };
     }
 
     public async Task<TenantRoleDto?> GetRoleByIdAsync(
@@ -106,8 +117,9 @@ public partial class TenantRoleService(
         string name,
         string? description,
         List<string> permissions,
+        IReadOnlyList<string> readPermissions,
         IReadOnlyCollection<string> granterScopes,
-        Guid? editorSubjectId,
+        CallerStanding? editor,
         CancellationToken ct = default)
     {
         var existing = await members.GetRoleAsync(tenantId, roleId, ct);
@@ -115,7 +127,7 @@ public partial class TenantRoleService(
             return null;
 
         if (existing.Slug == RoleSeeds.Owner)
-            throw new InvalidOperationException("Cannot modify the owner role.");
+            throw new InputRefusedException("Cannot modify the owner role.");
 
         var slug = existing.IsSystem ? existing.Slug : GenerateSlug(name);
         if (slug != existing.Slug && await RefuseSlugAsync(tenantId, slug, roleId, ct) is { } refusal)
@@ -124,8 +136,9 @@ public partial class TenantRoleService(
         try
         {
             var updated = await TeamReasonWrites.EditRoleAsync(
-                contexts, grantRevocation, tenantId, roleId, new TenantRoleEdit(name, slug, description, permissions),
-                editorSubjectId, time.GetUtcNow().UtcDateTime, ct);
+                contexts, grantRevocation, tenantId, roleId,
+                new TenantRoleEdit(name, slug, description, permissions) { ReadPermissions = readPermissions },
+                editor, time.GetUtcNow().UtcDateTime, ct);
             return updated switch
             {
                 { Outcome: RoleChangeOutcome.Changed, Role: { } role } => SaveRoleResult.Saved(ToDto(role, granterScopes)),
@@ -154,7 +167,8 @@ public partial class TenantRoleService(
         return holder is not null && holder != roleId ? SaveRoleResult.Taken : null;
     }
 
-    public async Task<DeleteRoleResult> DeleteRoleAsync(Guid tenantId, Guid roleId, CancellationToken ct = default)
+    public async Task<DeleteRoleResult> DeleteRoleAsync(
+        Guid tenantId, Guid roleId, CallerStanding? caller, CancellationToken ct = default)
     {
         var role = await members.GetRoleAsync(tenantId, roleId, ct);
 
@@ -177,7 +191,7 @@ public partial class TenantRoleService(
             }
         }
 
-        return await members.DeleteRoleAsync(tenantId, roleId, time.GetUtcNow().UtcDateTime, ct) switch
+        return await members.DeleteRoleAsync(tenantId, roleId, caller, time.GetUtcNow().UtcDateTime, ct) switch
         {
             RoleChangeOutcome.Changed => new DeleteRoleResult(true, null, null),
             RoleChangeOutcome.HeldByTeam => new DeleteRoleResult(
@@ -205,21 +219,7 @@ public partial class TenantRoleService(
         if (roleIds.Count == 0)
             return RoleGrantValidation.Valid;
 
-        var permissionSets = await members.ListRolePermissionsAsync(tenantId, roleIds, ct);
-
-        // Counted rather than compared by id: a duplicate id would otherwise pass a set comparison
-        // while resolving fewer rows than requested.
-        if (permissionSets.Count != roleIds.Distinct().Count())
-        {
-            return new RoleGrantValidation(
-                false, RoleGrantValidation.ForeignRole, "One or more role IDs do not belong to this tenant.");
-        }
-
-        var exceeded = Scope.ValidateGrant(permissionSets.SelectMany(permissions => permissions), granterScopes);
-
-        return exceeded is null
-            ? RoleGrantValidation.Valid
-            : new RoleGrantValidation(false, exceeded.Code, exceeded.Description);
+        return RoleGrantValidation.Of(roleIds, await members.ListRolePermissionsAsync(tenantId, roleIds, ct), granterScopes);
     }
 
     /// <inheritdoc />
@@ -258,7 +258,11 @@ public partial class TenantRoleService(
             role.IsSystem,
             role.MemberCount,
             role.SysCreatedAt,
-            Scope.ValidateGrant(role.Permissions, granterScopes) is null);
+            Scope.ValidateGrant(role.Permissions, granterScopes) is null)
+        {
+            AboveCaller = Scope.HeldAbove(role.Permissions, granterScopes).Count > 0,
+            LockedPermissions = Scope.AtomsAbove(granterScopes),
+        };
 
     private static string GenerateSlug(string name)
     {

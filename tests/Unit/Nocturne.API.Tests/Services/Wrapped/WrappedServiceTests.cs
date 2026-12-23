@@ -33,7 +33,7 @@ public class WrappedServiceTests
     private static readonly TimeZoneInfo Sydney =
         TimeZoneHelper.TryGetTimeZoneInfoFromId(SydneyId, out var zone) ? zone : throw new InvalidOperationException(SydneyId);
 
-    /// <summary>3 December 2026 in Sydney: the 2026 story is open, year to date.</summary>
+    /// <summary>3 December 2026 in Sydney: the 2026 story is open, 1 December 2025 to 30 November 2026.</summary>
     private static readonly DateTimeOffset December = new(2026, 12, 2, 20, 0, 0, TimeSpan.Zero);
 
     private static readonly IReadOnlySet<string> Everything = new HashSet<string> { "*" };
@@ -81,7 +81,7 @@ public class WrappedServiceTests
             var insulin = new InsulinDeliveryReader(
                 Mock.Of<IBolusRepository>(), Mock.Of<ICarbIntakeRepository>(), Mock.Of<ITempBasalRepository>(),
                 Mock.Of<IBasalInjectionRepository>(), Mock.Of<IStateSpanRepository>(), Mock.Of<IBasalSegmentService>(),
-                Mock.Of<IStatisticsService>(), Time);
+                Mock.Of<IStatisticsService>(), new CategoryReadContext(), Time);
             var reader = new WrappedDataReader(
                 Glucose.Object, insulin, Mock.Of<IDeviceEventRepository>(), Mock.Of<IStepCountService>(),
                 Mock.Of<IHeartRateService>(), Mock.Of<ISleepSessionRepository>(), Mock.Of<ICompressionLowRepository>(),
@@ -115,10 +115,13 @@ public class WrappedServiceTests
                     .AsEnumerable()));
     }
 
-    /// <summary>A reading every five minutes over the first <paramref name="days"/> local days of 2026 in Sydney.</summary>
-    private static List<SensorGlucose> FullDays(int days)
+    /// <summary>
+    /// A reading every five minutes over <paramref name="days"/> local days in Sydney from <paramref name="from"/>, else
+    /// from the first day of the 2026 story.
+    /// </summary>
+    private static List<SensorGlucose> FullDays(int days, DateOnly? from = null)
     {
-        var start = TimeZoneHelper.ConvertTimeToUtc(new DateTime(2026, 1, 1), Sydney);
+        var start = TimeZoneHelper.ConvertTimeToUtc((from ?? WrappedPeriod.FirstDay(2026)).ToDateTime(TimeOnly.MinValue), Sydney);
         return [.. Enumerable.Range(0, days * 288).Select(i => new SensorGlucose { Timestamp = start.AddMinutes(5 * i), Mgdl = 120 + i % 7 })];
     }
 
@@ -177,7 +180,8 @@ public class WrappedServiceTests
         var availability = await harness.Service().GetAvailabilityAsync(Member(), default);
 
         availability.Should().Be(new WrappedAvailability(
-            false, 2026, false, new DateOnly(2026, 12, 1), new DateOnly(2027, 1, 31), WrappedUnavailableReason.NotInWindow));
+            false, 2026, false, new DateOnly(2025, 12, 1), new DateOnly(2026, 11, 30), new DateOnly(2026, 12, 1),
+            new DateOnly(2027, 1, 31), WrappedUnavailableReason.NotInWindow));
     }
 
     [Theory]
@@ -192,9 +196,23 @@ public class WrappedServiceTests
 
         availability.Available.Should().Be(available);
         availability.Year.Should().Be(2026);
-        availability.Final.Should().BeFalse();
+        availability.Final.Should().BeTrue();
+        availability.From.Should().Be(new DateOnly(2025, 12, 1));
+        availability.To.Should().Be(new DateOnly(2026, 11, 30));
         availability.Reason.Should().Be(available ? null : WrappedUnavailableReason.NotEnoughData);
-        harness.CacheKeys.Should().Equal("wrapped:data:Australia/Sydney:20261203");
+        harness.CacheKeys.Should().Equal("wrapped:data:Australia/Sydney:20251201-20261130:20261203");
+    }
+
+    [Theory]
+    [InlineData(2025, 12, 1, true)]
+    [InlineData(2026, 11, 1, true)]
+    [InlineData(2026, 12, 1, false)]
+    public async Task OnlyReadingsFromDecemberToNovemberCount(int year, int month, int day, bool available)
+    {
+        var harness = new Harness(new DateTimeOffset(2026, 12, 13, 20, 0, 0, TimeSpan.Zero));
+        harness.Holds(FullDays(WrappedGlucoseYear.MinimumDaysWithData, new DateOnly(year, month, day)));
+
+        (await harness.Service().GetAvailabilityAsync(Member(), default)).Available.Should().Be(available);
     }
 
     [Fact]
@@ -216,15 +234,20 @@ public class WrappedServiceTests
     {
         var subject = Guid.Parse("0190a7e1-0000-7000-8000-000000000002");
         var access = WrappedAccess.Of(Everything, hasAccount: true);
+        var calendarYear = new WrappedOpening(
+            2026, true, true, new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), new DateOnly(2026, 12, 1), new DateOnly(2027, 1, 31));
         string Key(
             int year = 2026, WrappedUnit unit = WrappedUnit.Mmol, bool? hour12 = true, string zone = SydneyId,
-            Guid? who = null, WrappedAccess? reads = null, string? region = "AU") =>
-            WrappedService.StoryKey(year, unit, hour12, zone, new DateOnly(2026, 12, 3), who ?? subject, reads ?? access, region);
+            Guid? who = null, WrappedAccess? reads = null, string? region = "AU", WrappedOpening? opening = null) =>
+            WrappedService.StoryKey(
+                opening ?? WrappedCalendar.On(new DateOnly(year, 12, 3)), unit, hour12, zone, new DateOnly(2026, 12, 3),
+                who ?? subject, reads ?? access, region);
 
-        Key().Should().Be("wrapped:story:2026:Mmol:12:Australia/Sydney:20261203:0190a7e1000070008000000000000002:111111111:AU");
+        Key().Should().Be(
+            "wrapped:story:2026:20251201-20261130:Mmol:12:Australia/Sydney:20261203:0190a7e1000070008000000000000002:111111111:AU");
         string[] variants =
         [
-            Key(year: 2025), Key(unit: WrappedUnit.Mgdl), Key(hour12: false), Key(hour12: null), Key(zone: "Asia/Tokyo"),
+            Key(year: 2025), Key(opening: calendarYear), Key(unit: WrappedUnit.Mgdl), Key(hour12: false), Key(hour12: null), Key(zone: "Asia/Tokyo"),
             Key(who: Guid.NewGuid()), Key(reads: WrappedAccess.Of(new HashSet<string> { Scope.GlucoseRead }, hasAccount: true)),
             Key(region: null),
         ];

@@ -39,6 +39,7 @@
   import {
     GROUP_LETTERS,
     boundsText,
+    glucoseBoundsText,
     fromDisplay,
     toDisplay,
     sinceMealHeading,
@@ -281,7 +282,10 @@
       case "minutesSinceMeal":
         return sinceMealHeading(moment.minutesSinceMeal) ?? "Time since the last carbs: not set";
       case "startGlucose": {
-        const text = boundsText(toDisplay(moment.startGlucose, ws.glucoseUnits), ws.glucoseUnit);
+        const text = glucoseBoundsText(
+          toDisplay(moment.startGlucose, ws.glucoseUnits),
+          ws.glucoseUnits
+        );
         return text ? `Glucose ${text}` : "Glucose at the event: not set";
       }
       case "insulinOnBoard": {
@@ -313,30 +317,30 @@
         <div class="flex flex-wrap items-center gap-2">
           <span class="flex w-8 shrink-0 items-center gap-1.5 text-sm font-medium">
             <Swatch
-              swatch={ws.show === "each"
-                ? layerSwatchOf(report, moment.cohorts[0]?.layer ?? "")
-                : ws.show === "spread" || ws.show === "when"
-                  ? fieldSwatchOf(
-                      report,
-                      moment.cohorts[0]?.layer,
-                      ws.smallMultiples ? "events1" : `events${i + 1}`
-                    )
-                  : !ws.groupsApart
-                    ? { kind: "none" }
-                    : cohortSwatch(
+              swatch={
+                ws.show === "each"
+                  ? layerSwatchOf(report, moment.cohorts[0]?.layer ?? "")
+                  : ws.show === "spread" || ws.show === "when"
+                    ? fieldSwatchOf(
                         report,
                         moment.cohorts[0]?.layer,
-                        (moment.cohorts[0]?.cohort ?? i + 1) - 1
-                      )}
+                        ws.smallMultiples ? "events1" : `events${i + 1}`
+                      )
+                    : !ws.groupsApart
+                      ? { kind: "none" }
+                      : cohortSwatch(
+                          report,
+                          moment.cohorts[0]?.layer,
+                          (moment.cohorts[0]?.cohort ?? i + 1) - 1
+                        )
+              }
             />
-            <span aria-hidden="true">{LETTERS[i]}</span><span class="sr-only"
-              >Group {LETTERS[i]}</span
-            >
+            <span aria-hidden="true">{LETTERS[i]}</span><span class="sr-only">
+              Group {LETTERS[i]}
+            </span>
           </span>
           {#if moment.everythingElse}
-            <Badge variant="outline">
-              All other {anchorPhrase(moment.what)}
-            </Badge>
+            <Badge variant="outline">All other {anchorPhrase(moment.what)}</Badge>
           {:else}
             <DropdownMenu.Root>
               <DropdownMenu.Trigger>
@@ -410,7 +414,8 @@
                         from={moment.timeOfDay.fromMinute}
                         to={moment.timeOfDay.toMinute}
                         onchange={(fromMinute, toMinute) =>
-                          update(i, { timeOfDay: { fromMinute, toMinute } })}
+                          update(i, { timeOfDay: { fromMinute, toMinute } })
+                        }
                         onclear={() => {
                           open = null;
                           removeNarrowing(i, moment, "timeOfDay");
@@ -468,7 +473,8 @@
                         onchange={(b) =>
                           update(i, {
                             startGlucose: fromDisplay(b, ws.glucoseUnits),
-                          })}
+                          })
+                        }
                       />
                     {:else if kind === "insulinOnBoard"}
                       {@const limits = ws.conditionLimits("insulinOnBoard")}
@@ -555,7 +561,13 @@
             {/if}
           </span>
         </div>
-        {#if !moment.everythingElse && ws.anchorRule(moment.what) && ws.momentViews.findIndex((m) => !m.everythingElse && ws.anchorRule(m.what) === ws.anchorRule(moment.what)) === i}
+        {#if
+          !moment.everythingElse &&
+          ws.anchorRule(moment.what) &&
+          ws.momentViews.findIndex(
+            (m) => !m.everythingElse && ws.anchorRule(m.what) === ws.anchorRule(moment.what)
+          ) === i
+        }
           {@const rule = ruleParts(ws.anchorRule(moment.what) ?? "")}
           <div class="mt-1 pl-10" data-testid="anchor-rule">
             <Popover.Root>

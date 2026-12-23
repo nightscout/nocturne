@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect } from "vitest";
 import { GlucoseChart, transformChartData } from "@nocturne/charts";
+import { PredictionDisplayMode } from "@nocturne/charts/core";
 import { glucoseChartLabels } from "./chart-labels.svelte";
 
 const start = Date.UTC(2026, 9, 29, 6);
@@ -18,7 +19,6 @@ describe("@nocturne/charts GlucoseChart", () => {
       maxIob: 0,
       minIob: 0,
       maxCob: 0,
-      thresholds: { glucoseYMax: 300 },
       iobSeries: [
         { timestamp: start, value: 1 },
         { timestamp: start + HOUR, value: 1 },
@@ -35,7 +35,7 @@ describe("@nocturne/charts GlucoseChart", () => {
       carbMarkers: [{ time: start + 2 * HOUR, carbs: 40, treatmentId: "c1" }],
     });
 
-    const { container } = render(GlucoseChart, {
+    const { container } = await render(GlucoseChart, {
       data,
       xDomain: { from: new Date(start), to: new Date(start + 3 * HOUR) },
       glucoseUnits: "mg/dl",
@@ -53,12 +53,57 @@ describe("@nocturne/charts GlucoseChart", () => {
     expect(container.querySelector("path.fill-carbs\\/40")).toBeNull();
   });
 
+  it("leaves the legend out when showLegend is false", async () => {
+    await render(GlucoseChart, {
+      data: transformChartData({
+        maxBasalRate: 0,
+        maxIob: 0,
+        minIob: 0,
+        maxCob: 0,
+        glucoseData: [{ time: start, sgv: 120 }],
+      }),
+      xDomain: { from: new Date(start), to: new Date(start + HOUR) },
+      glucoseUnits: "mg/dl",
+      labels: glucoseChartLabels(),
+      format: { locale: "en-US", hour12: true },
+      heightClass: "h-[400px] w-[600px]",
+      showLegend: false,
+    });
+
+    await expect.element(page.getByTestId("glucose-plot")).toBeVisible();
+    await expect.element(page.getByText("In range")).not.toBeInTheDocument();
+  });
+
+  it("reports where a reading draws, inside the plot's padding", async () => {
+    let toPixel: ((time: Date, mgdl: number) => { x: number; y: number }) | undefined;
+    await render(GlucoseChart, {
+      data: transformChartData({
+        maxBasalRate: 0,
+        maxIob: 0,
+        minIob: 0,
+        maxCob: 0,
+        glucoseData: [{ time: start, sgv: 120 }],
+      }),
+      xDomain: { from: new Date(start), to: new Date(start + HOUR) },
+      glucoseUnits: "mg/dl",
+      labels: glucoseChartLabels(),
+      format: { locale: "en-US", hour12: true },
+      heightClass: "h-[400px] w-[600px]",
+      onGlucosePlot: (fn) => (toPixel = fn),
+    });
+
+    await expect.poll(() => toPixel).toBeDefined();
+    // With no basal, IOB or mode lanes the glucose track fills the plot: 48px gutters, 8px top, 30px bottom.
+    expect(toPixel!(new Date(start), 0)).toEqual({ x: 48, y: 370 });
+    expect(toPixel!(new Date(start + HOUR), 0).x).toBe(552);
+  });
+
   const glucoseData = Array.from({ length: 12 }, (_, i) => ({
     time: start + i * 5 * 60 * 1000,
     sgv: 100 + i * 5,
   }));
 
-  function drawn(overrides: Partial<Parameters<typeof transformChartData>[0]>) {
+  async function drawn(overrides: Partial<Parameters<typeof transformChartData>[0]>) {
     const data = transformChartData({
       maxBasalRate: 0,
       maxIob: 0,
@@ -80,15 +125,192 @@ describe("@nocturne/charts GlucoseChart", () => {
   const trackLabels = (container: HTMLElement) =>
     [...container.querySelectorAll("svg text")].map((t) => t.textContent?.trim());
 
-  it("draws no glucose lane until the server sends the glucose ceiling", async () => {
-    const { container } = drawn({});
+  const glucoseTicks = (container: HTMLElement) =>
+    trackLabels(container)
+      .filter((label) => /^\d+$/.test(label ?? ""))
+      .map(Number);
+  const highestTick = (container: HTMLElement) => Math.max(...glucoseTicks(container));
 
-    await expect.element(page.getByTestId("glucose-plot")).toBeInTheDocument();
-    expect(container.querySelector('[data-testid="glucose-plot"] svg')).toBeNull();
+  it("draws the plot and its axis for a window with no readings", async () => {
+    const { container } = await drawn({
+      glucoseData: [],
+      carbMarkers: [{ time: start + HOUR / 2, carbs: 40, treatmentId: "c1" }],
+    });
+
+    await expect.element(page.getByText("40g")).toBeInTheDocument();
+    await expect.poll(() => highestTick(container)).toBe(250);
   });
 
-  it("draws the glucose lane once the ceiling is there", async () => {
-    const { container } = drawn({ thresholds: { glucoseYMax: 300 } });
+  it.each(["default", "nightscout"] as const)(
+    "hatches a basal gap and draws no rate across it (%s)",
+    async (variant) => {
+      const MINUTE = 60 * 1000;
+      const { container } = await render(GlucoseChart, {
+        data: transformChartData({
+          maxBasalRate: 2,
+          maxIob: 0,
+          minIob: 0,
+          maxCob: 0,
+          glucoseData,
+          basalSeries: [
+            { timestamp: start, rate: 1, origin: "Inferred" },
+            { timestamp: start + 20 * MINUTE, origin: "Unknown" },
+            { timestamp: start + 30 * MINUTE, rate: 2, origin: "Inferred" },
+            { timestamp: start + 40 * MINUTE, origin: "Unknown" },
+          ],
+        }),
+        xDomain: { from: new Date(start), to: new Date(start + HOUR) },
+        glucoseUnits: "mg/dl",
+        labels: glucoseChartLabels(),
+        format: { locale: "en-US", hour12: true },
+        padding: { left: 0, right: 0, top: 0, bottom: 0 },
+        heightClass: "h-[400px] w-[600px]",
+        variant,
+      });
+
+      const spans = (selector: string) =>
+        [...container.querySelectorAll(selector)].map((r) => [
+          Math.round(Number(r.getAttribute("x"))),
+          Math.round(Number(r.getAttribute("width"))),
+        ]);
+      await expect
+        .poll(() => spans("[data-testid='basal-gap']"))
+        .toEqual([
+          [200, 100],
+          [400, 200],
+        ]);
+      expect(spans("rect[fill='var(--insulin-basal)']")).toEqual([
+        [0, 200],
+        [300, 100],
+      ]);
+    }
+  );
+
+  it("keys a basal gap in the legend only while the window has one", async () => {
+    const point = { timestamp: start, rate: 1 };
+    const gap = { timestamp: start + HOUR / 2, origin: "Unknown" as const };
+
+    const { unmount } = await drawn({ maxBasalRate: 1, basalSeries: [point, gap] });
+    await expect.element(page.getByText("No basal schedule")).toBeVisible();
+    await unmount();
+
+    await drawn({ maxBasalRate: 1, basalSeries: [point] });
+    await expect.element(page.getByText("In range")).toBeVisible();
+    await expect.element(page.getByText("No basal schedule")).not.toBeInTheDocument();
+  });
+
+  it("raises the axis for a brush over an older peak, and lowers it again", async () => {
+    const at = (minutes: number) => new Date(start + minutes * 60 * 1000);
+    const props = {
+      data: transformChartData({
+        maxBasalRate: 0,
+        maxIob: 0,
+        minIob: 0,
+        maxCob: 0,
+        glucoseData: [
+          { time: start - 4 * HOUR, sgv: 380 },
+          { time: start - 4 * HOUR + 5 * 60 * 1000, sgv: 410 },
+          ...glucoseData,
+        ],
+      }),
+      xDomain: { from: at(0), to: at(60) },
+      glucoseUnits: "mg/dl" as const,
+      labels: glucoseChartLabels(),
+      format: { locale: "en-US", hour12: true },
+      heightClass: "h-[400px] w-[600px]",
+    };
+    const { container, rerender } = await render(GlucoseChart, props);
+    await expect.poll(() => highestTick(container)).toBe(250);
+
+    await rerender({ brushDomain: [at(-270), at(-210)] });
+    await expect.poll(() => highestTick(container)).toBe(400);
+
+    await rerender({ brushDomain: null });
+    await expect.poll(() => highestTick(container)).toBe(250);
+  });
+
+  it("holds the forecast it draws, and not one it leaves out", async () => {
+    const predictionData = {
+      timestamp: new Date(start + HOUR / 2),
+      currentBg: null,
+      delta: null,
+      eventualBg: null,
+      iob: null,
+      cob: null,
+      sensitivityRatio: null,
+      intervalMinutes: 5,
+      curves: {
+        main: [
+          { timestamp: start + HOUR / 2, value: 150 },
+          { timestamp: start + 0.9 * HOUR, value: 410 },
+        ],
+        iobOnly: [],
+        uam: [],
+        cob: [],
+        zeroTemp: [],
+      },
+    };
+    const props = {
+      data: transformChartData({ maxBasalRate: 0, maxIob: 0, minIob: 0, maxCob: 0, glucoseData }),
+      xDomain: { from: new Date(start), to: new Date(start + HOUR) },
+      glucoseUnits: "mg/dl" as const,
+      labels: glucoseChartLabels(),
+      format: { locale: "en-US", hour12: true },
+      heightClass: "h-[400px] w-[600px]",
+      predictionData,
+      predictions: { show: true, enabled: true, displayMode: PredictionDisplayMode.Main },
+    };
+    const { container, rerender } = await render(GlucoseChart, props);
+    const forecastLines = () => container.querySelectorAll("path.stroke-pred-main");
+    await expect.poll(() => highestTick(container)).toBe(400);
+    await expect.poll(forecastLines).toHaveLength(1);
+
+    for (const off of [{ show: false }, { enabled: false }]) {
+      await rerender({ predictions: { ...props.predictions, ...off } });
+      await expect.poll(() => highestTick(container)).toBe(250);
+      expect(forecastLines()).toHaveLength(0);
+
+      await rerender({ predictions: props.predictions });
+      await expect.poll(() => highestTick(container)).toBe(400);
+      await expect.poll(forecastLines).toHaveLength(1);
+    }
+  });
+
+  it("leaves out the part of a longer curve that the cone does not reach", async () => {
+    const points = (...values: number[]) =>
+      values.map((value, i) => ({ timestamp: start + HOUR / 2 + i * 5 * 60 * 1000, value }));
+    const { container } = await render(GlucoseChart, {
+      data: transformChartData({ maxBasalRate: 0, maxIob: 0, minIob: 0, maxCob: 0, glucoseData }),
+      xDomain: { from: new Date(start), to: new Date(start + HOUR) },
+      glucoseUnits: "mg/dl",
+      labels: glucoseChartLabels(),
+      format: { locale: "en-US", hour12: true },
+      heightClass: "h-[400px] w-[600px]",
+      predictionData: {
+        timestamp: new Date(start + HOUR / 2),
+        currentBg: null,
+        delta: null,
+        eventualBg: null,
+        iob: null,
+        cob: null,
+        sensitivityRatio: null,
+        intervalMinutes: 5,
+        curves: {
+          main: points(150, 150),
+          iobOnly: [],
+          uam: points(150, 320, 410),
+          cob: [],
+          zeroTemp: [],
+        },
+      },
+      predictions: { show: true, enabled: true, displayMode: PredictionDisplayMode.Cone },
+    });
+
+    await expect.poll(() => highestTick(container)).toBe(300);
+  });
+
+  it("draws the glucose lane from the readings alone", async () => {
+    const { container } = await drawn({});
 
     await expect
       .poll(() => container.querySelector('[data-testid="glucose-plot"] svg'))
@@ -96,13 +318,12 @@ describe("@nocturne/charts GlucoseChart", () => {
   });
 
   const lanes = {
-    thresholds: { glucoseYMax: 300 },
     basalSeries: [{ timestamp: start, rate: 0.8 }],
     iobSeries: [{ timestamp: start, value: 0 }],
   };
 
   it("draws no basal or IOB lane for the empty ranges a reader without treatments.read is sent", async () => {
-    const { container } = drawn(lanes);
+    const { container } = await drawn(lanes);
 
     await expect
       .poll(() => container.querySelector('[data-testid="glucose-plot"] svg'))
@@ -113,7 +334,7 @@ describe("@nocturne/charts GlucoseChart", () => {
   });
 
   it("draws the basal and IOB lanes for ranges the server sent", async () => {
-    const { container } = drawn({
+    const { container } = await drawn({
       ...lanes,
       maxBasalRate: 1.5,
       maxIob: 2,

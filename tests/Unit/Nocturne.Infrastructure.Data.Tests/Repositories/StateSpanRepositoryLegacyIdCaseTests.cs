@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
@@ -26,7 +27,7 @@ public class StateSpanRepositoryLegacyIdCaseTests : IDisposable
         _context = _db.CreateContext();
         _spans = new StateSpanRepository(
             new TestNocturneDbContextFactory(_context), new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object, NullLogger<StateSpanRepository>.Instance);
+            new TestAuditActor(), NullLogger<StateSpanRepository>.Instance);
     }
 
     public void Dispose()
@@ -93,7 +94,7 @@ public class StateSpanRepositoryLegacyIdCaseTests : IDisposable
             State = "Edited",
             StartTimestamp = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc),
             Source = "loop",
-        }]);
+        }], WriteOrigin.Live);
 
         updated.Should().ContainSingle().Which.Should().NotBeNull();
         (await _context.StateSpans.AsNoTracking().OrderBy(s => s.Id).Select(s => s.State).ToListAsync())
@@ -117,7 +118,7 @@ public class StateSpanRepositoryLegacyIdCaseTests : IDisposable
             State = "Edited",
             StartTimestamp = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc),
             Source = "loop",
-        }]);
+        }], WriteOrigin.Live);
 
         (await _context.StateSpans.AsNoTracking().OrderBy(s => s.Id).Select(s => s.State).ToListAsync())
             .Should().Equal("Second", "Edited");
@@ -137,7 +138,7 @@ public class StateSpanRepositoryLegacyIdCaseTests : IDisposable
             StartTimestamp = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc),
             OriginalId = Uuid,
             Source = "loop",
-        }]);
+        }], WriteOrigin.Live);
 
         written.Should().ContainSingle();
         (await _context.StateSpans.AsNoTracking().OrderBy(s => s.Id).Select(s => s.State).ToListAsync())

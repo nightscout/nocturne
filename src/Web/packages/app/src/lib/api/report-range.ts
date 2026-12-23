@@ -10,7 +10,13 @@ import { z } from "zod";
 import { error } from "@sveltejs/kit";
 import { getRequestEvent } from "$app/server";
 import { getLocalDayBoundariesUtc } from "#lib/utils/timezone.js";
-import { dayCount, daysBetween, resolveDayRange } from "#lib/utils/date-range.js";
+import {
+  dayCount,
+  daysBetween,
+  exceedsDaySpan,
+  MAX_RANGE_DAYS,
+  resolveDayRange,
+} from "#lib/utils/date-range.js";
 import { resolvePatientTimeZone } from "#lib/server/patient-timezone.js";
 
 /**
@@ -48,8 +54,18 @@ export async function getPatientTimeZone(): Promise<string | null> {
 
 /** The patient's current calendar day as `YYYY-MM-DD`, in the zone a report's days are cut in. */
 export async function resolvePatientToday(): Promise<string> {
-  const timeZone = await getPatientTimeZone();
+  return dayIn(await getPatientTimeZone());
+}
+
+/** The calendar day it is now in `timeZone`, UTC when none is named. */
+function dayIn(timeZone: string | null): string {
   return resolveDayRange(null, 1, timeZone ?? "UTC").to;
+}
+
+/** True when the last day of a resolved range is the patient's today or later. */
+export function reachesToday(range: Pick<ReportRange, "days" | "timeZone">): boolean {
+  const today = dayIn(range.timeZone);
+  return range.days.some((day) => day >= today);
 }
 
 /** Resolve a report window against the patient's timezone. */
@@ -59,6 +75,10 @@ export async function resolveReportRange(
 ): Promise<ReportRange> {
   const timeZone = await getPatientTimeZone();
   const { from, to } = resolveDayRange(input, defaultDays, timeZone ?? "UTC");
+
+  if (exceedsDaySpan(from, to, MAX_RANGE_DAYS)) {
+    throw error(400, "The date range is too long");
+  }
 
   const { start: startDate } = getLocalDayBoundariesUtc(from, timeZone);
   const { end: endDate } = getLocalDayBoundariesUtc(to, timeZone);

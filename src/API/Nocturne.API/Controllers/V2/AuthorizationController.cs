@@ -176,7 +176,7 @@ public class AuthorizationController : ControllerBase
     [ErrorEnvelope]
     public async Task<ActionResult<Subject>> CreateSubject([FromBody] Subject subject)
     {
-        _logger.LogDebug("Create subject requested: {Name}", subject.Name);
+        _logger.LogDebug("Create subject requested");
 
         if (await HttpContext.IsCallerInactiveAsync(HttpContext.RequestAborted))
         {
@@ -197,9 +197,9 @@ public class AuthorizationController : ControllerBase
             createdSubject = await _authorizationService.CreateSubjectAsync(
                 subject, await HttpContext.CredentialMakerAsync(HttpContext.RequestAborted));
         }
-        catch (ArgumentException ex)
+        catch (MemberAccessChangedException)
         {
-            return Problem(detail: ex.Message, statusCode: 400, title: "Bad Request");
+            return this.CallerAccessChangedProblem();
         }
 
         _logger.LogDebug(
@@ -244,15 +244,7 @@ public class AuthorizationController : ControllerBase
             return Problem(detail: "Subject ID is required for update", statusCode: 400, title: "Bad Request");
         }
 
-        Subject? updatedSubject;
-        try
-        {
-            updatedSubject = await _authorizationService.UpdateSubjectAsync(subject);
-        }
-        catch (ArgumentException ex)
-        {
-            return Problem(detail: ex.Message, statusCode: 400, title: "Bad Request");
-        }
+        var updatedSubject = await _authorizationService.UpdateSubjectAsync(subject);
 
         if (updatedSubject == null)
         {

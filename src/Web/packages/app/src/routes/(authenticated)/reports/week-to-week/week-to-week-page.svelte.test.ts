@@ -2,13 +2,17 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TimeZoneUnavailableReason } from "#lib/api/index.js";
+import { contextQuery } from "#lib/test-stubs/remote-resource.js";
 
 const weekday = vi.hoisted(() => ({ current: undefined as unknown }));
 
 vi.mock("layerchart", async () => ({
   LineChart: (await import("#lib/components/reports/LineChartStub.test.svelte")).default,
 }));
-vi.mock("#lib/api/reports.remote.js", () => ({ getWeekdayAverages: vi.fn() }));
+vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
+  getWeekdayAverages: vi.fn(),
+}));
+vi.mock("#lib/hooks/report-range-read.js", () => ({ readOverReportRange: vi.fn() }));
 vi.mock("#lib/hooks/date-params.svelte.js", () => ({
   requireDateParamsContext: () => ({
     dateRangeInput: {},
@@ -22,13 +26,7 @@ vi.mock("#lib/hooks/date-params.svelte.js", () => ({
   }),
 }));
 vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
-  contextResource: () => ({
-    get current() {
-      return weekday.current;
-    },
-    loading: false,
-    error: null,
-  }),
+  contextResource: () => contextQuery(() => weekday.current),
 }));
 
 import WeekToWeekPage from "./+page.svelte";
@@ -46,7 +44,7 @@ describe("week-to-week report", () => {
       slots: [],
       timeZoneUnavailableReason: TimeZoneUnavailableReason.NotConfigured,
     };
-    render(WeekToWeekPage);
+    await render(WeekToWeekPage);
 
     await expect.element(page.getByText(NOTE)).toBeVisible();
     await expect.element(page.getByText(EMPTY)).not.toBeInTheDocument();
@@ -54,7 +52,7 @@ describe("week-to-week report", () => {
 
   it("shows the plain empty state when there are no slots and no reason", async () => {
     weekday.current = { slots: [] };
-    render(WeekToWeekPage);
+    await render(WeekToWeekPage);
 
     await expect.element(page.getByText(EMPTY)).toBeVisible();
     await expect.element(page.getByText(NOTE)).not.toBeInTheDocument();
@@ -67,9 +65,9 @@ describe("week-to-week report", () => {
         { minuteOfDay: 425, mean: { Monday: 120 } },
       ],
     };
-    render(WeekToWeekPage);
+    await render(WeekToWeekPage);
 
-    await expect.element(page.getByTestId("chart-rows")).toHaveTextContent("2");
+    await expect.element(page.getByTestId("chart-rows")).toMatchTextContent("2");
     await expect.element(page.getByText(EMPTY)).not.toBeInTheDocument();
     await expect.element(page.getByText(NOTE)).not.toBeInTheDocument();
   });

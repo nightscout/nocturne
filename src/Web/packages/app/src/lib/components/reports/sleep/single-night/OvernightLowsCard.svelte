@@ -2,7 +2,7 @@
   import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import ArrowDownToLine from "@lucide/svelte/icons/arrow-down-to-line";
   import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
-  import { bg, bgLabel, time, toDate } from "#lib/utils/formatting.js";
+  import { bgLabel, time, toDate, bgText } from "#lib/utils/formatting.js";
   import { laneForStage } from "#lib/utils/sleep-stages.js";
   import { SleepHypoSeverity, type SleepHypoEvent } from "#lib/api/index.js";
 
@@ -65,8 +65,9 @@
                   {veryLow ? "Very low" : "Low"}
                 </span>
                 <span aria-hidden="true">·</span>
-                <span class="tabular-nums">{formatMinutesDuration(event.durationMinutes ?? 0)}</span
-                >
+                <span class="tabular-nums">
+                  {formatMinutesDuration(event.durationMinutes ?? 0)}
+                </span>
                 {#if stage}
                   <span aria-hidden="true">·</span>
                   <span>{stage}</span>
@@ -74,7 +75,7 @@
               </p>
             </div>
             <div class="shrink-0 text-right">
-              <div class="text-lg font-medium tabular-nums">{bg(event.lowestBg ?? 0)}</div>
+              <div class="text-lg font-medium tabular-nums">{bgText(event.lowestBg ?? 0)}</div>
               <div class="text-xs text-muted-foreground">Lowest, {bgLabel()}</div>
             </div>
           </li>

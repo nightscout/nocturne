@@ -8,15 +8,15 @@ title: Google Health
 
 # Google Health
 
-Nocturne can import steps, heart rate, weight and sleep from Google Health. Each Nocturne
+Nocturne can import steps, heart rate, weight, sleep, meals and fluid intake from Google Health. Each Nocturne
 server connects through one Google OAuth client that its operator sets up once. The people
-using the server only select **Connect**.
+using the server only select **Connect Google Health**.
 
 ## Connecting your Google Health data
 
 1. In the Google Health app on your phone, make sure the data you want is there and linked to
    your Google account.
-2. In Nocturne, open **Site settings > Connectors & Apps** and choose **Google Health**.
+2. In Nocturne, open **Site settings > Connectors & apps** and choose **Google Health**.
 3. Select **Connect Google Health**, pick your Google account, and allow the data Nocturne asks
    to read.
 4. Back in Nocturne, select **Refresh inventory** to see what Google has, choose the data types to
@@ -28,6 +28,33 @@ time in the background.
 
 Access is read-only: Nocturne never writes to Google Health.
 
+### Meals and fluid intake
+
+For each food that you record in Google Health, Nocturne suggests a match to carbs from your pump
+or loop at about the same time. These suggestions show on the **Meals** page. When you accept a
+match, the food shows with that meal, with its serving and all of its nutrients.
+
+If you record your carbs only in Google Health, enable **Count meals as carbs**. Nocturne then
+records each food that has carbs as one carb entry, and these carbs count toward carbs on board. Do
+not enable it if a pump or a loop also records your carbs, because then the carbs count two times.
+With this setting, each meal shows on the **Meals** page with its foods. When you disable it again,
+Nocturne removes those carb entries.
+
+A loop or a follower app that reads treatments from Nocturne does not get these carbs. To send them,
+also enable **Send Google Health meals to my loop**. Then the loop gets the carbs of a food only when
+Nocturne imports the food within 30 minutes of the time that you ate it. Nocturne keeps the carbs of
+a food that you record later, or for a time in the future, out of what the loop reads. If you change
+or delete a food in Google Health after a loop got it, Nocturne removes it from what the loop reads.
+If you also enter the carbs of a meal in your loop, the loop can count that meal two times. When you
+disable **Send Google Health meals to my loop**, Nocturne removes the foods that a loop got from what
+the loop reads. Their carbs still count in Nocturne.
+
+If Google Health holds a food or a drink in a form that Nocturne cannot read, the sync does not add
+it. A copy from an earlier sync stays.
+
+Fluid intake shows as dots on the glucose chart, and in reports as **Fluid intake**, with a total
+for each day.
+
 <Callout type="info" title="Google Health is not enabled on this server">
 
   If Nocturne says your operator has not enabled Google Health, the server has no Google client
@@ -38,8 +65,8 @@ Access is read-only: Nocturne never writes to Google Health.
 ### Disconnecting and deleting
 
 **Disconnect** stops syncing and revokes Nocturne's access in Google. If the same Google account
-is still connected in another tenant on this server, Nocturne keeps that access so the other
-tenant keeps syncing. It is revoked when the last tenant disconnects. Data already imported stays
+is still connected in another site on this server, Nocturne keeps that access so the other
+site keeps syncing. It is revoked when the last site disconnects. Data already imported stays
 in Nocturne. Once disconnected, **Delete imported Google Health data** removes everything that
 came from Google Health. Your data in Google is not touched.
 
@@ -61,7 +88,7 @@ This part is for the person who runs the Nocturne server. If you self-host Noctu
 https://nocturne.example.com/api/v4/google-health/oauth/callback
 ```
 
-Every tenant uses that same address. Nocturne sends each person back to their own subdomain
+Every site uses that same address. Nocturne sends each person back to their own subdomain
 afterwards.
 
 5. Copy the **Client ID** and **Client secret**.
@@ -81,9 +108,10 @@ The change applies to new requests and sync jobs at once. You do not have to res
 The **Connect Google Health** button then appears for everyone on the server. Each person still
 authorizes their own Google account and controls consent in Google.
 
-To keep a stored value, leave its field blank when you save. Nocturne encrypts the client secret
-on the server and never sends it back to the browser. Only instance administrators can see or
-change this card. Tenant owners and administrators cannot.
+The card shows the saved client ID and callback URL. Leave the **Client secret** field blank to keep
+the saved secret. If you clear the callback URL, Nocturne fills it in from `BASE_DOMAIN` again.
+Nocturne encrypts the client secret on the server and never sends it back to the browser. Only
+instance administrators can see or change this card. Site owners and administrators cannot.
 
 If you turn Google Health off or remove the card's settings, connections and syncing stop.
 Imported data is kept.

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -30,6 +31,7 @@ public class TotpServiceTests : IDisposable
     private readonly IDataProtectionProvider _dataProtectionProvider;
     private readonly StepUpCodeAttempts _attempts = new(TimeProvider.System);
     private readonly Guid _subjectId = Guid.CreateVersion7();
+    private static readonly SignInFactor Primary = new SignInFactor.Passkey(Guid.CreateVersion7());
     private const string TestUsername = "testuser";
 
     public TotpServiceTests()
@@ -103,7 +105,7 @@ public class TotpServiceTests : IDisposable
         // from the base32 secret. Instead, use the challenge token flow end-to-end.
         var code = GenerateValidCode(setup.Base32Secret);
 
-        var result = await service.CompleteSetupAsync(code, "My Authenticator", setup.ChallengeToken);
+        var result = await service.CompleteSetupAsync(code, "My Authenticator", setup.ChallengeToken, _subjectId);
 
         result.SubjectId.Should().Be(_subjectId);
         result.CredentialId.Should().NotBeEmpty();
@@ -121,7 +123,7 @@ public class TotpServiceTests : IDisposable
         var service = CreateService();
         var setup = await service.GenerateSetupAsync(_subjectId, TestUsername);
 
-        var act = () => service.CompleteSetupAsync("000000", "Label", setup.ChallengeToken);
+        var act = () => service.CompleteSetupAsync("000000", "Label", setup.ChallengeToken, _subjectId);
 
         (await act.Should().ThrowAsync<TotpSetupException>())
             .Which.Failure.Should().Be(TotpSetupFailure.InvalidCode);
@@ -133,10 +135,30 @@ public class TotpServiceTests : IDisposable
     {
         var service = CreateService();
 
-        var act = () => service.CompleteSetupAsync("123456", "Label", "tampered-token");
+        var act = () => service.CompleteSetupAsync("123456", "Label", "tampered-token", _subjectId);
 
         (await act.Should().ThrowAsync<TotpSetupException>())
             .Which.Failure.Should().Be(TotpSetupFailure.ChallengeUnreadable);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Category", "Unit")]
+    public async Task CompleteSetupAsync_AcceptsAChallengeOnlyFromTheSubjectItWasMadeFor(bool codeMatches)
+    {
+        var service = CreateService();
+        SeedSubject(TestUsername, _subjectId);
+        var other = SeedSubject("otheruser");
+        var setup = await service.GenerateSetupAsync(_subjectId, TestUsername);
+        var code = codeMatches ? GenerateValidCode(setup.Base32Secret) : "not-a-code";
+
+        var act = () => service.CompleteSetupAsync(code, "Label", setup.ChallengeToken, expectedSubjectId: other.Id);
+
+        (await act.Should().ThrowAsync<TotpSetupException>())
+            .Which.Failure.Should().Be(TotpSetupFailure.ChallengeUnreadable);
+        (await _dbContext.TotpCredentials.AsNoTracking().AnyAsync()).Should().BeFalse();
+        (await _dbContext.AuthAuditLog.AsNoTracking().AnyAsync()).Should().BeFalse();
     }
 
     /// <summary>
@@ -170,7 +192,7 @@ public class TotpServiceTests : IDisposable
 
         // A code the verifier accepts, so the expiry is the only thing that can refuse.
         var code = TotpHelper.ComputeTotp(secret, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
-        var act = () => service.CompleteSetupAsync(code, "Label", challenge);
+        var act = () => service.CompleteSetupAsync(code, "Label", challenge, _subjectId);
 
         if (expectRefusal)
         {
@@ -200,7 +222,7 @@ public class TotpServiceTests : IDisposable
 
         var code = TotpHelper.ComputeTotp(secret, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
 
-        var result = await service.VerifyStepUpAsync(await service.CreateStepUpTokenAsync(subject.Id, null, false), code);
+        var result = await service.VerifyStepUpAsync(await service.CreateStepUpTokenAsync(subject.Id, null, false, Primary), code);
 
         result.Should().NotBeNull();
         result!.SubjectId.Should().Be(subject.Id);
@@ -223,7 +245,7 @@ public class TotpServiceTests : IDisposable
         var code = TotpHelper.ComputeTotp(secret, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
 
         var result = await service.VerifyStepUpAsync(
-            await service.CreateStepUpTokenAsync(subject.Id, tenantId, admittedByInvite), code);
+            await service.CreateStepUpTokenAsync(subject.Id, tenantId, admittedByInvite, Primary), code);
 
         result!.TenantId.Should().Be(tenantId);
         result.AdmittedByInvite.Should().Be(admittedByInvite);
@@ -261,7 +283,7 @@ public class TotpServiceTests : IDisposable
         var code = TotpHelper.ComputeTotp(secret, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
 
         var result = await service.VerifyStepUpAsync(
-            await service.CreateStepUpTokenAsync(otherSubject.Id, null, false), code);
+            await service.CreateStepUpTokenAsync(otherSubject.Id, null, false, Primary), code);
 
         result.Should().BeNull("the step-up token names the account, so a code cannot be replayed onto another");
     }
@@ -276,7 +298,7 @@ public class TotpServiceTests : IDisposable
     {
         var service = CreateService();
 
-        var act = () => service.CreateStepUpTokenAsync(Guid.CreateVersion7(), null, false);
+        var act = () => service.CreateStepUpTokenAsync(Guid.CreateVersion7(), null, false, Primary);
 
         await act.Should().ThrowAsync<DbUpdateException>();
     }
@@ -291,7 +313,7 @@ public class TotpServiceTests : IDisposable
         var subject = SeedSubject(TestUsername);
         SeedCredential(subject.Id, secret, "Test TOTP");
 
-        var stepUpToken = await service.CreateStepUpTokenAsync(subject.Id, null, false);
+        var stepUpToken = await service.CreateStepUpTokenAsync(subject.Id, null, false, Primary);
         await _dbContext.Subjects.Where(s => s.Id == subject.Id)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.IsActive, false));
 
@@ -311,7 +333,7 @@ public class TotpServiceTests : IDisposable
         var subject = SeedSubject(TestUsername);
         SeedCredential(subject.Id, secret, "Test TOTP");
 
-        var result = await service.VerifyStepUpAsync(await service.CreateStepUpTokenAsync(subject.Id, null, false), "000000");
+        var result = await service.VerifyStepUpAsync(await service.CreateStepUpTokenAsync(subject.Id, null, false, Primary), "000000");
 
         result.Should().BeNull();
     }
@@ -330,7 +352,7 @@ public class TotpServiceTests : IDisposable
         credential.LastUsedStep.Should().BeNull();
 
         var code = TotpHelper.ComputeTotp(secret, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
-        await service.VerifyStepUpAsync(await service.CreateStepUpTokenAsync(subject.Id, null, false), code);
+        await service.VerifyStepUpAsync(await service.CreateStepUpTokenAsync(subject.Id, null, false, Primary), code);
 
         var updated = await _dbContext.TotpCredentials.AsNoTracking().FirstAsync(c => c.Id == credential.Id);
         updated.LastUsedAt.Should().NotBeNull();
@@ -349,7 +371,7 @@ public class TotpServiceTests : IDisposable
 
         var code = TotpHelper.ComputeTotp(secret, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
 
-        var first = await service.VerifyStepUpAsync(await service.CreateStepUpTokenAsync(subject.Id, null, false), code);
+        var first = await service.VerifyStepUpAsync(await service.CreateStepUpTokenAsync(subject.Id, null, false, Primary), code);
         first.Should().NotBeNull();
 
         var consumedStep = (await _dbContext.TotpCredentials.AsNoTracking()
@@ -362,7 +384,7 @@ public class TotpServiceTests : IDisposable
         stillMatchedStep.Should().Be(consumedStep!.Value);
 
         // Same code, still inside the ±1 step acceptance window, fresh step-up token.
-        var freshToken = await service.CreateStepUpTokenAsync(subject.Id, null, false);
+        var freshToken = await service.CreateStepUpTokenAsync(subject.Id, null, false, Primary);
         var second = await service.VerifyStepUpAsync(freshToken, code);
 
         second.Should().BeNull("a code is consumed on first use, not valid for the whole window");
@@ -389,7 +411,7 @@ public class TotpServiceTests : IDisposable
         var subject = SeedSubject(TestUsername);
         var credential = SeedCredential(subject.Id, secret, "Test TOTP");
 
-        var stepUpToken = await service.CreateStepUpTokenAsync(subject.Id, null, false);
+        var stepUpToken = await service.CreateStepUpTokenAsync(subject.Id, null, false, Primary);
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
         var first = await service.VerifyStepUpAsync(
@@ -425,7 +447,7 @@ public class TotpServiceTests : IDisposable
         SeedCredential(subject.Id, secret, "Test TOTP");
 
         var code = TotpHelper.ComputeTotp(secret, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
-        await service.VerifyStepUpAsync(await service.CreateStepUpTokenAsync(subject.Id, null, false), code);
+        await service.VerifyStepUpAsync(await service.CreateStepUpTokenAsync(subject.Id, null, false, Primary), code);
 
         var row = await _dbContext.TotpStepUpTokens.AsNoTracking()
             .SingleAsync(t => t.SubjectId == subject.Id);
@@ -446,7 +468,7 @@ public class TotpServiceTests : IDisposable
         var subject = SeedSubject(TestUsername);
         SeedCredential(subject.Id, secret, "Test TOTP");
 
-        var stepUpToken = await service.CreateStepUpTokenAsync(subject.Id, null, false);
+        var stepUpToken = await service.CreateStepUpTokenAsync(subject.Id, null, false, Primary);
 
         (await service.VerifyStepUpAsync(stepUpToken, "000000")).Should().BeNull();
 
@@ -466,7 +488,7 @@ public class TotpServiceTests : IDisposable
         var subject = SeedSubject(TestUsername);
         SeedCredential(subject.Id, secret, "Test TOTP");
 
-        var stepUpToken = await service.CreateStepUpTokenAsync(subject.Id, null, false);
+        var stepUpToken = await service.CreateStepUpTokenAsync(subject.Id, null, false, Primary);
         for (var i = 0; i < StepUpCodeAttempts.WrongCodesPerToken; i++)
             (await service.VerifyStepUpAsync(stepUpToken, "000000")).Should().BeNull();
 
@@ -489,12 +511,12 @@ public class TotpServiceTests : IDisposable
 
         for (var sent = 0; sent < StepUpCodeAttempts.WrongCodesPerMember;)
         {
-            var stepUpToken = await service.CreateStepUpTokenAsync(subject.Id, null, false);
+            var stepUpToken = await service.CreateStepUpTokenAsync(subject.Id, null, false, Primary);
             for (var i = 0; i < StepUpCodeAttempts.WrongCodesPerToken - 1 && sent < StepUpCodeAttempts.WrongCodesPerMember; i++, sent++)
                 (await service.VerifyStepUpAsync(stepUpToken, "000000")).Should().BeNull();
         }
 
-        var fresh = await service.CreateStepUpTokenAsync(subject.Id, null, false);
+        var fresh = await service.CreateStepUpTokenAsync(subject.Id, null, false, Primary);
         var code = TotpHelper.ComputeTotp(secret, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         var act = () => service.VerifyStepUpAsync(fresh, code);
 
@@ -517,7 +539,7 @@ public class TotpServiceTests : IDisposable
         var subject = SeedSubject(TestUsername);
         SeedCredential(subject.Id, secret, "Test TOTP");
 
-        var stepUpToken = await service.CreateStepUpTokenAsync(subject.Id, null, false);
+        var stepUpToken = await service.CreateStepUpTokenAsync(subject.Id, null, false, Primary);
         await _dbContext.TotpStepUpTokens.Where(t => t.SubjectId == subject.Id).ExecuteDeleteAsync();
 
         var code = TotpHelper.ComputeTotp(secret, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
@@ -536,7 +558,7 @@ public class TotpServiceTests : IDisposable
         var subject = SeedSubject(TestUsername);
         SeedCredential(subject.Id, secret, "Test TOTP");
 
-        var stepUpToken = await service.CreateStepUpTokenAsync(subject.Id, null, false);
+        var stepUpToken = await service.CreateStepUpTokenAsync(subject.Id, null, false, Primary);
         await _dbContext.TotpStepUpTokens
             .Where(t => t.SubjectId == subject.Id)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.ExpiresAt, DateTime.UtcNow.AddMinutes(-1)));
@@ -565,7 +587,7 @@ public class TotpServiceTests : IDisposable
         var subject = SeedSubject(TestUsername);
         SeedCredential(subject.Id, secret, "Test TOTP");
 
-        await service.CreateStepUpTokenAsync(subject.Id, null, false);
+        await service.CreateStepUpTokenAsync(subject.Id, null, false, Primary);
         var row = await _dbContext.TotpStepUpTokens.AsNoTracking()
             .SingleAsync(t => t.SubjectId == subject.Id);
 
@@ -584,6 +606,44 @@ public class TotpServiceTests : IDisposable
             .ConsumedAt.Should().BeNull("a token the step-up protector cannot read never reaches the row");
     }
 
+    public static TheoryData<SignInFactor> PrimaryFactors => new(
+        new SignInFactor.Passkey(Guid.CreateVersion7()), new SignInFactor.OidcIdentity(Guid.CreateVersion7()));
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [MemberData(nameof(PrimaryFactors))]
+    public async Task VerifyStepUpAsync_NamesThePrimaryFactorOfTheTokenAndTheAuthenticatorOfTheCode(SignInFactor primary)
+    {
+        var service = CreateService();
+        var secret = TotpHelper.GenerateSecret();
+        SeedCredential(_subjectId, TotpHelper.GenerateSecret(), "Tablet");
+        var phone = SeedCredential(_subjectId, secret, "Phone");
+        SeedCredential(_subjectId, TotpHelper.GenerateSecret(), "Spare");
+
+        var result = await service.VerifyStepUpAsync(
+            await service.CreateStepUpTokenAsync(_subjectId, null, false, primary),
+            TotpHelper.ComputeTotp(secret, DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
+
+        result!.Primary.Should().Be(primary);
+        result.AuthenticatorId.Should().Be(phone.Id);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task VerifyStepUpAsync_RefusesATokenThatNamesNoPrimaryFactor()
+    {
+        var service = CreateService();
+        var secret = TotpHelper.GenerateSecret();
+        SeedCredential(_subjectId, secret, "Phone");
+        await service.CreateStepUpTokenAsync(_subjectId, null, false, Primary);
+        var row = await _dbContext.TotpStepUpTokens.AsNoTracking().SingleAsync();
+        var token = _dataProtectionProvider.CreateProtector("Nocturne.Totp.StepUp")
+            .Protect(JsonSerializer.Serialize(new { TokenId = row.Id, row.ExpiresAt }));
+
+        (await service.VerifyStepUpAsync(token, TotpHelper.ComputeTotp(secret, DateTimeOffset.UtcNow.ToUnixTimeSeconds())))
+            .Should().BeNull();
+    }
+
     [Fact]
     [Trait("Category", "Unit")]
     public async Task CompleteSetupAsync_ConsumesTheCodeThatProvedSetup()
@@ -593,9 +653,9 @@ public class TotpServiceTests : IDisposable
         var setup = await service.GenerateSetupAsync(_subjectId, TestUsername);
         var code = GenerateValidCode(setup.Base32Secret);
 
-        var created = await service.CompleteSetupAsync(code, "My Authenticator", setup.ChallengeToken);
+        var created = await service.CompleteSetupAsync(code, "My Authenticator", setup.ChallengeToken, _subjectId);
 
-        var result = await service.VerifyStepUpAsync(await service.CreateStepUpTokenAsync(_subjectId, null, false), code);
+        var result = await service.VerifyStepUpAsync(await service.CreateStepUpTokenAsync(_subjectId, null, false, Primary), code);
 
         result.Should().BeNull("the setup code is recorded as consumed, so it cannot also sign in");
         var entity = await _dbContext.TotpCredentials.AsNoTracking().FirstAsync(c => c.Id == created.CredentialId);
@@ -648,7 +708,7 @@ public class TotpServiceTests : IDisposable
     public async Task SecondFactor_WithNoAuthenticator_IsNotEnrolled()
     {
         SeedSubject(TestUsername, _subjectId);
-        var grant = await CreateTrustedDevices().TrustAsync(_subjectId, null, null);
+        var grant = await TrustADeviceAsync(_subjectId);
 
         var requirement = await CreateService().GetSecondFactorRequirementAsync(_subjectId, grant!.Token);
 
@@ -673,7 +733,7 @@ public class TotpServiceTests : IDisposable
     public async Task SecondFactor_FromATrustedDevice_IsSatisfied()
     {
         SeedCredential(_subjectId, TotpHelper.GenerateSecret(), "Phone");
-        var grant = await CreateTrustedDevices().TrustAsync(_subjectId, null, null);
+        var grant = await TrustADeviceAsync(_subjectId);
 
         var requirement = await CreateService().GetSecondFactorRequirementAsync(_subjectId, grant!.Token);
 
@@ -686,7 +746,7 @@ public class TotpServiceTests : IDisposable
     {
         SeedCredential(_subjectId, TotpHelper.GenerateSecret(), "Phone");
         var other = SeedSubject("erik");
-        var grant = await CreateTrustedDevices().TrustAsync(other.Id, null, null);
+        var grant = await TrustADeviceAsync(other.Id);
 
         var requirement = await CreateService().GetSecondFactorRequirementAsync(_subjectId, grant!.Token);
 
@@ -703,7 +763,7 @@ public class TotpServiceTests : IDisposable
     {
         var removed = SeedCredential(_subjectId, TotpHelper.GenerateSecret(), "Lost phone");
         SeedCredential(_subjectId, TotpHelper.GenerateSecret(), "Tablet");
-        var grant = await CreateTrustedDevices().TrustAsync(_subjectId, null, null);
+        var grant = await TrustADeviceAsync(_subjectId);
         var service = CreateService();
 
         await service.RemoveCredentialAsync(removed.Id, _subjectId);
@@ -758,14 +818,31 @@ public class TotpServiceTests : IDisposable
     private TotpService CreateService()
     {
         var contexts = _dbContext.AsFactory();
-        return new TotpService(contexts, new TotpCredentialRepository(contexts), new SubjectRepository(contexts, AccountLinkRoutes.Off), CreateTrustedDevices(), _attempts, _dataProtectionProvider, NullLogger<TotpService>.Instance);
+        return new TotpService(contexts, new TotpCredentialRepository(contexts), new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System), CreateTrustedDevices(), _attempts, _dataProtectionProvider, NullLogger<TotpService>.Instance);
     }
 
     private TrustedDeviceService CreateTrustedDevices() => new(
         new TrustedDeviceRepository(_dbContext.AsFactory()),
+        Mock.Of<IJwtService>(j => j.HashRefreshToken(It.IsAny<string>()) == "session"),
         Options.Create(new OidcOptions()),
         TimeProvider.System,
         NullLogger<TrustedDeviceService>.Instance);
+
+    /// <summary>Stores a trusted device, whatever the subject holds, and returns the token its cookie would carry.</summary>
+    private async Task<TrustedDeviceGrant?> TrustADeviceAsync(Guid subjectId)
+    {
+        var device = new TrustedDeviceEntity
+        {
+            Id = Guid.CreateVersion7(),
+            SubjectId = subjectId,
+            TokenHash = TrustedDeviceService.HashToken($"device-of-{subjectId:N}"),
+            CreatedAt = DateTime.UtcNow,
+            ExpiresAt = DateTime.UtcNow.AddDays(30),
+        };
+        _dbContext.TrustedDevices.Add(device);
+        await _dbContext.SaveChangesAsync();
+        return new TrustedDeviceGrant(device.Id, $"device-of-{subjectId:N}", device.ExpiresAt);
+    }
 
     private SubjectEntity SeedSubject(string username, Guid? subjectId = null)
     {

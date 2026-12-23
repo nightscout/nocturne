@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { typedPercent } from "#lib/utils/formatting.js";
   import { resolve } from "$app/paths";
   import Import from "@lucide/svelte/icons/import";
   import { Banner } from "#lib/components/ui/banner/index.js";
@@ -16,7 +17,7 @@
     <div class="flex items-center gap-2" data-testid="import-in-background-banner">
       <Import class="h-4 w-4 shrink-0" />
       <span>
-        Importing history from Nightscout: {percent}%
+        Importing history from Nightscout: {typedPercent(percent)}
         {#if status.estimatedTimeRemaining}
           &middot; <TimeRemaining remaining={status.estimatedTimeRemaining} />
         {/if}

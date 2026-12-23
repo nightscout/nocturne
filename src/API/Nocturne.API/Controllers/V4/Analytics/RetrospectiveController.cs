@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
@@ -162,6 +163,7 @@ public class RetrospectiveController : ControllerBase
                 Bolus = iobResult.BolusIob,
                 Basal = iobResult.BasalIob,
                 Activity = iobResult.Activity,
+                ExtendedBolusCountedWhole = iobResult.ExtendedBolusCountedWhole,
                 Source = iobResult.Source
             },
             Cob = cobResult is null ? null : new CobData
@@ -189,7 +191,6 @@ public class RetrospectiveController : ControllerBase
     /// <response code="400">If parameters are invalid</response>
     /// <response code="500">If there was an internal server error</response>
     [HttpGet("timeline")]
-    [RemoteQuery]
     [RequireScope(Scope.GlucoseRead, Scope.TreatmentsRead)]
     [ProducesResponseType(typeof(RetrospectiveTimelineResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -197,17 +198,13 @@ public class RetrospectiveController : ControllerBase
     [ErrorEnvelope]
     public async Task<ActionResult<RetrospectiveTimelineResponse>> GetRetrospectiveTimeline(
         [FromQuery] string date,
-        [FromQuery] int intervalMinutes = 5,
+        [FromQuery, Range(AnalyticsIntervalBounds.MinMinutes, AnalyticsIntervalBounds.MaxMinutes)] int intervalMinutes = 5,
         CancellationToken cancellationToken = default
     )
     {
         if (string.IsNullOrEmpty(date) || !UploaderTimestamp.TryParse(date, out var parsedDate))
         {
             return this.BadRequestProblem("Date parameter must be in YYYY-MM-DD format");
-        }
-        if (intervalMinutes < 1 || intervalMinutes > 60)
-        {
-            return this.BadRequestProblem("Interval must be between 1 and 60 minutes");
         }
         // Calculate day boundaries
         var dayStart = new DateTimeOffset(parsedDate.Year, parsedDate.Month, parsedDate.Day, 0, 0, 0, TimeSpan.Zero);
@@ -274,7 +271,6 @@ public class RetrospectiveController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Basal rate timeline for the day</returns>
     [HttpGet("basal-timeline")]
-    [RemoteQuery]
     [RequireScope(Scope.TreatmentsRead)]
     [ProducesResponseType(typeof(BasalTimelineResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -282,7 +278,7 @@ public class RetrospectiveController : ControllerBase
     [ErrorEnvelope]
     public async Task<ActionResult<BasalTimelineResponse>> GetBasalTimeline(
         [FromQuery] string date,
-        [FromQuery] int intervalMinutes = 5,
+        [FromQuery, Range(AnalyticsIntervalBounds.MinMinutes, AnalyticsIntervalBounds.MaxMinutes)] int intervalMinutes = 5,
         CancellationToken cancellationToken = default
     )
     {
@@ -428,15 +424,15 @@ public class RetrospectiveController : ControllerBase
 
     /// <summary>
     /// The temp basal in force at <paramref name="targetTime"/>, else <paramref name="scheduledRateAt"/>;
-    /// null when neither gives a rate.
+    /// null when neither gives a rate, or when the rate of that temp basal is unknown.
     /// </summary>
     private static BasalData? GetBasalRateAtTime(
         List<TempBasal> tempBasals, long targetTime, Func<long, double?> scheduledRateAt)
     {
         foreach (var tb in tempBasals.Where(tb => tb.EndMills is not null))
         {
-            if (targetTime >= tb.StartMills && targetTime < tb.EndMills && tb.Rate is { } rate)
-                return new BasalData { Rate = rate, IsTemp = true };
+            if (targetTime >= tb.StartMills && targetTime < tb.EndMills)
+                return tb.DeliveredRate() is { } rate ? new BasalData { Rate = rate, IsTemp = true } : null;
         }
         return scheduledRateAt(targetTime) is { } scheduled
             ? new BasalData { Rate = scheduled, IsTemp = false }
@@ -468,6 +464,9 @@ public class IobData
     /// <summary>The net basal part of <see cref="Total"/>; null when no temp basal delivered, or a device reported the total without it.</summary>
     public double? Basal { get; set; }
     public double? Activity { get; set; }
+
+    /// <inheritdoc cref="Nocturne.Core.Models.Widget.V4OnBoardDetail.ExtendedBolusCountedWhole"/>
+    public bool ExtendedBolusCountedWhole { get; set; }
     public string? Source { get; set; }
 }
 /// <summary>

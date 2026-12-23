@@ -12,6 +12,7 @@
     Circle,
   } from "layerchart";
   import { scaleTime, scaleLinear, scaleLog, type ScaleContinuousNumeric } from "d3-scale";
+  import { onMount } from "svelte";
   import { tv } from "tailwind-variants";
   import { curveMonotoneX } from "d3";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
@@ -25,24 +26,27 @@
   import {
     distinctRangeStops,
     getGlucoseColor,
+    glucoseColoring,
     isDrawn,
-    loneRunPoints,
-    withRunBreaks,
+    glucoseMarks,
+    type ForecastLinePoint,
     type GlucoseThresholds,
   } from "@nocturne/charts/core";
   import { glucoseRangePalette } from "#lib/stores/appearance-store.svelte.js";
-  import { lineStopsFor, fillStopsFor, AreaMode, type LineColorMode } from "@nocturne/charts/core";
+  import { afterHydration, isHydrated } from "#lib/utils/after-hydration.js";
+  import {
+    AreaMode,
+    drawnAreaMode,
+    fillStopsFor,
+    lineStopsFor,
+    type LineColorMode,
+  } from "@nocturne/charts/core";
 
   interface GlucosePoint {
     time: Date;
     sgv: number;
     color: string;
     startsRun?: boolean;
-  }
-
-  interface PredictionPoint {
-    time: Date;
-    value: number;
   }
 
   interface Props {
@@ -58,10 +62,8 @@
     expanded?: boolean;
     /** Callback when selection changes */
     onSelectionChange?: (xDomain: [Date, Date] | null) => void;
-    /** Prediction data to display */
-    predictionData?: PredictionPoint[] | null;
-    /** Whether to show predictions */
-    showPredictions?: boolean;
+    /** The forecast's lines, as `drawnForecast` gives them. */
+    forecast?: readonly ForecastLinePoint[][];
     /**
      * Whether the main chart is zoomed by a brush. Governs the reset button; when omitted, any
      * selection narrower than the full domain counts.
@@ -72,8 +74,9 @@
      * `top` must hold the range label: 18px plus a gap.
      */
     padding?: { left: number; right: number; top: number; bottom: number };
+    /** Null while they are not known: the readings then draw in one neutral colour. */
+    thresholds: GlucoseThresholds | null;
     /** Mirrors the main chart's glucose line style. */
-    thresholds: GlucoseThresholds;
     lineColorMode?: LineColorMode;
     lineColor?: string;
     areaMode?: AreaMode;
@@ -93,8 +96,7 @@
     yDomain,
     expanded = $bindable(true),
     onSelectionChange,
-    predictionData = null,
-    showPredictions = false,
+    forecast = [],
     isZoomed,
     padding = { left: 48, right: 48, top: 20, bottom: 20 },
     thresholds,
@@ -105,8 +107,12 @@
     variant = "default",
   }: Props = $props();
 
-  const lineData = $derived(withRunBreaks(data));
-  const loneRuns = $derived(loneRunPoints(data));
+  // The server draws nothing here without a width, so the strip can wait until the page is live.
+  let drawn = $state(isHydrated());
+  onMount(() => (drawn ? undefined : afterHydration(() => (drawn = true))));
+
+  const line = $derived(glucoseColoring({ mode: lineColorMode, color: lineColor }, thresholds));
+  const marks = $derived(glucoseMarks(data, false));
 
   const nightscout = $derived(variant === "nightscout");
   const yScale = $derived<ScaleContinuousNumeric<number, number>>(
@@ -208,172 +214,184 @@
   {#if expanded}
     <!-- Tall enough for the range label to sit in the top gutter above the plot. -->
     <div class={styles.plot()}>
-      <Chart
-        {data}
-        x={(d: GlucosePoint) => d.time}
-        y="sgv"
-        xScale={scaleTime()}
-        xDomain={[fullXDomain[0], fullXDomain[1]]}
-        {yScale}
-        yDomain={nightscout ? NIGHTSCOUT_CONTEXT_DOMAIN : yDomain}
-        {padding}
-      >
-        {#snippet children({ context })}
-          {@const lineStops = lineStopsFor(
-            lineColorMode,
-            thresholds,
-            context.yScale,
-            context.height,
-            distinctRangeStops(glucoseRangePalette.current, thresholds)
-          )}
-          {@const fillStops = fillStopsFor(areaMode, lineStops, lineColor, areaOpacity)}
-          <Svg>
-            {#if nightscout}
-              {#each [thresholds.high, thresholds.low] as level (level)}
-                <line
-                  x1={0}
-                  x2={context.width}
-                  y1={context.yScale(level)}
-                  y2={context.yScale(level)}
-                  class="stroke-(--ns-rule-target)"
-                  stroke-dasharray="3,3"
-                  shape-rendering="crispEdges"
-                />
-              {/each}
-              <ChartClipPath>
-                <Circle
-                  {data}
-                  key={(d) => d.time.getTime()}
-                  cx={(d) => d.time}
-                  cy={(d) => d.sgv}
-                  r={2}
-                  fill={(d) => getGlucoseColor(d.sgv, thresholds)}
-                  fillOpacity={(d) => (inSelection(d) ? 1 : 0.5)}
-                />
-              </ChartClipPath>
-            {:else}
-              <ChartClipPath>
-                {#if fillStops}
-                  <LinearGradient
-                    stops={fillStops}
-                    units="userSpaceOnUse"
-                    vertical
-                    y1="0"
-                    y2={String(context.height)}
-                  >
-                    {#snippet children({ gradient })}
-                      <Area
-                        data={lineData}
-                        defined={isDrawn}
-                        x={(d: GlucosePoint) => d.time}
-                        y="sgv"
-                        y0={() => yDomain[0]}
-                        curve={curveMonotoneX}
-                        fill={gradient}
-                      />
-                    {/snippet}
-                  </LinearGradient>
-                {/if}
-
-                {#if lineStops}
-                  <LinearGradient
-                    stops={lineStops}
-                    units="userSpaceOnUse"
-                    vertical
-                    y1="0"
-                    y2={String(context.height)}
-                  >
-                    {#snippet children({ gradient })}
-                      <Spline
-                        data={lineData}
-                        defined={isDrawn}
-                        x={(d: GlucosePoint) => d.time}
-                        y="sgv"
-                        curve={curveMonotoneX}
-                        stroke={gradient}
-                        class="stroke-1 fill-none"
-                      />
-                    {/snippet}
-                  </LinearGradient>
-                {:else}
-                  <Spline
-                    data={lineData}
-                    defined={isDrawn}
-                    x={(d: GlucosePoint) => d.time}
-                    y="sgv"
-                    curve={curveMonotoneX}
-                    stroke={lineColor}
-                    class="stroke-1 fill-none"
+      {#if drawn}
+        <Chart
+          {data}
+          x={(d: GlucosePoint) => d.time}
+          y="sgv"
+          xScale={scaleTime()}
+          xDomain={[fullXDomain[0], fullXDomain[1]]}
+          {yScale}
+          yDomain={nightscout ? NIGHTSCOUT_CONTEXT_DOMAIN : yDomain}
+          {padding}
+        >
+          {#snippet children({ context })}
+            {@const lineStops = lineStopsFor(
+              line.mode,
+              thresholds,
+              context.yScale,
+              context.height,
+              distinctRangeStops(glucoseRangePalette.current, thresholds)
+            )}
+            {@const fillStops = fillStopsFor(
+              drawnAreaMode(areaMode, thresholds),
+              lineStops,
+              line.color,
+              areaOpacity
+            )}
+            <Svg>
+              {#if nightscout}
+                {#each thresholds ? [thresholds.high, thresholds.low] : [] as level (level)}
+                  <line
+                    x1={0}
+                    x2={context.width}
+                    y1={context.yScale(level)}
+                    y2={context.yScale(level)}
+                    class="stroke-(--ns-rule-target)"
+                    stroke-dasharray="3,3"
+                    shape-rendering="crispEdges"
                   />
-                {/if}
-
-                {#if loneRuns.length > 0}
+                {/each}
+                <ChartClipPath>
                   <Circle
-                    data={loneRuns}
+                    {data}
                     key={(d) => d.time.getTime()}
                     cx={(d) => d.time}
                     cy={(d) => d.sgv}
-                    r={1.5}
+                    r={2}
                     fill={(d) => getGlucoseColor(d.sgv, thresholds)}
+                    fillOpacity={(d) => (inSelection(d) ? 1 : 0.5)}
                   />
-                {/if}
+                </ChartClipPath>
+              {:else}
+                <ChartClipPath>
+                  {#if fillStops}
+                    <LinearGradient
+                      stops={fillStops}
+                      units="userSpaceOnUse"
+                      vertical
+                      y1="0"
+                      y2={String(context.height)}
+                    >
+                      {#snippet children({ gradient })}
+                        <Area
+                          data={marks.line}
+                          defined={isDrawn}
+                          x={(d: GlucosePoint) => d.time}
+                          y="sgv"
+                          y0={() => yDomain[0]}
+                          curve={curveMonotoneX}
+                          fill={gradient}
+                        />
+                      {/snippet}
+                    </LinearGradient>
+                  {/if}
 
-                <!-- Prediction line -->
-                {#if showPredictions && predictionData && predictionData.length > 0}
-                  <Spline
-                    data={predictionData}
-                    x={(d: PredictionPoint) => d.time}
-                    y={(d: PredictionPoint) => d.value}
-                    curve={curveMonotoneX}
-                    class="stroke-primary/60 stroke-1 fill-none"
-                    stroke-dasharray="3,3"
-                  />
-                {/if}
-              </ChartClipPath>
-            {/if}
-            <!-- X axis -->
-            <Axis
-              placement="bottom"
-              ticks={nightscout ? 6 : 4}
-              format={(v) =>
-                nightscout ? nightscoutTickLabel(v) : v instanceof Date ? time(v) : String(v)}
-              tickOcclusion={nightscout}
-              tickLabelProps={nightscout
-                ? { class: styles.axisLabel(), fontSize: 16 }
-                : { class: styles.axisLabel() }}
-            />
-          </Svg>
+                  {#if lineStops}
+                    <LinearGradient
+                      stops={lineStops}
+                      units="userSpaceOnUse"
+                      vertical
+                      y1="0"
+                      y2={String(context.height)}
+                    >
+                      {#snippet children({ gradient })}
+                        <Spline
+                          data={marks.line}
+                          defined={isDrawn}
+                          x={(d: GlucosePoint) => d.time}
+                          y="sgv"
+                          curve={curveMonotoneX}
+                          stroke={gradient}
+                          class="stroke-1 fill-none"
+                        />
+                      {/snippet}
+                    </LinearGradient>
+                  {:else}
+                    <Spline
+                      data={marks.line}
+                      defined={isDrawn}
+                      x={(d: GlucosePoint) => d.time}
+                      y="sgv"
+                      curve={curveMonotoneX}
+                      stroke={line.color}
+                      class="stroke-1 fill-none"
+                    />
+                  {/if}
 
-          <!-- Brush context for selection -->
-          <BrushContext
-            axis="x"
-            x={selectedXDomain ?? fullXDomain}
-            onBrushEnd={handleBrush}
-            onChange={handleBrush}
-            classes={{ range: styles.range(), handle: styles.handle() }}
-          >
-            {#snippet children({ state: bc })}
-              <!-- One label for the selected range, centred over the brush.
-                     This snippet renders in a container anchored at the chart's
-                     outer corner, while bc.range is measured from the plot's,
-                     so add the padding back or the label lands a gutter to the
-                     left and above the strip. Clamped to stay inside the strip
-                     when the brush hugs an edge, as it does at "now". -->
-              {#if !nightscout && bc.active && bc.x?.[0] != null && bc.x?.[1] != null}
-                <div
-                  class="absolute text-2xs font-medium text-primary bg-background/90 px-1 py-0.5 rounded shadow-sm border border-border whitespace-nowrap pointer-events-none z-20 left-(--label-left) top-(--label-top) -translate-x-1/2"
-                  style:--label-left="clamp({RANGE_LABEL_HALF_WIDTH}px, {padding.left +
+                  {#if marks.dots.length > 0}
+                    <Circle
+                      data={marks.dots}
+                      key={(d) => d.time.getTime()}
+                      cx={(d) => d.time}
+                      cy={(d) => d.sgv}
+                      r={1.5}
+                      fill={(d) => getGlucoseColor(d.sgv, thresholds)}
+                    />
+                  {/if}
+
+                  <!-- Prediction line -->
+                  {#each forecast as curve, i (i)}
+                    {#if curve.length > 0}
+                      <Spline
+                        data={curve}
+                        x={(d: ForecastLinePoint) => d.time}
+                        y={(d: ForecastLinePoint) => d.sgv}
+                        curve={curveMonotoneX}
+                        class="stroke-primary/60 stroke-1 fill-none"
+                        stroke-dasharray="3,3"
+                      />
+                    {/if}
+                  {/each}
+                </ChartClipPath>
+              {/if}
+              <!-- X axis -->
+              <Axis
+                placement="bottom"
+                ticks={nightscout ? 6 : 4}
+                format={(v) =>
+                  nightscout ? nightscoutTickLabel(v) : v instanceof Date ? time(v) : String(v)
+                }
+                tickOcclusion={nightscout}
+                tickLabelProps={
+                  nightscout
+                    ? { class: styles.axisLabel(), fontSize: 16 }
+                    : { class: styles.axisLabel() }
+                }
+              />
+            </Svg>
+
+            <!-- Brush context for selection -->
+            <BrushContext
+              axis="x"
+              x={selectedXDomain ?? fullXDomain}
+              onBrushEnd={handleBrush}
+              onChange={handleBrush}
+              classes={{ range: styles.range(), handle: styles.handle() }}
+            >
+              {#snippet children({ state: bc })}
+                <!-- One label for the selected range, centred over the brush.
+                       This snippet renders in a container anchored at the chart's
+                       outer corner, while bc.range is measured from the plot's,
+                       so add the padding back or the label lands a gutter to the
+                       left and above the strip. Clamped to stay inside the strip
+                       when the brush hugs an edge, as it does at "now". -->
+                {#if !nightscout && bc.active && bc.x?.[0] != null && bc.x?.[1] != null}
+                  <div
+                    class="absolute text-2xs font-medium text-primary bg-background/90 px-1 py-0.5 rounded shadow-sm border border-border whitespace-nowrap pointer-events-none z-20 left-(--label-left) top-(--label-top) -translate-x-1/2"
+                    style:--label-left="clamp({RANGE_LABEL_HALF_WIDTH}px, {padding.left +
                     bc.range.x +
                     bc.range.width / 2}px, calc(100% - {RANGE_LABEL_HALF_WIDTH}px))"
-                  style:--label-top="{padding.top + bc.range.y - 18}px"
-                >
-                  {formatDateTime(new Date(bc.x[0]))} - {formatDateTime(new Date(bc.x[1]))}
-                </div>
-              {/if}
-            {/snippet}
-          </BrushContext>
-        {/snippet}
-      </Chart>
+                    style:--label-top="{padding.top + bc.range.y - 18}px"
+                  >
+                    {formatDateTime(new Date(bc.x[0]))} - {formatDateTime(new Date(bc.x[1]))}
+                  </div>
+                {/if}
+              {/snippet}
+            </BrushContext>
+          {/snippet}
+        </Chart>
+      {/if}
     </div>
 
     <!-- Selection info -->
@@ -386,7 +404,8 @@
           {formatDateTime(selectedXDomain[0])} - {formatDateTime(selectedXDomain[1])}
         </span>
         <span class="text-muted-foreground/70">
-          ({Math.round((selectedXDomain[1].getTime() - selectedXDomain[0].getTime()) / (1000 * 60))} min)
+          ({Math.round((selectedXDomain[1].getTime() - selectedXDomain[0].getTime()) / (1000 * 60))}
+          min)
         </span>
       </div>
     {/if}

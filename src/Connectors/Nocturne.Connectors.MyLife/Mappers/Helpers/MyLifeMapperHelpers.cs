@@ -1,20 +1,15 @@
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Nocturne.Connectors.MyLife.Configurations.Constants;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Models;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.MyLife.Mappers.Helpers;
 
 internal static class MyLifeMapperHelpers
 {
-    internal static bool TryParseDouble(string? value, out double result)
-    {
-        return double.TryParse(value, NumberStyles.Any, CultureInfo.InvariantCulture, out result);
-    }
-
     internal static DateTimeOffset FromInstantTicks(long ticks)
     {
         var milliseconds = ticks / 10_000;
@@ -87,7 +82,8 @@ internal static class MyLifeMapperHelpers
 
         try
         {
-            return JsonDocument.Parse(info).RootElement;
+            var root = JsonDocument.Parse(info).RootElement;
+            return root.ValueKind == JsonValueKind.Object ? root : null;
         }
         catch (JsonException)
         {
@@ -106,8 +102,8 @@ internal static class MyLifeMapperHelpers
 
         return element.ValueKind switch
         {
-            JsonValueKind.String => TryParseDouble(element.GetString(), out value),
-            JsonValueKind.Number => element.TryGetDouble(out value),
+            JsonValueKind.String => SourceNumber.TryParse(element.GetString(), out value),
+            JsonValueKind.Number => element.TryGetDouble(out value) && double.IsFinite(value),
             _ => false,
         };
     }
@@ -149,17 +145,31 @@ internal static class MyLifeMapperHelpers
             && suggested > 0;
     }
 
+    /// <summary>
+    ///     The carbs of a bolus, from the first of the names mylife gives them that holds a value. One
+    ///     that holds a text that is no number is unknown: a later name does not stand in for it.
+    /// </summary>
     internal static double? ResolveBolusCarbs(JsonElement? info)
     {
-        if (TryGetInfoDouble(info, MyLifeJsonKeys.CalcCarbs, out var carbs))
-            return carbs;
+        foreach (var name in BolusCarbNames)
+        {
+            if (TryGetInfoDouble(info, name, out var carbs))
+                return carbs;
 
-        if (TryGetInfoDouble(info, MyLifeJsonKeys.Carbs, out var carbsAlt))
-            return carbsAlt;
-
-        if (TryGetInfoDouble(info, MyLifeJsonKeys.CalcCarb, out var carbsSingle))
-            return carbsSingle;
+            if (HoldsText(info, name))
+                return null;
+        }
 
         return null;
     }
+
+    private static readonly string[] BolusCarbNames =
+        [MyLifeJsonKeys.CalcCarbs, MyLifeJsonKeys.Carbs, MyLifeJsonKeys.CalcCarb];
+
+    /// <summary>Whether the field holds a text, so that one no number can be read from is unknown and not absent.</summary>
+    internal static bool HoldsText(JsonElement? info, string name) =>
+        info is { } element
+        && element.TryGetProperty(name, out var value)
+        && value.ValueKind == JsonValueKind.String
+        && !string.IsNullOrWhiteSpace(value.GetString());
 }

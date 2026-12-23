@@ -51,8 +51,8 @@ public class LegacyIdTombstoneLookupPlanTests(RlsCompletenessFixture fx)
         AssertDeletedLookupAsync(
             "sensor_glucose", SensorGlucoseColumns, SensorGlucoseValues,
             (factory, ids) => new SensorGlucoseRepository(
-                    factory, new Mock<IDuplicateLinker>().Object, new Mock<IAuditContext>().Object,
-                    NullLogger<SensorGlucoseRepository>.Instance)
+                    factory, new Mock<IDuplicateLinker>().Object, new TestAuditActor(),
+                    NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System)
                 .GetDeletedLegacyIdsAsync(ids));
 
     [Theory]
@@ -70,7 +70,7 @@ public class LegacyIdTombstoneLookupPlanTests(RlsCompletenessFixture fx)
                 : "gen_random_uuid(), @tid, now() - make_interval(mins => g), {0}, {1}, {2}, now(), now()",
             (factory, ids) =>
             {
-                var audit = new Mock<IAuditContext>().Object;
+                var audit = new TestAuditActor();
                 return table switch
                 {
                     "aps_snapshots" => new ApsSnapshotRepository(factory, audit, NullLogger<ApsSnapshotRepository>.Instance)

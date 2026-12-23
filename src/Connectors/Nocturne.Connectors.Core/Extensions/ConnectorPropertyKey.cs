@@ -64,8 +64,6 @@ public enum ConnectorPropertyKey
     // MyLife-specific
     ServiceUrl,
     EnableMealCarbConsolidation,
-    EnableTempBasalConsolidation,
-    TempBasalConsolidationWindowMinutes,
     AppPlatform,
     AppVersion,
 
@@ -109,5 +107,8 @@ public enum ConnectorPropertyKey
     SyncHeartRate,
     SyncBodyWeight,
     SyncSleep,
+    SyncHydration,
+    NutritionAsCarbs,
+    NutritionToLoops,
 
 }

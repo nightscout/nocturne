@@ -66,8 +66,8 @@ public class ConnectorConfigurationLegacyGrantTests : IDisposable
         var logger = NullLogger<ConnectorConfigurationService>.Instance;
 
         _service = new ConnectorConfigurationService(
-            new ConnectorConfigurationRepository(_dbContext.AsFactory()),
-            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
+            new ConnectorConfigurationRepository(_dbContext.AsFactory(), time: TimeProvider.System),
+            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             new OAuthGrantRepository(_dbContext.AsFactory()),
             _encryptionService.Object,
             broadcastService,
@@ -81,7 +81,7 @@ public class ConnectorConfigurationLegacyGrantTests : IDisposable
 
     private static readonly IReadOnlySet<string> OwnerScopes = new HashSet<string> { Scope.FullAccess };
 
-    private ConnectorSecretSaver Saver => new(new CredentialMaker(_subjectId, AccessEndsAt: null), OwnerScopes, HistoryClamped: false);
+    private ConnectorSecretSaver Saver => new(new CredentialMaker(_subjectId, AccessEndsAt: null, ReadAsMember: false), OwnerScopes, HistoryClamped: false);
 
     public void Dispose()
     {
@@ -121,7 +121,7 @@ public class ConnectorConfigurationLegacyGrantTests : IDisposable
 
         await _service.SaveSecretsAsync(
             "Nightscout", new Dictionary<string, string> { ["ApiSecret"] = "camp-secret" }, modifiedBy: null,
-            saver: new ConnectorSecretSaver(new CredentialMaker(_subjectId, accessEndsAt), OwnerScopes, HistoryClamped: false));
+            saver: new ConnectorSecretSaver(new CredentialMaker(_subjectId, accessEndsAt, ReadAsMember: false), OwnerScopes, HistoryClamped: false));
 
         var grant = await _dbContext.OAuthGrants.SingleAsync(g => g.GrantType == OAuthGrantTypes.Direct);
         grant.ExpiresAt.Should().Be(accessEndsAt);

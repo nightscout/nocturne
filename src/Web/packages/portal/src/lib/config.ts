@@ -11,3 +11,6 @@ export const SCALAR_API_URL = import.meta.env.VITE_SCALAR_API_URL || "https://no
 export const PLAUSIBLE_DOMAIN = import.meta.env.VITE_PLAUSIBLE_DOMAIN || "";
 export const PLAUSIBLE_HOST =
   import.meta.env.VITE_PLAUSIBLE_HOST || "https://stats.nocturne.run";
+
+// The public address of this docs site, for the absolute links in /llms.txt.
+export const SITE_URL = import.meta.env.VITE_SITE_URL || "https://getnocturne.dev";

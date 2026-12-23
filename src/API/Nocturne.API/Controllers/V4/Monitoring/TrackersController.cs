@@ -23,6 +23,7 @@ namespace Nocturne.API.Controllers.V4.Monitoring;
 [ApiController]
 [Tags("Monitoring")]
 [Route("api/v4/trackers")]
+[SendsTreatmentsUpstream]
 public class TrackersController : ControllerBase, IWriteScopedController
 {
     /// <summary>
@@ -47,11 +48,11 @@ public class TrackersController : ControllerBase, IWriteScopedController
     /// Initializes a new instance of <see cref="TrackersController"/>.
     /// </summary>
     /// <param name="trackers">The tracker module every read and write goes through.</param>
-    /// <param name="timeProvider">The clock a range and the templates default from; the system clock when null.</param>
-    public TrackersController(ITrackerService trackers, TimeProvider? timeProvider = null)
+    /// <param name="timeProvider">The clock a range and the templates default from.</param>
+    public TrackersController(ITrackerService trackers, TimeProvider timeProvider)
     {
         _trackers = trackers;
-        _time = timeProvider ?? TimeProvider.System;
+        _time = timeProvider;
     }
 
     #region Helpers
@@ -155,7 +156,6 @@ public class TrackersController : ControllerBase, IWriteScopedController
     /// Get a specific tracker definition
     /// </summary>
     [HttpGet("definitions/{id:guid}")]
-    [RemoteQuery]
     [ProducesResponseType(typeof(TrackerDefinitionDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<TrackerDefinitionDto>> GetDefinition(Guid id)
     {
@@ -221,7 +221,7 @@ public class TrackersController : ControllerBase, IWriteScopedController
     [HttpPut("definitions/{id:guid}")]
     [RequireDeclaredWriteScope]
     [Authorize]
-    [RemoteForm(Invalidates = ["GetDefinitions", "GetDefinition", "GetActiveInstances", "GetInstanceHistory", "GetPresets"])]
+    [RemoteForm(Invalidates = ["GetDefinitions", "GetActiveInstances", "GetInstanceHistory", "GetPresets"])]
     [ProducesResponseType(typeof(TrackerDefinitionDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<TrackerDefinitionDto>> UpdateDefinition(
         Guid id,
@@ -319,7 +319,6 @@ public class TrackersController : ControllerBase, IWriteScopedController
     /// <see cref="ReadsNoTrackers"/>.
     /// </summary>
     [HttpGet("instances/upcoming")]
-    [RemoteQuery]
     [ProducesResponseType(typeof(TrackerInstanceDto[]), StatusCodes.Status200OK)]
     public async Task<ActionResult<TrackerInstanceDto[]>> GetUpcomingInstances(
         [FromQuery] DateTime? from = null,

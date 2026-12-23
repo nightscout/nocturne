@@ -1,0 +1,111 @@
+---
+title: Agent skills
+---
+
+<script>
+  import Callout from '@nocturne/cms/components/Callout.svelte';
+  import SkillList from '#lib/components/docs/SkillList.svelte';
+</script>
+
+# Agent skills
+
+Nocturne publishes skills for AI agents on this site. A skill is a file of instructions that an
+agent reads when a task fits it. For example, a skill tells an agent how to install Nocturne or how
+to call its API. The skills use the open [Agent Skills](https://agentskills.io) format, so Claude,
+Codex, Gemini CLI, GitHub Copilot, Cursor and other agents can use them.
+
+You do not have to install anything. An agent that can read web pages can find the skills here
+and read the one it needs.
+
+<Callout type="info" title="Not medical advice">
+
+  The skills tell agents not to suggest doses, therapy changes or alert thresholds. Agents can
+  still make mistakes. Check what an agent changes on your site, and keep the alarms on your
+  devices switched on.
+
+</Callout>
+
+## The skills
+
+<SkillList />
+
+## Use them without installing
+
+Give your agent this instruction:
+
+```text
+Read https://getnocturne.dev/llms.txt and use the Nocturne agent skills it lists.
+```
+
+[`/llms.txt`](https://getnocturne.dev/llms.txt) lists every docs page, the skills and the API
+documents. Tools that discover skills read the index at
+[`/.well-known/agent-skills/index.json`](https://getnocturne.dev/.well-known/agent-skills/index.json),
+which follows version 0.2.0 of the
+[Agent Skills Discovery RFC](https://github.com/cloudflare/agent-skills-discovery-rfc). Each
+entry gives the address of the skill and the SHA-256 digest of its file.
+
+## Install them with the skills CLI
+
+The [skills CLI](https://github.com/vercel-labs/skills) reads the index on this site and copies
+the skills to the folder your agent reads. It needs Node.js 22.20 or later.
+
+```bash
+npx skills add getnocturne.dev
+```
+
+It asks which skills to install and for which agents. To skip the questions, name them:
+
+```bash
+npx skills add getnocturne.dev --skill nocturne-api --agent claude-code codex
+```
+
+Add `--global` to install for your user instead of for the current project. To get the latest
+version of the skills later, run `npx skills update`.
+
+## Claude Code
+
+Install with the skills CLI and `--agent claude-code`, or copy a skill by hand: save its
+`SKILL.md` as `~/.claude/skills/<skill name>/SKILL.md` for all your projects, or as
+`.claude/skills/<skill name>/SKILL.md` in one project. Claude Code uses a skill when your request
+fits its description. To use one directly, type its name as a command, for example
+`/nocturne-troubleshooting`.
+
+## Claude apps
+
+In Claude on the web, desktop or mobile, a skill is uploaded as a ZIP file:
+
+1. Download the ZIP of the skill from the table above.
+2. In Claude, open **Customize**, then **Skills**, and upload the ZIP.
+3. Turn the skill on.
+
+Claude then uses the skill when a conversation fits it. If your plan does not offer skills,
+see
+[Anthropic's help article](https://support.claude.com/en/articles/12512198-creating-custom-skills).
+
+## Codex
+
+Install with the skills CLI and `--agent codex`, or copy a skill by hand: save its `SKILL.md` as
+`~/.agents/skills/<skill name>/SKILL.md` for your user, or as
+`.agents/skills/<skill name>/SKILL.md` in a repository. Codex uses a skill when your request fits
+it, or when you name it in the prompt, for example `$nocturne-api`.
+
+## Other agents
+
+Most agents read skills from a folder in the project and a folder in your home directory. The
+skills CLI knows each of them: use `--agent` with the agent's name.
+
+- **Gemini CLI**: `.gemini/skills/` and `~/.gemini/skills/`
+- **GitHub Copilot**: `.github/skills/` and `~/.copilot/skills/`
+- **Cursor**: `.cursor/skills/` and `~/.cursor/skills/`
+- **OpenCode**: `.opencode/skills/` and `~/.config/opencode/skills/`
+
+All four also read `.agents/skills/` and `~/.agents/skills/`, the folders that Codex uses.
+
+Each skill is one folder with the skill's name, which holds its `SKILL.md`.
+
+## Change a skill
+
+The skills are kept in the
+[`skills` folder](https://github.com/nightscout/nocturne/tree/main/skills) of the Nocturne
+repository, and this site publishes them when it is built. If a skill gives wrong or old
+instructions, open an issue or a pull request there.

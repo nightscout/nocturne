@@ -7,7 +7,7 @@
     time,
   } from "#lib/utils/formatting.js";
   import StatusPill from "./StatusPill.svelte";
-  import type { BasalPillData, PillInfoItem, AlertLevel } from "#lib/types/status-pills.js";
+  import type { BasalPillData, PillInfoItem } from "#lib/types/status-pills.js";
 
   interface BasalPillProps {
     data: BasalPillData | null;
@@ -60,20 +60,28 @@
       });
     }
 
-    // Temp basal details
-    if (data.tempBasal && data.isTempBasal) {
-      items.push({ label: "------------", value: "" });
+    if (data.suspension) {
+      if (data.suspension.startTime) {
+        items.push({
+          label: "Suspended since",
+          value: formatMediumDateTime(data.suspension.startTime),
+        });
+      }
+      if (data.scheduledBasal != null) {
+        items.push({
+          label: "Basal profile value",
+          value: `${data.scheduledBasal.toFixed(3)} U/h`,
+        });
+      }
+    }
 
-      const tempText =
-        data.tempBasal.percent !== undefined
-          ? `${data.tempBasal.percent > 0 ? "+" : ""}${data.tempBasal.percent}%`
-          : data.tempBasal.rate !== undefined
-            ? `${data.tempBasal.rate}U/h`
-            : "";
+    // Temp basal details
+    if (data.tempBasal) {
+      items.push({ label: "------------", value: "" });
 
       items.push({
         label: "Active temp basal",
-        value: tempText,
+        value: `${data.tempBasal.rate}U/h`,
       });
 
       if (data.tempBasal.startTime) {
@@ -83,38 +91,40 @@
         });
       }
 
-      items.push({
-        label: "Active temp basal duration",
-        value: `${data.tempBasal.duration} mins`,
-      });
+      if (data.tempBasal.duration != null) {
+        items.push({
+          label: "Active temp basal duration",
+          value: `${data.tempBasal.duration} mins`,
+        });
+      }
 
-      items.push({
-        label: "Active temp basal remaining",
-        value: `${data.tempBasal.remaining} mins`,
-      });
+      if (data.tempBasal.remaining != null) {
+        items.push({
+          label: "Active temp basal remaining",
+          value: `${data.tempBasal.remaining} mins`,
+        });
+      }
 
-      // Show scheduled basal for reference
-      items.push({
-        label: "Basal profile value",
-        value: `${data.scheduledBasal.toFixed(3)} U/h`,
-      });
+      if (data.scheduledBasal != null) {
+        items.push({
+          label: "Basal profile value",
+          value: `${data.scheduledBasal.toFixed(3)} U/h`,
+        });
+      }
     }
 
     return items;
   });
 
   const pillLabel = $derived.by(() => {
-    const label = data?.isTempBasal ? "Temp basal" : "Basal";
-    return data?.isComboActive ? `${label} · combo` : label;
+    if (data?.suspension) return "Suspended";
+    return data?.tempBasal ? "Temp basal" : "Basal";
   });
-
-  const level = $derived<AlertLevel>(data?.level ?? "none");
   const display = $derived(
     data?.injection
       ? `${data.display} · ${relativeAge(data.injection.mills, { now: now.current })}`
       : (data?.display ?? "---U/h")
   );
-  const isStale = $derived(data?.isStale ?? false);
 </script>
 
-<StatusPill value={display} label={pillLabel} {info} {level} {isStale} />
+<StatusPill value={display} label={pillLabel} {info} />

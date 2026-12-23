@@ -19,3 +19,27 @@ export function directives(node: ts.Node, file: ts.SourceFile): string[] {
     (match[1] ?? match[2]).trim()
   );
 }
+
+/** Whether a text, also one joined with `+`, is passed to `console` or an `Error` constructor. */
+export function isDeveloperCall(literal: ts.Node): boolean {
+  let node = literal;
+  while (
+    node.parent &&
+    (ts.isParenthesizedExpression(node.parent) || ts.isBinaryExpression(node.parent))
+  ) {
+    node = node.parent;
+  }
+  const parent = node.parent;
+  if (parent && ts.isCallExpression(parent) && parent.arguments.includes(node as ts.Expression)) {
+    const callee = parent.expression;
+    return (
+      ts.isPropertyAccessExpression(callee) &&
+      ts.isIdentifier(callee.expression) &&
+      callee.expression.text === "console"
+    );
+  }
+  if (parent && ts.isNewExpression(parent) && parent.arguments?.includes(node as ts.Expression)) {
+    return /Error$/.test(parent.expression.getText());
+  }
+  return false;
+}

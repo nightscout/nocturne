@@ -6,6 +6,7 @@ using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.Treatments;
@@ -33,13 +34,12 @@ internal sealed record SensorContextEnricherDependencies(
     IDeviceEventRepository DeviceEvents,
     IPumpSnapshotRepository PumpSnapshots,
     IApsSnapshotRepository ApsSnapshots,
-    ITempBasalRepository TempBasals,
+    CurrentBasalReader CurrentBasal,
     IUploaderSnapshotRepository UploaderSnapshots,
     IStateSpanService StateSpans,
     IAlertRepository Alerts,
     IDoNotDisturbNow DoNotDisturb,
-    ITargetRangeScheduleRepository TargetRangeSchedules,
-    IActiveProfileResolver ActiveProfileResolver,
+    ITargetRangeResolver TargetRanges,
     IProfileActivationResolver ProfileActivations,
     ITherapySettingsResolver TherapySettings,
     ISleepService Sleep,
@@ -48,4 +48,5 @@ internal sealed record SensorContextEnricherDependencies(
     ISensorStateReportRepository SensorStates,
     ICanonicalGlucoseService CanonicalGlucose,
     InsulinDeliveryReader InsulinDelivery,
+    IFluidIntakeService Fluid,
     IOptions<AlertEvaluationOptions> Options);

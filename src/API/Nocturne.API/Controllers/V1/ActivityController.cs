@@ -206,7 +206,9 @@ public class ActivityController : ControllerBase
                 return BadRequest(new { error = "Invalid activity data format" });
 
             if (activityList.Count == 0)
-                return BadRequest(new { error = "At least one activity is required" });
+                return activities is JsonElement sent && NightscoutJsonBody.IsEmptyUpload(sent)
+                    ? Ok(Array.Empty<Activity>())
+                    : BadRequest(new { error = "At least one activity is required" });
 
             var missingScope = ActivityWriteScopeGuard.FindMissingScope(
                 activityList, _activityDecomposer, HttpContext.GetGrantedScopes());
@@ -308,7 +310,7 @@ public class ActivityController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        var deleted = await _activityService.DeleteActivityAsync(id, cancellationToken);
+        var deleted = await _activityService.DeleteActivityAsync(id, WriteOrigin.Live, cancellationToken);
         return Ok(LegacyDeleteStatus.For(deleted ? 1 : 0));
     }
 
@@ -340,7 +342,7 @@ public class ActivityController : ControllerBase
 
         if (hasId
             && await _activityService.UpdateActivityAsync(
-                activity.Id!, activity, cancellationToken) is { } updated)
+                activity.Id!, activity, WriteOrigin.Live, cancellationToken) is { } updated)
             return Ok(updated);
 
         if (hasId && await _activityDecomposer.IsDeletedByUserAsync(activity.Id!, cancellationToken))

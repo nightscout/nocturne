@@ -30,11 +30,11 @@ const server = {
   dismissAnswer: (): Promise<unknown> => Promise.resolve(),
 };
 const shown = $state({ meals: fixture(), suggestions: suggestionsFixture() });
-const mealsResource = remoteQuery(() => shown.meals);
-mealsResource.refresh = () => {
-  shown.meals = server.meals;
-  return Promise.resolve();
-};
+const mealsResource = remoteQuery(() => shown.meals, {
+  refresh: () => {
+    shown.meals = server.meals;
+  },
+});
 /** What the meals list holds once an accept has landed on the server. */
 let mealsAfterAccept: MealEvent[];
 
@@ -106,7 +106,7 @@ const accept = () => page.getByRole("button", { name: "Accept" }).click();
 
 describe("meals page", () => {
   it("refreshes the suggestions and the meals the page reads when a match is accepted", async () => {
-    render(MealsPage, {});
+    await render(MealsPage, {});
 
     await accept();
 
@@ -115,7 +115,7 @@ describe("meals page", () => {
 
   it("takes a dismissed suggestion off the page before the server answers", async () => {
     server.dismissAnswer = () => new Promise(() => {});
-    render(MealsPage, {});
+    await render(MealsPage, {});
 
     const dismiss = page.getByRole("button", { name: "Dismiss" });
     await expect.element(dismiss).toBeVisible();
@@ -127,7 +127,7 @@ describe("meals page", () => {
   it("puts a dismissed suggestion back when the server refuses", async () => {
     let refuse!: (err: unknown) => void;
     server.dismissAnswer = () => new Promise((_, reject) => (refuse = reject));
-    render(MealsPage, {});
+    await render(MealsPage, {});
 
     const dismiss = page.getByRole("button", { name: "Dismiss" });
     await dismiss.click();
@@ -139,7 +139,7 @@ describe("meals page", () => {
   });
 
   it("drops a deleted bolus from the open insulin dialog", async () => {
-    render(MealsPage, {});
+    await render(MealsPage, {});
 
     await page.getByRole("button", { name: "4.0U" }).click();
     await page.getByRole("button", { name: "Delete bolus" }).click();
@@ -155,18 +155,18 @@ describe("meals page", () => {
 describe("meals page, accepting a match", () => {
   it("marks the matched meal's row and announces the accept", async () => {
     mealsAfterAccept = fixture().map((meal) => ({ ...meal, isAttributed: true }));
-    render(MealsPage, {});
+    await render(MealsPage, {});
 
     await accept();
 
-    await expect.element(page.getByRole("status")).toHaveTextContent("Meal match accepted");
+    await expect.element(page.getByRole("status")).toMatchTextContent("Meal match accepted");
     await expect.element(page.getByText("Attributed", { exact: true })).toBeVisible();
     expect(toastSuccess).not.toHaveBeenCalled();
   });
 
   it("confirms with a toast under the unattributed filter, where the row leaves the list", async () => {
     mealsAfterAccept = [];
-    render(MealsPage, {});
+    await render(MealsPage, {});
     await page.getByRole("button", { name: "Unattributed only" }).click();
 
     await accept();

@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.InMemory.Storage.Internal;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -59,6 +60,14 @@ public static class TestDbContextFactory
     public static SqliteTestDatabase CreateSqlite() => new(tenantId: null, tenantSlug: null);
 
     /// <summary>
+    /// <see cref="CreateSqlite"/> over a shared-cache in-memory database that gives every context its own
+    /// connection, for a service that reads on several threads at once: a <see cref="SqliteConnection"/> is
+    /// not safe for concurrent use. <see cref="SqliteTestDatabase.Connection"/> is only the connection that
+    /// keeps the database alive.
+    /// </summary>
+    public static SqliteTestDatabase CreateSqliteSharedCache() => new(tenantId: null, tenantSlug: null, sharedCache: true);
+
+    /// <summary>
     /// Creates a SQLite-backed schema with one tenant row, so inserts that carry a
     /// <c>tenant_id</c> foreign key succeed.
     /// </summary>
@@ -66,7 +75,7 @@ public static class TestDbContextFactory
     /// <c>MutationAuditInterceptor</c> for anything reading the soft-delete attribution flag.</param>
     public static SqliteTestDatabase CreateSqliteWithTenant(
         Guid tenantId, string tenantSlug = "test", params IInterceptor[] interceptors) =>
-        new(tenantId, tenantSlug, null, interceptors);
+        new(tenantId, tenantSlug, null, interceptors: interceptors);
 
     /// <param name="configure">Provider services the query under test needs replaced, e.g. a
     /// translator SQLite lacks.</param>
@@ -74,13 +83,14 @@ public static class TestDbContextFactory
         Guid tenantId,
         Action<DbContextOptionsBuilder<NocturneDbContext>> configure,
         params IInterceptor[] interceptors) =>
-        new(tenantId, "test", configure, interceptors);
+        new(tenantId, "test", configure, interceptors: interceptors);
 }
 
 /// <summary>
 /// An open SQLite in-memory connection and the <see cref="NocturneDbContext"/> options bound
-/// to it. The schema only lives as long as the connection, so the owning fixture must dispose
-/// this after the test.
+/// to it, or, for <see cref="TestDbContextFactory.CreateSqliteSharedCache"/>, to the shared-cache
+/// database it keeps alive. The schema only lives as long as the connection, so the owning fixture
+/// must dispose this after the test.
 /// </summary>
 public sealed class SqliteTestDatabase : IDisposable
 {
@@ -88,16 +98,22 @@ public sealed class SqliteTestDatabase : IDisposable
         Guid? tenantId,
         string? tenantSlug,
         Action<DbContextOptionsBuilder<NocturneDbContext>>? configure = null,
+        bool sharedCache = false,
         params IInterceptor[] interceptors)
     {
         TenantId = tenantId ?? Guid.Empty;
 
-        Connection = new SqliteConnection("DataSource=:memory:");
+        Connection = new SqliteConnection(
+            sharedCache ? $"Data Source=file:{Guid.NewGuid():N}?mode=memory&cache=shared;Pooling=False" : "DataSource=:memory:");
         Connection.Open();
         SqliteNpgsqlCompat.Define(Connection);
 
-        var builder = new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseSqlite(Connection)
+        var builder = new DbContextOptionsBuilder<NocturneDbContext>();
+        if (sharedCache)
+            builder.UseSqlite(Connection.ConnectionString);
+        else
+            builder.UseSqlite(Connection);
+        builder
             .ConfigureWarnings(w => w.Ignore(RelationalEventId.PendingModelChangesWarning))
             .AddInterceptors(interceptors)
             .EnableSensitiveDataLogging();
@@ -135,7 +151,7 @@ public sealed class SqliteTestDatabase : IDisposable
     /// <summary>
     /// Stands in for the registered context pool, for services that take
     /// <see cref="IDbContextFactory{TContext}"/> rather than an injected context. Every call hands
-    /// out a fresh context over the same connection, pinned to <see cref="TenantId"/>.
+    /// out a fresh context over the same database, pinned to <see cref="TenantId"/>.
     /// </summary>
     public IDbContextFactory<NocturneDbContext> ContextFactory { get; }
 
@@ -163,14 +179,16 @@ public sealed class SqliteTestDatabase : IDisposable
     /// <summary>
     /// Registers this database the way the request pipeline resolves it: <see cref="ContextFactory"/>
     /// as the context pool and behind <c>INocturneDbContextFactory</c>, every context over the same
-    /// connection, and the subject repository the authentication pipeline reads through, with no
-    /// account link route (<see cref="AccountLinkRoutes.Off"/>).
+    /// database, and the subject repository the authentication pipeline reads through, with no
+    /// account link route (<see cref="AccountLinkRoutes.Off"/>), on <see cref="Clock"/> unless the
+    /// services already hold a clock.
     /// </summary>
     public IServiceCollection AddToServices(IServiceCollection services)
     {
         services.AddSingleton(AccountLinkRoutes.Off);
         services.AddSingleton(ContextFactory);
         services.AddSingleton(ContextFactory.AsNocturneFactory());
+        services.TryAddSingleton(Clock);
         services.AddTransient<ISubjectRepository, SubjectRepository>();
         services.AddTransient<ITenantRepository, TenantRepository>();
         services.AddTransient<ITenantMembershipRepository, TenantMembershipRepository>();

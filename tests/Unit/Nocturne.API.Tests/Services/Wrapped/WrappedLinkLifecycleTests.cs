@@ -34,6 +34,8 @@ namespace Nocturne.API.Tests.Services.Wrapped;
 [Trait("Category", "Unit")]
 public sealed class WrappedLinkLifecycleTests : IDisposable
 {
+    private delegate bool TryDecryptCall(string? ciphertext, out string? plaintext);
+
     private static readonly Guid Tenant = Guid.CreateVersion7();
     private static readonly DateTime ExpiresAtUtc = new(2027, 1, 31, 13, 0, 0, DateTimeKind.Utc);
 
@@ -42,6 +44,7 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
     private readonly MemoryCache _cache = new(new MemoryCacheOptions());
     private readonly Mock<IWrappedService> _wrapped = new();
     private readonly Mock<IReferralLinkSource> _referrals = new();
+
     private readonly Mock<ISecretEncryptionService> _secrets = new();
     private readonly Guid _subject = Guid.CreateVersion7();
 
@@ -60,8 +63,14 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
             .ReturnsAsync(WrappedTestStories.Full());
         _secrets.SetupGet(s => s.IsConfigured).Returns(true);
         _secrets.Setup(s => s.Encrypt(It.IsAny<string>())).Returns((string t) => "enc:" + t);
-        _secrets.Setup(s => s.CanDecrypt(It.IsAny<string?>())).Returns((string? c) => c?.StartsWith("enc:") == true);
-        _secrets.Setup(s => s.Decrypt(It.IsAny<string>())).Returns((string c) => c[4..]);
+        string? plaintext;
+        _secrets.Setup(s => s.TryDecrypt(It.IsAny<string?>(), out plaintext)).Returns(new TryDecryptCall((string? c, out string? p) =>
+        {
+            p = string.IsNullOrEmpty(c) ? string.Empty
+                : c.StartsWith("enc:", StringComparison.Ordinal) ? c[4..]
+                : null;
+            return p is not null;
+        }));
     }
 
     public void Dispose()
@@ -83,14 +92,14 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
     private WrappedLinkService Service() => new(
         _wrapped.Object,
         Contexts(),
-        new SubjectRepository(Contexts(), AccountLinkRoutes.Off),
+        new SubjectRepository(Contexts(), AccountLinkRoutes.Off, time: TimeProvider.System),
         SettableTenantAccessor.Resolved(Tenant, slug: "test"),
         new ShareTokenGenerator(),
         _secrets.Object,
         _referrals.Object,
         Clock(),
         _cache,
-        Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.run" }),
+        Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.run:8443" }),
         _time,
         NullLogger<WrappedLinkService>.Instance);
 
@@ -119,7 +128,7 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
     private WrappedCaller Caller() => new(_subject, new HashSet<string> { Scope.ReportsRead, Scope.GlucoseRead }, true, false);
 
     private Task<WrappedLinkResult> CreateStoryAsync(byte[]? card = null) => Service().CreateAsync(
-        WrappedLinkKind.Story, 2026, null, new WrappedLinkUploads(card ?? CardPng, PreviewPng), Caller(), CancellationToken.None);
+        WrappedLinkKind.Story, 2026, null, new WrappedLinkUploads(card ?? CardPng, PreviewPng), Caller(), maker: null, CancellationToken.None);
 
     private static string TokenOf(WrappedLinkDto link) => link.Url!.Split('/')[^1];
 
@@ -142,7 +151,7 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
         result.Created.Should().BeTrue();
         var link = result.Link!;
         link.IsMine.Should().BeTrue();
-        link.Url.Should().MatchRegex("^https://wrapped\\.nocturne\\.run/[0-9a-z]{16}$");
+        link.Url.Should().MatchRegex("^https://wrapped\\.nocturne\\.run:8443/[0-9a-z]{16}$");
         link.ExpiresAt.Should().Be(new DateTimeOffset(ExpiresAtUtc));
         link.EndsOn.Should().Be(new DateOnly(2027, 2, 1), "the link ends at midnight in the tenant's zone");
         link.Expired.Should().BeFalse();
@@ -251,6 +260,18 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
     }
 
     [Fact]
+    public async Task ALinkWithNoStoredCopyOfItsTokenListsWithoutAUrl()
+    {
+        await CreateStoryAsync();
+        await using (var db = _db.CreateContext())
+        {
+            await db.WrappedLinks.ExecuteUpdateAsync(s => s.SetProperty(l => l.TokenEncrypted, (string?)null));
+        }
+
+        (await Service().ListAsync(_subject, CancellationToken.None)).Links.Single().Url.Should().BeNull();
+    }
+
+    [Fact]
     public async Task ADeletedLinkIsReplacedByANewOne()
     {
         var first = (await CreateStoryAsync()).Link!;
@@ -309,7 +330,7 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
     {
         var result = await Service().CreateAsync(
             WrappedLinkKind.Card, 2026, WrappedSlideKind.BestDay, new WrappedLinkUploads(CardPng, PreviewPng), Caller(),
-            CancellationToken.None);
+            maker: null, CancellationToken.None);
 
         result.Refusal.Should().Be(WrappedLinkProblemCodes.SlideNotInStory);
     }
@@ -319,7 +340,7 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
     {
         var result = await Service().CreateAsync(
             WrappedLinkKind.Card, 2026, WrappedSlideKind.Crew, new WrappedLinkUploads(CardPng, PreviewPng), Caller(),
-            CancellationToken.None);
+            maker: null, CancellationToken.None);
 
         var served = await Reader().ReadAsync(TokenOf(result.Link!), CancellationToken.None);
         served!.Story.Should().BeNull();
@@ -419,7 +440,7 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
         var link = (await CreateStoryAsync()).Link!;
         var deleted = (await Service().CreateAsync(
             WrappedLinkKind.Card, 2026, WrappedSlideKind.Crew, new WrappedLinkUploads(CardPng, PreviewPng), Caller(),
-            CancellationToken.None)).Link!;
+            maker: null, CancellationToken.None)).Link!;
         await Service().DeleteAsync(deleted.Id, _subject, CancellationToken.None);
 
         var misses = new (string Token, bool WrappedHost)[]

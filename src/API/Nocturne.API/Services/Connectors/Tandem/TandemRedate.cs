@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.Connectors.Core.Extensions;
@@ -60,6 +61,10 @@ internal sealed record TandemRedateOptions(string? PumpSerial, DateOnly? From, D
 /// </param>
 /// <param name="Written">Rows an apply wrote.</param>
 /// <param name="Skipped">Changed rows an apply did not write because no live row held them by then.</param>
+/// <param name="HeldElsewhere">
+/// Records whose legacy id a live row of another source or category holds, which is left as it is. Counted
+/// where a table is read by legacy id alone.
+/// </param>
 internal sealed record TandemRedateTable(
     string Table,
     int Mapped,
@@ -75,7 +80,8 @@ internal sealed record TandemRedateTable(
     int? AheadBefore,
     int? AheadAfter,
     int Written,
-    int Skipped)
+    int Skipped,
+    int HeldElsewhere = 0)
 {
     /// <summary>Stored rows whose time differs from the pump's clock.</summary>
     public int Changed => Clock.Count + Zone.Count;
@@ -170,6 +176,7 @@ internal sealed class TandemRedate(
     IDeletionAttribution deletions,
     MutationAuditHorizon auditHorizon,
     IBasalRateResolver basalRates,
+    ITreatmentService treatments,
     TimeProvider time)
 {
     private const int AheadLimit = 10_000;
@@ -317,7 +324,8 @@ internal sealed class TandemRedate(
             await PlanTempBasalsAsync(records.Basals?.Spans ?? [], zone.Basals?.Spans, context, ct),
             await PlanLegacyAsync("device_events", deviceEvents, records.DeviceEvents,
                 TandemClockReads.Of(zone.DeviceEvents, r => r.LegacyId, r => (r.Timestamp, null)),
-                r => r.Timestamp, TimestampColumn, StoredRedate.Record, context, ct),
+                r => r.Timestamp, TimestampColumn, StoredRedate.Record, context, ct,
+                beforeWrite: (rows, token) => treatments.MovePumpSuspensionsAsync(rows, WriteOrigin.Backfill, token)),
             await PlanPumpSnapshotsAsync(history.DailyStatuses, context, ct),
             await PlanSystemEventsAsync(records.SystemEvents,
                 TandemClockReads.Of(zone.SystemEvents, r => r.OriginalId, r => (r.Mills.ToUtcDateTime(), null)), context, ct),
@@ -425,10 +433,11 @@ internal sealed class TandemRedate(
 
     /// <summary>
     /// The basal spans, each ended where the next begins by the pump's sequence. The last span keeps
-    /// its stored end: what ends it lies beyond the log read. A span the clock reads as the zone does,
-    /// stored at its start, is not moved: only its end can differ, and that end is the one the sync's fetch
-    /// bound gave it when it was the newest span, not a time stored wrong. A moved span's programmed rate
-    /// and origin are settled again for its new start, as a sync settles them.
+    /// its stored length: what ends it lies beyond the log read, so its end moves with its start. A span
+    /// the clock reads as the zone does, stored at its start, is not moved: only its end can differ, and
+    /// that end is the one the sync's fetch bound gave it when it was the newest span, not a time stored
+    /// wrong. A moved span's programmed rate and origin are settled again for its new start, as a sync
+    /// settles them.
     /// </summary>
     private Task<TablePlan> PlanTempBasalsAsync(
         IReadOnlyList<TempBasal> mapped, IReadOnlyList<TempBasal>? zone, PlanContext context, CancellationToken ct)
@@ -438,7 +447,7 @@ internal sealed class TandemRedate(
 
         bool RedateSpan(TempBasal stored, TempBasal span) =>
             (clockReads(span) || stored.StartTimestamp != span.StartTimestamp)
-            && StoredRedate.Span(stored, span, keepEnd: span.StartTimestamp == lastStart);
+            && StoredRedate.Span(stored, span, keepLength: span.StartTimestamp == lastStart);
 
         return PlanLegacyAsync("temp_basals", tempBasals, mapped, clockReads,
             span => span.StartTimestamp, "start_timestamp",
@@ -499,22 +508,11 @@ internal sealed class TandemRedate(
             }
         }
 
-        static bool RedateSnapshot(PumpSnapshot stored, PumpSnapshot snapshot)
-        {
-            if (stored.Timestamp == snapshot.Timestamp && stored.UtcOffset == snapshot.UtcOffset)
-                return false;
-
-            stored.Timestamp = snapshot.Timestamp;
-            stored.UtcOffset = snapshot.UtcOffset;
-            stored.Clock = snapshot.Clock;
-            return true;
-        }
-
         return await PlanLegacyAsync(
             "pump_snapshots", pumpSnapshots,
             mapped.Select(pair => pair.Snapshot).Where(s => s.LegacyId is null || !matchedUnkeyed.Contains(s.LegacyId)).ToList(),
             clockRead.Contains,
-            row => row.Timestamp, TimestampColumn, RedateSnapshot, context, ct, unkeyed: unkeyed);
+            row => row.Timestamp, TimestampColumn, StoredRedate.Snapshot, context, ct, unkeyed: unkeyed);
     }
 
     private async Task<TablePlan> PlanSystemEventsAsync(
@@ -574,24 +572,38 @@ internal sealed class TandemRedate(
     {
         var changes = new Changeset<StateSpan>();
         var stored = 0;
+        var heldElsewhere = 0;
         foreach (var span in mapped)
         {
             if (span.OriginalId is not { } id || await stateSpans.GetStateSpanByIdAsync(id, ct) is not { } row)
                 continue;
 
+            if (row.Source != Source || row.Category != span.Category)
+            {
+                heldElsewhere++;
+                continue;
+            }
+
             stored++;
-            if (row.StartTimestamp == span.StartTimestamp && row.EndTimestamp == span.EndTimestamp)
+            var end = span.EndTimestamp ?? row.EndTimestamp + (span.StartTimestamp - row.StartTimestamp);
+            if (row.StartTimestamp == span.StartTimestamp && row.EndTimestamp == end)
                 continue;
 
             var before = row.StartTimestamp;
             row.StartTimestamp = span.StartTimestamp;
-            row.EndTimestamp = span.EndTimestamp;
+            row.EndTimestamp = end;
             changes.Add(row, Guid.Empty, new TandemRedateMove(before, span.StartTimestamp), clockReads(span));
         }
 
         var mappedCount = mapped.Count(span => span.OriginalId is not null);
         return new TablePlan(
-            changes.Summary("state_spans") with { Mapped = mappedCount, Stored = stored, NotStored = mappedCount - stored },
+            changes.Summary("state_spans") with
+            {
+                Mapped = mappedCount,
+                Stored = stored,
+                NotStored = mappedCount - stored - heldElsewhere,
+                HeldElsewhere = heldElsewhere,
+            },
             _ => Task.FromResult((0, 0)),
             async (stop, token) =>
             {
@@ -600,7 +612,7 @@ internal sealed class TandemRedate(
                     return new StoredWrite(0, 0, Stopped: false);
                 if (stop.IsCancellationRequested)
                     return new StoredWrite(0, 0, Stopped: true);
-                var updated = await stateSpans.UpdateStateSpansAsync(rows, token);
+                var updated = await stateSpans.UpdateStateSpansAsync(rows, WriteOrigin.Backfill, token);
                 var written = updated.Count(span => span is not null);
                 return new StoredWrite(written, rows.Count - written, Stopped: false);
             });

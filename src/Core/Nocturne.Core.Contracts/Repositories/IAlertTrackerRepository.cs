@@ -1,5 +1,6 @@
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Alerts;
 
 namespace Nocturne.Core.Contracts.Repositories;
 
@@ -50,9 +51,9 @@ public interface IAlertTrackerRepository
     /// </summary>
     /// <param name="alertRuleId">The <see cref="AlertRule"/> that triggered the excursion.</param>
     /// <param name="startedAt">UTC time when the excursion began.</param>
-    /// <param name="silencedAt">
-    /// When the excursion opened silent (docs/alerts/engine-semantics.md §6.5.6), so its opening sends
-    /// nothing; null for an opening that is not.
+    /// <param name="silence">
+    /// The silence of an excursion that opened silent (docs/alerts/engine-semantics.md §6.5.6), so its
+    /// opening sends nothing, recorded with its event on the alarm's timeline; null for an opening that is not.
     /// </param>
     /// <param name="renotifyFrom">
     /// The repeat clock the engine started at the opening, as it returned it; null for a rule
@@ -62,7 +63,7 @@ public interface IAlertTrackerRepository
     Task<AlertExcursion> CreateExcursionAsync(
         Guid alertRuleId,
         DateTime startedAt,
-        DateTime? silencedAt,
+        ExcursionSilence? silence,
         DateTime? renotifyFrom,
         CancellationToken ct = default);
 
@@ -105,6 +106,49 @@ public interface IAlertTrackerRepository
         CancellationToken ct = default);
 
     /// <summary>
+    /// Stores where a gap under the excursion's acknowledgement runs from, as the engine returned it
+    /// (docs/alerts/engine-semantics.md §6.5.8), while the excursion still holds the answer the
+    /// evaluation read.
+    /// </summary>
+    /// <param name="excursionId">The open excursion.</param>
+    /// <param name="read">Its answer as the evaluation read it.</param>
+    /// <param name="watchedUntil">The engine's value; null for none.</param>
+    Task WatchExcursionAsync(
+        Guid excursionId,
+        ExcursionAnswer read,
+        DateTime? watchedUntil,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// Ends the excursion's acknowledgement and its members' older mutes after a long gap
+    /// (docs/alerts/engine-semantics.md §6.5.8), while the excursion still holds the answer the
+    /// evaluation read: one that landed since stands. A snooze or silence that changed since leaves the
+    /// acknowledgement to the next evaluation, since this one counted on its end to send the alert. Their
+    /// events on the alarm's timeline are marked ended.
+    /// </summary>
+    /// <param name="excursionId">The open excursion.</param>
+    /// <param name="read">Its answer as the evaluation read it.</param>
+    /// <param name="endedAt">When the evaluation ended it.</param>
+    /// <param name="mutedBy">A mute made after this was made inside the gap, or landed since, and stands.</param>
+    /// <param name="renotify">
+    /// Whether the alert is sent again. The send is then recorded at <paramref name="endedAt"/> and holds
+    /// the excursion's opening owed, so the sweep finishes a run that dies.
+    /// </param>
+    /// <param name="renotifyFrom">The engine's repeat clock after it; null without one.</param>
+    /// <returns>
+    /// The instance to send, or null: nothing is sent, the answer changed, or the opening has raised no
+    /// instance yet and sends the alert itself.
+    /// </returns>
+    Task<Guid?> EndAcknowledgementAsync(
+        Guid excursionId,
+        ExcursionAnswer read,
+        DateTime endedAt,
+        DateTime mutedBy,
+        bool renotify,
+        DateTime? renotifyFrom,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// Holds <paramref name="alertRuleId"/>'s transition lock until the transaction
     /// (<see cref="ExecuteInTransactionAsync{T}"/>) it is taken in ends. Every writer of the rule's
     /// tracker state already holds the API's in-process per-rule lease
@@ -126,13 +170,27 @@ public interface IAlertTrackerRepository
     /// <remarks>
     /// <paramref name="work"/> can run more than once when the store retries a transient failure.
     /// Each attempt starts from the store's committed rows, not from what an earlier attempt read
-    /// or wrote. A failure can leave it unknown whether the commit landed: the store then asks
-    /// <paramref name="verifySucceeded"/>, with the result that attempt produced, whether its
-    /// writes are there, and returns that result instead of running <paramref name="work"/>
-    /// again. Without it, a commit that landed but reported failure runs the work twice.
+    /// or wrote. A commit that landed but reported failure runs the work again.
     /// </remarks>
     Task<T> ExecuteInTransactionAsync<T>(
         Func<IAlertTrackerRepository, CancellationToken, Task<T>> work,
-        Func<IAlertTrackerRepository, T, CancellationToken, Task<bool>>? verifySucceeded = null,
+        CancellationToken ct = default) => work(this, ct);
+
+    /// <summary>
+    /// <see cref="ExecuteInTransactionAsync{T}"/> for a compare-and-set <paramref name="work"/>: one
+    /// that re-checks under the rule's lock what it read, so a replay of an attempt that committed
+    /// finds that changed and writes nothing. A commit that reported failure is judged by whether the
+    /// attempt's own transaction committed, which no later writer can change, and a committed
+    /// attempt's result is returned instead of running the work again.
+    /// </summary>
+    /// <param name="work">The attempt. It runs again from the start on a transient failure.</param>
+    /// <param name="standsWithoutCheck">
+    /// Whether the result is one a replay would return again, such as an attempt that found the state
+    /// changed and wrote nothing, so it stands without asking whether the commit landed.
+    /// </param>
+    /// <param name="ct">The cancellation token.</param>
+    Task<T> ExecuteInTransactionJudgedByCommitAsync<T>(
+        Func<IAlertTrackerRepository, CancellationToken, Task<T>> work,
+        Func<T, bool> standsWithoutCheck,
         CancellationToken ct = default) => work(this, ct);
 }

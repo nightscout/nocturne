@@ -66,8 +66,12 @@ public abstract class ProfileScopedRepositoryBase<TModel, TEntity> : V4Repositor
         string prefix, WriteOrigin origin, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
+        var document = Core.Models.LegacyIdCase.DocumentIdOf(prefix);
+        var forms = Core.Models.LegacyIdCase.DerivedLookupForms(document, form => form + prefix[document.Length..]);
+        var (stored, upper) = (forms[0], forms[^1]);
+        // Stryker disable once Logical : SQLite compares LIKE without case, so only the Postgres integration test ADocumentUnderUpperCaseKeysTheBackfillHasNotLowered_IsDeletedInEveryTable_ByItsLowerCaseId tells the stored form from the upper-case one
         var deleted = await ctx.AuditedSoftDeleteAsync(
-            ctx.Set<TEntity>().Where(e => e.LegacyId != null && e.LegacyId.StartsWith(prefix)),
+            ctx.Set<TEntity>().Where(e => e.LegacyId != null && (e.LegacyId.StartsWith(stored) || e.LegacyId.StartsWith(upper))),
             AuditContext, $"legacy_id_prefix={prefix}", ct: ct);
         await ReportWrittenAsync();
         return deleted;
@@ -88,6 +92,18 @@ public abstract class ProfileScopedRepositoryBase<TModel, TEntity> : V4Repositor
             .Select(g => g.OrderByDescending(e => e.Timestamp).ThenByDescending(e => e.Id).First())
             .ToListAsync(ct);
         return entities.Select(ToDomain).ToList();
+    }
+
+    /// <inheritdoc cref="IProfileScopedRepository{TRecord}.GetProfileNamesAsync" />
+    public async Task<IReadOnlyList<string>> GetProfileNamesAsync(CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await ctx.Set<TEntity>()
+            .AsNoTracking()
+            .Select(e => e.ProfileName)
+            .Distinct()
+            .OrderBy(n => n)
+            .ToListAsync(ct);
     }
 
     /// <inheritdoc cref="IProfileScopedRepository{TRecord}.GetByProfileNamesAsync" />

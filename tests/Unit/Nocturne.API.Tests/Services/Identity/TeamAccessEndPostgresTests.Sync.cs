@@ -233,7 +233,7 @@ public partial class TeamAccessEndPostgresTests
 
         var edited = await TeamReasonWrites.EditRoleAsync(
             Contexts(site.Tenant, site.Owner), new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())), site.Tenant, night,
-            new TenantRoleEdit("Night", "night", null, [Scope.GlucoseRead, Scope.TreatmentsRead, Scope.ReportsRead]), site.Owner, Now, Ct);
+            new TenantRoleEdit("Night", "night", null, [Scope.GlucoseRead, Scope.TreatmentsRead, Scope.ReportsRead]), OwnerEdits(site), Now, Ct);
 
         edited.Outcome.Should().Be(RoleChangeOutcome.Changed);
         (await ReasonAsync(site, staff, access)).Should().BeEquivalentTo(
@@ -253,7 +253,7 @@ public partial class TeamAccessEndPostgresTests
 
         await TeamReasonWrites.EditRoleAsync(
             Contexts(site.Tenant, site.Owner), new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())), site.Tenant, night,
-            new TenantRoleEdit("Night", "night", null, [Scope.GlucoseRead, Scope.TreatmentsRead, Scope.ReportsRead]), site.Owner, Now, Ct);
+            new TenantRoleEdit("Night", "night", null, [Scope.GlucoseRead, Scope.TreatmentsRead, Scope.ReportsRead]), OwnerEdits(site), Now, Ct);
 
         (await ReasonAsync(site, staff, access)).Should().BeEquivalentTo(new Held([night], null, false, null));
         (await AuditCountAsync(site)).Should().Be(audited + 1, "only the role's own change is recorded");
@@ -296,7 +296,7 @@ public partial class TeamAccessEndPostgresTests
                 () => Service(Guid.Empty, staff).JoinStaffAsync(token, staff, Ct),
                 () => Deletion(staff).DeleteAsync(staff, false, Ct));
 
-            (await new SubjectRepository(Contexts(Guid.Empty), AccountLinkRoutes.Off).GetAsync(staff, Ct)).Should().BeNull();
+            (await new SubjectRepository(Contexts(Guid.Empty), AccountLinkRoutes.Off, time: TimeProvider.System).GetAsync(staff, Ct)).Should().BeNull();
             (await ReadAsync($"SELECT count(*)::text FROM tenant_members WHERE subject_id = '{staff}'")).Should().Equal("0");
             (await ReadAsync($"SELECT count(*)::text FROM team_members WHERE subject_id = '{staff}'")).Should().Equal("0");
         }
@@ -336,7 +336,7 @@ public partial class TeamAccessEndPostgresTests
 
             await BothAsync(
                 ReconcileAsync,
-                () => Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, Ct));
+                () => Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, site.Owner, Ct));
 
             (await AccessExistsAsync(access)).Should().BeFalse();
             (await Members(site.Tenant).FindMemberAsync(site.Tenant, staff, Ct)).Should().BeNull();

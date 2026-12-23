@@ -1,12 +1,8 @@
 using System.Runtime.CompilerServices;
-using Nocturne.Core.Clinical.Schedules;
-using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
-using Nocturne.API.Services.Caching;
 
 namespace Nocturne.API.Services.Profiles.Resolvers;
 
@@ -17,14 +13,13 @@ namespace Nocturne.API.Services.Profiles.Resolvers;
 /// </summary>
 /// <remarks>
 /// Sub-divides each activation's stretch at every <see cref="BasalSchedule"/> version boundary so
-/// mid-window schedule edits are reflected (matching the per-instant behavior of <see cref="IBasalRateResolver"/>).
-/// An activation that carries its own schedules is one assignment. Every other stretch reads the store
-/// <see cref="IActiveProfileResolver.GetProfileSpansForRangeAsync"/> names for it, sub-divided by schedule
-/// version. A stretch with no schedule yields no segment, as <see cref="IBasalSegmentService"/> states;
-/// <see cref="BasalCalculator"/> renders no entries as nothing.
-///
-/// Per-window assemble cache (5s TTL) in <see cref="ITenantCache"/> absorbs the multi-period dashboard
-/// pattern where 1d/3d/7d/30d/90d are requested back-to-back.
+/// mid-window schedule edits are reflected (matching the per-instant behavior of <see cref="IBasalRateResolver"/>),
+/// and at every <see cref="TherapySettings"/> version whose timezone differs from the one before it.
+/// An activation that carries its own schedules is one assignment per timezone. Every other stretch
+/// reads the store <see cref="IActiveProfileResolver.GetProfileSpansForRangeAsync"/> names for it,
+/// sub-divided by schedule version. A stretch with no schedule yields no segment, as
+/// <see cref="IBasalSegmentService"/> states; <see cref="BasalCalculator"/> renders no entries as nothing.
+/// The versions are read through <see cref="ProfileVersionCache"/>, as every profile resolver reads them.
 /// </remarks>
 internal sealed class BasalSegmentService : IBasalSegmentService
 {
@@ -32,22 +27,20 @@ internal sealed class BasalSegmentService : IBasalSegmentService
     private readonly IBasalScheduleRepository _scheduleRepo;
     private readonly ITherapySettingsRepository _therapyRepo;
     private readonly IPatientRecordRepository _patientRecordRepo;
-    private readonly ITenantCache _cache;
-
-    private const int CacheTtlSeconds = 5;
+    private readonly ProfileVersionCache _versions;
 
     public BasalSegmentService(
         IActiveProfileResolver activeProfileResolver,
         IBasalScheduleRepository scheduleRepo,
         ITherapySettingsRepository therapyRepo,
         IPatientRecordRepository patientRecordRepo,
-        ITenantCache cache)
+        ProfileVersionCache versions)
     {
         _activeProfileResolver = activeProfileResolver;
         _scheduleRepo = scheduleRepo;
         _therapyRepo = therapyRepo;
         _patientRecordRepo = patientRecordRepo;
-        _cache = cache;
+        _versions = versions;
     }
 
     public IAsyncEnumerable<BasalSegment> GetSegmentsAsync(
@@ -73,25 +66,13 @@ internal sealed class BasalSegmentService : IBasalSegmentService
             yield break;
 
         var window = new BasalWindow(fromMills, toMills);
-        var assignments = await GetAssignmentsAsync(window, specProfile, ct);
+        var assignments = await BuildAssignmentsAsync(window, specProfile, ct);
 
         foreach (var seg in BasalCalculator.BuildSegments(window, assignments))
         {
             ct.ThrowIfCancellationRequested();
             yield return seg;
         }
-    }
-
-    private async Task<IReadOnlyList<ScheduleAssignment>> GetAssignmentsAsync(
-        BasalWindow window,
-        string? specProfile,
-        CancellationToken ct)
-    {
-        return await _cache.GetOrCreateLocalAsync(
-            $"basal-assignments:{window.StartMills}:{window.EndMills}:{specProfile}",
-            () => BuildAssignmentsAsync(window, specProfile, ct),
-            TimeSpan.FromSeconds(CacheTtlSeconds),
-            ct);
     }
 
     private async Task<IReadOnlyList<ScheduleAssignment>> BuildAssignmentsAsync(
@@ -104,18 +85,15 @@ internal sealed class BasalSegmentService : IBasalSegmentService
             ? active
             : [.. active.Select(s => s with { ProfileName = specProfile, Schedules = null })];
 
-        // For each profile name, load schedule and settings version history.
-        var patientTimezone = (await _patientRecordRepo.GetAsync(ct))?.Timezone;
+        // Sequential: see INocturneDbContextFactory.
+        var patientTimezone = await _versions.GetPatientTimezoneAsync(_patientRecordRepo, ct);
         var byProfile = new Dictionary<string, ProfileResources>(StringComparer.Ordinal);
         foreach (var name in spans.Select(s => s.ProfileName).Distinct(StringComparer.Ordinal))
         {
-            var schedules = (await _scheduleRepo.GetByProfileNameAsync(name, ct))
-                .OrderByDescending(s => s.Timestamp)
-                .ToArray();
-            var settings = (await _therapyRepo.GetByProfileNameAsync(name, ct))
-                .OrderByDescending(t => t.Timestamp)
-                .ToArray();
-            byProfile[name] = new ProfileResources(schedules, settings, patientTimezone);
+            byProfile[name] = new ProfileResources(
+                await _versions.GetVersionsAsync(_scheduleRepo, name, ct),
+                await _versions.GetVersionsAsync(_therapyRepo, name, ct),
+                patientTimezone);
         }
 
         var result = new List<ScheduleAssignment>();
@@ -124,41 +102,27 @@ internal sealed class BasalSegmentService : IBasalSegmentService
             var (percentage, timeshiftMs) = span.Adjustment is { } adjustment
                 ? (adjustment.Percentage, adjustment.TimeshiftMs)
                 : (100, 0L);
+            var resources = byProfile[span.ProfileName];
             var spanEnd = span.EndMills ?? window.EndMills;
             if (span.Schedules is { } snapshot)
             {
-                result.Add(new ScheduleAssignment(
-                    span.StartMills, spanEnd, span.ProfileName, snapshot.Basal ?? [], percentage, timeshiftMs,
-                    byProfile[span.ProfileName].TimeZoneAt(span.StartMills, snapshot.Timezone)));
+                foreach (var zone in resources.ZonesOver(span.StartMills, spanEnd, snapshot.Timezone))
+                    result.Add(new ScheduleAssignment(
+                        zone.StartMills, zone.EndMills, span.ProfileName, snapshot.Basal ?? [], percentage, timeshiftMs,
+                        zone.TimeZoneId));
+                continue;
             }
-            else
+
+            foreach (var slice in ProfileVersionCache.Slice(resources.Schedules, span.StartMills, spanEnd, BeforeFirstVersion.Newest))
             {
-                result.AddRange(BuildAssignmentsForRange(span.StartMills, spanEnd, span.ProfileName, byProfile, percentage, timeshiftMs));
+                foreach (var zone in resources.ZonesOver(slice.StartMills, slice.EndMills))
+                    result.Add(new ScheduleAssignment(
+                        zone.StartMills, zone.EndMills, span.ProfileName, slice.Version.Entries, percentage, timeshiftMs,
+                        zone.TimeZoneId));
             }
         }
 
         return result;
-    }
-
-    /// <summary>
-    /// Sub-divide <c>[fromMills, toMills)</c> by <see cref="BasalSchedule"/> version boundaries for the
-    /// given profile, emitting one <see cref="ScheduleAssignment"/> per version slice.
-    /// </summary>
-    private static IEnumerable<ScheduleAssignment> BuildAssignmentsForRange(
-        long fromMills,
-        long toMills,
-        string profileName,
-        Dictionary<string, ProfileResources> byProfile,
-        double percentage,
-        long timeshiftMs)
-    {
-        if (toMills <= fromMills || !byProfile.TryGetValue(profileName, out var resources))
-            yield break;
-
-        foreach (var slice in ProfileVersionCache.Slice(resources.Schedules, fromMills, toMills, BeforeFirstVersion.Newest))
-            yield return new ScheduleAssignment(
-                slice.StartMills, slice.EndMills, profileName,
-                slice.Version.Entries, percentage, timeshiftMs, resources.TimeZoneAt(slice.StartMills));
     }
 
     /// <param name="Schedules">The profile's schedule versions, newest first.</param>
@@ -166,10 +130,28 @@ internal sealed class BasalSegmentService : IBasalSegmentService
     /// <param name="PatientTimezone">The patient's own timezone, which takes precedence over a switch's and the settings'.</param>
     private sealed record ProfileResources(BasalSchedule[] Schedules, TherapySettings[] Settings, string? PatientTimezone)
     {
-        public string? TimeZoneAt(long mills, string? switchTimezone = null) =>
-            ScheduleTimeHelper.TimezoneOf(
-                PatientTimezone,
-                switchTimezone,
-                ProfileVersionCache.ActiveAt(Settings, mills.ToUtcDateTime())?.Timezone);
+        /// <summary>
+        /// <c>[fromMills, toMills)</c> cut wherever a settings version changes the timezone the schedule is
+        /// read in, each stretch with that timezone.
+        /// </summary>
+        public IEnumerable<(long StartMills, long EndMills, string? TimeZoneId)> ZonesOver(
+            long fromMills, long toMills, string? switchTimezone = null)
+        {
+            var start = fromMills;
+            var zone = TimeZoneAt(fromMills, switchTimezone);
+            foreach (var slice in ProfileVersionCache.Slice(Settings, fromMills, toMills).Skip(1))
+            {
+                var next = TimeZoneAt(slice.StartMills, switchTimezone);
+                if (string.Equals(next, zone, StringComparison.Ordinal))
+                    continue;
+                yield return (start, slice.StartMills, zone);
+                (start, zone) = (slice.StartMills, next);
+            }
+
+            yield return (start, toMills, zone);
+        }
+
+        private string? TimeZoneAt(long mills, string? switchTimezone) =>
+            ActiveSchedule.TimezoneAt(PatientTimezone, switchTimezone, Settings, mills);
     }
 }

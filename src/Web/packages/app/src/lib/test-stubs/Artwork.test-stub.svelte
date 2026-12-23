@@ -11,6 +11,13 @@
       finished: false,
     },
     onprogress: undefined as ((progress: number, seeking: boolean) => void) | undefined,
+    refire: undefined as (() => void) | undefined,
+    /** A still-first player going live: the last ready's cleanup runs, then ready fires again. */
+    goLive() {
+      fakePlayer.state.mode = "live";
+      fakePlayer.state.motion = "full";
+      fakePlayer.refire?.();
+    },
     seekTo(progress: number) {
       fakePlayer.seeks.push(progress);
       fakePlayer.state.progress = progress;
@@ -55,7 +62,16 @@
     class?: string;
   } = $props();
 
-  $effect(() => untrack(() => onready?.(fakePlayer)));
+  $effect(() =>
+    untrack(() => {
+      let cleanup = onready?.(fakePlayer);
+      fakePlayer.refire = () => {
+        cleanup?.();
+        cleanup = onready?.(fakePlayer);
+      };
+      return () => (fakePlayer.refire = undefined);
+    })
+  );
   $effect(() => {
     fakePlayer.onprogress = onprogress;
     return () => (fakePlayer.onprogress = undefined);

@@ -18,7 +18,7 @@
     getRealtimeStore,
     setClockGlucoseSource,
   } from "#lib/stores/realtime-store.svelte.js";
-  import { currentGlucoseStatus } from "#lib/stores/current-glucose-status.svelte.js";
+  import { summaryReads } from "#lib/stores/current-glucose-status.svelte.js";
   import { getDefinitions } from "#lib/api/generated/trackers.generated.remote.js";
   import { getByIdForEdit as getClockFaceById } from "#lib/api/clockfaces.remote.js";
   import {
@@ -34,6 +34,7 @@
   import { getChartOptions } from "#lib/api/generated/metadatas.generated.remote.js";
   import { toPredictionData } from "#lib/api/prediction-data.js";
   import { transformChartData } from "@nocturne/charts/core";
+  import { chartReadError } from "#lib/components/dashboard/glucose-chart/engine/chart-read-error.svelte.js";
   import {
     canAdd,
     chartShapeOf,
@@ -111,7 +112,8 @@
   );
 
   // The editor draws the face with the reading it would show now, from the realtime store.
-  const glucose = clockGlucoseSourceOf(getRealtimeStore(), currentGlucoseStatus);
+  const realtimeStore = getRealtimeStore();
+  const glucose = clockGlucoseSourceOf(realtimeStore, summaryReads);
   setClockGlucoseSource(glucose);
 
   // Tracker definitions
@@ -153,6 +155,7 @@
     60_000,
     () => chartQuery !== null
   );
+  const chartError = $derived(chartQuery?.error ? chartReadError(chartQuery.error) : null);
   setClockFaceDataSource({
     get data() {
       return previewData;
@@ -162,6 +165,9 @@
     },
     get predictions() {
       return previewPredictions;
+    },
+    get chartError() {
+      return chartError;
     },
   });
 
@@ -464,7 +470,9 @@
 </script>
 
 <svelte:window onkeydown={handleKeydown} />
-<svelte:head><title>Clock builder - Nocturne</title></svelte:head>
+<svelte:head>
+  <title>Clock builder - Nocturne</title>
+</svelte:head>
 
 {#snippet removeButton(rowIndex: number, elementId: string)}
   <Button
@@ -483,7 +491,7 @@
 
 {#snippet editElement(rowIndex: number, elementIndex: number, content: Snippet)}
   {@const element = config.rows[rowIndex].elements[elementIndex]}
-  {@const hiddenNow = isTrackerHiddenNow(element, previewData)}
+  {@const hiddenNow = isTrackerHiddenNow(element, previewData, realtimeStore.now)}
   <div class="relative">
     <!-- eslint-disable-next-line no-restricted-syntax -- draggable element on the clock canvas -->
     <button
@@ -521,7 +529,11 @@
     role="list"
   >
     {@render content()}
-    {#if config.rows[rowIndex].elements.filter((e) => !(e.type === "chart" && e.chartConfig?.asBackground)).length === 0}
+    {#if
+      config.rows[rowIndex].elements.filter(
+        (e) => !(e.type === "chart" && e.chartConfig?.asBackground)
+      ).length === 0
+    }
       <span class="text-sm text-white/30">Drop elements here</span>
     {/if}
   </div>
@@ -536,8 +548,10 @@
     element._id
       ? 'ring-2 ring-primary'
       : ''}"
-    onclick={() => (selectedElementId = element._id)}>Background chart</button
+    onclick={() => (selectedElementId = element._id)}
   >
+    Background chart
+  </button>
 
   {#if selectedElementId === element._id}
     {@render removeButton(rowIndex, element._id)}

@@ -5,6 +5,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.FreeStyle.Configurations;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.FreeStyle.Services;
 
@@ -19,7 +20,7 @@ public class LibreLinkAuthTokenProvider(
     ITenantAccessor tenantAccessor,
     ILogger<LibreLinkAuthTokenProvider> logger,
     IRetryDelayStrategy retryDelayStrategy,
-    TimeProvider? timeProvider = null
+    TimeProvider timeProvider
 ) : AuthTokenProviderBase<LibreLinkUpConnectorConfiguration>(
     httpClient, tokenCache, serverResolver, tenantAccessor, logger, retryDelayStrategy)
 {
@@ -28,7 +29,7 @@ public class LibreLinkAuthTokenProvider(
         PropertyNameCaseInsensitive = true
     };
 
-    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly TimeProvider _timeProvider = timeProvider;
 
     /// <summary>
     ///     LibreLinkUp tokens typically last 24 hours.
@@ -97,7 +98,7 @@ public class LibreLinkAuthTokenProvider(
 
                 if (loginResponse?.Status == LibreLinkUpConstants.AccountActionRequiredStatus)
                 {
-                    RecordLoginAnswer(credentialsRefused: true);
+                    RecordLoginAnswer(ConnectorSyncReason.SignInAccountActionRequired);
                     _logger.LogError(
                         "LibreLinkUp authentication failed: the account must accept updated terms in the LibreLinkUp app");
                     return (null, false);

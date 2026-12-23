@@ -134,6 +134,6 @@ public class NightscoutWithoutSecretTests
             registration.Object,
             new NightscoutLookups(),
             SettableTenantAccessor.Resolved(),
-            publisher: null);
+            publisher: null, timeProvider: TimeProvider.System);
     }
 }

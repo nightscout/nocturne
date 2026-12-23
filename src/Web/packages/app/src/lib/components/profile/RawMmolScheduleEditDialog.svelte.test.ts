@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
@@ -7,18 +8,19 @@ import { RawMmolReason, RawMmolScheduleKind, type RawMmolSchedule } from "@noctu
 const saved = vi.hoisted(() => ({ sensitivity: [] as unknown[], target: [] as unknown[] }));
 
 vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
-  getTargetRangeScheduleById: () => ({
-    current: { id: "t1", entries: [{ time: "00:00", timeAsSeconds: 0, low: 5, high: 5.5 }] },
-  }),
-  getSensitivityScheduleById: () => ({
-    current: {
+  getTargetRangeScheduleById: () =>
+    remoteQuery(() => ({
+      id: "t1",
+      entries: [{ time: "00:00", timeAsSeconds: 0, low: 5, high: 5.5 }],
+    })),
+  getSensitivityScheduleById: () =>
+    remoteQuery(() => ({
       id: "s1",
       entries: [
         { time: "00:00", timeAsSeconds: 0, value: 3.5 },
         { time: "06:00", timeAsSeconds: 21600, value: 2.7 },
       ],
-    },
-  }),
+    })),
   updateTargetRangeSchedule: (args: unknown) => {
     saved.target.push(args);
     return Promise.resolve();
@@ -62,7 +64,7 @@ describe("RawMmolScheduleEditDialog", () => {
   });
 
   it("shows the stored values in the stored unit for a mmol display tenant", async () => {
-    render(RawMmolScheduleEditDialog, { item: isf, open: true });
+    await render(RawMmolScheduleEditDialog, { item: isf, open: true });
 
     await expect.element(page.getByText("mg/dL/U").first()).toBeVisible();
     await expect.element(page.getByRole("spinbutton").first()).toHaveValue(3.5);
@@ -70,7 +72,7 @@ describe("RawMmolScheduleEditDialog", () => {
   });
 
   it("sends an unedited block back exactly as stored", async () => {
-    render(RawMmolScheduleEditDialog, { item: isf, open: true });
+    await render(RawMmolScheduleEditDialog, { item: isf, open: true });
 
     await page.getByRole("button", { name: "Save" }).click();
 
@@ -84,7 +86,7 @@ describe("RawMmolScheduleEditDialog", () => {
   });
 
   it("sends unedited target blocks back exactly as stored", async () => {
-    render(RawMmolScheduleEditDialog, { item: target, open: true });
+    await render(RawMmolScheduleEditDialog, { item: target, open: true });
 
     await page.getByRole("button", { name: "Save" }).click();
 

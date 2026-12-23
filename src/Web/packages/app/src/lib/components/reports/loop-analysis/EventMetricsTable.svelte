@@ -6,7 +6,7 @@
     type EventCohortResult,
   } from "#lib/api/index.js";
   import { plural } from "#lib/utils/plural.js";
-  import { bg, bgLabel } from "#lib/utils/formatting.js";
+  import { bgLabel, bgText } from "#lib/utils/formatting.js";
   import CohortDot from "./CohortDot.svelte";
   import { cohortLabel, formatMetric, metricDefinitions } from "./event-labels.svelte";
 
@@ -46,9 +46,9 @@
   data-testid="loop-analysis-event-metrics-table"
 >
   <table class="w-full text-sm tabular-nums">
-    <caption class="sr-only"
-      >Each figure's median and middle half across each cohort's events</caption
-    >
+    <caption class="sr-only">
+      Each figure's median and middle half across each cohort's events
+    </caption>
     <thead>
       <tr class="border-b text-xs text-muted-foreground">
         <th scope="col" class="px-3 py-2 text-left font-medium">Observed</th>
@@ -68,9 +68,9 @@
     <tbody>
       {#each rows as metric (metric.key)}
         <tr class="border-b last:border-0">
-          <th scope="row" class="px-3 py-2 text-left font-normal text-muted-foreground"
-            >{metric.label}</th
-          >
+          <th scope="row" class="px-3 py-2 text-left font-normal text-muted-foreground">
+            {metric.label}
+          </th>
           {#each cohorts as cohort (cohort.cohort)}
             {@const value = result(primary, cohort.cohort)?.metrics?.[metric.key]}
             {@const compared = result(comparison, cohort.cohort)?.metrics?.[metric.key]}
@@ -88,13 +88,11 @@
               {#if metric.key === "minutesBackToStart"}
                 <span class="block text-xs text-muted-foreground">
                   {#if backToStartMgdl == null}
-                    {value?.n ?? 0} of {plural(events, ["# event", "# events"])} returned to the start
-                    glucose
+                    {value?.n ?? 0} of {plural(events, ["# event", "# events"])} returned to the
+                    start glucose
                   {:else}
-                    {value?.n ?? 0} of {plural(events, ["# event", "# events"])} returned to within {bg(
-                      backToStartMgdl
-                    )}
-                    {bgLabel()} of the start glucose
+                    {value?.n ?? 0} of {plural(events, ["# event", "# events"])} returned to within
+                    {bgText(backToStartMgdl)} {bgLabel()} of the start glucose
                   {/if}
                 </span>
               {/if}
@@ -109,24 +107,22 @@
       {/each}
       {#if falls}
         <tr class="border-b last:border-0">
-          <th scope="row" class="px-3 py-2 text-left font-normal text-muted-foreground"
-            >Went below range</th
-          >
+          <th scope="row" class="px-3 py-2 text-left font-normal text-muted-foreground">
+            Went below range
+          </th>
           {#each cohorts as cohort (cohort.cohort)}
             {@const r = result(primary, cohort.cohort)}
             {@const compared = result(comparison, cohort.cohort)}
             <td class="px-3 py-2 text-right">
               {#if r?.response === EventResponseKind.Fall}
-                <span class="font-medium"
-                  >{r.wentBelowRange ?? 0} of {plural(r.wentBelowRangeObserved ?? 0, [
-                    "# event",
-                    "# events",
-                  ])}</span
-                >
+                <span class="font-medium">
+                  {r.wentBelowRange ?? 0} of
+                  {plural(r.wentBelowRangeObserved ?? 0, ["# event", "# events"])}
+                </span>
                 {#if compared}
                   <span class="block text-xs text-muted-foreground">
-                    Compared {compared.wentBelowRange ?? 0} of {compared.wentBelowRangeObserved ??
-                      0}
+                    Compared {compared.wentBelowRange ?? 0} of
+                    {compared.wentBelowRangeObserved ?? 0}
                   </span>
                 {/if}
               {:else}
@@ -165,7 +161,8 @@
       {plural(r.gramsPerUnitUncovered ?? 0, [
         "# had too little of its basal recorded",
         "# had too little of their basal recorded",
-      ])}, {plural(r.gramsPerUnitNoNetInsulin ?? 0, [
+      ])},
+      {plural(r.gramsPerUnitNoNetInsulin ?? 0, [
         "# had no insulin above schedule",
         "# had no insulin above schedule",
       ])}.

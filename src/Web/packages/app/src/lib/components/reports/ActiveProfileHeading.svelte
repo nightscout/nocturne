@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { typedPercent, wholePercent } from "#lib/utils/formatting.js";
   import type { ActiveProfileSchedules } from "@nocturne/api-client";
 
   interface Props {
@@ -20,10 +21,13 @@
   <p class="text-xs font-medium text-muted-foreground">
     <span class="text-foreground">{profile.profileName}</span>
     {#if multiple}
-      · {sharePercent === 0 && (profile.share ?? 0) > 0 ? "<1" : sharePercent}%
+      ·
+      {sharePercent === 0 && (profile.share ?? 0) > 0
+        ? `<${wholePercent(1)}`
+        : wholePercent(sharePercent)}
     {/if}
     {#if percentage != null}
-      · at {percentage}%
+      · at {typedPercent(percentage)}
     {/if}
     {#if timeshift != null}
       · shifted {timeshift > 0 ? "+" : ""}{timeshift}h

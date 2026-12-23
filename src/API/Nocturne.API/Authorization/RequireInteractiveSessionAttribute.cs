@@ -14,9 +14,8 @@ namespace Nocturne.API.Authorization;
 /// account holder's decision. A delegated credential (an app's OAuth token, a direct grant, an
 /// api-secret, a guest link, the instance key) holds only what it was given; one that could enrol a
 /// factor or mint another credential would outlive its own revocation and expiry. The interactive
-/// types are the ones that are the person, not a grant they gave out, by the rule
-/// <see cref="PlatformAdminCredentials"/> states. This attribute keeps its own list so a change to
-/// scope handling cannot move this boundary.
+/// types are the ones that are the person, not a grant they gave out
+/// (<see cref="SessionCredentials.SignIn"/>).
 /// <para>
 /// A session redeemed from a login code (<see cref="AuthContext.IsHandedOff"/>) is refused too:
 /// someone else issued the code and redeeming it asks for no second factor. Its refusal carries
@@ -37,12 +36,6 @@ namespace Nocturne.API.Authorization;
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method)]
 public sealed class RequireInteractiveSessionAttribute : Attribute, IAuthorizationFilter
 {
-    private static readonly IReadOnlySet<AuthType> SignInCredentialTypes = new HashSet<AuthType>
-    {
-        AuthType.SessionCookie,
-        AuthType.LegacyJwt,
-    };
-
     /// <summary>The <see cref="ProblemCodeExtensions.CodeExtension"/> of a handed-off session's refusal.</summary>
     public const string SignInRequiredCode = "sign_in_required";
 
@@ -62,7 +55,7 @@ public sealed class RequireInteractiveSessionAttribute : Attribute, IAuthorizati
     /// </summary>
     public static bool Refuses(HttpContext httpContext) =>
         httpContext.GetAuthContext() is { IsAuthenticated: true } auth
-        && (!SignInCredentialTypes.Contains(auth.AuthType) || auth.IsHandedOff);
+        && (!SessionCredentials.SignIn.Contains(auth.AuthType) || auth.IsHandedOff);
 
     /// <summary>
     /// Whether the caller is an account holder's session redeemed from a login code: the one refused
@@ -70,7 +63,7 @@ public sealed class RequireInteractiveSessionAttribute : Attribute, IAuthorizati
     /// </summary>
     public static bool IsHandedOff(HttpContext httpContext) =>
         httpContext.GetAuthContext() is { IsAuthenticated: true, IsHandedOff: true } auth
-        && SignInCredentialTypes.Contains(auth.AuthType);
+        && SessionCredentials.SignIn.Contains(auth.AuthType);
 
     private static bool IsOpenToRemoteSession(AuthorizationFilterContext context) =>
         context.HttpContext.GetAuthContext() is { IsAuthenticated: true, AuthType: AuthType.RemoteSession, IsHandedOff: false }

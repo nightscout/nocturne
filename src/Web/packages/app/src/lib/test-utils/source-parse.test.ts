@@ -1,8 +1,11 @@
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import {
+  codeRoots,
+  forEachCodeNode,
   parseTemplateCode,
   parseTypeScript,
+  svelteElements,
   svelteScripts,
   svelteTemplateExpressions,
 } from "./source-parse";
@@ -148,6 +151,15 @@ describe("svelteTemplateExpressions", () => {
     expect(call && ts.isCallExpression(call.node)).toBe(true);
   });
 
+  it("gives where each expression's file begins in the .svelte file", () => {
+    const text = `<script lang="ts"></script><p>{a}</p>\n{#snippet row(item: Item = make())}{@const z = f(item)}{/snippet}\n{b.map(c)}`;
+
+    for (const each of svelteTemplateExpressions(text)) {
+      const at = each.origin + each.node.getStart(each.file);
+      expect(text.slice(at, at + each.node.getWidth(each.file))).toBe(each.node.getText(each.file));
+    }
+  });
+
   it("reads TypeScript in markup", () => {
     const text = `<script lang="ts">let a: unknown;</script>{(a as string[]).filter(Boolean)}`;
 
@@ -203,5 +215,78 @@ describe("parseTemplateCode", () => {
 
   it("throws for text that is not code", () => {
     expect(() => parseTemplateCode("{#each a as b}")).toThrow("is not an expression");
+  });
+});
+
+const calledNames = (fileName: string, text: string) => {
+  const names: string[] = [];
+  forEachCodeNode(codeRoots(fileName, text), (node, { file }) => {
+    if (ts.isCallExpression(node)) names.push(node.expression.getText(file));
+  });
+  return names;
+};
+
+describe("codeRoots and forEachCodeNode", () => {
+  it("reads a TypeScript file whole", () => {
+    expect(calledNames("a.ts", "a(b(1));")).toEqual(["a", "b"]);
+  });
+
+  it("reads a Svelte file's scripts and template expressions, and not its text", () => {
+    const text = `<script module>mod();</script>
+<script lang="ts">inst();</script>
+<!-- note() -->
+<p>text()</p>
+<button onclick={() => click()}>{label()}</button>`;
+
+    expect(calledNames("a.svelte", text)).toEqual(["mod", "inst", "click", "label"]);
+  });
+
+  it("puts each root where it lies in the file", () => {
+    const text = `<script>\nconst a = f();\n</script>\n<p>{g()}</p>`;
+
+    for (const root of codeRoots("a.svelte", text)) {
+      forEachCodeNode([root], (node) => {
+        if (!ts.isCallExpression(node)) return;
+        const at = root.origin + node.getStart(root.file);
+        expect(text.slice(at, at + node.getWidth(root.file))).toBe(node.getText(root.file));
+      });
+    }
+  });
+
+  it("leaves the children of a node whose visit returns false", () => {
+    const names: string[] = [];
+    forEachCodeNode(codeRoots("a.ts", "a(b(1)); c();"), (node, { file }) => {
+      if (!ts.isCallExpression(node)) return;
+      names.push(node.expression.getText(file));
+      return node.expression.getText(file) === "a" ? false : undefined;
+    });
+
+    expect(names).toEqual(["a", "c"]);
+  });
+
+  it("reads a .svelte.ts file as TypeScript", () => {
+    expect(calledNames("state.svelte.ts", "a();")).toEqual(["a"]);
+  });
+});
+
+describe("svelteElements", () => {
+  it("finds an element and a component by name, in a block and nested", () => {
+    const text = `{#if ok}<Text value="a" />{/if}<g><Text>{x}</Text><Other /></g><text>y</text>`;
+
+    const found = svelteElements(text, "Text");
+
+    expect(found.map((each) => text.slice(each.start, each.end))).toEqual([
+      '<Text value="a" />',
+      "<Text>{x}</Text>",
+    ]);
+    expect(found.map((each) => each.hasChildren)).toEqual([false, true]);
+  });
+
+  it("does not find a name in a comment, a string or a script", () => {
+    const text = `<script>const a = "<Text>x</Text>";</script>
+<!-- <Text>x</Text> -->
+<p title="<Text>x</Text>">&lt;Text&gt;x</p>`;
+
+    expect(svelteElements(text, "Text")).toEqual([]);
   });
 });

@@ -218,7 +218,7 @@ public class CompatibilityController : ControllerBase
             MinorDiscrepancyCount = analysis.MinorDiscrepancyCount,
             NightscoutMissing = analysis.NightscoutMissing,
             NocturneMissing = analysis.NocturneMissing,
-            ErrorMessage = analysis.ErrorMessage,
+            HasError = !string.IsNullOrEmpty(analysis.ErrorMessage),
             Discrepancies = analysis
                 .Discrepancies.Select(d => new DiscrepancyDetailDto
                 {
@@ -256,41 +256,50 @@ public class CompatibilityController : ControllerBase
     {
         if (string.IsNullOrWhiteSpace(request.NightscoutUrl))
         {
-            return this.BadRequestProblem("NightscoutUrl is required");
+            return this.ProblemWithCode(
+                CompatibilityProblemCodes.UrlMissing, "NightscoutUrl is required", StatusCodes.Status400BadRequest);
         }
 
         if (string.IsNullOrWhiteSpace(request.QueryPath))
         {
-            return this.BadRequestProblem("QueryPath is required");
+            return this.ProblemWithCode(
+                CompatibilityProblemCodes.PathMissing, "QueryPath is required", StatusCodes.Status400BadRequest);
         }
 
         if (!NightscoutAddress.TryResolve(request.NightscoutUrl, out var address))
         {
-            return this.BadRequestProblem(NightscoutAddress.InvalidUrlMessage);
+            return Ok(new ManualTestResult
+            {
+                QueryPath = request.QueryPath,
+                Method = request.Method ?? "GET",
+                Timestamp = DateTimeOffset.UtcNow,
+                NightscoutFailure = ForwardingFailure.InvalidUrl,
+                Refused = true,
+            });
         }
 
         var queryPath = request.QueryPath.StartsWith("/") ? request.QueryPath : "/" + request.QueryPath;
         var isPost = request.Method?.ToUpperInvariant() == "POST";
-        var forwarded = new ClonedRequest
+        ClonedRequest Forwarded(string contentType)
         {
-            Method = isPost ? "POST" : "GET",
-            Path = queryPath,
-            ContentType = "application/json",
-            Body = isPost && !string.IsNullOrEmpty(request.RequestBody)
-                ? System.Text.Encoding.UTF8.GetBytes(request.RequestBody)
-                : null,
-        };
-        if (!string.IsNullOrWhiteSpace(request.ApiSecret))
-        {
-            forwarded.Headers["api-secret"] = [request.ApiSecret];
+            var forwarded = new ClonedRequest
+            {
+                Method = isPost ? "POST" : "GET",
+                Path = queryPath,
+                ContentType = contentType,
+                Body = isPost && !string.IsNullOrEmpty(request.RequestBody)
+                    ? System.Text.Encoding.UTF8.GetBytes(request.RequestBody)
+                    : null,
+            };
+            if (!string.IsNullOrWhiteSpace(request.ApiSecret))
+            {
+                forwarded.Headers[ForwardedRequestMessage.ApiSecretHeader] = [request.ApiSecret];
+            }
+            return forwarded;
         }
 
-        var nightscout = await forwarding.ForwardManualTestAsync(address, forwarded, cancellationToken);
-        if (nightscout.Refused)
-        {
-            return this.BadRequestProblem(nightscout.ErrorMessage!);
-        }
-
+        var nightscout = await forwarding.ForwardManualTestAsync(
+            address, Forwarded("application/json"), cancellationToken);
         var result = new ManualTestResult
         {
             QueryPath = request.QueryPath,
@@ -299,14 +308,19 @@ public class CompatibilityController : ControllerBase
             NightscoutResponseTimeMs = nightscout.ResponseTimeMs,
         };
 
-        if (nightscout.ErrorMessage is null)
+        if (nightscout.Failure is null)
         {
             result.NightscoutStatusCode = nightscout.StatusCode;
             result.NightscoutResponse = Indented(System.Text.Encoding.UTF8.GetString(nightscout.Body ?? []));
         }
         else
         {
-            result.NightscoutError = $"Failed to connect: {nightscout.ErrorMessage}";
+            result.NightscoutFailure = nightscout.Failure;
+            if (nightscout.Refused)
+            {
+                result.Refused = true;
+                return Ok(result);
+            }
         }
 
         // Get Nocturne base URL from current request
@@ -326,21 +340,8 @@ public class CompatibilityController : ControllerBase
             using var nocturneClient = _httpClientFactory.CreateClient(
                 CompatibilityProxyServiceExtensions.ManualTestNocturneHttpClientName
             );
-            using var ncRequest = new HttpRequestMessage(isPost ? HttpMethod.Post : HttpMethod.Get, nocturneUrl);
-
-            if (!string.IsNullOrWhiteSpace(request.ApiSecret))
-            {
-                ncRequest.Headers.Add("api-secret", request.ApiSecret);
-            }
-
-            if (!string.IsNullOrEmpty(request.RequestBody) && isPost)
-            {
-                ncRequest.Content = new StringContent(
-                    request.RequestBody,
-                    System.Text.Encoding.UTF8,
-                    "application/json"
-                );
-            }
+            using var ncRequest = ForwardedRequestMessage.Build(
+                Forwarded("application/json; charset=utf-8"), nocturneUrl);
 
             using var ncResponse = await nocturneClient.SendAsync(ncRequest, cancellationToken);
             ncStopwatch.Stop();
@@ -353,7 +354,7 @@ public class CompatibilityController : ControllerBase
         {
             ncStopwatch.Stop();
             result.NocturneResponseTimeMs = ncStopwatch.ElapsedMilliseconds;
-            result.NocturneError = $"Failed to connect: {ex.Message}";
+            result.NocturneFailed = true;
             _logger.LogWarning(ex, "Error fetching from Nocturne: {Url}", shownNocturneUrl);
         }
 
@@ -458,7 +459,9 @@ public class AnalysisDetailDto
     public int MinorDiscrepancyCount { get; set; }
     public bool NightscoutMissing { get; set; }
     public bool NocturneMissing { get; set; }
-    public string? ErrorMessage { get; set; }
+
+    /// <summary>Whether the comparison itself failed. The text of the failure is not served.</summary>
+    public bool HasError { get; set; }
     public List<DiscrepancyDetailDto> Discrepancies { get; set; } = new();
 }
 
@@ -544,12 +547,25 @@ public class ManualTestResult
     public long NocturneResponseTimeMs { get; set; }
 
     /// <summary>
-    /// Error message if Nightscout request failed
+    /// Why the Nightscout request failed, or <see langword="null"/> when it got an answer
     /// </summary>
-    public string? NightscoutError { get; set; }
+    public ForwardingFailure? NightscoutFailure { get; set; }
 
     /// <summary>
-    /// Error message if Nocturne request failed
+    /// Whether the Nocturne request failed. The text of the failure is in the server log.
     /// </summary>
-    public string? NocturneError { get; set; }
+    public bool NocturneFailed { get; set; }
+
+    /// <summary>
+    /// Whether the request was refused before it was sent, so Nocturne was not asked and there is
+    /// nothing to compare.
+    /// </summary>
+    public bool Refused { get; set; }
+}
+
+/// <summary>The problem codes the manual test answers a refused request with, which the web app words itself.</summary>
+public static class CompatibilityProblemCodes
+{
+    public const string UrlMissing = "compatibility_url_missing";
+    public const string PathMissing = "compatibility_path_missing";
 }

@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
-using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.SetupHub;
 using Nocturne.Core.Models.Authorization;
@@ -101,18 +100,6 @@ public class SetupAlertsController(AlertSetupService alerts) : ControllerBase
         catch (KeyNotFoundException)
         {
             return NotFound();
-        }
-        catch (ArgumentException e)
-        {
-            return this.BadRequestProblem(e.Message);
-        }
-        catch (AlertSetupConflictException e)
-        {
-            return Problem(detail: e.Message, statusCode: 409, title: "Conflict");
-        }
-        catch (SecretEncryptionNotConfiguredException)
-        {
-            return this.SecretEncryptionNotConfiguredProblem();
         }
     }
 }

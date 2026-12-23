@@ -1,0 +1,63 @@
+using FluentAssertions;
+using FluentValidation.TestHelper;
+using Nocturne.API.Controllers.V4.Monitoring;
+using Nocturne.API.Validators.Alerts;
+using Nocturne.Core.Models.Alerts;
+using Xunit;
+
+namespace Nocturne.API.Tests.Validators.Alerts;
+
+[Trait("Category", "Unit")]
+public class UpdateRelayFallbackChannelsRequestValidatorTests
+{
+    private readonly UpdateRelayFallbackChannelsRequestValidator _validator = new();
+
+    private static UpdateRelayFallbackChannelsRequest With(params (ChannelType Type, string Destination)[] channels) => new()
+    {
+        Channels = [.. channels.Select(c => new RelayFallbackChannelDto { ChannelType = c.Type, Destination = c.Destination })],
+    };
+
+    [Fact]
+    public void No_channels_is_valid_and_means_the_owners_in_app()
+    {
+        _validator.TestValidate(With()).ShouldNotHaveAnyValidationErrors();
+    }
+
+    [Fact]
+    public void Each_kind_a_fallback_may_use_is_valid_with_a_destination_of_its_kind()
+    {
+        _validator.TestValidate(With(
+                (ChannelType.InApp, Guid.NewGuid().ToString()),
+                (ChannelType.Webhook, "https://example.test/hook"),
+                (ChannelType.ResendEmail, "carer@example.test"),
+                (ChannelType.DiscordChannel, "1234567890123456789")))
+            .ShouldNotHaveAnyValidationErrors();
+    }
+
+    [Theory]
+    [InlineData(ChannelType.InApp, "not-a-member")]
+    [InlineData(ChannelType.Webhook, "ftp://example.test/hook")]
+    [InlineData(ChannelType.ResendEmail, "not an address")]
+    [InlineData(ChannelType.DiscordChannel, "general")]
+    [InlineData(ChannelType.WebPush, "anything")]
+    [InlineData(ChannelType.Webhook, "")]
+    public void A_destination_of_the_wrong_kind_or_a_kind_no_fallback_uses_is_refused(ChannelType type, string destination)
+    {
+        _validator.TestValidate(With((type, destination))).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_null_list_is_refused_once()
+    {
+        _validator.Validate(new UpdateRelayFallbackChannelsRequest { Channels = null! })
+            .Errors.Should().ContainSingle().Which.PropertyName.Should().Be("Channels");
+    }
+
+    [Fact]
+    public void More_than_five_channels_are_refused()
+    {
+        var six = Enumerable.Range(0, 6).Select(_ => (ChannelType.InApp, Guid.NewGuid().ToString())).ToArray();
+
+        _validator.TestValidate(With(six)).ShouldHaveValidationErrorFor(x => x.Channels);
+    }
+}

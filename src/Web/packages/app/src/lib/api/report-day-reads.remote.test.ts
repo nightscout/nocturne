@@ -9,6 +9,9 @@ const hoisted = vi.hoisted(() => ({
   insulinDelivery: vi.fn(),
   dailyBasalBolus: vi.fn(),
   punchCard: vi.fn(),
+  siteChangeImpact: vi.fn(),
+  sensorGlucose: vi.fn(),
+  sensorIntegrity: vi.fn(),
 }));
 
 vi.mock("$app/server", () => ({
@@ -21,10 +24,12 @@ const { getBatteryReportData } = await import("./battery.remote");
 const {
   getBasalAnalysisReport,
   getDailyBasalBolusReport,
+  getDataQualityReport,
   getHourlyDeliveryReport,
   getInsulinDeliveryReport,
   getReportDays,
   getReportRange,
+  getSiteChangeImpactReport,
 } = await import("./reports.remote");
 
 function patientIn(timezone: string | null) {
@@ -35,6 +40,9 @@ function patientIn(timezone: string | null) {
   hoisted.insulinDelivery.mockReset().mockResolvedValue({});
   hoisted.dailyBasalBolus.mockReset().mockResolvedValue({});
   hoisted.punchCard.mockReset().mockResolvedValue({});
+  hoisted.siteChangeImpact.mockReset().mockResolvedValue({});
+  hoisted.sensorGlucose.mockReset().mockResolvedValue({ data: [] });
+  hoisted.sensorIntegrity.mockReset().mockResolvedValue({});
   hoisted.locals = {
     apiClient: {
       patientTimezone: { getPatientTimezone: async () => ({ timezone }) },
@@ -45,7 +53,10 @@ function patientIn(timezone: string | null) {
         getInsulinDeliveryStatistics: hoisted.insulinDelivery,
         getDailyBasalBolusRatios: hoisted.dailyBasalBolus,
         getPunchCardData: hoisted.punchCard,
+        getSiteChangeImpact: hoisted.siteChangeImpact,
       },
+      sensorGlucose: { getAll: hoisted.sensorGlucose },
+      sensorIntegrity: { analyze: hoisted.sensorIntegrity },
       battery: {
         getBatteryStatistics: hoisted.battery,
         getChargeCycles: hoisted.battery,
@@ -197,11 +208,38 @@ describe("report reads of picked days", () => {
     });
   });
 
+  describe("the site change impact report", () => {
+    it("asks for the analysis of the patient's days and moves no reading itself", async () => {
+      hoisted.siteChangeImpact.mockResolvedValue({ siteChangeCount: 4 });
+
+      expect(await getSiteChangeImpactReport(FORTNIGHT)).toEqual({ siteChangeCount: 4 });
+
+      expect(hoisted.siteChangeImpact.mock.calls[0].slice(0, 2)).toEqual([
+        "2025-05-31T23:00:00.000Z",
+        "2025-06-14T22:59:59.999Z",
+      ]);
+      expect(hoisted.sensorGlucose).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("the sensor integrity report", () => {
+    it("sends the page only the time and value of each reading", async () => {
+      hoisted.sensorGlucose.mockResolvedValue({
+        data: [{ id: "a", mills: 1, mgdl: 100, device: "cgm", additionalProperties: {} }],
+      });
+
+      const { entries } = await getDataQualityReport(FORTNIGHT);
+
+      expect(entries).toEqual([{ mills: 1, mgdl: 100 }]);
+    });
+  });
+
   describe("the readings range", () => {
     it("spans a London patient's 14 days from London midnight to the last London millisecond", async () => {
       expect(await getReportRange(FORTNIGHT)).toEqual({
         startDate: "2025-05-31T23:00:00.000Z",
         endDate: "2025-06-14T22:59:59.999Z",
+        reachesToday: expect.any(Boolean),
       });
     });
 
@@ -211,6 +249,32 @@ describe("report reads of picked days", () => {
       expect(await getReportRange(FORTNIGHT)).toEqual({
         startDate: "2025-06-01T00:00:00.000Z",
         endDate: "2025-06-14T23:59:59.999Z",
+        reachesToday: expect.any(Boolean),
+      });
+    });
+
+    describe("whether it reaches the patient's today", () => {
+      afterEach(() => vi.useRealTimers());
+
+      it.each([
+        ["a range ending yesterday", "2025-06-13", false],
+        ["a range ending today", "2025-06-14", true],
+        ["a range ending tomorrow", "2025-06-15", true],
+      ])("is decided by days, for %s", async (_name, to, expected) => {
+        vi.useFakeTimers({ now: new Date("2025-06-14T10:30:00.000Z") });
+
+        expect((await getReportRange({ from: "2025-06-01", to })).reachesToday).toBe(expected);
+      });
+
+      it("reads today in the patient's zone: past midnight in London while UTC is still the 14th", async () => {
+        vi.useFakeTimers({ now: new Date("2025-06-14T23:30:00.000Z") });
+        const reaches = async (to: string) =>
+          (await getReportRange({ from: "2025-06-01", to })).reachesToday;
+
+        expect(await reaches("2025-06-14")).toBe(false);
+        expect(await reaches("2025-06-15")).toBe(true);
+        patientIn(null);
+        expect(await reaches("2025-06-14")).toBe(true);
       });
     });
   });

@@ -5,7 +5,8 @@ namespace Nocturne.Core.Models.Authorization;
 /// database tables it governs, for per-category Row-Level Security on public
 /// share links. A table is visible to a share only when its governing scope is
 /// present in the share's granted-category set; every <c>ITenantScoped</c> table
-/// not listed here is hidden from shares (fail-safe default).
+/// not listed here is hidden from shares (fail-safe default), but for the rows
+/// <see cref="PartlySharedTables"/> names.
 /// </summary>
 /// <remarks>
 /// The category vocabulary is the OAuth read scopes in <see cref="Scope"/>,
@@ -70,12 +71,13 @@ public static class ShareDataCategories
                 // list. Classify them explicitly if a share view should expose them.
                 "foods",
                 "connector_food_entries",
+                "fluid_intakes",
             },
         };
 
     /// <summary>
-    /// Recency column per governed table, driving the share 24-hour clamp: a share without
-    /// full history sees only rows whose recency column is within the last 24 hours. An
+    /// Recency column per governed table, driving the 24-hour clamp: a share without
+    /// full history, or a clamped member, sees only rows whose recency column is within the last 24 hours. An
     /// explicit <c>null</c> marks a table as deliberately unclamped (catalog data with no
     /// per-row time, e.g. the food database). Every governed table must appear here — the
     /// type initializer throws on a missing entry, so a new governed table cannot silently
@@ -105,6 +107,7 @@ public static class ShareDataCategories
             ["alert_rules"] = null,
             ["alert_excursion_receipts"] = "seen_at",
             ["connector_food_entries"] = "consumed_at",
+            ["fluid_intakes"] = "timestamp",
         };
 
     /// <summary>
@@ -173,6 +176,7 @@ public static class ShareDataCategories
             ["profile_activations"] = "end_timestamp",
             ["sleep_sessions"] = "end_time",
             ["tracker_instances"] = "completed_at",
+            ["site_placements"] = "removed_at",
             ["in_app_notifications"] = "archived_at",
             ["dnd_windows"] = "ends_at",
             // A published year in review is a span that runs until it is deleted or expires, so a clamped holder of
@@ -234,6 +238,19 @@ public static class ShareDataCategories
             ["wrapped_link_images"] = new("wrapped_links", "link_id"),
         };
 
+    /// <summary>
+    /// The rows a share may read of a table no scope governs, so that every other row of it stays hidden.
+    /// The marked periods of <c>state_spans</c> say which readings no statistic counts, so a share with
+    /// glucose access reads them to show the owner's numbers. The policy hides rows, not columns:
+    /// <c>StateSpanRepository</c> serves a share their bounds, clipped to its window, and kind only, and any
+    /// other read of the table must serve a share no more.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, SharedRows> PartlySharedTables =
+        new Dictionary<string, SharedRows>(StringComparer.Ordinal)
+        {
+            ["state_spans"] = new("category", StateSpanCategory.DataExclusion, Scope.GlucoseRead),
+        };
+
     private static readonly IReadOnlyDictionary<string, string> TableToScope = BuildTableToScope();
 
     /// <summary>The governing scopes that have at least one table (the shareable, table-backed categories).</summary>
@@ -245,6 +262,12 @@ public static class ShareDataCategories
     /// </summary>
     public static string? GoverningScopeFor(string table) =>
         TableToScope.TryGetValue(table, out var scope) ? scope : null;
+
+    /// <summary>
+    /// Returns the rows a share may read of a table hidden from it, or <c>null</c> when it reads none. See
+    /// <see cref="PartlySharedTables"/>.
+    /// </summary>
+    public static SharedRows? SharedRowsFor(string table) => PartlySharedTables.GetValueOrDefault(table);
 
     /// <summary>
     /// Returns the recency column the 24-hour clamp applies to a table, or <c>null</c> when the
@@ -388,6 +411,12 @@ public static class ShareDataCategories
         return map;
     }
 }
+
+/// <summary>
+/// The rows of a hidden table a share reads: those whose <paramref name="Column"/> holds the name of
+/// <paramref name="Category"/>, for a share granted <paramref name="Scope"/>.
+/// </summary>
+public sealed record SharedRows(string Column, StateSpanCategory Category, string Scope);
 
 /// <summary>
 /// How long an open span stays visible to a clamped member: <paramref name="MaxOpenDays"/> days from

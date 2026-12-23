@@ -25,8 +25,8 @@ public class ConnectorRecordIdentityTests
             new ConnectorServerResolver<TestConfig>(null, null, null),
             NullLogger<TestConnectorService>.Instance,
             new RecordingRetryDelayStrategy(),
-            publisher,
-            clock)
+            clock,
+            publisher)
     {
         protected override string ConnectorSource => Source;
         public override string ServiceName => "Test";
@@ -136,6 +136,21 @@ public class ConnectorRecordIdentityTests
 
         device.Id.Should().Be(id);
         device.CreatedAt.Should().Be(Instant.UtcDateTime);
+    }
+
+    /// <summary>
+    /// Devices saved together tie in the priority order down to their ids, so ids minted at random within a
+    /// millisecond would order a batch by chance; these follow the batch.
+    /// </summary>
+    [Fact]
+    public async Task Patient_devices_without_an_id_are_given_version_7_ids_in_the_order_they_were_published()
+    {
+        var devices = Enumerable.Range(0, 200).Select(_ => new PatientDevice()).ToList();
+
+        await _service.Publish(devices);
+
+        devices.Select(d => d.Id).Should().BeInAscendingOrder().And.OnlyHaveUniqueItems();
+        devices.Should().OnlyContain(d => d.Id.Version == 7 && d.CreatedAt == Instant.UtcDateTime);
     }
 
     [Fact]

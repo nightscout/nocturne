@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { wholePercent } from "#lib/utils/formatting.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Checkbox } from "#lib/components/ui/checkbox/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
@@ -34,9 +35,11 @@
   let containerSize = $state(config.defaultContainerSize ?? 300);
   let flatQuantity = $state(1);
 
+  const hintDays = $derived(hintInterval == null ? null : Math.round(hintInterval * 10) / 10);
+
   $effect(() => {
-    if (hintInterval != null && config.mode === "interval") {
-      interval = Math.round(hintInterval * 10) / 10;
+    if (hintDays != null && config.mode === "interval") {
+      interval = hintDays;
     }
   });
 
@@ -109,9 +112,9 @@
             <span class="text-muted-foreground text-xs">spare</span>
           </div>
         </div>
-        {#if hintInterval != null}
+        {#if hintDays != null}
           <p class="text-xs text-muted-foreground">
-            {plural(hintInterval, [
+            {plural(hintDays, [
               "Your average change interval is # day",
               "Your average change interval is # days",
             ])}
@@ -140,9 +143,7 @@
               size="xs"
               class="w-16"
             />
-            <Label size="sm" variant="muted">
-              ({Math.round(buffer * 100)}%) buffer
-            </Label>
+            <Label size="sm" variant="muted">({wholePercent(buffer * 100)}) buffer</Label>
           </div>
         </div>
         <p class="text-xs text-muted-foreground">

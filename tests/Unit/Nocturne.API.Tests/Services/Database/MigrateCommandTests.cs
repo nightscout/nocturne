@@ -61,7 +61,8 @@ public class MigrateCommandTests
         Migrate: (_, _) => Task.FromResult<IReadOnlyList<string>>([]),
         Verify: _ => Task.FromResult<IReadOnlyList<string>>([]),
         Reconcile: _ => Task.FromResult<IReadOnlyList<string>>([]),
-        MarkInterruptedJobs: _ => Task.CompletedTask,
+        MarkInterruptedJobs: (_, _) => Task.CompletedTask,
+        ProtectKeyRing: _ => Task.CompletedTask,
         ValidateConfiguration: _ => Task.CompletedTask,
         SyncConfigProviders: _ => Task.CompletedTask,
         RunDataPasses: _ => Task.FromResult(passes()));

@@ -343,6 +343,57 @@
      "required": true
     }
    ]
+  },
+  {
+   "name": "steps",
+   "label": "Steps",
+   "hasAxis": true,
+   "xKinds": [
+    "time"
+   ],
+   "slots": [
+    {
+     "key": "start",
+     "label": "Start",
+     "input": "field",
+     "accepts": [
+      "time"
+     ],
+     "counts": [],
+     "required": true
+    },
+    {
+     "key": "end",
+     "label": "End",
+     "input": "field",
+     "accepts": [
+      "time"
+     ],
+     "counts": [],
+     "required": true
+    },
+    {
+     "key": "y",
+     "label": "Steps",
+     "input": "fields",
+     "accepts": [
+      "number",
+      "percent"
+     ],
+     "counts": [],
+     "required": true
+    },
+    {
+     "key": "reached",
+     "label": "Reached",
+     "input": "field",
+     "accepts": [
+      "time"
+     ],
+     "counts": [],
+     "required": false
+    }
+   ]
   }
  ],
  "ops": [
@@ -385,7 +436,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      }
     },
     {
@@ -402,7 +454,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      }
     },
     {
@@ -419,7 +472,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      }
     },
     {
@@ -436,7 +490,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      }
     }
    ]
@@ -480,7 +535,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      }
     },
     {
@@ -497,7 +553,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      }
     },
     {
@@ -514,7 +571,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      }
     }
    ]
@@ -558,7 +616,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      }
     }
    ]
@@ -596,7 +655,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      }
     },
     {
@@ -613,7 +673,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      }
     },
     {
@@ -630,7 +691,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      }
     }
    ]
@@ -674,7 +736,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      }
     },
     {
@@ -691,7 +754,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      }
     }
    ]
@@ -735,7 +799,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      }
     },
     {
@@ -755,7 +820,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      }
     }
    ]
@@ -802,7 +868,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      }
     },
     {
@@ -819,13 +886,89 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      }
     }
    ]
   }
  ],
  "datasets": [
+  {
+   "name": "aid_use",
+   "label": "AID use",
+   "description": "",
+   "requiredScope": "devices.read",
+   "permitted": true,
+   "parameters": {},
+   "fields": [
+    {
+     "name": "aidActivePercent",
+     "label": "AID active",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "aidRunningPercent",
+     "label": "AID running",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "aidCoveredPercent",
+     "label": "AID pump time",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    }
+   ],
+   "xKinds": [],
+   "panelKinds": [
+    {
+     "name": "stat_tiles",
+     "columns": [
+      "aidActivePercent",
+      "aidRunningPercent",
+      "aidCoveredPercent"
+     ],
+     "onRequest": []
+    },
+    {
+     "name": "table",
+     "columns": [
+      "aidActivePercent",
+      "aidRunningPercent",
+      "aidCoveredPercent"
+     ],
+     "onRequest": []
+    }
+   ],
+   "marks": [],
+   "defaultRangeHours": 336,
+   "maxRangeHours": 2160,
+   "rangeLimit": "This data covers at most 90 days.",
+   "maxReadsPerReport": 16,
+   "seriesField": null,
+   "seriesParameter": null,
+   "defaultSeriesCount": null
+  },
   {
    "name": "alert_excursions",
    "label": "Alert periods",
@@ -924,7 +1067,8 @@
       "orientation": null,
       "start": "start",
       "end": "end",
-      "category": "kind"
+      "category": "kind",
+      "reached": null
      },
      "bindings": [
       {
@@ -1092,7 +1236,8 @@
       "orientation": null,
       "start": "start",
       "end": "end",
-      "category": "kind"
+      "category": "kind",
+      "reached": null
      },
      "bindings": [
       {
@@ -1136,81 +1281,6 @@
     }
    ],
    "defaultRangeHours": 168,
-   "maxRangeHours": 2160,
-   "rangeLimit": "This data covers at most 90 days.",
-   "maxReadsPerReport": 16,
-   "seriesField": null,
-   "seriesParameter": null,
-   "defaultSeriesCount": null
-  },
-  {
-   "name": "aid_use",
-   "label": "AID use",
-   "description": "",
-   "requiredScope": "devices.read",
-   "permitted": true,
-   "parameters": {},
-   "fields": [
-    {
-     "name": "aidActivePercent",
-     "label": "AID active",
-     "kind": "percent",
-     "unit": "%",
-     "description": "",
-     "scope": "treatments.read",
-     "permitted": true,
-     "aggregate": null,
-     "marker": null,
-     "setting": false
-    },
-    {
-     "name": "aidRunningPercent",
-     "label": "AID running",
-     "kind": "percent",
-     "unit": "%",
-     "description": "",
-     "scope": "treatments.read",
-     "permitted": true,
-     "aggregate": null,
-     "marker": null,
-     "setting": false
-    },
-    {
-     "name": "aidCoveredPercent",
-     "label": "AID pump time",
-     "kind": "percent",
-     "unit": "%",
-     "description": "",
-     "scope": "treatments.read",
-     "permitted": true,
-     "aggregate": null,
-     "marker": null,
-     "setting": false
-    }
-   ],
-   "xKinds": [],
-   "panelKinds": [
-    {
-     "name": "stat_tiles",
-     "columns": [
-      "aidActivePercent",
-      "aidRunningPercent",
-      "aidCoveredPercent"
-     ],
-     "onRequest": []
-    },
-    {
-     "name": "table",
-     "columns": [
-      "aidActivePercent",
-      "aidRunningPercent",
-      "aidCoveredPercent"
-     ],
-     "onRequest": []
-    }
-   ],
-   "marks": [],
-   "defaultRangeHours": 336,
    "maxRangeHours": 2160,
    "rangeLimit": "This data covers at most 90 days.",
    "maxReadsPerReport": 16,
@@ -1305,7 +1375,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -1348,7 +1419,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -1483,7 +1555,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -1535,7 +1608,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -1703,7 +1777,8 @@
       "orientation": null,
       "start": "start",
       "end": "end",
-      "category": "kind"
+      "category": "kind",
+      "reached": null
      },
      "bindings": [
       {
@@ -1775,6 +1850,18 @@
      "setting": false
     },
     {
+     "name": "glucoseRate",
+     "label": "Glucose rate of change",
+     "kind": "number",
+     "unit": "mg/dL/min",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
      "name": "sensorHoursLeft",
      "label": "Sensor hours left",
      "kind": "number",
@@ -1821,6 +1908,30 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "hoursSinceFluid",
+     "label": "Hours since the last fluid record",
+     "kind": "number",
+     "unit": "h",
+     "description": "",
+     "scope": "food.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "fluidToday",
+     "label": "Fluid today",
+     "kind": "number",
+     "unit": "mL",
+     "description": "",
+     "scope": "food.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [],
@@ -1829,10 +1940,13 @@
      "name": "stat_tiles",
      "columns": [
       "hoursSinceReading",
+      "glucoseRate",
       "sensorHoursLeft",
       "siteHoursLeft",
       "insulinOnBoard",
-      "carbsOnBoard"
+      "carbsOnBoard",
+      "hoursSinceFluid",
+      "fluidToday"
      ],
      "onRequest": []
     },
@@ -1840,10 +1954,13 @@
      "name": "table",
      "columns": [
       "hoursSinceReading",
+      "glucoseRate",
       "sensorHoursLeft",
       "siteHoursLeft",
       "insulinOnBoard",
-      "carbsOnBoard"
+      "carbsOnBoard",
+      "hoursSinceFluid",
+      "fluidToday"
      ],
      "onRequest": []
     }
@@ -2091,7 +2208,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -2181,7 +2299,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -2243,7 +2362,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -2804,7 +2924,8 @@
       "orientation": null,
       "start": "start",
       "end": "end",
-      "category": "kind"
+      "category": "kind",
+      "reached": null
      },
      "bindings": [
       {
@@ -2955,7 +3076,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -3008,7 +3130,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -3157,7 +3280,8 @@
       "orientation": null,
       "start": "start",
       "end": "end",
-      "category": "kind"
+      "category": "kind",
+      "reached": null
      },
      "bindings": [
       {
@@ -3201,6 +3325,182 @@
     }
    ],
    "defaultRangeHours": 168,
+   "maxRangeHours": 2160,
+   "rangeLimit": "This data covers at most 90 days.",
+   "maxReadsPerReport": 16,
+   "seriesField": null,
+   "seriesParameter": null,
+   "defaultSeriesCount": null
+  },
+  {
+   "name": "ehba1c",
+   "label": "Estimated HbA1c",
+   "description": "",
+   "requiredScope": "glucose.read",
+   "permitted": true,
+   "parameters": {},
+   "fields": [
+    {
+     "name": "day",
+     "label": "Day",
+     "kind": "day",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "ehba1c",
+     "label": "eHbA1c",
+     "kind": "number",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "weightedMean",
+     "label": "Weighted mean glucose",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    }
+   ],
+   "xKinds": [
+    "day"
+   ],
+   "panelKinds": [
+    {
+     "name": "table",
+     "columns": [
+      "day",
+      "ehba1c",
+      "weightedMean"
+     ],
+     "onRequest": []
+    }
+   ],
+   "marks": [
+    {
+     "name": "line",
+     "defaultBindings": {
+      "x": "day",
+      "y": [
+       "ehba1c"
+      ],
+      "edges": null,
+      "series": null,
+      "fit": null,
+      "stacked": null,
+      "orientation": null,
+      "start": null,
+      "end": null,
+      "category": null,
+      "reached": null
+     },
+     "bindings": [
+      {
+       "key": "x",
+       "label": "Horizontal axis",
+       "input": "field",
+       "fields": [
+        "day"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "y",
+       "label": "Lines",
+       "input": "fields",
+       "fields": [
+        "ehba1c",
+        "weightedMean"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "series",
+       "label": "One line for each",
+       "input": "field",
+       "fields": [],
+       "counts": [],
+       "required": false,
+       "choices": []
+      }
+     ]
+    },
+    {
+     "name": "points",
+     "defaultBindings": {
+      "x": "day",
+      "y": [
+       "ehba1c"
+      ],
+      "edges": null,
+      "series": null,
+      "fit": null,
+      "stacked": null,
+      "orientation": null,
+      "start": null,
+      "end": null,
+      "category": null,
+      "reached": null
+     },
+     "bindings": [
+      {
+       "key": "x",
+       "label": "Horizontal axis",
+       "input": "field",
+       "fields": [
+        "day"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "y",
+       "label": "Points",
+       "input": "fields",
+       "fields": [
+        "ehba1c",
+        "weightedMean"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "fit",
+       "label": "Line through the points",
+       "input": "field",
+       "fields": [
+        "ehba1c",
+        "weightedMean"
+       ],
+       "counts": [],
+       "required": false,
+       "choices": []
+      }
+     ]
+    }
+   ],
+   "defaultRangeHours": 2160,
    "maxRangeHours": 2160,
    "rangeLimit": "This data covers at most 90 days.",
    "maxReadsPerReport": 16,
@@ -3350,7 +3650,8 @@
       "orientation": "vertical",
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -3548,7 +3849,8 @@
       "orientation": "vertical",
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -3945,7 +4247,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -4590,7 +4893,7 @@
       "rule": null
      },
      "ExerciseStart": {
-      "description": "The start of an exercise span.",
+      "description": "The start of an exercise span, or of a temporary target or override marked as exercise.",
       "rule": null
      },
      "OverrideStart": {
@@ -5078,7 +5381,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -5172,7 +5476,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -5231,6 +5536,460 @@
    "seriesField": "cohort",
    "seriesParameter": "cohorts",
    "defaultSeriesCount": 1
+  },
+  {
+   "name": "fluid_days",
+   "label": "Fluid each day",
+   "description": "",
+   "requiredScope": "food.read",
+   "permitted": true,
+   "parameters": {},
+   "fields": [
+    {
+     "name": "day",
+     "label": "Day",
+     "kind": "day",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "fluid",
+     "label": "Fluid",
+     "kind": "number",
+     "unit": "mL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "sum",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "drinks",
+     "label": "Records",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "sum",
+     "marker": null,
+     "setting": false
+    }
+   ],
+   "xKinds": [
+    "day"
+   ],
+   "panelKinds": [
+    {
+     "name": "table",
+     "columns": [
+      "day",
+      "fluid",
+      "drinks"
+     ],
+     "onRequest": []
+    }
+   ],
+   "marks": [
+    {
+     "name": "bars",
+     "defaultBindings": {
+      "x": "day",
+      "y": [
+       "fluid"
+      ],
+      "edges": null,
+      "series": null,
+      "fit": null,
+      "stacked": false,
+      "orientation": "vertical",
+      "start": null,
+      "end": null,
+      "category": null,
+      "reached": null
+     },
+     "bindings": [
+      {
+       "key": "x",
+       "label": "Categories or axis",
+       "input": "field",
+       "fields": [
+        "day"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "y",
+       "label": "Bars",
+       "input": "fields",
+       "fields": [
+        "fluid",
+        "drinks"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "stacked",
+       "label": "Stack the bars",
+       "input": "boolean",
+       "fields": [],
+       "counts": [],
+       "required": false,
+       "choices": []
+      },
+      {
+       "key": "orientation",
+       "label": "Bar direction",
+       "input": "choice",
+       "fields": [],
+       "counts": [],
+       "required": false,
+       "choices": [
+        {
+         "value": "vertical",
+         "label": "Vertical"
+        },
+        {
+         "value": "horizontal",
+         "label": "Horizontal"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "name": "line",
+     "defaultBindings": {
+      "x": "day",
+      "y": [
+       "fluid"
+      ],
+      "edges": null,
+      "series": null,
+      "fit": null,
+      "stacked": null,
+      "orientation": null,
+      "start": null,
+      "end": null,
+      "category": null,
+      "reached": null
+     },
+     "bindings": [
+      {
+       "key": "x",
+       "label": "Horizontal axis",
+       "input": "field",
+       "fields": [
+        "day"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "y",
+       "label": "Lines",
+       "input": "fields",
+       "fields": [
+        "fluid",
+        "drinks"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "series",
+       "label": "One line for each",
+       "input": "field",
+       "fields": [],
+       "counts": [],
+       "required": false,
+       "choices": []
+      }
+     ]
+    },
+    {
+     "name": "points",
+     "defaultBindings": {
+      "x": "day",
+      "y": [
+       "fluid"
+      ],
+      "edges": null,
+      "series": null,
+      "fit": null,
+      "stacked": null,
+      "orientation": null,
+      "start": null,
+      "end": null,
+      "category": null,
+      "reached": null
+     },
+     "bindings": [
+      {
+       "key": "x",
+       "label": "Horizontal axis",
+       "input": "field",
+       "fields": [
+        "day"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "y",
+       "label": "Points",
+       "input": "fields",
+       "fields": [
+        "fluid",
+        "drinks"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "fit",
+       "label": "Line through the points",
+       "input": "field",
+       "fields": [
+        "fluid",
+        "drinks"
+       ],
+       "counts": [],
+       "required": false,
+       "choices": []
+      }
+     ]
+    }
+   ],
+   "defaultRangeHours": 720,
+   "maxRangeHours": 2160,
+   "rangeLimit": "This data covers at most 90 days.",
+   "maxReadsPerReport": 16,
+   "seriesField": null,
+   "seriesParameter": null,
+   "defaultSeriesCount": null
+  },
+  {
+   "name": "fluid_intake",
+   "label": "Fluid intake",
+   "description": "",
+   "requiredScope": "food.read",
+   "permitted": true,
+   "parameters": {},
+   "fields": [
+    {
+     "name": "time",
+     "label": "Time",
+     "kind": "time",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "fluid",
+     "label": "Fluid",
+     "kind": "number",
+     "unit": "mL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "sum",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "fluidPerDay",
+     "label": "Fluid per day",
+     "kind": "number",
+     "unit": "mL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "fluidDaysPercent",
+     "label": "Days with fluid",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    }
+   ],
+   "xKinds": [
+    "time"
+   ],
+   "panelKinds": [
+    {
+     "name": "stat_tiles",
+     "columns": [
+      "fluidPerDay",
+      "fluidDaysPercent"
+     ],
+     "onRequest": []
+    },
+    {
+     "name": "table",
+     "columns": [
+      "time",
+      "fluid"
+     ],
+     "onRequest": []
+    }
+   ],
+   "marks": [
+    {
+     "name": "bars",
+     "defaultBindings": {
+      "x": "time",
+      "y": [
+       "fluid"
+      ],
+      "edges": null,
+      "series": null,
+      "fit": null,
+      "stacked": false,
+      "orientation": "vertical",
+      "start": null,
+      "end": null,
+      "category": null,
+      "reached": null
+     },
+     "bindings": [
+      {
+       "key": "x",
+       "label": "Categories or axis",
+       "input": "field",
+       "fields": [
+        "time"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "y",
+       "label": "Bars",
+       "input": "fields",
+       "fields": [
+        "fluid"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "stacked",
+       "label": "Stack the bars",
+       "input": "boolean",
+       "fields": [],
+       "counts": [],
+       "required": false,
+       "choices": []
+      },
+      {
+       "key": "orientation",
+       "label": "Bar direction",
+       "input": "choice",
+       "fields": [],
+       "counts": [],
+       "required": false,
+       "choices": [
+        {
+         "value": "vertical",
+         "label": "Vertical"
+        },
+        {
+         "value": "horizontal",
+         "label": "Horizontal"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "name": "line",
+     "defaultBindings": {
+      "x": "time",
+      "y": [
+       "fluid"
+      ],
+      "edges": null,
+      "series": null,
+      "fit": null,
+      "stacked": null,
+      "orientation": null,
+      "start": null,
+      "end": null,
+      "category": null,
+      "reached": null
+     },
+     "bindings": [
+      {
+       "key": "x",
+       "label": "Horizontal axis",
+       "input": "field",
+       "fields": [
+        "time"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "y",
+       "label": "Lines",
+       "input": "fields",
+       "fields": [
+        "fluid"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "series",
+       "label": "One line for each",
+       "input": "field",
+       "fields": [],
+       "counts": [],
+       "required": false,
+       "choices": []
+      }
+     ]
+    }
+   ],
+   "defaultRangeHours": 168,
+   "maxRangeHours": 2160,
+   "rangeLimit": "This data covers at most 90 days.",
+   "maxReadsPerReport": 16,
+   "seriesField": null,
+   "seriesParameter": null,
+   "defaultSeriesCount": null
   },
   {
    "name": "glucose_distribution",
@@ -5404,7 +6163,8 @@
       "orientation": "vertical",
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -6129,7 +6889,8 @@
       "orientation": null,
       "start": "start",
       "end": "end",
-      "category": "kind"
+      "category": "kind",
+      "reached": null
      },
      "bindings": [
       {
@@ -6295,6 +7056,18 @@
      "aggregate": "last",
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "startsRun",
+     "label": "Starts a run",
+     "kind": "category",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
@@ -6332,7 +7105,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -6390,7 +7164,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -6454,7 +7229,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -6502,7 +7278,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -7159,6 +7936,1110 @@
    "defaultSeriesCount": null
   },
   {
+   "name": "goals",
+   "label": "Goals",
+   "description": "",
+   "requiredScope": "reports.read",
+   "permitted": true,
+   "parameters": {},
+   "fields": [
+    {
+     "name": "start",
+     "label": "Start",
+     "kind": "time",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "end",
+     "label": "End",
+     "kind": "time",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "timeInRangePercent",
+     "label": "Time in consensus range",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "timeBelow",
+     "label": "Time below consensus range",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "timeVeryLow",
+     "label": "Time very low",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "timeAbove",
+     "label": "Time above consensus range",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "timeVeryHigh",
+     "label": "Time very high",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "mean",
+     "label": "Mean glucose",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "gmi",
+     "label": "GMI",
+     "kind": "number",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "cv",
+     "label": "CV",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "sd",
+     "label": "SD",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "sensorWornPercent",
+     "label": "Sensor worn",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "timeInOwnRange",
+     "label": "Time in own range",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "timeBelowOwnRange",
+     "label": "Time below own range",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "timeAboveOwnRange",
+     "label": "Time above own range",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "tdd",
+     "label": "Insulin per day",
+     "kind": "number",
+     "unit": "U",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "basalPercent",
+     "label": "Basal share",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "carbsPerDay",
+     "label": "Carbs per day",
+     "kind": "number",
+     "unit": "g",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "gri",
+     "label": "Glycemic risk index",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "highMinutesPerDay",
+     "label": "Time high per day",
+     "kind": "number",
+     "unit": "min",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "highEpisodesPerDay",
+     "label": "High episodes per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "lowMinutesPerDay",
+     "label": "Time low per day",
+     "kind": "number",
+     "unit": "min",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "lowEpisodesPerDay",
+     "label": "Low episodes per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "median",
+     "label": "Median glucose",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "lbgi",
+     "label": "LBGI",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "hbgi",
+     "label": "HBGI",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "mage",
+     "label": "MAGE",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "conga",
+     "label": "CONGA",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "adrr",
+     "label": "ADRR",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "basalPerDay",
+     "label": "Basal per day",
+     "kind": "number",
+     "unit": "U",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "bolusesPerDay",
+     "label": "Manual boluses per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "icr",
+     "label": "Carb ratio",
+     "kind": "number",
+     "unit": "g/U",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "daysWithData",
+     "label": "Days with data",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "readingsPerDay",
+     "label": "Readings per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "aidActivePercent",
+     "label": "AID active",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "aidRunningPercent",
+     "label": "AID running",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "aidCoveredPercent",
+     "label": "AID pump time",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "alarmsPerDay",
+     "label": "Alarms per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "warningsPerDay",
+     "label": "Warnings per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "stepsPerDay",
+     "label": "Steps per day",
+     "kind": "number",
+     "unit": "steps",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "stepDaysPercent",
+     "label": "Days with steps",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "overnightSleep",
+     "label": "Overnight sleep",
+     "kind": "number",
+     "unit": "h",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "sleepNightsPercent",
+     "label": "Nights with sleep",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "checksPerDay",
+     "label": "Meter checks per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "alertsPerDay",
+     "label": "Nocturne alerts per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "compressionLowsPerDay",
+     "label": "Compression lows per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "meanHeartRate",
+     "label": "Mean heart rate",
+     "kind": "number",
+     "unit": "bpm",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "heartRateDaysPercent",
+     "label": "Days with heart rate",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "mealDaysPercent",
+     "label": "Days with meals",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "steadyMealPercent",
+     "label": "Steady meals",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "preBolusPercent",
+     "label": "Pre-bolused meals",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "postMealWalkPercent",
+     "label": "Meals with a walk after",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "fluidPerDay",
+     "label": "Fluid per day",
+     "kind": "number",
+     "unit": "mL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "fluidDaysPercent",
+     "label": "Days with fluid",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "reached",
+     "label": "Reached",
+     "kind": "time",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "due",
+     "label": "Due",
+     "kind": "time",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "comparison",
+     "label": "Comparison",
+     "kind": "category",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "fact",
+     "label": "Fact",
+     "kind": "category",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "days",
+     "label": "Days",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "last",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "state",
+     "label": "State",
+     "kind": "category",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "goal",
+     "label": "Goal",
+     "kind": "category",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    }
+   ],
+   "xKinds": [
+    "time"
+   ],
+   "panelKinds": [
+    {
+     "name": "table",
+     "columns": [
+      "start",
+      "end",
+      "timeInRangePercent",
+      "timeBelow",
+      "timeVeryLow",
+      "timeAbove",
+      "timeVeryHigh",
+      "mean",
+      "gmi",
+      "cv",
+      "sd",
+      "sensorWornPercent",
+      "timeInOwnRange",
+      "timeBelowOwnRange",
+      "timeAboveOwnRange",
+      "tdd",
+      "basalPercent",
+      "carbsPerDay",
+      "gri",
+      "highMinutesPerDay",
+      "highEpisodesPerDay",
+      "lowMinutesPerDay",
+      "lowEpisodesPerDay",
+      "median",
+      "lbgi",
+      "hbgi",
+      "mage",
+      "conga",
+      "adrr",
+      "basalPerDay",
+      "bolusesPerDay",
+      "icr",
+      "daysWithData",
+      "readingsPerDay",
+      "aidActivePercent",
+      "aidRunningPercent",
+      "aidCoveredPercent",
+      "alarmsPerDay",
+      "warningsPerDay",
+      "stepsPerDay",
+      "stepDaysPercent",
+      "overnightSleep",
+      "sleepNightsPercent",
+      "checksPerDay",
+      "alertsPerDay",
+      "compressionLowsPerDay",
+      "meanHeartRate",
+      "heartRateDaysPercent",
+      "mealDaysPercent",
+      "steadyMealPercent",
+      "preBolusPercent",
+      "postMealWalkPercent",
+      "fluidPerDay",
+      "fluidDaysPercent",
+      "reached",
+      "due",
+      "comparison",
+      "fact",
+      "days",
+      "state",
+      "goal"
+     ],
+     "onRequest": []
+    }
+   ],
+   "marks": [
+    {
+     "name": "steps",
+     "defaultBindings": {
+      "x": null,
+      "y": null,
+      "edges": null,
+      "series": null,
+      "fit": null,
+      "stacked": null,
+      "orientation": null,
+      "start": "start",
+      "end": "end",
+      "category": null,
+      "reached": "reached"
+     },
+     "bindings": [
+      {
+       "key": "start",
+       "label": "Start",
+       "input": "field",
+       "fields": [
+        "start",
+        "end",
+        "reached",
+        "due"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "end",
+       "label": "End",
+       "input": "field",
+       "fields": [
+        "start",
+        "end",
+        "reached",
+        "due"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "y",
+       "label": "Steps",
+       "input": "fields",
+       "fields": [
+        "timeInRangePercent",
+        "timeBelow",
+        "timeVeryLow",
+        "timeAbove",
+        "timeVeryHigh",
+        "mean",
+        "gmi",
+        "cv",
+        "sd",
+        "sensorWornPercent",
+        "timeInOwnRange",
+        "timeBelowOwnRange",
+        "timeAboveOwnRange",
+        "tdd",
+        "basalPercent",
+        "carbsPerDay",
+        "gri",
+        "highMinutesPerDay",
+        "highEpisodesPerDay",
+        "lowMinutesPerDay",
+        "lowEpisodesPerDay",
+        "median",
+        "lbgi",
+        "hbgi",
+        "mage",
+        "conga",
+        "adrr",
+        "basalPerDay",
+        "bolusesPerDay",
+        "icr",
+        "daysWithData",
+        "readingsPerDay",
+        "aidActivePercent",
+        "aidRunningPercent",
+        "aidCoveredPercent",
+        "alarmsPerDay",
+        "warningsPerDay",
+        "stepsPerDay",
+        "stepDaysPercent",
+        "overnightSleep",
+        "sleepNightsPercent",
+        "checksPerDay",
+        "alertsPerDay",
+        "compressionLowsPerDay",
+        "meanHeartRate",
+        "heartRateDaysPercent",
+        "mealDaysPercent",
+        "steadyMealPercent",
+        "preBolusPercent",
+        "postMealWalkPercent",
+        "fluidPerDay",
+        "fluidDaysPercent",
+        "days"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "reached",
+       "label": "Reached",
+       "input": "field",
+       "fields": [
+        "start",
+        "end",
+        "reached",
+        "due"
+       ],
+       "counts": [],
+       "required": false,
+       "choices": []
+      }
+     ]
+    },
+    {
+     "name": "points",
+     "defaultBindings": {
+      "x": "due",
+      "y": null,
+      "edges": null,
+      "series": null,
+      "fit": null,
+      "stacked": null,
+      "orientation": null,
+      "start": null,
+      "end": null,
+      "category": null,
+      "reached": null
+     },
+     "bindings": [
+      {
+       "key": "x",
+       "label": "Horizontal axis",
+       "input": "field",
+       "fields": [
+        "start",
+        "end",
+        "reached",
+        "due"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "y",
+       "label": "Points",
+       "input": "fields",
+       "fields": [
+        "timeInRangePercent",
+        "timeBelow",
+        "timeVeryLow",
+        "timeAbove",
+        "timeVeryHigh",
+        "mean",
+        "gmi",
+        "cv",
+        "sd",
+        "sensorWornPercent",
+        "timeInOwnRange",
+        "timeBelowOwnRange",
+        "timeAboveOwnRange",
+        "tdd",
+        "basalPercent",
+        "carbsPerDay",
+        "gri",
+        "highMinutesPerDay",
+        "highEpisodesPerDay",
+        "lowMinutesPerDay",
+        "lowEpisodesPerDay",
+        "median",
+        "lbgi",
+        "hbgi",
+        "mage",
+        "conga",
+        "adrr",
+        "basalPerDay",
+        "bolusesPerDay",
+        "icr",
+        "daysWithData",
+        "readingsPerDay",
+        "aidActivePercent",
+        "aidRunningPercent",
+        "aidCoveredPercent",
+        "alarmsPerDay",
+        "warningsPerDay",
+        "stepsPerDay",
+        "stepDaysPercent",
+        "overnightSleep",
+        "sleepNightsPercent",
+        "checksPerDay",
+        "alertsPerDay",
+        "compressionLowsPerDay",
+        "meanHeartRate",
+        "heartRateDaysPercent",
+        "mealDaysPercent",
+        "steadyMealPercent",
+        "preBolusPercent",
+        "postMealWalkPercent",
+        "fluidPerDay",
+        "fluidDaysPercent",
+        "days"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "fit",
+       "label": "Line through the points",
+       "input": "field",
+       "fields": [
+        "timeInRangePercent",
+        "timeBelow",
+        "timeVeryLow",
+        "timeAbove",
+        "timeVeryHigh",
+        "mean",
+        "gmi",
+        "cv",
+        "sd",
+        "sensorWornPercent",
+        "timeInOwnRange",
+        "timeBelowOwnRange",
+        "timeAboveOwnRange",
+        "tdd",
+        "basalPercent",
+        "carbsPerDay",
+        "gri",
+        "highMinutesPerDay",
+        "highEpisodesPerDay",
+        "lowMinutesPerDay",
+        "lowEpisodesPerDay",
+        "median",
+        "lbgi",
+        "hbgi",
+        "mage",
+        "conga",
+        "adrr",
+        "basalPerDay",
+        "bolusesPerDay",
+        "icr",
+        "daysWithData",
+        "readingsPerDay",
+        "aidActivePercent",
+        "aidRunningPercent",
+        "aidCoveredPercent",
+        "alarmsPerDay",
+        "warningsPerDay",
+        "stepsPerDay",
+        "stepDaysPercent",
+        "overnightSleep",
+        "sleepNightsPercent",
+        "checksPerDay",
+        "alertsPerDay",
+        "compressionLowsPerDay",
+        "meanHeartRate",
+        "heartRateDaysPercent",
+        "mealDaysPercent",
+        "steadyMealPercent",
+        "preBolusPercent",
+        "postMealWalkPercent",
+        "fluidPerDay",
+        "fluidDaysPercent",
+        "days"
+       ],
+       "counts": [],
+       "required": false,
+       "choices": []
+      }
+     ]
+    }
+   ],
+   "defaultRangeHours": 2160,
+   "maxRangeHours": 4392,
+   "rangeLimit": "This data covers at most 183 days.",
+   "maxReadsPerReport": 16,
+   "seriesField": null,
+   "seriesParameter": null,
+   "defaultSeriesCount": null
+  },
+  {
    "name": "heart_rate",
    "label": "Heart rate",
    "description": "",
@@ -7277,7 +9158,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -7332,7 +9214,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -7402,7 +9285,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -7476,7 +9360,7 @@
     {
      "name": "hba1c",
      "label": "Lab HbA1c",
-     "kind": "percent",
+     "kind": "number",
      "unit": "%",
      "description": "",
      "scope": null,
@@ -7514,7 +9398,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -7566,7 +9451,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -7808,7 +9694,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -7860,7 +9747,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -8200,7 +10088,7 @@
    "fields": [
     {
      "name": "time",
-     "label": "Window end",
+     "label": "Time",
      "kind": "time",
      "unit": null,
      "description": "",
@@ -8235,8 +10123,32 @@
      "setting": false
     },
     {
+     "name": "timeVeryLow",
+     "label": "Time very low",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
      "name": "timeAbove",
      "label": "Time above consensus range",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "timeVeryHigh",
+     "label": "Time very high",
      "kind": "percent",
      "unit": "%",
      "description": "",
@@ -8379,6 +10291,438 @@
      "setting": false
     },
     {
+     "name": "gri",
+     "label": "Glycemic risk index",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "highMinutesPerDay",
+     "label": "Time high per day",
+     "kind": "number",
+     "unit": "min",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "highEpisodesPerDay",
+     "label": "High episodes per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "lowMinutesPerDay",
+     "label": "Time low per day",
+     "kind": "number",
+     "unit": "min",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "lowEpisodesPerDay",
+     "label": "Low episodes per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "median",
+     "label": "Median glucose",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "lbgi",
+     "label": "LBGI",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "hbgi",
+     "label": "HBGI",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "mage",
+     "label": "MAGE",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "conga",
+     "label": "CONGA",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "adrr",
+     "label": "ADRR",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "basalPerDay",
+     "label": "Basal per day",
+     "kind": "number",
+     "unit": "U",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "bolusesPerDay",
+     "label": "Manual boluses per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "icr",
+     "label": "Carb ratio",
+     "kind": "number",
+     "unit": "g/U",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "daysWithData",
+     "label": "Days with data",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "readingsPerDay",
+     "label": "Readings per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "aidActivePercent",
+     "label": "AID active",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "aidRunningPercent",
+     "label": "AID running",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "aidCoveredPercent",
+     "label": "AID pump time",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "alarmsPerDay",
+     "label": "Alarms per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": "devices.read",
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "warningsPerDay",
+     "label": "Warnings per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": "devices.read",
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "stepsPerDay",
+     "label": "Steps per day",
+     "kind": "number",
+     "unit": "steps",
+     "description": "",
+     "scope": "stepcount.read",
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "stepDaysPercent",
+     "label": "Days with steps",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "stepcount.read",
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "overnightSleep",
+     "label": "Overnight sleep",
+     "kind": "number",
+     "unit": "h",
+     "description": "",
+     "scope": "sleep.read",
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "sleepNightsPercent",
+     "label": "Nights with sleep",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "sleep.read",
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "checksPerDay",
+     "label": "Meter checks per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "alertsPerDay",
+     "label": "Nocturne alerts per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": "alerts.read",
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "compressionLowsPerDay",
+     "label": "Compression lows per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "meanHeartRate",
+     "label": "Mean heart rate",
+     "kind": "number",
+     "unit": "bpm",
+     "description": "",
+     "scope": "heartrate.read",
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "heartRateDaysPercent",
+     "label": "Days with heart rate",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "heartrate.read",
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "mealDaysPercent",
+     "label": "Days with meals",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "steadyMealPercent",
+     "label": "Steady meals",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "glucose.read",
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "preBolusPercent",
+     "label": "Pre-bolused meals",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "postMealWalkPercent",
+     "label": "Meals with a walk after",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "stepcount.read",
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "fluidPerDay",
+     "label": "Fluid per day",
+     "kind": "number",
+     "unit": "mL",
+     "description": "",
+     "scope": "food.read",
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "fluidDaysPercent",
+     "label": "Days with fluid",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "food.read",
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
      "name": "basalEstimated",
      "label": "Basal not exact",
      "kind": "category",
@@ -8392,7 +10736,8 @@
     }
    ],
    "xKinds": [
-    "time"
+    "time",
+    "category"
    ],
    "panelKinds": [
     {
@@ -8401,7 +10746,9 @@
       "time",
       "timeInRangePercent",
       "timeBelow",
+      "timeVeryLow",
       "timeAbove",
+      "timeVeryHigh",
       "mean",
       "gmi",
       "cv",
@@ -8412,9 +10759,45 @@
       "timeAboveOwnRange",
       "tdd",
       "basalPercent",
-      "carbsPerDay"
+      "carbsPerDay",
+      "aidActivePercent",
+      "aidRunningPercent",
+      "aidCoveredPercent",
+      "alarmsPerDay",
+      "warningsPerDay",
+      "stepsPerDay",
+      "stepDaysPercent",
+      "overnightSleep",
+      "sleepNightsPercent",
+      "checksPerDay",
+      "alertsPerDay",
+      "compressionLowsPerDay",
+      "meanHeartRate",
+      "heartRateDaysPercent",
+      "mealDaysPercent",
+      "steadyMealPercent",
+      "preBolusPercent",
+      "postMealWalkPercent",
+      "fluidPerDay",
+      "fluidDaysPercent"
      ],
      "onRequest": [
+      "gri",
+      "highMinutesPerDay",
+      "highEpisodesPerDay",
+      "lowMinutesPerDay",
+      "lowEpisodesPerDay",
+      "median",
+      "lbgi",
+      "hbgi",
+      "mage",
+      "conga",
+      "adrr",
+      "basalPerDay",
+      "bolusesPerDay",
+      "icr",
+      "daysWithData",
+      "readingsPerDay",
       "basalEstimated"
      ]
     }
@@ -8434,7 +10817,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -8455,7 +10839,9 @@
        "fields": [
         "timeInRangePercent",
         "timeBelow",
+        "timeVeryLow",
         "timeAbove",
+        "timeVeryHigh",
         "mean",
         "gmi",
         "cv",
@@ -8466,7 +10852,43 @@
         "timeAboveOwnRange",
         "tdd",
         "basalPercent",
-        "carbsPerDay"
+        "carbsPerDay",
+        "gri",
+        "highMinutesPerDay",
+        "highEpisodesPerDay",
+        "lowMinutesPerDay",
+        "lowEpisodesPerDay",
+        "median",
+        "lbgi",
+        "hbgi",
+        "mage",
+        "conga",
+        "adrr",
+        "basalPerDay",
+        "bolusesPerDay",
+        "icr",
+        "daysWithData",
+        "readingsPerDay",
+        "aidActivePercent",
+        "aidRunningPercent",
+        "aidCoveredPercent",
+        "alarmsPerDay",
+        "warningsPerDay",
+        "stepsPerDay",
+        "stepDaysPercent",
+        "overnightSleep",
+        "sleepNightsPercent",
+        "checksPerDay",
+        "alertsPerDay",
+        "compressionLowsPerDay",
+        "meanHeartRate",
+        "heartRateDaysPercent",
+        "mealDaysPercent",
+        "steadyMealPercent",
+        "preBolusPercent",
+        "postMealWalkPercent",
+        "fluidPerDay",
+        "fluidDaysPercent"
        ],
        "counts": [],
        "required": true,
@@ -8476,7 +10898,9 @@
        "key": "series",
        "label": "One line for each",
        "input": "field",
-       "fields": [],
+       "fields": [
+        "basalEstimated"
+       ],
        "counts": [],
        "required": false,
        "choices": []
@@ -8497,7 +10921,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -8518,7 +10943,9 @@
        "fields": [
         "timeInRangePercent",
         "timeBelow",
+        "timeVeryLow",
         "timeAbove",
+        "timeVeryHigh",
         "mean",
         "gmi",
         "cv",
@@ -8529,7 +10956,43 @@
         "timeAboveOwnRange",
         "tdd",
         "basalPercent",
-        "carbsPerDay"
+        "carbsPerDay",
+        "gri",
+        "highMinutesPerDay",
+        "highEpisodesPerDay",
+        "lowMinutesPerDay",
+        "lowEpisodesPerDay",
+        "median",
+        "lbgi",
+        "hbgi",
+        "mage",
+        "conga",
+        "adrr",
+        "basalPerDay",
+        "bolusesPerDay",
+        "icr",
+        "daysWithData",
+        "readingsPerDay",
+        "aidActivePercent",
+        "aidRunningPercent",
+        "aidCoveredPercent",
+        "alarmsPerDay",
+        "warningsPerDay",
+        "stepsPerDay",
+        "stepDaysPercent",
+        "overnightSleep",
+        "sleepNightsPercent",
+        "checksPerDay",
+        "alertsPerDay",
+        "compressionLowsPerDay",
+        "meanHeartRate",
+        "heartRateDaysPercent",
+        "mealDaysPercent",
+        "steadyMealPercent",
+        "preBolusPercent",
+        "postMealWalkPercent",
+        "fluidPerDay",
+        "fluidDaysPercent"
        ],
        "counts": [],
        "required": true,
@@ -8542,7 +11005,9 @@
        "fields": [
         "timeInRangePercent",
         "timeBelow",
+        "timeVeryLow",
         "timeAbove",
+        "timeVeryHigh",
         "mean",
         "gmi",
         "cv",
@@ -8553,7 +11018,43 @@
         "timeAboveOwnRange",
         "tdd",
         "basalPercent",
-        "carbsPerDay"
+        "carbsPerDay",
+        "gri",
+        "highMinutesPerDay",
+        "highEpisodesPerDay",
+        "lowMinutesPerDay",
+        "lowEpisodesPerDay",
+        "median",
+        "lbgi",
+        "hbgi",
+        "mage",
+        "conga",
+        "adrr",
+        "basalPerDay",
+        "bolusesPerDay",
+        "icr",
+        "daysWithData",
+        "readingsPerDay",
+        "aidActivePercent",
+        "aidRunningPercent",
+        "aidCoveredPercent",
+        "alarmsPerDay",
+        "warningsPerDay",
+        "stepsPerDay",
+        "stepDaysPercent",
+        "overnightSleep",
+        "sleepNightsPercent",
+        "checksPerDay",
+        "alertsPerDay",
+        "compressionLowsPerDay",
+        "meanHeartRate",
+        "heartRateDaysPercent",
+        "mealDaysPercent",
+        "steadyMealPercent",
+        "preBolusPercent",
+        "postMealWalkPercent",
+        "fluidPerDay",
+        "fluidDaysPercent"
        ],
        "counts": [],
        "required": false,
@@ -8575,7 +11076,8 @@
       "orientation": "vertical",
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -8583,7 +11085,8 @@
        "label": "Categories or axis",
        "input": "field",
        "fields": [
-        "time"
+        "time",
+        "basalEstimated"
        ],
        "counts": [],
        "required": true,
@@ -8596,7 +11099,9 @@
        "fields": [
         "timeInRangePercent",
         "timeBelow",
+        "timeVeryLow",
         "timeAbove",
+        "timeVeryHigh",
         "mean",
         "gmi",
         "cv",
@@ -8607,7 +11112,43 @@
         "timeAboveOwnRange",
         "tdd",
         "basalPercent",
-        "carbsPerDay"
+        "carbsPerDay",
+        "gri",
+        "highMinutesPerDay",
+        "highEpisodesPerDay",
+        "lowMinutesPerDay",
+        "lowEpisodesPerDay",
+        "median",
+        "lbgi",
+        "hbgi",
+        "mage",
+        "conga",
+        "adrr",
+        "basalPerDay",
+        "bolusesPerDay",
+        "icr",
+        "daysWithData",
+        "readingsPerDay",
+        "aidActivePercent",
+        "aidRunningPercent",
+        "aidCoveredPercent",
+        "alarmsPerDay",
+        "warningsPerDay",
+        "stepsPerDay",
+        "stepDaysPercent",
+        "overnightSleep",
+        "sleepNightsPercent",
+        "checksPerDay",
+        "alertsPerDay",
+        "compressionLowsPerDay",
+        "meanHeartRate",
+        "heartRateDaysPercent",
+        "mealDaysPercent",
+        "steadyMealPercent",
+        "preBolusPercent",
+        "postMealWalkPercent",
+        "fluidPerDay",
+        "fluidDaysPercent"
        ],
        "counts": [],
        "required": true,
@@ -8725,7 +11266,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -8776,7 +11318,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -8830,7 +11373,8 @@
       "orientation": "vertical",
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -9138,7 +11682,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -9204,7 +11749,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -9462,7 +12008,8 @@
       "orientation": null,
       "start": "start",
       "end": "end",
-      "category": "kind"
+      "category": "kind",
+      "reached": null
      },
      "bindings": [
       {
@@ -9517,7 +12064,8 @@
       "orientation": "vertical",
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -9688,7 +12236,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -9741,7 +12290,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -9959,7 +12509,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -10027,7 +12578,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -10085,7 +12637,8 @@
       "orientation": "vertical",
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -10254,7 +12807,8 @@
       "orientation": null,
       "start": "start",
       "end": "end",
-      "category": "kind"
+      "category": "kind",
+      "reached": null
      },
      "bindings": [
       {
@@ -10403,7 +12957,8 @@
       "orientation": null,
       "start": "start",
       "end": "end",
-      "category": "kind"
+      "category": "kind",
+      "reached": null
      },
      "bindings": [
       {
@@ -10547,7 +13102,8 @@
       "orientation": "vertical",
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -10615,7 +13171,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -10790,7 +13347,8 @@
       "orientation": null,
       "start": "start",
       "end": "end",
-      "category": "kind"
+      "category": "kind",
+      "reached": null
      },
      "bindings": [
       {
@@ -10939,7 +13497,8 @@
       "orientation": null,
       "start": "start",
       "end": "end",
-      "category": "kind"
+      "category": "kind",
+      "reached": null
      },
      "bindings": [
       {
@@ -11159,7 +13718,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -11203,7 +13763,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -11265,7 +13826,8 @@
       "orientation": "vertical",
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -11398,7 +13960,8 @@
    {
     "id": "food",
     "groups": [
-     "carbs"
+     "carbs",
+     "fluids"
     ]
    },
    {
@@ -11541,6 +14104,24 @@
     "searchKeys": [
      "average",
      "bg"
+    ]
+   },
+   {
+    "id": "eHbA1c",
+    "family": "Glucose",
+    "lane": null,
+    "color": "chart-4",
+    "permitted": true,
+    "section": "glucose",
+    "group": "statistics",
+    "unit": "%",
+    "lenses": [
+     "timeline",
+     "daily"
+    ],
+    "maxRangeHours": 2160,
+    "searchKeys": [
+     "a1c"
     ]
    },
    {
@@ -11854,6 +14435,26 @@
     "searchKeys": [
      "meal",
      "food"
+    ]
+   },
+   {
+    "id": "fluid",
+    "family": "Food",
+    "lane": null,
+    "color": "chart-5",
+    "permitted": true,
+    "section": "food",
+    "group": "fluids",
+    "unit": "mL",
+    "lenses": [
+     "timeline",
+     "daily"
+    ],
+    "maxRangeHours": 2160,
+    "searchKeys": [
+     "water",
+     "drink",
+     "hydration"
     ]
    },
    {
@@ -12787,7 +15388,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -12805,7 +15407,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -12853,7 +15456,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -12895,7 +15499,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -12913,7 +15518,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -12961,7 +15567,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -12979,7 +15586,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -13027,7 +15635,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -13045,7 +15654,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -13092,7 +15702,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -13110,7 +15721,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -13157,7 +15769,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -13175,7 +15788,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -13221,7 +15835,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -13239,7 +15854,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -13285,7 +15901,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -13303,7 +15920,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -13349,7 +15967,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -13367,7 +15986,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -13410,7 +16030,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -13428,7 +16049,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -13475,7 +16097,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -13493,7 +16116,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -13540,7 +16164,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -13558,7 +16183,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -13605,7 +16231,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -13626,7 +16253,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -13673,7 +16301,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -13691,7 +16320,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -13706,6 +16336,152 @@
     "spanKind": null,
     "scopes": [
      "stepcount.read"
+    ],
+    "permitted": true,
+    "maxRangeHours": 2160
+   },
+   {
+    "lens": "timeline",
+    "signal": "fluid",
+    "dataset": "fluid_intake",
+    "parameters": null,
+    "field": "fluid",
+    "unit": "mL",
+    "marks": [
+     {
+      "mark": "bars",
+      "word": "bars",
+      "bindings": {
+       "x": "time",
+       "y": [
+        "fluid"
+       ],
+       "edges": null,
+       "series": null,
+       "fit": null,
+       "stacked": null,
+       "orientation": null,
+       "start": null,
+       "end": null,
+       "category": null,
+       "reached": null
+      }
+     },
+     {
+      "mark": "line",
+      "word": "line",
+      "bindings": {
+       "x": "time",
+       "y": [
+        "fluid"
+       ],
+       "edges": null,
+       "series": null,
+       "fit": null,
+       "stacked": null,
+       "orientation": null,
+       "start": null,
+       "end": null,
+       "category": null,
+       "reached": null
+      }
+     }
+    ],
+    "fromStartField": null,
+    "fromStartMarks": null,
+    "smooth": [],
+    "trend": false,
+    "combine": false,
+    "weekdays": false,
+    "happened": false,
+    "leaveOut": false,
+    "spanKind": null,
+    "scopes": [
+     "food.read"
+    ],
+    "permitted": true,
+    "maxRangeHours": 2160
+   },
+   {
+    "lens": "daily",
+    "signal": "fluid",
+    "dataset": "fluid_days",
+    "parameters": null,
+    "field": "fluid",
+    "unit": "mL",
+    "marks": [
+     {
+      "mark": "bars",
+      "word": "bars",
+      "bindings": {
+       "x": "day",
+       "y": [
+        "fluid"
+       ],
+       "edges": null,
+       "series": null,
+       "fit": null,
+       "stacked": null,
+       "orientation": null,
+       "start": null,
+       "end": null,
+       "category": null,
+       "reached": null
+      }
+     },
+     {
+      "mark": "line",
+      "word": "line",
+      "bindings": {
+       "x": "day",
+       "y": [
+        "fluid"
+       ],
+       "edges": null,
+       "series": null,
+       "fit": null,
+       "stacked": null,
+       "orientation": null,
+       "start": null,
+       "end": null,
+       "category": null,
+       "reached": null
+      }
+     },
+     {
+      "mark": "points",
+      "word": "points",
+      "bindings": {
+       "x": "day",
+       "y": [
+        "fluid"
+       ],
+       "edges": null,
+       "series": null,
+       "fit": null,
+       "stacked": null,
+       "orientation": null,
+       "start": null,
+       "end": null,
+       "category": null,
+       "reached": null
+      }
+     }
+    ],
+    "fromStartField": null,
+    "fromStartMarks": null,
+    "smooth": [
+     4320,
+     10080
+    ],
+    "trend": true,
+    "combine": false,
+    "weekdays": false,
+    "happened": false,
+    "leaveOut": false,
+    "spanKind": null,
+    "scopes": [
+     "food.read"
     ],
     "permitted": true,
     "maxRangeHours": 2160
@@ -13731,7 +16507,8 @@
        "orientation": null,
        "start": "start",
        "end": "end",
-       "category": "kind"
+       "category": "kind",
+       "reached": null
       }
      }
     ],
@@ -13775,7 +16552,8 @@
        "orientation": null,
        "start": "start",
        "end": "end",
-       "category": "kind"
+       "category": "kind",
+       "reached": null
       }
      }
     ],
@@ -13820,7 +16598,8 @@
        "orientation": null,
        "start": "start",
        "end": "end",
-       "category": "kind"
+       "category": "kind",
+       "reached": null
       }
      }
     ],
@@ -13865,7 +16644,8 @@
        "orientation": null,
        "start": "start",
        "end": "end",
-       "category": "kind"
+       "category": "kind",
+       "reached": null
       }
      }
     ],
@@ -13909,7 +16689,8 @@
        "orientation": null,
        "start": "start",
        "end": "end",
-       "category": "kind"
+       "category": "kind",
+       "reached": null
       }
      }
     ],
@@ -13953,7 +16734,8 @@
        "orientation": null,
        "start": "start",
        "end": "end",
-       "category": "kind"
+       "category": "kind",
+       "reached": null
       }
      }
     ],
@@ -13998,7 +16780,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -14016,7 +16799,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -14063,7 +16847,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -14107,7 +16892,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -14149,7 +16935,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -14167,7 +16954,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -14214,7 +17002,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -14256,7 +17045,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -14274,7 +17064,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -14316,7 +17107,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -14334,7 +17126,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -14381,7 +17174,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -14399,7 +17193,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -14446,7 +17241,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -14464,7 +17260,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -14511,7 +17308,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -14529,7 +17327,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -14572,7 +17371,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -14590,7 +17390,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -14636,7 +17437,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -14655,7 +17457,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -14700,7 +17503,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -14719,7 +17523,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -14764,7 +17569,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -14783,7 +17589,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -14828,7 +17635,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -14846,7 +17654,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -14870,7 +17679,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -14888,7 +17698,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -14929,7 +17740,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -14951,7 +17763,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -14991,7 +17804,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -15034,7 +17848,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -15077,7 +17892,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -15120,7 +17936,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -15138,7 +17955,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -15156,7 +17974,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -15201,7 +18020,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -15219,7 +18039,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -15237,7 +18058,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -15282,7 +18104,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -15300,7 +18123,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -15318,7 +18142,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -15365,7 +18190,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -15407,7 +18233,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -15425,7 +18252,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -15443,7 +18271,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -15488,7 +18317,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -15506,7 +18336,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -15524,7 +18355,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -15566,7 +18398,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -15584,7 +18417,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -15602,7 +18436,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -15648,7 +18483,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -15666,7 +18502,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -15684,7 +18521,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -15730,7 +18568,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -15748,7 +18587,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -15766,7 +18606,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -15812,7 +18653,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -15830,7 +18672,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -15848,7 +18691,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -15894,7 +18738,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -15915,7 +18760,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -16076,7 +18922,8 @@
        "orientation": null,
        "start": "start",
        "end": "end",
-       "category": "kind"
+       "category": "kind",
+       "reached": null
       }
      }
     ],
@@ -16120,7 +18967,8 @@
        "orientation": null,
        "start": "start",
        "end": "end",
-       "category": "kind"
+       "category": "kind",
+       "reached": null
       }
      }
     ],
@@ -16164,7 +19012,8 @@
        "orientation": null,
        "start": "start",
        "end": "end",
-       "category": "kind"
+       "category": "kind",
+       "reached": null
       }
      }
     ],
@@ -16204,7 +19053,8 @@
        "orientation": null,
        "start": "start",
        "end": "end",
-       "category": "kind"
+       "category": "kind",
+       "reached": null
       }
      }
     ],
@@ -16244,7 +19094,8 @@
        "orientation": null,
        "start": "start",
        "end": "end",
-       "category": "kind"
+       "category": "kind",
+       "reached": null
       }
      }
     ],
@@ -16288,7 +19139,8 @@
        "orientation": null,
        "start": "start",
        "end": "end",
-       "category": "kind"
+       "category": "kind",
+       "reached": null
       }
      }
     ],
@@ -16332,7 +19184,8 @@
        "orientation": null,
        "start": "start",
        "end": "end",
-       "category": "kind"
+       "category": "kind",
+       "reached": null
       }
      }
     ],
@@ -16377,7 +19230,8 @@
        "orientation": null,
        "start": "start",
        "end": "end",
-       "category": "kind"
+       "category": "kind",
+       "reached": null
       }
      }
     ],
@@ -16422,7 +19276,8 @@
        "orientation": null,
        "start": "start",
        "end": "end",
-       "category": "kind"
+       "category": "kind",
+       "reached": null
       }
      }
     ],
@@ -16462,7 +19317,8 @@
        "orientation": null,
        "start": "start",
        "end": "end",
-       "category": "kind"
+       "category": "kind",
+       "reached": null
       }
      }
     ],
@@ -16502,7 +19358,8 @@
        "orientation": null,
        "start": "start",
        "end": "end",
-       "category": "kind"
+       "category": "kind",
+       "reached": null
       }
      }
     ],
@@ -16542,7 +19399,8 @@
        "orientation": null,
        "start": "start",
        "end": "end",
-       "category": "kind"
+       "category": "kind",
+       "reached": null
       }
      }
     ],
@@ -16582,7 +19440,8 @@
        "orientation": null,
        "start": "start",
        "end": "end",
-       "category": "kind"
+       "category": "kind",
+       "reached": null
       }
      }
     ],
@@ -16622,7 +19481,8 @@
        "orientation": null,
        "start": "start",
        "end": "end",
-       "category": "kind"
+       "category": "kind",
+       "reached": null
       }
      }
     ],
@@ -16662,7 +19522,8 @@
        "orientation": null,
        "start": "start",
        "end": "end",
-       "category": "kind"
+       "category": "kind",
+       "reached": null
       }
      }
     ],
@@ -16704,7 +19565,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -16722,7 +19584,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -16740,7 +19603,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -16782,7 +19646,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -16800,7 +19665,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -16818,7 +19684,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -16860,7 +19727,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -16878,7 +19746,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -16896,7 +19765,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -16938,7 +19808,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -16956,7 +19827,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -16974,7 +19846,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -17017,7 +19890,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -17036,7 +19910,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -17079,7 +19954,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -17097,7 +19973,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -17115,7 +19992,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -17158,7 +20036,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -17176,7 +20055,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -17194,7 +20074,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -17237,7 +20118,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -17255,7 +20137,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -17273,7 +20156,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -17316,7 +20200,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -17334,7 +20219,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -17382,7 +20268,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -17400,7 +20287,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -17448,7 +20336,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -17466,7 +20355,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -17514,7 +20404,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -17532,7 +20423,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -17580,7 +20472,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -17598,7 +20491,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -17640,7 +20534,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -17658,7 +20553,132 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
+      }
+     }
+    ],
+    "fromStartField": null,
+    "fromStartMarks": null,
+    "smooth": [],
+    "trend": false,
+    "combine": false,
+    "weekdays": false,
+    "happened": false,
+    "leaveOut": false,
+    "spanKind": null,
+    "scopes": [
+     "glucose.read"
+    ],
+    "permitted": true,
+    "maxRangeHours": 2160
+   },
+   {
+    "lens": "timeline",
+    "signal": "eHbA1c",
+    "dataset": "ehba1c",
+    "parameters": null,
+    "field": "ehba1c",
+    "unit": "%",
+    "marks": [
+     {
+      "mark": "points",
+      "word": "points",
+      "bindings": {
+       "x": "day",
+       "y": [
+        "ehba1c"
+       ],
+       "edges": null,
+       "series": null,
+       "fit": null,
+       "stacked": null,
+       "orientation": null,
+       "start": null,
+       "end": null,
+       "category": null,
+       "reached": null
+      }
+     },
+     {
+      "mark": "line",
+      "word": "line",
+      "bindings": {
+       "x": "day",
+       "y": [
+        "ehba1c"
+       ],
+       "edges": null,
+       "series": null,
+       "fit": null,
+       "stacked": null,
+       "orientation": null,
+       "start": null,
+       "end": null,
+       "category": null,
+       "reached": null
+      }
+     }
+    ],
+    "fromStartField": null,
+    "fromStartMarks": null,
+    "smooth": [],
+    "trend": false,
+    "combine": false,
+    "weekdays": false,
+    "happened": false,
+    "leaveOut": false,
+    "spanKind": null,
+    "scopes": [
+     "glucose.read"
+    ],
+    "permitted": true,
+    "maxRangeHours": 2160
+   },
+   {
+    "lens": "daily",
+    "signal": "eHbA1c",
+    "dataset": "ehba1c",
+    "parameters": null,
+    "field": "ehba1c",
+    "unit": "%",
+    "marks": [
+     {
+      "mark": "points",
+      "word": "points",
+      "bindings": {
+       "x": "day",
+       "y": [
+        "ehba1c"
+       ],
+       "edges": null,
+       "series": null,
+       "fit": null,
+       "stacked": null,
+       "orientation": null,
+       "start": null,
+       "end": null,
+       "category": null,
+       "reached": null
+      }
+     },
+     {
+      "mark": "line",
+      "word": "line",
+      "bindings": {
+       "x": "day",
+       "y": [
+        "ehba1c"
+       ],
+       "edges": null,
+       "series": null,
+       "fit": null,
+       "stacked": null,
+       "orientation": null,
+       "start": null,
+       "end": null,
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -17700,7 +20720,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -17718,7 +20739,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -17760,7 +20782,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -17778,7 +20801,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -17820,7 +20844,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -17838,7 +20863,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -17880,7 +20906,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -17898,7 +20925,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -17945,7 +20973,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      },
      {
@@ -17963,7 +20992,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -18005,7 +21035,8 @@
        "orientation": null,
        "start": null,
        "end": null,
-       "category": null
+       "category": null,
+       "reached": null
       }
      }
     ],
@@ -18439,6 +21470,7 @@
     "aid_use",
     "system_events",
     "steps",
+    "fluid_intake",
     "sleep",
     "meter_glucose",
     "alert_instances",

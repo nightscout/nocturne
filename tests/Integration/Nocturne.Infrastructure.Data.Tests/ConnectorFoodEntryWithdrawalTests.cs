@@ -36,10 +36,14 @@ public class ConnectorFoodEntryWithdrawalTests
         var outside = await SeedAsync(provider, tenant, "outside", ConnectorFoodEntryStatus.Pending, Now.AddDays(-9));
         var other = await SeedAsync(provider, tenant, "other", ConnectorFoodEntryStatus.Pending, source: "other-connector");
         await using var scope = provider.CreateAsyncScope();
+        var repository = Repository(scope.ServiceProvider, tenant);
 
-        var withdrawn = await Repository(scope.ServiceProvider, tenant).MarkMissingAsDeletedAsync(
+        var missing = await repository.FindMissingAsync(
+            Connector, Now.AddDays(-1), Now.AddDays(1), new HashSet<string> { "kept" });
+        var withdrawn = await repository.MarkMissingAsDeletedAsync(
             Connector, Now.AddDays(-1), Now.AddDays(1), new HashSet<string> { "kept" }, Now);
 
+        missing.Should().Equal("gone");
         withdrawn.Should().Equal(gone);
         (await StoredAsync(provider, tenant, gone)).Status.Should().Be(ConnectorFoodEntryStatus.Deleted);
         (await ResolvedAtAsync(provider, tenant, gone)).Should().Be(Now);
@@ -148,7 +152,7 @@ public class ConnectorFoodEntryWithdrawalTests
         await using var retrying = new NocturneDbContext(options) { TenantId = tenant };
         var repository = new ConnectorFoodEntryRepository(
             new TestNocturneDbContextFactory(retrying),
-            NullLogger<ConnectorFoodEntryRepository>.Instance);
+            NullLogger<ConnectorFoodEntryRepository>.Instance, time: TimeProvider.System);
         return await repository.MarkMissingAsDeletedAsync(
             Connector, Now.AddDays(-1), Now.AddDays(1), new HashSet<string>(), Now.AddTicks(7));
     }

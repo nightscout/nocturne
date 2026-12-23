@@ -11,6 +11,7 @@ using Nocturne.Connectors.Tidepool.Configurations;
 using Nocturne.Connectors.Tidepool.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Xunit;
 using Nocturne.Tests.Shared.Connectors;
@@ -22,12 +23,19 @@ public class TidepoolConnectorServiceTests
     /// <summary>
     /// When authentication fails, the sync must report failure (so the connector surfaces as
     /// unhealthy) rather than silently returning a successful, empty result, and say what the
-    /// tenant has to fix: a missing token makes the data fetches return null without error.
+    /// tenant has to fix: a missing token makes the data fetches return null without error. Only a
+    /// refusal sends the tenant to their credentials; an outage does not.
     /// </summary>
-    [Fact]
-    public async Task SyncDataAsync_LoginRefused_ReportsTheProvidersSignInReason()
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, ConnectorSyncReason.SignInCredentialsRefused)]
+    [InlineData(HttpStatusCode.Forbidden, ConnectorSyncReason.SignInUnavailable)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, ConnectorSyncReason.SignInUnavailable)]
+    [InlineData(HttpStatusCode.InternalServerError, ConnectorSyncReason.SignInUnavailable)]
+    public async Task SyncDataAsync_LoginFails_ReportsWhatTheAnswerProves(
+        HttpStatusCode loginStatus, ConnectorSyncReason expected)
     {
-        var fixture = new ServiceFixture(new TidepoolFakeHandler { LoginSucceeds = false });
+        var fixture = new ServiceFixture(
+            new TidepoolFakeHandler { LoginSucceeds = false, LoginStatus = loginStatus });
 
         var result = await fixture.Service.SyncDataAsync(
             new SyncRequest { DataTypes = [SyncDataType.Glucose] },
@@ -35,9 +43,25 @@ public class TidepoolConnectorServiceTests
             CancellationToken.None);
 
         result.Success.Should().BeFalse("an authentication failure must mark the sync unhealthy");
-        fixture.TokenProvider.SignInFailureReason.Should().Contain("did not accept this sign-in");
-        result.Message.Should().Be(fixture.TokenProvider.SignInFailureReason);
-        result.Errors.Should().ContainSingle().Which.Should().Be(fixture.TokenProvider.SignInFailureReason);
+        result.Reason.Should().Be(expected);
+    }
+
+    /// <summary>The two treatment fetches run at once, and each names its own failure.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, ConnectorSyncReason.AccessRefused)]
+    [InlineData(HttpStatusCode.NotFound, ConnectorSyncReason.FetchFailed)]
+    public async Task SyncDataAsync_WhenOneOfTwoFetchesFails_NamesItsCause(
+        HttpStatusCode status, ConnectorSyncReason expected)
+    {
+        var fixture = new ServiceFixture(
+            new TidepoolFakeHandler { BolusStatus = status }, withPublisher: true);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Boluses, SyncDataType.CarbIntake] },
+            fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(expected);
     }
 
     /// <summary>
@@ -492,12 +516,12 @@ public class TidepoolConnectorServiceTests
 
             TokenProvider = new TidepoolAuthTokenProvider(
                 new HttpClient(handler),
-                new ConnectorTokenCache(clock),
+                new ConnectorTokenCache(clock ?? TimeProvider.System),
                 serverResolver,
                 tenantAccessor,
                 NullLogger<TidepoolAuthTokenProvider>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
-                clock);
+                clock ?? TimeProvider.System);
 
             IConnectorPublisher? publisher = null;
             if (withPublisher)
@@ -532,8 +556,8 @@ public class TidepoolConnectorServiceTests
                 NullLogger<TidepoolConnectorService>.Instance,
                 retryDelayStrategy ?? Mock.Of<IRetryDelayStrategy>(),
                 TokenProvider,
-                publisher,
-                clock);
+                clock ?? TimeProvider.System,
+                publisher);
         }
     }
 
@@ -547,6 +571,8 @@ public class TidepoolConnectorServiceTests
         private const string UserId = "user-1";
 
         internal bool LoginSucceeds { get; init; } = true;
+
+        internal HttpStatusCode LoginStatus { get; init; } = HttpStatusCode.Unauthorized;
 
         /// <summary>Status for the data endpoint. A 403 is a refused session: the connector signs in again once.</summary>
         internal HttpStatusCode DataStatus { get; init; } = HttpStatusCode.OK;
@@ -571,7 +597,7 @@ public class TidepoolConnectorServiceTests
             if (path == "/auth/login")
             {
                 if (!LoginSucceeds)
-                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized)
+                    return Task.FromResult(new HttpResponseMessage(LoginStatus)
                     {
                         Content = new StringContent(
                             """{"code":401,"reason":"No user matched the given details"}"""),

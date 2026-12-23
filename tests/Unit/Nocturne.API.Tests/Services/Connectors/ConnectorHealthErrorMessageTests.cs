@@ -63,12 +63,12 @@ public class ConnectorHealthErrorMessageTests : IDisposable
             Prepare = c => c.SavingChanges += (_, _) => _saved.AddRange(c.ConnectorConfigurations.Local),
         };
         _service = new ConnectorConfigurationService(
-            new ConnectorConfigurationRepository(contexts),
-            new SubjectRepository(contexts, AccountLinkRoutes.Off),
+            new ConnectorConfigurationRepository(contexts, time: TimeProvider.System),
+            new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             new OAuthGrantRepository(contexts),
             encryptionService.Object,
             Mock.Of<ISignalRBroadcastService>(),
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             new ConfigurationBuilder().Build(),
             Mock.Of<IHostEnvironment>(),
             Enumerable.Empty<IConnectorCacheInvalidator>(),

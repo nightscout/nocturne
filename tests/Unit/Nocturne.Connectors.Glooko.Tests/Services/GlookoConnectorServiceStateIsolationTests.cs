@@ -194,6 +194,7 @@ public class GlookoConnectorServiceStateIsolationTests
             ITimezoneTimelineService? timezoneTimelineService,
             ConcurrentBag<(Guid TenantId, DateTime Timestamp)> published)
             : base(httpClient, serverResolver, logger, retryDelayStrategy, tokenProvider,
+                TimeProvider.System,
                 CapturingPublisher(published), timezoneTimelineService: timezoneTimelineService, endpointPause: TimeSpan.Zero)
         {
             PublishedGlucose = published;
@@ -252,11 +253,11 @@ public class GlookoConnectorServiceStateIsolationTests
         public PerTenantGlookoTokenProvider()
             : base(
                 new HttpClient(),
-                new ConnectorTokenCache(),
+                new ConnectorTokenCache(TimeProvider.System),
                 new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
                 AmbientTenantAccessor(),
                 NullLogger<GlookoAuthTokenProvider>.Instance,
-                Mock.Of<IRetryDelayStrategy>())
+                Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System)
         {
         }
 

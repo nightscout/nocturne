@@ -25,7 +25,7 @@ function stopsIn(grad: SVGLinearGradientElement): NodeListOf<SVGStopElement> {
 
 describe("GlucoseTrack rendering contract", () => {
   it("threshold + areaMode=off renders exactly one stroke gradient with 10 stops", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       lineColorMode: "threshold",
       areaMode: "off",
       showPoints: false,
@@ -37,7 +37,7 @@ describe("GlucoseTrack rendering contract", () => {
   });
 
   it("threshold + areaMode=baseline renders two gradients (stroke + fill)", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       lineColorMode: "threshold",
       areaMode: "baseline",
       showPoints: false,
@@ -48,7 +48,7 @@ describe("GlucoseTrack rendering contract", () => {
   });
 
   it("single + areaMode=off renders zero gradients", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       lineColorMode: "single",
       areaMode: "off",
       showPoints: false,
@@ -58,7 +58,7 @@ describe("GlucoseTrack rendering contract", () => {
   });
 
   it("single + areaMode=deviation renders one fill-only gradient", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       lineColorMode: "single",
       areaMode: "deviation",
       showPoints: false,
@@ -68,7 +68,7 @@ describe("GlucoseTrack rendering contract", () => {
   });
 
   it("continuous mode renders one gradient with 10 spectrum stops", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       lineColorMode: "continuous",
       areaMode: "off",
       showPoints: false,
@@ -80,7 +80,7 @@ describe("GlucoseTrack rendering contract", () => {
   });
 
   it("continuous mode stop offsets ascend, so the browser does not collapse them onto the first", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       lineColorMode: "continuous",
       areaMode: "off",
       showPoints: false,
@@ -95,7 +95,7 @@ describe("GlucoseTrack rendering contract", () => {
   });
 
   it("pins the stroke gradient to the plot area rather than the whole SVG", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       lineColorMode: "threshold",
       areaMode: "off",
       showPoints: false,
@@ -107,7 +107,7 @@ describe("GlucoseTrack rendering contract", () => {
   });
 
   it("full area mode renders a fill at one opacity throughout", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       lineColorMode: "single",
       areaMode: "full",
       showPoints: false,
@@ -118,7 +118,7 @@ describe("GlucoseTrack rendering contract", () => {
   });
 
   it("showPoints={false} suppresses point circles", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       lineColorMode: "single",
       areaMode: "off",
       showPoints: false,
@@ -131,7 +131,7 @@ describe("GlucoseTrack rendering contract", () => {
   });
 
   it("outlines the readings the sensor marked invalid even with points off", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       lineColorMode: "single",
       areaMode: "off",
       showPoints: false,
@@ -149,7 +149,7 @@ describe("GlucoseTrack rendering contract", () => {
     // without `pointColorMode` flips points to "single" mode so the
     // explicit colour is actually used (otherwise it would fall through
     // to threshold/continuous and silently ignore `pointColor`).
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       lineColorMode: "threshold",
       areaMode: "off",
       showPoints: true,
@@ -166,7 +166,7 @@ describe("GlucoseTrack rendering contract", () => {
   it("renders points when showPoints is explicitly true", async () => {
     // Guards against an inverted-boolean regression in
     // effectiveShowPoints' density fallback (`showPoints ?? density < 0.5`).
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       lineColorMode: "single",
       areaMode: "off",
       showPoints: true,
@@ -181,7 +181,7 @@ describe("GlucoseTrack rendering contract", () => {
 
     it("continuous mode strokes the range colours, not the oklch spectrum", async () => {
       glucoseRangePalette.current = "clarity";
-      const { container } = render(Harness, {
+      const { container } = await render(Harness, {
         lineColorMode: "continuous",
         areaMode: "off",
         showPoints: false,
@@ -198,7 +198,7 @@ describe("GlucoseTrack rendering contract", () => {
 
     it("continuous points are filled from the range colours", async () => {
       glucoseRangePalette.current = "clarity";
-      const { container } = render(Harness, {
+      const { container } = await render(Harness, {
         lineColorMode: "continuous",
         areaMode: "off",
         showPoints: true,
@@ -212,7 +212,7 @@ describe("GlucoseTrack rendering contract", () => {
     });
 
     it("the theme palette keeps the oklch spectrum", async () => {
-      const { container } = render(Harness, {
+      const { container } = await render(Harness, {
         lineColorMode: "continuous",
         areaMode: "off",
         showPoints: true,
@@ -252,7 +252,7 @@ describe("GlucoseTrack rendering contract", () => {
         .map((d) => (d.match(/M/g) ?? []).length);
 
     it("draws the line as one segment without a mark", async () => {
-      const { container } = render(Harness, {
+      const { container } = await render(Harness, {
         lineColorMode: "single",
         areaMode: "off",
         showPoints: false,
@@ -263,7 +263,7 @@ describe("GlucoseTrack rendering contract", () => {
     });
 
     it("splits the line into two segments at a marked run start", async () => {
-      const { container } = render(Harness, {
+      const { container } = await render(Harness, {
         lineColorMode: "single",
         areaMode: "off",
         showPoints: false,
@@ -274,7 +274,7 @@ describe("GlucoseTrack rendering contract", () => {
     });
 
     it("splits the area, and its outline, at the same run start", async () => {
-      const { container } = render(Harness, {
+      const { container } = await render(Harness, {
         lineColorMode: "single",
         areaMode: "full",
         showPoints: false,
@@ -292,7 +292,7 @@ describe("GlucoseTrack rendering contract", () => {
         reading(60, 130, true),
         reading(120, 140, true),
       ];
-      const hidden = render(Harness, {
+      const hidden = await render(Harness, {
         lineColorMode: "single",
         areaMode: "off",
         showPoints: false,
@@ -303,7 +303,7 @@ describe("GlucoseTrack rendering contract", () => {
     });
 
     it("draws no point of a run with a line when points are hidden", async () => {
-      const { container } = render(Harness, {
+      const { container } = await render(Harness, {
         lineColorMode: "single",
         areaMode: "off",
         showPoints: false,
@@ -315,7 +315,7 @@ describe("GlucoseTrack rendering contract", () => {
     });
 
     it("still draws the reading that starts a run as a point", async () => {
-      const { container } = render(Harness, {
+      const { container } = await render(Harness, {
         lineColorMode: "single",
         areaMode: "off",
         showPoints: true,

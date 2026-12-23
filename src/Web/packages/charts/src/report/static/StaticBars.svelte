@@ -19,10 +19,11 @@
     whole: number;
     title: string;
     context?: string | null;
+    locale: string;
     withUnit: (value: number, field: ReportField) => string;
   }
 
-  let { still, layout, single, whole, title, context = null, withUnit }: Props = $props();
+  let { still, layout, single, whole, title, context = null, locale, withUnit }: Props = $props();
 
   const theme = $derived(still.theme);
   const text = $derived(staticText(theme));
@@ -32,9 +33,11 @@
           label: `${field.label}${field.unit ? ` (${field.unit})` : ""}`,
           color: paint(theme, layout.segments.find((s) => s.field.name === field.name)?.color),
         }))
-      : [],
+      : []
   );
-  const padding = $derived(staticPadding({ key: key.length > 0, left: layout.horizontal ? 104 : 48 }));
+  const padding = $derived(
+    staticPadding({ key: key.length > 0, left: layout.horizontal ? 104 : 48 })
+  );
   const data = $derived(layout.categories.map((category) => ({ category })));
   const tickProps = $derived({ fill: text.muted, fontSize: 12, style: text.font });
 </script>
@@ -44,8 +47,18 @@
   {@const value = valueScale(layout.horizontal ? chart.xScale : chart.yScale)}
   {@const slots = layout.stacked ? 1 : Math.max(layout.fields.length, 1)}
   {@const size = band.bandwidth() / slots}
-  <Axis placement={layout.horizontal ? "bottom" : "left"} ticks={5} grid={{ stroke: text.border }} rule={false} tickLabelProps={tickProps} />
-  <Axis placement={layout.horizontal ? "left" : "bottom"} rule={{ stroke: text.border }} tickLabelProps={tickProps} />
+  <Axis
+    placement={layout.horizontal ? "bottom" : "left"}
+    ticks={5}
+    grid={{ stroke: text.border }}
+    rule={false}
+    tickLabelProps={tickProps}
+  />
+  <Axis
+    placement={layout.horizontal ? "left" : "bottom"}
+    rule={{ stroke: text.border }}
+    tickLabelProps={tickProps}
+  />
   {#each layout.segments as segment (segment.key)}
     {@const across = (band(segment.category) ?? 0) + segment.slot * size}
     {@const low = value(segment.start)}
@@ -61,13 +74,25 @@
 {/snippet}
 
 {#if single}
-  <Chart ssr width={still.width} height={still.height} data={[]} padding={staticPadding({ key: false, left: 16, right: 16 })}>
+  <Chart
+    ssr
+    width={still.width}
+    height={still.height}
+    data={[]}
+    padding={staticPadding({ key: false, left: 16, right: 16 })}
+  >
     {#snippet children({ context: chart })}
       <Canvas ssrCapture={still.capture}>
         <StaticFrame {theme} {title} {context} />
         <StaticStackedBar
           {theme}
-          segments={layout.segments.map((s) => ({ key: s.field.name, label: s.field.label, value: s.value, color: s.color }))}
+          {locale}
+          segments={layout.segments.map((s) => ({
+            key: s.field.name,
+            label: s.field.label,
+            value: s.value,
+            color: s.color,
+          }))}
           x={0}
           y={Math.max(8, chart.height * 0.2)}
           width={chart.width}

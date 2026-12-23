@@ -10,8 +10,8 @@
   import Monitor from "@lucide/svelte/icons/monitor";
   import Apple from "@lucide/svelte/icons/apple";
   import TabletSmartphone from "@lucide/svelte/icons/tablet-smartphone";
-  import XdripQuickConnect from "#lib/components/XdripQuickConnect.svelte";
-  import PreludeQuickConnect from "#lib/components/PreludeQuickConnect.svelte";
+  import QuickConnect from "#lib/components/quick-connect/QuickConnect.svelte";
+  import { PRELUDE, XDRIP } from "#lib/components/quick-connect/quick-connect-apps.svelte.js";
   import AapsClientSetupCode from "#lib/components/AapsClientSetupCode.svelte";
   import type { UploaderApp } from "@nocturne/api-client";
   import KeyRound from "@lucide/svelte/icons/key-round";
@@ -20,7 +20,7 @@
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import { createCopyFeedback } from "#lib/hooks/copy-feedback.svelte.js";
-  import { getUploaderName, getUploaderDescription } from "#lib/utils/uploader-labels.svelte.js";
+  import { getUploaderDescription } from "#lib/utils/uploader-labels.svelte.js";
 
   let {
     open = $bindable(false),
@@ -57,7 +57,7 @@
     apiTokenError = null;
     try {
       const result = await createGrant({
-        label: getUploaderName(selectedUploader),
+        label: selectedUploader.name,
         scopes: ["health.readwrite"],
       });
       apiToken = result.token ?? null;
@@ -87,16 +87,21 @@
         return TabletSmartphone;
     }
   }
+
+  const quickConnectApp = $derived([XDRIP, PRELUDE].find((app) => app.id === selectedUploader?.id));
 </script>
 
 <Dialog.Root bind:open>
-  <Dialog.Content class="sm:max-w-2xl max-h-[80vh] overflow-y-auto">
+  <Dialog.Content
+    class="sm:max-w-2xl max-h-[80vh] overflow-y-auto"
+    data-testid="uploader-setup-dialog"
+  >
     {#if selectedUploader}
       {@const PlatformIcon = getPlatformIcon(selectedUploader.platform)}
       <Dialog.Header>
         <Dialog.Title class="flex items-center gap-2">
           <PlatformIcon class="h-5 w-5" />
-          Configure {getUploaderName(selectedUploader)}
+          Configure {selectedUploader.name}
         </Dialog.Title>
         <Dialog.Description>
           {getUploaderDescription(selectedUploader)}
@@ -104,13 +109,11 @@
       </Dialog.Header>
 
       <div class="space-y-6 py-4">
-        {#if selectedUploader?.id === "xdrip" && typeof window !== "undefined"}
+        {#if quickConnectApp && typeof window !== "undefined"}
           <div class="border-b pb-4 mb-4">
-            <XdripQuickConnect instanceUrl={window.location.origin} />
-          </div>
-        {:else if selectedUploader?.id === "prelude" && typeof window !== "undefined"}
-          <div class="border-b pb-4 mb-4">
-            <PreludeQuickConnect instanceUrl={window.location.origin} />
+            {#key quickConnectApp.id}
+              <QuickConnect app={quickConnectApp} instanceUrl={window.location.origin} />
+            {/key}
           </div>
         {:else if selectedUploader?.id === "aaps" && typeof window !== "undefined"}
           <div class="border-b pb-4 mb-4">
@@ -133,7 +136,10 @@
           <div class="space-y-2">
             <span class="text-sm text-muted-foreground">Nocturne URL</span>
             <div class="flex gap-2">
-              <code class="flex-1 px-3 py-2 rounded-md bg-muted text-sm font-mono break-all">
+              <code
+                class="flex-1 px-3 py-2 rounded-md bg-muted text-sm font-mono break-all"
+                data-testid="uploader-setup-url"
+              >
                 {typeof window !== "undefined" ? window.location.origin : ""}
               </code>
               <Button
@@ -141,7 +147,8 @@
                 size="icon"
                 aria-label="Copy Nocturne URL"
                 onclick={() =>
-                  typeof window !== "undefined" && copy.copy(window.location.origin, "dialogUrl")}
+                  typeof window !== "undefined" && copy.copy(window.location.origin, "dialogUrl")
+                }
               >
                 {#if copy.isCopied("dialogUrl")}
                   <Check class="h-4 w-4 text-success" />
@@ -181,6 +188,7 @@
                   <Button
                     variant="outline"
                     size="sm"
+                    data-testid="uploader-setup-create-token"
                     onclick={generateApiToken}
                     disabled={apiTokenLoading}
                   >
@@ -192,8 +200,8 @@
                     Create API token
                   </Button>
                   <p class="text-xs text-muted-foreground mt-1.5">
-                    Creates an API token for {getUploaderName(selectedUploader)} with read and write access
-                    to health data.
+                    Creates an API token for {selectedUploader.name} with read and write access to
+                    health data.
                   </p>
                 </div>
                 {#if apiTokenError}
@@ -222,7 +230,7 @@
                 rel="noopener"
               >
                 <ExternalLink class="h-4 w-4" />
-                Visit {getUploaderName(selectedUploader)} website
+                Visit {selectedUploader.name} website
               </Button>
             </div>
           {/if}

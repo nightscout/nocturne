@@ -27,14 +27,7 @@ internal class TreatmentReadService : ITreatmentStore
     public TreatmentReadService(
         IV4ToLegacyProjectionService projection,
         ITreatmentDecomposer decomposer,
-        ITempBasalRepository tempBasalRepo,
-        IBolusRepository bolusRepo,
-        ICarbIntakeRepository carbIntakeRepo,
-        IBGCheckRepository bgCheckRepo,
-        INoteRepository noteRepo,
-        IDeviceEventRepository deviceEventRepo,
-        IBolusCalculationRepository bolusCalcRepo,
-        IProfileActivationRepository activationRepo,
+        LegacyTreatmentRepositories repositories,
         IStateSpanService stateSpans,
         IWriteBackSentRecords sentRecords,
         ILogger<TreatmentReadService> logger)
@@ -42,9 +35,7 @@ internal class TreatmentReadService : ITreatmentStore
         _projection = projection;
         _decomposer = decomposer;
         _store = new LegacyTreatmentStore(
-            new LegacyTreatmentRepositories(
-                bolusRepo, carbIntakeRepo, bgCheckRepo, noteRepo, deviceEventRepo, tempBasalRepo, bolusCalcRepo,
-                activationRepo),
+            repositories,
             projection,
             decomposer,
             stateSpans,
@@ -202,7 +193,8 @@ internal class TreatmentReadService : ITreatmentStore
         IReadOnlyList<Treatment> treatments,
         WriteOrigin origin,
         CancellationToken ct = default,
-        ICollection<StoredTreatment>? stored = null)
+        ICollection<StoredTreatment>? stored = null,
+        TreatmentWriteMode mode = TreatmentWriteMode.Upload)
     {
         var decomposition = new TreatmentDecomposition();
         IReadOnlyDictionary<int, Treatment> servedBefore = new Dictionary<int, Treatment>();
@@ -211,12 +203,13 @@ internal class TreatmentReadService : ITreatmentStore
             IReadOnlySet<int>? storedAt = null;
             await _store.KeyToServedAsync(
                 treatments,
-                async keyed =>
+                async () =>
                 {
-                    decomposition.KeyedToServed(keyed);
                     if (stored is not null)
                         servedBefore = await ServedBeforeInvalidAsync(treatments, ct);
-                    return await _decomposer.DecomposeBatchAsync(treatments, origin, ct, decomposition);
+                    return mode == TreatmentWriteMode.Edit
+                        ? await _decomposer.EditBatchAsync(treatments, origin, decomposition, ct)
+                        : await _decomposer.DecomposeBatchAsync(treatments, origin, ct, decomposition);
                 },
                 i => (storedAt ??= decomposition.Stored()).Contains(i) || decomposition.Invalidated.Contains(i),
                 ct);
@@ -227,16 +220,15 @@ internal class TreatmentReadService : ITreatmentStore
         }
         catch (Exception ex) when (stored is not null)
         {
-            _logger.LogError(ex, "Failed to store a batch of {Count} treatments", treatments.Count);
             RecordInvalidated();
             try
             {
                 await ReportCommittedAsync(treatments, decomposition, stored);
             }
-            catch (Exception reportFailure)
+            catch (Exception reportFailure) when (!StoreFailure.Is(reportFailure))
             {
-                _logger.LogError(
-                    reportFailure, "Could not report what a failed batch of {Count} treatments committed", treatments.Count);
+                throw new AggregateException(
+                    "A failed batch of treatments could not report what it committed.", ex, reportFailure);
             }
 
             throw;
@@ -254,7 +246,6 @@ internal class TreatmentReadService : ITreatmentStore
         catch (Exception ex) when (Stops(ex, ct))
         {
             var failedAt = accepted.First(i => LegacyTreatmentStore.NeedsRead(decomposition.Of(i)));
-            _logger.LogError(ex, "Failed to read back treatment {Id}; ending the batch", treatments[failedAt].Id);
             _logger.LogSkippedDeleted(nameof(Treatment), decomposition.SkippedDeleted);
             accepted = [.. accepted.TakeWhile(i => i < failedAt)];
             created = await _store.ToCreatedAsync([.. accepted.Select(i => (treatments[i], decomposition.Of(i)))], ct);
@@ -262,7 +253,7 @@ internal class TreatmentReadService : ITreatmentStore
             RecordInvalidated();
             List<Treatment> unread = [treatments[failedAt]];
             if (Wrote(decomposition.Of(failedAt)))
-                stored?.Add(Marked(new StoredTreatment.Unnamed(treatments[failedAt]), decomposition, failedAt));
+                stored?.Add(Sourced(new StoredTreatment.Unnamed(treatments[failedAt]), decomposition.Of(failedAt)));
             var storedLater = decomposition.Stored();
             for (var j = failedAt + 1; j < treatments.Count; j++)
             {
@@ -270,7 +261,7 @@ internal class TreatmentReadService : ITreatmentStore
                 if (storedLater.Contains(j))
                     unread.Add(treatments[j]);
                 if (Wrote(later))
-                    stored?.Add(Marked(new StoredTreatment.Unnamed(treatments[j]), decomposition, j));
+                    stored?.Add(Sourced(new StoredTreatment.Unnamed(treatments[j]), later));
             }
             throw new TreatmentBatchFailedException(
                 new BulkWrite<Treatment>([.. results, .. unread], decomposition.SkippedDeleted) { Rejected = rejected },
@@ -288,8 +279,10 @@ internal class TreatmentReadService : ITreatmentStore
             for (var k = 0; k < accepted.Count; k++)
             {
                 results.Add(created[k].Created);
-                if (Wrote(decomposition.Of(accepted[k])))
-                    stored?.Add(Marked(created[k], decomposition, accepted[k]) with { Updated = updated.Contains(accepted[k]) });
+                var index = accepted[k];
+                var records = decomposition.Of(index);
+                if (Wrote(records))
+                    stored?.Add(Sourced(created[k], records) with { Updated = updated.Contains(index) });
             }
         }
 
@@ -307,7 +300,6 @@ internal class TreatmentReadService : ITreatmentStore
 
         TreatmentBatchFailedException Stopped(Exception ex, TreatmentDecomposition committed)
         {
-            _logger.LogError(ex, "Failed to store a batch of {Count} treatments", treatments.Count);
             RecordInvalidated();
             var written = new List<Treatment>();
             int? failedIndex = null;
@@ -319,7 +311,7 @@ internal class TreatmentReadService : ITreatmentStore
                     var of = committed.Of(i);
                     written.Add(treatments[i]);
                     if (Wrote(of))
-                        stored?.Add(Marked(new StoredTreatment.Unnamed(treatments[i]), committed, i));
+                        stored?.Add(Sourced(new StoredTreatment.Unnamed(treatments[i]), of));
                 }
                 else if (failedIndex is null && !committed.StoresNothing(i))
                 {
@@ -350,14 +342,14 @@ internal class TreatmentReadService : ITreatmentStore
         {
             var created = await _store.ToCreatedAsync(wrote, CancellationToken.None);
             for (var k = 0; k < created.Count; k++)
-                stored.Add(Marked(created[k], decomposition, indices[k]));
+                stored.Add(Sourced(created[k], decomposition.Of(indices[k])));
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
             _logger.LogWarning(
                 ex, "Stored treatments {Ids} could not be read back", wrote.Select(w => w.Item1.Id));
             foreach (var i in indices)
-                stored.Add(Marked(new StoredTreatment.Unnamed(treatments[i]), decomposition, i));
+                stored.Add(Sourced(new StoredTreatment.Unnamed(treatments[i]), decomposition.Of(i)));
         }
     }
 
@@ -381,8 +373,20 @@ internal class TreatmentReadService : ITreatmentStore
         return served;
     }
 
-    private static StoredTreatment Marked(StoredTreatment stored, TreatmentDecomposition decomposition, int index) =>
-        stored with { UpstreamEdit = decomposition.IsUpstreamEdit(index) };
+    /// <param name="stored">A treatment of the batch.</param>
+    /// <param name="records">What the treatment left stored (<see cref="TreatmentDecomposition.Of"/>).</param>
+    private static StoredTreatment Sourced(StoredTreatment stored, DecompositionResult records) =>
+        stored with
+        {
+            Source = LegacyTreatmentStore.SourceOf(records),
+            NamedBy = LegacyTreatmentStore.NamingRowOf(records),
+            Records = [.. records.StoredRecords.OfType<IV4Record>()],
+            InsertedRows = RowsOf(records.CreatedRecords),
+            UpdatedRows = RowsOf(records.UpdatedRecords),
+        };
+
+    private static IReadOnlyList<Guid> RowsOf(IEnumerable<object> records) =>
+        [.. records.Select(r => r switch { IV4Record record => record.Id, StateSpan span => span.RecordId, _ => null }).OfType<Guid>()];
 
     /// <summary>
     /// A failure that ends the batch, rather than one treatment's refusal: a failure of the store, or the
@@ -392,9 +396,18 @@ internal class TreatmentReadService : ITreatmentStore
         StoreFailure.Is(ex) || (ex is OperationCanceledException && ct.IsCancellationRequested);
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<Treatment?>> ReadBackAsync(
+    public Task<TreatmentReadBack> ReadBackAsync(
         IReadOnlyList<StoredTreatment> stored, CancellationToken ct = default) =>
         _store.ReadBackAsync(stored, ct);
+
+    /// <inheritdoc />
+    public Task<ServedCopies> ReadServedCopiesAsync(CopyWrite write, CancellationToken ct = default) =>
+        _projection.GetServedCopiesAsync(write, ct);
+
+    /// <inheritdoc />
+    public Task<ServedReshape> ReadReshapedAsync(
+        LinkedCopies write, IReadOnlySet<Guid> besideStored, CancellationToken ct = default) =>
+        _projection.GetReshapedAsync(write, besideStored, ct);
 
     /// <summary>
     /// Whether decomposing <paramref name="treatment"/> updated a record already stored for it: one of
@@ -419,8 +432,9 @@ internal class TreatmentReadService : ITreatmentStore
         [.. decomposition.Rejected.OrderBy(r => r.Key).Select(r => TreatmentRefusal.Reject(_logger, r.Key, treatments[r.Key], r.Value))];
 
     /// <inheritdoc />
-    public async Task<Treatment?> UpdateAsync(string id, Treatment treatment, CancellationToken ct = default) =>
-        await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.UpdateAsync(treatment, ct) : null;
+    public async Task<Treatment?> UpdateAsync(
+        string id, Treatment treatment, TreatmentWriteMode mode, CancellationToken ct = default) =>
+        await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.UpdateAsync(treatment, mode, ct) : null;
 
     /// <inheritdoc />
     public async Task<TreatmentDeletion?> DeleteAsync(string id, bool findUpstreamCopies, CancellationToken ct = default) =>

@@ -2,6 +2,7 @@ name: Tests
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   push:
     branches: [main]
   workflow_dispatch:
@@ -21,23 +22,33 @@ env:
   # request's report leaves the app out rather than show it without the browser suite.
   APP_COVERAGE: ${{ github.event_name != 'pull_request' }}
 
-# A pull request's new push cancels its previous run. A push to main gets its own group, so every
-# main commit is tested to the end: its coverage becomes the pull requests' baseline.
+# A draft gets no tests: only `changes` runs, and `ready_for_review` starts the rest. video.yml and
+# codeql.yml do the same.
+#
+# A pull request's new push cancels its previous run, and so does its return to draft. For two events
+# within seconds the run that is left can be the wrong one, which pull-request-run.sh repairs.
+#
+# Pushes to main share a group: a run that has started always finishes, and a newer push replaces
+# the one that waits, so in a burst of merges some main commits get no run and no coverage baseline
+# (see "Main's baseline"). A manual run has a group of its own, so no push replaces it.
 concurrency:
-  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && 'main' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Which parts of the tree the change touches, so a docs-only pull request skips the heavy jobs.
   # A skipped job reports as skipped, which satisfies a required check; `tests-passed` at the end is
-  # the one check to require. Pushes to main and manual runs test everything.
+  # the one check of this workflow to require. Pushes to main and manual runs test everything.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      actions: write
       contents: read
       pull-requests: read
     outputs:
+      draft: ${{ steps.run.outputs.draft }}
+      skip: ${{ steps.run.outputs.skip }}
       dotnet: ${{ steps.filter.outputs.dotnet == 'true' || github.event_name != 'pull_request' }}
       guards: ${{ steps.filter.outputs.guards == 'true' || github.event_name != 'pull_request' }}
       web: ${{ steps.filter.outputs.web == 'true' || github.event_name != 'pull_request' }}
@@ -49,10 +60,23 @@ jobs:
       composeBundle: ${{ steps.filter.outputs.composeBundle == 'true' || github.event_name != 'pull_request' }}
       sdk: ${{ steps.filter.outputs.sdk == 'true' || github.event_name != 'pull_request' }}
       slots: ${{ steps.filter.outputs.slots == 'true' || github.event_name != 'pull_request' }}
+      setup: ${{ steps.filter.outputs.setup == 'true' || github.event_name != 'pull_request' }}
+      homeAssistant: ${{ steps.filter.outputs.homeAssistant == 'true' || github.event_name != 'pull_request' }}
+      imageDigests: ${{ steps.filter.outputs.imageDigests == 'true' || github.event_name != 'pull_request' }}
     steps:
       - uses: actions/checkout@v5
+      - name: Must this run do the work?
+        id: run
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_DRAFT: ${{ github.event.pull_request.draft }}
+        run: bash .github/scripts/pull-request-run.sh
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
+        if: steps.run.outputs.skip != 'true'
         with:
           filters: |
             shared: &shared
@@ -75,9 +99,12 @@ jobs:
               - &alert-crates 'crates/nocturne-alerts-*/**'
               - &crates-workspace 'crates/Cargo.*'
               - 'crates/clippy.toml'
-            # Some guards read files under src/Web and deploy. A change there runs them without the full suites.
+            # Some guards read files under src/Web, deploy and scripts, and CLAUDE.md. A change there runs them without
+            # the full suites.
             guards:
               - *dotnet
+              - 'CLAUDE.md'
+              - 'scripts/**'
               - 'src/Web/**'
               - 'deploy/**'
             web:
@@ -85,6 +112,8 @@ jobs:
               - 'src/Web/**'
               - 'src/API/**'
               - 'src/Core/Nocturne.Core.Models/Authorization/KnownOAuthClients.cs'
+              # The agent skills, which the portal's tests check against the specification.
+              - 'skills/**'
               - '.vale.ini'
               - '.vale/**'
             e2e:
@@ -127,6 +156,56 @@ jobs:
               - '.github/workflows/tests.yml'
               - 'scripts/lib/**'
               - 'scripts/test-gate.sh'
+            # The setup script, what starts it, and the files that own the versions it reads.
+            setup:
+              - '.github/workflows/tests.yml'
+              - '.claude/settings.json'
+              - '.claude/hooks/**'
+              - '.devcontainer/**'
+              - 'scripts/setup*.sh'
+              - 'scripts/lib/slots.sh'
+              - 'global.json'
+              - 'Directory.Packages.props'
+              - 'src/Web/package.json'
+            # What the Home Assistant app's Dockerfile builds on: its own files, the API and web
+            # images, and the files Dockerfile.web copies to the web image that the app image
+            # copies from it again (the manifests, the server and the report image worker).
+            homeAssistant:
+              - '.github/workflows/tests.yml'
+              - '.github/scripts/build-home-assistant-image.sh'
+              - 'deploy/home-assistant/**'
+              - 'src/Aspire/Nocturne.Aspire.Host/home-assistant/**'
+              - 'Dockerfile.web'
+              - 'src/Web/package.json'
+              - 'src/Web/pnpm-workspace.yaml'
+              - 'src/Web/pnpm-lock.yaml'
+              - 'src/Web/.npmrc'
+              - 'src/Web/patches/**'
+              - 'src/Web/packages/*/package.json'
+              - 'src/Web/packages/bridge/**'
+              - 'src/Web/packages/app/server.js'
+              - 'src/Web/packages/app/server-compression.js'
+              - 'src/Web/packages/app/server-origin-warning.js'
+              - 'src/Web/packages/app/server-imports.js'
+              - 'src/Web/packages/app/entrypoint.sh'
+              - 'src/Web/packages/app/vite.report-image-worker.config.ts'
+              - 'src/Web/packages/app/src/lib/server/report-image/**'
+              - 'src/API/Nocturne.API/Nocturne.API.csproj'
+            # The gateway and the demo service, and every project they reference.
+            imageDigests:
+              - *shared
+              - 'src/*.props'
+              - 'src/Core/*.props'
+              - 'src/Gateway/**'
+              - 'src/Services/Nocturne.Services.Demo/**'
+              - 'src/Services/Nocturne.Services.Demo.Generation/**'
+              - 'src/Core/Nocturne.Core.Clinical/**'
+              - 'src/Core/Nocturne.Core.Constants/**'
+              - 'src/Core/Nocturne.Core.Contracts/**'
+              - 'src/Core/Nocturne.Core.Models/**'
+              - 'src/Connectors/Nocturne.Connectors.Core/**'
+              - 'src/Infrastructure/Nocturne.Infrastructure.Outbound/**'
+              - 'src/Aspire/Nocturne.Aspire.ServiceDefaults/**'
             composeBundle:
               - *shared
               - 'src/Aspire/**'
@@ -136,6 +215,8 @@ jobs:
               - 'deploy/**'
               - 'docs/diagrams/**'
               - 'docs/postgres/container-init/**'
+              # The Home Assistant app takes the web image's environment and versions from it.
+              - 'Dockerfile.web'
 
   # Compiles every test project once and runs the API client codegen (NSwag, then the
   # Zod schemas and remote functions through pnpm) as the API build's post-build step. The test jobs
@@ -158,7 +239,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-dotnet
         with:
-          nuget-cache-key: nuget-build
+          nuget-cache: save
       - uses: ./.github/actions/setup-pnpm
         with:
           install: src/Web
@@ -524,7 +605,7 @@ jobs:
             echo "::error::Wuchale is $version; translator-merge.cjs copies the loading rules of $expected. Check itemKey and readCatalog against wuchale/dist/pofile.js and adapters.js, then update WUCHALE_VERSION."
             exit 1
           }
-          node --test ../../.github/scripts/translator-merge.test.cjs
+          node --test ../../.github/scripts/translator-merge.test.cjs ../../.github/scripts/land-commit.test.cjs ../../.github/scripts/pull-request-run.test.cjs
       - name: Typecheck Svelte packages
         if: ${{ !cancelled() && steps.client.outcome == 'success' }}
         run: |
@@ -926,20 +1007,22 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-  # The production API and web images, built once here (never pulled) for e2e and
-  # migration-upgrade, which load them from artifacts. It starts beside `build` rather than after
+  # The production API and web images, built once here (never pulled) for the jobs that need them,
+  # which load them from artifacts. It starts beside `build` rather than after
   # it, to keep the e2e path short, so it generates its own client for the web image: NSwag reads
   # the portable build output, which the RID-specific image publish does not produce.
   images:
     needs: changes
-    if: needs.changes.outputs.e2e == 'true' || needs.changes.outputs.migrations == 'true'
+    if: >-
+      needs.changes.outputs.e2e == 'true' || needs.changes.outputs.migrations == 'true'
+      || needs.changes.outputs.homeAssistant == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-dotnet
         with:
-          nuget-cache-key: nuget-e2e
+          nuget-cache: restore
       - uses: ./.github/actions/setup-pnpm
         with:
           install: src/Web
@@ -951,12 +1034,6 @@ jobs:
         env:
           E2E_BUILDX_CACHE: type=gha,scope=e2e-web
         run: node scripts/stack.ts build
-      # The gateway image is not part of the e2e stack; this proves it still builds.
-      - name: Build the gateway image
-        run: >-
-          dotnet publish src/Gateway/Nocturne.Gateway -c Release -r linux-x64
-          -p:PublishProfile=DefaultContainer
-          -p:ContainerArchiveOutputPath="$RUNNER_TEMP/gateway.tar.gz"
       - name: Save the images
         run: |
           set -euo pipefail
@@ -977,6 +1054,64 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 1
+
+  # The Home Assistant app image, built over the images job's API and web images so a pull request
+  # that breaks one of its `COPY --from` paths or its import check fails here; main builds the image
+  # that is published in docker-publish.yml. Nothing is pushed or started, and the default docker
+  # driver builds it because a docker-container builder cannot see the images loaded here.
+  home-assistant-image:
+    needs: [changes, images]
+    if: github.event_name == 'pull_request' && needs.changes.outputs.homeAssistant == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: e2e-image-*
+          path: ${{ runner.temp }}/images
+          merge-multiple: true
+      - name: Load the images under the names the Dockerfile reads
+        run: |
+          set -euo pipefail
+          for image in "$RUNNER_TEMP"/images/*.tar.zst; do zstd -dc "$image" | docker load; done
+          docker tag nocturne-api:e2e nocturne-pr/nocturne-api:pr
+          docker tag nocturne-web:e2e nocturne-pr/nocturne-web:pr
+      - name: Build the app image
+        run: >-
+          bash .github/scripts/build-home-assistant-image.sh amd64 linux/amd64 nocturne-pr pr pr
+          --tag nocturne-home-assistant-amd64:pr
+
+  # The digest rule (docker-publish.yml): the gateway and the demo service build to the same digest
+  # at any commit. It builds its own images, so it does not wait for `images`.
+  image-digests:
+    needs: changes
+    if: needs.changes.outputs.imageDigests == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-dotnet
+        with:
+          nuget-cache: restore
+      - name: Build both images at two commits and compare their digests
+        run: bash .github/scripts/check-image-digests.sh
+
+  # The suites run through Node's type stripping, vitest and Playwright, none of which checks types.
+  # A job of its own, so a type error shows without the images and the stack.
+  e2e-typecheck:
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install: e2e
+      - name: Typecheck the e2e package
+        working-directory: e2e
+        run: pnpm typecheck
 
   # The e2e suite (e2e/): the images job's images started with docker compose, then the vitest API
   # specs and the Playwright web specs.
@@ -1023,7 +1158,9 @@ jobs:
             e2e/docker-compose-logs.txt
             e2e/crash-dumps/
             e2e/playwright-report/
+            e2e/playwright-report-setup/
             e2e/test-results/
+            e2e/test-results-setup/
           if-no-files-found: ignore
           retention-days: 7
 
@@ -1191,16 +1328,34 @@ jobs:
             -targetdir:coverage-merged \
             -reporttypes:"Cobertura;HtmlSummary" \
             -sourcedirs:"$GITHUB_WORKSPACE"
+      # Not every main commit has a report: a newer push replaces a waiting run, and a failed run's
+      # coverage may be short. This walks back from the main commit the pull request was merged onto
+      # (the first parent of the tested merge commit) to the nearest one whose run passed, and the
+      # report names that commit and its distance.
       - name: Main's baseline
+        id: baseline
         if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          run_id=$(gh run list --workflow tests.yml --branch main --event push --status success \
-            --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-          if [ -n "$run_id" ]; then
-            gh run download "$run_id" --name coverage-baseline --dir baseline || echo "No baseline in run $run_id"
-          fi
+          set -euo pipefail
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/tests.yml/runs?branch=main&event=push&status=success&per_page=100" \
+            --jq '.workflow_runs[] | "\(.head_sha) \(.id)"') || runs=""
+          behind=0 tried=0
+          while read -r sha; do
+            run_id=$(awk -v sha="$sha" '$1 == sha { print $2; exit }' <<< "$runs")
+            if [ -n "$run_id" ]; then
+              if gh run download "$run_id" --name coverage-baseline --dir baseline; then
+                echo "Baseline: $sha (run $run_id), $behind commits before the base"
+                echo "behind=$behind" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              tried=$((tried + 1))
+              [ "$tried" -lt 5 ] || break
+            fi
+            behind=$((behind + 1))
+          done < <(git rev-list --first-parent --max-count=500 HEAD^1)
+          echo "::warning::No main commit before this pull request's base has a coverage report, so no change against main is shown."
       - name: Report script tests
         run: node --test .github/scripts/coverage-report.test.mjs
       - name: Report
@@ -1208,12 +1363,13 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           APP_INCOMPLETE: ${{ steps.app-browser.outputs.incomplete }}
+          BASELINE_BEHIND: ${{ steps.baseline.outputs.behind }}
         run: |
           set -o pipefail
           args=(--reports 'coverage-merged/Cobertura.xml,coverage-input/**/cobertura-coverage.xml,coverage-input/**/cobertura.xml'
                 --threshold "$COVERAGE_PATCH_THRESHOLD"
                 --out-markdown coverage.md --out-json coverage-summary.json)
-          [ -f baseline/coverage-summary.json ] && args+=(--baseline baseline/coverage-summary.json)
+          [ -f baseline/coverage-summary.json ] && args+=(--baseline baseline/coverage-summary.json --baseline-behind "$BASELINE_BEHIND")
           [ -n "$BASE_SHA" ] && args+=(--base "$BASE_SHA")
           [ "$APP_COVERAGE" = true ] || args+=(--unmeasured app)
           [ "$APP_INCOMPLETE" = true ] && args+=(--incomplete app)
@@ -1278,7 +1434,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-dotnet
         with:
-          nuget-cache-key: nuget-compose-bundle
+          nuget-cache: restore
       # The CLI has to match the Aspire packages the AppHost is built with.
       - name: Install the Aspire CLI
         run: |
@@ -1314,6 +1470,18 @@ jobs:
           git diff --stat -- deploy docs/diagrams
           echo "::error::The compose bundle is out of date. Run 'dotnet run scripts/publish-release.cs' and commit deploy/ and docs/diagrams/."
           exit 1
+      - name: Shellcheck the installers and the Home Assistant app's scripts
+        run: |
+          set -euo pipefail
+          shellcheck -x \
+            deploy/install/install.sh \
+            deploy/proxmox/proxmox-install.sh \
+            deploy/home-assistant/nocturne/rootfs/etc/s6-overlay/scripts/* \
+            deploy/home-assistant/nocturne/rootfs/etc/s6-overlay/s6-rc.d/*/run
+      - name: Lint the Home Assistant app
+        uses: frenck/action-addon-linter@v2
+        with:
+          path: deploy/home-assistant/nocturne
       - name: Postgres keeps its data volume
         run: |
           set -euo pipefail
@@ -1447,9 +1615,29 @@ jobs:
       - uses: actions/checkout@v5
       - run: bash scripts/lib/slots.test.sh
 
-  # The single check to require on the branch: green when every job it needs passed or was
-  # skipped for want of relevant changes.
+  # The setup of the devcontainer and of cloud sessions reads the versions these files declare.
+  setup-script:
+    needs: changes
+    if: needs.changes.outputs.setup == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash scripts/setup.test.sh
+
+  # The one check of this workflow to require: green when every job it needs passed or was skipped for
+  # want of relevant changes. The film builds are in video.yml.
+  #
+  # GitHub counts a skipped required job as passed, unless it is skipped before its matrix expands:
+  # then the check has the unexpanded name, and the required one stays pending. That is what the
+  # matrix of one is for, on a draft. A return to draft runs it to fail, so that no
+  # green check of the same commit stays on the draft. A cancelled run leaves no check, since the run
+  # that cancelled it can be on the same commit.
   tests-passed:
+    name: ${{ matrix.check }}
+    strategy:
+      matrix:
+        check: [tests-passed]
     needs:
       - changes
       - build
@@ -1466,18 +1654,28 @@ jobs:
       - integration-db
       - integration-api
       - images
+      - home-assistant-image
+      - image-digests
       - e2e
+      - e2e-typecheck
       - migration-upgrade
       - migration-overlap
       - compose-bundle-drift
       - sdk-tolerant-models
       - sdk-rust
       - slots
+      - setup-script
       - coverage
-    if: always()
+    if: ${{ !cancelled() && (needs.changes.outputs.skip != 'true'
+      || needs.changes.outputs.draft == 'true' && github.event.action == 'converted_to_draft') }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
+      - name: Not a draft
+        if: needs.changes.outputs.draft == 'true'
+        run: |
+          echo "::error::This pull request went back to draft. If it is ready again, a newer run does the tests: do not run this job again, since that cancels it."
+          exit 1
       - name: Every needed job passed or was skipped
         env:
           RESULTS: ${{ toJSON(needs.*.result) }}

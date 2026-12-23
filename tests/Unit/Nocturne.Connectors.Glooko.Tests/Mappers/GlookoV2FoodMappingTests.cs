@@ -5,6 +5,7 @@ using Moq;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
+using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.Glooko.Tests.Mappers;
@@ -13,7 +14,7 @@ public class GlookoV2FoodMappingTests
 {
     private static GlookoV4TreatmentMapper Mapper(ILogger? logger = null) => new(
         "glooko-connector",
-        new GlookoTimeMapper(new GlookoConnectorConfiguration { TimezoneOffset = 2 }, NullLogger.Instance),
+        OneZoneGlookoTime.Unzoned(new GlookoConnectorConfiguration { TimezoneOffset = 2 }),
         logger ?? NullLogger.Instance);
 
     [Theory]

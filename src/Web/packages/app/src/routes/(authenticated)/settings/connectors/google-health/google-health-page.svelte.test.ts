@@ -91,9 +91,27 @@ describe("Google Health connector page", () => {
     googleHealthMocks.preview.mockResolvedValue(connected());
   });
 
+  it("deletes imported data after the typed word, and says in the dialog why it could not", async () => {
+    googleHealthMocks.status.mockResolvedValue(status({ configured: true }));
+    googleHealthMocks.purge.mockRejectedValueOnce(new Error("down"));
+    await render(GoogleHealthPage);
+
+    await page.getByRole("button", { name: "Delete imported Google Health data" }).click();
+    const dialog = page.getByRole("alertdialog");
+    const confirm = dialog.getByRole("button", { name: "Delete imported data" });
+    await expect.element(confirm).toBeDisabled();
+    await page.getByRole("textbox").fill("DELETE");
+    await confirm.click();
+    await expect.element(dialog.getByRole("alert")).toBeVisible();
+
+    await confirm.click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(googleHealthMocks.purge).toHaveBeenCalledTimes(2);
+  });
+
   it("loads connection status without automatically scanning inventory", async () => {
     googleHealthMocks.status.mockResolvedValue(connected());
-    render(GoogleHealthPage);
+    await render(GoogleHealthPage);
     await expect
       .element(page.getByRole("button", { name: "Disconnect", exact: true }))
       .toBeEnabled();
@@ -115,7 +133,7 @@ describe("Google Health connector page", () => {
     googleHealthMocks.preview.mockImplementation(
       () => new Promise((_, reject) => (failPreview = reject))
     );
-    render(GoogleHealthPage);
+    await render(GoogleHealthPage);
     await refreshInventory();
     await page.getByRole("button", { name: "Disconnect", exact: true }).click();
     await expect
@@ -123,7 +141,7 @@ describe("Google Health connector page", () => {
       .toBeDisabled();
     await expect
       .element(page.getByRole("status"))
-      .toHaveTextContent("Nocturne is stopping the current scan or import.");
+      .toMatchTextContent("Nocturne is stopping the current scan or import.");
     const disconnected = status({ configured: true });
     googleHealthMocks.status.mockResolvedValue(disconnected);
     finishDisconnect(disconnected);
@@ -133,15 +151,17 @@ describe("Google Health connector page", () => {
       .toBeEnabled();
     await expect
       .element(page.getByRole("status"))
-      .toHaveTextContent("Nocturne kept your imported data.");
+      .toMatchTextContent("Nocturne kept your imported data.");
     await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
     expect(googleHealthMocks.disconnect).toHaveBeenCalledTimes(1);
   });
 
   it("shows the server's pending disconnect after remounting without starting another scan", async () => {
     googleHealthMocks.status.mockResolvedValue(status({ configured: true, isDisconnecting: true }));
-    render(GoogleHealthPage);
-    await expect.element(page.getByRole("status")).toHaveTextContent("Disconnecting Google Health");
+    await render(GoogleHealthPage);
+    await expect
+      .element(page.getByRole("status"))
+      .toMatchTextContent("Disconnecting Google Health");
     await expect
       .element(page.getByRole("button", { name: "Connect Google Health", exact: true }))
       .toBeDisabled();
@@ -157,7 +177,7 @@ describe("Google Health connector page", () => {
         status: 400,
         body: { message: "already_running" },
       });
-      render(GoogleHealthPage);
+      await render(GoogleHealthPage);
       const button = page.getByRole("button", { name: action, exact: true });
       await expect.element(button).toBeEnabled();
       googleHealthMocks.status.mockResolvedValue(
@@ -193,7 +213,7 @@ describe("Google Health connector page", () => {
       status: 400,
       body: { message: "already_running" },
     });
-    render(GoogleHealthPage);
+    await render(GoogleHealthPage);
     const button = page.getByRole("button", { name: "Sync now", exact: true });
     await expect.element(button).toBeEnabled();
     googleHealthMocks.status.mockRejectedValueOnce(new Error("temporary status failure"));
@@ -222,7 +242,7 @@ describe("Google Health connector page", () => {
         syncPhase: GoogleHealthSyncPhase.Preparing,
       })
     );
-    render(GoogleHealthPage);
+    await render(GoogleHealthPage);
     await expect.element(page.getByText("Preparing the import")).toBeVisible();
     googleHealthMocks.status.mockResolvedValue(
       connected({
@@ -254,7 +274,7 @@ describe("Google Health connector page", () => {
     await expect.element(page.getByLabelText("Import data from")).toHaveValue("");
     await expect
       .element(page.getByText("Synchronized back through 2026-08-01.", { exact: false }))
-      .toHaveTextContent("Imported history is kept.");
+      .toMatchTextContent("Imported history is kept.");
     await expect
       .element(page.getByText("a new import covers the last 30 days", { exact: false }))
       .toBeVisible();
@@ -271,7 +291,7 @@ describe("Google Health connector page", () => {
     googleHealthMocks.sync.mockResolvedValue(
       connected({ importFrom: "2026-08-01T00:00:00Z", isSyncing: true })
     );
-    render(GoogleHealthPage);
+    await render(GoogleHealthPage);
 
     const importFrom = page.getByLabelText("Import data from");
     await expect.element(importFrom).toHaveValue("2026-08-01");
@@ -289,7 +309,7 @@ describe("Google Health connector page", () => {
 
   it("keeps category expansion choices while status polling refreshes", async () => {
     googleHealthMocks.status.mockResolvedValue(connected());
-    render(GoogleHealthPage);
+    await render(GoogleHealthPage);
 
     const vitals = page.getByTestId("google-health-category-vitals");
     await expect.element(vitals).toHaveAttribute("open");
@@ -315,21 +335,92 @@ describe("Google Health connector page", () => {
 
   it("connects with one click, saving the default selection and seven-day history", async () => {
     googleHealthMocks.start.mockResolvedValue({ url: "" });
-    render(GoogleHealthPage);
+    await render(GoogleHealthPage);
     await page.getByRole("button", { name: "Connect Google Health", exact: true }).click();
     await expect.poll(() => googleHealthMocks.start.mock.calls.length).toBe(1);
     expect(googleHealthMocks.save).toHaveBeenCalledWith({
-      dataTypes: ["steps", "heart-rate", "weight", "sleep"],
+      dataTypes: ["steps", "heart-rate", "weight", "sleep", "nutrition-log", "hydration-log"],
       historyDays: 7,
       importFrom: null,
       previewOnly: true,
+      nutritionAsCarbs: false,
+      nutritionToLoops: false,
     });
+  });
+
+  it("saves meals counted as carbs only when the person turns it on", async () => {
+    googleHealthMocks.status.mockResolvedValue(connected({ selectedTypes: ["nutrition-log"] }));
+    await render(GoogleHealthPage);
+    const toggle = page.getByRole("switch", { name: "Count meals as carbs" });
+    await expect.element(toggle).toBeEnabled();
+    await expect.element(toggle).not.toBeChecked();
+    await toggle.click();
+    await page.getByRole("button", { name: "Save selection and import", exact: true }).click();
+    await expect.poll(() => googleHealthMocks.save.mock.calls.length).toBe(1);
+    expect(googleHealthMocks.save).toHaveBeenCalledWith(
+      expect.objectContaining({ dataTypes: ["nutrition-log"], nutritionAsCarbs: true })
+    );
+  });
+
+  it("offers sending meals to the loop only with meals counted as carbs, and saves it off by default", async () => {
+    googleHealthMocks.status.mockResolvedValue(connected({ selectedTypes: ["nutrition-log"] }));
+    await render(GoogleHealthPage);
+    const loops = page.getByRole("switch", { name: "Send Google Health meals to my loop" });
+    await expect.element(page.getByRole("switch", { name: "Count meals as carbs" })).toBeEnabled();
+    await expect.element(loops).not.toBeInTheDocument();
+
+    await page.getByRole("switch", { name: "Count meals as carbs" }).click();
+    await expect.element(loops).not.toBeChecked();
+    await expect.element(page.getByText(/the loop can count that meal/)).toBeVisible();
+    await page.getByRole("button", { name: "Save selection and import", exact: true }).click();
+    await expect.poll(() => googleHealthMocks.save.mock.calls.length).toBe(1);
+    expect(googleHealthMocks.save).toHaveBeenLastCalledWith(
+      expect.objectContaining({ nutritionAsCarbs: true, nutritionToLoops: false })
+    );
+  });
+
+  it("saves meals sent to the loop only when the person turns it on", async () => {
+    googleHealthMocks.status.mockResolvedValue(
+      connected({ selectedTypes: ["nutrition-log"], nutritionAsCarbs: true })
+    );
+    await render(GoogleHealthPage);
+    await page.getByRole("switch", { name: "Send Google Health meals to my loop" }).click();
+    await page.getByRole("button", { name: "Save selection and import", exact: true }).click();
+    await expect.poll(() => googleHealthMocks.save.mock.calls.length).toBe(1);
+    expect(googleHealthMocks.save).toHaveBeenCalledWith(
+      expect.objectContaining({ nutritionAsCarbs: true, nutritionToLoops: true })
+    );
+  });
+
+  it("shows the saved choice to send meals to the loop", async () => {
+    googleHealthMocks.status.mockResolvedValue(
+      connected({
+        selectedTypes: ["nutrition-log"],
+        nutritionAsCarbs: true,
+        nutritionToLoops: true,
+      })
+    );
+    await render(GoogleHealthPage);
+    await expect
+      .element(page.getByRole("switch", { name: "Send Google Health meals to my loop" }))
+      .toBeChecked();
+  });
+
+  it("offers meals counted as carbs only while meals are selected", async () => {
+    googleHealthMocks.status.mockResolvedValue(connected({ selectedTypes: ["steps"] }));
+    await render(GoogleHealthPage);
+    await expect
+      .element(page.getByRole("button", { name: "Save selection and import", exact: true }))
+      .toBeEnabled();
+    await expect
+      .element(page.getByRole("switch", { name: "Count meals as carbs" }))
+      .not.toBeInTheDocument();
   });
 
   it("reconnects a saved connection without overwriting its settings", async () => {
     googleHealthMocks.status.mockResolvedValue(status({ configured: true }));
     googleHealthMocks.start.mockResolvedValue({ url: "" });
-    render(GoogleHealthPage);
+    await render(GoogleHealthPage);
 
     await page.getByRole("button", { name: "Connect Google Health", exact: true }).click();
 
@@ -337,11 +428,26 @@ describe("Google Health connector page", () => {
     expect(googleHealthMocks.save).not.toHaveBeenCalled();
   });
 
+  it("offers access the person declined at sign-in without a disconnect", async () => {
+    googleHealthMocks.status.mockResolvedValue(connected({ accessDeclined: true }));
+    googleHealthMocks.start.mockResolvedValue({ url: "" });
+    await render(GoogleHealthPage);
+
+    await expect
+      .element(page.getByText(/You did not give Nocturne access to some data/))
+      .toBeVisible();
+    await page.getByRole("button", { name: "Give access to more data", exact: true }).click();
+
+    await expect.poll(() => googleHealthMocks.start.mock.calls.length).toBe(1);
+    expect(googleHealthMocks.save).not.toHaveBeenCalled();
+    expect(googleHealthMocks.disconnect).not.toHaveBeenCalled();
+  });
+
   it("explains that the operator has not enabled Google Health", async () => {
     googleHealthMocks.status.mockResolvedValue(
       status({ available: false, connectionState: GoogleHealthConnectionState.Unavailable })
     );
-    render(GoogleHealthPage);
+    await render(GoogleHealthPage);
     await expect
       .element(
         page.getByText("Your Nocturne operator did not enable Google Health on this server.")
@@ -367,7 +473,7 @@ describe("Google Health connector page", () => {
         selectedTypes: ["steps"],
       })
     );
-    render(GoogleHealthPage);
+    await render(GoogleHealthPage);
     await expect
       .element(
         page.getByText("imports are paused because your Nocturne operator", { exact: false })
@@ -402,18 +508,18 @@ describe("Google Health connector page", () => {
         }),
       ])
     );
-    render(GoogleHealthPage);
+    await render(GoogleHealthPage);
 
     const steps = page.getByRole("row", { name: /Steps/ });
-    await expect.element(steps).toHaveTextContent("Yes (42)");
-    await expect.element(steps).toHaveTextContent("Step history");
-    await expect.element(steps).toHaveTextContent("Import enabled");
+    await expect.element(steps).toMatchTextContent("Yes (42)");
+    await expect.element(steps).toMatchTextContent("Step history");
+    await expect.element(steps).toMatchTextContent("Import enabled");
     const heart = page.getByRole("row", { name: /Heart rate/ });
-    await expect.element(heart).toHaveTextContent("Scan failed");
-    await expect.element(heart).toHaveTextContent("Read failed (google_unavailable)");
+    await expect.element(heart).toMatchTextContent("Scan failed");
+    await expect.element(heart).toMatchTextContent("Read failed (google_unavailable)");
     await expect
       .element(page.getByRole("row", { name: /Menstrual period/ }))
-      .toHaveTextContent("Google Health currently provides no read-only scope for this type.");
+      .toMatchTextContent("Google Health currently provides no read-only scope for this type.");
     await expect
       .element(page.getByRole("checkbox", { name: "Import Menstrual period" }))
       .toBeDisabled();
@@ -431,11 +537,11 @@ describe("Google Health connector page", () => {
         }),
       ])
     );
-    render(GoogleHealthPage);
+    await render(GoogleHealthPage);
     await refreshInventory();
     await expect
       .element(page.getByRole("row", { name: /Heart rate/ }))
-      .toHaveTextContent("Yes (7)");
+      .toMatchTextContent("Yes (7)");
   });
 
   it.each(["already_running", "google_unavailable"])(
@@ -452,12 +558,12 @@ describe("Google Health connector page", () => {
           type("heart-rate", { found: GoogleHealthFound.Found, count: 42 }),
         ])
       );
-      render(GoogleHealthPage);
+      await render(GoogleHealthPage);
       await refreshInventory();
       const feedback = page.getByRole(errorCode === "already_running" ? "status" : "alert");
       await expect.element(feedback).toBeVisible();
       await refreshInventory();
-      await expect.element(page.getByRole("row", { name: /Heart rate/ })).toHaveTextContent("42");
+      await expect.element(page.getByRole("row", { name: /Heart rate/ })).toMatchTextContent("42");
       await expect.element(feedback).not.toBeInTheDocument();
     }
   );
@@ -469,7 +575,7 @@ describe("Google Health connector page", () => {
         type("heart-rate", { state: GoogleHealthTypeState.ReadFailed, selectable: false }),
       ])
     );
-    render(GoogleHealthPage);
+    await render(GoogleHealthPage);
     await page.getByRole("checkbox", { name: "Import Heart rate" }).click();
     await page.getByRole("button", { name: "Save import settings", exact: true }).click();
     await expect.poll(() => googleHealthMocks.save.mock.calls.length).toBe(1);
@@ -491,7 +597,7 @@ describe("Google Health connector page", () => {
           connectionState: GoogleHealthConnectionState.NothingSelected,
         })
       );
-    render(GoogleHealthPage);
+    await render(GoogleHealthPage);
     await page.getByRole("checkbox", { name: "Import Heart rate" }).click();
     await page.getByLabelText("Import data from").fill("2020-01-01");
     await page.getByRole("button", { name: "Save import settings", exact: true }).click();
@@ -520,7 +626,7 @@ describe("Google Health connector page", () => {
         connectionState: GoogleHealthConnectionState.ReviewRequired,
       })
     );
-    render(GoogleHealthPage);
+    await render(GoogleHealthPage);
     await expect
       .element(page.getByText("Review the available data below", { exact: false }))
       .toBeVisible();
@@ -543,7 +649,7 @@ describe("Google Health connector page", () => {
 
     it("keeps the next-step guidance beside the selection until the server confirms it", async () => {
       googleHealthMocks.status.mockResolvedValue(review());
-      render(GoogleHealthPage);
+      await render(GoogleHealthPage);
       await expect.element(guidance()).toBeVisible();
       googleHealthMocks.status.mockResolvedValue(connected());
       await expect.element(guidance()).not.toBeInTheDocument();
@@ -551,7 +657,7 @@ describe("Google Health connector page", () => {
 
     it("saves without importing and says no import has started", async () => {
       googleHealthMocks.status.mockResolvedValue(review());
-      render(GoogleHealthPage);
+      await render(GoogleHealthPage);
       await expect.element(guidance()).toBeVisible();
       googleHealthMocks.status.mockResolvedValue(connected());
       await page.getByRole("button", { name: "Save import settings", exact: true }).click();
@@ -573,7 +679,7 @@ describe("Google Health connector page", () => {
       googleHealthMocks.sync.mockResolvedValue(
         connected({ isSyncing: true, syncPhase: GoogleHealthSyncPhase.Preparing })
       );
-      render(GoogleHealthPage);
+      await render(GoogleHealthPage);
       await page.getByRole("button", { name: "Save selection and import", exact: true }).click();
       await expect.poll(() => googleHealthMocks.sync.mock.calls.length).toBe(1);
       expect(googleHealthMocks.save).toHaveBeenCalledWith(
@@ -595,7 +701,7 @@ describe("Google Health connector page", () => {
           selectedTypes: ["steps"],
         })
       );
-      render(GoogleHealthPage);
+      await render(GoogleHealthPage);
       await page.getByRole("button", { name: "Save import settings", exact: true }).click();
       await expect.poll(() => googleHealthMocks.save.mock.calls.length).toBe(1);
       expect(googleHealthMocks.sync).not.toHaveBeenCalled();
@@ -614,7 +720,7 @@ describe("Google Health connector page", () => {
 
     it("states only what was saved when a scheduled import is already running", async () => {
       googleHealthMocks.status.mockResolvedValue(connected({ selectedTypes: ["steps"] }));
-      render(GoogleHealthPage);
+      await render(GoogleHealthPage);
       const button = page.getByRole("button", { name: "Save import settings", exact: true });
       await expect.element(button).toBeEnabled();
       googleHealthMocks.status.mockResolvedValue(
@@ -634,7 +740,7 @@ describe("Google Health connector page", () => {
 
     it("confirms an empty selection as paused without importing", async () => {
       googleHealthMocks.status.mockResolvedValue(connected({ selectedTypes: ["steps"] }));
-      render(GoogleHealthPage);
+      await render(GoogleHealthPage);
       await page.getByRole("checkbox", { name: "Import Steps" }).click();
       googleHealthMocks.status.mockResolvedValue(
         connected({
@@ -658,7 +764,7 @@ describe("Google Health connector page", () => {
     googleHealthMocks.status.mockResolvedValue(
       connected({ backfillSyncedThrough: "2025-06-01T00:00:00.000Z", backfillComplete: false })
     );
-    render(GoogleHealthPage);
+    await render(GoogleHealthPage);
     await expect
       .element(page.getByText("Historical import progress", { exact: true }))
       .toBeVisible();
@@ -669,7 +775,7 @@ describe("Google Health connector page", () => {
 
   it("links the shared connector reset page from the connection", async () => {
     googleHealthMocks.status.mockResolvedValue(connected());
-    render(GoogleHealthPage);
+    await render(GoogleHealthPage);
     await expect.element(page.getByText("Import recovery", { exact: true })).toBeVisible();
     await expect
       .element(page.getByRole("link", { name: "Open connector reset" }))
@@ -684,7 +790,7 @@ describe("Google Health connector page", () => {
         connectionState: GoogleHealthConnectionState.ReviewRequired,
       })
     );
-    render(GoogleHealthPage);
+    await render(GoogleHealthPage);
     await expect
       .element(page.getByText("Review the available data below", { exact: false }))
       .toBeVisible();
@@ -705,7 +811,7 @@ describe("Google Health connector page", () => {
         connectionState: GoogleHealthConnectionState.Unavailable,
       })
     );
-    render(GoogleHealthPage);
+    await render(GoogleHealthPage);
     await expect.element(page.getByText("Unavailable", { exact: true })).toBeVisible();
     await expect
       .element(
@@ -718,7 +824,7 @@ describe("Google Health connector page", () => {
     googleHealthMocks.status.mockResolvedValue(
       status({ configured: true, errorCode: "client_changed" })
     );
-    render(GoogleHealthPage);
+    await render(GoogleHealthPage);
     await expect
       .element(page.getByText("This server's Google client has changed", { exact: false }))
       .toBeVisible();
@@ -733,17 +839,17 @@ describe("Google Health connector page", () => {
 
     it("explains the specific reason the callback carried", async () => {
       history.replaceState(null, "", `${path}?connection=account_mismatch`);
-      render(GoogleHealthPage);
+      await render(GoogleHealthPage);
       await expect
         .element(page.getByRole("alert"))
-        .toHaveTextContent(
+        .toMatchTextContent(
           "This is a different Google account. Purge the old import before switching."
         );
     });
 
     it("ignores a value it has no sentence for", async () => {
       history.replaceState(null, "", `${path}?connection=%3Cb%3Eforged%3C%2Fb%3E`);
-      render(GoogleHealthPage);
+      await render(GoogleHealthPage);
       await expect
         .element(page.getByRole("button", { name: "Connect Google Health", exact: true }))
         .toBeEnabled();

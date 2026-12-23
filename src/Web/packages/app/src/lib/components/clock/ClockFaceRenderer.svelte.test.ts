@@ -20,13 +20,10 @@ import Harness from "./ClockFaceRendererHarness.test.svelte";
 
 const served = vi.hoisted(() => ({ options: undefined as ChartOptionsDto | undefined }));
 
-vi.mock("#lib/api/generated/metadatas.generated.remote.js", () => ({
-  getChartOptions: () => ({
-    get current() {
-      return served.options;
-    },
-  }),
-}));
+vi.mock("#lib/api/generated/metadatas.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return { getChartOptions: () => remoteQuery(() => served.options) };
+});
 
 /** Defaults no web constant holds, so a face that reads them read them from the API. */
 const SERVED_HOURS = 5;
@@ -43,6 +40,7 @@ const values: ClockFaceData = {
       name: "Site",
       category: TrackerCategory.Cannula,
       urgency: NotificationUrgency.Info,
+      shownFrom: { "": "2020-01-01T00:00:00Z" },
       hoursLeft: 52,
     },
     {
@@ -50,12 +48,18 @@ const values: ClockFaceData = {
       name: "Sensor",
       category: TrackerCategory.Sensor,
       urgency: NotificationUrgency.Warn,
+      shownFrom: { "": "2020-01-01T00:00:00Z", warn: "2020-01-01T00:00:00Z" },
       hoursLeft: -3,
     },
   ],
 };
 
-const withValues: ClockFaceDataSource = { data: values, chart: null, predictions: null };
+const withValues: ClockFaceDataSource = {
+  data: values,
+  chart: null,
+  predictions: null,
+  chartError: null,
+};
 
 /** A chart window with the last hour of readings, as the chart endpoint serves it. */
 const withChart: ClockFaceDataSource = {
@@ -65,13 +69,13 @@ const withChart: ClockFaceDataSource = {
     maxIob: 0,
     minIob: 0,
     maxCob: 0,
-    thresholds: { glucoseYMax: 400 },
     glucoseData: Array.from({ length: 12 }, (_, i) => ({
       time: Date.now() - (12 - i) * 5 * 60_000,
       sgv: 100 + i * 5,
     })),
   }),
   predictions: null,
+  chartError: null,
 };
 
 const sevenMinutesAgo = new Intl.RelativeTimeFormat(formatLocale(), {
@@ -133,12 +137,12 @@ function luminance(color: string) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-function face(
+async function face(
   glucose: ClockGlucoseSource,
   faceConfig: ClockFaceConfig = config,
   faceData?: ClockFaceDataSource
 ) {
-  const { container } = render(Harness, { config: faceConfig, glucose, faceData });
+  const { container } = await render(Harness, { config: faceConfig, glucose, faceData });
   const rows = container.querySelector("[data-testid='clock-face-rows']");
   const spans = [...(rows?.querySelectorAll("span") ?? [])];
   return {
@@ -161,16 +165,16 @@ describe("ClockFaceRenderer", () => {
     };
   });
 
-  it("shows a placeholder in the neutral colour when there is no reading", () => {
-    const { text, glucoseColor } = face(noReading);
+  it("shows a placeholder in the neutral colour when there is no reading", async () => {
+    const { text, glucoseColor } = await face(noReading);
 
     expect(text).toContain("--");
     expect(text).not.toMatch(/\d/);
     expect(glucoseColor("--")).toBe(cssColor("--muted-foreground"));
   });
 
-  it("shows the reading in the colour of the server's range", () => {
-    const { text, glucoseColor } = face({
+  it("shows the reading in the colour of the server's range", async () => {
+    const { text, glucoseColor } = await face({
       ...reading,
       status: GlucoseStatus.Low,
     });
@@ -180,28 +184,28 @@ describe("ClockFaceRenderer", () => {
     expect(glucoseColor("55 mg/dL")).toBe(cssColor("--glucose-low"));
   });
 
-  it("colours the reading by the server's range, not by its value", () => {
+  it("colours the reading by the server's range, not by its value", async () => {
     const at75 = { ...reading, currentBG: 75 };
 
-    expect(face({ ...at75, status: GlucoseStatus.High }).glucoseColor("75 mg/dL")).toBe(
+    expect((await face({ ...at75, status: GlucoseStatus.High })).glucoseColor("75 mg/dL")).toBe(
       cssColor("--glucose-high")
     );
-    expect(face({ ...at75, status: GlucoseStatus.InRange }).glucoseColor("75 mg/dL")).toBe(
+    expect((await face({ ...at75, status: GlucoseStatus.InRange })).glucoseColor("75 mg/dL")).toBe(
       cssColor("--glucose-in-range")
     );
   });
 
-  it("shows a reading the server has not classified in the neutral colour", () => {
-    expect(face(reading).glucoseColor("55 mg/dL")).toBe(cssColor("--muted-foreground"));
+  it("shows a reading the server has not classified in the neutral colour", async () => {
+    expect((await face(reading)).glucoseColor("55 mg/dL")).toBe(cssColor("--muted-foreground"));
   });
 
-  it("renders in the face's units, not the viewer's", () => {
+  it("renders in the face's units, not the viewer's", async () => {
     const mmolFace: ClockFaceConfig = {
       ...config,
       settings: { ...config.settings, glucoseUnits: "mmol", timeFormat: "24" },
     };
 
-    expect(face(reading, mmolFace).text).toContain("3.1 mmol/L");
+    expect((await face(reading, mmolFace)).text).toContain("3.1 mmol/L");
   });
 
   it("draws a chart's axis ticks in the face's units, not the viewer's", async () => {
@@ -210,7 +214,7 @@ describe("ClockFaceRenderer", () => {
       rows: [{ elements: [{ type: "chart", hours: 3, width: 400, height: 200 }] }],
       settings: { glucoseUnits: "mmol" },
     };
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       config: chartFace,
       glucose: reading,
       faceData: withChart,
@@ -226,21 +230,147 @@ describe("ClockFaceRenderer", () => {
     });
   });
 
-  it("draws a background chart's axis ticks in the face's units, not the viewer's", async () => {
+  describe("a chart whose read failed", () => {
+    const FAILED = "The chart data could not be loaded.";
+    const chartFace: ClockFaceConfig = {
+      rows: [{ elements: [{ type: "chart", hours: 3, width: 400, height: 200 }] }],
+    };
+
+    async function chartOver(overrides: Partial<ClockFaceDataSource>) {
+      const source = $state<{ -readonly [K in keyof ClockFaceDataSource]: ClockFaceDataSource[K] }>(
+        {
+          data: null,
+          chart: null,
+          predictions: null,
+          chartError: null,
+          ...overrides,
+        }
+      );
+      const { container } = await render(Harness, {
+        config: chartFace,
+        glucose: reading,
+        faceData: source,
+        showCharts: true,
+      });
+      return { source, container };
+    }
+
+    it("shows the error when there is nothing to draw, and clears it on the next good read", async () => {
+      const { source, container } = await chartOver({ chartError: FAILED });
+
+      await expect.element(page.getByRole("alert")).toMatchTextContent(FAILED);
+
+      source.chart = withChart.chart;
+      source.chartError = null;
+      await vi.waitFor(() => {
+        expect(container.querySelector("[role='alert']")).toBeNull();
+        expect(container.querySelectorAll(".lc-axis-tick-label").length).toBeGreaterThan(0);
+      });
+    });
+
+    describe("on a background chart", () => {
+      const row = (size: number) => ({ elements: [{ type: "sg", size }] });
+      const behind = { elements: [{ type: "chart", chartConfig: { asBackground: true } }] };
+
+      async function faceOf(rows: object[], width: number, screensaver = false) {
+        const { container } = await render(Harness, {
+          config: { rows: [...rows, behind] } as ClockFaceConfig,
+          glucose: reading,
+          faceData: {
+            data: null,
+            chart: null,
+            predictions: null,
+            chartError: FAILED,
+          },
+          showCharts: true,
+          screensaver,
+          faceClass: width === 800 ? "h-[480px] w-[800px]" : "h-[480px] w-[320px]",
+        });
+        const alert = await vi.waitFor(() => {
+          const found = container.querySelector<HTMLElement>("[role='alert']");
+          expect(found).not.toBeNull();
+          return found!;
+        });
+        const elements = [...container.querySelectorAll("[data-testid='clock-face-rows'] span")];
+        return { alert, elements };
+      }
+
+      const overlaps = (a: DOMRect, b: DOMRect) =>
+        a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+      it.each([
+        ["one reading at 800 px", [row(40)], 800],
+        ["one reading at 320 px", [row(40)], 320],
+        ["three large rows", [row(135), row(135), row(135)], 800],
+      ])("keeps the error off every element of a face with %s", async (_name, rows, width) => {
+        const { alert, elements } = await faceOf(rows, width);
+
+        expect(elements.length).toBeGreaterThan(0);
+        for (const element of elements) {
+          expect(overlaps(alert.getBoundingClientRect(), element.getBoundingClientRect())).toBe(
+            false
+          );
+        }
+      });
+
+      it.each([
+        ["when they overflow the face", [row(120), row(120), row(120), row(120)], false],
+        ["on a screensaver face, which shrinks to its rows", [row(60)], true],
+      ])("draws the rows over the error %s", async (_name, rows, screensaver) => {
+        const { alert, elements } = await faceOf(rows, 800, screensaver);
+        const last = elements.at(-1)!.getBoundingClientRect();
+        const box = alert.getBoundingClientRect();
+        expect(overlaps(box, last)).toBe(true);
+
+        // A point where both boxes lie. The error ignores the pointer, so it is made to take
+        // it for this read of what is on top.
+        alert.style.pointerEvents = "auto";
+        const top = document.elementFromPoint(
+          (Math.max(box.left, last.left) + Math.min(box.right, last.right)) / 2,
+          (Math.max(box.top, last.top) + Math.min(box.bottom, last.bottom)) / 2
+        );
+
+        expect(top).not.toBeNull();
+        expect(alert.contains(top)).toBe(false);
+        expect(top!.closest("[data-testid='clock-face-rows']")).not.toBeNull();
+      });
+    });
+
+    it("shows no forecast error on a face whose forecast is missing", async () => {
+      const { container } = await chartOver({ chart: withChart.chart });
+
+      await vi.waitFor(() =>
+        expect(container.querySelectorAll(".lc-axis-tick-label").length).toBeGreaterThan(0)
+      );
+      expect(container.querySelector("[role='alert']")).toBeNull();
+      expect(container.querySelector(".fill-destructive")).toBeNull();
+    });
+
+    it("keeps drawing what it has when a later read fails", async () => {
+      const { container } = await chartOver({ chart: withChart.chart, chartError: FAILED });
+
+      await vi.waitFor(() =>
+        expect(container.querySelectorAll(".lc-axis-tick-label").length).toBeGreaterThan(0)
+      );
+      expect(container.querySelector("[role='alert']")).toBeNull();
+    });
+  });
+
+  it("draws a chart's axis ticks in the face's units, not the viewer's", async () => {
     glucoseUnits.current = "mg/dl";
-    const backgroundFace: ClockFaceConfig = {
+    const mmolFace: ClockFaceConfig = {
       rows: [
         {
           elements: [
-            { type: "chart", hours: 3, chartConfig: { asBackground: true } },
+            { type: "chart", hours: 3 },
             { type: "sg", size: 40 },
           ],
         },
       ],
       settings: { glucoseUnits: "mmol" },
     };
-    const { container } = render(Harness, {
-      config: backgroundFace,
+    const { container } = await render(Harness, {
+      config: mmolFace,
       glucose: reading,
       faceData: withChart,
       showCharts: true,
@@ -276,7 +406,7 @@ describe("ClockFaceRenderer", () => {
     ],
   ] as const)("draws %s's glucose line in the face's line colour mode", async (_, element) => {
     chartLineColorMode.current = "continuous";
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       config: { rows: [{ elements: [element, { type: "sg", size: 40 }] }] },
       glucose: reading,
       faceData: withChart,
@@ -291,39 +421,41 @@ describe("ClockFaceRenderer", () => {
     });
   });
 
-  it("paints a muted element in the theme's muted foreground", () => {
+  it("paints a muted element in the theme's muted foreground", async () => {
     const muted: ClockFaceConfig = {
       rows: [{ elements: [{ type: "age", size: 14, style: { color: "muted" } }] }],
       settings: config.settings,
     };
 
-    expect(face(reading, muted).glucoseColor(sevenMinutesAgo)).toBe(cssColor("--muted-foreground"));
+    expect((await face(reading, muted)).glucoseColor(sevenMinutesAgo)).toBe(
+      cssColor("--muted-foreground")
+    );
   });
 
-  it("does not paint the whole face with a colour nothing reported", () => {
+  it("does not paint the whole face with a colour nothing reported", async () => {
     const glucoseColored = { ...config, settings: { bgColor: true } };
     const fallback = cssColor("--background");
 
-    expect(face({ ...reading, status: GlucoseStatus.Low }, glucoseColored).background).toBe(
+    expect((await face({ ...reading, status: GlucoseStatus.Low }, glucoseColored)).background).toBe(
       cssColor("--glucose-low")
     );
-    expect(face(reading, glucoseColored).background).toBe(fallback);
-    expect(face(noReading, glucoseColored).background).toBe(fallback);
+    expect((await face(reading, glucoseColored)).background).toBe(fallback);
+    expect((await face(noReading, glucoseColored)).background).toBe(fallback);
   });
 
-  it("shows the tracker the element names, with its time left", () => {
-    const text = face(reading, config, withValues).text;
+  it("shows the tracker the element names, with its time left", async () => {
+    const text = (await face(reading, config, withValues)).text;
 
     expect(text).toContain("Site");
     expect(text).toContain("2d 4h left");
     expect(text).not.toContain("Sensor");
   });
 
-  it("shows nothing for a tracker the API did not read, not a stand-in name", () => {
-    expect(face(noReading).text.replace(/\s+/g, " ")).toBe("--");
+  it("shows nothing for a tracker the API did not read, not a stand-in name", async () => {
+    expect((await face(noReading)).text.replace(/\s+/g, " ")).toBe("--");
   });
 
-  it("shows only the trackers at or above a trackers element's threshold", () => {
+  it("shows only the trackers at or above a trackers element's threshold", async () => {
     const trackersFace: ClockFaceConfig = {
       rows: [
         {
@@ -338,7 +470,7 @@ describe("ClockFaceRenderer", () => {
         },
       ],
     };
-    const text = face(reading, trackersFace, withValues).text;
+    const text = (await face(reading, trackersFace, withValues)).text;
 
     expect(text).toContain("Sensor");
     expect(text).toContain("3h late");
@@ -372,11 +504,11 @@ describe("ClockFaceRenderer", () => {
 
   it.each(readsAtDefault)(
     "reads %s that names no setting at the default the API serves",
-    (_name, rows, data, shown) => {
-      const { text } = face(
+    async (_name, rows, data, shown) => {
+      const { text } = await face(
         reading,
         { rows, settings: {} },
-        { data, chart: null, predictions: null }
+        { data, chart: null, predictions: null, chartError: null }
       );
 
       expect(text).toContain(shown);
@@ -385,13 +517,13 @@ describe("ClockFaceRenderer", () => {
 
   it.each(readsAtDefault)(
     "shows nothing for %s that names no setting until the API has served its defaults",
-    (_name, rows, data) => {
+    async (_name, rows, data) => {
       served.options = undefined;
 
-      const { text } = face(
+      const { text } = await face(
         reading,
         { rows, settings: {} },
-        { data, chart: null, predictions: null }
+        { data, chart: null, predictions: null, chartError: null }
       );
 
       expect(text).not.toMatch(/\d+% in range|160|150/);
@@ -400,7 +532,7 @@ describe("ClockFaceRenderer", () => {
 
   it("draws no chart for an element that names no setting until the API has served its defaults", async () => {
     served.options = undefined;
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       config: {
         rows: [
           {
@@ -423,16 +555,16 @@ describe("ClockFaceRenderer", () => {
     expect(container.querySelector("[data-testid='clock-face-rows'] svg")).toBeNull();
   });
 
-  it("shows insulin on board from the face's values", () => {
+  it("shows insulin on board from the face's values", async () => {
     const iobFace: ClockFaceConfig = { rows: [{ elements: [{ type: "iob", size: 20 }] }] };
 
-    expect(face(reading, iobFace, withValues).text).toBe("1.2U");
-    expect(face(reading, iobFace).text).toBe("");
+    expect((await face(reading, iobFace, withValues)).text).toBe("1.2U");
+    expect((await face(reading, iobFace)).text).toBe("");
   });
 
-  it("draws a dark screen with light text in the light theme", () => {
+  it("draws a dark screen with light text in the light theme", async () => {
     document.documentElement.classList.remove("dark");
-    const { background, glucoseColor } = face(noReading);
+    const { background, glucoseColor } = await face(noReading);
 
     expect(background).toBe(cssColor("--background"));
     expect(luminance(background)).toBeLessThan(0.05);
@@ -440,7 +572,7 @@ describe("ClockFaceRenderer", () => {
     expect(luminance(glucoseColor("--"))).toBeGreaterThan(0.3);
   });
 
-  it("draws the face the screen shows in the editor, with the editor's controls around it", () => {
+  it("draws the face the screen shows in the editor, with the editor's controls around it", async () => {
     const iobFace: ClockFaceConfig = {
       rows: [
         {
@@ -452,7 +584,7 @@ describe("ClockFaceRenderer", () => {
         { elements: [{ type: "time" }] },
       ],
     };
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       config: iobFace,
       glucose: reading,
       faceData: withValues,
@@ -466,13 +598,17 @@ describe("ClockFaceRenderer", () => {
     expect(container.querySelector("[data-testid='edit-below']")).not.toBeNull();
   });
 
-  it("names an element that shows nothing in the editor, so it can be selected", () => {
+  it("names an element that shows nothing in the editor, so it can be selected", async () => {
     const emptyFace: ClockFaceConfig = {
       rows: [
         { elements: [{ type: "iob" }, { type: "trackers" }, { type: "delta" }, { type: "sg" }] },
       ],
     };
-    const { container } = render(Harness, { config: emptyFace, glucose: noReading, editing: true });
+    const { container } = await render(Harness, {
+      config: emptyFace,
+      glucose: noReading,
+      editing: true,
+    });
 
     const names = [...container.querySelectorAll("[data-testid='edit-element']")].map((e) =>
       e.textContent?.trim()
@@ -480,8 +616,8 @@ describe("ClockFaceRenderer", () => {
     expect(names).toEqual(["IOB", "Trackers", "Delta", "--"]);
   });
 
-  it("puts the editor's control over a background chart", () => {
-    const { container } = render(Harness, {
+  it("puts the editor's control over a background chart", async () => {
+    const { container } = await render(Harness, {
       config: {
         rows: [
           { elements: [{ type: "chart", chartConfig: { asBackground: true } }, { type: "sg" }] },
@@ -496,7 +632,7 @@ describe("ClockFaceRenderer", () => {
   });
 
   it("draws a chart from the face's chart window, without the realtime store", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       config: { rows: [{ elements: [{ type: "chart", hours: 3, width: 400, height: 200 }] }] },
       glucose: reading,
       faceData: withChart,
@@ -524,7 +660,7 @@ describe("ClockFaceRenderer time", () => {
   it("moves the time on every second", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     vi.setSystemTime(new Date(2026, 10, 30, 9, 59, 58));
-    const { container } = render(Harness, { config: timeFace, glucose: reading });
+    const { container } = await render(Harness, { config: timeFace, glucose: reading });
     expect(rowsText(container)).toBe("09:59");
 
     await vi.advanceTimersByTimeAsync(1_000);
@@ -536,9 +672,46 @@ describe("ClockFaceRenderer time", () => {
     expect(rowsText(container)).toBe("10:00");
   });
 
+  it("shows a tracker the moment the clock passes its show time", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.setSystemTime(new Date("2026-11-30T10:00:00Z"));
+    const trackerFace: ClockFaceConfig = {
+      rows: [{ elements: [{ type: "tracker", size: 14, definitionId: SITE, show: ["name"] }] }],
+    };
+    const soon: ClockFaceDataSource = {
+      data: {
+        trackers: [
+          {
+            definitionId: SITE,
+            name: "Site",
+            category: TrackerCategory.Cannula,
+            shownFrom: { "": "2026-11-30T10:00:02Z" },
+          },
+        ],
+      },
+      chart: null,
+      predictions: null,
+      chartError: null,
+    };
+    const { container } = await render(Harness, {
+      config: trackerFace,
+      glucose: reading,
+      faceData: soon,
+    });
+    expect(rowsText(container)).not.toContain("Site");
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    await tick();
+    expect(rowsText(container)).not.toContain("Site");
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    await tick();
+    expect(rowsText(container)).toContain("Site");
+  });
+
   it("holds no timer once it is gone", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
-    const screen = render(Harness, { config: timeFace, glucose: reading });
+    const screen = await render(Harness, { config: timeFace, glucose: reading });
     expect(vi.getTimerCount()).toBeGreaterThan(0);
 
     await screen.unmount();
@@ -564,11 +737,11 @@ describe("ClockFaceRenderer live reading", () => {
   ])(
     "speaks the reading with its %s range, colours the value with it, and shows no range text",
     async (status, label, color) => {
-      render(Harness, { config, glucose: fresh(status), announce: true });
+      await render(Harness, { config, glucose: fresh(status), announce: true });
 
       await expect
         .element(page.getByRole("status"))
-        .toHaveTextContent(`142 mg/dL, trend stable, ${label}`);
+        .toMatchTextContent(`142 mg/dL, trend stable, ${label}`);
       expect(page.getByText(label, { exact: true }).elements()).toHaveLength(0);
       const value = page.getByText("142 mg/dL", { exact: true });
       expect(getComputedStyle(value.element()).color).toBe(cssColor(color));
@@ -576,13 +749,13 @@ describe("ClockFaceRenderer live reading", () => {
   );
 
   it("waits for the server to classify the reading before speaking it", async () => {
-    render(Harness, { config, glucose: fresh(undefined), announce: true });
+    await render(Harness, { config, glucose: fresh(undefined), announce: true });
 
-    await expect.element(page.getByRole("status")).toHaveTextContent("");
+    await expect.element(page.getByRole("status")).toMatchTextContent("");
   });
 
   it("says nothing of a stale reading, and paints no range for it", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       config: { ...config, settings: { ...config.settings, bgColor: true } },
       glucose: {
         ...fresh(GlucoseStatus.High),
@@ -591,7 +764,7 @@ describe("ClockFaceRenderer live reading", () => {
       announce: true,
     });
 
-    await expect.element(page.getByRole("status")).toHaveTextContent("");
+    await expect.element(page.getByRole("status")).toMatchTextContent("");
     const value = page.getByText("142 mg/dL", { exact: true });
     expect(getComputedStyle(value.element()).color).toBe(cssColor("--muted-foreground"));
     expect(getComputedStyle(container.firstElementChild!).backgroundColor).toBe(
@@ -600,7 +773,7 @@ describe("ClockFaceRenderer live reading", () => {
   });
 
   it("holds no live region on a face that is only a preview", async () => {
-    render(Harness, { config, glucose: fresh(GlucoseStatus.High) });
+    await render(Harness, { config, glucose: fresh(GlucoseStatus.High) });
 
     expect(page.getByRole("status").elements()).toHaveLength(0);
   });

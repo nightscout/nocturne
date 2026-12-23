@@ -69,6 +69,8 @@ public static class LegacyWireIdLookups
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.ResolveUuidLegacyIdsAsync" />
     /// <param name="rows">The table's rows, live or deleted, untracked.</param>
+    /// <param name="ids">The ids a pulled copy names records by; any not shaped as a uuid prefix is skipped.</param>
+    /// <param name="ct">Stops the reads.</param>
     public static async Task<IEnumerable<WireLegacyId>> ResolveUuidLegacyIdsAsync<TEntity>(
         IQueryable<TEntity> rows, IReadOnlyCollection<string> ids, CancellationToken ct)
         where TEntity : class, ILegacyIdentified
@@ -166,6 +168,8 @@ public static class LegacyWireIdLookups
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.ResolveKeyedOwnIdsAsync" />
     /// <param name="rows">The table's rows, live or deleted, untracked.</param>
+    /// <param name="ids">The ids a pulled copy names records by: a record's own uuid or its 24-hex prefix.</param>
+    /// <param name="ct">Stops the reads.</param>
     public static async Task<IEnumerable<WireLegacyId>> ResolveKeyedOwnIdsAsync<TEntity>(
         IQueryable<TEntity> rows, IReadOnlyCollection<string> ids, CancellationToken ct)
         where TEntity : class, ILegacyIdentified
@@ -190,7 +194,8 @@ public static class LegacyWireIdLookups
     }
 
     /// <summary>A row holding a legacy id, as <see cref="WriteBackMaySend"/> weighs it.</summary>
-    public sealed record WriteBackCandidate(string LegacyId, Guid Id, string? Source, DateTime? DeletedAt, bool WrittenLive);
+    public sealed record WriteBackCandidate(
+        string LegacyId, Guid Id, string? Source, DateTime? DeletedAt, bool WrittenLive, string? SentFingerprint);
 
     /// <summary>
     /// The rule of <see cref="ILegacyKeyedRepository{TRecord}.GetLegacyIdsWriteBackMaySendAsync"/>
@@ -204,6 +209,14 @@ public static class LegacyWireIdLookups
                 .ThenByDescending(r => r.DeletedAt)
                 .ThenBy(r => r.Id)
                 .First())
-            .Where(r => r.WrittenLive && r.Source != skippedSource)
+            .Where(r => MaySend(r.SentFingerprint, r.WrittenLive, r.Source, skippedSource))
             .ToList();
+
+    /// <summary>
+    /// Whether a row says write-back may have sent its record: it keeps what was sent, or it keeps nothing,
+    /// another uploader wrote it live, and it dates from before that was kept. A row of
+    /// <paramref name="skippedSource"/> that keeps nothing was never sent.
+    /// </summary>
+    public static bool MaySend(string? sentFingerprint, bool writtenLive, string? source, string skippedSource) =>
+        sentFingerprint is not null || (writtenLive && source != skippedSource);
 }

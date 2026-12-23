@@ -334,7 +334,7 @@ describe("ack_alert action", () => {
 
     expect(postEphemeral).toHaveBeenCalledExactlyOnceWith(
       event.user,
-      "You have multiple linked Nocturne accounts: `home` (HOME), `work` (WORK). Use the matching command with a label, or set a default in Settings → Integrations → Discord.",
+      "You have multiple linked Nocturne accounts: `home` (HOME), `work` (WORK). Use the matching command with a label, or set a default in Settings → Integrations → Chat accounts.",
       { fallbackToDM: true },
     );
     expect(ctx.scopedApiFactory).not.toHaveBeenCalled();
@@ -352,7 +352,7 @@ describe("ack_alert action", () => {
 
     expect(postEphemeral).toHaveBeenCalledExactlyOnceWith(
       event.user,
-      "You have multiple linked Nocturne accounts: `twin-a` (TWIN-A), `twin-b` (TWIN-B). Use the matching command with a label, or set a default in Settings → Integrations → Discord.",
+      "You have multiple linked Nocturne accounts: `twin-a` (TWIN-A), `twin-b` (TWIN-B). Use the matching command with a label, or set a default in Settings → Integrations → Chat accounts.",
       { fallbackToDM: true },
     );
     expect(ctx.scopedApiFactory).not.toHaveBeenCalled();
@@ -364,7 +364,7 @@ describe("ack_alert action", () => {
     "acknowledges nothing when the excursion segment is %p",
     async (segment) => {
       const ctx = createContext([HOME, WORK]);
-      const { event, post } = createActionEvent(
+      const { event, post, postEphemeral } = createActionEvent(
         `${encodeTenantKey(WORK_TENANT)}:${segment}`,
       );
 
@@ -373,15 +373,18 @@ describe("ack_alert action", () => {
       const alerts = ctx.alertsBySlug.get("work-clinic");
       expect(alerts?.acknowledgeAsLinkedMember).toBeUndefined();
       expect(ctx.ambientAcknowledge).not.toHaveBeenCalled();
-      expect(post).toHaveBeenCalledExactlyOnceWith(
+      expect(post).not.toHaveBeenCalled();
+      expect(postEphemeral).toHaveBeenCalledExactlyOnceWith(
+        event.user,
         "Couldn't tell which alert this button is for. Nothing was acknowledged.",
+        { fallbackToDM: true },
       );
     },
   );
 
   it("reports a failure without retrying against another tenant", async () => {
     const ctx = createContext([HOME, WORK]);
-    const { event, post } = createActionEvent(cardValue(WORK_TENANT, EXCURSION));
+    const { event, post, postEphemeral } = createActionEvent(cardValue(WORK_TENANT, EXCURSION));
     ctx.scopedApiFactory.mockImplementation(
       () =>
         ({
@@ -394,8 +397,11 @@ describe("ack_alert action", () => {
     await runWithContext(ctx.context, () => handler(event));
 
     expect(ctx.scopedApiFactory).toHaveBeenCalledExactlyOnceWith("work-clinic");
-    expect(post).toHaveBeenCalledExactlyOnceWith(
+    expect(post).not.toHaveBeenCalled();
+    expect(postEphemeral).toHaveBeenCalledExactlyOnceWith(
+      event.user,
       "Failed to acknowledge. Please try again.",
+      { fallbackToDM: true },
     );
   });
 

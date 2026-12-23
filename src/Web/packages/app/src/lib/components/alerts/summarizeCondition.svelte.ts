@@ -6,18 +6,20 @@ import {
   type PredictedCondition,
 } from "./types";
 import {
+  AlertLimitFact,
   AlertWeekday,
   AlertWindowExtreme,
   PumpModeState,
   StateSpanCategory,
 } from "@nocturne/api-client";
 import {
-  bg,
   bgDelta,
   bgLabel,
   convertRateToDisplayUnits,
   formatList,
   weekdayLabel,
+  bgText,
+  typedPercent,
 } from "#lib/utils/formatting.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { daysText, minutesText } from "#lib/utils/count-phrases.svelte.js";
@@ -79,7 +81,7 @@ export function summarizeCondition(
       return withMargin(
         thresholdChip(p.operator, limitPhrase(p)),
         p.clear_margin,
-        (m) => `${bg(m)} ${bgLabel()}`
+        (m) => `${bgText(m)} ${bgLabel()}`
       );
     }
     case "rate_of_change": {
@@ -98,7 +100,7 @@ export function summarizeCondition(
       return withMargin(
         `${forecastChip(p)} ${opSymbol(p.operator)} ${limitPhrase(p)} in ${minutesText(p.within_minutes ?? 0)}`,
         p.clear_margin,
-        (m) => `${bg(m)} ${bgLabel()}`
+        (m) => `${bgText(m)} ${bgLabel()}`
       );
     }
     case "eventual_glucose": {
@@ -107,7 +109,7 @@ export function summarizeCondition(
       return withMargin(
         `Eventual glucose ${opSymbol(p.operator)} ${limitPhrase(p)}`,
         p.clear_margin,
-        (m) => `${bg(m)} ${bgLabel()}`
+        (m) => `${bgText(m)} ${bgLabel()}`
       );
     }
     case "carbs_required": {
@@ -125,20 +127,20 @@ export function summarizeCondition(
       return withMargin(
         `Glucose change in ${minutesText(p.window_minutes ?? 0)} ${opSymbol(p.operator)} ${bgDelta(p.value ?? 0)} ${bgLabel()}`,
         p.clear_margin,
-        (m) => `${bg(m)} ${bgLabel()}`
+        (m) => `${bgText(m)} ${bgLabel()}`
       );
     }
     case "glucose_extreme": {
       const p = node.glucose_extreme;
       if (!p) return "";
       const minutes = minutesText(p.window_minutes ?? 0);
-      const limit = `${opSymbol(p.operator)} ${bg(p.value ?? 0)} ${bgLabel()}`;
+      const limit = `${opSymbol(p.operator)} ${bgText(p.value ?? 0)} ${bgLabel()}`;
       return withMargin(
         p.of === AlertWindowExtreme.Max
           ? `Highest glucose in ${minutes} ${limit}`
           : `Lowest glucose in ${minutes} ${limit}`,
         p.clear_margin,
-        (m) => `${bg(m)} ${bgLabel()}`
+        (m) => `${bgText(m)} ${bgLabel()}`
       );
     }
     case "glucose_count": {
@@ -219,9 +221,9 @@ export function summarizeCondition(
       const p = node.pump_battery;
       if (!p) return "";
       return withMargin(
-        `Pump battery ${opSymbol(p.operator)} ${p.value}%`,
+        `Pump battery ${opSymbol(p.operator)} ${typedPercent(p.value ?? 0)}`,
         p.clear_margin,
-        (m) => `${m}%`
+        (m) => typedPercent(m)
       );
     }
     case "temp_basal": {
@@ -234,18 +236,18 @@ export function summarizeCondition(
             (m) => `${m} U/h`
           )
         : withMargin(
-            `Temp basal ${opSymbol(p.operator)} ${p.value}% of scheduled`,
+            `Temp basal ${opSymbol(p.operator)} ${typedPercent(p.value ?? 0)} of scheduled`,
             p.clear_margin,
-            (m) => `${m}%`
+            (m) => typedPercent(m)
           );
     }
     case "uploader_battery": {
       const p = node.uploader_battery;
       if (!p) return "";
       return withMargin(
-        `Uploader battery ${opSymbol(p.operator)} ${p.value}%`,
+        `Uploader battery ${opSymbol(p.operator)} ${typedPercent(p.value ?? 0)}`,
         p.clear_margin,
-        (m) => `${m}%`
+        (m) => typedPercent(m)
       );
     }
     case "transmitter_battery": {
@@ -293,6 +295,11 @@ export function summarizeCondition(
       const p = node.time_since_last_bolus;
       if (!p) return "";
       return `Time since last bolus ${opSymbol(p.operator)} ${minutesText(p.minutes ?? 0)}`;
+    }
+    case "time_since_last_fluid": {
+      const p = node.time_since_last_fluid;
+      if (!p) return "";
+      return `Time since last fluid ${opSymbol(p.operator)} ${minutesText(p.minutes ?? 0)}`;
     }
     case "sensor_state": {
       const p = node.sensor_state;
@@ -347,11 +354,15 @@ function withMargin(
 /** A glucose limit as the summary says it: the number, or the fact with its offset. */
 function limitPhrase(p: GlucoseLimitPayload): string {
   const reference = p.value_from;
-  if (!reference?.fact) return `${bg(p.value ?? 0)} ${bgLabel()}`;
-  const fact = limitFactWords(reference.fact);
-  const offset = reference.offset ?? 0;
-  if (offset > 0) return `${fact} plus ${bg(offset)} ${bgLabel()}`;
-  if (offset < 0) return `${fact} minus ${bg(-offset)} ${bgLabel()}`;
+  if (!reference?.fact) return `${bgText(p.value ?? 0)} ${bgLabel()}`;
+  return factLimitPhrase(reference.fact, reference.offset ?? 0);
+}
+
+/** A limit that is a fact with an offset to it: "target low minus 10 mg/dL". */
+export function factLimitPhrase(named: AlertLimitFact, offset: number): string {
+  const fact = limitFactWords(named);
+  if (offset > 0) return `${fact} plus ${bgText(offset)} ${bgLabel()}`;
+  if (offset < 0) return `${fact} minus ${bgText(-offset)} ${bgLabel()}`;
   return fact;
 }
 
@@ -360,10 +371,10 @@ function limitPhrase(p: GlucoseLimitPayload): string {
  * with.
  */
 function readingCountChip(p: GlucoseCountCondition): string {
-  const reading = `${opSymbol(p.reading?.operator)} ${bg(p.reading?.value ?? 0)} ${bgLabel()}`;
+  const reading = `${opSymbol(p.reading?.operator)} ${bgText(p.reading?.value ?? 0)} ${bgLabel()}`;
   const minutes = minutesText(p.window_minutes ?? 0);
   if (windowTally(p) === "percent") {
-    return `Percent of readings ${reading} in ${minutes} ${opSymbol(p.percent?.operator)} ${p.percent?.value ?? 0}%`;
+    return `Percent of readings ${reading} in ${minutes} ${opSymbol(p.percent?.operator)} ${typedPercent(p.percent?.value ?? 0)}`;
   }
   return `Number of readings ${reading} in ${minutes} ${opSymbol(p.count?.operator)} ${p.count?.value ?? 0}`;
 }
@@ -477,6 +488,8 @@ function stateSpanChip(
       return isActive ? "Temporary target active" : "Temporary target not active";
     case StateSpanCategory.Motion:
       return isActive ? "Motion active" : "Motion not active";
+    case StateSpanCategory.LoopSuspension:
+      return isActive ? "Loop suspended" : "Loop not suspended";
     default:
       return isActive ? "State active" : "State not active";
   }

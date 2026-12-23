@@ -5,6 +5,7 @@ using Fido2NetLib.Serialization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Nocturne.API.Helpers;
 using Nocturne.API.Multitenancy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
@@ -31,6 +32,7 @@ public class PasskeyService : IPasskeyService
 
     /// <summary>Why an assertion by a credential whose holder is not a member of the tenant is refused.</summary>
     internal const string OwnerNotAMemberMessage = "Credential owner is not a member of this tenant.";
+    internal const string RemovedDuringSignInMessage = "Credential was removed during the sign-in.";
 
     private readonly IPasskeyCredentialRepository _passkeys;
     private readonly ISpentPasskeyChallengeRepository _spentChallenges;
@@ -102,7 +104,7 @@ public class PasskeyService : IPasskeyService
             return null;
 
         return $"Passkeys on this server are set up for '{_fido2Config.RPID}', but this "
-            + $"page is served from '{requestHost}'. A browser will only create or use a passkey "
+            + $"page is served from '{LogText.Quote(requestHost)}'. A browser will only create or use a passkey "
             + "when those match. Whoever runs this server needs to set "
             + $"{BaseDomainOptions.ConfigKey} to the address people browse to, then restart it.";
     }
@@ -304,7 +306,7 @@ public class PasskeyService : IPasskeyService
     public async Task<PasskeyAssertionOptions> GenerateAssertionOptionsAsync(string username, Guid tenantId)
     {
         var subject = await _subjects.FindMemberByUsernameAsync(tenantId, username, activeOnly: true, _time.GetUtcNow().UtcDateTime, CancellationToken.None)
-            ?? throw new PasskeyRefusedException($"No active subject found with username '{username}' in this tenant.");
+            ?? throw new PasskeyRefusedException($"No active subject found with username '{LogText.Quote(username)}' in this tenant.");
 
         var credentials = (await _passkeys.GetCredentialIdsAsync(subject.Id, CancellationToken.None))
             .Select(id => new PublicKeyCredentialDescriptor(id))
@@ -368,7 +370,7 @@ public class PasskeyService : IPasskeyService
             "Passkey assertion completed for subject {SubjectId} in tenant {TenantId}",
             subject.Id, tenantId);
 
-        return new PasskeyAssertionResult(subject.Id, subject.Username ?? subject.Name, subject.Name);
+        return new PasskeyAssertionResult(subject.Id, subject.Username ?? subject.Name, subject.Name, stored.Credential.Id);
     }
 
     public async Task<List<PasskeyCredentialInfo>> GetCredentialsAsync(Guid subjectId)
@@ -377,16 +379,6 @@ public class PasskeyService : IPasskeyService
         return credentials
             .Select(c => new PasskeyCredentialInfo(c.Id, c.Label, c.CreatedAt, c.LastUsedAt, c.AaGuid))
             .ToList();
-    }
-
-    public async Task RemoveCredentialAsync(Guid credentialId, Guid subjectId, Guid tenantId)
-    {
-        if (!await _passkeys.RemoveAsync(credentialId, subjectId, CancellationToken.None))
-            throw new InvalidOperationException("Credential not found.");
-
-        _logger.LogInformation(
-            "Passkey credential {CredentialId} removed for subject {SubjectId} in tenant {TenantId}",
-            credentialId, subjectId, tenantId);
     }
 
     public Task<int> GetCredentialCountAsync(Guid subjectId, Guid tenantId) =>

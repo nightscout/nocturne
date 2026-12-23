@@ -72,6 +72,21 @@ public class PredictionControllerProfileSnapshotTests
     }
 
     [Fact]
+    public async Task ASourceWithNoForecast_AnswersNotFoundWithAFixedDetailNotTheExceptionText()
+    {
+        var predictions = new Mock<IPredictionService>();
+        predictions
+            .Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NoForecastToGiveException("oref could not calculate IOB, so there is no forecast"));
+
+        var response = await Controller(predictions.Object).GetPredictions();
+
+        var problem = response.Result.ShouldBeProblem(StatusCodes.Status404NotFound);
+        problem.Title.Should().Be("Not Found");
+        problem.Detail.Should().Be("The prediction source has no forecast to give.");
+    }
+
+    [Fact]
     public async Task TheStatus_NamesTheSettingWhoseAbsenceTurnsTheForecastOff()
     {
         var predictions = new Mock<IPredictionService>();

@@ -4,9 +4,27 @@ namespace Nocturne.Core.Models.Authorization;
 /// <seealso cref="OidcDiscoveryDocument"/>
 public class OidcProvider
 {
+    /// <summary>
+    /// The stored <c>provider_type</c> of the one row Nocturne Relay signs in through. Neither an
+    /// administrator nor configuration can write it: both write a <see cref="OidcProviderType"/>.
+    /// </summary>
+    public const string NocturneRelayType = "nocturne-relay";
+
     public Guid Id { get; set; }
 
     public string Name { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Nocturne Relay's sign-in broker: an OpenID provider this instance is a client of by its relay
+    /// registration, not by anything an administrator set (<see cref="NocturneRelayType"/>).
+    /// </summary>
+    public bool IsNocturneRelay { get; set; }
+
+    /// <summary>
+    /// For Nocturne Relay while its plan is in grace: the relay signs in only the accounts it already
+    /// knows, so it links no new sign-in. Read from the relay's offer, not stored.
+    /// </summary>
+    public bool AdmitsOnlyKnownAccounts { get; set; }
 
     /// <summary>
     /// The authentication protocol this provider speaks. Defaults to standards-compliant OIDC;
@@ -19,6 +37,12 @@ public class OidcProvider
     /// <see cref="ProviderType"/> is <see cref="OidcProviderType.OAuth2"/>; ignored for OIDC.
     /// </summary>
     public OAuth2ProviderSettings? OAuth2 { get; set; }
+
+    /// <summary>
+    /// The values the client secret is signed with. Required when <see cref="ProviderType"/> is
+    /// <see cref="OidcProviderType.Apple"/>, whose <see cref="ClientSecret"/> is the <c>.p8</c> key.
+    /// </summary>
+    public AppleProviderSettings? Apple { get; set; }
 
     /// <summary>
     /// Issuer URL. For OIDC this is the discovery base; for OAuth2 it is the stable identity
@@ -52,6 +76,13 @@ public class OidcProvider
     public List<string> DefaultRoles { get; set; } = new() { "readable" };
 
     public bool IsEnabled { get; set; } = true;
+
+    /// <summary>
+    /// Whether a verified email this provider asserts may find an existing account for one of its
+    /// identities that no account holds yet, so the person is offered to add the identity by signing
+    /// in the usual way once (<see cref="OidcEmailTrust"/>).
+    /// </summary>
+    public bool TrustEmailForAccountMatching { get; set; }
 
     /// <summary>
     /// Display order in login UI
@@ -113,4 +144,10 @@ public class OidcDiscoveryDocument
     public List<string> ScopesSupported { get; set; } = new();
 
     public List<string> IdTokenSigningAlgValuesSupported { get; set; } = new();
+
+    /// <summary>
+    /// The upstream providers a broker federates (<c>idps_supported</c>), as Nocturne Relay publishes
+    /// them; null when the document does not list them.
+    /// </summary>
+    public List<string>? IdpsSupported { get; set; }
 }

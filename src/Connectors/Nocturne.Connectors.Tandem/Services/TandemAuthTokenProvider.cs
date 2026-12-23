@@ -23,11 +23,11 @@ public class TandemAuthTokenProvider(
     ITenantAccessor tenantAccessor,
     ILogger<TandemAuthTokenProvider> logger,
     IRetryDelayStrategy retryDelayStrategy,
-    TimeProvider? timeProvider = null)
+    TimeProvider timeProvider)
     : AuthTokenProviderBase<TandemConnectorConfiguration>(
         httpClient, tokenCache, serverResolver, tenantAccessor, logger, retryDelayStrategy)
 {
-    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly TimeProvider _timeProvider = timeProvider;
 
     /// <summary>Metadata key under which the resolved pumper id is cached alongside the token.</summary>
     public const string PumperIdKey = "PumperId";
@@ -134,6 +134,13 @@ public class TandemAuthTokenProvider(
     /// </summary>
     protected virtual HttpClient CreateLoginClient() => OutboundHttpClient.CreateIsolated(followRedirects: true);
 
+    /// <remarks>
+    ///     No recorded answer to a wrong password is known. The open-source client tconnectsync
+    ///     (<c>TandemSourceApi.login</c>) records only the success, 200 with a <c>status</c> of
+    ///     <c>SUCCESS</c>, and fails on any other status line and on any other <c>status</c>. A 200 with
+    ///     another <c>status</c> is read as a refusal of the credentials here and is final. A failed
+    ///     status line follows the shared rule, so a refusal sent as a 5xx would be sent again.
+    /// </remarks>
     private async Task<(bool Succeeded, bool ShouldRetry)> LoginAsync(
         HttpClient client, TandemConstants.RegionUrls region,
         TandemConnectorConfiguration config, CancellationToken cancellationToken)
@@ -158,8 +165,6 @@ public class TandemAuthTokenProvider(
         var status = doc.RootElement.TryGetProperty("status", out var s) ? s.GetString() : null;
         if (!string.Equals(status, "SUCCESS", StringComparison.OrdinalIgnoreCase))
         {
-            // Tandem answers a rejected credential with HTTP 200 and a non-SUCCESS status in the
-            // body, so this — not the status line — is the sign that retrying cannot help.
             _logger.LogError("Tandem Source login did not return SUCCESS (status: {Status})", status);
             RecordLoginAnswer(credentialsRefused: status is not null);
             return (false, false);

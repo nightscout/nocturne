@@ -6,7 +6,7 @@ import {
   type TrackerCategory,
   type TrackerDefinitionDto,
 } from "@nocturne/api-client";
-import { bg, bgLabel, time } from "#lib/utils/formatting.js";
+import { bgLabel, time, bgText, typedPercent } from "#lib/utils/formatting.js";
 import { daysText, hoursText, minutesText } from "#lib/utils/count-phrases.svelte.js";
 import { ratePerMinuteText, summarizeCondition } from "../summarizeCondition.svelte";
 import {
@@ -284,7 +284,7 @@ export function draftIssue(draft: AlertDraft): string | null {
 
   const glucose = leaf.threshold?.value ?? leaf.predicted?.value;
   if (glucose !== undefined && !(glucose >= MIN_GLUCOSE_MGDL && glucose <= MAX_GLUCOSE_MGDL)) {
-    return `Enter a glucose level between ${bg(MIN_GLUCOSE_MGDL)} and ${bg(MAX_GLUCOSE_MGDL)} ${bgLabel()}.`;
+    return `Enter a glucose level between ${bgText(MIN_GLUCOSE_MGDL)} and ${bgText(MAX_GLUCOSE_MGDL)} ${bgLabel()}.`;
   }
   if (leaf.rate_of_change && !(rateMagnitude(leaf.rate_of_change) > 0)) {
     return "Enter a rate above 0.";
@@ -342,11 +342,11 @@ function baseName(draft: AlertDraft): string {
   const leaf = draft.leaf;
   switch (draft.template) {
     case "urgent_low":
-      return `Urgent low: below ${bg(leaf?.threshold?.value ?? 0)} ${bgLabel()}`;
+      return `Urgent low: below ${bgText(leaf?.threshold?.value ?? 0)} ${bgLabel()}`;
     case "low":
-      return `Low: below ${bg(leaf?.threshold?.value ?? 0)} ${bgLabel()}`;
+      return `Low: below ${bgText(leaf?.threshold?.value ?? 0)} ${bgLabel()}`;
     case "high":
-      return `High: above ${bg(leaf?.threshold?.value ?? 0)} ${bgLabel()}`;
+      return `High: above ${bgText(leaf?.threshold?.value ?? 0)} ${bgLabel()}`;
     case "falling_fast":
       return `Falling fast: ${ratePerMinuteText(rateMagnitude(leaf?.rate_of_change))}`;
     case "rising_fast":
@@ -354,11 +354,11 @@ function baseName(draft: AlertDraft): string {
     case "no_readings":
       return `No readings for ${minutesText(leaf?.signal_loss?.timeout_minutes ?? 0)}`;
     case "urgent_low_soon":
-      return `Urgent low soon: below ${bg(leaf?.predicted?.value ?? 0)} ${bgLabel()} in ${minutesText(leaf?.predicted?.within_minutes ?? 0)}`;
+      return `Urgent low soon: below ${bgText(leaf?.predicted?.value ?? 0)} ${bgLabel()} in ${minutesText(leaf?.predicted?.within_minutes ?? 0)}`;
     case "reservoir_low":
       return `Pump reservoir low: ${leaf?.reservoir?.value ?? 0} U`;
     case "pump_battery_low":
-      return `Pump battery low: ${leaf?.pump_battery?.value ?? 0}%`;
+      return `Pump battery low: ${typedPercent(leaf?.pump_battery?.value ?? 0)}`;
     case "battery_change_due":
       return `Battery change due: ${daysText(ageDays(leaf))}`;
     case "site_change_due":
@@ -368,7 +368,7 @@ function baseName(draft: AlertDraft): string {
     case "loop_not_running":
       return `Loop not running for ${minutesText(leaf?.loop_stale?.minutes ?? 0)}`;
     case "phone_battery_low":
-      return `Phone battery low: ${leaf?.uploader_battery?.value ?? 0}%`;
+      return `Phone battery low: ${typedPercent(leaf?.uploader_battery?.value ?? 0)}`;
     case "custom":
       return summarizeCondition(draft.custom) || "Custom alert";
   }

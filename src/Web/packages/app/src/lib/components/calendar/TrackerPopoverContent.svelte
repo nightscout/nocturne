@@ -6,6 +6,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { TrackerCategoryIcon } from "#lib/components/icons/index.js";
   import { cn } from "#lib/utils/index.js";
+  import { SEVERITY_STYLES, type AlertLevel } from "#lib/utils/severity-style.js";
   import { formatAge } from "#lib/components/trackers/age.svelte.js";
   import type {
     TrackerInstanceDto,
@@ -21,7 +22,7 @@
     };
     category: TrackerCategory;
     startTime: string | null;
-    level: string;
+    level: AlertLevel;
     openCompletionDialog: (
       instance: TrackerInstanceDto,
       def: TrackerDefinitionDto | undefined,
@@ -49,9 +50,7 @@
         </span>
       </div>
       {#if event.instance.startNotes}
-        <div class="text-muted-foreground">
-          Note: {event.instance.startNotes}
-        </div>
+        <div class="text-muted-foreground">Note: {event.instance.startNotes}</div>
       {/if}
     {:else if event.eventType === "completed"}
       <div class="flex items-center gap-1 text-muted-foreground">
@@ -59,29 +58,14 @@
         <span>Completed on this day</span>
       </div>
       {#if event.instance.completionNotes}
-        <div class="text-muted-foreground">
-          Note: {event.instance.completionNotes}
-        </div>
+        <div class="text-muted-foreground">Note: {event.instance.completionNotes}</div>
       {/if}
     {:else}
-      <div
-        class={cn(
-          "flex items-center gap-1",
-          level === "urgent"
-            ? "text-severity-urgent"
-            : level === "hazard"
-              ? "text-severity-hazard"
-              : level === "warn"
-                ? "text-severity-warn"
-                : "text-severity-info"
-        )}
-      >
+      <div class={cn("flex items-center gap-1", SEVERITY_STYLES[level].text)}>
         <CalendarClock class="h-3 w-3" />
         <span>Due on this day</span>
       </div>
-      <div class="text-muted-foreground">
-        Age: {formatAge(event.instance.ageHours)}
-      </div>
+      <div class="text-muted-foreground">Age: {formatAge(event.instance.ageHours)}</div>
       <Button
         size="xs"
         variant="outline"

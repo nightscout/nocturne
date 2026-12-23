@@ -33,6 +33,11 @@ public class NoteRepository : SyncUpsertRepositoryBase<Note, NoteEntity>, INoteR
     {
     }
 
+    /// <remarks>
+    /// Notes of two treatments can hold one key: a treatment re-typed as a note keeps the key its dose had.
+    /// </remarks>
+    protected override bool KeepsRowsMatchedByLegacyId => true;
+
     /// <inheritdoc />
     protected override NoteEntity ToEntity(Note model) => NoteMapper.ToEntity(model);
 

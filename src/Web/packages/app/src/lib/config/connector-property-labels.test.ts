@@ -33,6 +33,21 @@ describe("getPropertyMeta", () => {
     }
   });
 
+  it("uses a connector's own words on its form and the shared words on the others", () => {
+    const shared = getPropertyMeta("username");
+    const eversense = getPropertyMeta("username", "eversense");
+
+    expect(eversense.description).toContain("Eversense NOW account that follows");
+    expect(eversense).toMatchObject({ label: shared.label, category: shared.category });
+    expect(getPropertyMeta("username", "Eversense")).toEqual(eversense);
+    expect(getPropertyMeta("username", "dexcom")).toEqual(shared);
+    expect(getPropertyMeta("server", "eversense").optionLabels).toEqual({
+      US: "United States (US)",
+      OUS: "Outside the United States (OUS)",
+    });
+    expect(getPropertyMeta("server", "dexcom")).toEqual(getPropertyMeta("server"));
+  });
+
   it("spells out an unknown key and files it under General", () => {
     expect(getPropertyMeta("someNewKey")).toEqual({
       label: "Some New Key",

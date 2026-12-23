@@ -10,7 +10,7 @@
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import { DropGroup, DropSurface } from "water-ui";
   import { resolve } from "$app/paths";
-  import type { ConnectorStatusDto } from "@nocturne/api-client";
+  import { ConnectionStatus, type ConnectorStatusDto } from "@nocturne/api-client";
 
   interface Props {
     /**
@@ -27,8 +27,8 @@
 
   /**
    * A connector has run a sync once it records an attempt or a success. With no records to show,
-   * that is the only thing separating "synced, nothing there yet" from "hasn't synced yet" — the
-   * health flag reports both as healthy.
+   * that is the only thing separating "synced, nothing there yet" from "hasn't synced yet": both
+   * have the status `Quiet`.
    */
   function hasSynced(connector: ConnectorStatusDto): boolean {
     return Boolean(connector.lastSyncAttempt || connector.lastSuccessfulSync);
@@ -61,10 +61,14 @@
             </div>
             <div class="min-w-0 flex-1">
               <h4 class="font-medium">
-                Waiting for the first sync from {connector.name ?? "your connector"}
+                {#if connector.name}
+                  Waiting for the first sync from {connector.name}
+                {:else}
+                  Waiting for the first sync from your connector
+                {/if}
               </h4>
               {#if hasSynced(connector)}
-                {#if connector.stateReason || connector.isHealthy === false}
+                {#if connector.stateReason || connector.status === ConnectionStatus.Error}
                   <p class="mt-1 text-sm text-muted-foreground" data-testid="connector-outcome">
                     Last sync: {syncReasonText(connector.stateReason)}
                   </p>

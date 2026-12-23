@@ -199,7 +199,6 @@ public class Entry : ProcessableDocumentBase
     /// </summary>
     [JsonPropertyName("type")]
     [JsonConverter(typeof(StringOrMissingConverter))]
-    [Sanitizable]
     public string Type
     {
         get => _type;
@@ -209,7 +208,6 @@ public class Entry : ProcessableDocumentBase
 
     [JsonPropertyName("device")]
     [JsonConverter(typeof(FlexibleStringConverter))]
-    [Sanitizable]
     public string? Device { get; set; }
 
     [JsonPropertyName("notes")]
@@ -278,6 +276,14 @@ public class Entry : ProcessableDocumentBase
     [JsonConverter(typeof(FlexibleStringConverter))]
     public string? SensorStatus { get; set; }
 
+    /// <summary>
+    /// The <see cref="V4.SensorGlucose.OutsideSensorRange"/> of an <c>sgv</c>. Not a Nightscout field; an
+    /// <c>sgv</c> carries it like any other key.
+    /// </summary>
+    [JsonPropertyName("outsideSensorRange")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
+    public string? OutsideSensorRange { get; set; }
+
     [JsonPropertyName("slope")]
     public double? Slope { get; set; }
 
@@ -306,11 +312,20 @@ public class Entry : ProcessableDocumentBase
     /// Use constants from <see cref="Core.Constants.DataSources"/> for consistent values.
     /// </summary>
     /// <example>
-    /// Common values: "demo-service", "dexcom-connector", "manual", "mongodb-import"
+    /// Common values: "demo-service", "dexcom-connector", "manual", "mongodb-import", "nightscout-api-import"
     /// </example>
     [JsonPropertyName("data_source")]
     [NocturneOnly]
     public string? DataSource { get; set; }
+
+    /// <summary>
+    /// The id of the stored record, by which the server orders readings of one time. <see cref="Id"/>
+    /// can be the uploader's, which gives no order. It cannot be read from JSON, so no upload sets it.
+    /// </summary>
+    [JsonPropertyName("recordId")]
+    [NocturneOnly]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? RecordId { get; internal set; }
 
     [JsonPropertyName("meta")]
     [NocturneOnly]

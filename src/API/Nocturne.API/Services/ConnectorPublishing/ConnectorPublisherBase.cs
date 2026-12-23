@@ -1,6 +1,8 @@
 using Nocturne.API.Services.Audit;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
@@ -13,16 +15,20 @@ namespace Nocturne.API.Services.ConnectorPublishing;
 
 /// <summary>
 /// The write shape every connector publisher shares: materialise the batch, skip an empty one,
-/// bulk-create it under system audit attribution, and report a store failure as <c>false</c>. Any
-/// other exception is a defect and reaches the connector's run.
+/// purify its free text, bulk-create it under system audit attribution, and report a store failure as
+/// <c>false</c>. Any other exception is a defect and reaches the connector's run.
 /// </summary>
 internal abstract class ConnectorPublisherBase
 {
     private readonly IAuditContext _auditContext;
     private readonly PublishSkipTally _skips;
+    private readonly IDocumentProcessingService _processing;
 
-    protected ConnectorPublisherBase(IAuditContext auditContext, PublishSkipTally skips, ITenantAccessor tenantAccessor, ILogger logger)
+    protected ConnectorPublisherBase(
+        IAuditContext auditContext, PublishSkipTally skips, ITenantAccessor tenantAccessor,
+        IDocumentProcessingService processing, ILogger logger)
     {
+        _processing = processing ?? throw new ArgumentNullException(nameof(processing));
         _auditContext = auditContext ?? throw new ArgumentNullException(nameof(auditContext));
         _skips = skips ?? throw new ArgumentNullException(nameof(skips));
         TenantAccessor = tenantAccessor ?? throw new ArgumentNullException(nameof(tenantAccessor));
@@ -30,6 +36,13 @@ internal abstract class ConnectorPublisherBase
     }
 
     protected ILogger Logger { get; }
+
+    /// <summary>
+    /// Purifies every string of each of <paramref name="records"/> in place, as Nightscout 15.0.9's storage
+    /// adapters purify what any writer stores. A connector's own bookkeeping that reads the upstream record
+    /// (its fingerprint) takes it before this.
+    /// </summary>
+    protected void Purify<TRecord>(IEnumerable<TRecord> records) => _processing.PurifyDocuments(records.Cast<object>());
 
     protected ITenantAccessor TenantAccessor { get; }
 
@@ -62,9 +75,12 @@ internal abstract class ConnectorPublisherBase
             TenantAccessor.IsResolved ? TenantAccessor.TenantId : null);
 
     /// <summary>
+    /// <paramref name="records"/> are purified (<see cref="Purify{TRecord}"/>) before <paramref name="beforeWrite"/> runs.
     /// <paramref name="beforeWrite"/> runs inside the system audit scope: a preparation step that
     /// writes (an auto-created insulin, a reconcile of the source's window) is attributed to the sync,
-    /// and a user-attributed delete would permanently block re-import.
+    /// and a user-attributed delete would permanently block re-import. <paramref name="afterWrite"/> runs in the same scope
+    /// on what the write returned, the rows it found unchanged among them; a store failure in it fails the publish, so
+    /// the connector sends the batch again.
     /// </summary>
     protected async Task<bool> PublishAsync<TRecord>(
         IEnumerable<TRecord> records,
@@ -72,13 +88,16 @@ internal abstract class ConnectorPublisherBase
         string source,
         WriteOrigin origin,
         CancellationToken ct,
-        Func<List<TRecord>, Task>? beforeWrite = null)
+        Func<List<TRecord>, Task>? beforeWrite = null,
+        Func<BulkWrite<TRecord>, Task>? afterWrite = null)
     {
         var recordType = typeof(TRecord).Name;
         var recordList = records.ToList();
         try
         {
             if (recordList.Count == 0) return true;
+
+            Purify(recordList);
 
             using (SystemAuditScope.Push(_auditContext))
             {
@@ -87,6 +106,8 @@ internal abstract class ConnectorPublisherBase
 
                 var written = await repository.BulkCreateAsync(recordList, origin, ct);
                 _skips.AddSkippedDeleted(written.SkippedDeleted);
+                if (afterWrite is not null)
+                    await afterWrite(written);
             }
 
             Logger.LogDebug(
@@ -103,10 +124,14 @@ internal abstract class ConnectorPublisherBase
     /// <summary>
     /// Moves each live row of <paramref name="source"/> that a record of <paramref name="records"/> names
     /// by legacy id by <paramref name="redate"/> (<see cref="StoredRedate"/>), under the same system
-    /// attribution as <see cref="PublishAsync"/>, and writes it with <see cref="StoredRedate.WriteAsync"/>.
-    /// It never inserts or restores a row. <paramref name="beforeWrite"/> runs on the moved rows before any
-    /// is written.
+    /// attribution as <see cref="PublishAsync"/>. <paramref name="beforeWrite"/> runs on the moved rows
+    /// before any is written. They are written newest first, <see cref="StoredRedate.WriteChunk"/> to a
+    /// transaction, so a run that stops leaves the older rows for the next one.
     /// </summary>
+    /// <remarks>
+    /// A batch upsert inserts a row it does not find live, and the id of a system-deleted row then fails the
+    /// whole batch. So each batch leaves out the rows deleted since they were read, and those stay deleted.
+    /// </remarks>
     protected async Task<bool> RedateAsync<TRecord>(
         IEnumerable<TRecord> records,
         ILegacyKeyedRepository<TRecord> repository,
@@ -124,11 +149,19 @@ internal abstract class ConnectorPublisherBase
             {
                 moved.AddRange((await StoredRedate.ReadAsync(repository, wanted.Keys, source, ct))
                     .Where(pair => redate(pair.Value, wanted[pair.Key]))
-                    .Select(pair => pair.Value));
+                    .Select(pair => pair.Value)
+                    .OrderByDescending(row => row.Timestamp));
                 if (moved.Count == 0)
                     return true;
 
-                await StoredRedate.WriteAsync(repository, moved, beforeWrite, CancellationToken.None, ct);
+                if (beforeWrite is not null)
+                    await beforeWrite(moved, ct);
+                foreach (var rows in moved.Chunk(StoredRedate.WriteChunk))
+                {
+                    var live = (await StoredRedate.ReadAsync(repository, rows.Select(row => row.LegacyId!), source, ct))
+                        .Values.Select(row => row.Id).ToHashSet();
+                    await repository.BulkUpsertAsync(rows.Where(row => live.Contains(row.Id)), WriteOrigin.Backfill, ct);
+                }
             }
 
             Logger.LogInformation(
@@ -227,10 +260,13 @@ internal abstract class ConnectorPublisherBase
     /// <paramref name="selectUnheld"/> says so, and one <paramref name="source"/> holds when
     /// <paramref name="alwaysWrite"/> says so or <see cref="RepublishByFingerprint"/> does. A record the user
     /// deleted, or one only another source holds, is left out. Rows that carry no fingerprint are stamped.
+    /// What <paramref name="copies"/> says comes first: an upstream edit of a record write-back sent is written
+    /// whoever holds it, and an echo never is.
     /// </summary>
     /// <param name="keys">The key store of the tables the record type is stored in.</param>
     /// <param name="source">The connector source whose rows carry the fingerprints.</param>
     /// <param name="records">The candidate records, each with an id.</param>
+    /// <param name="copies">What each record is to the stored one it names; one it lacks is <see cref="PulledCopy.Unsent"/>.</param>
     /// <param name="extraKeys">Keys to look up beside each record's id and upstream identifier.</param>
     /// <param name="fingerprint">The fingerprint of a record as the source now sends it.</param>
     /// <param name="selectUnheld">Given a record whose id nothing holds, and every key held, whether to write it.</param>
@@ -240,6 +276,7 @@ internal abstract class ConnectorPublisherBase
         IFingerprintedLegacyKeys keys,
         string source,
         IReadOnlyList<TRecord> records,
+        IReadOnlyDictionary<TRecord, PulledCopy> copies,
         IEnumerable<string> extraKeys,
         Func<TRecord, string> fingerprint,
         Func<TRecord, IReadOnlySet<string>, bool> selectUnheld,
@@ -257,14 +294,24 @@ internal abstract class ConnectorPublisherBase
         foreach (var record in records)
         {
             var id = record.Id!;
+            var copy = copies.GetValueOrDefault(record);
             if (!held.Contains(id))
             {
-                if (selectUnheld(record, held))
+                if (copy == PulledCopy.UpstreamEdit || (copy == PulledCopy.Unsent && selectUnheld(record, held)))
                     selected.Add(record);
                 continue;
             }
 
-            if (deletedByUser.Contains(id) || !stamped.TryGetValue(id, out var prior))
+            if (deletedByUser.Contains(id))
+                continue;
+
+            if (copy == PulledCopy.UpstreamEdit)
+            {
+                selected.Add(record);
+                continue;
+            }
+
+            if (copy == PulledCopy.Echo || !stamped.TryGetValue(id, out var prior))
                 continue;
 
             if (alwaysWrite?.Invoke(record) == true)
@@ -295,8 +342,8 @@ internal abstract class ConnectorPublisherBase
     {
         var resolved = (await repository.ResolveUuidLegacyIdsAsync(ids, ct)).ToList();
         var held = new HashSet<string>(
-            await repository.GetHeldLegacyIdsAsync(
-                ids.Concat(resolved.Select(r => r.LegacyId)).ToHashSet(StringComparer.Ordinal), ct),
+            (await repository.GetHeldLegacyIdsAsync(
+                ids.Concat(resolved.Select(r => r.LegacyId)).ToHashSet(StringComparer.Ordinal), ct)).Held,
             StringComparer.Ordinal);
         foreach (var uuid in resolved)
         {

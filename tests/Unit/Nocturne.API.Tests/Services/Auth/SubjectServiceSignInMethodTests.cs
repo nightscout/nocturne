@@ -28,11 +28,13 @@ public class SubjectServiceSignInMethodTests : IDisposable
     {
         _db = TestDbContextFactory.CreateInMemoryContext();
         _service = new SubjectService(
-            new SubjectRepository(_db.AsFactory(), AccountLinkRoutes.Off),
+            new SubjectRepository(_db.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             Mock.Of<IAuthAuditService>(),
             _recoveryCodes.Object,
+            new NoProviderGrants(),
             NullLogger<SubjectService>.Instance,
-            TimeProvider.System, Mock.Of<IEmailConfirmedNotifier>()
+            TimeProvider.System,
+            Mock.Of<IEmailConfirmedNotifier>()
         );
     }
 

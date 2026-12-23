@@ -4,11 +4,7 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { sourceFiles } from "../../test-utils/source-files";
-import {
-  parseTypeScript,
-  svelteScripts,
-  svelteTemplateExpressions,
-} from "../../test-utils/source-parse";
+import { codeRoots, forEachCodeNode } from "../../test-utils/source-parse";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const src = join(here, "../../..");
@@ -202,7 +198,7 @@ const ALLOWED_FLAT_MAPS: Record<string, Entry> = {
     calls: [
       [
         "(points ?? [])",
-        "(point) => point.timestamp && point.mgdl != null ? [{mills: new Date(point.timestamp).getTime(), mgdl: point.mgdl}] : []",
+        "(point) => point.timestamp && point.mgdl != null ? [{mills: new Date(point.timestamp).getTime(), mgdl: point.mgdl, startsRun: point.startsRun}] : []",
       ],
     ],
     reason: "one person's readings, not the list of people",
@@ -283,31 +279,18 @@ function receiverOf(expression: ts.Expression, file: ts.SourceFile): string {
 /** The calls of `methods` in a source, read from its syntax tree: a `.svelte` file's markup too. */
 function callsIn(fileName: string, text: string, methods: readonly string[]): Call[] {
   const calls: Call[] = [];
-  const collect = (root: ts.Node, file: ts.SourceFile) => {
-    const visit = (node: ts.Node) => {
-      if (
-        ts.isCallExpression(node) &&
-        ts.isPropertyAccessExpression(node.expression) &&
-        methods.includes(node.expression.name.text)
-      )
-        calls.push({
-          method: node.expression.name.text,
-          receiver: receiverOf(node.expression.expression, file),
-          predicate: plain(node.arguments.map((argument) => argument.getText(file)).join(", ")),
-        });
-      ts.forEachChild(node, visit);
-    };
-    visit(root);
-  };
-  if (!fileName.endsWith(".svelte")) {
-    const file = parseTypeScript(fileName, text);
-    collect(file, file);
-    return calls;
-  }
-  for (const script of svelteScripts(text)) collect(script.file, script.file);
-  for (const expression of svelteTemplateExpressions(text)) {
-    collect(expression.node, expression.file);
-  }
+  forEachCodeNode(codeRoots(fileName, text), (node, { file }) => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      methods.includes(node.expression.name.text)
+    )
+      calls.push({
+        method: node.expression.name.text,
+        receiver: receiverOf(node.expression.expression, file),
+        predicate: plain(node.arguments.map((argument) => argument.getText(file)).join(", ")),
+      });
+  });
   return calls;
 }
 

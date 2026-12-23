@@ -37,7 +37,8 @@ public class TreatmentSocketUnparseableCreatedAtTests
 
         _collection = new TreatmentSocketCollection(
             _treatments.Object,
-            new DocumentProcessingService(new FakeTimeProvider(Now), NullLogger<DocumentProcessingService>.Instance));
+            new DocumentProcessingService(new FakeTimeProvider(Now), NullLogger<DocumentProcessingService>.Instance),
+            NullLogger<TreatmentSocketCollection>.Instance);
     }
 
     private async Task<string> DbUpdate(string data)

@@ -6,6 +6,7 @@
   import Ban from "@lucide/svelte/icons/ban";
   import Brackets from "@lucide/svelte/icons/brackets";
   import Timer from "@lucide/svelte/icons/timer";
+  import GlassWater from "@lucide/svelte/icons/glass-water";
   import MoreHorizontal from "@lucide/svelte/icons/ellipsis";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import ArrowUp from "@lucide/svelte/icons/arrow-up";
@@ -108,6 +109,7 @@
     "calendar-days": CalendarDays,
     moon: Moon,
     timer: Timer,
+    "glass-water": GlassWater,
   };
 
   // Map the alert builder's trend buckets to the shared `Direction` enum so
@@ -420,7 +422,11 @@
               <Timer class="h-4 w-4 mr-2" /> Add “for at least”
             </DropdownMenu.Item>
           {/if}
-          {#if leafTarget.type === "predicted" && leafTarget.predicted && !curveChoice(leafTarget.predicted)}
+          {#if
+            leafTarget.type === "predicted" &&
+            leafTarget.predicted &&
+            !curveChoice(leafTarget.predicted)
+          }
             {@const predicted = leafTarget.predicted}
             <DropdownMenu.Item onclick={() => setCurveChoice(predicted, "curve")}>
               <ChartSpline class="h-4 w-4 mr-2" /> Choose a forecast curve

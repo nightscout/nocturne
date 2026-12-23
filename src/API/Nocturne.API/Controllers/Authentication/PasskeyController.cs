@@ -46,8 +46,8 @@ namespace Nocturne.API.Controllers.Authentication;
 ///   <item><description><b>Invite acceptance:</b> <c>POST /invite/options</c> → <c>POST /invite/complete</c> using a pre-issued invite token.</description></item>
 /// </list>
 ///
-/// Login, invite acceptance and the tenant creation link hand the proved subject to
-/// <see cref="SignInCompletion"/>, which issues the session.
+/// Login hands the proved subject to <see cref="SignInCompletion"/>, which issues the session. The access
+/// request, invite acceptance and the tenant creation link go through <see cref="PasskeyEnrolment"/>.
 ///
 /// Passkey deletion is guarded by <see cref="ISubjectService.TryRemovePasskeyCredentialAsync"/> which
 /// enforces an atomic last-factor check inside a serializable transaction.
@@ -69,6 +69,7 @@ public class PasskeyController : ControllerBase
 
     private readonly IPasskeyService _passkeyService;
     private readonly SignInCompletion _signIn;
+    private readonly PasskeyEnrolment _enrolment;
     private readonly ITrustedDeviceService _trustedDevices;
     private readonly IRecoveryCodeService _recoveryCodeService;
     private readonly RecoverySession _recoverySession;
@@ -76,7 +77,6 @@ public class PasskeyController : ControllerBase
     private readonly IAuthAuditService _auditService;
     private readonly ITenantAccessor _tenantAccessor;
     private readonly ITenantService _tenantService;
-    private readonly ITenantMemberService _tenantMemberService;
     private readonly ISubjectRepository _subjects;
     private readonly ITenantRepository _tenants;
     private readonly ITenantMembershipRepository _members;
@@ -85,9 +85,9 @@ public class PasskeyController : ControllerBase
     private readonly ILogger<PasskeyController> _logger;
     private readonly TimeProvider _time;
 
-    /// <param name="passkeyService">Generates each ceremony's options, verifies its response, lists a subject's passkeys, and removes the passkey of a refused invite.</param>
-    /// <param name="signIn">Finishes a passkey login, an invite acceptance and a tenant creation once the
-    /// ceremony has proved the subject.</param>
+    /// <param name="passkeyService">Generates each ceremony's options, verifies its response, and lists a subject's passkeys.</param>
+    /// <param name="signIn">Finishes a passkey login once the ceremony has proved the subject.</param>
+    /// <param name="enrolment">Runs the ceremony of an access request, an invite acceptance and a tenant creation.</param>
     /// <param name="trustedDevices">Forgets a subject's trusted devices when a recovery code is spent.</param>
     /// <param name="recoveryCodeService">Generates, counts, verifies and voids recovery codes.</param>
     /// <param name="recoverySession">Starts, reads and spends the recovery session a recovery code buys.</param>
@@ -95,7 +95,6 @@ public class PasskeyController : ControllerBase
     /// <param name="auditService">Records the login and recovery outcomes in the auth audit log.</param>
     /// <param name="tenantAccessor">For the id of the request's tenant.</param>
     /// <param name="tenantService">Stored, and read by no action.</param>
-    /// <param name="tenantMemberService">For the tenants a subject without credentials is a member of.</param>
     /// <param name="subjects">Reads, creates and updates the subjects the ceremonies enrol or sign in.</param>
     /// <param name="tenants">Reads the request's tenant and marks its onboarding complete.</param>
     /// <param name="members">For the owners an access request is announced to.</param>
@@ -106,6 +105,7 @@ public class PasskeyController : ControllerBase
     public PasskeyController(
         IPasskeyService passkeyService,
         SignInCompletion signIn,
+        PasskeyEnrolment enrolment,
         ITrustedDeviceService trustedDevices,
         IRecoveryCodeService recoveryCodeService,
         RecoverySession recoverySession,
@@ -113,7 +113,6 @@ public class PasskeyController : ControllerBase
         IAuthAuditService auditService,
         ITenantAccessor tenantAccessor,
         ITenantService tenantService,
-        ITenantMemberService tenantMemberService,
         ISubjectRepository subjects,
         ITenantRepository tenants,
         ITenantMembershipRepository members,
@@ -125,6 +124,7 @@ public class PasskeyController : ControllerBase
         _time = timeProvider;
         _passkeyService = passkeyService;
         _signIn = signIn;
+        _enrolment = enrolment;
         _trustedDevices = trustedDevices;
         _recoveryCodeService = recoveryCodeService;
         _recoverySession = recoverySession;
@@ -132,7 +132,6 @@ public class PasskeyController : ControllerBase
         _auditService = auditService;
         _tenantAccessor = tenantAccessor;
         _tenantService = tenantService;
-        _tenantMemberService = tenantMemberService;
         _subjects = subjects;
         _tenants = tenants;
         _members = members;
@@ -285,7 +284,13 @@ public class PasskeyController : ControllerBase
         }
 
         if (result is null)
+        {
+            await _auditService.LogAsync(AuthAuditEventType.FailedAuth, registering.SubjectId, success: false,
+                ipAddress: HttpContext.GetClientAddress(),
+                userAgent: Request.Headers.UserAgent.ToString(),
+                detailsJson: JsonSerializer.Serialize(new { method = "passkey_registration" }));
             return Problem(detail: "Passkey registration failed", statusCode: 400, title: "Bad Request");
+        }
 
         return Ok(new PasskeyRegisterCompleteResponse
         {
@@ -416,37 +421,6 @@ public class PasskeyController : ControllerBase
     }
 
     /// <summary>
-    /// Returns the subject the registration challenge <paramref name="challengeToken"/> was issued
-    /// for by <paramref name="flow"/>'s options step while it is still what that step left for
-    /// <paramref name="match"/>
-    /// (<see cref="ISubjectRepository.IsEnrollingSubjectAsync"/>) with no membership in any tenant,
-    /// or <see langword="null"/>.
-    /// </summary>
-    /// <remarks>
-    /// Each options step creates its own subject and never resumes one, so the challenge it returned
-    /// is the only thing that names that subject.
-    /// <para>
-    /// A subject holding membership anywhere is somebody's account, not an anonymous enrolment.
-    /// Subjects are global and passkeys are stored against the subject, so the membership check is
-    /// not scoped to the current tenant. It is asked through <see cref="ITenantMemberService"/>,
-    /// whose enumeration is pinned to that subject (<c>app.current_subject_id</c>) and so reads only
-    /// that subject's memberships.
-    /// </para>
-    /// </remarks>
-    private async Task<Guid?> ResolveEnrollingSubjectAsync(
-        string challengeToken, PasskeyRegistrationFlow flow, EnrolmentMatch match)
-    {
-        if (_passkeyService.FindRegistrationChallengeSubject(challengeToken, flow) is not { } subjectId
-            || !await _subjects.IsEnrollingSubjectAsync(subjectId, match, HttpContext.RequestAborted))
-        {
-            return null;
-        }
-
-        var memberships = await _tenantMemberService.GetTenantIdsForSubjectAsync(subjectId);
-        return memberships.Count == 0 ? subjectId : null;
-    }
-
-    /// <summary>
     /// Generate discoverable assertion options (no username required)
     /// </summary>
     [HttpPost("login/discoverable/options")]
@@ -513,7 +487,7 @@ public class PasskeyController : ControllerBase
     /// Complete passkey login with assertion response. A member who has never held recovery codes
     /// gets them in the response when the caller shows them
     /// (<see cref="PasskeyLoginCompleteRequest.ShowsRecoveryCodes"/>,
-    /// <see cref="IRecoveryCodeService.GenerateFirstCodesAsync"/>).
+    /// <see cref="IRecoveryCodeService.GenerateFirstCodesForSignInAsync"/>).
     /// </summary>
     [HttpPost("login/complete")]
     [AllowAnonymous]
@@ -559,6 +533,7 @@ public class PasskeyController : ControllerBase
         var outcome = await _signIn.CompleteAsync(new SignInAttempt(
             assertionResult.SubjectId,
             SignInMethod.Passkey,
+            new SignInFactor.Passkey(assertionResult.CredentialId),
             new SignInAdmission.Member(tenantId),
             new SecondFactorProof.Primary(Request.Cookies[SessionCookieExtensions.TrustedDeviceCookieName]),
             new SessionContext(DeviceDescription: "Passkey", IpAddress: ip, UserAgent: ua),
@@ -573,9 +548,8 @@ public class PasskeyController : ControllerBase
                 Success = true,
                 AccessToken = signedIn.Session.AccessToken,
                 ExpiresIn = signedIn.Session.ExpiresInSeconds,
-                RecoveryCodes = request.ShowsRecoveryCodes
-                    ? await _recoveryCodeService.GenerateFirstCodesAsync(assertionResult.SubjectId)
-                    : null,
+                RecoveryCodes = await _recoveryCodeService.GenerateFirstCodesForSignInAsync(
+                    assertionResult.SubjectId, request.ShowsRecoveryCodes),
             }),
             SignInOutcome.SecondFactorRequired required => Ok(new PasskeyLoginCompleteResponse
             {
@@ -583,6 +557,8 @@ public class PasskeyController : ControllerBase
                 TotpRequired = true,
                 StepUpToken = required.StepUpToken,
             }),
+            SignInOutcome.Refused { Reason: SignInRefusal.FactorRemoved } =>
+                await RefuseLoginAsync(PasskeyService.RemovedDuringSignInMessage, ip, ua),
             SignInOutcome.Refused =>
                 await RefuseLoginAsync(PasskeyService.OwnerNotAMemberMessage, ip, ua),
             _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, null),
@@ -692,9 +668,11 @@ public class PasskeyController : ControllerBase
         var credentials = await _passkeyService.GetCredentialsAsync(auth.SubjectId.Value);
         var primaryFactorCount = await _subjectService.CountPrimaryAuthFactorsAsync(auth.SubjectId.Value);
         var hasSingleSignInMethod = await _subjectService.HasSingleSignInMethodAsync(auth.SubjectId.Value);
+        var relayStanding = await _subjectService.GetRelayPasskeyStandingAsync(auth.SubjectId.Value);
 
         return Ok(new PasskeyCredentialListResponse
         {
+            LastPasskeyRequired = relayStanding.KeepsLastPasskey && credentials.Count == 1,
             Credentials = credentials.Select(c => new PasskeyCredentialDto
             {
                 Id = c.Id,
@@ -874,7 +852,6 @@ public class PasskeyController : ControllerBase
             return Problem(detail: "Display name is required", statusCode: 400, title: "Bad Request");
 
         var displayName = request.DisplayName.Trim();
-        var username = displayName.ToLowerInvariant().Replace(" ", "-");
 
         if (await _subjects.AnyPendingAccessRequestNamedAsync(tenantId, displayName, HttpContext.RequestAborted))
             return Conflict(new ProblemDetails
@@ -884,22 +861,18 @@ public class PasskeyController : ControllerBase
                 Title = "Conflict",
             });
 
-        var subjectId = await _subjects.CreateAsync(
+        var username = await UsernameRules.FirstFreeAsync(
+            displayName, candidate => _members.MemberHoldsUsernameAsync(tenantId, candidate, HttpContext.RequestAborted));
+
+        var started = await _enrolment.BeginAsync(
             new NewSubject(
                 displayName,
-                Username: username,
                 IsActive: false,
                 ApprovalStatus: nameof(ApprovalStatus.Pending),
                 AccessRequestMessage: request.Message?.Trim()),
-            HttpContext.RequestAborted);
+            username, PasskeyRegistrationFlow.AccessRequest, HttpContext.RequestAborted);
 
-        var result = await _passkeyService.GenerateRegistrationOptionsAsync(subjectId, username, PasskeyRegistrationFlow.AccessRequest);
-
-        return Ok(new PasskeyOptionsResponse
-        {
-            Options = result.OptionsJson,
-            ChallengeToken = result.ChallengeToken,
-        });
+        return Ok(OptionsOf(started));
     }
 
     /// <summary>
@@ -921,15 +894,13 @@ public class PasskeyController : ControllerBase
     /// </para>
     /// <para>
     /// The credential and the request stand or fall together. A credential whose request was not
-    /// stored is removed, so the visitor can run the ceremony again under the same name. Once the
-    /// credential is stored the filing ignores the visitor's disconnect, and a stored request keeps
-    /// its credential whatever fails after it: an owner who approves it must leave a member who can
-    /// sign in. A request an earlier attempt filed counts as filed.
+    /// stored is removed, so the visitor can run the ceremony again under the same name. A stored
+    /// request keeps its credential whatever fails after it, and so does one nobody can tell is stored
+    /// (<see cref="EnrolmentStanding.Requested"/>). A request an earlier attempt filed counts as filed.
     /// </para>
     /// </remarks>
     /// <param name="request">The display name, attestation response, and challenge token from the WebAuthn ceremony.</param>
     /// <param name="scopes">Opens the scope the membership request is filed in.</param>
-    /// <param name="passkeys">Removes the credential when the request could not be filed.</param>
     /// <returns><c>200 OK</c> on success, or <c>400</c> / <c>404</c> on error.</returns>
     [HttpPost("access-request/complete")]
     [AllowAnonymous]
@@ -940,8 +911,7 @@ public class PasskeyController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult> AccessRequestComplete(
         [FromBody] AccessRequestCompleteRequest request,
-        [FromServices] IServiceScopeFactory scopes,
-        [FromServices] IPasskeyCredentialRepository passkeys)
+        [FromServices] IServiceScopeFactory scopes)
     {
         var tenantId = _tenantAccessor.TenantId;
         var tenant = await _tenants.GetAsync(tenantId, HttpContext.RequestAborted);
@@ -953,41 +923,69 @@ public class PasskeyController : ControllerBase
         if (string.IsNullOrEmpty(displayName))
             return Problem(detail: "Start the access request again", statusCode: 400, title: "Bad Request");
 
-        var enrollingSubjectId = await ResolveEnrollingSubjectAsync(
-            request.ChallengeToken, PasskeyRegistrationFlow.AccessRequest, new EnrolmentMatch.AccessRequest(displayName));
-        if (enrollingSubjectId == null)
+        var enrolling = await _enrolment.FindEnrollingAsync(
+            request.ChallengeToken, PasskeyRegistrationFlow.AccessRequest, new EnrolmentMatch.AccessRequest(displayName),
+            HttpContext.RequestAborted);
+        if (enrolling is null)
             return Problem(detail: "Passkey registration failed", statusCode: 400, title: "Bad Request");
 
-        var credResult = await TryCompleteRegistrationAsync(
-            request.AttestationResponseJson, request.ChallengeToken, PasskeyRegistrationFlow.AccessRequest,
-            tenant.Id, enrollingSubjectId.Value);
-        if (credResult is null)
-            return Problem(detail: "Passkey registration failed", statusCode: 400, title: "Bad Request");
+        var outcome = await _enrolment.CompleteAsync<CreateMembershipRequestResult>(
+            new PasskeyCeremony(enrolling, request.AttestationResponseJson, tenant.Id),
+            async stored =>
+            {
+                await using var tenantScope = TenantJobScope.Open(scopes, tenantContext, AccessRequestActor);
+                return await FileAccessRequestAsync(
+                    tenantScope.ServiceProvider.GetRequiredService<IMembershipRequestService>(), tenant.Id, stored.SubjectId);
+            });
 
-        await using var tenantScope = TenantJobScope.Open(scopes, tenantContext, AccessRequestActor);
-        var requests = tenantScope.ServiceProvider.GetRequiredService<IMembershipRequestService>();
-
-        CreateMembershipRequestResult? result = null;
-        try
+        switch (outcome)
         {
-            var message = (await _subjects.GetAsync(credResult.SubjectId, CancellationToken.None))?.AccessRequestMessage;
-            result = await requests.CreateRequestAsync(tenant.Id, credResult.SubjectId, message, CancellationToken.None);
-            return IsFiled(result)
-                ? Ok()
-                : Problem(detail: result.Error, statusCode: 400, title: "Bad Request");
-        }
-        finally
-        {
-            if (!IsFiled(result) && (result is not null || !await HasPendingRequestAsync(requests, tenant.Id, credResult.SubjectId)))
-                await passkeys.RemoveAsync(credResult.CredentialId, credResult.SubjectId, CancellationToken.None);
+            case EnrolmentOutcome<CreateMembershipRequestResult>.NotRegistered refused:
+                LogRefusedRegistration(refused.Refusal, PasskeyRegistrationFlow.AccessRequest);
+                return Problem(detail: "Passkey registration failed", statusCode: 400, title: "Bad Request");
+            case EnrolmentOutcome<CreateMembershipRequestResult>.Waiting:
+                return Ok();
+            case EnrolmentOutcome<CreateMembershipRequestResult>.NotJoined notFiled:
+                return Problem(detail: notFiled.Answer?.Error, statusCode: 400, title: "Bad Request");
+            default:
+                throw new InvalidOperationException($"An access request cannot end as {outcome.GetType().Name}.");
         }
     }
 
-    private static bool IsFiled(CreateMembershipRequestResult? result) =>
-        result?.Outcome is CreateMembershipRequestOutcome.Created or CreateMembershipRequestOutcome.AlreadyPending;
+    /// <summary>The join of an access request: files it with the message the options step stored.</summary>
+    private async Task<EnrolmentJoin<CreateMembershipRequestResult>> FileAccessRequestAsync(
+        IMembershipRequestService requests, Guid tenantId, Guid subjectId)
+    {
+        try
+        {
+            var message = (await _subjects.GetAsync(subjectId, CancellationToken.None))?.AccessRequestMessage;
+            var result = await requests.CreateRequestAsync(tenantId, subjectId, message, CancellationToken.None);
+            var filed = result.Outcome is CreateMembershipRequestOutcome.Created or CreateMembershipRequestOutcome.AlreadyPending;
+            return new(filed ? new EnrolmentStanding.Requested() : new EnrolmentStanding.Unrequested(), result);
+        }
+        // Every type, because whatever stopped the filing leaves a passkey with no request.
+        catch (Exception ex)
+        {
+            return new(await StandingAfterFailedFilingAsync(requests, tenantId, subjectId), null, ex);
+        }
+    }
 
-    private static async Task<bool> HasPendingRequestAsync(IMembershipRequestService requests, Guid tenantId, Guid subjectId) =>
-        await requests.GetMyRequestAsync(tenantId, subjectId, CancellationToken.None) is { Status: MembershipRequestRecord.Pending };
+    private async Task<EnrolmentStanding> StandingAfterFailedFilingAsync(
+        IMembershipRequestService requests, Guid tenantId, Guid subjectId)
+    {
+        try
+        {
+            return await requests.GetMyRequestAsync(tenantId, subjectId, CancellationToken.None)
+                is { Status: MembershipRequestRecord.Pending }
+                ? new EnrolmentStanding.Requested()
+                : new EnrolmentStanding.Unrequested();
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            _logger.LogError(ex, "Access request: could not read whether a request is stored, so the passkey is kept");
+            return new EnrolmentStanding.Requested();
+        }
+    }
 
     /// <summary>
     /// Generate passkey registration options for an unauthenticated user accepting an invite.
@@ -1032,20 +1030,14 @@ public class PasskeyController : ControllerBase
         if (await _members.MemberHoldsUsernameAsync(tenantId, username, HttpContext.RequestAborted))
             return this.UsernameTaken();
 
-        var subjectId = await _subjects.CreateAsync(
-            new NewSubject(displayName, Username: username), HttpContext.RequestAborted);
+        var started = await _enrolment.BeginAsync(
+            new NewSubject(displayName), username, PasskeyRegistrationFlow.MemberInvite, HttpContext.RequestAborted);
 
         _logger.LogInformation(
             "Invite: enrolling subject {SubjectId} for invite acceptance",
-            subjectId);
+            started.SubjectId);
 
-        var result = await _passkeyService.GenerateRegistrationOptionsAsync(subjectId, username, PasskeyRegistrationFlow.MemberInvite);
-
-        return Ok(new PasskeyOptionsResponse
-        {
-            Options = result.OptionsJson,
-            ChallengeToken = result.ChallengeToken,
-        });
+        return Ok(OptionsOf(started));
     }
 
     /// <summary>
@@ -1054,6 +1046,7 @@ public class PasskeyController : ControllerBase
     /// (<see cref="IRecoveryCodeService.GenerateFirstCodesAsync"/>) before the session cookies are set.
     /// </summary>
     /// <remarks>
+    /// The ceremony is <see cref="PasskeyEnrolment.CompleteAsync{T}"/>.
     /// The challenge must have been minted by <see cref="InviteOptions"/>
     /// (<see cref="PasskeyRegistrationFlow.MemberInvite"/>), and the subject it names must still be
     /// active and approved under this username, with no way to sign in and no membership in any
@@ -1089,92 +1082,78 @@ public class PasskeyController : ControllerBase
         var tenantId = _tenantAccessor.TenantId;
 
         var username = UsernameRules.Normalize(request.Username);
-        var enrollingSubjectId = await ResolveEnrollingSubjectAsync(
-            request.ChallengeToken, PasskeyRegistrationFlow.MemberInvite, new EnrolmentMatch.Invite(username));
+        var match = new EnrolmentMatch.Invite(username);
+        var enrolling = await _enrolment.FindEnrollingAsync(
+            request.ChallengeToken, PasskeyRegistrationFlow.MemberInvite, match, HttpContext.RequestAborted);
 
-        if (enrollingSubjectId == null)
+        if (enrolling is null)
             return Problem(detail: "Passkey registration failed", statusCode: 400, title: "Registration Failed");
 
-        var credResult = await TryCompleteRegistrationAsync(
-            request.AttestationResponseJson, request.ChallengeToken, PasskeyRegistrationFlow.MemberInvite,
-            tenantId, enrollingSubjectId.Value);
-        if (credResult is null)
-            return Problem(detail: "Passkey registration failed", statusCode: 400, title: "Registration Failed");
+        var enrolment = await _enrolment.CompleteAsync<AcceptMemberInviteResult>(
+            new PasskeyCeremony(
+                enrolling, request.AttestationResponseJson, tenantId,
+                HttpContext.SignInForEnrolment(
+                    SignInEnrolment.Invite, "Invite Passkey", _oidcOptions, showsCodesWhenACodeIsOwed: true),
+                Removal: new EnrolmentRemoval(match, "invite_rollback")),
+            async stored =>
+            {
+                try
+                {
+                    var accepted = await memberInviteService.AcceptEnrolmentAsync(
+                        request.Token, stored.SubjectId, tenantId, username);
+                    return new(
+                        accepted.Success ? new EnrolmentStanding.Member(tenantId) : new EnrolmentStanding.Refused(), accepted);
+                }
+                catch (Exception ex) when (StoreFailure.Is(ex))
+                {
+                    return new(new EnrolmentStanding.Unknown(), null, ex);
+                }
+            });
 
-        AcceptMemberInviteResult acceptResult;
-        try
+        switch (enrolment)
         {
-            acceptResult = await memberInviteService.AcceptEnrolmentAsync(
-                request.Token, credResult.SubjectId, tenantId, username);
-        }
-        catch (Exception ex) when (StoreFailure.Is(ex))
-        {
-            await TryRemoveAbandonedEnrolmentAsync(credResult, tenantId, username, "invite_rollback", removePasskeyOfAKeptAccount: false);
-            throw;
-        }
-
-        if (!acceptResult.Success)
-        {
-            // A refused invite joins no one, so the account made for it and its passkey would sign
-            // in nowhere.
-            await RemoveAbandonedEnrolmentAsync(credResult, tenantId, username, "invite_rollback", removePasskeyOfAKeptAccount: true);
-
-            if (acceptResult.ErrorCode == AcceptMemberInviteResult.UsernameTakenCode)
-                return this.UsernameTaken();
-
-            return Problem(detail: acceptResult.ErrorDescription ?? "Failed to accept invite", statusCode: 400, title: "Invite Error");
-        }
-
-        var outcome = await _signIn.CompleteAsync(new SignInAttempt(
-            credResult.SubjectId,
-            SignInMethod.Passkey,
-            new SignInAdmission.Member(tenantId),
-            new SecondFactorProof.Primary(Request.Cookies[SessionCookieExtensions.TrustedDeviceCookieName]),
-            new SessionContext(
-                DeviceDescription: "Invite Passkey",
-                IpAddress: HttpContext.GetClientAddress(),
-                UserAgent: Request.Headers.UserAgent.ToString()),
-            Enrolment: SignInEnrolment.Invite));
-
-        List<string> recoveryCodes = outcome is SignInOutcome.Refused
-            ? []
-            : await _recoveryCodeService.GenerateCodesAsync(credResult.SubjectId);
-
-        await HttpContext.ApplySignInAsync(outcome, _oidcOptions);
-
-        switch (outcome)
-        {
-            case SignInOutcome.SignedIn signedIn:
+            case EnrolmentOutcome<AcceptMemberInviteResult>.NotRegistered refused:
+                LogRefusedRegistration(refused.Refusal, PasskeyRegistrationFlow.MemberInvite);
+                return Problem(detail: "Passkey registration failed", statusCode: 400, title: "Registration Failed");
+            case EnrolmentOutcome<AcceptMemberInviteResult>.NotJoined { Answer: var refusedInvite }:
+                return refusedInvite?.ErrorCode == AcceptMemberInviteResult.UsernameTakenCode
+                    ? this.UsernameTaken()
+                    : Problem(
+                        detail: refusedInvite?.ErrorDescription ?? "Failed to accept invite",
+                        statusCode: 400, title: "Invite Error");
+            case EnrolmentOutcome<AcceptMemberInviteResult>.Completed { SignIn: SignInOutcome.SignedIn signedIn } completed:
                 _logger.LogInformation(
                     "Invite complete: subject {SubjectId} registered with passkey via invite",
-                    credResult.SubjectId);
+                    enrolling.SubjectId);
                 return Ok(new PasskeyRegistrationResponse
                 {
                     Success = true,
-                    RecoveryCodes = recoveryCodes,
+                    RecoveryCodes = completed.Codes,
                     AccessToken = signedIn.Session.AccessToken,
                     RefreshToken = signedIn.Session.RefreshToken,
                     ExpiresIn = signedIn.Session.ExpiresInSeconds,
                 });
-            case SignInOutcome.SecondFactorRequired:
-                return Ok(new PasskeyRegistrationResponse { Success = true, RecoveryCodes = recoveryCodes });
-            case SignInOutcome.Refused:
+            case EnrolmentOutcome<AcceptMemberInviteResult>.Completed { SignIn: SignInOutcome.SecondFactorRequired } completed:
+                return Ok(new PasskeyRegistrationResponse { Success = true, RecoveryCodes = completed.Codes });
+            case EnrolmentOutcome<AcceptMemberInviteResult>.Completed { SignIn: SignInOutcome.Refused }:
                 return Problem(
                     detail: "The invite was accepted, but the account is no longer a member.",
                     statusCode: 400, title: "Invite Error");
             default:
-                throw new ArgumentOutOfRangeException(nameof(outcome), outcome, null);
+                throw new InvalidOperationException($"An invite acceptance cannot end as {enrolment.GetType().Name}.");
         }
     }
 
+    private static PasskeyOptionsResponse OptionsOf(StartedEnrolment started) => new()
+    {
+        Options = started.Options.OptionsJson,
+        ChallengeToken = started.Options.ChallengeToken,
+    };
+
     /// <summary>
-    /// The registration proof of an enrolment flow: the stored credential, or null when the
-    /// attestation is refused.
+    /// The registration proof of an own-account passkey: the stored credential, or null when the
+    /// attestation is refused (<see cref="PasskeyEnrolment.IsRegistrationRefusal"/>).
     /// </summary>
-    /// <remarks>
-    /// Refusals are those <see cref="IsRegistrationRefusal"/> names. Anything else is not a refusal
-    /// and is left to the error handler.
-    /// </remarks>
     private async Task<PasskeyCredentialResult?> TryCompleteRegistrationAsync(
         string attestationResponseJson, string challengeToken, PasskeyRegistrationFlow flow, Guid tenantId,
         Guid enrollingSubjectId, string? label = null)
@@ -1184,19 +1163,15 @@ public class PasskeyController : ControllerBase
             return await _passkeyService.CompleteRegistrationAsync(
                 attestationResponseJson, challengeToken, flow, tenantId, expectedSubjectId: enrollingSubjectId, label);
         }
-        catch (Exception ex) when (IsRegistrationRefusal(ex))
+        catch (Exception ex) when (PasskeyEnrolment.IsRegistrationRefusal(ex))
         {
-            _logger.LogWarning(ex, "Passkey registration for {Flow} was refused", flow);
+            LogRefusedRegistration(ex, flow);
             return null;
         }
     }
 
-    /// <summary>
-    /// The refusals <see cref="IPasskeyService.CompleteRegistrationAsync"/> names. A
-    /// <see cref="JsonException"/> is a body that is not an attestation.
-    /// </summary>
-    private static bool IsRegistrationRefusal(Exception ex) =>
-        ex is PasskeyRefusedException or JsonException;
+    private void LogRefusedRegistration(Exception refusal, PasskeyRegistrationFlow flow) =>
+        _logger.LogWarning(refusal, "Passkey registration for {Flow} was refused", flow);
 
     /// <summary>
     /// Generate passkey registration options for someone without an account who holds a tenant
@@ -1235,32 +1210,27 @@ public class PasskeyController : ControllerBase
 
         var displayName = request.DisplayName.Trim();
 
-        var subjectId = await _subjects.CreateAsync(
-            new NewSubject(displayName, Username: username), HttpContext.RequestAborted);
+        var started = await _enrolment.BeginAsync(
+            new NewSubject(displayName), username, PasskeyRegistrationFlow.CreationLink, HttpContext.RequestAborted);
 
-        var result = await _passkeyService.GenerateRegistrationOptionsAsync(subjectId, username, PasskeyRegistrationFlow.CreationLink);
-
-        return Ok(new PasskeyOptionsResponse
-        {
-            Options = result.OptionsJson,
-            ChallengeToken = result.ChallengeToken,
-        });
+        return Ok(OptionsOf(started));
     }
 
     /// <summary>
     /// Complete passkey registration for a tenant creation invite: takes one use of the link,
     /// verifies the attestation, creates the tenant with the new subject as its owner, completes the
-    /// sign-in, then generates recovery codes (<see cref="IRecoveryCodeService.GenerateFirstCodesAsync"/>)
+    /// sign-in, and then generates recovery codes (<see cref="IRecoveryCodeService.GenerateFirstCodesAsync"/>)
     /// before the session cookies are set.
     /// </summary>
     /// <remarks>
+    /// The ceremony is <see cref="PasskeyEnrolment.CompleteAsync{T}"/>.
     /// The use is taken before the ceremony and given back if it fails, so two people on a
     /// single-use link cannot both finish. A tenant that cannot be created after the passkey is
     /// stored leaves an account with no tenant, so the response still signs it in and names the
     /// refusal: the page then redeems the link again for the signed-in account through
     /// <c>TenantCreationInviteController.Redeem</c>. Passkey sign-in needs a tenant, so this
     /// session is that account's way in. After a refused tenant only, a sign-in that fails removes
-    /// the account (<see cref="RemoveAbandonedEnrolmentAsync"/>), whatever the failure was, and the
+    /// the account (<see cref="EnrolmentStanding.WithoutTenant"/>), whatever the failure was, and the
     /// link and username can be used again; a created tenant's failure
     /// keeps it, since its membership lets it sign in.
     /// <para>
@@ -1290,9 +1260,10 @@ public class PasskeyController : ControllerBase
             return Problem(detail: "Username and challenge token are required", statusCode: 400, title: "Bad Request");
 
         var username = UsernameRules.Normalize(request.Username);
-        var enrollingSubjectId = await ResolveEnrollingSubjectAsync(
-            request.ChallengeToken, PasskeyRegistrationFlow.CreationLink, new EnrolmentMatch.Invite(username));
-        if (enrollingSubjectId == null)
+        var match = new EnrolmentMatch.Invite(username);
+        var enrolling = await _enrolment.FindEnrollingAsync(
+            request.ChallengeToken, PasskeyRegistrationFlow.CreationLink, match, HttpContext.RequestAborted);
+        if (enrolling is null)
             return Problem(detail: "Passkey registration failed", statusCode: 400, title: "Registration Failed");
 
         var slugCheck = await _tenantService.ValidateSlugAsync(request.Slug, HttpContext.RequestAborted);
@@ -1303,149 +1274,76 @@ public class PasskeyController : ControllerBase
         if (claim.Refusal is { } claimRefusal)
             return this.ToResult(claimRefusal);
 
-        PasskeyCredentialResult? credResult = null;
-        try
-        {
-            credResult = await TryCompleteRegistrationAsync(
-                request.AttestationResponseJson, request.ChallengeToken, PasskeyRegistrationFlow.CreationLink,
-                Guid.Empty, enrollingSubjectId.Value);
-        }
-        finally
-        {
-            if (credResult is null)
-                await tenantInvites.ReleaseAsync(claim.Value);
-        }
-
-        if (credResult is null)
-            return Problem(detail: "Passkey registration failed", statusCode: 400, title: "Registration Failed");
-
-        // The passkey is stored, so from here the account exists whatever happens to the tenant:
-        // a failure is reported beside the session rather than in place of it.
-        TenantInviteOutcome<TenantCreationInviteRedeemed> created;
-        try
-        {
-            created = await tenantInvites.CreateTenantAsync(
-                claim.Value, request.Slug, request.SiteName, credResult.SubjectId, username, CancellationToken.None);
-        }
-        catch (Exception ex) when (StoreFailure.Is(ex))
-        {
-            _logger.LogError(ex, "Tenant invite: the passkey was stored but the tenant could not be created");
-            created = TenantInviteOutcome<TenantCreationInviteRedeemed>.Refused(
-                TenantInviteRefusalCode.InvalidRequest, "We could not make your site.");
-        }
-
-        // The owner membership is made with the tenant, so a created tenant is checked for it. A
-        // refused tenant leaves an account that is a member nowhere, so there is none to check.
-        SignInAdmission admission = created.Value is { } tenant
-            ? new SignInAdmission.Member(tenant.TenantId)
-            : new SignInAdmission.Account();
-        var cookiesBefore = Response.Headers.SetCookie;
-        SignInOutcome outcome;
-        List<string> recoveryCodes;
-        try
-        {
-            outcome = await _signIn.CompleteAsync(new SignInAttempt(
-                credResult.SubjectId,
-                SignInMethod.Passkey,
-                admission,
-                new SecondFactorProof.Primary(Request.Cookies[SessionCookieExtensions.TrustedDeviceCookieName]),
-                new SessionContext(
-                    DeviceDescription: "Invite Passkey",
-                    IpAddress: HttpContext.GetClientAddress(),
-                    UserAgent: Request.Headers.UserAgent.ToString()),
-                Enrolment: SignInEnrolment.TenantInvite));
-
-            recoveryCodes = outcome is SignInOutcome.Refused
-                ? []
-                : await _recoveryCodeService.GenerateCodesAsync(credResult.SubjectId);
-
-            await HttpContext.ApplySignInAsync(outcome, _oidcOptions);
-        }
-        catch (Exception ex) when (created.Value is null)
-        {
-            // A refused tenant leaves an account that is a member nowhere and never got its
-            // session, so any failure here leaves one that could never sign in.
-            Response.Headers.SetCookie = cookiesBefore;
-            await TryRemoveAbandonedEnrolmentAsync(credResult, Guid.Empty, username, "creation_link_rollback", removePasskeyOfAKeptAccount: false);
-            if (!StoreFailure.Is(ex))
-                throw;
-
-            _logger.LogError(
-                ex, "Tenant invite: the sign-in failed after the tenant was refused, so the new account is removed");
-            return Problem(
-                detail: "We could not finish setting up your account. Open the link again to start over.",
-                statusCode: StatusCodes.Status500InternalServerError,
-                title: "Registration Failed");
-        }
-
-        // The account exists and is signed in either way, so a refused tenant is reported beside
-        // the session rather than in place of it: the page shows the recovery codes, then lets the
-        // new owner pick another subdomain on the signed-in path.
-        return outcome switch
-        {
-            SignInOutcome.SignedIn signedIn => Ok(new TenantInviteRegistrationResponse
+        var enrolment = await _enrolment.CompleteAsync<TenantInviteOutcome<TenantCreationInviteRedeemed>>(
+            new PasskeyCeremony(
+                enrolling, request.AttestationResponseJson, Guid.Empty,
+                HttpContext.SignInForEnrolment(
+                    SignInEnrolment.TenantInvite, "Invite Passkey", _oidcOptions, showsCodesWhenACodeIsOwed: true),
+                NotStored: () => tenantInvites.ReleaseAsync(claim.Value),
+                Removal: new EnrolmentRemoval(match, "creation_link_rollback")),
+            async stored =>
             {
-                Success = true,
-                RecoveryCodes = recoveryCodes,
-                AccessToken = signedIn.Session.AccessToken,
-                RefreshToken = signedIn.Session.RefreshToken,
-                ExpiresIn = signedIn.Session.ExpiresInSeconds,
-                Tenant = created.Value,
-                TenantRefusal = created.Refusal?.Message,
-            }),
-            SignInOutcome.SecondFactorRequired => Ok(new TenantInviteRegistrationResponse
-            {
-                Success = true,
-                RecoveryCodes = recoveryCodes,
-                Tenant = created.Value,
-                TenantRefusal = created.Refusal?.Message,
-            }),
-            SignInOutcome.Refused =>
-                Problem(detail: "Passkey registration failed", statusCode: 400, title: "Registration Failed"),
-            _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, null),
-        };
-    }
+                TenantInviteOutcome<TenantCreationInviteRedeemed> created;
+                try
+                {
+                    created = await tenantInvites.CreateTenantAsync(
+                        claim.Value, request.Slug, request.SiteName, stored.SubjectId, CancellationToken.None);
+                }
+                catch (Exception ex) when (StoreFailure.Is(ex))
+                {
+                    _logger.LogError(ex, "Tenant invite: the passkey was stored but the tenant could not be created");
+                    created = TenantInviteOutcome<TenantCreationInviteRedeemed>.Refused(
+                        TenantInviteRefusalCode.InvalidRequest, "We could not make your site.");
+                }
 
-    /// <summary>
-    /// <see cref="RemoveAbandonedEnrolmentAsync"/> for a caller that is already failing: a store
-    /// failure of the rollback is logged, so it cannot replace the failure being handled.
-    /// </summary>
-    private async Task TryRemoveAbandonedEnrolmentAsync(
-        PasskeyCredentialResult credResult, Guid tenantId, string username, string reason,
-        bool removePasskeyOfAKeptAccount)
-    {
-        try
-        {
-            await RemoveAbandonedEnrolmentAsync(credResult, tenantId, username, reason, removePasskeyOfAKeptAccount);
-        }
-        catch (Exception rollbackFailure) when (StoreFailure.Is(rollbackFailure))
-        {
-            _logger.LogError(rollbackFailure, "Enrolment: the rollback of an abandoned account failed");
-        }
-    }
+                // The owner membership is made with the tenant, so a created tenant is checked for it.
+                return new(
+                    created.Value is { } tenant
+                        ? new EnrolmentStanding.Member(tenant.TenantId)
+                        : new EnrolmentStanding.WithoutTenant(),
+                    created);
+            });
 
-    /// <summary>
-    /// Removes the account an enrolment made when it joined no one, so the link and the username can
-    /// be used again. A subject that is no longer an enrolment (it joined meanwhile) keeps its
-    /// account; with <paramref name="removePasskeyOfAKeptAccount"/> the passkey this ceremony stored
-    /// goes, otherwise it stays as the account's way in.
-    /// </summary>
-    private async Task RemoveAbandonedEnrolmentAsync(
-        PasskeyCredentialResult credResult, Guid tenantId, string username, string reason,
-        bool removePasskeyOfAKeptAccount)
-    {
-        if (await _subjects.DeleteAbandonedEnrolmentAsync(
-                credResult.SubjectId, new EnrolmentMatch.Invite(username), credResult.CredentialId, CancellationToken.None))
+        // A refused tenant is reported beside the session rather than in place of it: the page shows the
+        // recovery codes, then lets the new owner pick another subdomain on the signed-in path.
+        switch (enrolment)
         {
-            await _auditService.LogAsync(AuthAuditEventType.SubjectDeleted, credResult.SubjectId, success: true,
-                detailsJson: JsonSerializer.Serialize(new { reason }));
-        }
-        else
-        {
-            _logger.LogWarning(
-                "Enrolment: subject {SubjectId} was no longer an enrolment, so it was kept", credResult.SubjectId);
-            if (removePasskeyOfAKeptAccount)
-                await _passkeyService.RemoveCredentialAsync(credResult.CredentialId, credResult.SubjectId, tenantId);
+            case EnrolmentOutcome<TenantInviteOutcome<TenantCreationInviteRedeemed>>.NotRegistered refused:
+                LogRefusedRegistration(refused.Refusal, PasskeyRegistrationFlow.CreationLink);
+                return Problem(detail: "Passkey registration failed", statusCode: 400, title: "Registration Failed");
+            case EnrolmentOutcome<TenantInviteOutcome<TenantCreationInviteRedeemed>>.Undone undone:
+                _logger.LogError(
+                    undone.Failure,
+                    "Tenant invite: the sign-in failed after the tenant was refused, so the new account is removed");
+                return Problem(
+                    detail: "We could not finish setting up your account. Open the link again to start over.",
+                    statusCode: StatusCodes.Status500InternalServerError,
+                    title: "Registration Failed");
+            case EnrolmentOutcome<TenantInviteOutcome<TenantCreationInviteRedeemed>>.Completed
+            { SignIn: SignInOutcome.SignedIn signedIn } completed:
+                return Ok(new TenantInviteRegistrationResponse
+                {
+                    Success = true,
+                    RecoveryCodes = completed.Codes,
+                    AccessToken = signedIn.Session.AccessToken,
+                    RefreshToken = signedIn.Session.RefreshToken,
+                    ExpiresIn = signedIn.Session.ExpiresInSeconds,
+                    Tenant = completed.Answer?.Value,
+                    TenantRefusal = completed.Answer?.Refusal?.Message,
+                });
+            case EnrolmentOutcome<TenantInviteOutcome<TenantCreationInviteRedeemed>>.Completed
+            { SignIn: SignInOutcome.SecondFactorRequired } completed:
+                return Ok(new TenantInviteRegistrationResponse
+                {
+                    Success = true,
+                    RecoveryCodes = completed.Codes,
+                    Tenant = completed.Answer?.Value,
+                    TenantRefusal = completed.Answer?.Refusal?.Message,
+                });
+            case EnrolmentOutcome<TenantInviteOutcome<TenantCreationInviteRedeemed>>.Completed { SignIn: SignInOutcome.Refused }:
+                return Problem(detail: "Passkey registration failed", statusCode: 400, title: "Registration Failed");
+            default:
+                throw new InvalidOperationException($"A creation link cannot end as {enrolment.GetType().Name}.");
         }
     }
 }
@@ -1555,7 +1453,7 @@ public class PasskeyLoginCompleteResponse
 
     /// <summary>
     /// The member's first recovery codes, when this sign-in issued them
-    /// (<see cref="IRecoveryCodeService.GenerateFirstCodesAsync"/>). They are shown nowhere else.
+    /// (<see cref="IRecoveryCodeService.GenerateFirstCodesForSignInAsync"/>). They are shown nowhere else.
     /// </summary>
     public List<string>? RecoveryCodes { get; set; }
 }
@@ -1591,6 +1489,12 @@ public class PasskeyCredentialListResponse
     /// behind it.
     /// </summary>
     public bool HasSingleSignInMethod { get; set; }
+
+    /// <summary>
+    /// True when the only passkey cannot be removed: the caller owns a site and Nocturne Relay is the
+    /// only other way in (protocol 1.5 section 7).
+    /// </summary>
+    public bool LastPasskeyRequired { get; set; }
 }
 
 /// <summary>

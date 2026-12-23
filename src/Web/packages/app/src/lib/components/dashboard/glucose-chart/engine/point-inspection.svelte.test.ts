@@ -10,6 +10,7 @@ const no_context_finders: SeriesFinders = {
   findNearbyBolus: () => undefined,
   findNearbyCarbs: () => undefined,
   findNearbyBgCheck: () => undefined,
+  findNearbyFluid: () => undefined,
   findNearbyInvalidGlucose: () => undefined,
   findNearbyGlucose: () => undefined,
   isInvalidReading: () => false,
@@ -53,6 +54,65 @@ function inspect_at_120(units?: () => GlucoseUnits | undefined): PointInspection
   return inspection;
 }
 
+describe("createPointInspection past the sensor's range", () => {
+  const at = new Date("2026-01-01T12:00:00Z");
+  const reading = (side?: string) => ({ sgv: 401, color: "red", outsideSensorRange: side });
+
+  it.each([
+    ["Above", "Above", undefined],
+    [undefined, "Above", undefined],
+    ["Above", undefined, undefined],
+    [undefined, undefined, 401],
+  ])("knows a change only between two measured readings (%s, %s)", (before, now, previous) => {
+    let inspection!: PointInspection;
+    cleanups.push(
+      $effect.root(() => {
+        inspection = createPointInspection(
+          { ...no_context_finders, findPreviousGlucose: () => ({ time: at, ...reading(before) }) },
+          () => [],
+          series_data,
+          () => "mg/dl"
+        );
+      })
+    );
+
+    inspection.inspect(at, reading(now));
+
+    expect(inspection.context?.previousGlucoseValue).toBe(previous);
+    expect(untrack(() => inspection.pickerOptions)[0].preview).toBe(now ? "HIGH" : "401 mg/dL");
+  });
+});
+
+describe("createPointInspection from another track", () => {
+  it("inspects the reading nearest the time, with its side and the reading before it", () => {
+    const at = (minutes: number) => new Date(Date.UTC(2026, 0, 1, 12, minutes));
+    const nearest = { time: at(10), sgv: 401, color: "red", outsideSensorRange: "Above" };
+    const asked: Date[] = [];
+    let inspection!: PointInspection;
+    cleanups.push(
+      $effect.root(() => {
+        inspection = createPointInspection(
+          {
+            ...no_context_finders,
+            findSeriesValue: ((series: unknown[]) => series[0]) as SeriesFinders["findSeriesValue"],
+            findPreviousGlucose: (time) => {
+              asked.push(time);
+              return undefined;
+            },
+          },
+          () => [nearest],
+          series_data
+        );
+      })
+    );
+
+    inspection.inspectFromTrack(at(12));
+
+    expect(inspection.glucosePoint?.outsideSensorRange).toBe("Above");
+    expect(asked).toEqual([at(10)]);
+  });
+});
+
 describe("createPointInspection glucose preview", () => {
   it("previews the reading in the units it is given, not the viewer's", () => {
     glucoseUnits.current = "mg/dl";
@@ -78,6 +138,51 @@ describe("createPointInspection glucose preview", () => {
       (o) => o.type === "glucose"
     );
     expect(mgdl_option?.preview).toBe("120 mg/dL");
+  });
+});
+
+describe("createPointInspection in a basal gap", () => {
+  const in_gap = (shared: boolean) => {
+    let inspection!: PointInspection;
+    cleanups.push(
+      $effect.root(() => {
+        inspection = createPointInspection(
+          {
+            ...no_context_finders,
+            findBasalValue: <T>() => ({ timestamp: 0, origin: "Unknown" }) as T,
+            findActiveBasalDelivery: () => ({
+              id: "d",
+              startTime: new Date(0),
+              displayStart: new Date(0),
+              displayEnd: new Date(1),
+              endTime: null,
+              rate: 1.5,
+              fillColor: "",
+              strokeColor: "",
+            }),
+          },
+          () => [],
+          series_data,
+          undefined,
+          undefined,
+          () => shared
+        );
+      })
+    );
+    inspection.inspect(new Date("2026-01-01T12:00:00Z"), { sgv: 120, color: "green" });
+    return inspection;
+  };
+
+  it.each([
+    [false, "No basal schedule"],
+    [true, "Basal not known"],
+  ])("offers the delivery with no rate, on a share: %s", (shared, preview) => {
+    const inspection = in_gap(shared);
+
+    expect(untrack(() => inspection.context)?.basalRate).toBeUndefined();
+    expect(untrack(() => inspection.context)?.basalOrigin).toBe("Unknown");
+    const delivery = untrack(() => inspection.pickerOptions).find((o) => o.type === "delivery");
+    expect(delivery?.preview).toBe(preview);
   });
 });
 
@@ -282,5 +387,62 @@ describe("createPointInspection COB reason", () => {
 
     expect(context?.cob).toBe(12);
     expect(context?.cobMissingSettings).toBeUndefined();
+  });
+});
+
+describe("createPointInspection preview of the delivery", () => {
+  it.each([
+    ["EaseOff", "Ease off, 0.80 U/hr"],
+    [undefined, "Basal, 0.80 U/hr"],
+  ])("words the pump mode %s", (state, preview) => {
+    const span = {
+      state,
+      startTime: new Date(0),
+      endTime: null,
+      color: "",
+      displayStart: new Date(0),
+      displayEnd: new Date(0),
+    };
+    let inspection!: PointInspection;
+    cleanups.push(
+      $effect.root(() => {
+        inspection = createPointInspection(
+          {
+            ...no_context_finders,
+            findActivePumpMode: () => span,
+            findBasalValue: (() => ({ rate: 0.8 })) as unknown as SeriesFinders["findBasalValue"],
+          },
+          () => [],
+          series_data
+        );
+      })
+    );
+    inspection.inspect(new Date("2026-01-01T12:00:00Z"), { sgv: 120, color: "green" });
+
+    const delivery = untrack(() => inspection.pickerOptions).find((o) => o.type === "delivery");
+    expect(delivery?.preview).toBe(preview);
+  });
+});
+
+describe("createPointInspection from another track", () => {
+  it("inspects the nearest reading with its direction", () => {
+    const reading = { time: new Date(0), sgv: 120, color: "green", direction: "SingleUp" };
+    let inspection!: PointInspection;
+    cleanups.push(
+      $effect.root(() => {
+        inspection = createPointInspection(
+          {
+            ...no_context_finders,
+            findSeriesValue: ((series: unknown[]) =>
+              series[0]) as unknown as SeriesFinders["findSeriesValue"],
+          },
+          () => [reading],
+          series_data
+        );
+      })
+    );
+    inspection.inspectFromTrack(new Date(0));
+
+    expect(inspection.glucosePoint).toEqual({ sgv: 120, color: "green", direction: "SingleUp" });
   });
 });

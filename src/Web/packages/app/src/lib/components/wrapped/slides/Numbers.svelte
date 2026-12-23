@@ -1,12 +1,12 @@
 <!-- The year in numbers: the readings ring, the kit, the choices, the loop and the shared work. -->
 <script lang="ts">
+  import { wholePercent } from "#lib/utils/formatting.js";
   import { WrappedSlideKind, type WrappedSlide, type WrappedStory } from "@nocturne/api-client";
   import { countUp } from "../engine/count-up.js";
   import { plot } from "../engine/dot-field.svelte.js";
   import type { SlideEntry } from "../engine/story.js";
   import {
-    daysInYear,
-    monthStarts,
+    windowMonths,
     ringRadius,
     sensors,
     wafflePer,
@@ -35,13 +35,15 @@
 
   const slide = $derived(entry.slide);
   const view = $derived(storyView(story));
-  const yearDays = $derived(daysInYear(view.year));
+  const yearDays = $derived(Math.max(1, view.days.length));
   const since = $derived(dataSince(view));
   const ticks = $derived(
-    [0, 3, 6, 9].map((m) => ({
-      label: monthText(m + 1, "short"),
-      angle: (monthStarts(view.year)[m]! / yearDays) * Math.PI * 2 - Math.PI / 2,
-    }))
+    windowMonths(view.days)
+      .filter((_, i) => i % 3 === 0)
+      .map((m) => ({
+        label: monthText(m.month, "short"),
+        angle: (m.at / yearDays) * Math.PI * 2 - Math.PI / 2,
+      }))
   );
 </script>
 
@@ -66,23 +68,27 @@
             x={50 + Math.cos(tick.angle) * 53.5}
             y={50 + Math.sin(tick.angle) * 53.5 + 1.2}
             text-anchor="middle"
-            class="tick">{tick.label}</text
+            class="tick"
           >
+            {tick.label}
+          </text>
         {/each}
       </svg>
       <div class="year-centre">
         <span
           class="text-wrapped-fig font-bold tabular-nums year-count"
-          use:countUp={{ to: count, ms: 2400, delay: 300 }}>{numberText(count)}</span
+          use:countUp={{ to: count, ms: 2400, delay: 300 }}
         >
+          {numberText(count)}
+        </span>
         {#if since}
-          <span class="text-wrapped-caption font-medium text-(--story-ink)/64"
-            >glucose readings since {dayMonthText(since)}</span
-          >
+          <span class="text-wrapped-caption font-medium text-(--story-ink)/64">
+            glucose readings since {dayMonthText(since)}
+          </span>
         {:else}
-          <span class="text-wrapped-caption font-medium text-(--story-ink)/64"
-            >glucose readings</span
-          >
+          <span class="text-wrapped-caption font-medium text-(--story-ink)/64">
+            glucose readings
+          </span>
         {/if}
       </div>
     </div>
@@ -143,15 +149,19 @@
       <div class="col">
         <span
           class="text-wrapped-fig font-bold tabular-nums col-fig"
-          use:countUp={{ to: doses, ms: 1800, delay: 300 }}>{numberText(doses)}</span
+          use:countUp={{ to: doses, ms: 1800, delay: 300 }}
         >
+          {numberText(doses)}
+        </span>
         <span class="col-label">insulin doses you gave</span>
       </div>
       <div class="col">
         <span
           class="text-wrapped-fig font-bold tabular-nums col-fig"
-          use:countUp={{ to: meals, ms: 1800, delay: 700 }}>{numberText(meals)}</span
+          use:countUp={{ to: meals, ms: 1800, delay: 700 }}
         >
+          {numberText(meals)}
+        </span>
         <span class="col-label">meals you counted</span>
       </div>
     </div>
@@ -170,8 +180,10 @@
   <SlideBody>
     <span
       class="text-wrapped-fig font-bold tabular-nums wrapped-rise"
-      use:countUp={{ to: changes, ms: 2200, delay: 200 }}>{numberText(changes)}</span
+      use:countUp={{ to: changes, ms: 2200, delay: 200 }}
     >
+      {numberText(changes)}
+    </span>
     <p
       class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise loop-lead"
       style:--d="300ms"
@@ -191,7 +203,8 @@
         ? "Each dot is one change to your insulin."
         : `Each dot is ${numberText(per)} changes to your insulin.`}
       {#if unannounced > 0}
-        Your loop also took care of <strong>{numberText(unannounced)} rises</strong> with no carbs entered.
+        Your loop also took care of <strong>{numberText(unannounced)} rises</strong> with no carbs
+        entered.
       {/if}
     </p>
   </SlideBody>
@@ -225,10 +238,9 @@
       class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
       style:--d="1800ms"
     >
-      At night, your loop gave <strong>{numberText(work.nightLoopPercent ?? 0)}%</strong> of the
-      insulin. In the day, you gave
-      <strong>{numberText(work.dayYouPercent ?? 0)}%</strong>. Each column is one hour of the day,
-      split by who gave the insulin.
+      At night, your loop gave <strong>{wholePercent(work.nightLoopPercent ?? 0)}</strong> of the
+      insulin. In the day, you gave <strong>{wholePercent(work.dayYouPercent ?? 0)}</strong>. Each
+      column is one hour of the day, split by who gave the insulin.
     </p>
   </SlideBody>
 {/if}

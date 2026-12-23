@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { a1cLabel, a1cUnitLabel, formatA1cValue } from "#lib/utils/a1c-formatting.js";
+  import { a1cFigureUnit, a1cLabel, formatA1cFigure } from "#lib/utils/a1c-formatting.js";
   import { Button } from "#lib/components/ui/button/index.js";
+  import PercentFigure from "#lib/components/reports/PercentFigure.svelte";
   import Gauge from "@lucide/svelte/icons/gauge";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import BarChart3 from "@lucide/svelte/icons/chart-column";
@@ -28,11 +29,13 @@
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import {
     formatGlucoseRange,
-    formatGlucoseValue,
     formatLocale,
     formatNumber,
     formatShortDate,
     getUnitLabel,
+    typedPercent,
+    wholePercent,
+    bgText,
   } from "#lib/utils/formatting.js";
   import ResourceGuard from "#lib/components/reports/ResourceGuard.svelte";
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
@@ -81,6 +84,12 @@
       : undefined;
   });
   const variability = $derived(analysis?.glycemicVariability);
+  const a1cShown = $derived.by(() => {
+    const figure = formatA1cFigure(variability?.estimatedA1cDisplay);
+    if (typeof figure !== "string") return { text: figure.text, unit: figure.sign };
+    const unit = a1cFigureUnit();
+    return { text: figure, unit: unit ? `\u00a0${unit}` : "" };
+  });
   const stats = $derived(analysis?.basicStats);
 
   // Personal target range schedule, shown as an overlay on the clinical TIR chart alongside —
@@ -103,7 +112,7 @@
     return {
       belowPercent: singleEntry ? personalRange.belowRangePercent : undefined,
       abovePercent: singleEntry ? personalRange.aboveRangePercent : undefined,
-      label: `Personal range: ${rangeLabel} · ${Math.round(personalRange.inRangePercent ?? 0)}% of time`,
+      label: `Personal range: ${rangeLabel} · ${wholePercent(personalRange.inRangePercent ?? 0)} of time`,
     };
   });
 
@@ -227,7 +236,7 @@
                 {/if}
                 {#if tirGoal != null}
                   <p class="text-sm text-muted-foreground">
-                    Consensus target: at least {formatNumber(tirGoal)}% of time in range.
+                    Consensus target: at least {typedPercent(tirGoal)} of time in range.
                   </p>
                 {/if}
                 {#if analysisData?.timeZoneUnavailableReason}
@@ -249,36 +258,30 @@
                 <div class="flex items-baseline justify-between gap-4 px-6 py-4">
                   <dt class="text-sm text-muted-foreground">Average glucose</dt>
                   <dd class="m-0 text-lg font-semibold tabular-nums">
-                    {stats?.mean ? formatGlucoseValue(stats.mean, units) : "–"}
-                    <span class="text-sm font-normal text-muted-foreground"
-                      >{glucoseFormatting.unitLabel}</span
-                    >
+                    {stats?.mean ? bgText(stats.mean, units) : "–"}
+                    <span class="text-sm font-normal text-muted-foreground">
+                      {glucoseFormatting.unitLabel}
+                    </span>
                   </dd>
                 </div>
                 <div class="flex items-baseline justify-between gap-4 px-6 py-4">
                   <dt class="text-sm text-muted-foreground">{a1cLabel(true)}</dt>
                   <dd class="m-0 text-lg font-semibold tabular-nums">
-                    {formatA1cValue(variability?.estimatedA1cDisplay)}<span
-                      class="text-sm font-normal text-muted-foreground"
-                    >
-                      {a1cUnitLabel()}</span
-                    >
+                    {a1cShown.text}<span class="text-sm font-normal text-muted-foreground">
+                      {a1cShown.unit}
+                    </span>
                   </dd>
                 </div>
                 <div class="flex items-baseline justify-between gap-4 px-6 py-4">
                   <dt class="text-sm text-muted-foreground">Coefficient of variation</dt>
                   <dd class="m-0 text-lg font-semibold tabular-nums">
-                    {variability?.coefficientOfVariation?.toFixed(0) ?? "–"}<span
-                      class="text-sm font-normal text-muted-foreground">%</span
-                    >
+                    <PercentFigure value={variability?.coefficientOfVariation} digits={0} />
                   </dd>
                 </div>
                 <div class="flex items-baseline justify-between gap-4 px-6 py-4">
                   <dt class="text-sm text-muted-foreground">Time below range</dt>
                   <dd class="m-0 text-lg font-semibold tabular-nums">
-                    {((tir?.low ?? 0) + (tir?.veryLow ?? 0)).toFixed(1)}<span
-                      class="text-sm font-normal text-muted-foreground">%</span
-                    >
+                    <PercentFigure value={(tir?.low ?? 0) + (tir?.veryLow ?? 0)} digits={1} />
                   </dd>
                 </div>
               </dl>
@@ -365,7 +368,8 @@
   <footer class="space-y-1 text-sm text-muted-foreground">
     {#if lastUpdated}
       <p class="tabular-nums">
-        Last updated {new Date(lastUpdated).toLocaleTimeString(formatLocale(), {
+        Last updated
+        {new Date(lastUpdated).toLocaleTimeString(formatLocale(), {
           hour: "2-digit",
           minute: "2-digit",
         })}

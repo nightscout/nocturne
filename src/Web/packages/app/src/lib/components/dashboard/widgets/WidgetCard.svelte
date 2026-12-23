@@ -34,7 +34,7 @@
       <p class="text-xs text-muted-foreground">{subtitle}</p>
     {/if}
   </header>
-  <div class="flex-1">
+  <div class="first-reading flex-1">
     {@render children()}
   </div>
 </section>

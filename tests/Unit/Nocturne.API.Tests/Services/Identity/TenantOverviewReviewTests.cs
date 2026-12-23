@@ -29,7 +29,7 @@ using static Nocturne.API.Tests.Services.Identity.TenantOverviewTestKit;
 namespace Nocturne.API.Tests.Services.Identity;
 
 [Trait("Category", "Unit")]
-public partial class TenantOverviewReviewTests
+public partial class TenantOverviewReviewTests : TenantOverviewDatabases
 {
     private static readonly DateTime Now = new(2026, 11, 20, 12, 0, 0, DateTimeKind.Utc);
 
@@ -185,7 +185,7 @@ public partial class TenantOverviewReviewTests
         review.People.Single().Statistics.Should().NotBeNull();
         harness.ResolvedUntouched.Should().BeEmpty();
         harness.ClampsSeen.Should().NotBeEmpty().And.OnlyContain(clamped => !clamped, "a review reads the person's whole history");
-        harness.Reads.Should().HaveCount(2, "the period and the one before it are one read each");
+        harness.Reads.Should().HaveCount(1, "the period and the one before it are one read");
     }
 
     [Fact]
@@ -203,7 +203,7 @@ public partial class TenantOverviewReviewTests
         {
             var mean = 100 + 6.0 * i;
             meanOf[people[i]] = mean;
-            harness.Series[people[i]] = (from, to) => Harness.ByUtcHour(from, to, _ => mean);
+            harness.Series[people[i]] = Harness.ByUtcHour(Harness.PeriodFrom, Now, _ => mean);
             harness.ReadDelays[people[i]] = TimeSpan.FromMilliseconds(5 + 4 * (Crowd - i) % 23);
         }
 
@@ -212,7 +212,7 @@ public partial class TenantOverviewReviewTests
 
         harness.MostAtOnce.Should().BeInRange(2, 8, "people are read several at a time, and never more than eight");
         review.People.Should().HaveCount(Crowd);
-        review.People.Select(p => p.TenantId).Should().Equal(people, "people keep the order they were given though their reads finish out of order");
+        review.People.Select(p => p.TenantId).Should().Equal(people, "people keep their membership order though their reads finish out of order");
         var byMean = review.People.OrderBy(p => meanOf[p.TenantId]).ToList();
         byMean.Select(p => p.Statistics!.Gmi).Should().BeInAscendingOrder().And.OnlyHaveUniqueItems(
             "each person's figures come from their own readings");
@@ -297,8 +297,7 @@ public partial class TenantOverviewReviewTests
         review.From.Should().Be(Now.AddDays(-30));
         review.PreviousTo.Should().Be(review.From);
         review.PreviousFrom.Should().Be(review.From.AddDays(-30));
-        harness.Reads.Should().BeEquivalentTo(
-            [(tenantId, review.From, review.To), (tenantId, review.PreviousFrom, review.PreviousTo)]);
+        harness.Reads.Should().BeEquivalentTo([(tenantId, review.PreviousFrom, review.To)]);
     }
 
     [Fact]
@@ -311,10 +310,10 @@ public partial class TenantOverviewReviewTests
 
         await harness.Service.GetReviewAsync(subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
         await harness.Service.GetReviewAsync(subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
-        harness.Reads.Should().HaveCount(2);
+        harness.Reads.Should().HaveCount(1);
 
         await harness.Service.GetReviewAsync(subjectId, days: 30, OverviewRuleSet.Fixed, PeopleQuery.Empty);
-        harness.Reads.Should().HaveCount(4, "a different period is a different key");
+        harness.Reads.Should().HaveCount(2, "a different period is a different key");
     }
 
     [Fact]
@@ -347,7 +346,7 @@ public partial class TenantOverviewReviewTests
         var tenantId = SeedMembership(options, subjectId, "family", ReportReader);
         var harness = new Harness(options);
         double[] cycle = [50, 65, 120, 120, 120, 120, 120, 120, 200, 300];
-        harness.Series[tenantId] = (from, to) => Harness.Cycle(from, to, cycle);
+        harness.Series[tenantId] = Harness.Cycle(Harness.PeriodFrom, Now, cycle);
 
         var review = await harness.Service.GetReviewAsync(
             subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
@@ -371,8 +370,8 @@ public partial class TenantOverviewReviewTests
         var harness = new Harness(options);
         harness.Groups[pregnant] = DiabetesPopulation.PregnancyType1;
         double[] cycle = [66, 120, 120, 120, 120, 120, 120, 120, 120, 160];
-        harness.Series[adult] = (from, to) => Harness.Cycle(from, to, cycle);
-        harness.Series[pregnant] = (from, to) => Harness.Cycle(from, to, cycle);
+        harness.Series[adult] = Harness.Cycle(Harness.PeriodFrom, Now, cycle);
+        harness.Series[pregnant] = Harness.Cycle(Harness.PeriodFrom, Now, cycle);
 
         var review = await harness.Service.GetReviewAsync(
             subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
@@ -401,8 +400,8 @@ public partial class TenantOverviewReviewTests
         var harness = new Harness(options);
         harness.Groups[first] = DiabetesPopulation.PregnancyType1;
         harness.Groups[second] = DiabetesPopulation.PregnancyType1;
-        harness.Series[first] = (from, to) => Harness.Cycle(from, to, [120]);
-        harness.Series[second] = (from, to) => Harness.Cycle(from, to, [120]);
+        harness.Series[first] = Harness.Cycle(Harness.PeriodFrom, Now, [120]);
+        harness.Series[second] = Harness.Cycle(Harness.PeriodFrom, Now, [120]);
 
         var review = await harness.Service.GetReviewAsync(
             subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
@@ -424,7 +423,7 @@ public partial class TenantOverviewReviewTests
         var options = NewOptions();
         var tenantId = SeedMembership(options, subjectId, "family", ReportReader);
         var harness = new Harness(options);
-        harness.Series[tenantId] = (from, to) => Harness.Cycle(from, to, [120]);
+        harness.Series[tenantId] = Harness.Cycle(Harness.PeriodFrom, Now, [120]);
 
         var review = await harness.Service.GetReviewAsync(
             subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
@@ -442,7 +441,7 @@ public partial class TenantOverviewReviewTests
         var options = NewOptions();
         var tenantId = SeedMembership(options, subjectId, "family", ReportReader);
         var harness = new Harness(options) { TimeZone = "Asia/Tokyo" };
-        harness.Series[tenantId] = (from, to) => Harness.ByUtcHour(from, to, utcHour => 100 + 5 * utcHour);
+        harness.Series[tenantId] = Harness.ByUtcHour(Harness.PeriodFrom, Now, utcHour => 100 + 5 * utcHour);
 
         var review = await harness.Service.GetReviewAsync(
             subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
@@ -461,8 +460,8 @@ public partial class TenantOverviewReviewTests
         var sparse = SeedMembership(options, subjectId, "sparse", ReportReader);
         var worn = SeedMembership(options, subjectId, "worn", ReportReader);
         var harness = new Harness(options);
-        harness.Series[sparse] = (from, to) => Harness.Cycle(to.AddDays(-5), to, [120]);
-        harness.Series[worn] = (from, to) => Harness.Cycle(from, to, [120]);
+        harness.Series[sparse] = Harness.Cycle(Now.AddDays(-5), Now, [120]);
+        harness.Series[worn] = Harness.Cycle(Harness.PeriodFrom, Now, [120]);
 
         var review = await harness.Service.GetReviewAsync(
             subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
@@ -481,11 +480,9 @@ public partial class TenantOverviewReviewTests
         var tenantId = SeedMembership(options, subjectId, "at-the-mark", ReportReader);
         var harness = new Harness(options);
         var wornMinutes = (int)(14 * 24 * 60 * TenantReviewThresholds.ConsensusSufficientWear / 100);
-        harness.Series[tenantId] = (from, to) => to == Now
-            ? Enumerable.Range(0, wornMinutes)
-                .Select(minute => new SensorGlucose { Mgdl = 120, Timestamp = from.AddMinutes(minute) })
-                .ToList()
-            : [];
+        harness.Series[tenantId] = Enumerable.Range(0, wornMinutes)
+            .Select(minute => new SensorGlucose { Mgdl = 120, Timestamp = Harness.PeriodFrom.AddMinutes(minute) })
+            .ToList();
 
         var review = await harness.Service.GetReviewAsync(
             subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
@@ -609,7 +606,12 @@ public partial class TenantOverviewReviewTests
     {
         private const int SamplesPerDay = 48;
 
-        public Dictionary<Guid, Func<DateTime, DateTime, IReadOnlyList<SensorGlucose>>> Series { get; } = [];
+        /// <summary>The start of the 14-day period every series is drawn for, and of the period before it.</summary>
+        public static readonly DateTime PeriodFrom = Now.AddDays(-14);
+        public static readonly DateTime PreviousFrom = PeriodFrom.AddDays(-14);
+
+        /// <summary>Each person's readings; a read returns those inside its window, both bounds included.</summary>
+        public Dictionary<Guid, IReadOnlyList<SensorGlucose>> Series { get; } = [];
         public List<(Guid Tenant, DateTime From, DateTime To)> Reads { get; } = [];
         public Guid? Failing { get; init; }
 
@@ -702,7 +704,7 @@ public partial class TenantOverviewReviewTests
                         if (tenantId == Failing)
                             throw new InvalidOperationException("boom");
                         var readings = Series.TryGetValue(tenantId, out var series)
-                            ? series(from.Value, to.Value)
+                            ? series.Where(r => r.Timestamp >= from.Value && r.Timestamp <= to.Value).ToList()
                             : [];
                         return (IEnumerable<SensorGlucose>)readings;
                     });
@@ -732,16 +734,15 @@ public partial class TenantOverviewReviewTests
         }
 
         /// <summary>
-        /// Half-hourly readings, of which <paramref name="inRangeOfFour"/> in every four are in range
-        /// and the rest high. The window ending now is the current period; the one before it is the
-        /// previous. <paramref name="previousDaysOfData"/> keeps only the last days of the previous
-        /// window.
+        /// Half-hourly readings over <see cref="PreviousFrom"/> to now, of which <paramref name="current"/> in every four
+        /// of the period and <paramref name="previous"/> in every four of the period before it are in range, and the rest
+        /// high. <paramref name="previousDaysOfData"/> keeps only the last days of the previous period.
         /// </summary>
-        public static Func<DateTime, DateTime, IReadOnlyList<SensorGlucose>> Period(
-            int current, int previous, int? previousDaysOfData = null) =>
-            (from, to) => to == Now
-                ? Readings(from, to, current)
-                : Readings(previousDaysOfData is { } days ? to.AddDays(-days) : from, to, previous);
+        public static IReadOnlyList<SensorGlucose> Period(int current, int previous, int? previousDaysOfData = null) =>
+        [
+            .. Readings(previousDaysOfData is { } days ? PeriodFrom.AddDays(-days) : PreviousFrom, PeriodFrom, previous),
+            .. Readings(PeriodFrom, Now, current),
+        ];
 
         /// <summary>Half-hourly readings whose value is <paramref name="valueAt"/> of the UTC hour they are in.</summary>
         public static IReadOnlyList<SensorGlucose> ByUtcHour(DateTime from, DateTime to, Func<int, double> valueAt)

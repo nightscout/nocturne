@@ -17,8 +17,6 @@ public sealed class NightscoutAddress
 {
     public const string InvalidUrlMessage = "The Nightscout URL must be an http or https address.";
 
-    public const string OutsideBaseMessage = "The path must stay under the Nightscout URL.";
-
     private const string SocketIoRoot = "socket.io";
 
     private const string ConnectorName = "Nightscout";

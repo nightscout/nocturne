@@ -1,5 +1,6 @@
 using FluentValidation;
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.Core.Models;
 
 namespace Nocturne.API.Validators.V4;
 
@@ -10,7 +11,7 @@ namespace Nocturne.API.Validators.V4;
 /// <list type="bullet">
 /// <item><description>Timestamp must be a valid non-default <see cref="DateTimeOffset"/>.</description></item>
 /// <item><description>The header rules of <see cref="RecordColumnRules"/>: caps on DataSource, SyncIdentifier, Device and App, and DataSource required when SyncIdentifier is supplied.</description></item>
-/// <item><description>EventType must be a valid <see cref="Core.Models.DeviceEventType"/> enum value.</description></item>
+/// <item><description>EventType must be a valid <see cref="DeviceEventType"/> enum value other than <see cref="DeviceEventType.Unknown"/>.</description></item>
 /// <item><description>Notes capped at 10,000 characters.</description></item>
 /// </list>
 /// </remarks>
@@ -28,7 +29,9 @@ public class UpsertDeviceEventRequestValidator : AbstractValidator<UpsertDeviceE
         RuleFor(x => x.Device).WithinProvenance();
         RuleFor(x => x.App).WithinProvenance();
         RuleFor(x => x.DataSource).WithinProvenance();
-        RuleFor(x => x.EventType).IsInEnum().WithMessage("EventType must be a valid device event type");
+        RuleFor(x => x.EventType)
+            .IsInEnum().WithMessage("EventType must be a valid device event type")
+            .NotEqual(DeviceEventType.Unknown).WithMessage("EventType must name a kind of device event; Unknown is only how a read shows a stored kind this build does not know");
         RuleFor(x => x.Notes).MaximumLength(10000).When(x => x.Notes is not null);
         RuleFor(x => x.SyncIdentifier).WithinSyncIdentifier();
         RuleFor(x => x.DataSource).DataSourceRequiredWithSyncIdentifier(x => x.SyncIdentifier);

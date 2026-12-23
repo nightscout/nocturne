@@ -12,6 +12,7 @@ namespace Nocturne.Connectors.Oura.Configurations;
     OuraConnectorConfiguration.Name, ServiceNames.OuraConnector, "OURA", nameof(ConnectSource.Oura),
     DataSources.OuraConnector, "oura", ConnectorCategory.Sync,
     "Import sleep, heart rate and steps from an Oura data export", "Oura",
+    Manufacturer = null, Relay = false,
     SupportsHistoricalSync = false,
     SupportsManualSync = false,
     IsImport = true,

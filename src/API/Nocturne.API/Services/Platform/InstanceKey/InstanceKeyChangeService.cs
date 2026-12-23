@@ -2,8 +2,6 @@ using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Services.Notifications;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Contracts.Notifications;
-using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -16,19 +14,18 @@ namespace Nocturne.API.Services.Platform.InstanceKey;
 /// <remarks>
 /// While <see cref="InstanceKeyCheck"/> reports an outstanding key change, each tenant owner is told
 /// once about the connectors and alert channels of their tenant that no longer decrypt, and each
-/// platform admin once about the platform settings, claimed per owner in
-/// <see cref="IOwnerNoticeLedger"/> under the change's generation. A notice for a newer generation
-/// supersedes the owner's older ones. The scan repeats every <see cref="RescanInterval"/>, and a
-/// failed scan is tried again then: a tenant with nothing left has its notices archived, and when
-/// nothing is left anywhere the change is cleared and the scans stop. Nothing is re-encrypted here;
-/// the old key is gone, so only a person re-entering a secret can repair it.
+/// platform admin once about the platform settings, through <see cref="OwnerNotices"/> under the
+/// change's generation. A notice for a newer generation supersedes the owner's older ones. The scan
+/// repeats every <see cref="RescanInterval"/>, and a failed scan is tried again then: a tenant with
+/// nothing left has its notices archived, and when nothing is left anywhere the change is cleared
+/// and the scans stop. Nothing is re-encrypted here; the old key is gone, so only a person
+/// re-entering a secret can repair it.
 /// </remarks>
 public class InstanceKeyChangeService(
     IServiceProvider serviceProvider,
     InstanceKeyCheck keyCheck,
-    IOwnerNoticeLedger ledger,
+    OwnerNotices notices,
     ActiveTenantSnapshot activeTenants,
-    ITenantMembershipRepository members,
     TimeProvider timeProvider,
     ILogger<InstanceKeyChangeService> logger) : BackgroundService
 {
@@ -145,13 +142,17 @@ public class InstanceKeyChangeService(
             ["AlertChannels"] = found.AlertChannels,
         };
 
-        foreach (var owner in owners)
+        var notice = new OwnerNotice(
+            Source, TenantKind, InAppNotificationType.SystemInstanceKeyChanged, generation.ToString(),
+            NotificationLabel.InstanceKeyChanged,
+            found.AlertChannels.Count > 0 ? NotificationUrgency.Urgent : NotificationUrgency.Warn)
         {
-            await NotifyAsync(
-                scope.ServiceProvider, tenant.Id, owner, TenantKind, InAppNotificationType.SystemInstanceKeyChanged, generation, found.IsEmpty,
-                found.AlertChannels.Count > 0 ? NotificationUrgency.Urgent : NotificationUrgency.Warn,
-                actions, metadata, cancellationToken);
-        }
+            Actions = actions,
+            Metadata = metadata,
+        };
+
+        foreach (var owner in owners)
+            await notices.ReconcileAsync(scope.ServiceProvider, tenant.Id, owner, notice, found.IsEmpty, cancellationToken);
 
         return found.IsEmpty;
     }
@@ -169,89 +170,16 @@ public class InstanceKeyChangeService(
         // Bot and email credentials deliver alerts for every tenant.
         var urgency = found.Any(s => s.Enabled) ? NotificationUrgency.Urgent : NotificationUrgency.Warn;
 
-        foreach (var admin in await PlatformAdminsAsync(cancellationToken))
-        {
-            await using var scope = TenantJobScope.Open(
-                serviceProvider,
-                new TenantContext(admin.TenantId, admin.Slug, admin.DisplayName, true, IsDemo: false),
-                AuditEndpoint);
-
-            await NotifyAsync(
-                scope.ServiceProvider, admin.TenantId, admin.SubjectId.ToString(), PlatformKind, InAppNotificationType.SystemInstanceKeyChangedPlatform,
-                generation, found.Count == 0, urgency, null, metadata, cancellationToken);
-        }
+        await notices.ReconcilePlatformAdminsAsync(
+            new OwnerNotice(
+                Source, PlatformKind, InAppNotificationType.SystemInstanceKeyChangedPlatform, generation.ToString(),
+                NotificationLabel.InstanceKeyChangedPlatform, urgency)
+            {
+                Metadata = metadata,
+            },
+            found.Count == 0, AuditEndpoint, cancellationToken);
 
         return found.Count == 0;
-    }
-
-    private async Task NotifyAsync(
-        IServiceProvider services, Guid tenantId, string ownerId, string kind, InAppNotificationType type, Guid generation,
-        bool clear, NotificationUrgency urgency, List<NotificationActionDto>? actions,
-        Dictionary<string, object> metadata, CancellationToken cancellationToken)
-    {
-        var notifications = services.GetRequiredService<IInAppNotificationService>();
-        var sourceId = generation.ToString();
-        var active = (await services.GetRequiredService<IInAppNotificationRepository>()
-                .GetActiveBySourceAsync(ownerId, Source, cancellationToken))
-            .Where(n => n.Type == type.ToWireString())
-            .ToList();
-
-        if (clear)
-        {
-            foreach (var notice in active)
-                await notifications.ArchiveNotificationAsync(
-                    notice.Id, NotificationArchiveReason.Completed, ownerId, cancellationToken);
-            return;
-        }
-
-        if (!Guid.TryParse(ownerId, out var subjectId)
-            || !await ledger.TryClaimAsync(kind, sourceId, tenantId, subjectId, cancellationToken))
-            return;
-
-        try
-        {
-            foreach (var older in active.Where(n => n.SourceId != sourceId))
-                await notifications.ArchiveNotificationAsync(
-                    older.Id, NotificationArchiveReason.Superseded, ownerId, cancellationToken);
-
-            await notifications.CreateNotificationAsync(
-                userId: ownerId,
-                type: type.ToWireString(),
-                title: (type == InAppNotificationType.SystemInstanceKeyChanged ? NotificationLabel.InstanceKeyChanged : NotificationLabel.InstanceKeyChangedPlatform).ToWireString(),
-                urgency: urgency,
-                sourceId: sourceId,
-                actions: actions,
-                metadata: metadata,
-                cancellationToken: cancellationToken);
-            logger.LogInformation("Sent the {Type} notice to an owner of tenant {TenantId}", type, tenantId);
-        }
-        catch
-        {
-            await ledger.ReleaseAsync(kind, sourceId, tenantId, subjectId, CancellationToken.None);
-            throw;
-        }
-    }
-
-    internal sealed record PlatformAdmin(Guid SubjectId, Guid TenantId, string Slug, string DisplayName);
-
-    /// <summary>
-    /// Each platform admin, in the tenant they joined first: an in-app notice belongs to a tenant.
-    /// An admin who is a member of no active tenant has nowhere to see it and is logged instead.
-    /// </summary>
-    internal async Task<IReadOnlyList<PlatformAdmin>> PlatformAdminsAsync(CancellationToken cancellationToken)
-    {
-        var directory = await members.ListPlatformAdminsAsync(cancellationToken);
-        var admins = directory.Memberships
-            .Select(m => new PlatformAdmin(m.SubjectId, m.TenantId, m.Slug, m.DisplayName))
-            .ToList();
-
-        var withoutTenant = directory.ActivePlatformAdmins - admins.Count;
-        if (withoutTenant > 0)
-            logger.LogWarning(
-                "{Count} platform admins are members of no active tenant and cannot be told which platform settings to re-enter",
-                withoutTenant);
-
-        return admins;
     }
 
     private static NotificationActionDto Action(NotificationActionId actionId, NotificationLabel label) => new()

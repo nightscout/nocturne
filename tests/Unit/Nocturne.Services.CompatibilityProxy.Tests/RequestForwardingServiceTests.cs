@@ -29,18 +29,14 @@ public class RequestForwardingServiceTests
     {
         _httpClientFactoryMock = new Mock<IHttpClientFactory>();
         _correlationServiceMock = new Mock<ICorrelationService>();
-        _circuitBreaker = new NightscoutCircuitBreaker();
+        _circuitBreaker = new NightscoutCircuitBreaker(TimeProvider.System);
         _logger = new LoggerFactory().CreateLogger<RequestForwardingService>();
     }
 
-    private RequestForwardingService CreateService(
-        CompatibilityProxyConfiguration? proxyConfig = null,
-        NightscoutConnectorConfiguration? nightscoutConfig = null)
+    private RequestForwardingService CreateService(NightscoutConnectorConfiguration? nightscoutConfig = null)
     {
-        var options = Options.Create(proxyConfig ?? new CompatibilityProxyConfiguration());
         return new RequestForwardingService(
             _httpClientFactoryMock.Object,
-            options,
             nightscoutConfig ?? new NightscoutConnectorConfiguration(),
             _circuitBreaker,
             Mock.Of<ITenantAccessor>(),
@@ -80,37 +76,7 @@ public class RequestForwardingServiceTests
 
         // Assert
         Assert.NotNull(result);
-        Assert.Equal("Nightscout URL not configured", result.ErrorMessage);
-    }
-
-    [Fact]
-    public void FilterSensitiveErrorMessage_ContainsSensitiveData_ShouldRedactFieldNames()
-    {
-        // Arrange
-        var config = new CompatibilityProxyConfiguration
-        {
-            Redaction = new RedactionSettings
-            {
-                SensitiveFields = new List<string> { "custom_field" },
-            },
-        };
-
-        var service = CreateService(proxyConfig: config);
-        var errorMessage = "Authentication failed with api_secret=12345 and token=abcdef";
-
-        // Use reflection to access the private FilterSensitiveErrorMessage method
-        var filterMethod = typeof(RequestForwardingService).GetMethod(
-            "FilterSensitiveErrorMessage",
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance
-        );
-
-        // Act
-        var filtered = (string)filterMethod!.Invoke(service, new object[] { errorMessage })!;
-
-        // Assert
-        Assert.Contains("[REDACTED]", filtered);
-        Assert.DoesNotContain("api_secret", filtered);
-        Assert.DoesNotContain("token", filtered);
+        Assert.Equal(ForwardingFailure.NotConfigured, result.Failure);
     }
 
     private sealed class RecordingHandler : HttpMessageHandler
@@ -183,7 +149,7 @@ public class RequestForwardingServiceTests
 
         Assert.NotNull(result);
         Assert.False(result.IsSuccess);
-        Assert.Equal(NightscoutAddress.OutsideBaseMessage, result.ErrorMessage);
+        Assert.Equal(ForwardingFailure.OutsideBase, result.Failure);
         Assert.Null(handler.RequestUri);
     }
 
@@ -199,7 +165,7 @@ public class RequestForwardingServiceTests
         var result = await service.ForwardToNightscoutAsync(new ClonedRequest { Method = "GET", Path = "/api/v1/status" });
 
         Assert.NotNull(result);
-        Assert.Equal(NightscoutAddress.InvalidUrlMessage, result.ErrorMessage);
+        Assert.Equal(ForwardingFailure.InvalidUrl, result.Failure);
         Assert.Null(handler.RequestUri);
     }
 
@@ -215,7 +181,6 @@ public class RequestForwardingServiceTests
         var logger = new ListLogger<RequestForwardingService>();
         var service = new RequestForwardingService(
             _httpClientFactoryMock.Object,
-            Options.Create(new CompatibilityProxyConfiguration()),
             new NightscoutConnectorConfiguration { Url = nightscoutUrl },
             _circuitBreaker,
             Mock.Of<ITenantAccessor>(),
@@ -264,7 +229,6 @@ public class RequestForwardingServiceTests
         var logger = new ListLogger<RequestForwardingService>();
         var service = new RequestForwardingService(
             _httpClientFactoryMock.Object,
-            Options.Create(new CompatibilityProxyConfiguration()),
             new NightscoutConnectorConfiguration { Url = "https://ns.example/nightscout?token=abc123" },
             _circuitBreaker,
             Mock.Of<ITenantAccessor>(),
@@ -289,7 +253,7 @@ public class RequestForwardingServiceTests
 
         Assert.NotNull(result);
         Assert.False(result.IsSuccess);
-        Assert.Equal(CredentialPathRedactor.CredentialRouteMessage, result.ErrorMessage);
+        Assert.Equal(ForwardingFailure.CredentialRoute, result.Failure);
         Assert.Null(result.Body);
         _httpClientFactoryMock.Verify(f => f.CreateClient(It.IsAny<string>()), Times.Never);
         Assert.All(logger.Text, line => Assert.DoesNotContain("synthetic9f3c", line));
@@ -463,7 +427,7 @@ public class RequestForwardingServiceTests
         {
             var result = await service.ForwardManualTestAsync(
                 Address("https://typed.example"), new ClonedRequest { Method = "GET", Path = "/api/v1/status" });
-            Assert.NotNull(result.ErrorMessage);
+            Assert.NotNull(result.Failure);
             Assert.False(result.Refused);
         }
 
@@ -513,9 +477,9 @@ public class RequestForwardingServiceTests
         Assert.True(credential.Refused);
         Assert.Equal("Nightscout", credential.Target);
         Assert.Equal("Nightscout", outside.Target);
-        Assert.Equal(CredentialPathRedactor.CredentialRouteMessage, credential.ErrorMessage);
+        Assert.Equal(ForwardingFailure.CredentialRoute, credential.Failure);
         Assert.True(outside.Refused);
-        Assert.Equal(NightscoutAddress.OutsideBaseMessage, outside.ErrorMessage);
+        Assert.Equal(ForwardingFailure.OutsideBase, outside.Failure);
         Assert.Equal(500, outside.StatusCode);
         _httpClientFactoryMock.Verify(f => f.CreateClient(It.IsAny<string>()), Times.Never);
     }
@@ -578,6 +542,22 @@ public class RequestForwardingServiceTests
         Assert.Contains("Content-Type", result.Headers.Keys);
         Assert.Equal("body", System.Text.Encoding.UTF8.GetString(result.Body!));
         Assert.True(result.IsSuccess);
+    }
+
+    [Fact]
+    public async Task ForwardToNightscoutAsync_ListsItsOwnCorrelationIdBeforeTheCallers()
+    {
+        _correlationServiceMock.Setup(c => c.GetCurrentCorrelationId()).Returns("cid-1");
+        var handler = new ScriptedHandler(Ok);
+
+        await ConfiguredService(handler).ForwardToNightscoutAsync(new ClonedRequest
+        {
+            Method = "GET",
+            Path = "/api/v1/status",
+            Headers = { ["X-Correlation-ID"] = ["caller-cid"] },
+        });
+
+        Assert.Equal(["cid-1", "caller-cid"], handler.Request!.Headers.GetValues("X-Correlation-ID"));
     }
 
     [Fact]
@@ -651,7 +631,7 @@ public class RequestForwardingServiceTests
         }
 
         Assert.Equal(408, result!.StatusCode);
-        Assert.Equal("Request timed out", result.ErrorMessage);
+        Assert.Equal(ForwardingFailure.TimedOut, result.Failure);
         Assert.True(_circuitBreaker.IsOpen(Guid.Empty, Proxy));
     }
 
@@ -718,7 +698,8 @@ public class RequestForwardingServiceTests
 
         Assert.Equal(500, result!.StatusCode);
         Assert.Equal("Nightscout", result.Target);
-        Assert.DoesNotContain("token=abc", result.ErrorMessage);
+        Assert.Equal(ForwardingFailure.Failed, result.Failure);
+        Assert.DoesNotContain("token=abc", System.Text.Json.JsonSerializer.Serialize(result));
     }
 
     [Fact]
@@ -743,7 +724,6 @@ public class RequestForwardingServiceTests
             { Timeout = TimeSpan.FromSeconds(7) });
         var service = new RequestForwardingService(
             _httpClientFactoryMock.Object,
-            Options.Create(new CompatibilityProxyConfiguration { TimeoutSeconds = 99 }),
             new NightscoutConnectorConfiguration(),
             _circuitBreaker,
             Mock.Of<ITenantAccessor>(),

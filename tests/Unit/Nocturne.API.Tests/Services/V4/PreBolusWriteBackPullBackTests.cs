@@ -11,6 +11,7 @@ using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
@@ -37,7 +38,7 @@ public class PreBolusWriteBackPullBackTests : IDisposable
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _context;
     private readonly TestNocturneDbContextFactory _factory;
-    private readonly IAuditContext _audit = Mock.Of<IAuditContext>();
+    private readonly IAuditContext _audit = new TestAuditActor();
     private readonly IDuplicateLinker _dedup = Mock.Of<IDuplicateLinker>();
     private readonly PreBolusSplittingNightscout _upstream = new(v15_0_8: false);
 
@@ -80,7 +81,8 @@ public class PreBolusWriteBackPullBackTests : IDisposable
         await WriteBackAsync(treatment, edited);
         _upstream.Documents.Select(d => (d["created_at"]!.GetValue<string>(), d["carbs"]?.GetValue<double>()))
             .Should().BeEquivalentTo([(BolusTime, (double?)null), ("2026-09-30T10:15:00.000Z", 30d)]);
-        await decomposer.DecomposeBatchAsync(PulledBack(), WriteOrigin.Live);
+        using (NightscoutPull.Begin())
+            await decomposer.DecomposeBatchAsync(PulledBack(), WriteOrigin.Live);
 
         var carbs = await _context.CarbIntakes.AsNoTracking().SingleAsync();
         carbs.Carbs.Should().Be(30);
@@ -101,7 +103,8 @@ public class PreBolusWriteBackPullBackTests : IDisposable
         var edited = Treatment("Meal Bolus", insulin: 2, carbs: 35, preBolus: 15);
         await decomposer.DecomposeOneAsync(edited, WriteOrigin.Live);
         await WriteBackAsync(edited, edited: true);
-        await decomposer.DecomposeBatchAsync(PulledBack(), WriteOrigin.Live);
+        using (NightscoutPull.Begin())
+            await decomposer.DecomposeBatchAsync(PulledBack(), WriteOrigin.Live);
 
         var carbs = await _context.CarbIntakes.AsNoTracking().SingleAsync();
         carbs.Carbs.Should().Be(35);
@@ -117,7 +120,8 @@ public class PreBolusWriteBackPullBackTests : IDisposable
         (await _context.BolusCalculations.AsNoTracking().SingleAsync()).PreBolus.Should().Be(20);
 
         await WriteBackAsync(treatment, edited: true);
-        await decomposer.DecomposeBatchAsync(PulledBack(), WriteOrigin.Live);
+        using (NightscoutPull.Begin())
+            await decomposer.DecomposeBatchAsync(PulledBack(), WriteOrigin.Live);
 
         var calculation = await _context.BolusCalculations.AsNoTracking().SingleAsync();
         calculation.CarbInput.Should().Be(45);

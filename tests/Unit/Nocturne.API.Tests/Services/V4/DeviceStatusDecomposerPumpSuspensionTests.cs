@@ -274,7 +274,7 @@ public class DeviceStatusDecomposerPumpSuspensionTests
         _pumpRepoMock.Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => [.. _stored.Where(p => ids.Contains(p.Id))]);
 
-        await _decomposer.ReplayPumpModesAsync([snapshot.Id]);
+        await _decomposer.ReplayPumpModesAsync([snapshot.Id], WriteOrigin.Live);
 
         Suspensions.Should().ContainSingle(span => span.StartTimestamp == Noon);
     }
@@ -347,7 +347,7 @@ public class DeviceStatusDecomposerPumpSuspensionTests
         Stored(Noon.AddHours(-1), suspended: false);
         var ds = MakeDeviceStatus("legacy-repair", Noon, suspended: true);
         _stateSpanServiceMock
-            .Setup(s => s.UpsertStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.UpsertStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new TimeoutException("span write"));
 
         var failed = () => _decomposer.DecomposeBatchAsync([ds], null, WriteOrigin.Live);

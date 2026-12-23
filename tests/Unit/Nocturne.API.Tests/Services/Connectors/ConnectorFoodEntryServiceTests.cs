@@ -43,7 +43,7 @@ public class ConnectorFoodEntryServiceTests
     private NocturneDbContext NewContext() => new(_options) { TenantId = _tenantId };
 
     private ConnectorFoodEntryService NewService(NocturneDbContext context) =>
-        new(new ConnectorFoodEntryRepository(context.AsFactory(), Mock.Of<ILogger<ConnectorFoodEntryRepository>>()),
+        new(new ConnectorFoodEntryRepository(context.AsFactory(), Mock.Of<ILogger<ConnectorFoodEntryRepository>>(), time: TimeProvider.System),
             _mealMatchingMock.Object,
             TimeProvider.System,
             Mock.Of<ILogger<ConnectorFoodEntryService>>());

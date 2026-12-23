@@ -14,8 +14,7 @@ namespace Nocturne.API.Services.ChartData;
 /// collapse the "In Range" band onto a single value. The personal target is read from the active
 /// profile at the requested time and carried separately as <see cref="ChartThresholdsDto.TargetLow"/>/
 /// <see cref="ChartThresholdsDto.TargetHigh"/> for a distinct reference line; they are null when no
-/// target range schedule gives a range, never a default. The axis ceiling is
-/// <see cref="GlucoseYMaxCap"/>; chart data replaces it with one derived from its series.
+/// target range schedule gives a range, never a default.
 /// </remarks>
 internal static class ChartThresholdsBuilder
 {
@@ -23,12 +22,6 @@ internal static class ChartThresholdsBuilder
     private const double Low = GlucoseConstants.TargetBottomMgdl;
     private const double High = GlucoseConstants.TargetTopMgdl;
     private const double VeryHigh = 250;
-
-    /// <summary>
-    /// The glucose axis ceiling in mg/dL: the upper bound of the one derived from a series, and
-    /// the ceiling carried where there is no series to derive it from.
-    /// </summary>
-    internal const double GlucoseYMaxCap = 400;
 
     public static async Task<ChartThresholdsDto> BuildAsync(
         ITargetRangeResolver targetRangeResolver,
@@ -41,7 +34,6 @@ internal static class ChartThresholdsBuilder
             Low = Low,
             High = High,
             VeryHigh = VeryHigh,
-            GlucoseYMax = GlucoseYMaxCap,
         };
 
         var target = await targetRangeResolver.FindBGTargetRangeAsync(atMills, ct: cancellationToken);

@@ -69,6 +69,18 @@ public class ProfileActivationLegacyFieldsTests
     }
 
     [Fact]
+    public void ASwitchWhoseMetadataNamesNoConcentrationReadsWithNone()
+    {
+        var withConcentration = ProfileActivationLegacyFields.FromSpanMetadata(Stored(
+            """{"profileName":"Day","insulinName":"Fiasp","insulinDia":"5.0","insulinPeak":"55","insulinConcentration":"200"}"""), Start);
+        var without = ProfileActivationLegacyFields.FromSpanMetadata(Stored(
+            """{"profileName":"Day","insulinName":"Fiasp","insulinDia":"5.0","insulinPeak":"55"}"""), Start);
+
+        withConcentration.Snapshot!.Insulin!.Concentration.Should().Be(200);
+        without.Snapshot!.Insulin!.Concentration.Should().BeNull();
+    }
+
+    [Fact]
     public void ASwitchUploadedWithoutAPercentageReadsBackWithoutOne()
     {
         var omitted = ProfileActivationLegacyFields.FromSpanMetadata(Stored("""{"profileName":"Sick"}"""), Start);
@@ -98,6 +110,19 @@ public class ProfileActivationLegacyFieldsTests
             Stored("""{"profileName":"Weekend","utcOffset":0}"""), Start, Start.AddMinutes(45), superseded: true);
 
         activation.RequestedDurationMs.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("1772377200000")]
+    [InlineData("\"1772377200000\"")]
+    public void AnEffectiveSwitchReportsTheEndItWasUploadedWith(string originalEnd)
+    {
+        var activation = ProfileActivationLegacyFields.FromSpanMetadata(Stored(
+            $$"""{"eventType":"Note","profileName":"Rhys","originalProfileName":"Rhys","originalPercentage":100,"originalTimeshift":0,"originalDuration":3600000,"originalEnd":{{originalEnd}}}"""),
+            Start);
+
+        ProfileActivationLegacyFields.ReportedEnd(activation).Should()
+            .Be(DateTimeOffset.FromUnixTimeMilliseconds(1772377200000).UtcDateTime);
     }
 
     [Fact]

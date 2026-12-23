@@ -14,7 +14,7 @@ const props = {
 
 describe("DayStackedBar", () => {
   it("stacks five segments, very low at the bottom to very high at the top", async () => {
-    const { container } = render(DayStackedBar, { ...props, onclick: vi.fn() });
+    const { container } = await render(DayStackedBar, { ...props, onclick: vi.fn() });
     const host = container.firstElementChild;
     if (!(host instanceof HTMLElement)) throw new Error("no host element");
     host.style.height = "100px";
@@ -47,7 +47,7 @@ describe("DayStackedBar", () => {
 
 describe("DayStackedBar summary", () => {
   it("names the day the bar opens, but not its percentages, which the day cell states", async () => {
-    render(DayStackedBar, { ...props, onclick: vi.fn() });
+    await render(DayStackedBar, { ...props, onclick: vi.fn() });
 
     const bar = page.getByRole("button", { name: "Open the report for Tuesday, Jun 10." });
     await expect.element(bar).toBeInTheDocument();

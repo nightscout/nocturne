@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using FluentAssertions;
@@ -11,6 +12,7 @@ using Moq;
 using Nocturne.API.Controllers.V4;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
@@ -227,6 +229,50 @@ public class SetupCompletesOnceIntegrationTests : ApiIntegrationTestBase
     }
 
     /// <summary>
+    /// The codes are made after the passkey is stored and before the cookies are written, so codes that
+    /// cannot be made leave a closed setup and an owner whose first sign-in with that passkey gives them.
+    /// </summary>
+    [Fact]
+    public async Task Recovery_codes_that_cannot_be_made_set_no_cookie_and_the_next_passkey_sign_in_gives_them()
+    {
+        var step = await OwnerStepAsync("The Operator");
+        _owner = (await OwnerSubjectIdsAsync()).Should().ContainSingle().Subject;
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var failure = new DbUpdateException("the codes were not stored");
+        var failing = new Mock<IRecoveryCodeService>();
+        failing.Setup(r => r.GenerateFirstCodesAsync(_owner)).ThrowsAsync(failure);
+        var http = new DefaultHttpContext();
+
+        var complete = () => CompleteAsync(
+            Way.Passkey, step, "unused-sub", hold: null, key, failing.Object, http);
+
+        (await complete.Should().ThrowAsync<DbUpdateException>()).Which.Should().BeSameAs(failure);
+        http.Response.Headers.SetCookie.Should().BeEmpty();
+        (await RecordAsync()).Should().BeNull("the stored passkey claimed the setup");
+        (await CredentialCountAsync(_owner)).Should().Be(1);
+        (await RecoveryCodeCountAsync(_owner)).Should().Be(0);
+
+        using (var apex = Fixture.CreateApexClient())
+        using (var again = await apex.PostAsJsonAsync(
+            "/api/v4/setup/owner/options", new { username = "operator", displayName = "The Operator" }))
+        {
+            again.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            (await again.Content.ReadAsStringAsync()).Should().Contain("owner_already_exists");
+        }
+
+        using var client = Fixture.CreateHttpClient(ServiceNames.NocturneApi);
+        var rpId = Fixture.Services.GetRequiredService<IOptions<Fido2Configuration>>().Value.RPID;
+        using var signIn = await PasskeyAssertions.SignInAsync(
+            client, _owner, await StoredCredentialIdAsync(_owner), key, rpId, showsRecoveryCodes: true);
+
+        var body = await signIn.Content.ReadAsStringAsync();
+        signIn.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        using var answer = System.Text.Json.JsonDocument.Parse(body);
+        answer.RootElement.GetProperty("recoveryCodes").GetArrayLength().Should().Be(8);
+        (await RecoveryCodeCountAsync(_owner)).Should().Be(8);
+    }
+
+    /// <summary>
     /// A caller's answer: what the action returned, whether it set a session cookie, and how many
     /// recovery codes it was given.
     /// </summary>
@@ -254,8 +300,8 @@ public class SetupCompletesOnceIntegrationTests : ApiIntegrationTestBase
     /// <summary>The passkey store, which waits on <paramref name="hold"/> before the setup owner's store.</summary>
     private sealed class HeldPasskeyStore(IPasskeyCredentialRepository inner, Hold? hold) : IPasskeyCredentialRepository
     {
-        public Task<Guid> CreateAsync(NewPasskeyCredential credential, CancellationToken ct) =>
-            inner.CreateAsync(credential, ct);
+        public Task<Guid> CreateAsync(NewPasskeyCredential credential, CancellationToken ct, Guid? auditTenantId = null) =>
+            inner.CreateAsync(credential, ct, auditTenantId);
 
         public async Task<Guid?> CreateForSetupOwnerAsync(Guid tenantId, NewPasskeyCredential credential, CancellationToken ct)
         {
@@ -296,7 +342,9 @@ public class SetupCompletesOnceIntegrationTests : ApiIntegrationTestBase
         return (await response.Content.ReadFromJsonAsync<SetupOwnerOptionsResponse>())!;
     }
 
-    private async Task<Answer> CompleteAsync(Way way, SetupOwnerOptionsResponse step, string externalId, Hold? hold)
+    private async Task<Answer> CompleteAsync(
+        Way way, SetupOwnerOptionsResponse step, string externalId, Hold? hold,
+        ECDsa? key = null, IRecoveryCodeService? recoveryCodes = null, HttpContext? http = null)
     {
         using var scope = Fixture.Services.CreateScope();
         var services = scope.ServiceProvider;
@@ -309,7 +357,7 @@ public class SetupCompletesOnceIntegrationTests : ApiIntegrationTestBase
         var realOidc = (OidcAuthService)services.GetRequiredService<IOidcAuthService>();
         var provider = await services.GetRequiredService<IOidcProviderService>().GetProviderByIdAsync(_providerId);
         var oidc = new Mock<IOidcAuthService>(MockBehavior.Strict);
-        oidc.Setup(o => o.HandleSetupCallbackAsync(externalId, "state", "state", Fixture.TenantId))
+        oidc.Setup(o => o.HandleSetupCallbackAsync(externalId, "state", "state", Fixture.TenantId, It.IsAny<string?>()))
             .Returns(async () =>
             {
                 if (hold is not null)
@@ -332,8 +380,11 @@ public class SetupCompletesOnceIntegrationTests : ApiIntegrationTestBase
             });
 
         var controller = ActivatorUtilities.CreateInstance<SetupController>(
-            services, (IPasskeyService)passkeys, oidc.Object);
-        var http = new DefaultHttpContext { RequestServices = services };
+            services, (IPasskeyService)passkeys, oidc.Object,
+            ActivatorUtilities.CreateInstance<PasskeyEnrolment>(
+                services, (IPasskeyService)passkeys, recoveryCodes ?? services.GetRequiredService<IRecoveryCodeService>()));
+        http ??= new DefaultHttpContext();
+        http.RequestServices = services;
         http.Request.Host = new HostString(new Uri(Fixture.ApiBaseUrl).Authority);
         http.Request.Headers.Cookie = $"{oidcOptions.Cookie.StateCookieName}=state";
         controller.ControllerContext = new ControllerContext { HttpContext = http };
@@ -341,11 +392,11 @@ public class SetupCompletesOnceIntegrationTests : ApiIntegrationTestBase
         IActionResult result;
         if (way == Way.Passkey)
         {
-            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using var ownKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
             result = await controller.OwnerComplete(
                 new SetupOwnerCompleteRequest
                 {
-                    AttestationResponseJson = Attestation(key, step.Options),
+                    AttestationResponseJson = Attestation(key ?? ownKey, step.Options),
                     ChallengeToken = step.ChallengeToken,
                 },
                 CancellationToken.None);
@@ -417,6 +468,12 @@ public class SetupCompletesOnceIntegrationTests : ApiIntegrationTestBase
             SELECT (SELECT count(*) FROM passkey_credentials WHERE subject_id = @subject)
                  + (SELECT count(*) FROM subject_oidc_identities WHERE subject_id = @subject);
             """, ("subject", subjectId));
+    }
+
+    private async Task<byte[]> StoredCredentialIdAsync(Guid subjectId)
+    {
+        await using var conn = await OpenPostgresAsync();
+        return await conn.ScalarAsync<byte[]>("SELECT credential_id FROM passkey_credentials WHERE subject_id = @subject", ("subject", subjectId));
     }
 
     private async Task<long> LinkedIdentityCountAsync()

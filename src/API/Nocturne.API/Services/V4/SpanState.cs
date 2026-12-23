@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -54,30 +55,40 @@ internal sealed class SpanState
     }
 
     /// <summary>
+    /// Opens a span the store will refuse, since a user-deleted row blocks it: it is written, so the refusal is
+    /// counted, and the folds do not see it.
+    /// </summary>
+    public void OpenUnseen(StateSpan span) => Opened.Add(span);
+
+    /// <summary>
     /// The read spans the folds changed, in one update by id, then the spans they opened, in one upsert
     /// in the order they were opened. An opened span a user-deleted row blocks wrote nothing and is
-    /// counted in <see cref="DecompositionResult.SkippedDeleted"/>. Each written span takes the owner of
+    /// counted in <see cref="DecompositionResult.SkippedDeleted"/>; one a row of another source holds wrote
+    /// nothing and the store counted it (<see cref="StateSpanUpsert.HeldByAnotherSource"/>). Each written span takes the owner of
     /// the span it was written from.
     /// </summary>
     /// <param name="service">Performs the update and the upsert.</param>
     /// <param name="result">Receives each written span as created, updated or unchanged, and the count of those skipped.</param>
     /// <param name="owners">The owner of each span by instance; a written span is added under its source span's owner.</param>
+    /// <param name="origin">Whether the write is live or a backfill import.</param>
     /// <param name="ct">Cancels the operation.</param>
     /// <param name="refuse">
     /// Given, a span the store refuses is passed here and writes nothing, as
-    /// <see cref="StoreRefusal.WriteEachRefusedAloneAsync{T, TResult}"/> says. Not given, the refusal fails the write.
+    /// <see cref="StoreRefusal.WriteEachRefusedAloneAsync{T, TResult}"/> says. Not given, a span the
+    /// writer's history clamp refuses stays as stored, and any other refusal fails the write.
     /// </param>
     public async Task WriteAsync(
         IStateSpanService service, DecompositionResult result, Dictionary<StateSpan, Guid> owners,
+        WriteOrigin origin,
         CancellationToken ct, Action<StateSpan, DbUpdateException>? refuse = null)
     {
         if (Changed.Count > 0)
             await WriteEachRefusedAloneAsync(
-                Changed, spans => service.UpdateStateSpansAsync(spans, ct), FoldUpdated, refuse);
+                Changed, spans => service.UpdateStateSpansAsync(spans, origin, ct), FoldUpdated, refuse);
 
         if (Opened.Count > 0)
             await WriteEachRefusedAloneAsync(
-                Opened, spans => service.UpsertStateSpansAsync(spans, ct), FoldUpserted, refuse);
+                Opened, spans => service.UpsertStateSpansAsync(spans, origin, ct), FoldUpserted, refuse);
 
         void FoldUpdated(IReadOnlyList<StateSpan> spans, IReadOnlyList<StateSpan?> updated)
         {
@@ -95,9 +106,9 @@ internal sealed class SpanState
         {
             foreach (var (span, upsert) in spans.Zip(upserted))
             {
-                if (upsert is null)
+                if (upsert is null or { HeldByAnotherSource: true })
                     continue;
-                var (written, outcome) = upsert;
+                var (written, outcome, _) = upsert;
                 var records = outcome switch
                 {
                     UpsertOutcome.Created => result.CreatedRecords,
@@ -128,7 +139,10 @@ internal sealed class SpanState
         Action<IReadOnlyList<StateSpan>, IReadOnlyList<TWritten?>> fold,
         Action<StateSpan, DbUpdateException>? refuse)
     {
-        return StoreRefusal.WriteEachRefusedAloneAsync(spans, WriteAndFoldAsync, refuse);
+        return refuse is null
+            ? StoreRefusal.WriteEachRefusedAloneAsync(
+                spans, WriteAndFoldAsync, reject: (_, _) => { }, refuses: ex => ex is HistoryClampRefusalException)
+            : StoreRefusal.WriteEachRefusedAloneAsync(spans, WriteAndFoldAsync, refuse);
 
         async Task<IReadOnlyList<TWritten>> WriteAndFoldAsync(IReadOnlyList<StateSpan> these)
         {

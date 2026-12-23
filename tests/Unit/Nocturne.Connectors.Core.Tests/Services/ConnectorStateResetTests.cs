@@ -8,6 +8,7 @@ using Microsoft.Extensions.Time.Testing;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
@@ -31,8 +32,8 @@ public class ConnectorStateResetTests
             new ConnectorServerResolver<TestConfig>(null, null, null),
             NullLogger<ProbeConnector>.Instance,
             new RecordingRetryDelayStrategy(),
-            publisher,
-            new FakeTimeProvider(Now))
+            new FakeTimeProvider(Now),
+            publisher)
     {
         public bool SignsIn { get; init; } = true;
         public bool SaysItSignedIn { get; init; } = true;
@@ -500,8 +501,8 @@ public class ConnectorStateResetTests
             NullLogger<TokenProbe>.Instance,
             new RecordingRetryDelayStrategy(),
             provider,
-            publisher,
-            new FakeTimeProvider(Now))
+            new FakeTimeProvider(Now),
+            publisher)
     {
         public bool AccountFound { get; init; } = true;
         public bool SyncRan { get; private set; }
@@ -523,7 +524,7 @@ public class ConnectorStateResetTests
             TestConfig config, TokenSession session, CancellationToken cancellationToken)
         {
             if (!AccountFound)
-                TrackFailedAuthentication("The source did not say which account the sign-in belongs to.");
+                TrackFailedAuthentication(ConnectorSyncReason.SignInUnavailable);
             return Task.FromResult(AccountFound);
         }
 
@@ -540,7 +541,7 @@ public class ConnectorStateResetTests
     private sealed class ScriptedTokenProvider(string? token)
         : AuthTokenProviderBase<TestConfig>(
             new HttpClient(),
-            new ConnectorTokenCache(),
+            new ConnectorTokenCache(TimeProvider.System),
             new ConnectorServerResolver<TestConfig>(null, null, null),
             ResolvedTenant.Accessor(),
             NullLogger<ScriptedTokenProvider>.Instance,
@@ -552,7 +553,7 @@ public class ConnectorStateResetTests
             TestConfig config, CancellationToken cancellationToken)
         {
             if (token is null)
-                RecordSignInRefused();
+                RecordSignInRefused(ConnectorSyncReason.SignInCredentialsRefused);
 
             return Task.FromResult<(string?, DateTime, IReadOnlyDictionary<string, string>?)>(
                 (token, DateTime.UtcNow.AddHours(1), null));
@@ -570,8 +571,8 @@ public class ConnectorStateResetTests
             new ConnectorServerResolver<TestConfig>(null, null, null),
             NullLogger<CatchUpProbe>.Instance,
             new RecordingRetryDelayStrategy(),
-            publisher,
-            new FakeTimeProvider(Now))
+            new FakeTimeProvider(Now),
+            publisher)
     {
         public bool ReadsTheResumePoint { get; init; } = true;
         public int PageSize { get; init; } = 100;

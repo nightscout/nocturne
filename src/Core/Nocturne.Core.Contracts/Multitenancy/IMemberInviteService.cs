@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.Identity;
+
 namespace Nocturne.Core.Contracts.Multitenancy;
 
 /// <summary>
@@ -33,26 +35,32 @@ public interface IMemberInviteService
     /// <param name="maxUses">Optional cap on the number of acceptances.</param>
     /// <param name="limitTo24Hours">Whether the resulting membership is clamped to 24 hours of data.</param>
     /// <param name="baseUrl">
-    /// Origin the invite URL is built on. The join page is served per tenant, so this must be the
-    /// tenant's own host — the configured instance base URL is the apex, which serves a different
-    /// site in multi-tenant deployments.
+    /// Origin the invite URL is built on: the site origin the API's <c>PublicSiteOriginExtensions.PublicSiteOrigin</c> names for the request.
     /// </param>
+    /// <param name="maker"><paramref name="createdBySubjectId"/> as the member the request read; null for a caller held to no membership.</param>
+    /// <returns>
+    /// The invite, or with nothing stored, <see cref="MemberInviteCreationRefusal.MakerNotInForce"/> or
+    /// <see cref="MemberInviteCreationRefusal.MakerAccessFromTeam"/>.
+    /// </returns>
     /// <exception cref="ArgumentException">
-    /// Thrown when no roles or permissions are supplied, a role does not belong to the tenant, or
-    /// the grant exceeds <paramref name="granterPermissions"/>.
+    /// Thrown when no roles or permissions are supplied, a role does not belong to the tenant,
+    /// the grant exceeds <paramref name="granterPermissions"/>, or an invite that gives the owner role
+    /// would end.
     /// </exception>
-    Task<MemberInviteResult> CreateInviteAsync(
+    /// <exception cref="CallerAccessLoweredException"><paramref name="maker"/> holds less than the invite was judged on.</exception>
+    Task<MemberInviteOutcome> CreateInviteAsync(
         Guid tenantId,
         Guid createdBySubjectId,
         IEnumerable<string> granterPermissions,
         List<Guid> roleIds,
         DateTime? accessEndsAt,
+        string baseUrl,
+        CallerStanding? maker,
         List<string>? directPermissions = null,
         string? label = null,
         int expiresInDays = 7,
         int? maxUses = null,
-        bool limitTo24Hours = false,
-        string? baseUrl = null);
+        bool limitTo24Hours = false);
 
     /// <summary>
     /// Retrieves invite details by token, or null when no invite of <paramref name="tenantId"/>
@@ -98,6 +106,9 @@ public interface IMemberInviteService
     /// <summary>Revokes an invite so it can no longer be accepted.</summary>
     Task<bool> RevokeInviteAsync(Guid inviteId, Guid tenantId);
 }
+
+/// <summary>What creating an invite did: the invite and its link, or why there is none.</summary>
+public record MemberInviteOutcome(MemberInviteResult? Invite, MemberInviteCreationRefusal? Refusal);
 
 /// <summary>
 /// Result returned when a new invite link is created via <see cref="IMemberInviteService.CreateInviteAsync"/>.

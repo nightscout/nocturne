@@ -99,14 +99,15 @@ public sealed class LinkLocalGuardHandler : DelegatingHandler
     private readonly ILogger<LinkLocalGuardHandler> _logger;
     private readonly OutboundDestination.AddressResolver? _resolver;
 
-    public LinkLocalGuardHandler(ILogger<LinkLocalGuardHandler> logger)
-        : this(logger, null)
+    public LinkLocalGuardHandler(
+        ILogger<LinkLocalGuardHandler> logger, CachedAddressResolver cache)
+        : this(logger, cache.Resolver)
     {
     }
 
     /// <summary>
-    /// Supplies an address resolver instead of using the machine's DNS. Exists so tests do not
-    /// depend on network conditions; DI uses the single-argument constructor.
+    /// Supplies an address resolver, used as given and not cached, instead of the machine's DNS.
+    /// Exists so tests do not depend on network conditions; DI uses the cache constructor.
     /// </summary>
     public LinkLocalGuardHandler(
         ILogger<LinkLocalGuardHandler> logger,

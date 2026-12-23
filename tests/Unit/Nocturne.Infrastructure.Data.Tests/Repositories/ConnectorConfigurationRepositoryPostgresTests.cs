@@ -27,7 +27,7 @@ public class ConnectorConfigurationRepositoryPostgresTests(ConnectorConfiguratio
     private NocturneDbContext Context(Guid tenant) =>
         TestContexts.Context(database.AppConnectionString, tenant);
 
-    private ConnectorConfigurationRepository Configurations(Guid scope) => new(new SuppliedContextFactory(() => Context(scope)));
+    private ConnectorConfigurationRepository Configurations(Guid scope) => new(new SuppliedContextFactory(() => Context(scope)), time: TimeProvider.System);
 
     private async Task<Guid> SeedTenantAsync()
     {
@@ -53,6 +53,24 @@ public class ConnectorConfigurationRepositoryPostgresTests(ConnectorConfiguratio
             .Which.Should().Match<ConnectorConfigurationRecord>(c => c.ConnectorName == "glooko" && c.TenantId == b);
         (await fromA.FindAsync("glooko", CancellationToken.None)).Should().BeNull("RLS hides another tenant's row from the scope");
         (await Configurations(Guid.Empty).AnyAsync(CancellationToken.None)).Should().BeFalse("a scope that reads as no one sees no row");
+    }
+
+    [Fact]
+    public async Task AnAccountNameLongerThanItsColumnIsCutInEveryWriteOfTheRow()
+    {
+        var tenant = await SeedTenantAsync();
+        var configurations = Configurations(tenant);
+        static string Name(char c) => new(c, 255);
+        static string Cut(char c) => new(c, 200);
+
+        (await configurations.SaveConfigurationAsync("glooko", "{}", null, Name('a'), CancellationToken.None))
+            .ModifiedBy.Should().Be(Cut('a'), "this write creates the row");
+        (await configurations.SaveConfigurationAsync("glooko", "{}", null, Name('b'), CancellationToken.None))
+            .ModifiedBy.Should().Be(Cut('b'), "this write is raw SQL on the stored row");
+        (await configurations.SetActiveAsync("glooko", false, Name('c'), CancellationToken.None))
+            .ModifiedBy.Should().Be(Cut('c'));
+        (await configurations.SaveSecretsAsync("glooko", "{}", Name('d'), CancellationToken.None))
+            .ModifiedBy.Should().Be(Cut('d'));
     }
 
     [Fact]
@@ -384,17 +402,28 @@ public class ConnectorConfigurationRepositoryPostgresTests(ConnectorConfiguratio
     }
 
     [Fact]
-    public async Task AResetJobIsStoredAndReadOnAPlatformContext()
+    public async Task AResetJobIsStoredWithItsLedgerRequest_AndAdvancedOnAPlatformContext()
     {
         var tenant = await SeedTenantAsync();
         var jobs = new ConnectorResetJobRepository(new SuppliedContextFactory(() => Context(tenant)));
         var job = new ConnectorResetJobRecord(
-            Guid.NewGuid(), tenant, "home", "Running", DateTime.UtcNow.Date, null, null, null, 1, 0, "[]");
+            Guid.NewGuid(), tenant, "home", "Pending", DateTime.UtcNow.Date, null, null, null, 1, 0, "[]", "{}");
 
-        await jobs.SaveAsync(job, CancellationToken.None);
-        await jobs.SaveAsync(job with { State = "Completed", CompletedConnectors = 1 }, CancellationToken.None);
+        await jobs.StartAsync(job, "a-reset-job", CancellationToken.None);
 
-        (await jobs.FindAsync(job.Id, CancellationToken.None)).Should().Be(job with { State = "Completed", CompletedConnectors = 1 });
+        await using (var db = Context(tenant))
+        {
+            (await db.JobLedger.SingleAsync(j => j.Job == "a-reset-job" && j.TenantId == tenant))
+                .NextDueAt.Should().NotBeNull("the row and the request for its run commit together");
+        }
+
+        (await jobs.OldestLiveAsync(tenant, CancellationToken.None)).Should().Be(job);
+        var done = job with { State = "Completed", CompletedConnectors = 1, ConnectorsJson = "[1]" };
+        (await jobs.AdvanceAsync(done, CancellationToken.None)).Should().BeTrue();
+        (await jobs.EndAsync(job.Id, ConnectorResetJobState.Cancelled, null, DateTime.UtcNow, CancellationToken.None))
+            .Should().BeFalse("it has ended");
+
+        (await jobs.FindAsync(job.Id, CancellationToken.None)).Should().Be(done with { Revision = 1 });
     }
 
     private static Task<bool> SetMarkAsync(ConnectorConfigurationRepository configurations, string connector, string key, DateTime? mark) =>

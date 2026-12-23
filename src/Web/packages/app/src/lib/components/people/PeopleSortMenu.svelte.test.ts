@@ -20,7 +20,7 @@ const descending = (column: PeopleSortColumn): PeopleSort => ({
   direction: PeopleSortDirection.Descending,
 });
 
-function renderMenu(
+async function renderMenu(
   props: {
     sort?: PeopleSort | null;
     onSort?: (sort: PeopleSort | null) => void;
@@ -53,7 +53,9 @@ async function optionNames() {
 
 describe("PeopleSortMenu", () => {
   it("offers the name and each column's sort in both directions, the heading's first press first", async () => {
-    renderMenu({ columns: [PeopleColumn.Iob, PeopleColumn.RecentGlucose, PeopleColumn.Reservoir] });
+    await renderMenu({
+      columns: [PeopleColumn.Iob, PeopleColumn.RecentGlucose, PeopleColumn.Reservoir],
+    });
 
     expect(await optionNames()).toEqual([
       "Flagged first, then by name",
@@ -67,7 +69,7 @@ describe("PeopleSortMenu", () => {
   });
 
   it("offers GMI and CV in Review, and names the bands by the review's edges", async () => {
-    renderMenu({ columns: DEFAULT_COLUMNS.review, thresholds: { low: 70, veryLow: 54 } });
+    await renderMenu({ columns: DEFAULT_COLUMNS.review, thresholds: { low: 70, veryLow: 54 } });
 
     const names = await optionNames();
     for (const name of [
@@ -84,14 +86,14 @@ describe("PeopleSortMenu", () => {
   });
 
   it("names the API's own order by name when a filter orders it so", async () => {
-    renderMenu({ flaggedFirst: false });
+    await renderMenu({ flaggedFirst: false });
 
-    await expect.element(menu()).toHaveTextContent("By name");
+    await expect.element(menu()).toMatchTextContent("By name");
   });
 
   it("asks for the sort chosen, and for none", async () => {
     const onSort = vi.fn();
-    renderMenu({ sort: descending(PeopleSortColumn.Glucose), onSort });
+    await renderMenu({ sort: descending(PeopleSortColumn.Glucose), onSort });
 
     await menu().click();
     await page.getByRole("option", { name: "Pump battery, highest first" }).click();
@@ -103,9 +105,9 @@ describe("PeopleSortMenu", () => {
   });
 
   it("shows a sort the headings reach as the chosen item", async () => {
-    renderMenu({ sort: ascending(PeopleSortColumn.Glucose) });
+    await renderMenu({ sort: ascending(PeopleSortColumn.Glucose) });
 
-    await expect.element(menu()).toHaveTextContent("Glucose, lowest first");
+    await expect.element(menu()).toMatchTextContent("Glucose, lowest first");
     await menu().click();
     await expect
       .element(page.getByRole("option", { name: "Glucose, lowest first" }))
@@ -113,9 +115,9 @@ describe("PeopleSortMenu", () => {
   });
 
   it("lists a sort the headings do not reach and shows it as the chosen item", async () => {
-    renderMenu({ sort: descending(PeopleSortColumn.ReadingAge) });
+    await renderMenu({ sort: descending(PeopleSortColumn.ReadingAge) });
 
-    await expect.element(menu()).toHaveTextContent("Reading age, highest first");
+    await expect.element(menu()).toMatchTextContent("Reading age, highest first");
     const names = await optionNames();
     expect(names).toContain("Reading age, highest first");
     expect(names).not.toContain("Reading age, lowest first");

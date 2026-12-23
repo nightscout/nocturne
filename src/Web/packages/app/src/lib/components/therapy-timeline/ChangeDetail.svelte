@@ -2,7 +2,13 @@
   /** What one profile change changed, and the glucose of seven days either side of it. */
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import { type GlucoseAroundChange, type ProfileChange } from "#lib/api/index.js";
-  import { bg, bgLabel, formatMediumDateTime, formatShortDate } from "#lib/utils/formatting.js";
+  import {
+    bgLabel,
+    formatMediumDateTime,
+    formatShortDate,
+    bgText,
+    wholePercent,
+  } from "#lib/utils/formatting.js";
   import { profileActivationSource } from "#lib/utils/profile-activation-label.js";
   import {
     attributeLabel,
@@ -60,7 +66,10 @@
     {#if isSwitch(change)}
       <p class="mt-2 flex flex-wrap items-center gap-x-2 text-sm">
         <span>{before}</span>
-        <ArrowRight class="size-3.5 text-muted-foreground" aria-label="changed to" />
+        <ArrowRight
+          class="size-3.5 text-muted-foreground"
+          aria-label={/* @wc-include */ "changed to"}
+        />
         <span class="font-medium">{after}</span>
       </p>
     {:else}
@@ -85,8 +94,9 @@
       <caption class="pb-1 text-left text-xs font-medium">
         {attributeLabel(attribute.attribute)}
         {#if attributeUnit(attribute.attribute)}
-          <span class="font-normal text-muted-foreground">{attributeUnit(attribute.attribute)}</span
-          >
+          <span class="font-normal text-muted-foreground">
+            {attributeUnit(attribute.attribute)}
+          </span>
         {/if}
       </caption>
       <thead>
@@ -130,18 +140,17 @@
               <dt class="text-2xs text-muted-foreground">
                 {side.label}
                 <span class="block">
-                  {formatShortDate(new Date(side.window?.startMills ?? 0))} – {formatShortDate(
-                    new Date(side.window?.endMills ?? 0)
-                  )}
+                  {formatShortDate(new Date(side.window?.startMills ?? 0))} –
+                  {formatShortDate(new Date(side.window?.endMills ?? 0))}
                 </span>
               </dt>
               {#if side.window?.readings}
                 <dd class="m-0 mt-1 text-sm tabular-nums">
-                  <span class="font-semibold">{bg(side.window.average ?? 0)}</span>
+                  <span class="font-semibold">{bgText(side.window.average ?? 0)}</span>
                   <span class="text-xs text-muted-foreground">{bgLabel()} average</span>
                 </dd>
                 <dd class="m-0 text-sm tabular-nums">
-                  <span class="font-semibold">{(side.window.timeInRange ?? 0).toFixed(0)}%</span>
+                  <span class="font-semibold">{wholePercent(side.window.timeInRange ?? 0)}</span>
                   <span class="text-xs text-muted-foreground">time in range</span>
                 </dd>
                 <dd class="m-0 text-2xs text-muted-foreground tabular-nums">

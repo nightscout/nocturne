@@ -9,6 +9,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Outbound;
 using Xunit;
 using Nocturne.Tests.Shared.Connectors;
@@ -37,6 +38,7 @@ public class NightscoutAuthFailureTests
         var result = await service.SyncDataAsync(NewConfig(), CancellationToken.None);
 
         result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
         result.Message.Should().Be(NightscoutMessages.Unreachable);
         result.Errors.Should().ContainSingle().Which.Should().Be(NightscoutMessages.Unreachable);
     }
@@ -71,6 +73,7 @@ public class NightscoutAuthFailureTests
 
         var result = await service.SyncDataAsync(NewConfig(), CancellationToken.None);
 
+        result.Reason.Should().Be(ConnectorSyncReason.RequestRefused);
         result.Message.Should().Be(refusal);
         result.Errors.Should().ContainSingle().Which.Should().Be(refusal);
     }
@@ -114,6 +117,7 @@ public class NightscoutAuthFailureTests
         var result = await service.SyncDataAsync(NewConfig(), CancellationToken.None);
 
         result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.SignInSecretRefused);
         result.Message.Should().Be(NightscoutMessages.ApiSecretRejected);
         result.Errors.Should().ContainSingle().Which.Should().Be(NightscoutMessages.ApiSecretRejected);
         result.Message.Should().NotContain("blank",
@@ -132,6 +136,7 @@ public class NightscoutAuthFailureTests
         var result = await service.SyncDataAsync(NewConfig(), CancellationToken.None);
 
         result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.SignInBlocked);
         result.Message.Should().StartWith(RefusedMessage);
         result.Message.Should().Contain("firewall");
         result.Message.Should().NotContain("secret");
@@ -150,6 +155,7 @@ public class NightscoutAuthFailureTests
         var result = await service.SyncDataAsync(NewConfig(), CancellationToken.None);
 
         result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
         result.Message.Should().StartWith(ServerErrorMessage);
         result.Message.Should().Contain("try again");
         result.Message.Should().NotContain("secret");
@@ -167,6 +173,7 @@ public class NightscoutAuthFailureTests
         var result = await service.SyncDataAsync(NewConfig(), CancellationToken.None);
 
         result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.SignInWrongAddress);
         result.Message.Should().StartWith(NotNightscoutMessage);
         result.Message.Should().NotContain("secret");
     }
@@ -186,6 +193,7 @@ public class NightscoutAuthFailureTests
             CancellationToken.None);
 
         result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.SignInSecretRefused);
         result.Message.Should().Be(NightscoutMessages.ApiSecretMissing);
         result.Message.Should().NotContain("rejected");
     }
@@ -210,6 +218,7 @@ public class NightscoutAuthFailureTests
 
         var result = await service.SyncDataAsync(NewConfig(), CancellationToken.None);
 
+        result.Reason.Should().Be(ConnectorSyncReason.SignInBlocked);
         result.Message.Should().Contain("firewall");
         result.Message.Should().NotContain("API secret");
     }
@@ -226,6 +235,7 @@ public class NightscoutAuthFailureTests
 
         var result = await service.SyncDataAsync(NewConfig(), CancellationToken.None);
 
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
         result.Message.Should().Be(NightscoutMessages.CheckFailed);
         result.Errors.Should().ContainSingle().Which.Should().NotContain("Collection was modified");
     }
@@ -249,6 +259,7 @@ public class NightscoutAuthFailureTests
             registration.Object,
             new NightscoutLookups(),
             SettableTenantAccessor.Resolved(),
+            TimeProvider.System,
             Mock.Of<IConnectorPublisher>());
     }
 

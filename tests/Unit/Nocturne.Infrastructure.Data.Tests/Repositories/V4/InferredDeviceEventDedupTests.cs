@@ -3,6 +3,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
@@ -60,7 +61,7 @@ public class InferredDeviceEventDedupTests : IDisposable
 
         _factory = new TestNocturneDbContextFactory(_context);
         _events = new DeviceEventRepository(
-            _factory, _linker, new Mock<IAuditContext>().Object, NullLogger<DeviceEventRepository>.Instance,
+            _factory, _linker, new TestAuditActor(), NullLogger<DeviceEventRepository>.Instance,
             reactor: _reactor.Object);
         _groups = new DuplicateGroupReader(_factory);
     }
@@ -339,6 +340,49 @@ public class InferredDeviceEventDedupTests : IDisposable
 
         (await LiveAsync(InsulinEventTypes)).Should().BeEmpty();
         _reactions.Should().NotContain(r => r.Reaction == "replayed");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeletingAnEntryByItsSyncKey_DoesWhatDeletingItByItsIdDoes(bool recordedElsewhere)
+    {
+        var inferred = await WriteAsync(Inferred());
+        if (recordedElsewhere)
+            await WriteAsync(Recorded(30, DataSources.GlookoConnector));
+        var entry = Recorded(35, DataSources.ManualEntry);
+        entry.SyncIdentifier = "entry-1";
+        entry = await WriteAsync(entry);
+
+        await _events.DeleteBySyncIdentifierAsync(DataSources.ManualEntry, "entry-1", WriteOrigin.Live);
+
+        (await LiveAsync(InsulinEventTypes)).Select(e => e.Id).Should().Equal(recordedElsewhere ? [] : [inferred.Id]);
+        _reactions.Where(r => r.Reaction == "replayed").Select(r => r.Id)
+            .Should().Equal(recordedElsewhere ? [] : [inferred.Id]);
+    }
+
+    [Fact]
+    public async Task ARecordThatTakesThePlaceOfTwoEntries_DecidesEachChangeByItsOwnCopies()
+    {
+        DeviceEvent Entry(string legacyId, int minutesAfter)
+        {
+            var entry = Recorded(minutesAfter, source: null);
+            entry.LegacyId = legacyId;
+            return entry;
+        }
+        var inferred = await WriteAsync(Inferred());
+        await WriteAsync(Entry("entry-1", 20));
+        await WriteAsync(Inferred(minutesAfter: 1440));
+        await WriteAsync(Recorded(1460, DataSources.GlookoConnector));
+        await WriteAsync(Entry("entry-2", 1465));
+
+        await _events.BulkUpsertReplacingAsync(
+            [new DeviceEvent { Timestamp = InferredAt.AddDays(3), EventType = DeviceEventType.SiteChange, LegacyId = "other" }],
+            [new ReplacedRecords(["entry-1", "entry-2"], "treatment_reclassified", WithCopies: true, AsWriter: false, Kept: [])],
+            WriteOrigin.Live);
+
+        (await _events.GetAllCopiesAsync(InferredAt.AddDays(-1), InferredAt.AddDays(2), InsulinEventTypes))
+            .Select(e => e.Id).Should().Equal(inferred.Id);
     }
 
     [Fact]

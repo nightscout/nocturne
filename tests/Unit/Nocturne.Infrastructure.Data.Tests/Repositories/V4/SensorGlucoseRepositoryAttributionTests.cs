@@ -38,8 +38,8 @@ public class SensorGlucoseRepositoryAttributionTests : IDisposable
         _repo = new SensorGlucoseRepository(
             new TestNocturneDbContextFactory(_context),
             dedup.Object,
-            new Mock<IAuditContext>().Object,
-            NullLogger<SensorGlucoseRepository>.Instance);
+            new TestAuditActor(),
+            NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System);
     }
 
     public void Dispose()

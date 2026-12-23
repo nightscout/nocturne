@@ -32,6 +32,8 @@
   import { createInvite } from "#lib/api/generated/memberInvites.generated.remote.js";
   import type { TenantRoleDto } from "@nocturne/api-client";
   import { describeSubmitError, FormError } from "#lib/forms/index.js";
+  import type { ProblemCodeMessages } from "#lib/forms/submit-error.js";
+  import { giveAccessProblemMessages } from "#lib/teams/problem-messages.svelte.js";
   import AccessEndField from "#lib/components/members/AccessEndField.svelte";
   import { accessEndInstant, isAccessEndChoiceValid } from "#lib/components/members/access-end.js";
   import { Now } from "#lib/hooks/now.svelte.js";
@@ -85,6 +87,12 @@
     // @wc-include
     { value: 90, label: "90 days" },
   ];
+
+  const inviteProblemMessages: ProblemCodeMessages = {
+    ...giveAccessProblemMessages(),
+    member_invite_maker_not_in_force:
+      "Your own access to this site ended, so you cannot create an invite. Ask an owner of the site for access.",
+  };
 
   let expiresInDays = $state(7);
   const expiryLabel = $derived(
@@ -147,7 +155,11 @@
       }
     } catch (e) {
       confirmIdentity.askAfterRefusal(e);
-      errorMessage = describeSubmitError(e, "Failed to create invite. Try again.");
+      errorMessage = describeSubmitError(
+        e,
+        "Failed to create invite. Try again.",
+        inviteProblemMessages
+      );
     } finally {
       isCreatingInvite = false;
     }
@@ -217,7 +229,7 @@
           <Input
             id="invite-label"
             type="text"
-            placeholder="e.g. Mom, Endocrinologist"
+            placeholder="For example, Mom, Endocrinologist"
             bind:value={inviteLabel}
           />
         </div>
@@ -370,9 +382,11 @@
           <Button
             type="button"
             class="flex-1"
-            disabled={isCreatingInvite ||
+            disabled={
+              isCreatingInvite ||
               !accessEndOffered ||
-              (inviteRoleIds.length === 0 && inviteDirectPermissions.length === 0)}
+              (inviteRoleIds.length === 0 && inviteDirectPermissions.length === 0)
+            }
             onclick={handleCreateInvite}
           >
             {#if isCreatingInvite}

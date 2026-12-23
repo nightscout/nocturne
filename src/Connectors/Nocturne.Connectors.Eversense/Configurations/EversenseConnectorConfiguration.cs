@@ -13,8 +13,9 @@ namespace Nocturne.Connectors.Eversense.Configurations;
     DataSources.EversenseConnector,
     "eversense",
     ConnectorCategory.Cgm,
-    "Connect to Eversense Now",
+    "Read glucose through an Eversense NOW account that follows the person who wears the sensor. Nocturne does not read Eversense DMS.",
     "Eversense",
+    Manufacturer = "senseonics", Relay = false,
     SupportsHistoricalSync = true,
     HistoryReachUnit = HistoryReachUnit.Days,
     HistoryReachAmount = EversenseConnectorConfiguration.MaxHistoryDays,
@@ -31,7 +32,7 @@ public class EversenseConnectorConfiguration : BaseConnectorConfiguration
     }
 
     /// <summary>
-    /// Eversense Now account username (email).
+    /// Username (email) of the Eversense NOW account that follows the sensor wearer.
     /// </summary>
     [ConnectorProperty(ConnectorPropertyKey.Username, Required = true)]
     public string Username { get; init; } = string.Empty;

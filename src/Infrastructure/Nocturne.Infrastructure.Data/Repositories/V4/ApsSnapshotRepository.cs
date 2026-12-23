@@ -1,12 +1,14 @@
-using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Core.Contracts.V4;
@@ -53,14 +55,14 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
     /// status and the OpenAPS extras, and LINQ reaches into a jsonb column only through whole-blob
     /// functions; this reads those scalars in the database and sends none of the blobs. A scalar is sent
     /// only when it is the JSON type the snapshot path (<see cref="ApsStoredColumns.IobCobPoint"/>) reads,
-    /// so the two agree. It reads only <see cref="LiveRows"/>.
+    /// so the two agree. It reads only live rows (<see cref="LiveRows"/>).
     /// </remarks>
     public async Task<IReadOnlyList<ApsIobCobPoint>> GetIobCobPointsAsync(
         DateTime from, DateTime to, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var openApsExtrasKey = ApsStoredColumns.OpenApsExtrasKey;
-        var rows = await ctx.Database.SqlQuery<IobCobRow>(LiveRows(ctx.TenantId, $"""
+        var rows = await ctx.Database.SqlQuery<IobCobRow>(LiveRows.Apply(ctx.TenantId, $"""
             SELECT
                 s.timestamp AS "Timestamp",
                 s.iob AS "Iob",
@@ -89,10 +91,12 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
                      THEN x.iob->>'activity' END AS "OpenApsIobActivity"
             FROM aps_snapshots s
             CROSS JOIN LATERAL (SELECT s.additional_properties->{openApsExtrasKey}->'iob' AS iob) x
-            WHERE LIVE_ROWS
+            WHERE LIVE_ROWS(s)
               AND s.timestamp >= {from} AND s.timestamp <= {to}
             ORDER BY s.timestamp
-            """)).ToListAsync(ct);
+            """,
+            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+            "s")).ToListAsync(ct);
 
         return [.. rows.Select(r =>
         {
@@ -142,7 +146,7 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
     /// <remarks>
     /// <para>
     /// Raw SQL because <c>DISTINCT ON</c> over a five-minute bucket has no LINQ translation; it reads
-    /// only <see cref="LiveRows"/>.
+    /// only live rows (<see cref="LiveRows"/>).
     /// </para>
     /// <para>
     /// One pass, sorting the curves with their keys. Over 90 days of real Trio data (about 40,000
@@ -162,7 +166,7 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var timestampEnd = to.AddMilliseconds(PredictionUploadLagMs);
-        var rows = await ctx.Database.SqlQuery<PredictionRow>(LiveRows(ctx.TenantId, $"""
+        var rows = await ctx.Database.SqlQuery<PredictionRow>(LiveRows.Apply(ctx.TenantId, $"""
             SELECT DISTINCT ON (s.device, floor(extract(epoch FROM s.predicted_start_timestamp) / 300))
                 s.predicted_start_timestamp AS "PredictedStart",
                 s.device AS "Device",
@@ -176,14 +180,16 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
                 s.predicted_cob_json::text AS "CobJson",
                 s.predicted_uam_json::text AS "UamJson"
             FROM aps_snapshots s
-            WHERE LIVE_ROWS
+            WHERE LIVE_ROWS(s)
               AND s.timestamp >= {from} AND s.timestamp < {timestampEnd}
               AND s.predicted_start_timestamp >= {from} AND s.predicted_start_timestamp < {to}
               AND num_nonnulls(s.predicted_default_json, s.predicted_iob_json, s.predicted_zt_json,
                                s.predicted_cob_json, s.predicted_uam_json) > 0
             ORDER BY s.device, floor(extract(epoch FROM s.predicted_start_timestamp) / 300),
                      s.enacted DESC, s.timestamp DESC, s.id DESC
-            """)).ToListAsync(ct);
+            """,
+            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+            "s")).ToListAsync(ct);
 
         return [.. rows
             .Select(r => new ApsPredictionPoint(
@@ -196,21 +202,6 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
     }
 
     private const long PredictionUploadLagMs = 60 * 60 * 1000;
-
-    private const string LiveRowsToken = "LIVE_ROWS";
-
-    /// <summary>
-    /// <paramref name="query"/> with each <c>LIVE_ROWS</c> in its text replaced by the tenant and soft-delete
-    /// predicates on <c>aps_snapshots s</c> that the query filters add to a LINQ read, the tenant sent as a
-    /// parameter.
-    /// </summary>
-    /// <exception cref="ArgumentException"><paramref name="query"/> has no <c>LIVE_ROWS</c>, so it would read deleted rows.</exception>
-    private static FormattableString LiveRows(Guid tenantId, FormattableString query) =>
-        query.Format.Contains(LiveRowsToken, StringComparison.Ordinal)
-            ? FormattableStringFactory.Create(
-                query.Format.Replace(LiveRowsToken, $"s.tenant_id = {{{query.ArgumentCount}}} AND s.deleted_at IS NULL"),
-                [.. query.GetArguments(), tenantId])
-            : throw new ArgumentException($"The query names no {LiveRowsToken}.", nameof(query));
 
     /// <summary>An <c>aps_system</c> as stored, <see cref="AidAlgorithm.Unknown"/> for text no member names.</summary>
     private static AidAlgorithm AlgorithmOf(string? stored) =>
@@ -231,17 +222,27 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<ApsLoopCycle>> GetLoopCyclesAsync(
-        DateTime from, DateTime to, CancellationToken ct = default)
+        DateTime from, DateTime to, CancellationToken ct = default) =>
+        [.. (await ReadLoopCyclesAsync(from, to, LoopCycleRow, ct)).Select(ToLoopCycle)];
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ApsSuggestedLoopCycle>> GetSuggestedLoopCyclesAsync(
+        DateTime from, DateTime to, CancellationToken ct = default) =>
+        [.. (await ReadLoopCyclesAsync(from, to, SuggestedLoopCycleRow, ct)).Select(ToSuggestedLoopCycle)];
+
+    private async Task<IEnumerable<LoopCycleColumns>> ReadLoopCyclesAsync(
+        DateTime from, DateTime to,
+        System.Linq.Expressions.Expression<Func<ApsSnapshotEntity, LoopCycleColumns>> row, CancellationToken ct)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var snapshots = ctx.ApsSnapshots.AsNoTracking();
-        var rows = await snapshots.Where(e => e.Timestamp < from).OrderByDescending(e => e.Timestamp).Take(1).Select(LoopCycleRow)
-            .Concat(snapshots.Where(e => e.Timestamp >= from && e.Timestamp <= to).Select(LoopCycleRow))
-            .Concat(snapshots.Where(e => e.Timestamp > to).OrderBy(e => e.Timestamp).Take(1).Select(LoopCycleRow))
+        var rows = await snapshots.Where(e => e.Timestamp < from).OrderByDescending(e => e.Timestamp).Take(1).Select(row)
+            .Concat(snapshots.Where(e => e.Timestamp >= from && e.Timestamp <= to).Select(row))
+            .Concat(snapshots.Where(e => e.Timestamp > to).OrderBy(e => e.Timestamp).Take(1).Select(row))
             .ToListAsync(ct);
 
-        // Sorted here: in SQL the sort of every row's reason over a 90-day union spills to disk.
-        return [.. rows.OrderBy(r => r.Timestamp).Select(ToLoopCycle)];
+        // Sorted here: with the suggestion's reason in each row, the sort of a 90-day union in SQL spills to disk.
+        return rows.OrderBy(r => r.Timestamp);
     }
 
     /// <inheritdoc />
@@ -273,6 +274,38 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
         return [.. rows.DistinctBy(r => r.Id).Select(r => new ApsSnapshotMark(r.Id, r.LegacyId, r.Device, r.Timestamp))];
     }
 
+    /// <inheritdoc />
+    public async Task<ApsSnapshotMark?> GetNextMarkAsync(
+        string? spanSource, DateTime after, DateTime? before, RecordSelector? leaving,
+        IReadOnlyCollection<Guid> excluded, CancellationToken ct = default)
+    {
+        var skipped = excluded.ToList();
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var snapshots = ctx.ApsSnapshots.AsNoTracking()
+            .Where(e => e.Timestamp > after && !skipped.Contains(e.Id));
+        // A source this long may be a device name cut to the column, or one short of it before a surrogate pair.
+        snapshots = spanSource?.Length >= ColumnLengths.StateSpan.Source - 1
+            ? snapshots.Where(e => e.Device != null && e.Device.StartsWith(spanSource))
+            : snapshots.Where(e => e.Device == spanSource);
+        if (before is { } end)
+            snapshots = snapshots.Where(e => e.Timestamp < end);
+        if (leaving is not null)
+            snapshots = snapshots.Where(SourceFilter.NotNamed<ApsSnapshotEntity>(leaving));
+
+        // The start of a name matches more than the cut does, so a device it is wrong for is left out of the next read.
+        List<string?> others = [];
+        while (true)
+        {
+            var row = await snapshots.Where(e => !others.Contains(e.Device))
+                .OrderBy(e => e.Timestamp).ThenBy(e => e.Id).Select(Mark).FirstOrDefaultAsync(ct);
+            if (row is null)
+                return null;
+            if (StateSpan.StoredSource(row.Device) == spanSource)
+                return new ApsSnapshotMark(row.Id, row.LegacyId, row.Device, row.Timestamp);
+            others.Add(row.Device);
+        }
+    }
+
     private static readonly System.Linq.Expressions.Expression<Func<ApsSnapshotEntity, MarkColumns>> Mark =
         e => new MarkColumns { Id = e.Id, LegacyId = e.LegacyId, Device = e.Device, Timestamp = e.Timestamp };
 
@@ -285,10 +318,22 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
         public DateTime Timestamp { get; init; }
     }
 
-    internal static ApsLoopCycle ToLoopCycle(LoopCycleColumns r)
+    private static ApsLoopCycle ToLoopCycle(LoopCycleColumns r) => new()
+    {
+        Id = r.Id,
+        Timestamp = r.Timestamp,
+        AidAlgorithm = AlgorithmOf(r.AidAlgorithm),
+        Enacted = r.Enacted,
+        ClosedLoop = r.ClosedLoop,
+        EnactedRate = r.EnactedRate,
+        Iob = r.Iob,
+        SensitivityRatio = r.SensitivityRatio,
+    };
+
+    internal static ApsSuggestedLoopCycle ToSuggestedLoopCycle(LoopCycleColumns r)
     {
         var reason = string.IsNullOrEmpty(r.Reason) ? null : r.Reason;
-        return new ApsLoopCycle
+        return new ApsSuggestedLoopCycle
         {
             Id = r.Id,
             Timestamp = r.Timestamp,
@@ -300,7 +345,7 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
             SensitivityRatio = r.SensitivityRatio,
             HasReason = reason is not null,
             SuggestedChange = r.SuggestedChange,
-            LimitReason = reason is not null && ApsLoopCycle.NamesALimit(reason) ? reason : null,
+            LimitReason = reason is not null && ApsSuggestedLoopCycle.NamesALimit(reason) ? reason : null,
         };
     }
 
@@ -319,11 +364,24 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
         public bool? SuggestedChange { get; init; }
     }
 
+    private static readonly System.Linq.Expressions.Expression<Func<ApsSnapshotEntity, LoopCycleColumns>> LoopCycleRow =
+        e => new LoopCycleColumns
+        {
+            Id = e.Id,
+            Timestamp = e.Timestamp,
+            AidAlgorithm = e.AidAlgorithm,
+            Enacted = e.Enacted,
+            ClosedLoop = e.ClosedLoop,
+            EnactedRate = e.EnactedRate,
+            Iob = e.Iob,
+            SensitivityRatio = e.SensitivityRatio,
+        };
+
     /// <summary>
     /// The suggestion is read twice, for its reason and for whether it asked for a change, and the
     /// reason is matched here rather than in SQL: each read of a jsonb column detoasts it again.
     /// </summary>
-    private static readonly System.Linq.Expressions.Expression<Func<ApsSnapshotEntity, LoopCycleColumns>> LoopCycleRow =
+    private static readonly System.Linq.Expressions.Expression<Func<ApsSnapshotEntity, LoopCycleColumns>> SuggestedLoopCycleRow =
         e => new LoopCycleColumns
         {
             Id = e.Id,
@@ -340,8 +398,8 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
 
     /// <inheritdoc />
     /// <remarks>
-    /// Raw SQL, naming the tenant and <c>deleted_at IS NULL</c> as <see cref="GetPredictionsAsync"/>
-    /// does so the partial tenant timestamp index serves it, and written a week of snapshots at a time
+    /// Raw SQL, reading live rows as <see cref="GetPredictionsAsync"/> does so the partial tenant
+    /// timestamp index serves it, and written a week of snapshots at a time
     /// so a version that governs months of history is not one long update. The newest row written wins
     /// between versions starting at one instant. A tenant that never stored Loop settings, deleted ones
     /// included, has nothing stamped to clear and returns before reading any snapshot.
@@ -360,14 +418,18 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
         if (!everHadLoopSettings)
             return 0;
 
-        var end = to ?? await ctx.Database.SqlQuery<DateTime?>(LiveRows(tenantId, $"""
+        var end = to ?? await ctx.Database.SqlQuery<DateTime?>(LiveRows.Apply(tenantId, $"""
             SELECT least(
                 (SELECT min(t.timestamp) FROM therapy_settings t
-                 WHERE t.tenant_id = {tenantId} AND t.deleted_at IS NULL AND t.timestamp > {from}
+                 WHERE LIVE_ROWS(t) AND t.timestamp > {from}
                    AND jsonb_typeof(t.loop_settings_json -> 'dosingEnabled') = 'boolean'),
                 (SELECT max(s.timestamp) FROM aps_snapshots s
-                 WHERE LIVE_ROWS AND s.aps_system = {loop})) AS "Value"
-            """)).SingleAsync(ct);
+                 WHERE LIVE_ROWS(s) AND s.aps_system = {loop})) AS "Value"
+            """,
+            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+            "t",
+            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+            "s")).SingleAsync(ct);
         if (end is not { } last)
             return 0;
 
@@ -376,14 +438,14 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
         do
         {
             var stop = last - start > StampBatch ? start + StampBatch : last;
-            changed += await ctx.Database.ExecuteSqlInterpolatedAsync($"""
+            changed += await ctx.Database.ExecuteSqlInterpolatedAsync(LiveRows.Apply(tenantId, $"""
                 WITH versions AS (
                     SELECT v.timestamp AS start, lead(v.timestamp) OVER (ORDER BY v.timestamp) AS next, v.closed
                     FROM (
                         SELECT DISTINCT ON (t.timestamp) t.timestamp,
                                (t.loop_settings_json ->> 'dosingEnabled')::boolean AS closed
                         FROM therapy_settings t
-                        WHERE t.tenant_id = {tenantId} AND t.deleted_at IS NULL
+                        WHERE LIVE_ROWS(t)
                           AND jsonb_typeof(t.loop_settings_json -> 'dosingEnabled') = 'boolean'
                         ORDER BY t.timestamp, t.id DESC) v)
                 UPDATE aps_snapshots s
@@ -393,13 +455,16 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
                     FROM aps_snapshots x
                     LEFT JOIN versions ON x.timestamp >= versions.start
                                       AND (versions.next IS NULL OR x.timestamp < versions.next)
-                    WHERE x.tenant_id = {tenantId}
-                      AND x.deleted_at IS NULL
+                    WHERE LIVE_ROWS(x)
                       AND x.aps_system = {loop}
                       AND x.timestamp >= {start} AND x.timestamp <= {stop}) stamped
                 WHERE s.id = stamped.id
                   AND s.closed_loop IS DISTINCT FROM stamped.closed
-                """, ct);
+                """,
+                // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+                "t",
+                // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+                "x"), ct);
             start = stop;
         } while (start < last);
 

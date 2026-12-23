@@ -10,7 +10,8 @@ namespace Nocturne.API.Services.Auth;
 /// <summary>
 /// Service for managing authentication <see cref="Subject"/>s — creation, lookup, role assignment
 /// and the rules around a subject's sign-in factors — over <see cref="ISubjectRepository"/>.
-/// All audit-significant operations are forwarded to <see cref="IAuthAuditService"/>.
+/// The repository writes the audit row of a credential that is linked or removed, and of a deleted subject, in the
+/// commit of the change; the other audited operations go through <see cref="IAuthAuditService"/>.
 /// </summary>
 /// <seealso cref="ISubjectService"/>
 /// <seealso cref="IAuthAuditService"/>
@@ -21,6 +22,7 @@ public class SubjectService : ISubjectService
     private readonly ISubjectRepository _subjects;
     private readonly IAuthAuditService _auditService;
     private readonly IRecoveryCodeService _recoveryCodeService;
+    private readonly IOidcProviderGrantService _providerGrants;
     private readonly ILogger<SubjectService> _logger;
     private readonly TimeProvider _time;
     private readonly IEmailConfirmedNotifier _emailConfirmed;
@@ -28,6 +30,7 @@ public class SubjectService : ISubjectService
     /// <param name="subjects">Repository for the stored subjects, their roles and their OIDC identities.</param>
     /// <param name="auditService">Service for recording audit events on authentication actions.</param>
     /// <param name="recoveryCodeService">Service for counting the subject's unused recovery codes.</param>
+    /// <param name="providerGrants">Revokes the grants a provider holds for an identity that is removed.</param>
     /// <param name="logger">Logger for subject and role changes.</param>
     /// <param name="time">Clock for every timestamp the service stamps.</param>
     /// <param name="emailConfirmed">Tells the operator when a provider assertion confirms the member's address.</param>
@@ -35,6 +38,7 @@ public class SubjectService : ISubjectService
         ISubjectRepository subjects,
         IAuthAuditService auditService,
         IRecoveryCodeService recoveryCodeService,
+        IOidcProviderGrantService providerGrants,
         ILogger<SubjectService> logger,
         TimeProvider time,
         IEmailConfirmedNotifier emailConfirmed
@@ -43,6 +47,7 @@ public class SubjectService : ISubjectService
         _subjects = subjects ?? throw new ArgumentNullException(nameof(subjects));
         _auditService = auditService;
         _recoveryCodeService = recoveryCodeService;
+        _providerGrants = providerGrants;
         _logger = logger;
         _time = time;
         _emailConfirmed = emailConfirmed;
@@ -63,6 +68,13 @@ public class SubjectService : ISubjectService
     }
 
     /// <inheritdoc />
+    public async Task<Guid?> FindOidcIdentityIdAsync(Guid subjectId, string oidcSubjectId, string issuer)
+    {
+        var match = await _subjects.FindByOidcIdentityAsync(oidcSubjectId, issuer, CancellationToken.None);
+        return match?.Subject.Id == subjectId ? match.Identity.Id : null;
+    }
+
+    /// <inheritdoc />
     public async Task<Subject> FindOrCreateFromOidcAsync(
         Guid providerId,
         string oidcSubjectId,
@@ -70,7 +82,9 @@ public class SubjectService : ISubjectService
         string? email = null,
         bool emailVerified = false,
         string? name = null,
-        IEnumerable<string>? defaultRoles = null
+        IEnumerable<string>? defaultRoles = null,
+        OidcAccountName? accountName = null,
+        string? upstreamProvider = null
     )
     {
         var verifiedEmail = emailVerified && !string.IsNullOrEmpty(email) ? email : null;
@@ -80,7 +94,7 @@ public class SubjectService : ISubjectService
         if (match is not null)
         {
             var existing = match.Subject;
-            await _subjects.TouchOidcIdentityAsync(match.Identity.Id, now, email: null, CancellationToken.None);
+            await _subjects.TouchOidcIdentityAsync(match.Identity.Id, now, email: null, accountName, CancellationToken.None);
 
             if (!string.IsNullOrEmpty(name) && existing.Name != name)
             {
@@ -92,27 +106,19 @@ public class SubjectService : ISubjectService
             return MapToModel(existing);
         }
 
-        Guid subjectId;
-        try
-        {
-            subjectId = await _subjects.CreateAsync(
+        var (subjectId, winner) = await StoreOidcIdentityAsync(
+            oidcSubjectId,
+            issuer,
+            () => _subjects.CreateAsync(
                 new NewSubject(
                     Name: name ?? email ?? oidcSubjectId,
                     Email: verifiedEmail,
                     RoleNames: defaultRoles?.ToList(),
-                    OidcIdentity: new NewOidcLink(providerId, oidcSubjectId, issuer, email, now),
+                    OidcIdentity: new NewOidcLink(providerId, oidcSubjectId, issuer, email, now, accountName, upstreamProvider),
                     EmailConfirmedAt: verifiedEmail is null ? null : now),
-                CancellationToken.None);
-        }
-        catch (DbUpdateException ex) when (ex.IsUniqueViolation())
-        {
-            var winner = await _subjects.FindByOidcIdentityAsync(oidcSubjectId, issuer, CancellationToken.None);
-            if (winner is null)
-                throw;
-
-            _logger.LogDebug(ex, "A concurrent sign-in created subject {SubjectId} for an OIDC identity", winner.Subject.Id);
+                CancellationToken.None));
+        if (winner is not null)
             return MapToModel(winner.Subject);
-        }
 
         _logger.LogInformation("Created new subject {SubjectId} for an OIDC identity", subjectId);
         return MapToModel((await _subjects.GetAsync(subjectId, CancellationToken.None))!);
@@ -315,45 +321,64 @@ public class SubjectService : ISubjectService
     /// <inheritdoc />
     public async Task<(OidcLinkOutcome Outcome, Guid? IdentityId)> AttachOidcIdentityAsync(
         Guid subjectId, Guid providerId, string oidcSubjectId, string issuer, string? email,
-        bool emailVerified)
+        bool emailVerified, OidcAccountName? accountName = null, string? upstreamProvider = null,
+        OidcLinkAudit? audit = null)
     {
         issuer = OidcIssuer.Stored(issuer);
         var existing = await _subjects.FindByOidcIdentityAsync(oidcSubjectId, issuer, CancellationToken.None);
-        if (existing != null)
+        if (existing is null)
         {
-            if (existing.Identity.SubjectId == subjectId)
+            var (identityId, winner) = await StoreOidcIdentityAsync(
+                oidcSubjectId,
+                issuer,
+                () => _subjects.AddOidcIdentityAsync(
+                    new NewSubjectOidcIdentity(
+                        subjectId, providerId, oidcSubjectId, issuer, email, _time.GetUtcNow().UtcDateTime, accountName, upstreamProvider),
+                    CancellationToken.None,
+                    audit));
+            if (winner is null)
             {
-                await _subjects.TouchOidcIdentityAsync(existing.Identity.Id, _time.GetUtcNow().UtcDateTime, email, CancellationToken.None);
                 await ConfirmAssertedEmailAsync(subjectId, email, emailVerified);
-                return (OidcLinkOutcome.AlreadyLinkedToSelf, existing.Identity.Id);
+                return (OidcLinkOutcome.Created, identityId);
             }
-            return (OidcLinkOutcome.AlreadyLinkedToOther, null);
+            existing = winner;
         }
 
-        var identityId = await _subjects.AddOidcIdentityAsync(
-            new NewSubjectOidcIdentity(subjectId, providerId, oidcSubjectId, issuer, email, _time.GetUtcNow().UtcDateTime),
-            CancellationToken.None);
+        if (existing.Identity.SubjectId != subjectId)
+            return (OidcLinkOutcome.AlreadyLinkedToOther, null);
+
+        await _subjects.TouchOidcIdentityAsync(existing.Identity.Id, _time.GetUtcNow().UtcDateTime, email, accountName, CancellationToken.None);
         await ConfirmAssertedEmailAsync(subjectId, email, emailVerified);
-        return (OidcLinkOutcome.Created, identityId);
+        return (OidcLinkOutcome.AlreadyLinkedToSelf, existing.Identity.Id);
     }
 
     /// <inheritdoc />
     public async Task<OidcLinkOutcome?> AttachSetupOwnerOidcIdentityAsync(
         Guid tenantId, Guid subjectId, Guid providerId, string oidcSubjectId, string issuer, string? email,
-        bool emailVerified)
+        bool emailVerified, OidcAccountName? accountName = null)
     {
         var existing = await _subjects.FindByOidcIdentityAsync(oidcSubjectId, issuer, CancellationToken.None);
-        if (existing != null)
-            return existing.Identity.SubjectId == subjectId ? null : OidcLinkOutcome.AlreadyLinkedToOther;
+        if (existing is null)
+        {
+            var (identityId, winner) = await StoreOidcIdentityAsync(
+                oidcSubjectId,
+                issuer,
+                () => _subjects.AddSetupOwnerOidcIdentityAsync(
+                    tenantId,
+                    new NewSubjectOidcIdentity(subjectId, providerId, oidcSubjectId, issuer, email, _time.GetUtcNow().UtcDateTime, accountName),
+                    CancellationToken.None));
+            if (winner is null)
+            {
+                if (identityId is null)
+                    return null;
 
-        if (await _subjects.AddSetupOwnerOidcIdentityAsync(
-                tenantId,
-                new NewSubjectOidcIdentity(subjectId, providerId, oidcSubjectId, issuer, email, _time.GetUtcNow().UtcDateTime),
-                CancellationToken.None) is null)
-            return null;
+                await ConfirmAssertedEmailAsync(subjectId, email, emailVerified);
+                return OidcLinkOutcome.Created;
+            }
+            existing = winner;
+        }
 
-        await ConfirmAssertedEmailAsync(subjectId, email, emailVerified);
-        return OidcLinkOutcome.Created;
+        return existing.Identity.SubjectId == subjectId ? null : OidcLinkOutcome.AlreadyLinkedToOther;
     }
 
     /// <inheritdoc />
@@ -367,28 +392,52 @@ public class SubjectService : ISubjectService
 
         _logger.LogInformation(
             "Setup adopted subject {SubjectId} in place of {CreatedSubjectId}", match.Subject.Id, createdSubjectId);
-        await _auditService.LogAsync(AuthAuditEventType.SubjectDeleted, createdSubjectId, success: true,
-            actor: new AuthAuditActor(match.Subject.Id, null));
         return match.Subject.Id;
     }
 
     /// <inheritdoc />
     public async Task<Guid?> TakeUnclaimedOidcIdentityAsync(
-        Guid subjectId, string oidcSubjectId, string issuer, string? email, bool emailVerified)
+        Guid subjectId, string oidcSubjectId, string issuer, string? email, bool emailVerified,
+        OidcLinkAudit? audit = null)
     {
         var match = await _subjects.FindByOidcIdentityAsync(oidcSubjectId, issuer, CancellationToken.None);
         if (match is null
-            || await _subjects.TakeUnclaimedOidcIdentityAsync(match.Identity.Id, subjectId, email, CancellationToken.None)
+            || await _subjects.TakeUnclaimedOidcIdentityAsync(match.Identity.Id, subjectId, email, CancellationToken.None, audit)
                 is not { } identityId)
             return null;
 
         _logger.LogInformation(
             "Subject {SubjectId} took an identity from unclaimed subject {UnclaimedSubjectId}, which was deleted",
             subjectId, match.Subject.Id);
-        await _auditService.LogAsync(AuthAuditEventType.SubjectDeleted, match.Subject.Id, success: true,
-            actor: new AuthAuditActor(subjectId, null));
         await ConfirmAssertedEmailAsync(subjectId, email, emailVerified);
         return identityId;
+    }
+
+    /// <summary>
+    /// Runs <paramref name="store"/>, which inserts the identity <paramref name="oidcSubjectId"/> at
+    /// <paramref name="issuer"/> after a read found none. A unique violation means a concurrent write
+    /// stored that identity first: the identity is read again and its holder is the winner, with
+    /// <c>default</c> for what the store would have returned.
+    /// </summary>
+    /// <exception cref="DbUpdateException">
+    /// The store failed for any other reason, or the violation names no stored identity.
+    /// </exception>
+    private async Task<(T Stored, OidcIdentityMatch? Winner)> StoreOidcIdentityAsync<T>(
+        string oidcSubjectId, string issuer, Func<Task<T>> store)
+    {
+        try
+        {
+            return (await store(), null);
+        }
+        catch (DbUpdateException ex) when (ex.IsUniqueViolation())
+        {
+            var winner = await _subjects.FindByOidcIdentityAsync(oidcSubjectId, issuer, CancellationToken.None);
+            if (winner is null)
+                throw;
+
+            _logger.LogDebug(ex, "A concurrent write stored an OIDC identity for subject {SubjectId} first", winner.Subject.Id);
+            return (default!, winner);
+        }
     }
 
     /// <summary>
@@ -434,12 +483,33 @@ public class SubjectService : ISubjectService
             .FirstOrDefault();
 
     /// <inheritdoc />
-    public Task<FactorRemovalResult> TryRemoveOidcIdentityAsync(Guid subjectId, Guid identityId) =>
-        _subjects.TryRemoveFactorAsync(subjectId, new SignInFactor.OidcIdentity(identityId), CancellationToken.None);
+    public async Task<FactorRemovalResult> TryRemoveOidcIdentityAsync(
+        Guid subjectId, Guid identityId, Guid? auditTenantId = null)
+    {
+        var providerGrants = await _providerGrants.CaptureAsync(subjectId, identityId);
+
+        var result = await _subjects.TryRemoveFactorAsync(
+            subjectId, new SignInFactor.OidcIdentity(identityId), CancellationToken.None, auditTenantId);
+
+        if (result == FactorRemovalResult.Removed)
+            await _providerGrants.RevokeAsync(providerGrants);
+
+        return result;
+    }
 
     /// <inheritdoc />
-    public Task<FactorRemovalResult> TryRemovePasskeyCredentialAsync(Guid subjectId, Guid credentialId) =>
-        _subjects.TryRemoveFactorAsync(subjectId, new SignInFactor.Passkey(credentialId), CancellationToken.None);
+    public Task<FactorRemovalResult> TryRemovePasskeyCredentialAsync(
+        Guid subjectId, Guid credentialId, Guid? auditTenantId = null) =>
+        _subjects.TryRemoveFactorAsync(
+            subjectId, new SignInFactor.Passkey(credentialId), CancellationToken.None, auditTenantId);
+
+    /// <inheritdoc />
+    public Task<RelayPasskeyStanding> GetRelayPasskeyStandingAsync(Guid subjectId) =>
+        _subjects.GetRelayPasskeyStandingAsync(subjectId, CancellationToken.None);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<string?>> ListWorkingRelayUpstreamsAsync() =>
+        _subjects.ListWorkingRelayUpstreamsAsync(CancellationToken.None);
 
     /// <inheritdoc />
     public Task<int> CountPrimaryAuthFactorsAsync(Guid subjectId) =>
@@ -458,7 +528,7 @@ public class SubjectService : ISubjectService
 
     /// <inheritdoc />
     public Task UpdateOidcIdentityLastUsedAsync(Guid identityId) =>
-        _subjects.TouchOidcIdentityAsync(identityId, _time.GetUtcNow().UtcDateTime, email: null, CancellationToken.None);
+        _subjects.TouchOidcIdentityAsync(identityId, _time.GetUtcNow().UtcDateTime, email: null, accountName: null, CancellationToken.None);
 
     private static Subject MapToModel(SubjectRecord record)
     {

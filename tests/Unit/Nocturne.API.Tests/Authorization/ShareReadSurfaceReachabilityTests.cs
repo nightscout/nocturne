@@ -79,6 +79,9 @@ public class ShareReadSurfaceReachabilityTests
             ["Nocturne.API.Controllers.V4.Analytics.ChartDataController"] = Scope.GlucoseRead,
             ["Nocturne.API.Controllers.V4.Analytics.RetrospectiveController"] = Scope.GlucoseRead,
             ["Nocturne.API.Controllers.V4.Analytics.PredictionController"] = Scope.GlucoseRead,
+            // The status pills. Its gate is an OR too, and a share is served the properties
+            // WidgetSummaryReadScopeGuard.ShareView names.
+            ["Nocturne.API.Controllers.V4.Analytics.SummaryController"] = Scope.GlucoseRead,
             // Feeds the data quality report. Its rows are hidden from shares by RLS
             // (compression_low_suggestions has no ShareDataCategories entry), so the gate decides
             // error-vs-empty-list, not what a share can see.
@@ -109,6 +112,8 @@ public class ShareReadSurfaceReachabilityTests
         "TrackersController.GetActiveInstances",
         "TrackersController.GetInstanceHistory",
         "TrackersController.GetUpcomingInstances",
+        // The registry of data source names, which the chart dialogs of a share show.
+        "DataSourceLabelsController.GetDataSourceLabels",
     ];
 
     [Fact]

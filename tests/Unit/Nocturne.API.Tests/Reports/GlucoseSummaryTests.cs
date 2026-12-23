@@ -28,7 +28,7 @@ public class GlucoseSummaryTests
             new GlucosePointDto { Time = At(10), Sgv = 140 },
             new GlucosePointDto { Time = At(15), Sgv = 200 },
         ],
-        Thresholds = new ChartThresholdsDto { Low = 70, High = 180, VeryLow = 54, VeryHigh = 250, GlucoseYMax = 300 },
+        Thresholds = new ChartThresholdsDto { Low = 70, High = 180, VeryLow = 54, VeryHigh = 250 },
         BolusMarkers = [new BolusMarkerDto { Time = At(5), Insulin = 3 }],
         CarbMarkers = [new CarbMarkerDto { Time = At(5), Carbs = 30 }, new CarbMarkerDto { Time = At(10), Carbs = 10 }],
     };

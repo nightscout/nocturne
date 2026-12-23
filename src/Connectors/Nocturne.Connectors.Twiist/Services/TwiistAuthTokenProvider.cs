@@ -12,6 +12,7 @@ using Nocturne.Connectors.Twiist.Configurations;
 using Nocturne.Connectors.Twiist.Models;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.Twiist.Services;
 
@@ -27,11 +28,11 @@ public class TwiistAuthTokenProvider(
     ILogger<TwiistAuthTokenProvider> logger,
     IRetryDelayStrategy retryDelayStrategy,
     [FromKeyedServices(ConnectorServiceKeys.Configuration)] IConnectorConfigurationService configService,
-    TimeProvider? timeProvider = null)
+    TimeProvider timeProvider)
     : AuthTokenProviderBase<TwiistConnectorConfiguration>(
         httpClient, tokenCache, serverResolver, tenantAccessor, logger, retryDelayStrategy)
 {
-    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly TimeProvider _timeProvider = timeProvider;
 
     /// <summary>
     ///     The refresh token Cognito last refused, per tenant. The run's configuration still holds it,
@@ -133,6 +134,8 @@ public class TwiistAuthTokenProvider(
             _logger.LogError(
                 "Twiist Cognito login returned no tokens; challenge: {ChallengeName}",
                 result?.ChallengeName ?? "none");
+            if (!string.IsNullOrEmpty(result?.ChallengeName))
+                RecordLoginAnswer(ConnectorSyncReason.SignInAccountActionRequired);
             return (null, null);
         }
 

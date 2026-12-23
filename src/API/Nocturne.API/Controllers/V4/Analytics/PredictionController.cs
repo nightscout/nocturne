@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Options;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
@@ -68,7 +67,6 @@ public class PredictionController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Glucose predictions including IOB, UAM, COB, and zero-temp curves</returns>
     [HttpGet]
-    [RemoteQuery]
     [RequireScope(Scope.GlucoseRead, Scope.TreatmentsRead)]
     [ProducesResponseType(typeof(GlucosePredictionResponse), 200)]
     [ProducesResponseType(typeof(ProblemDetails), 404)]
@@ -100,12 +98,12 @@ public class PredictionController : ControllerBase
                 ((ProblemDetails)problem.Value!).Extensions[MissingSettingExtension] = EnumWireNames<MissingTherapySetting>.Of(ex.Missing);
             return problem;
         }
-        catch (InvalidOperationException ex)
+        catch (NoForecastToGiveException ex)
         {
             // The source has no forecast to give, which is the normal state for a care-portal-only
             // tenant on the default DeviceStatus source. Not a client fault.
             _logger.LogWarning(ex, "No prediction data available");
-            return Problem(detail: ex.Message, statusCode: 404, title: "Not Found");
+            return Problem(detail: "The prediction source has no forecast to give.", statusCode: 404, title: "Not Found");
         }
     }
 
@@ -114,7 +112,6 @@ public class PredictionController : ControllerBase
     /// </summary>
     /// <returns>Status of the prediction service including configured source</returns>
     [HttpGet("status")]
-    [RemoteQuery]
     [RequireScope(Scope.GlucoseRead, Scope.TreatmentsRead)]
     [ProducesResponseType(typeof(PredictionStatusResponse), 200)]
     public async Task<ActionResult<PredictionStatusResponse>> GetStatus(CancellationToken cancellationToken = default)
@@ -163,7 +160,6 @@ public class PredictionController : ControllerBase
     /// <param name="profileId">Optional profile name. The device omits it (resolves the active profile).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     [HttpGet("profile-snapshot")]
-    [RemoteQuery]
     [RequireScope(Scope.TherapyRead)]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(ProfileSnapshotResponse), 200)]

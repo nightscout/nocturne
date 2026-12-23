@@ -5,8 +5,13 @@
   import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   import { timeScale } from "#lib/components/charts/scale-guards.js";
   import { curveMonotoneX } from "d3";
-  import type { ChartThresholds } from "@nocturne/charts/core";
-  import { bg, bgLabel, time } from "#lib/utils/formatting.js";
+  import {
+    glucoseAxisMax,
+    glucoseMarks,
+    isDrawn,
+    type ChartThresholds,
+  } from "@nocturne/charts/core";
+  import { bgLabel, time, bgText } from "#lib/utils/formatting.js";
   import { dashClass } from "@nocturne/charts/core";
   import {
     MS_PER_HOUR,
@@ -30,14 +35,15 @@
     data: RowDataPoint<T>[];
     bgData: RowDataPoint<GlucosePoint>[];
     thresholds: ChartThresholds | undefined;
+    glucoseMax?: number | null;
     height: number;
     row: Snippet<[ActogramRowContext<T>]>;
     tooltipValue?: Snippet<[{ point: T; day: ActogramDay }]>;
   }
 
-  let { day, data, bgData, thresholds, height, row, tooltipValue }: Props = $props();
+  let { day, data, bgData, thresholds, glucoseMax, height, row, tooltipValue }: Props = $props();
 
-  const glucoseYMax = $derived(thresholds?.glucoseYMax ?? null);
+  const glucoseYMax = $derived(glucoseAxisMax(glucoseMax));
 
   // X domain: 0–48 hours from day start; the dimmed half starts where the served day ends.
   const dayStart = $derived(new Date(day.startMills));
@@ -53,8 +59,11 @@
         time: new Date(day.startMills + d.hoursFromStart * MS_PER_HOUR),
         sgv: d.point.sgv,
         color: d.point.color,
+        startsRun: d.point.startsRun,
       }))
   );
+  const screenMarks = $derived(glucoseMarks(bgChartData, true));
+  const paperMarks = $derived(glucoseMarks(bgChartData, false));
 </script>
 
 <div class="h-(--row-h)" style:--row-h="{height}px">
@@ -73,18 +82,18 @@
   >
     {#snippet children({ context })}
       {@const rowContext: ActogramRowContext<T> = {
-      xScale: timeScale(context.xScale),
-      width: context.width,
-      height: context.height,
-      data,
-      day,
-    }}
+        xScale: timeScale(context.xScale),
+        width: context.width,
+        height: context.height,
+        data,
+        day,
+      }}
       <Svg>
         <!-- Consumer's snippet renders first (bottom layer) -->
         {@render row(rowContext)}
 
         <!-- BG overlay line (middle layer) -->
-        {#if bgChartData.length > 1 && thresholds && glucoseYMax !== null}
+        {#if bgChartData.length > 0 && thresholds && glucoseYMax !== null}
           {@const target = resolveTargetRange(thresholds)}
           <!-- The dots' range colour is lost in black and white; these limits carry it instead. -->
           {#each target ? [target.low, target.high] : [] as limit, index (index)}
@@ -101,22 +110,24 @@
             />
           {/each}
           <Spline
-            data={bgChartData}
+            data={screenMarks.line}
             x={(d) => d.time}
+            defined={isDrawn}
             y={(d) => d.sgv}
             curve={curveMonotoneX}
             class="stroke-muted-foreground/50 fill-none print:stroke-muted-foreground"
             strokeWidth={1.5}
           />
           <!-- Paper drops the dots: their range colour prints as grey, and grey
-             dots read as the row's own marks. The target limits carry range.
+             dots read as the row's own marks. The target limits carry range. A run too
+             short for a line keeps one there, in the ink of the line.
              One data-mode Circle for the whole row, not a Circle per reading:
              each layerchart mark registers with the chart and every
              registration re-runs the chart's mark deriveds, so N points cost
              O(N^2). Data mode renders all points from a single mark. -->
           <Circle
             data-testid="actogram-glucose-reading"
-            data={bgChartData}
+            data={screenMarks.dots}
             key={(d) => d.time}
             cx={(d) => d.time}
             cy={(d) => d.sgv}
@@ -124,6 +135,17 @@
             fill={(d) => d.color}
             class="opacity-80 print:hidden"
           />
+          {#if paperMarks.dots.length > 0}
+            <Circle
+              data-testid="actogram-lone-reading"
+              data={paperMarks.dots}
+              key={(d) => d.time}
+              cx={(d) => d.time}
+              cy={(d) => d.sgv}
+              r={1.5}
+              class="hidden fill-muted-foreground print:inline"
+            />
+          {/if}
         {/if}
 
         <!-- Dimming overlay for the extended (24–48h) half (top layer) -->
@@ -194,7 +216,7 @@
                   ></div>
                   <span class="text-muted-foreground">Glucose</span>
                   <span class="ml-auto font-mono font-medium tabular-nums">
-                    {bg(d.bgPoint.point.sgv)}
+                    {bgText(d.bgPoint.point.sgv)}
                     {bgLabel()}
                   </span>
                 </div>

@@ -129,7 +129,8 @@
   const recoveryStatus = $derived(recoveryQuery.current);
   const remainingRecoveryCodes = $derived(recoveryStatus?.remainingCodes ?? 0);
   const isSecurityLoading = $derived(credentialsQuery.loading);
-  const canRemovePasskey = $derived(primaryAuthFactorCount > 1);
+  const lastPasskeyRequired = $derived(credentialsQuery.current?.lastPasskeyRequired ?? false);
+  const canRemovePasskey = $derived(primaryAuthFactorCount > 1 && !lastPasskeyRequired);
 
   // A recovery lands here with the method it added in the address; the address is cleaned once read.
   let recovered = $state(readRecoveredMethod(page.url));
@@ -447,6 +448,11 @@
         removingId={isRemoving ?? undefined}
         justAddedId={recovered?.passkeyId}
         canRemove={canRemovePasskey}
+        cannotRemoveReason={
+          lastPasskeyRequired
+            ? "You own a site and sign in through Nocturne Relay. Keep at least one passkey, so that you can sign in when Nocturne Relay is not available."
+            : undefined
+        }
         maxCredentials={maxPasskeys}
         readOnly={handedOff}
         onAdd={handleAddPasskey}
@@ -628,7 +634,7 @@
         <Input
           id="passkey-label"
           type="text"
-          placeholder="e.g. MacBook Touch ID"
+          placeholder="For example, MacBook Touch ID"
           bind:value={newPasskeyLabel}
         />
       </div>

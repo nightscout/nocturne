@@ -10,12 +10,14 @@ import {
   glucoseUnits,
 } from "#lib/stores/appearance-store.svelte.js";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
-import { getTemplateRun } from "#lib/api/report-template-run.remote.js";
+import { runCustomReportTemplate } from "#lib/api/generated/customReportTemplateRuns.generated.remote.js";
 
 vi.mock("#lib/api/generated/metadatas.generated.remote.js", () => ({
-  getV4ApiLimits: () => ({ current: { maxDateSpanDays: 366 } }),
+  getV4ApiLimits: () => remoteQuery(() => ({ maxDateSpanDays: 366 })),
 }));
-vi.mock("#lib/api/report-template-run.remote.js", () => ({ getTemplateRun: vi.fn() }));
+vi.mock("#lib/api/generated/customReportTemplateRuns.generated.remote.js", () => ({
+  runCustomReportTemplate: vi.fn(),
+}));
 
 const urlParams = vi.hoisted(() => ({
   preset: "custom",
@@ -48,7 +50,7 @@ type Row = {
 const USER = { subjectId: "0193b6a0-0000-7000-8000-0000000000c1", name: "Reader" };
 const READER = ["glucose.read", "reports.read"];
 
-let asked: Parameters<typeof getTemplateRun>[0][];
+let asked: Parameters<typeof runCustomReportTemplate>[0][];
 let rows: Row[];
 let timeZoneUnavailableReason: string | undefined;
 
@@ -150,10 +152,12 @@ beforeEach(() => {
   ];
   pageState.data = { user: USER, effectivePermissions: READER };
   applyPreferences({ glucoseUnits: "mg/dl" });
-  vi.mocked(getTemplateRun).mockImplementation(((input: Parameters<typeof getTemplateRun>[0]) => {
+  vi.mocked(runCustomReportTemplate).mockImplementation(((
+    input: Parameters<typeof runCustomReportTemplate>[0]
+  ) => {
     asked.push(input);
     return remoteQuery(run);
-  }) as unknown as typeof getTemplateRun);
+  }) as unknown as typeof runCustomReportTemplate);
 });
 
 afterEach(() => {
@@ -164,21 +168,23 @@ afterEach(() => {
 describe("the comparison page", () => {
   it("runs the comparison template over the periods it shows, with their names, in the viewer's unit", async () => {
     glucoseUnits.current = "mmol";
-    render(ComparisonReport, { today: "2026-09-28" });
+    await render(ComparisonReport, { today: "2026-09-28" });
 
     await cells("In range");
     expect(asked.at(-1)).toEqual({
-      template: "comparison",
+      id: "comparison",
       units: "mmol",
-      periods: {
-        a: { label: "Before", from: "2026-09-01", to: "2026-09-14" },
-        b: { label: "After", from: "2026-09-15", to: "2026-09-28" },
-      },
+      aFrom: "2026-09-01",
+      aTo: "2026-09-14",
+      aLabel: "Before",
+      bFrom: "2026-09-15",
+      bTo: "2026-09-28",
+      bLabel: "After",
     });
   });
 
   it("draws each figure for both periods, with minutes as durations and percentages changing in points", async () => {
-    render(ComparisonReport, { today: "2026-09-28" });
+    await render(ComparisonReport, { today: "2026-09-28" });
 
     const low = await cells("Time low per day");
     expect([low[1], low[2], low[4]]).toEqual(["0m", "1h 30m", "+1h 30m"]);
@@ -190,20 +196,20 @@ describe("the comparison page", () => {
   });
 
   it("writes the carb ratio in the viewer's format", async () => {
-    render(ComparisonReport, { today: "2026-09-28" });
+    await render(ComparisonReport, { today: "2026-09-28" });
     const ratio = await cells("Carb ratio");
     expect([ratio[1], ratio[2]]).toEqual(["1:7.0", "1:8.0"]);
   });
 
   it("writes the carb ratio and its change in units per 10 g when the viewer reads it so", async () => {
     carbRatioFormat.current = "U/10g";
-    render(ComparisonReport, { today: "2026-09-28" });
+    await render(ComparisonReport, { today: "2026-09-28" });
     const ratio = await cells("Carb ratio");
     expect([ratio[1], ratio[2], ratio[4]]).toEqual(["1.42 U/10 g", "1.25 U/10 g", "−0.17 U/10 g"]);
   });
 
   it("groups the figures under the report's headings", async () => {
-    render(ComparisonReport, { today: "2026-09-28" });
+    await render(ComparisonReport, { today: "2026-09-28" });
     for (const heading of [
       "Time in each range",
       "Overview",
@@ -215,7 +221,7 @@ describe("the comparison page", () => {
 
   it("names ADRR in the time zone note when the run has no time zone", async () => {
     timeZoneUnavailableReason = "NotConfigured";
-    render(ComparisonReport, { today: "2026-09-28" });
+    await render(ComparisonReport, { today: "2026-09-28" });
     await expect
       .element(page.getByText(/average daily risk range \(ADRR\) is not shown/))
       .toBeVisible();
@@ -223,7 +229,7 @@ describe("the comparison page", () => {
   });
 
   it("shows no time zone note when the run has one", async () => {
-    render(ComparisonReport, { today: "2026-09-28" });
+    await render(ComparisonReport, { today: "2026-09-28" });
     await cells("In range");
     await expect
       .element(page.getByText(/average daily risk range \(ADRR\) is not shown/))
@@ -231,7 +237,10 @@ describe("the comparison page", () => {
   });
 
   it("opens the same periods and names in the builder, from the header's menu", async () => {
-    render(ReportMenuHarness, { report: ComparisonReport, reportProps: { today: "2026-09-28" } });
+    await render(ReportMenuHarness, {
+      report: ComparisonReport,
+      reportProps: { today: "2026-09-28" },
+    });
     await page.getByRole("button", { name: "Report actions" }).click();
     await expect
       .element(page.getByRole("menuitem", { name: "Open as custom report" }))
@@ -249,7 +258,10 @@ describe("the comparison page", () => {
     { reader: "on a share or guest link", data: { user: null, effectivePermissions: READER } },
   ])("offers no builder to a reader $reader", async ({ data }) => {
     pageState.data = data;
-    render(ReportMenuHarness, { report: ComparisonReport, reportProps: { today: "2026-09-28" } });
+    await render(ReportMenuHarness, {
+      report: ComparisonReport,
+      reportProps: { today: "2026-09-28" },
+    });
     await cells("In range");
     await page.getByRole("button", { name: "Report actions" }).click();
     await expect.element(page.getByRole("menuitem", { name: "Print" })).toBeVisible();

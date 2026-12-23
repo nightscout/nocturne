@@ -1,12 +1,15 @@
 using FluentAssertions;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.Profiles.Resolvers;
 
@@ -79,6 +82,27 @@ public class ProfileVersionCacheTests : IDisposable
         another.ReadUncached();
         await another.GetVersionsAsync(_repo.Object, "Default", default);
         _repo.Verify(r => r.GetByProfileNameAsync("Default", default), Times.Exactly(3));
+    }
+
+    [Fact]
+    public async Task AReaderAfterAProfileSaveGetsTheSavedVersionThoughAnOlderReadIsStillRunning()
+    {
+        var shared = TestTenantCache.Create(_memoryCache);
+        var held = new TaskCompletionSource<IEnumerable<BasalSchedule>>();
+        _repo.Setup(r => r.GetByProfileNameAsync("Default", default)).Returns(held.Task);
+        var before = new ProfileVersionCache(shared).GetActiveAtAsync(_repo.Object, "Default", Day9, default);
+
+        _repo.Setup(r => r.GetByProfileNameAsync("Default", default)).ReturnsAsync([_second, _first]);
+        await new LegacyReadCacheInvalidation(shared, NullLogger<LegacyReadCacheInvalidation>.Instance)
+            .WrittenAsync([typeof(BasalSchedule)]);
+        var evaluation = await new ProfileVersionCache(shared)
+            .GetActiveAtAsync(_repo.Object, "Default", Day9, default).WaitAsync(Eventually.DefaultPatience);
+        held.SetResult([_first]);
+        await before;
+        var next = await new ProfileVersionCache(shared).GetActiveAtAsync(_repo.Object, "Default", Day9, default);
+
+        evaluation.Should().BeSameAs(_second);
+        next.Should().BeSameAs(_second);
     }
 
     [Fact]

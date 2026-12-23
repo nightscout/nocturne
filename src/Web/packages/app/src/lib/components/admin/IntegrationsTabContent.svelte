@@ -18,12 +18,15 @@
   import Bot from "@lucide/svelte/icons/bot";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import { toast } from "svelte-sonner";
-  import type { PlatformSettingsSummary } from "#lib/api/index.js";
+  import type {
+    PlatformSettingsSummary,
+    RelayDisconnectResponse,
+    RelayPlanCheckResponse,
+    RelayStatus,
+  } from "#lib/api/index.js";
+  import RelayCard from "./RelayCard.svelte";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { platformCategoryName } from "#lib/utils/platform-categories.js";
-
-  /** Fields that hold no secret, so their input shows what is typed. */
-  const PLAIN_FIELDS = new Set(["alertTemplateName", "alertTemplateLanguage"]);
 
   const TELEGRAM_SET_WEBHOOK =
     'curl "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" -d "url=https://<your-instance>/api/v4/webhooks/telegram" -d "secret_token=<WEBHOOK_SECRET_TOKEN>"';
@@ -32,10 +35,20 @@
     platforms,
     onSave,
     onDelete,
+    relay,
   }: {
     platforms: PlatformSettingsSummary[];
     onSave: (category: string, enabled: boolean, fields: Record<string, string>) => Promise<void>;
     onDelete: (category: string) => Promise<void>;
+    /** Omitted where the relay is not shown. */
+    relay?: {
+      status: RelayStatus | null;
+      onConnect: () => Promise<void>;
+      onCancel: () => Promise<void>;
+      onDisconnect: () => Promise<RelayDisconnectResponse>;
+      onSetSignIn: (on: boolean) => Promise<void>;
+      onCheck: () => Promise<RelayPlanCheckResponse>;
+    };
   } = $props();
 
   type PlatformState = {
@@ -49,7 +62,7 @@
 
   function shownValues(platform: PlatformSettingsSummary): Record<string, string> {
     return Object.fromEntries(
-      (platform.fields ?? []).map((field) => [field.name ?? "", field.defaultValue ?? ""])
+      (platform.fields ?? []).map((field) => [field.name ?? "", field.value ?? ""])
     );
   }
 
@@ -73,13 +86,10 @@
     state.fieldValues = { ...state.shownValues };
   }
 
-  /** A value left as the server showed it is sent blank, which keeps what is stored. */
+  /** A blank value can clear a field, so only what the reader changed is sent. */
   function editedValues(state: PlatformState): Record<string, string> {
     return Object.fromEntries(
-      Object.entries(state.fieldValues).map(([key, value]) => [
-        key,
-        value === state.shownValues[key] ? "" : value,
-      ])
+      Object.entries(state.fieldValues).filter(([key, value]) => value !== state.shownValues[key])
     );
   }
 
@@ -151,6 +161,16 @@
 
 <Tabs.Content value="integrations">
   <div class="space-y-4">
+    {#if relay}
+      <RelayCard
+        status={relay.status}
+        onConnect={relay.onConnect}
+        onCancel={relay.onCancel}
+        onDisconnect={relay.onDisconnect}
+        onSetSignIn={relay.onSetSignIn}
+        onCheck={relay.onCheck}
+      />
+    {/if}
     {#each platforms as platform (platform.category)}
       {@const category = platform.category ?? ""}
       {@const state = states[category]}
@@ -217,10 +237,10 @@
                   <p>
                     To send alerts after that time, create a utility template in WhatsApp Manager
                     and get approval for it. Its body has three variables: <code>{"{{1}}"}</code> is
-                    the person, <code>{"{{2}}"}</code> is the alert name and <code>{"{{3}}"}</code>
-                    is the glucose reading. Add one quick reply button, for example Acknowledge. Then
-                    enter the template name and language here. If you do not enter a language, the bot
-                    uses <code>en</code>.
+                    the person, <code>{"{{2}}"}</code> is the alert name and
+                    <code>{"{{3}}"}</code> is the glucose reading. Add one quick reply button, for
+                    example Acknowledge. Then enter the template name and language here. If you do
+                    not enter a language, the bot uses <code>en</code>.
                   </p>
                   <p>
                     Meta charges for each template message. If you do not set a template, these
@@ -242,16 +262,21 @@
                 </div>
                 <Input
                   id="field-{category}-{name}"
-                  type={(category === "google-health" && name !== "clientSecret") ||
-                  PLAIN_FIELDS.has(name)
-                    ? "text"
-                    : "password"}
+                  type={field.plain ? "text" : "password"}
                   autocomplete="off"
-                  placeholder={fieldConfigured ? "Leave blank to keep current value" : "Not set"}
+                  placeholder={
+                    fieldConfigured && !field.plain
+                      ? "Leave blank to keep current value"
+                      : fieldConfigured && !field.value
+                        ? "The saved value cannot be read. Enter it again."
+                        : "Not set"
+                  }
                   bind:value={state.fieldValues[name]}
-                  aria-describedby={category === "google-health" && name === "redirectUri"
-                    ? "google-health-callback-help"
-                    : undefined}
+                  aria-describedby={
+                    category === "google-health" && name === "redirectUri"
+                      ? "google-health-callback-help"
+                      : undefined
+                  }
                 />
               </div>
             {/each}

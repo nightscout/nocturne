@@ -14,6 +14,7 @@ using Nocturne.Connectors.Tandem.Configurations;
 using Nocturne.Connectors.Tandem.Services;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Connectors;
 using Xunit;
 using Nocturne.Tests.Shared.Connectors;
 
@@ -40,8 +41,9 @@ public class TandemAuthTokenProviderRetryTests
         handler.LoginCalls.Should().Be(2, "a transport failure is worth exactly one more attempt");
     }
 
+    /// <summary>Unverified: no recorded Tandem answer to a wrong password is known.</summary>
     [Fact]
-    public async Task GetValidTokenAsync_DoesNotRetry_WhenTandemRejectsTheCredentialsWith401()
+    public async Task GetValidTokenAsync_DoesNotRetry_WhenTandemRejectsTheCredentialsWith401_Unverified()
     {
         var handler = new TandemLoginHandler { LoginStatus = HttpStatusCode.Unauthorized };
 
@@ -52,17 +54,18 @@ public class TandemAuthTokenProviderRetryTests
     }
 
     /// <summary>
-    ///     Tandem's own bad-credentials answer: HTTP 200 carrying a non-SUCCESS status in the body.
+    ///     Unverified: that a 200 with a status other than SUCCESS is how Tandem refuses a password is
+    ///     read off the check an open-source client makes, and the status here is invented.
     /// </summary>
     [Fact]
-    public async Task GetValidTokenAsync_DoesNotRetry_WhenLoginStatusIsNotSuccess()
+    public async Task GetValidTokenAsync_DoesNotRetry_WhenLoginStatusIsNotSuccess_Unverified()
     {
         var handler = new TandemLoginHandler { LoginBodyStatus = "INVALID_CREDENTIALS" };
 
         var token = await AuthenticateAsync(handler);
 
         token.Should().BeNull();
-        handler.LoginCalls.Should().Be(1, "a non-SUCCESS login body is a rejected credential");
+        handler.LoginCalls.Should().Be(1, "a non-SUCCESS login body is final");
     }
 
     /// <summary>
@@ -159,29 +162,26 @@ public class TandemAuthTokenProviderRetryTests
     }
 
     /// <summary>
-    ///     A sync that could not sign in tells the tenant what the provider learned about why, rather
-    ///     than a bare "Authentication failed".
+    ///     A sync that could not sign in tells the tenant what the provider learned about why.
     /// </summary>
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized)]
     [InlineData(HttpStatusCode.Forbidden)]
-    public async Task Sync_LoginRefused_ReportsTheProvidersSignInReason(HttpStatusCode refusal)
+    public async Task Sync_LoginRefused_ReportsTheProvidersSignInReason_Unverified(HttpStatusCode refusal)
     {
         var result = await SyncAsync(new TandemLoginHandler { LoginStatus = refusal });
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Contain("did not accept this sign-in");
-        result.Errors.Should().ContainSingle().Which.Should().Contain("did not accept this sign-in");
+        result.Reason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
     }
 
     [Fact]
-    public async Task Sync_LoginBodyIsNotSuccess_ReportsTheProvidersSignInReason()
+    public async Task Sync_LoginBodyIsNotSuccess_ReportsTheProvidersSignInReason_Unverified()
     {
         var result = await SyncAsync(new TandemLoginHandler { LoginBodyStatus = "INVALID_CREDENTIALS" });
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Contain("did not accept this sign-in");
-        result.Errors.Should().ContainSingle().Which.Should().Contain("did not accept this sign-in");
+        result.Reason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
     }
 
     [Fact]
@@ -190,7 +190,7 @@ public class TandemAuthTokenProviderRetryTests
         var result = await SyncAsync(new TandemLoginHandler { LoginBodyStatus = null });
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Contain("usually temporary").And.NotContain("did not accept this sign-in");
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
     }
 
     [Fact]
@@ -199,7 +199,7 @@ public class TandemAuthTokenProviderRetryTests
         var result = await SyncAsync(new TandemLoginHandler { LoginStatus = HttpStatusCode.ServiceUnavailable });
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Contain("usually temporary").And.NotContain("did not accept this sign-in");
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
     }
 
     private static async Task<SyncResult> SyncAsync(TandemLoginHandler handler)
@@ -211,7 +211,7 @@ public class TandemAuthTokenProviderRetryTests
             new ConnectorServerResolver<TandemConnectorConfiguration>(null, null, null),
             NullLogger<TandemConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
-            provider);
+            provider, timeProvider: TimeProvider.System);
 
         return await service.SyncDataAsync(new SyncRequest(), SignInConfig(3), CancellationToken.None);
     }

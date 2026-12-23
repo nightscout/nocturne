@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseTypeScript } from "../test-utils/source-parse";
+import { codeRoots, forEachCodeNode } from "../test-utils/source-parse";
 import { sourceFiles } from "../test-utils/source-files";
 import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
 import { directives, extractable } from "../test-utils/wuchale-extract";
@@ -21,29 +21,31 @@ import ts from "typescript";
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
 
 function extractedStrings(node: ts.Node, file: ts.SourceFile): string[] {
-  if (ts.isFunctionLike(node) || ts.isClassLike(node) || ts.isTypeNode(node)) return [];
-  if (directives(node, file).includes("@wc-ignore")) return [];
-
-  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
-    return extractable(node.text, false) ? [node.text] : [];
-  }
-
-  if (ts.isTemplateExpression(node)) {
-    const text =
-      node.head.text + node.templateSpans.map((span) => `{0}${span.literal.text}`).join("");
-    return extractable(text, node.head.text === "") ? [node.getText()] : [];
-  }
-
   const found: string[] = [];
-  ts.forEachChild(node, (child) => {
-    found.push(...extractedStrings(child, file));
+
+  forEachCodeNode([{ node, file, origin: 0 }], (each) => {
+    if (ts.isFunctionLike(each) || ts.isClassLike(each) || ts.isTypeNode(each)) return false;
+    if (directives(each, file).includes("@wc-ignore")) return false;
+
+    if (ts.isStringLiteral(each) || ts.isNoSubstitutionTemplateLiteral(each)) {
+      if (extractable(each.text, false)) found.push(each.text);
+      return false;
+    }
+
+    if (ts.isTemplateExpression(each)) {
+      const text =
+        each.head.text + each.templateSpans.map((span) => `{0}${span.literal.text}`).join("");
+      if (extractable(text, each.head.text === "")) found.push(each.getText());
+      return false;
+    }
   });
+
   return found;
 }
 
 function offences(source: string, fileName = "module.svelte.ts"): string[] {
   if (/@wc-ignore-file\b/.test(source)) return [];
-  const file = parseTypeScript(fileName, source);
+  const [{ file }] = codeRoots(fileName, source);
 
   const exportedNames = new Set(
     file.statements

@@ -144,6 +144,9 @@ public class FoodsController : ControllerBase, IWriteScopedController
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<Food>> CreateFood([FromBody] Food food, CancellationToken ct = default)
     {
+        if (await RejectNullQuickPickItemAsync(food, ct) is { } rejected)
+            return rejected;
+
         try
         {
             var created = await _foodService.CreateNativeFoodAsync(food, ct);
@@ -167,6 +170,9 @@ public class FoodsController : ControllerBase, IWriteScopedController
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<Food>> UpdateFood(string foodId, [FromBody] Food food, CancellationToken ct = default)
     {
+        if (await RejectNullQuickPickItemAsync(food, ct) is { } rejected)
+            return rejected;
+
         try
         {
             var updated = await _foodService.UpdateFoodAsync(foodId, food, FoodWriteMode.Native, ct);
@@ -177,6 +183,13 @@ public class FoodsController : ControllerBase, IWriteScopedController
             return NameRequired(ex);
         }
     }
+
+    /// <summary>
+    /// Checked here and not in <see cref="Validators.V4.FoodValidator"/>: the v1 food update binds the same type,
+    /// and it stores a null item as sent.
+    /// </summary>
+    private async Task<ObjectResult?> RejectNullQuickPickItemAsync(Food food, CancellationToken ct) =>
+        food.Foods is { } items ? await this.ValidateEachAsync(items, "Quick pick item", ct) : null;
 
     private ActionResult NameRequired(FoodNameRequiredException ex) =>
         this.BadRequestProblem(ex.Message);

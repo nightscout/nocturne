@@ -1,3 +1,5 @@
+using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
@@ -45,7 +47,26 @@ public interface IBulkUpsertRepository<TRecord>
     /// </returns>
     Task<BulkWrite<TRecord>> BulkUpsertAsync(
         IEnumerable<TRecord> records, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// As <see cref="BulkUpsertAsync"/>, once the live rows of <paramref name="replaced"/> are soft-deleted in
+    /// the same transaction, so a record may take a sync key one of them holds, and a refused write leaves
+    /// them live. The delete is the system's, so a later upload may write the rows again, but for those
+    /// <see cref="ReplacedRecords.AsWriter"/> names.
+    /// </summary>
+    /// <inheritdoc cref="BulkUpsertAsync" path="/returns"/>
+    Task<BulkWrite<TRecord>> BulkUpsertReplacingAsync(
+        IEnumerable<TRecord> records, IReadOnlyList<ReplacedRecords> replaced, WriteOrigin origin, CancellationToken ct = default);
 }
+
+/// <summary>
+/// The live rows stored under <paramref name="LegacyIds"/> that a write takes the place of
+/// (<see cref="IBulkUpsertRepository{TRecord}.BulkUpsertReplacingAsync"/>), deleted for <paramref name="Reason"/>.
+/// </summary>
+/// <param name="WithCopies">Whether the copies deduplication linked the rows to go with them, or one is promoted.</param>
+/// <param name="AsWriter">Whether the delete is attributed to the scope's writer, so a user's stops a re-sync of the rows.</param>
+/// <param name="Kept">The ids of rows the delete leaves, even as copies of the rows it takes.</param>
+public sealed record ReplacedRecords(string[] LegacyIds, string Reason, bool WithCopies, bool AsWriter, IReadOnlyCollection<Guid> Kept);
 
 /// <summary>
 /// One record's outcome from <see cref="ILegacyKeyedRepository{TRecord}.BulkUpsertByLegacyIdAsync"/>:
@@ -215,11 +236,8 @@ public interface ILegacyKeyedRepository<TRecord>
     Task<IEnumerable<LegacyCorrelation>> GetCorrelationIdsByLegacyIdAsync(
         IEnumerable<string> legacyIds, CancellationToken ct = default);
 
-    /// <summary>
-    /// The ids among <paramref name="legacyIds"/> a re-upload would find held, from any source: by a
-    /// live record, or by one the user deleted.
-    /// </summary>
-    Task<IReadOnlySet<string>> GetHeldLegacyIdsAsync(
+    /// <inheritdoc cref="IFingerprintedLegacyKeys.GetHeldLegacyIdsAsync"/>
+    Task<HeldLegacyIds> GetHeldLegacyIdsAsync(
         IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
 
     /// <summary>The ids among <paramref name="legacyIds"/> a deleted row is stored under, whoever deleted it.</summary>
@@ -236,9 +254,9 @@ public interface ILegacyKeyedRepository<TRecord>
 
     /// <summary>
     /// The ids among <paramref name="legacyIds"/> held, as <see cref="GetHeldLegacyIdsAsync"/> holds
-    /// them, by a record Nightscout write-back may have sent upstream: one written by a live write at
-    /// least once, and whose <see cref="IV4Record.DataSource"/> is not <paramref name="skippedSource"/>,
-    /// the source write-back skips. A record only ever written by an import (a Nightscout migration,
+    /// them, by a record Nightscout write-back may have sent upstream: one that keeps what was sent, or,
+    /// from before that was kept, one written live whose <see cref="IV4Record.DataSource"/> is not
+    /// <paramref name="skippedSource"/>. A record only ever written by an import (a Nightscout migration,
     /// a connector's initial backfill) was never offered to write-back. A live record governs over
     /// the user's deletion of the same id, and the latest of several deletions governs over the rest.
     /// </summary>
@@ -251,7 +269,7 @@ public interface ILegacyKeyedRepository<TRecord>
     /// <see cref="AdoptOwnIdsAsync"/>, which may then give each record that id. An id a live record
     /// already carries as its legacy id is left out, as <see cref="AdoptOwnIdsAsync"/> leaves it.
     /// </summary>
-    /// <param name="skippedSource">The source write-back skips, as in <see cref="GetLegacyIdsWriteBackMaySendAsync"/>.</param>
+    /// <param name="skippedSource">The source whose rows that keep nothing were never sent, as in <see cref="GetLegacyIdsWriteBackMaySendAsync"/>.</param>
     Task<IEnumerable<UnkeyedOwnId>> FindUnkeyedOwnIdsAsync(
         IReadOnlyCollection<string> ids, string skippedSource, CancellationToken ct = default);
 

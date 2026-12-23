@@ -70,7 +70,7 @@ public class GlookoProfileIdsTests
     public void The_v3_and_ssv2_paths_give_one_id_for_one_pump_and_snapshot(string pump)
     {
         var v3 = V3.TransformDeviceSettingsToProfiles(V3Response(PumpA, PumpB), bareKeyOwner: PumpA)
-            .Single(p => p.Id.Contains(pump) || (pump == PumpA && !p.Id.Contains(PumpB)));
+            .Single(p => p.Id is { } id && (id.Contains(pump) || (pump == PumpA && !id.Contains(PumpB))));
         var ssv2 = Ssv2.TransformSettingsToProfile([Ssv2Snapshot(pump)], bareKeyOwner: PumpA)!;
 
         ssv2.Id.Should().Be(v3.Id);

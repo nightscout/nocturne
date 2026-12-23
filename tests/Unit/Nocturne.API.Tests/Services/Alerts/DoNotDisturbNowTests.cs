@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Services.Alerts;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models.Alerts;
@@ -194,7 +195,7 @@ public class DoNotDisturbNowTests
 
         logger.Verify(l => l.Log(
             LogLevel.Warning, It.IsAny<EventId>(),
-            It.Is<It.IsAnyType>((message, _) => message.ToString()!.Contains("timezone")),
+            It.Is<It.IsAnyType>((message, _) => LoggedState.Text(message).Contains("timezone")),
             It.IsAny<InvalidOperationException>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
     }
 

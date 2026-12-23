@@ -77,13 +77,14 @@ public class StateSpanWriteBackEchoIntegrationTests(ApiIntegrationTestFixture fi
         var sink = new NightscoutTreatmentWriteBackSink(
             new HttpClient(upstream, disposeHandler: false),
             loader.Object,
-            new NightscoutCircuitBreaker(),
+            new NightscoutCircuitBreaker(TimeProvider.System),
             Mock.Of<ITenantAccessor>(),
             scope.ServiceProvider.GetRequiredService<IWriteBackSentRecords>(),
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 
         var service = ActivatorUtilities.CreateInstance<TreatmentService>(scope.ServiceProvider, (IDataEventSink<Treatment>)sink);
-        var publisher = ActivatorUtilities.CreateInstance<TreatmentPublisher>(scope.ServiceProvider, (ITreatmentService)service);
+        var publisher = ConnectorStoreFailures<ITreatmentPublisher>.Over(
+            ActivatorUtilities.CreateInstance<TreatmentPublisher>(scope.ServiceProvider, (ITreatmentService)service));
         return await act(service, publisher);
     }
 
@@ -241,8 +242,8 @@ public class StateSpanWriteBackEchoIntegrationTests(ApiIntegrationTestFixture fi
 
     /// <summary>
     /// Earlier write-backs sent a span's treatment under the id a v1 read serves it by, whatever its
-    /// key: its own uuid's 24-hex prefix, and up to v0.2.3 the full uuid, with no identifier. Such a
-    /// copy, still upstream, lands on its span as its echo.
+    /// key: its own uuid's 24-hex prefix, and up to v0.2.3 the full uuid, with no identifier. They kept
+    /// nothing of what they sent. Such a copy, still upstream, lands on its span as its echo.
     /// </summary>
     [Theory]
     [MemberData(nameof(SpanCategoriesAndOwnIdForms))]
@@ -250,6 +251,7 @@ public class StateSpanWriteBackEchoIntegrationTests(ApiIntegrationTestFixture fi
     {
         var slot = UniqueSlot();
         var (upstream, _) = await WriteBackAsync(eventType, "other", slot);
+        await ForgetWhatWasSentAsync(slot);
         var before = await TheLiveSpanAsync(eventType, slot);
         var copy = Upload(eventType, form == "prefix" ? ServedId(before) : before.Id.ToString(), slot, duration: 60);
         copy.DataSource = DataSources.NightscoutConnector;
@@ -325,17 +327,51 @@ public class StateSpanWriteBackEchoIntegrationTests(ApiIntegrationTestFixture fi
             .Which.EndTimestamp.Should().Be(slot.AddMinutes(45).UtcDateTime);
     }
 
+    /// <summary>Leaves the spans starting at <paramref name="slot"/> as a send made before fingerprints were kept did.</summary>
+    private async Task ForgetWhatWasSentAsync(DateTimeOffset slot)
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        await db.StateSpans.Where(s => s.StartTimestamp == slot.UtcDateTime)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.WriteBackSentFingerprint, (string?)null));
+    }
+
     /// <summary>
-    /// An edit made upstream to a written-back copy keeps its identifier, so the copy still names a
-    /// span a live write touched. With no record of what write-back sent, it cannot be told from an
-    /// echo and is dropped as one: the span keeps what Nocturne holds, and nothing is stored twice.
+    /// An edit made upstream to a written-back copy lands on the span, which keeps its own source, and the
+    /// next pull of it is an echo.
     /// </summary>
     [Theory]
     [MemberData(nameof(SpanCategories))]
-    public async Task AnUpstreamEditOfAWrittenBackSpan_IsDroppedAsAnEcho(string eventType)
+    public async Task AnUpstreamEditOfAWrittenBackSpan_LandsOnIt_AndTheNextPullIsAnEcho(string eventType)
     {
         var slot = UniqueSlot();
         var (upstream, _) = await WriteBackAsync(eventType, "uuid", slot);
+        var before = await TheLiveSpanAsync(eventType, slot);
+        upstream.Documents.Single().Document["duration"] = 90;
+
+        await PullAsync(upstream);
+
+        var edited = (await SpansAsync(eventType, slot)).Should().ContainSingle().Subject;
+        edited.Id.Should().Be(before.Id);
+        edited.Source.Should().Be(before.Source);
+        edited.EndTimestamp.Should().Be(slot.AddMinutes(90).UtcDateTime);
+
+        await PullAsync(upstream);
+
+        (await SpansAsync(eventType, slot)).Should().ContainSingle().Which.Should().BeEquivalentTo(edited);
+    }
+
+    /// <summary>
+    /// A span written back before fingerprints were kept has no record of what was sent, so an edit made
+    /// upstream cannot be told from an echo and is dropped as one: the span keeps what Nocturne holds, and
+    /// nothing is stored twice.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(SpanCategories))]
+    public async Task AnUpstreamEditOfASpanWrittenBackBeforeFingerprintsWereKept_IsDroppedAsAnEcho(string eventType)
+    {
+        var slot = UniqueSlot();
+        var (upstream, _) = await WriteBackAsync(eventType, "uuid", slot);
+        await ForgetWhatWasSentAsync(slot);
         var before = await TheLiveSpanAsync(eventType, slot);
         upstream.Documents.Single().Document["duration"] = 90;
 

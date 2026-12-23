@@ -29,10 +29,7 @@
     listInvites,
     revokeInvite,
     removeMember,
-    setMemberRoles,
-    setMemberPermissions,
-    setMemberLimitTo24Hours,
-    setMemberAccessEnd,
+    updateMember,
     getTeamAccess,
     getTeamStaffBlocks,
     stopTeamAccess,
@@ -57,6 +54,7 @@
   import SettingsLinkCard from "#lib/components/settings/SettingsLinkCard.svelte";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
+  import { giveAccessProblemMessages } from "#lib/teams/problem-messages.svelte.js";
   import { MemberReasonKind } from "@nocturne/api-client";
   import { plural } from "#lib/utils/plural.js";
 
@@ -131,8 +129,7 @@
   const memberProblemMessages: ProblemCodeMessages = {
     member_access_from_team:
       "This member has access only through a team. To change it, stop the team's access to this site.",
-    caller_access_from_team:
-      "You have access to this site only through a team, so you cannot give access to anyone.",
+    ...giveAccessProblemMessages(),
     membership_request_own:
       "You cannot approve your own request. Ask another member to approve it.",
   };
@@ -166,28 +163,18 @@
   async function saveMemberChanges(memberId: string, changes: MemberChanges) {
     isSavingMember = true;
     memberSaveError = null;
-    const { access, limitTo24Hours, accessEndsAt } = changes;
+    const { roleIds, permissions, limitTo24Hours, accessEndsAt } = changes;
     try {
-      if (accessEndsAt === null) {
-        await setMemberAccessEnd({ id: memberId, request: { accessEndsAt } });
-      }
-      await Promise.all([
-        ...(access
-          ? [
-              setMemberRoles({ id: memberId, request: { roleIds: access.roleIds } }),
-              setMemberPermissions({
-                id: memberId,
-                request: { directPermissions: access.permissions },
-              }),
-            ]
-          : []),
-        ...(limitTo24Hours !== undefined
-          ? [setMemberLimitTo24Hours({ id: memberId, request: { limitTo24Hours } })]
-          : []),
-      ]);
-      if (typeof accessEndsAt === "string") {
-        await setMemberAccessEnd({ id: memberId, request: { accessEndsAt } });
-      }
+      await updateMember({
+        id: memberId,
+        request: {
+          roleIds,
+          directPermissions: permissions,
+          limitTo24Hours,
+          accessEndsAt: accessEndsAt ?? undefined,
+          clearAccessEnd: accessEndsAt === null,
+        },
+      });
       message.success("Member updated successfully.", { wash: true });
       expandedMember = null;
     } catch (e) {
@@ -331,7 +318,7 @@
                 {member}
                 roles={allRoles}
                 canEditRoles={canEditMemberRoles}
-                canManage={true}
+                canManage={canEditMemberRoles}
                 canViewHistory={canViewMemberHistory}
                 canSeeRecoveryEmail={canEditMemberRoles}
                 currentSubjectId={page.data.user?.subjectId}
@@ -470,7 +457,14 @@
     />
   {/if}
 
-  {#if !canInvite && !canManageMembers && !canManageSharing && !canManageRoles && !canCreateGuestLinks && !canViewAudit}
+  {#if
+    !canInvite &&
+    !canManageMembers &&
+    !canManageSharing &&
+    !canManageRoles &&
+    !canCreateGuestLinks &&
+    !canViewAudit
+  }
     <Card.Root>
       <Card.Content class="flex flex-col items-center justify-center py-12 text-center">
         <div

@@ -122,6 +122,17 @@ public class ConnectorFoodEntry
     [JsonPropertyName("energy")]
     public decimal Energy { get; set; }
 
+    /// <summary>Dietary fibre in grams for the consumed serving, or null when the source did not report it</summary>
+    [JsonPropertyName("fiber")]
+    public decimal? Fiber { get; set; }
+
+    /// <summary>
+    /// Every nutrient the source reported for the consumed serving, as it named and measured them, or null
+    /// when it reported none beyond the fields above.
+    /// </summary>
+    [JsonPropertyName("nutrients")]
+    public List<FoodNutrient>? Nutrients { get; set; }
+
     [JsonPropertyName("servings")]
     public decimal Servings { get; set; }
 
@@ -132,6 +143,10 @@ public class ConnectorFoodEntry
     /// <summary>Current matching/resolution status of this entry</summary>
     [JsonPropertyName("status")]
     public ConnectorFoodEntryStatus Status { get; set; } = ConnectorFoodEntryStatus.Pending;
+
+    /// <summary>The carb intake the entry is a food line of, while <see cref="Status"/> is Matched; null otherwise or when not recorded</summary>
+    [JsonPropertyName("matchedCarbIntakeId")]
+    public Guid? MatchedCarbIntakeId { get; set; }
 
     /// <summary>When the entry was matched or marked as standalone/deleted</summary>
     [JsonPropertyName("resolvedAt")]
@@ -188,6 +203,14 @@ public class ConnectorFoodEntryImport
     [JsonPropertyName("energy")]
     public decimal Energy { get; set; }
 
+    /// <summary>Dietary fibre in grams for the consumed serving, or null when the source did not report it</summary>
+    [JsonPropertyName("fiber")]
+    public decimal? Fiber { get; set; }
+
+    /// <summary>Every nutrient the source reported for the consumed serving (<see cref="ConnectorFoodEntry.Nutrients"/>)</summary>
+    [JsonPropertyName("nutrients")]
+    public List<FoodNutrient>? Nutrients { get; set; }
+
     [JsonPropertyName("servings")]
     public decimal Servings { get; set; }
 
@@ -204,6 +227,21 @@ public class ConnectorFoodEntryImport
     /// </summary>
     [JsonPropertyName("isTimeInferred")]
     public bool IsTimeInferred { get; set; }
+
+    /// <summary>
+    /// The meal name stored for the entry, when <see cref="ConsumedAt"/> was inferred from it because the
+    /// source gave neither a time nor a meal name this time. The time then overwrites the stored one while the
+    /// entry still holds this name. The source did not send it, so it is never written as a <see cref="MealName"/>.
+    /// </summary>
+    [JsonIgnore]
+    public string? StoredMealName { get; set; }
+
+    /// <summary>
+    /// Whether the import corrects the time of an entry already stored, after a change to the time zone history. It
+    /// tells of no new meal, so it raises no match suggestion.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsRecorrection { get; set; }
 
     /// <summary>
     /// Optional food details for upsert/deduplication of the food item in the Nocturne food database.
@@ -256,4 +294,19 @@ public class ConnectorFoodImport
     /// <summary>Unit of measurement for the portion (e.g., "g", "ml", "oz")</summary>
     [JsonPropertyName("unit")]
     public string? Unit { get; set; }
+}
+
+/// <summary>One nutrient amount a connector reported for a food entry.</summary>
+public class FoodNutrient
+{
+    /// <summary>The source's name for the nutrient, as sent (Google Health: <c>DIETARY_FIBER</c>, <c>SODIUM</c>, ...).</summary>
+    [JsonPropertyName("nutrient")]
+    public string Nutrient { get; set; } = string.Empty;
+
+    [JsonPropertyName("amount")]
+    public decimal Amount { get; set; }
+
+    /// <summary>The unit of <see cref="Amount"/>: <c>g</c> for a mass, <c>kcal</c> for an energy.</summary>
+    [JsonPropertyName("unit")]
+    public string Unit { get; set; } = string.Empty;
 }

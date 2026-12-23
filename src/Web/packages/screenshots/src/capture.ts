@@ -1,4 +1,4 @@
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import {
 	chromium,
@@ -10,7 +10,7 @@ import {
 } from '@playwright/test';
 import sharp from 'sharp';
 import { definitions } from './manifest.js';
-import { stringField } from './json.js';
+import { isRecord, stringField } from './json.js';
 import { imagesDir, manifestPath } from './paths.js';
 import { embeds, references, report } from './report.js';
 import type {
@@ -18,6 +18,7 @@ import type {
 	ArrangeRequest,
 	Manifest,
 	ManifestAnchor,
+	ManifestEntry,
 	ManifestVariant,
 	Scenario,
 	ScreenshotDefinition,
@@ -34,6 +35,7 @@ const TIMEZONE = 'Australia/Sydney';
 const DEVICE_SCALE_FACTOR = 2;
 const VIEWPORTS: Record<Viewport, { width: number; height: number }> = {
 	desktop: { width: 1440, height: 900 },
+	'desktop-tall': { width: 1440, height: 1300 },
 	mobile: { width: 390, height: 844 },
 };
 
@@ -43,7 +45,7 @@ const MODE_STORAGE_KEY = 'mode-watcher-mode';
 const COACH_DISABLED_KEY = 'nocturne:coach-marks-disabled';
 
 const SCENARIO_SEEDS: Record<Scenario, { sampleData: boolean; sampleDataDays: number }> = {
-	patient: { sampleData: true, sampleDataDays: 7 },
+	patient: { sampleData: true, sampleDataDays: 30 },
 	'first-run': { sampleData: false, sampleDataDays: 0 },
 };
 
@@ -80,10 +82,21 @@ interface Box {
 
 interface DevTenant {
 	id: string;
+	slug: string;
 	url: string;
 	loginLink: string;
 	accessToken: string;
+	/** When `accessToken` was issued, in Unix milliseconds. */
+	issuedAt: number;
 }
+
+const OWNER_USERNAME = 'dev';
+
+/**
+ * Seeded access tokens live for 15 minutes and a full run takes longer, so a token this old is
+ * replaced before the next entry calls the API with it.
+ */
+const TOKEN_RENEW_AFTER_MS = 10 * 60 * 1000;
 
 /** Each remote call still outstanding on a page, with when it was sent. */
 const remoteCallsInFlight = new WeakMap<Page, Map<Request, number>>();
@@ -123,13 +136,14 @@ function validate(candidates: ScreenshotDefinition[]): string[] {
 
 async function seedTenant(scenario: Scenario, runStart: Date): Promise<DevTenant> {
 	const seed = SCENARIO_SEEDS[scenario];
+	const slug = `docs-${runStart.getTime()}-${scenario}`;
 	const response = await fetch(`${API_URL}/api/v4/dev-only/admin/seed-tenant`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({
-			slug: `docs-${runStart.getTime()}-${scenario}`,
+			slug,
 			displayName: 'Nocturne documentation',
-			ownerUsername: 'dev',
+			ownerUsername: OWNER_USERNAME,
 			...seed,
 		}),
 	});
@@ -150,7 +164,60 @@ async function seedTenant(scenario: Scenario, runStart: Date): Promise<DevTenant
 			`seed-tenant returned no tenantId/url/loginLink/accessToken for scenario "${scenario}"`,
 		);
 	}
-	return { id, url, loginLink, accessToken };
+	const tenant = { id, slug, url, loginLink, accessToken, issuedAt: Date.now() };
+	await settleOwner(tenant, runStart);
+	return tenant;
+}
+
+/** Signs the seeded owner in again through the dev-only login once its token nears expiry. */
+async function renewToken(tenant: DevTenant): Promise<void> {
+	if (Date.now() - tenant.issuedAt < TOKEN_RENEW_AFTER_MS) return;
+	const response = await fetch(`${API_URL}/api/v4/dev-only/auth/login`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ tenant: tenant.slug, username: OWNER_USERNAME }),
+	});
+	if (!response.ok) {
+		throw new Error(`renewing the token for ${tenant.slug} failed: ${response.status} ${await response.text()}`);
+	}
+	const accessToken = stringField(await response.json(), 'accessToken');
+	if (!accessToken) throw new Error(`dev login for ${tenant.slug} returned no accessToken`);
+	tenant.accessToken = accessToken;
+	tenant.issuedAt = Date.now();
+}
+
+/** Calls the API as the seeded owner, the way {@link arrangeContext} does for an entry. */
+async function asOwner(tenant: DevTenant, method: string, path: string, body?: unknown): Promise<void> {
+	const response = await fetch(`${API_URL}${path}`, {
+		method,
+		headers: {
+			Authorization: `Bearer ${tenant.accessToken}`,
+			'X-Forwarded-Host': new URL(tenant.url).host,
+			...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+		},
+		...(body === undefined ? {} : { body: JSON.stringify(body) }),
+	});
+	if (!response.ok) {
+		throw new Error(`${method} ${path} failed: ${response.status} ${await response.text()}`);
+	}
+}
+
+/**
+ * Puts the seeded owner in the state of someone who has used Nocturne for a while, so the shell's
+ * nudges for a new account stay out of every capture:
+ *
+ * - Recovery codes, so the owner has a second way to sign in and the backup sign-in banner, which
+ *   asks for one, does not show.
+ * - The year in review announcement marked as seen. It opens a dialog from December until the
+ *   review closes, which the coach mark kill switch does not reach. Opening in January it is the
+ *   year before's, so both years are marked.
+ */
+async function settleOwner(tenant: DevTenant, runStart: Date): Promise<void> {
+	await asOwner(tenant, 'POST', '/api/auth/passkey/recovery/regenerate');
+	const year = runStart.getFullYear();
+	for (const key of [`wrapped.announce.${year}`, `wrapped.announce.${year - 1}`]) {
+		await asOwner(tenant, 'PATCH', `/api/v4/coach-marks/${key}`, { status: 'dismissed' });
+	}
 }
 
 /**
@@ -274,7 +341,8 @@ function unsettled(dark: boolean): string[] {
 	// so inside one it is a steady state rather than a load in progress.
 	const skeletons = document.querySelectorAll('.animate-pulse:not([data-slot=glucose-value-indicator] *)').length;
 	if (skeletons > 0) reasons.push(`${skeletons} skeleton placeholders`);
-	const spinners = document.querySelectorAll('.animate-spin').length;
+	// A setup box waits for an app's first upload until it arrives, which on a seeded site is never.
+	const spinners = document.querySelectorAll('.animate-spin:not([data-waiting-for-data] *)').length;
 	if (spinners > 0) reasons.push(`${spinners} spinners`);
 	if (/\bLoading\b/.test(document.body.innerText)) reasons.push('"Loading" still on screen');
 	if (/\bFailed to load\b/.test(document.body.innerText)) reasons.push('a load error on screen');
@@ -284,6 +352,23 @@ function unsettled(dark: boolean): string[] {
 	if ([...marks].some((mark) => mark.checkVisibility())) {
 		reasons.push('coach mark on screen');
 	}
+	// A watercolour artwork's canvas is blank until its still or first frame lands. Copying it onto
+	// a scratch canvas reads its pixels without taking a context of its own, which would lock it to
+	// one kind and break the player.
+	const sample = document.createElement('canvas');
+	sample.width = sample.height = 16;
+	const pen = sample.getContext('2d', { willReadFrequently: true });
+	const blank = [...document.querySelectorAll<HTMLCanvasElement>('.nwc-frame canvas')].filter((canvas) => {
+		const box = canvas.getBoundingClientRect();
+		const onScreen = box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth;
+		if (!pen || !onScreen || !canvas.checkVisibility() || canvas.width < 2) return false;
+		pen.clearRect(0, 0, 16, 16);
+		pen.drawImage(canvas, 0, 0, 16, 16);
+		const pixels = pen.getImageData(0, 0, 16, 16).data;
+		for (let alpha = 3; alpha < pixels.length; alpha += 4) if (pixels[alpha] > 0) return false;
+		return true;
+	}).length;
+	if (blank > 0) reasons.push(`${blank} artwork not painted`);
 	return reasons;
 }
 
@@ -509,7 +594,11 @@ async function captureTheme(
 	theme: Theme,
 	target: string,
 ): Promise<Capture> {
-	await page.goto(target, { waitUntil: 'domcontentloaded' });
+	const response = await page.goto(target, { waitUntil: 'domcontentloaded' });
+	// A moved route renders the app's error page, which settles like any other.
+	if (response && response.status() >= 400) {
+		throw new Error(`${definition.id}: ${definition.route} answered ${response.status()}`);
+	}
 	await settle(page, definition, theme);
 	if (definition.prepare) {
 		await prepare(page, definition);
@@ -597,6 +686,38 @@ function serialize(manifest: Manifest): string {
 	return `${JSON.stringify(sorted, null, '\t')}\n`;
 }
 
+/** manifest.json as it stands, which a partial run writes its entries into. */
+async function committedManifest(): Promise<Manifest> {
+	const parsed: unknown = JSON.parse(await readFile(manifestPath, 'utf8'));
+	const isEntry = (entry: unknown): entry is ManifestEntry =>
+		isRecord(entry) &&
+		isRecord(entry.variants) &&
+		stringField(entry.variants.light, 'file') !== undefined &&
+		stringField(entry.variants.dark, 'file') !== undefined;
+	const unreadable = new Error(`${manifestPath} is not a screenshot manifest; run a full capture`);
+	if (!isRecord(parsed)) throw unreadable;
+	const manifest: Manifest = {};
+	for (const [id, entry] of Object.entries(parsed)) {
+		if (!isEntry(entry)) throw unreadable;
+		manifest[id] = entry;
+	}
+	return manifest;
+}
+
+/** The ids `--only a,b` names, or null to shoot every definition. */
+function selection(argv: string[]): Set<string> | null {
+	const index = argv.indexOf('--only');
+	if (index === -1) return null;
+	const ids = new Set((argv[index + 1] ?? '').split(',').filter(Boolean));
+	const known = new Set(definitions.map((definition) => definition.id));
+	const unknown = [...ids].filter((id) => !known.has(id));
+	if (ids.size === 0 || unknown.length > 0) {
+		console.error(`--only takes a comma-separated list of definition ids; unknown: ${unknown.join(', ') || '(none given)'}`);
+		process.exit(1);
+	}
+	return ids;
+}
+
 async function main(): Promise<void> {
 	const problems = validate(definitions);
 	if (problems.length > 0) {
@@ -608,12 +729,16 @@ async function main(): Promise<void> {
 		return;
 	}
 
+	const only = selection(process.argv);
+	const selected = only ? definitions.filter((definition) => only.has(definition.id)) : definitions;
+
 	const runStart = new Date();
 	await mkdir(imagesDir, { recursive: true });
 
 	const tenants = new Map<Scenario, DevTenant>();
 	const sessions = new Map<string, BrowserContext>();
-	const manifest: Manifest = {};
+	// A partial run keeps every entry it did not shoot, so the prune below keeps their images.
+	const manifest: Manifest = only ? await committedManifest() : {};
 	const browser = await chromium.launch();
 
 	const tenantFor = async (scenario: Scenario): Promise<DevTenant> => {
@@ -625,11 +750,12 @@ async function main(): Promise<void> {
 	};
 
 	try {
-		for (const definition of definitions) {
+		for (const definition of selected) {
 			const scenario = definition.scenario ?? 'patient';
 			const session = definition.session ?? 'owner';
 			const viewport = definition.viewport ?? 'desktop';
 			const tenant = await tenantFor(scenario);
+			await renewToken(tenant);
 
 			const sessionFor = async (theme: Theme): Promise<BrowserContext> => {
 				const key = `${scenario}|${session}|${theme}|${viewport}`;
@@ -650,6 +776,9 @@ async function main(): Promise<void> {
 					session === 'isolated'
 						? await openSession(browser, tenant, session, theme, viewport, runStart)
 						: await sessionFor(theme);
+				// The seeded readings run on through the capture, so an alarm can start partway and
+				// its banner would cross every later shot. Acknowledging it is what a reader would do.
+				if (scenario === 'patient') await asOwner(tenant, 'POST', '/api/v4/alerts/acknowledge', {});
 				const page = await openPage(context);
 				try {
 					return await captureTheme(page, definition, theme, target);
@@ -670,6 +799,7 @@ async function main(): Promise<void> {
 
 			manifest[definition.id] = {
 				alt: definition.alt,
+				scale: DEVICE_SCALE_FACTOR,
 				variants: { light: light.variant, dark: dark.variant },
 				...(light.anchors ? { anchors: light.anchors } : {}),
 			};

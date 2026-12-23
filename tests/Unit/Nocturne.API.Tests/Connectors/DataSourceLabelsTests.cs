@@ -1,0 +1,68 @@
+using FluentAssertions;
+using Nocturne.Connectors.Core.Services;
+using Nocturne.Core.Constants;
+using Xunit;
+
+namespace Nocturne.API.Tests.Connectors;
+
+[Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
+public class DataSourceLabelsTests
+{
+    private static Dictionary<string, Nocturne.Core.Models.Services.DataSourceLabel> Labels =>
+        ConnectorMetadataService.GetDataSourceLabels().ToDictionary(l => l.Id);
+
+    private static IEnumerable<string> DataSourceConstants =>
+        typeof(DataSources)
+            .GetFields()
+            .Where(f => f.IsLiteral && f.FieldType == typeof(string))
+            .Select(f => (string)f.GetRawConstantValue()!);
+
+    public static TheoryData<string> ConstantIds => new(DataSourceConstants);
+
+    [Theory]
+    [MemberData(nameof(ConstantIds))]
+    public void EveryDataSourcesConstant_HasABrandNameOrAKind(string id)
+    {
+        Labels.Should().ContainKey(id);
+        var label = Labels[id];
+        (!string.IsNullOrWhiteSpace(label.BrandName) ^ label.Kind is not null).Should().BeTrue(
+            $"{id} carries a brand name or a kind, not both and not neither");
+    }
+
+    [Fact]
+    public void EveryRegisteredConnector_CurrentAndLegacyIds_HasItsDisplayNameAsBrand()
+    {
+        foreach (var connector in ConnectorMetadataService.GetAll())
+        {
+            var registration = ConnectorMetadataService.GetRegistrationByConnectorId(connector.ConnectorId)!;
+            foreach (var id in registration.LegacyDataSourceIds.Prepend(connector.DataSourceId))
+            {
+                Labels.Should().ContainKey(id.ToLowerInvariant());
+                Labels[id.ToLowerInvariant()].BrandName.Should().NotBeNullOrWhiteSpace().And.Be(registration.DisplayName);
+            }
+        }
+    }
+
+    [Fact]
+    public void ALegacyCareLinkId_ShowsCareLinksBrandName()
+    {
+        var careLink = ConnectorMetadataService.GetByDataSourceId(DataSources.CareLinkConnector)!;
+
+        Labels[DataSources.MiniMedConnector].BrandName.Should().Be(careLink.DisplayName);
+        Labels[DataSources.CareLinkConnector].BrandName.Should().Be(careLink.DisplayName);
+    }
+
+    [Fact]
+    public void EveryServedId_IsServedOnce()
+    {
+        ConnectorMetadataService.GetDataSourceLabels()
+            .Select(l => l.Id).Should().OnlyHaveUniqueItems();
+    }
+
+    [Fact]
+    public void EveryServedId_IsLowerCase()
+    {
+        Labels.Keys.Should().OnlyContain(id => id == id.ToLowerInvariant());
+    }
+}

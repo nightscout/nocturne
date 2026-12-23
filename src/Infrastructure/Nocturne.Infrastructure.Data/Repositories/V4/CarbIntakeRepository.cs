@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Constants;
@@ -5,6 +6,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
@@ -70,16 +72,16 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
                 .ToListAsync(token),
             ct);
         var hidden = await HiddenAsync(ctx, rows, ct);
-        return [.. rows.Select(e => new StoredCarbIntake(ToDomain(e), hidden.Contains(e)))];
+        return [.. rows.Select(e => new StoredCarbIntake(ToDomain(e), hidden.Contains(e), e.WriterGrantId))];
     }
 
     /// <inheritdoc />
     /// <remarks>
     /// Finds and saves the rows with the history clamp lifted, as an upsert matching a hidden row by its key
-    /// does (<see cref="V4RepositoryBase{TModel,TEntity}.AsSent"/>). Every half is answered as updated, since
-    /// telling the writer a row it cannot read equals its upload would reveal the row.
+    /// does (<see cref="V4RepositoryBase{TModel,TEntity}.AsSent"/>). A hidden half is always answered as updated,
+    /// since telling the writer a row it cannot read equals its upload would reveal the row.
     /// </remarks>
-    public async Task<BulkWrite<CarbIntake>> UpdateHiddenMealHalvesAsync(
+    public async Task<BulkWrite<CarbIntake>> UpdateMealHalvesAsync(
         IReadOnlyList<(Guid Id, CarbIntake Sent)> halves, WriteOrigin origin, CancellationToken ct = default)
     {
         if (halves.Count == 0)
@@ -91,8 +93,9 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
         var stored = (await ctx.WriteWithHistoryClampLiftedAsync(
                 token => ctx.CarbIntakes.Where(e => ids.Contains(e.Id)).ToListAsync(token), ct))
             .ToDictionary(e => e.Id);
+        var hidden = await HiddenAsync(ctx, stored.Values, ct);
 
-        List<CarbIntake> answered = [], changed = [], vacated = [];
+        List<CarbIntake> updated = [], unchanged = [], changed = [], vacated = [];
         foreach (var (id, sent) in halves)
         {
             if (!stored.TryGetValue(id, out var entity))
@@ -100,12 +103,12 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
 
             var before = ToDomain(entity);
             var (legacyId, correlationId) = (entity.LegacyId, entity.CorrelationId);
-            entity.EditKeepingSyncKey(() => ApplyUpdate(entity, sent));
+            WriteOnto(entity, () => entity.EditKeepingSyncKey(() => ApplyUpdate(entity, sent)));
             entity.LegacyId = string.IsNullOrEmpty(legacyId) ? sent.LegacyId : legacyId;
             entity.CorrelationId = correlationId;
             V4RecordTables.CutRecordTimes(ctx.Entry(entity));
-            var answer = AsSent(ToEntity(sent), entity);
-            answered.Add(answer);
+            var answer = hidden.Contains(entity) ? AsSent(ToEntity(sent), entity) : ToDomain(entity);
+            (hidden.Contains(entity) || !NocturneDbContext.WritesNothing(ctx.Entry(entity)) ? updated : unchanged).Add(answer);
             if (!HasMaterialChange(ctx, entity))
                 continue;
             changed.Add(answer);
@@ -114,10 +117,10 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
 
         await ctx.WriteWithHistoryClampLiftedAsync(token => ctx.SaveChangesAsync(token), ct);
         if (changed.Count > 0)
-            await RaiseBroadcastAsync([], changed, [], origin, ct, vacated: vacated);
-        else if (answered.Count > 0)
+            await RaiseBroadcastAsync([], changed, [], origin, ct, vacated: vacated, hidden: HiddenCopies(stored.Values));
+        else if (updated.Count > 0)
             await ReportWrittenAsync();
-        return new BulkWrite<CarbIntake>(answered, 0) { Updated = answered };
+        return new BulkWrite<CarbIntake>([.. updated, .. unchanged], 0) { Updated = updated, Unchanged = unchanged };
     }
 
     /// <summary>
@@ -170,8 +173,79 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
         query = demo
             ? query.Where(e => e.DataSource == DataSources.DemoService)
             : query.Where(e => e.DataSource != DataSources.DemoService);
+        query = query.Where(e => e.SyncIdentifier == null || !e.SyncIdentifier.StartsWith(FoodLogCarbs.SyncIdentifierPrefix));
 
         var entities = await query.OrderByDescending(e => e.Timestamp).ToListAsync(ct);
         return entities.Select(CarbIntakeMapper.ToDomainModel).ToList();
+    }
+
+    /// <summary>
+    /// A food log's intake kept from what loops read (<see cref="FoodLogCarbs.Held"/>): never served by v1 or v3,
+    /// nor as the identity or a copy of a duplicate group they serve.
+    /// </summary>
+    public static readonly Expression<Func<CarbIntakeEntity, bool>> HeldFromLoops = e =>
+        e.SyncIdentifier != null
+        && e.SyncIdentifier.StartsWith(FoodLogCarbs.SyncIdentifierPrefix)
+        && !e.SyncIdentifier.EndsWith(FoodLogCarbs.LiveSuffix);
+
+    /// <summary>
+    /// The rows of <see cref="GetServedToLoopsAsync"/>, for the legacy reads that do not go through it: every
+    /// row but a held one, deleted or not. A held row is never served, not even as a duplicate group's identity
+    /// (<see cref="HeldFromLoops"/>), so no client holds its id and its delete tells none of them anything, while
+    /// a loop can match a carbs record it never had to one of its own by time. A served row keeps its
+    /// <see cref="FoodLogCarbs.LiveSuffix"/> when deleted, so its tombstone passes.
+    /// </summary>
+    public static readonly Expression<Func<CarbIntakeEntity, bool>> ServedToLoops = e =>
+        e.SyncIdentifier == null
+        || !e.SyncIdentifier.StartsWith(FoodLogCarbs.SyncIdentifierPrefix)
+        || e.SyncIdentifier.EndsWith(FoodLogCarbs.LiveSuffix);
+
+    public async Task<IReadOnlyList<HistoryRecord<CarbIntake>>> GetServedToLoopsAsync(
+        DateTime? from, DateTime? to, int limit, bool descending, bool includeDeleted, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var rows = includeDeleted ? ctx.CarbIntakes.IncludingDeleted() : ctx.CarbIntakes;
+        var entities = await PagedRead(
+            rows.AsNoTracking(), from, to, device: null, source: null, limit, offset: 0, descending,
+            extra: query => query.Where(ServedToLoops)).ToListAsync(ct);
+        return entities.Select(e => new HistoryRecord<CarbIntake>(CarbIntakeMapper.ToDomainModel(e), e.DeletedAt is not null)).ToList();
+    }
+
+    public Task<IReadOnlyList<CarbIntake>> GetWrittenByAsync(
+        string dataSource, string syncIdentifierPrefix, int limit, CancellationToken ct = default) =>
+        GetWrittenByAsync(dataSource, syncIdentifierPrefix, "", limit, ct);
+
+    public async Task<IReadOnlyList<CarbIntake>> GetWrittenByAsync(
+        string dataSource, string syncIdentifierPrefix, string syncIdentifierSuffix, int limit, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var rows = ctx.CarbIntakes.AsNoTracking()
+            .Where(e => e.DataSource == dataSource && e.SyncIdentifier != null && e.SyncIdentifier.StartsWith(syncIdentifierPrefix));
+        if (syncIdentifierSuffix.Length > 0)
+            rows = rows.Where(e => e.SyncIdentifier!.EndsWith(syncIdentifierSuffix));
+        var entities = await rows
+            .OrderBy(e => e.Timestamp).ThenBy(e => e.Id)
+            .Take(limit)
+            .ToListAsync(ct);
+        return entities.Select(CarbIntakeMapper.ToDomainModel).ToList();
+    }
+
+    public async Task<int> DeleteWrittenAsync(
+        string dataSource, IReadOnlyCollection<Guid> ids, WriteOrigin origin, CancellationToken ct = default)
+    {
+        if (ids.Count == 0) return 0;
+        Guid[] rows = [.. ids.Distinct()];
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await AuditedSoftDeleteAndBroadcastAsync(
+            ctx,
+            ctx.CarbIntakes.Where(e => e.DataSource == dataSource && rows.Contains(e.Id)),
+            $"data_source={dataSource};id={string.Join(",", rows)}",
+            DuplicateDelete.PromoteSurvivor, origin, ct);
+    }
+
+    public async Task RecordRemovalAsync(int count, string scope, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        await ctx.RecordBulkDeleteSummaryAsync<CarbIntakeEntity>(count, scope, AuditContext, ct);
     }
 }

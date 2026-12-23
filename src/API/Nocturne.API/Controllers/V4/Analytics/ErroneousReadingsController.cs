@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
@@ -5,6 +6,7 @@ using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Analytics;
 using Nocturne.Core.Models.Authorization;
@@ -20,6 +22,8 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 /// Reads are admitted on any category the report merges; <see cref="ErroneousReadingsReadScopeGuard"/> names the ones
 /// it is built from. A mark is a <see cref="StateSpanCategory.DataExclusion"/> span, which decides whether glucose
 /// readings count, so its writes need <see cref="Scope.GlucoseReadWrite"/>, as <c>StateSpanWriteScopeGuard</c> gives.
+/// The report names who or what made each mark, so <c>[Authorize]</c> refuses a share, which knows only when a period
+/// was and its kind.
 /// </remarks>
 /// <seealso cref="IErroneousReadingsService"/>
 /// <seealso cref="IDataExclusionService"/>
@@ -27,6 +31,7 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 [Tags("Analytics")]
 [Route("api/v4/erroneous-readings")]
 [Produces("application/json")]
+[Authorize]
 [RequireScope(Scope.GlucoseRead, Scope.TreatmentsRead)]
 public class ErroneousReadingsController(
     IErroneousReadingsService erroneousReadings, IDataExclusionService dataExclusions, TimeProvider time) : ControllerBase
@@ -96,7 +101,7 @@ public class ErroneousReadingsController(
 
         var mark = await dataExclusions.MarkAsync(
             DataExclusionState.UserMarked, request.StartMills, request.EndMills, MarkSource,
-            cancellationToken: cancellationToken);
+            WriteOrigin.Live, cancellationToken: cancellationToken);
         return StatusCode(StatusCodes.Status201Created, mark);
     }
 
@@ -120,7 +125,7 @@ public class ErroneousReadingsController(
         if (Refusal(request) is { } refusal)
             return this.BadRequestProblem(refusal);
 
-        var mark = await dataExclusions.UpdateMarkAsync(id, request.StartMills, request.EndMills, cancellationToken);
+        var mark = await dataExclusions.UpdateMarkAsync(id, request.StartMills, request.EndMills, WriteOrigin.Live, cancellationToken);
         return mark is null ? NotFound() : Ok(mark);
     }
 
@@ -136,7 +141,7 @@ public class ErroneousReadingsController(
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeleteMark(string id, CancellationToken cancellationToken = default) =>
-        await dataExclusions.DeleteMarkAsync(id, cancellationToken) ? NoContent() : NotFound();
+        await dataExclusions.DeleteMarkAsync(id, WriteOrigin.Live, cancellationToken) ? NoContent() : NotFound();
 
     private string? Refusal(DataExclusionMarkRequest request) =>
         request.EndMills <= request.StartMills

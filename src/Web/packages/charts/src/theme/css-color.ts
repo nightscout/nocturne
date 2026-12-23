@@ -108,11 +108,15 @@ function hex(text: string): Rgba | null {
   return { r: channel(0), g: channel(2), b: channel(4), a: full.length === 8 ? channel(6) : 1 };
 }
 
-/** The channels and the alpha after a slash (`0.6 0.1 184 / 0.3`), or the fourth of four comma-separated values. */
+/**
+ * The channels and the alpha after a slash (`0.6 0.1 184 / 0.3`), or the fourth of four
+ * comma-separated values.
+ */
 function channelsAndAlpha(args: string): { channels: string[]; alpha: string | null } {
   const [main, alpha] = args.split("/");
   const channels = main.includes(",") ? splitTopLevel(main, ",") : splitTopLevel(main, " ");
-  if (alpha === undefined && channels.length === 4) return { channels: channels.slice(0, 3), alpha: channels[3] };
+  if (alpha === undefined && channels.length === 4)
+    return { channels: channels.slice(0, 3), alpha: channels[3] };
   return { channels, alpha: alpha?.trim() ?? null };
 }
 
@@ -121,7 +125,10 @@ function premultiplied(c: Rgba, space: "oklab" | "srgb"): [number, number, numbe
   return [x * c.a, y * c.a, z * c.a];
 }
 
-/** color-mix() as CSS Color 5 defines it: premultiplied alpha, percentages normalised, a sum under 100% scales the alpha. */
+/**
+ * color-mix() as CSS Color 5 defines it: premultiplied alpha, percentages normalised, a sum under
+ * 100% scales the alpha.
+ */
 function mix(args: string, vars: CustomProperties, depth: number): Rgba | null {
   const [space, first, second] = splitTopLevel(args, ",");
   const interpolation = /^in\s+(oklab|srgb)$/i.exec(space?.trim() ?? "")?.[1]?.toLowerCase();
@@ -131,7 +138,10 @@ function mix(args: string, vars: CustomProperties, depth: number): Rgba | null {
     const tokens = splitTopLevel(text, " ");
     const percent = tokens.find((t) => t.endsWith("%"));
     const colour = tokens.filter((t) => t !== percent).join(" ");
-    return { colour: evaluate(colour, vars, depth + 1), percent: percent === undefined ? null : parseFloat(percent) };
+    return {
+      colour: evaluate(colour, vars, depth + 1),
+      percent: percent === undefined ? null : parseFloat(percent),
+    };
   };
   const a = part(first);
   const b = part(second);
@@ -150,9 +160,10 @@ function mix(args: string, vars: CustomProperties, depth: number): Rgba | null {
   const ca = premultiplied(a.colour, interpolation);
   const cb = premultiplied(b.colour, interpolation);
   const [x, y, z] = [0, 1, 2].map((i) => (ca[i] * p1 + cb[i] * p2) / alpha);
-  const out = interpolation === "oklab"
-    ? oklabToRgb(x, y, z, alpha)
-    : { r: clamp01(x), g: clamp01(y), b: clamp01(z), a: alpha };
+  const out =
+    interpolation === "oklab"
+      ? oklabToRgb(x, y, z, alpha)
+      : { r: clamp01(x), g: clamp01(y), b: clamp01(z), a: alpha };
   return { ...out, a: clamp01(out.a * scale) };
 }
 
@@ -180,7 +191,9 @@ function evaluate(value: string, vars: CustomProperties, depth: number): Rgba | 
     if (channels.length !== 3) return null;
     const [r, g, b] = channels.map((c) => amount(c, 255) / 255);
     const a = alpha === null ? 1 : amount(alpha);
-    return [r, g, b, a].some(Number.isNaN) ? null : { r: clamp01(r), g: clamp01(g), b: clamp01(b), a: clamp01(a) };
+    return [r, g, b, a].some(Number.isNaN)
+      ? null
+      : { r: clamp01(r), g: clamp01(g), b: clamp01(b), a: clamp01(a) };
   }
 
   if (fn.name === "oklch") {
@@ -207,14 +220,20 @@ function evaluate(value: string, vars: CustomProperties, depth: number): Rgba | 
   return null;
 }
 
-/** A CSS colour expression in sRGB, its `var()`s read from `vars`; null when it is not a colour this reads. */
+/**
+ * A CSS colour expression in sRGB, its `var()`s read from `vars`; null when it is not a colour this
+ * reads.
+ */
 export function parseCssColor(value: string, vars: CustomProperties = new Map()): Rgba | null {
   return evaluate(value, vars, 0);
 }
 
 /** `#rrggbb`, or `#rrggbbaa` when not opaque. */
 export function toHex({ r, g, b, a }: Rgba): string {
-  const byte = (v: number) => Math.round(clamp01(v) * 255).toString(16).padStart(2, "0");
+  const byte = (v: number) =>
+    Math.round(clamp01(v) * 255)
+      .toString(16)
+      .padStart(2, "0");
   return `#${byte(r)}${byte(g)}${byte(b)}${a >= 1 ? "" : byte(a)}`;
 }
 
@@ -240,7 +259,10 @@ function isRootSelector(selector: string): boolean {
   return selector.split(",").every((s) => /^(:root|html)$/.test(s.trim()));
 }
 
-/** `css` without its comments; an unclosed comment runs to the end, as in a browser. Linear, unlike a lazy regex. */
+/**
+ * `css` without its comments; an unclosed comment runs to the end, as in a browser. Linear, unlike
+ * a lazy regex.
+ */
 function stripComments(css: string): string {
   let out = "";
   let at = 0;
@@ -255,10 +277,10 @@ function stripComments(css: string): string {
 
 /**
  * The custom properties a stylesheet declares for the light scheme (`:root`) and the dark one
- * (`.dark`, `:root.dark`, or `:root` inside `@media (prefers-color-scheme: dark)`), inside any other
- * at-rule, as written. A later declaration of a name replaces an earlier one, as in the cascade.
- * Declarations in any other block (except Tailwind's `@theme`, which only maps them to utilities)
- * are returned as `unread`, so a test can refuse a stylesheet the reader would misread.
+ * (`.dark`, `:root.dark`, or `:root` inside `@media (prefers-color-scheme: dark)`), inside any
+ * other at-rule, as written. A later declaration of a name replaces an earlier one, as in the
+ * cascade. Declarations in any other block (except Tailwind's `@theme`, which only maps them to
+ * utilities) are returned as `unread`, so a test can refuse a stylesheet the reader would misread.
  */
 export function readCustomProperties(css: string): {
   root: Map<string, string>;
@@ -283,13 +305,19 @@ export function readCustomProperties(css: string): {
       const block = open.pop();
       if (block) {
         block.body += text;
-        const inDarkMedia = open.some((b) => /^@media\b.*prefers-color-scheme\s*:\s*dark/i.test(b.selector));
-        const target = isDarkSelector(block.selector) || (inDarkMedia && isRootSelector(block.selector))
-          ? dark
-          : isRootSelector(block.selector) ? root : null;
+        const inDarkMedia = open.some((b) =>
+          /^@media\b.*prefers-color-scheme\s*:\s*dark/i.test(b.selector)
+        );
+        const target =
+          isDarkSelector(block.selector) || (inDarkMedia && isRootSelector(block.selector))
+            ? dark
+            : isRootSelector(block.selector)
+              ? root
+              : null;
         for (const [name, value] of declarations(block.body)) {
           if (target) target.set(name, value);
-          else if (!block.selector.startsWith("@theme")) unread.push({ selector: block.selector, name });
+          else if (!block.selector.startsWith("@theme"))
+            unread.push({ selector: block.selector, name });
         }
       }
       text = "";
@@ -305,7 +333,11 @@ function declarations(body: string): [string, string][] {
   const found: [string, string][] = [];
   for (const statement of body.split(";")) {
     const match = /^\s*--([a-z0-9-]+)\s*:\s*([\s\S]+?)\s*$/i.exec(statement);
-    if (match) found.push([match[1], match[2].replace(/\s+/g, " ").replace(/\(\s+/g, "(").replace(/\s+\)/g, ")")]);
+    if (match)
+      found.push([
+        match[1],
+        match[2].replace(/\s+/g, " ").replace(/\(\s+/g, "(").replace(/\s+\)/g, ")"),
+      ]);
   }
   return found;
 }

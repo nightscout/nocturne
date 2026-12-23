@@ -12,6 +12,7 @@ function labels(): ChartLabels {
     ...words,
     insulinAmount: (units) => `${units} E`,
     carbAmount: (grams) => `${grams} g KH`,
+    fluidAmount: (milliliters) => `${milliliters} ml`,
     basalRate: (rate) => `${rate} E/h`,
     basalInjection: (units, name) => `${units} E ${name ?? ""}`,
     rangeLimits: (low, high) => `${low}–${high}`,
@@ -19,6 +20,11 @@ function labels(): ChartLabels {
     alarms: (count) => (count === 1 ? "1 Alarm" : `${count} Alarme`),
     scheduledTrackers: (count) => `${count} Tracker`,
     mealPeriod: (period) => `Mahlzeit ${period}`,
+    deviceEvent: (type) => `Gerät ${type}`,
+    systemEvent: (type) => `System ${type}`,
+    spanCategory: (category) => `Aktivität ${category}`,
+    spanState: (state) => `Zustand ${state}`,
+    spanStateAge: (state, age) => `${state}, ${age}`,
   } as ChartLabels;
 }
 
@@ -33,9 +39,22 @@ describe("chart labels as data", () => {
     expect(copy.bolus).toBe(original.bolus);
     expect(copy.insulinAmount("4.5")).toBe("4.5 E");
     expect(copy.carbAmount("45")).toBe("45 g KH");
+    expect(copy.fluidAmount("250")).toBe("250 ml");
     expect(copy.rangeLimits("70", "180")).toBe("70–180");
     expect(copy.alarms(1)).toBe("1 Alarm");
     expect(copy.alarms(3)).toBe("3 Alarme");
     expect(copy.mealPeriod("Lunch")).toBe("Mahlzeit Lunch");
+    expect(copy.deviceEvent("PodChange")).toBe("Gerät PodChange");
+    expect(copy.systemEvent("Info")).toBe("System Info");
+    expect(copy.spanCategory("Travel")).toBe("Aktivität Travel");
+    expect(copy.spanState("EaseOff")).toBe("Zustand EaseOff");
+    expect(copy.spanState("Nap")).toBe("Zustand Nap");
+    expect(copy.spanStateAge("Schlaf", "vor 3 Std.")).toBe("Schlaf, vor 3 Std.");
+  });
+
+  it("keep a span state that is its source's own words", () => {
+    const copy = deserializeChartLabels(serializeChartLabels(labels()));
+
+    expect(copy.spanState("Exercise (Timed)")).toBe("Exercise (Timed)");
   });
 });

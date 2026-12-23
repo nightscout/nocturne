@@ -34,7 +34,7 @@ public class TeamRepositoryPostgresTests(TeamRepositoryPostgresTests.Database da
 
     private TeamRepository Teams(Guid? caller = null) => new(Contexts(caller));
 
-    private SubjectRepository Subjects() => new(new SuppliedContextFactory(() => Context()), AccountLinkRoutes.Off);
+    private SubjectRepository Subjects() => new(new SuppliedContextFactory(() => Context()), AccountLinkRoutes.Off, time: TimeProvider.System);
 
     private Task<SubjectChange> DeleteSubjectAsync(Guid subjectId) =>
         SubjectDeletions.DeleteAsync(new SuppliedContextFactory(() => Context()), AccountLinkRoutes.Off, subjectId, default);

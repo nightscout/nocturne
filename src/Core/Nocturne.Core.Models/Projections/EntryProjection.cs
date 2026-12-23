@@ -81,6 +81,7 @@ public static class EntryProjection
         var entry = new Entry
         {
             Id = ServedId(id, legacyId),
+            RecordId = id,
             Mills = mills,
             DateString = IsoTimestamp.Format(timestamp),
             Device = device,

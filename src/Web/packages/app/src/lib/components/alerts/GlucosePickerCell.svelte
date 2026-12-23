@@ -3,11 +3,14 @@
   import { getLocalTimeZone } from "@internationalized/date";
   import { cn } from "#lib/utils/index.js";
   import GlucoseSparkline from "#lib/components/calendar/GlucoseSparkline.svelte";
+  import type { SparklineEntry } from "#lib/components/calendar/sparkline-entry.js";
   import { formatLocale } from "#lib/utils/formatting.js";
 
   interface Props {
     date: DateValue;
-    entries: Array<{ mills: number; mgdl: number }>;
+    entries: SparklineEntry[];
+    /** The top of the glucose axis in mg/dL, one for every cell of the grid. */
+    ceiling: number | null;
     inMonth: boolean;
     disabled?: boolean;
     selected?: boolean;
@@ -25,6 +28,7 @@
   let {
     date,
     entries,
+    ceiling,
     inMonth,
     disabled = false,
     selected = false,
@@ -79,7 +83,7 @@
   </span>
   {#if entries.length > 0}
     <div class="absolute inset-0 pt-3.5 pointer-events-none">
-      <GlucoseSparkline {entries} />
+      <GlucoseSparkline {entries} {ceiling} />
     </div>
   {/if}
 </button>

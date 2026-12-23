@@ -255,6 +255,47 @@ public class DefaultProfileStoreResolutionIntegrationTests : ApiIntegrationTestB
             .Should().Equal(("Default", Old.Basal), ("Loop Profile", Day.Basal));
     }
 
+    private static async Task<string?> SummaryDefaultAsync(HttpClient client) =>
+        JsonNode.Parse(await client.GetStringAsync("/api/v4/profile/summary"))!["defaultProfileName"]?.GetValue<string>();
+
+    [Fact]
+    public async Task WithNoProfile_TheSummaryNamesNoDefault()
+    {
+        (await SummaryDefaultAsync(CreateAuthenticatedClient())).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Missing")]
+    public async Task ADocumentWithNoUsableDefault_TheSummaryNamesTheStoreTheResolversRead(string? named)
+    {
+        var start = Now.AddDays(-2);
+        var document = new Dictionary<string, object>
+        {
+            ["_id"] = "5f8d0c1e8a7b4c3d9e5f1891",
+            ["startDate"] = start.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+            ["mills"] = start.ToUnixTimeMilliseconds(),
+            ["store"] = new Dictionary<string, object> { ["Alpha"] = StoreData(Day), ["Default"] = StoreData(Night) },
+        };
+        if (named is not null)
+            document["defaultProfile"] = named;
+        var client = await SeedAsync(document);
+
+        ShouldBe(await ResolveAtAsync(Now.ToUnixTimeMilliseconds()), Night, "Default");
+        (await SummaryDefaultAsync(client)).Should().Be("Default");
+    }
+
+    [Fact]
+    public async Task DuringAProfileSwitch_TheSummaryStillNamesTheDefault()
+    {
+        var client = await SeedAsync(Document(
+            "5f8d0c1e8a7b4c3d9e5f1892", "Night", Now.AddDays(-2), new() { ["Day"] = Day, ["Night"] = Night }));
+        await SwitchAsync(client, "Day", Now.AddHours(-3), 600);
+
+        ShouldBe(await ResolveAtAsync(Now.ToUnixTimeMilliseconds()), Day, "Day");
+        (await SummaryDefaultAsync(client)).Should().Be("Night");
+    }
+
     [Fact]
     public async Task ASwitchToAStoreThatDoesNotExist_ReadsTheDefaultStore()
     {
@@ -396,6 +437,28 @@ public class DefaultProfileStoreResolutionIntegrationTests : ApiIntegrationTestB
             v3.Select(d => (d!["identifier"]!.GetValue<string>(), d["defaultProfile"]!.GetValue<string>()))
                 .Should().BeEquivalentTo(
                     [("5f8d0c1e8a7b4c3d9e5f1887", "Day"), ("5f8d0c1e8a7b4c3d9e5f1886", "Night")], path);
+        }
+    }
+
+    [Fact]
+    public async Task ADefaultNamingNoStore_IsServedAsStored_WhileTheResolversReadTheStoreInForce()
+    {
+        const string id = "5f8d0c1e8a7b4c3d9e5f1890";
+        var client = await SeedAsync(
+            Document(id, "Missing", Now.AddDays(-1), new() { ["Day"] = Day, ["Night"] = Night }));
+
+        (await ResolveAtAsync(Now.ToUnixTimeMilliseconds())).Sens.Should().Be(Day.Sens);
+
+        var v1 = JsonNode.Parse(await client.GetStringAsync("/api/v1/profile?count=10"))!.AsArray();
+        v1.Select(d => (d!["_id"]!.GetValue<string>(), d["defaultProfile"]!.GetValue<string>()))
+            .Should().BeEquivalentTo([(id, "Missing")]);
+
+        await SettleHistoryAsync();
+        foreach (var path in new[] { "/api/v3/profile?limit=10", "/api/v3/profile/history/0?limit=10" })
+        {
+            var v3 = JsonNode.Parse(await client.GetStringAsync(path))!["result"]!.AsArray();
+            v3.Select(d => (d!["identifier"]!.GetValue<string>(), d["defaultProfile"]!.GetValue<string>()))
+                .Should().BeEquivalentTo([(id, "Missing")], path);
         }
     }
 

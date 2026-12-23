@@ -356,7 +356,7 @@ fn coverage_upto(chain: Option<&Chain<'_>>, target: StampTarget<'_>, t_end: f32)
     }
     let full = Rect::new(0, target.width, 0, target.height);
     for si in 0..chain.segs.len() {
-        chain.walk_into(si, t_end, full, None, &mut coverage);
+        chain.walk_into(si, t_end, full, None, None, &mut coverage);
     }
     coverage
 }
@@ -454,6 +454,16 @@ struct Chain<'a> {
     ay: f32,
     inner: f32,
     r_max: f32,
+    /// How far from its segment a capsule can lay anything on this paper:
+    /// `r_max` with the paper's own deepest grain in place of the deepest
+    /// there could be. A cell at least this far off gets exactly zero.
+    reach: f32,
+    /// The widest the brush can jitter to, with the margin `reach` has.
+    widest: f32,
+    /// The deepest grain on this paper, for [`Chain::settle_core`].
+    lowest_grain: f32,
+    /// Each column's centre in the isotropic metric.
+    columns: Vec<f32>,
     cell: f32,
     radius: RadiusProfile,
     params: StampParams,
@@ -499,6 +509,25 @@ impl<'a> Chain<'a> {
                 Seg { a, b, t0, t1 }
             })
             .collect();
+        let r_max = params.reach(radius.max());
+        // Every cell any segment's box takes in, which is every cell the
+        // stroke can read.
+        let (mut lo, mut hi) = (
+            Point::new(f32::MAX, f32::MAX),
+            Point::new(f32::MIN, f32::MIN),
+        );
+        for (a, b) in &segments {
+            lo = Point::new(lo.x.min(a.x).min(b.x), lo.y.min(a.y).min(b.y));
+            hi = Point::new(hi.x.max(a.x).max(b.x), hi.y.max(a.y).max(b.y));
+        }
+        let bounds = Rect::new(
+            (((lo.x - r_max) / ax * w).floor().max(0.0)) as u32,
+            (((hi.x + r_max) / ax * w).ceil().min(w)) as u32,
+            (((lo.y - r_max) / ay * h).floor().max(0.0)) as u32,
+            (((hi.y + r_max) / ay * h).ceil().min(h)) as u32,
+        );
+        let grain = Self::grain_range(target, bounds);
+        let widest = (radius.max() * (1.0 + params.jitter.abs())).max(1e-5) * 1.0001 + 1e-6;
         Some(Chain {
             segs,
             width: target.width,
@@ -508,7 +537,13 @@ impl<'a> Chain<'a> {
             ax,
             ay,
             inner: 1.0 - softness.clamp(0.0, 1.0),
-            r_max: params.reach(radius.max()),
+            r_max,
+            reach: r_max.min(widest * Self::paper_pull(params, grain)),
+            widest,
+            lowest_grain: grain.0,
+            columns: (0..target.width)
+                .map(|x| (x as f32 + 0.5) / w * ax)
+                .collect(),
             // A cell's size in the isotropic metric, for the anti-aliasing ramp.
             cell: (ax / w).max(ay / h),
             radius,
@@ -516,6 +551,109 @@ impl<'a> Chain<'a> {
             seed,
             paper_height: target.paper_height,
         })
+    }
+
+    /// The least and greatest grain (paper height about its middle) on the
+    /// cells of `bounds`, or a pair that is not a number when there is none
+    /// to compare.
+    fn grain_range(target: StampTarget<'_>, bounds: Rect) -> (f32, f32) {
+        let stride = target.width as usize;
+        let field = target.paper_height;
+        let mut range = (f32::NAN, f32::NAN);
+        if bounds.is_empty() {
+            return range;
+        }
+        for y in bounds.y0..bounds.y1 {
+            let row = (y as usize) * stride;
+            let (from, to) = (row + bounds.x0 as usize, row + bounds.x1 as usize);
+            if to > field.len() {
+                // A cell the field does not reach reads as flat paper.
+                range = (range.0.min(0.0), range.1.max(0.0));
+            }
+            for &p in &field[from.min(field.len())..to.min(field.len())] {
+                range = (range.0.min(p - 0.5), range.1.max(p - 0.5));
+            }
+        }
+        range
+    }
+
+    /// How far past the widest brush [`Chain::cover`] can still be above
+    /// zero, as a multiple of it, for every grain this paper has. Coverage
+    /// ends where `dist + grain * edge_roughness * r` reaches `r`, so the
+    /// furthest it gets is on the grain that pulls the edge out most.
+    fn paper_pull(params: StampParams, (lo, hi): (f32, f32)) -> f32 {
+        if lo.is_nan() {
+            return f32::MAX;
+        }
+        (1.0 - lo * params.edge_roughness)
+            .max(1.0 - hi * params.edge_roughness)
+            .max(0.0)
+    }
+
+    /// Whether the brush can lay anything on the cell at `idx` from `dist`
+    /// away, whatever its jitter: [`Chain::reach`] for this cell's own
+    /// grain. Past it [`Chain::cover`] is exactly zero.
+    fn reaches(&self, idx: usize, dist: f32) -> bool {
+        let grain = self.paper_height.get(idx).copied().unwrap_or(0.5) - 0.5;
+        // A grain that is not a number reaches, and is left to `cover`.
+        let limit = self.widest * (1.0 - grain * self.params.edge_roughness);
+        dist < limit || limit.is_nan()
+    }
+
+    /// The columns of row `y` that can lie within `reach` of the segment
+    /// from `a` to `end`: the capsule's extent on that row, a cell wider on
+    /// each side than it measures. A capsule is the hull of its two end
+    /// discs, so a row leaves it through a disc or through one of the two
+    /// tangents between them.
+    fn row_reach(&self, a: Point, end: Point, y: u32) -> (u32, u32) {
+        self.row_within(a, end, y, self.reach)
+    }
+
+    /// [`Chain::row_reach`] for any distance `within` of the segment.
+    fn row_within(&self, a: Point, end: Point, y: u32, within: f32) -> (u32, u32) {
+        let pv = (y as f32 + 0.5) / self.h * self.ay;
+        let r = within * 1.0001 + 1e-6;
+        let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+        for c in [a, end] {
+            let dy = pv - c.y;
+            let half2 = r * r - dy * dy;
+            if half2 >= 0.0 {
+                let half = half2.sqrt();
+                lo = lo.min(c.x - half);
+                hi = hi.max(c.x + half);
+            }
+        }
+        let (dx, dy) = (end.x - a.x, end.y - a.y);
+        let len = (dx * dx + dy * dy).sqrt();
+        if len > 0.0 && dy != 0.0 {
+            let (nx, ny) = (-dy / len * r, dx / len * r);
+            for side in [1.0f32, -1.0] {
+                let (y0, y1) = (a.y + side * ny, end.y + side * ny);
+                if (pv - y0) * (pv - y1) <= 0.0 && y1 != y0 {
+                    let x = a.x + side * nx + dx * ((pv - y0) / (y1 - y0));
+                    lo = lo.min(x);
+                    hi = hi.max(x);
+                }
+            }
+        }
+        // `min` and `max` pass over a value that is not a number, so the two
+        // are still as they started when the row misses the capsule.
+        if lo > hi {
+            return (0, 0);
+        }
+        let column = |x: f32| x / self.ax * self.w - 0.5;
+        (
+            (column(lo).floor() - 1.0).max(0.0) as u32,
+            (column(hi).ceil() + 2.0).clamp(0.0, self.w) as u32,
+        )
+    }
+
+    /// Where `walk` takes segment `si` to.
+    fn walk_end(&self, si: usize, walk: Walk) -> Point {
+        match walk {
+            Walk::Clip(c) => c,
+            _ => self.segs[si].b,
+        }
     }
 
     /// Only a partial span clips its final segment; a full span walks every
@@ -558,7 +696,7 @@ impl<'a> Chain<'a> {
     /// segment `si` and the full-path `t` of the closest point.
     fn locate(&self, si: usize, x: u32, y: u32) -> (f32, f32, f32, f32) {
         let Seg { a, b, t0, t1 } = self.segs[si];
-        let pu = (x as f32 + 0.5) / self.w * self.ax;
+        let pu = self.columns[x as usize];
         let pv = (y as f32 + 0.5) / self.h * self.ay;
         let (dist, along) = distance_to_segment(pu, pv, a, b);
         (pu, pv, dist, t0 + (t1 - t0) * along)
@@ -600,21 +738,79 @@ impl<'a> Chain<'a> {
         t_end: f32,
         frame: Rect,
         rows: Option<&[(u32, u32)]>,
+        ceiling: Option<&[f32]>,
         buf: &mut [f32],
     ) {
         let walk = self.walk(si, t_end);
         let r = self.rect(si, walk).intersect(frame);
         let stride = frame.width();
+        let (a, end) = (self.segs[si].a, self.walk_end(si, walk));
         for y in r.y0..r.y1 {
             let ly = (y - frame.y0) as usize;
+            let row = (y as usize) * (self.width as usize);
             let (lo, hi) = rows.map_or((r.x0, r.x1), |rows| rows[ly]);
-            for x in r.x0.max(lo)..r.x1.min(hi) {
+            // The box is a brush wider than the segment on every side; the
+            // capsule inside it is all that can be laid on.
+            let near = self.row_reach(a, end, y);
+            for x in r.x0.max(lo).max(near.0)..r.x1.min(hi).min(near.1) {
+                let local = ly * stride + (x - frame.x0) as usize;
+                // Nothing raises a cell that is already full, or matters
+                // once it is past `ceiling`, and nothing reaches one further
+                // off than the widest brush: most of what a closely wound
+                // path walks is one of these.
+                if buf[local] >= ceiling.map_or(1.0, |c| c[local]) {
+                    continue;
+                }
                 let at = self.locate(si, x, y);
+                if at.2 >= self.reach || !self.reaches(row + x as usize, at.2) {
+                    continue;
+                }
                 let radius = self.radius_at(si, at.3);
                 let cov = self.cover(radius, x, y, Self::walk_dist(walk, at, t_end));
-                let local = ly * stride + (x - frame.x0) as usize;
                 if cov > buf[local] {
                     buf[local] = cov;
+                }
+            }
+        }
+    }
+
+    /// Marks in `settled` the cells of `rows` that segment `si`, walked
+    /// whole, is certain to fill: those near enough to it that
+    /// [`Chain::cover`] is exactly one for every radius the brush can jitter
+    /// to there. Nothing a span lays can raise a cell that is already full,
+    /// so neither of its terms is worked out on one. Coverage is one while
+    /// `dist / r + grain * edge_roughness` is within the brush's hard
+    /// middle, and both sides of that are at their worst under the smallest
+    /// radius; the margin covers the rounding of the sum.
+    fn settle_core(&self, si: usize, frame: Rect, rows: &[(u32, u32)], settled: &mut [f32]) {
+        let Seg { a, b, t0, t1 } = self.segs[si];
+        let narrowest = (self.radius.at(t0).min(self.radius.at(t1))
+            * (1.0 - self.params.jitter.abs()))
+        .max(1e-5)
+            * 0.9999;
+        let middle = self.inner.min(1.0 - 0.75 * self.cell / narrowest) - 1e-4;
+        let rough = self.params.edge_roughness;
+        let widest_core = narrowest * (middle - self.lowest_grain * rough);
+        // Neither holds when the paper has no grain to compare.
+        if widest_core.is_nan() || widest_core <= 0.0 || rough.is_nan() || rough < 0.0 {
+            return;
+        }
+        let r = self.rect(si, Walk::Full).intersect(frame);
+        let stride = frame.width();
+        for y in r.y0..r.y1 {
+            let ly = (y - frame.y0) as usize;
+            let row = (y as usize) * (self.width as usize);
+            let (lo, hi) = rows[ly];
+            let near = self.row_within(a, b, y, widest_core);
+            for x in r.x0.max(lo).max(near.0)..r.x1.min(hi).min(near.1) {
+                let grain = self
+                    .paper_height
+                    .get(row + x as usize)
+                    .copied()
+                    .unwrap_or(0.5)
+                    - 0.5;
+                if self.locate(si, x, y).2 <= narrowest * (middle - grain * rough) {
+                    settled[ly * stride + (x - frame.x0) as usize] = 1.0;
                 }
             }
         }
@@ -629,6 +825,7 @@ impl<'a> Chain<'a> {
         (start, end): (f32, f32),
         frame: Rect,
         rows: &[(u32, u32)],
+        settled: &[f32],
         upto_start: &mut [f32],
         upto_end: &mut [f32],
     ) {
@@ -639,17 +836,32 @@ impl<'a> Chain<'a> {
         );
         let both = Rect::EMPTY.union(rs).union(re);
         let stride = frame.width();
+        // The start's walk ends on the way to the end's, so its capsule
+        // lies inside the end's.
+        let (a, far) = (self.segs[si].a, self.walk_end(si, we));
         for y in both.y0..both.y1 {
             let ly = (y - frame.y0) as usize;
+            let row = (y as usize) * (self.width as usize);
             let (lo, hi) = rows[ly];
-            for x in both.x0.max(lo)..both.x1.min(hi) {
+            let near = self.row_reach(a, far, y);
+            for x in both.x0.max(lo).max(near.0)..both.x1.min(hi).min(near.1) {
                 let (in_s, in_e) = (rs.contains(x, y), re.contains(x, y));
+                let local = ly * stride + (x - frame.x0) as usize;
+                // A cell that is already full, from the start of this span
+                // or from before it, has nothing left for the span to add,
+                // whatever the end comes to.
+                if upto_start[local] >= 1.0 || settled[local] >= 1.0 {
+                    continue;
+                }
+                let in_e = in_e && upto_end[local] < 1.0;
                 if !in_s && !in_e {
                     continue;
                 }
                 let at = self.locate(si, x, y);
+                if at.2 >= self.reach || !self.reaches(row + x as usize, at.2) {
+                    continue;
+                }
                 let radius = self.radius_at(si, at.3);
-                let local = ly * stride + (x - frame.x0) as usize;
                 let mut from_start = None;
                 if in_s {
                     let dist = Self::walk_dist(ws, at, start);
@@ -659,7 +871,7 @@ impl<'a> Chain<'a> {
                         upto_start[local] = cov;
                     }
                 }
-                if in_e {
+                if in_e && upto_start[local] < 1.0 {
                     let dist = Self::walk_dist(we, at, end);
                     let cov = match from_start {
                         Some((d, cov)) if d.to_bits() == dist.to_bits() => cov,
@@ -718,6 +930,7 @@ impl<'a> Chain<'a> {
             self.rect(si, we).intersect(frame),
         );
         let both = Rect::EMPTY.union(rs).union(re);
+        let (a, far) = (self.segs[si].a, self.walk_end(si, we));
         for y in both.y0..both.y1 {
             let (s_row, e_row) = (rs.has_row(y), re.has_row(y));
             let mut span = (u32::MAX, 0u32);
@@ -745,6 +958,13 @@ impl<'a> Chain<'a> {
             } else {
                 span
             };
+            // Neither term gets anything from the segment outside its
+            // capsule.
+            let near = self.row_reach(a, far, y);
+            let differing = (differing.0.max(near.0), differing.1.min(near.1));
+            if differing.0 >= differing.1 {
+                continue;
+            }
             let row = &mut rows[(y - frame.y0) as usize];
             *row = (row.0.min(differing.0), row.1.max(differing.1));
         }
@@ -777,20 +997,37 @@ impl<'a> Chain<'a> {
         for &si in &tail {
             self.mark_differing(si, (start, end), frame, &mut rows);
         }
-        let mut upto_end = vec![0.0f32; frame.width() * frame.height()];
+        let cells = frame.width() * frame.height();
+        let mut settled = vec![0.0f32; cells];
         for &si in &shared {
-            self.walk_into(si, end, frame, Some(&rows), &mut upto_end);
+            self.settle_core(si, frame, &rows, &mut settled);
         }
-        let mut upto_start = upto_end.clone();
+        let (mut upto_start, mut upto_end) = (vec![0.0f32; cells], vec![0.0f32; cells]);
         for &si in &tail {
             self.walk_pair(
                 si,
                 (start, end),
                 frame,
                 &rows,
+                &settled,
                 &mut upto_start,
                 &mut upto_end,
             );
+        }
+        // A shared segment adds the same to both terms, so it matters only
+        // where the span lays something and the shared coverage is still
+        // under it: once it is at or past what the tail reaches by `end`,
+        // both terms are the shared value and their difference is zero
+        // whatever it is. The newest shared segments lie nearest the tail
+        // and get there soonest, so they are walked first. Most of a stroke
+        // that turns back on itself is then never walked at all.
+        let ceiling: Vec<f32> = upto_start
+            .iter()
+            .zip(&upto_end)
+            .map(|(&s, &e)| if e > s { e } else { 0.0 })
+            .collect();
+        for &si in shared.iter().rev() {
+            self.walk_into(si, end, frame, Some(&rows), Some(&ceiling), &mut settled);
         }
         let stride = frame.width();
         for (ly, &(lo, hi)) in rows.iter().enumerate() {
@@ -801,12 +1038,10 @@ impl<'a> Chain<'a> {
             let (a, b) = ((lo - frame.x0) as usize, (hi - frame.x0) as usize);
             let row = y * full.width() + frame.x0 as usize;
             let local = ly * stride;
-            for (o, (&c, &p)) in out[row + a..row + b].iter_mut().zip(
-                upto_end[local + a..local + b]
-                    .iter()
-                    .zip(&upto_start[local + a..local + b]),
-            ) {
-                *o = (c - p).max(0.0);
+            for (i, o) in out[row + a..row + b].iter_mut().enumerate() {
+                let at = local + a + i;
+                let shared = settled[at];
+                *o = (upto_end[at].max(shared) - upto_start[at].max(shared)).max(0.0);
             }
         }
         out
@@ -1557,5 +1792,68 @@ mod tests {
             }
         }
         assert!(checked > 2000);
+    }
+
+    /// The same, for a path wound closely over itself the way a wash is: a
+    /// span's cells are then mostly ones an earlier turn has already filled.
+    #[test]
+    fn a_span_of_a_wound_path_equals_its_two_full_walks_subtracted() {
+        let mut state = 0x2545_F491_4F6C_DD1Du64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 40) as f32 / (1u64 << 24) as f32
+        };
+        for case in 0..24 {
+            let (width, height) = [(64, 64), (48, 80), (96, 40)][case % 3];
+            let paper: Vec<f32> = (0..width * height).map(|_| next()).collect();
+            let target = StampTarget {
+                width,
+                height,
+                paper_height: &paper,
+            };
+            let aspect = [1.0, 0.6, 2.4][case % 3];
+            let turns = 2.0 + next() * 4.0;
+            let points = 12 + case * 3;
+            let path: Vec<Point> = (0..points)
+                .map(|i| {
+                    let t = i as f32 / (points - 1) as f32;
+                    let a = t * turns * std::f32::consts::TAU;
+                    Point::new(0.5 + 0.4 * t * a.cos(), 0.5 + 0.4 * t * a.sin())
+                })
+                .collect();
+            let radius = RadiusProfile {
+                start: 0.04 + next() * 0.12,
+                end: 0.04 + next() * 0.12,
+            };
+            let softness = [0.75, 0.15, next()][case % 3];
+            let seed = Seed(case as u64 * 17 + 3);
+            let params = StampParams::default();
+            let steps = 4 + (case % 9) as u32;
+            for i in 0..steps {
+                let span = StrokeSpan::new(i as f32 / steps as f32, (i + 1) as f32 / steps as f32);
+                let got = rasterize_path_span(
+                    &path, radius, softness, target, aspect, seed, params, span,
+                );
+                let mut want = reference_upto(
+                    &path, radius, softness, target, aspect, seed, params, span.end,
+                );
+                if span.start > 0.0 {
+                    let prefix = reference_upto(
+                        &path, radius, softness, target, aspect, seed, params, span.start,
+                    );
+                    for (c, &p) in want.iter_mut().zip(&prefix) {
+                        *c = (*c - p).max(0.0);
+                    }
+                }
+                let bits = |v: &[f32]| v.iter().map(|c| c.to_bits()).collect::<Vec<_>>();
+                assert_eq!(
+                    bits(&got.coverage),
+                    bits(&want),
+                    "case {case} span {span:?}"
+                );
+            }
+        }
     }
 }

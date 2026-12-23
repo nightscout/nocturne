@@ -96,12 +96,12 @@ public class GoogleHealthSessionStoreTests : IDisposable
         _httpClients.Add(http);
         var oauth = new GoogleHealthAuthTokenProvider(
             http,
-            new ConnectorTokenCache(),
+            new ConnectorTokenCache(TimeProvider.System),
             new ConnectorServerResolver<GoogleHealthConnectorConfiguration>(null, null, null),
             tenant,
             TestPlatform.Options(),
             NullLogger<GoogleHealthAuthTokenProvider>.Instance,
-            Mock.Of<IRetryDelayStrategy>());
+            Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System);
         return new GoogleHealthSessionStore(
             configurations.Object, oauth, holders.Object, tenant, TestPlatform.Options(),
             NullLogger<GoogleHealthSessionStore>.Instance, time ?? TimeProvider.System, revokeTimeout);

@@ -1,10 +1,10 @@
 <script lang="ts">
   import { uniqueBy } from "#lib/utils/collections.js";
+  import { DeviceEventType } from "#lib/api/index.js";
   import type {
     BolusType,
     GlucoseType,
     GlucoseUnit,
-    DeviceEventType,
     PatientInsulin,
     TreatmentInsulinContext,
     InsulinFormulation,
@@ -181,6 +181,7 @@
   let addPeak = $state<number | null>(null);
   let addCurve = $state("");
   let addConcentration = $state<number | null>(null);
+  let addIsOwnInsulin = $state(false);
 
   let addFormulations = $derived(
     addCategory ? catalog.filter((f) => f.category === addCategory) : []
@@ -221,6 +222,7 @@
     addPeak = null;
     addCurve = "";
     addConcentration = null;
+    addIsOwnInsulin = false;
   }
 
   const addInsulinForm = patientRemote.createInsulin;
@@ -567,7 +569,14 @@
         <Button type="button" variant="outline" onclick={onClose} disabled={isLoading}>
           Cancel
         </Button>
-        <Button type="submit" disabled={isLoading}>
+        <Button
+          type="submit"
+          disabled={
+            isLoading ||
+            (activeRecord?.kind === "deviceEvent" &&
+              deviceEventForm.eventType === DeviceEventType.Unknown)
+          }
+        >
           {isLoading ? "Saving..." : isCreate ? "Create record" : "Save changes"}
         </Button>
       </Dialog.Footer>
@@ -606,6 +615,8 @@
             bind:dia={addDia}
             bind:peak={addPeak}
             bind:concentration={addConcentration}
+            bind:isOwnInsulin={addIsOwnInsulin}
+            isNew
             formulations={addFormulations}
             {catalog}
             onCategoryChange={onAddCategoryChange}

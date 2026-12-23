@@ -7,12 +7,14 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.V4;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Identity;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Sleep;
@@ -372,6 +374,7 @@ public class RecentActivityPublishTests : IDisposable
         Mock.Of<IFoodService>(),
         Mock.Of<IConnectorFoodEntryService>(),
         _activities.Object,
+        ActivityDecomposerDoubles.Build(),
         Mock.Of<IStateSpanService>(),
         Mock.Of<ISystemEventRepository>(),
         Mock.Of<INoteRepository>(),
@@ -381,10 +384,11 @@ public class RecentActivityPublishTests : IDisposable
         Mock.Of<ISleepService>(),
         Mock.Of<ITenantOwnerResolver>(),
         new SettableTenantAccessor(),
-        keys ?? new DecomposedActivityKeys(_context.AsFactory()),
+        keys ?? new DecomposedActivityKeys(_context.AsFactory(), TimeProvider.System),
         Mock.Of<IProfileActivationRepository>(),
         new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
-        Mock.Of<IAuditContext>(),
+        Mock.Of<IBasalScheduleRepository>(),
+        new TestAuditActor(),
         new PublishSkipTally(),
-        NullLogger<MetadataPublisher>.Instance);
+        Mock.Of<IDocumentProcessingService>(), NullLogger<MetadataPublisher>.Instance);
 }

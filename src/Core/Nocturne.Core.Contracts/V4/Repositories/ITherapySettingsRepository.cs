@@ -1,5 +1,4 @@
 using Nocturne.Core.Models.V4;
-using Nocturne.Core.Contracts.V4;
 
 namespace Nocturne.Core.Contracts.V4.Repositories;
 
@@ -86,12 +85,53 @@ public interface ITherapySettingsRepository : IProfileScopedRepository<TherapySe
     Task<IReadOnlyList<Models.StoredTombstone>> GetDocumentTombstonesAsync(string id, CancellationToken ct = default);
 
     /// <summary>
+    /// For each of <paramref name="ids"/> that names a deleted document, that document's id: the document whose id
+    /// it is, else the one whose <see cref="Models.MongoObjectId.Coerce"/> form it is (the first by ordinal id), found
+    /// with one read of the deleted documents however many ids are asked. An id in a uuid's other letter case
+    /// (<see cref="Models.LegacyIdCase.Stored"/>) names the document stored under the uuid. A document an erasure left
+    /// blocks for is deleted here. The lookup <see cref="GetDocumentTombstonesAsync"/> makes for an id it cannot match by key.
+    /// </summary>
+    /// <returns>The document ids keyed by the id asked for; an id that names no deleted document is absent.</returns>
+    Task<IReadOnlyDictionary<string, string>> GetServedDeletedDocumentIdsAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default);
+
+    /// <summary>
+    /// Which of the documents <paramref name="documentIds"/> name their user deleted: one with a row the user
+    /// deleted, or with a block an erasure left (a legacy id block of the document, or an id block of a row that had no
+    /// legacy id), whatever stores it holds now. One read for the whole batch.
+    /// </summary>
+    /// <param name="documentIds">The documents' <c>_id</c> values.</param>
+    /// <param name="ct">Cancels the read.</param>
+    Task<IReadOnlySet<string>> GetUserDeletedDocumentIdsAsync(
+        IReadOnlyCollection<string> documentIds, CancellationToken ct = default);
+
+    /// <summary>
     /// <see cref="GetDocumentRowsAsync(string, CancellationToken)"/> for each of
     /// <paramref name="documentIds"/>, in one query. A document with no live row is absent.
     /// </summary>
     /// <param name="documentIds">The documents' <c>_id</c> values.</param>
+    /// <returns>The rows keyed by the document's id under <see cref="Models.LegacyIdCase.Stored"/>, which finds a row not yet lower-cased.</returns>
     Task<IReadOnlyDictionary<string, IReadOnlyList<TherapySettings>>> GetDocumentRowsAsync(
         IReadOnlyCollection<string> documentIds, CancellationToken ct = default);
+
+    /// <summary>
+    /// <see cref="GetDocumentRowsAsync(string, CancellationToken)"/> for each of <paramref name="ids"/>, in one query
+    /// per two hundred ids: the rows an id names by the key prefix <c>"{id}:"</c>, by the legacy id it is, or, for a row with
+    /// no legacy id, by the row id it is. Unlike the document read, an id here need not be the id of the document its rows belong to.
+    /// </summary>
+    /// <returns>The rows keyed by the id asked for; an id that names no row is absent.</returns>
+    Task<IReadOnlyDictionary<string, IReadOnlyList<TherapySettings>>> GetNamedRowsAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default);
+
+    /// <summary>
+    /// For each of <paramref name="ranges"/>, the first live row by id whose own id lies in it, as
+    /// <see cref="IV4Repository{T}.GetByGuidRangeAsync"/> finds it, read in one query per two hundred ranges.
+    /// </summary>
+    /// <param name="ranges">Each range with the id it was made from, which keys the result.</param>
+    /// <param name="ct">Cancels the read.</param>
+    /// <returns>The rows keyed by the id asked for; an id whose range holds no row is absent.</returns>
+    Task<IReadOnlyDictionary<string, TherapySettings>> GetByGuidRangesAsync(
+        IReadOnlyCollection<(string Id, Guid Low, Guid High)> ranges, CancellationToken ct = default);
 
     /// <summary>
     /// Makes the row <paramref name="id"/> the tenant's only <see cref="TherapySettings.IsDefault"/> row,
@@ -99,6 +139,12 @@ public interface ITherapySettingsRepository : IProfileScopedRepository<TherapySe
     /// </summary>
     /// <param name="id">The therapy settings row to flag, or <c>null</c> for none.</param>
     Task SetDefaultAsync(Guid? id, CancellationToken ct = default);
+
+    /// <summary>
+    /// Raises the modified stamp of the live rows <paramref name="ids"/> names to now and changes
+    /// nothing else, for rows a write changed what they serve without writing them.
+    /// </summary>
+    Task RaiseModifiedAtAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
 }
 
 /// <summary>One store of a stored profile document, as <see cref="ITherapySettingsRepository.GetStoreIndexAsync"/> lists it.</summary>

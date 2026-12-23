@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TimeZoneUnavailableReason } from "#lib/api/index.js";
+import { contextQuery } from "#lib/test-stubs/remote-resource.js";
 
 const resource = vi.hoisted(() => ({ current: undefined as unknown }));
 
@@ -10,22 +11,17 @@ vi.mock("$app/state", () => ({
 }));
 vi.mock("#lib/api/reports.remote.js", () => ({
   getReadingCount: vi.fn(),
-  getReportsAnalysis: vi.fn(),
+  getReportRange: vi.fn(),
 }));
 vi.mock("#lib/hooks/date-params.svelte.js", () => ({
   requireDateParamsContext: () => ({ dateRangeInput: {} }),
 }));
 vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
   useResourceContext: () => {},
-  contextResource: () => ({
-    get current() {
-      return resource.current;
-    },
-    date: { from: new Date(2026, 2, 1), to: new Date(2026, 2, 14) },
-    loading: false,
-    error: null,
-    refresh: () => {},
-  }),
+  contextResource: () =>
+    contextQuery(() => resource.current, {
+      date: { from: new Date(2026, 2, 1), to: new Date(2026, 2, 14) },
+    }),
 }));
 vi.mock("#lib/components/reports/TIRStackedChart.svelte", async () => ({
   default: (await import("#lib/components/reports/LineChartStub.test.svelte")).default,
@@ -76,7 +72,7 @@ describe("reports overview", () => {
     "says why range figures are withheld when range analytics carries %s",
     async (reason, sentence) => {
       respond(reason);
-      render(ReportsOverviewPage);
+      await render(ReportsOverviewPage);
 
       await expect.element(page.getByText(NOTE)).toBeVisible();
       await expect.element(page.getByText(sentence)).toBeVisible();
@@ -85,7 +81,7 @@ describe("reports overview", () => {
 
   it("shows no time zone note when range analytics carries no reason", async () => {
     respond();
-    render(ReportsOverviewPage);
+    await render(ReportsOverviewPage);
 
     await expect
       .element(page.getByText("Consensus target: at least 70% of time in range."))
@@ -95,21 +91,21 @@ describe("reports overview", () => {
 
   it("states the time in range target of the person's target group, and none for a group with no such goal", async () => {
     respond(undefined, 50);
-    const older = render(ReportsOverviewPage);
+    const older = await render(ReportsOverviewPage);
     await expect
       .element(page.getByText("Consensus target: at least 50% of time in range."))
       .toBeVisible();
     await older.unmount();
 
     respond(undefined, null);
-    render(ReportsOverviewPage);
+    await render(ReportsOverviewPage);
     await expect.element(page.getByText(NOTE)).not.toBeInTheDocument();
     await expect.element(page.getByText(/Consensus target/)).not.toBeInTheDocument();
   });
 
   it("states the cause once and folds the UTC days into the note when reliability falls short", async () => {
     respond(TimeZoneUnavailableReason.NotConfigured);
-    render(ReportsOverviewPage);
+    await render(ReportsOverviewPage);
 
     await expect
       .element(page.getByText(/Days\s+of\s+data\s+are\s+counted\s+on\s+UTC\s+days\./))

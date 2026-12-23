@@ -16,7 +16,7 @@ function traceOf(peak: number) {
 }
 
 async function drawnPaths(peak: number) {
-  const { container } = render(PersonTrace, {
+  const { container } = await render(PersonTrace, {
     props: { person: traceOf(peak), class: "h-10 w-64" },
   });
   const trace = page.getByTestId("person-trace");

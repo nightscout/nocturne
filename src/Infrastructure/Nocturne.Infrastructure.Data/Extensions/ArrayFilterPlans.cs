@@ -6,7 +6,8 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// Has PostgreSQL plan each statement left in the caller's transaction for the values it is given.
 /// A transaction that filters by an id list as long as the data it acts on (a source's readings, a
 /// chunk of them, the duplicate groups they lead) calls <see cref="PlanForEachArrayAsync"/> once,
-/// before its first such statement, with the length of its longest list.
+/// before its first such statement, with the length of its longest list. A long read with no transaction
+/// goes through <see cref="ReadPlannedForAsync"/>, a duplicate lookup through <see cref="LookUpPlannedForAsync"/>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -25,7 +26,7 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// planning auto-prepare is there to save.
 /// </para>
 /// </remarks>
-internal static class ArrayFilterPlans
+public static class ArrayFilterPlans
 {
     /// <summary>
     /// The shortest list worth a plan of its own. PostgreSQL hashes an <c>= ANY</c> array from nine
@@ -33,6 +34,16 @@ internal static class ArrayFilterPlans
     /// near the ten rows a generic plan estimates.
     /// </summary>
     internal const int HashedArrayLength = 9;
+
+    /// <summary>
+    /// The shortest list a duplicate lookup (<see cref="LookUpPlannedForAsync"/>) is planned for. Every page of
+    /// v1 and v3 records runs one, and on tables with statistics its generic plan searches the same index, so
+    /// there the transaction is pure cost: the planning, from about 0.3 ms at 100 ids, and two round trips when
+    /// the lookup is one statement. With more, the one connection open saves what the transaction adds.
+    /// Without statistics a list of 100 takes about twice as long generic-planned, and the gap grows with the
+    /// list; below it the gain is a few milliseconds.
+    /// </summary>
+    internal const int PlannedLookupLength = 100;
 
     /// <summary>
     /// Plans the rest of the transaction for its values when <paramref name="longestList"/> is at
@@ -49,4 +60,33 @@ internal static class ArrayFilterPlans
 
         return ctx.Database.ExecuteSqlRawAsync("SET LOCAL plan_cache_mode = force_custom_plan", ct);
     }
+
+    /// <summary>
+    /// <paramref name="read"/>, in a transaction planned for its values when <paramref name="longestList"/> is
+    /// at least <see cref="HashedArrayLength"/>, and else outside one.
+    /// </summary>
+    public static async Task<T> ReadPlannedForAsync<T>(
+        this NocturneDbContext ctx, int longestList, Func<CancellationToken, Task<T>> read, CancellationToken ct)
+    {
+        if (longestList < HashedArrayLength)
+            return await read(ct);
+
+        return await ctx.ExecuteInTransactionAsync(async token =>
+        {
+            await ctx.PlanForEachArrayAsync(longestList, token);
+            return await read(token);
+        }, ct: ct);
+    }
+
+    /// <summary>
+    /// <paramref name="read"/>, a duplicate lookup, in a transaction of its own planned for its values when
+    /// <paramref name="longestList"/> is at least <see cref="PlannedLookupLength"/>. A transaction already open
+    /// keeps the plan setting its owner chose: a <c>SET LOCAL</c> here would outlast the lookup and apply to
+    /// every later statement in it.
+    /// </summary>
+    public static Task<T> LookUpPlannedForAsync<T>(
+        this NocturneDbContext ctx, int longestList, Func<CancellationToken, Task<T>> read, CancellationToken ct) =>
+        longestList < PlannedLookupLength || !ctx.Database.IsNpgsql() || ctx.Database.CurrentTransaction is not null
+            ? read(ct)
+            : ctx.ReadPlannedForAsync(longestList, read, ct);
 }
