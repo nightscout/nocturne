@@ -4809,6 +4809,7 @@ msgstr "Role"
 #~ msgid "Duration of Insulin Action"
 #~ msgstr "Duration of Insulin Action"
 
+#: src/lib/components/alerts/DurationInput.svelte
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/patient/InsulinFormFields.svelte
 #: src/lib/components/wrapped/slides/Moments.svelte
@@ -4833,6 +4834,7 @@ msgstr "Peak"
 #: src/lib/components/alerts/RuleBuilderLeafEditor.svelte
 #: src/lib/components/alerts/RuleBuilderRow.svelte
 #: src/lib/components/patient/InsulinFormFields.svelte
+#: src/lib/components/reports/custom/workspace/SinceCarbsEditor.svelte
 msgid "min"
 msgstr "min"
 
@@ -9754,8 +9756,12 @@ msgstr "Continuous"
 #~ msgid "Lead Time"
 #~ msgstr "Lead Time"
 
-#~ msgid "minutes"
-#~ msgstr "minutes"
+#: src/lib/components/alerts/DurationInput.svelte
+#: src/lib/components/alerts/wizard/SettingsStep.svelte
+#: src/lib/components/alerts/wizard/SettingsStep.svelte
+#: src/lib/components/alerts/wizard/SettingsStep.svelte
+msgid "minutes"
+msgstr "minutes"
 
 #~ msgid "How far ahead to predict (5-60 min). Alarm triggers if glucose is forecast to drop below threshold within this time."
 #~ msgstr "How far ahead to predict (5-60 min). Alarm triggers if glucose is forecast to drop below threshold within this time."
@@ -9863,7 +9869,11 @@ msgstr "Continuous"
 msgid "Change every"
 msgstr "Change every"
 
+#: src/lib/components/alerts/DurationInput.svelte
+#: src/lib/components/alerts/wizard/SettingsStep.svelte
+#: src/lib/components/alerts/wizard/SettingsStep.svelte
 #: src/lib/components/tools/packing/supply-item.svelte
+#: src/routes/(authenticated)/reports/steps/+page.svelte
 #: src/routes/(authenticated)/tools/packing/+page.svelte
 msgid "days"
 msgstr "days"
@@ -10515,20 +10525,23 @@ msgstr "The <0>shaded bands</0> show the range of variation (10th-90th percentil
 #~ msgid "Total Basal"
 #~ msgstr "Total Basal"
 
-#~ msgid "units delivered"
-#~ msgstr "units delivered"
+#: src/routes/(authenticated)/reports/basal-analysis/BasalAnalysisContent.svelte
+msgid "units delivered"
+msgstr "units delivered"
 
 #~ msgid "Temp Basals"
 #~ msgstr "Temp Basals"
 
-#~ msgid "per day avg"
-#~ msgstr "per day avg"
+#: src/routes/(authenticated)/reports/basal-analysis/BasalAnalysisContent.svelte
+msgid "per day avg"
+msgstr "per day avg"
 
 #~ msgid "High / Low"
 #~ msgstr "High / Low"
 
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/utils/data-type-labels.svelte.ts
+#: src/routes/(authenticated)/reports/basal-analysis/BasalAnalysisContent.svelte
 msgid "temp basals"
 msgstr "temp basals"
 
@@ -11081,8 +11094,9 @@ msgstr "<0>Basal insulin:</0> Continuous background insulin that covers your bod
 #~ msgid "<0>Bolus insulin:</0> Insulin taken for meals and to correct high glucose"
 #~ msgstr "<0>Bolus insulin:</0> Insulin taken for meals and to correct high glucose"
 
-#~ msgid "units/day"
-#~ msgstr "units/day"
+#: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
+msgid "units/day"
+msgstr "units/day"
 
 #. 0: (insulinStats.totalBasal ?? 0).toFixed(1)
 #. 0: (insulinStats.totalBolus ?? 0).toFixed(1)
@@ -11096,8 +11110,10 @@ msgstr "{0}U total"
 msgid "Boluses/Day"
 msgstr "Boluses/Day"
 
-#~ msgid "avg {0}U each"
-#~ msgstr "avg {0}U each"
+#. 0: (insulinStats.avgBolus ?? 0).toFixed(1)
+#: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
+msgid "avg {0}U each"
+msgstr "avg {0}U each"
 
 #~ msgid "Avg I:C"
 #~ msgstr "Avg I:C"
@@ -11179,8 +11195,13 @@ msgstr "Understanding your bolus insulin usage"
 msgid "Daily heart rate patterns with glucose overlay"
 msgstr "Daily heart rate patterns with glucose overlay"
 
-#~ msgid "bpm"
-#~ msgstr "bpm"
+#: src/lib/components/reports/sleep/single-night/BiometricsCard.svelte
+#: src/lib/components/reports/sleep/single-night/BiometricsCard.svelte
+#: src/routes/(authenticated)/reports/heart-rate/+page.svelte
+#: src/routes/(authenticated)/reports/heart-rate/+page.svelte
+#: src/routes/(authenticated)/reports/heart-rate/+page.svelte
+msgid "bpm"
+msgstr "bpm"
 
 #~ msgid "Resting Estimate"
 #~ msgstr "Resting Estimate"
@@ -11446,8 +11467,9 @@ msgstr "Daily step patterns with glucose overlay"
 #~ msgid "Daily Average"
 #~ msgstr "Daily Average"
 
-#~ msgid "steps/day"
-#~ msgstr "steps/day"
+#: src/routes/(authenticated)/reports/steps/+page.svelte
+msgid "steps/day"
+msgstr "steps/day"
 
 #~ msgid "<0/> Step Count Actogram"
 #~ msgstr "<0/> Step Count Actogram"
@@ -16844,6 +16866,7 @@ msgstr "This report is for informational purposes. Always consult your healthcar
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/routes/(authenticated)/reports/steps/+page.svelte
+#: src/routes/(authenticated)/reports/steps/+page.svelte
 msgid "steps"
 msgstr "steps"
 
@@ -18073,6 +18096,8 @@ msgstr "Glycemia Risk Index"
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/dashboard/widgets/TirChartWidget.svelte
 #: src/lib/components/people/ReviewRow.svelte
+#: src/lib/components/reports/hourly-patterns/HourlyGlance.svelte
+#: src/lib/components/reports/hourly-patterns/HourlyGlance.svelte
 msgid "in range"
 msgstr "in range"
 
@@ -45455,6 +45480,7 @@ msgstr "rises with no carbs"
 
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/navigation/report-navigation.svelte.ts
+#: src/routes/(authenticated)/reports/sleep/+page.svelte
 msgid "lows"
 msgstr "lows"
 
@@ -48890,6 +48916,7 @@ msgstr "invite a manager"
 
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
+#: src/lib/components/tenants/AddressComposer.svelte
 msgid "name"
 msgstr "name"
 
@@ -51229,6 +51256,7 @@ msgstr "time above range"
 msgid "time in each range"
 msgstr "time in each range"
 
+#: src/lib/components/alerts/RuleBuilderLeafEditor.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 msgid "readings"
 msgstr "readings"
@@ -66131,3 +66159,276 @@ msgstr "A new link shares data from {0}: {1}."
 #: src/lib/components/members/PublicAccessCard.svelte
 msgid "<0>Public access is off.</0> Only signed-in members and people with a guest link from you can see your data. Turn it on to share a read-only public link. <1/>"
 msgstr "<0>Public access is off.</0> Only signed-in members and people with a guest link from you can see your data. Turn it on to share a read-only public link. <1/>"
+
+#: src/lib/components/account/TotpSetupDialog.svelte
+msgid "For example, Google Authenticator"
+msgstr "For example, Google Authenticator"
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "google, apple, microsoft, github, or a URL"
+msgstr "google, apple, microsoft, github, or a URL"
+
+#: src/lib/components/admin/RoleDialog.svelte
+msgid "For example, api-readonly"
+msgstr "For example, api-readonly"
+
+#: src/lib/components/admin/RoleDialog.svelte
+msgid "For example, api:custom:read"
+msgstr "For example, api:custom:read"
+
+#: src/lib/components/admin/SubjectEditDialog.svelte
+msgid "For example, John Doe"
+msgstr "For example, John Doe"
+
+#: src/lib/components/audit/AuditMutationsTable.svelte
+#: src/lib/components/audit/AuditMutationsTable.svelte
+msgid "system"
+msgstr "system"
+
+#: src/lib/components/audit/AuditReadsTable.svelte
+#: src/lib/components/audit/AuditReadsTable.svelte
+msgid "anonymous"
+msgstr "anonymous"
+
+#: src/lib/components/calendar/CalendarMonthSummary.svelte
+#: src/lib/components/calendar/CalendarMonthSummary.svelte
+#: src/lib/components/trackers/age.svelte.ts
+msgid "n/a"
+msgstr "n/a"
+
+#: src/lib/components/clock-builder/TextStyleControls.svelte
+#: src/lib/components/clock-builder/TextStyleControls.svelte
+msgid "property"
+msgstr "property"
+
+#: src/lib/components/clock-builder/TextStyleControls.svelte
+#: src/lib/components/clock-builder/TextStyleControls.svelte
+msgid "value"
+msgstr "value"
+
+#: src/lib/components/alerts/RuleBuilderLeafEditor.svelte
+#: src/lib/components/alerts/RuleBuilderLeafEditor.svelte
+#: src/lib/components/alerts/RuleBuilderLeafEditor.svelte
+#: src/lib/components/alerts/RuleBuilderLeafEditor.svelte
+msgid "active"
+msgstr "active"
+
+#: src/lib/components/alerts/RuleBuilderLeafEditor.svelte
+#: src/lib/components/alerts/RuleBuilderLeafEditor.svelte
+#: src/lib/components/alerts/RuleBuilderLeafEditor.svelte
+#: src/lib/components/alerts/RuleBuilderLeafEditor.svelte
+msgid "inactive"
+msgstr "inactive"
+
+#: src/lib/components/alerts/RuleBuilderLeafEditor.svelte
+#: src/lib/components/alerts/RuleBuilderLeafEditor.svelte
+#: src/lib/components/alerts/RuleBuilderLeafEditor.svelte
+#: src/lib/components/alerts/RuleBuilderLeafEditor.svelte
+#: src/lib/components/alerts/RuleBuilderLeafEditor.svelte
+msgid "any"
+msgstr "any"
+
+#: src/lib/components/alerts/RuleBuilderLeafEditor.svelte
+msgid "any state"
+msgstr "any state"
+
+#: src/lib/components/dashboard/CurrentBGDisplay.svelte
+msgid "# min ago"
+msgid_plural "# min ago"
+msgstr[0] "# min ago"
+msgstr[1] "# min ago"
+
+#: src/lib/components/food/FoodFields.svelte
+msgid "For example, Greek yogurt"
+msgstr "For example, Greek yogurt"
+
+#: src/lib/components/members/GuestLinksSection.svelte
+msgid "For example, Dr. Smith - endocrinologist"
+msgstr "For example, Dr. Smith - endocrinologist"
+
+#: src/lib/components/members/CreateInviteCard.svelte
+msgid "For example, Mom, Endocrinologist"
+msgstr "For example, Mom, Endocrinologist"
+
+#: src/lib/components/members/RequestMembershipDialog.svelte
+msgid "For example, I am Sarah's endocrinologist"
+msgstr "For example, I am Sarah's endocrinologist"
+
+#: src/lib/components/members/RolesSection.svelte
+msgid "For example, Caretaker, Viewer"
+msgstr "For example, Caretaker, Viewer"
+
+#: src/lib/components/patient/InsulinFormFields.svelte
+msgid "For example, Humalog, Lantus"
+msgstr "For example, Humalog, Lantus"
+
+#: src/lib/components/patient/PatientClinicalForm.svelte
+msgid "For example, type 3c"
+msgstr "For example, type 3c"
+
+#: src/lib/components/patient/PatientClinicalForm.svelte
+msgid "For example, she/her, he/him, they/them"
+msgstr "For example, she/her, he/him, they/them"
+
+#: src/lib/components/patient/PatientClinicalForm.svelte
+#: src/routes/(authenticated)/settings/weight/+page.svelte
+msgid "For example, 70"
+msgstr "For example, 70"
+
+#: src/lib/components/patient/PatientDeviceManager.svelte
+msgid "For example, Dexcom, Insulet"
+msgstr "For example, Dexcom, Insulet"
+
+#: src/lib/components/patient/PatientDeviceManager.svelte
+msgid "For example, Medtronic, Dexcom"
+msgstr "For example, Medtronic, Dexcom"
+
+#: src/lib/components/settings/ApiTokenCreateDialog.svelte
+msgid "For example, xDrip uploader, Home Assistant"
+msgstr "For example, xDrip uploader, Home Assistant"
+
+#: src/lib/components/settings/TitleFaviconSettings.svelte
+msgid "For example, Nocturne"
+msgstr "For example, Nocturne"
+
+#: src/lib/components/people/PersonTrackers.svelte
+msgid "overdue"
+msgstr "overdue"
+
+#. 0: formatAge(hours)
+#: src/lib/components/people/PersonTrackers.svelte
+msgid "in {0}"
+msgstr "in {0}"
+
+#: src/lib/components/support/IssueCreatorDialog.svelte
+msgid "For example, Dexcom G7, Libre 3"
+msgstr "For example, Dexcom G7, Libre 3"
+
+#: src/lib/components/support/IssueCreatorDialog.svelte
+msgid "For example, last 24 hours, April 25"
+msgstr "For example, last 24 hours, April 25"
+
+#: src/lib/components/therapy-timeline/ChangeDetail.svelte
+msgid "changed to"
+msgstr "changed to"
+
+#: src/lib/components/trackers/TrackerAutomationFields.svelte
+msgid "For example, left"
+msgstr "For example, left"
+
+#: src/lib/components/trackers/TrackerCompletionDialog.svelte
+msgid "For example, sensor error E2 on day 8"
+msgstr "For example, sensor error E2 on day 8"
+
+#: src/lib/components/trackers/ReservoirReportDialog.svelte
+msgid "For example, 85"
+msgstr "For example, 85"
+
+#: src/lib/components/trackers/ReservoirReportDialog.svelte
+msgid "For example, 62"
+msgstr "For example, 62"
+
+#: src/lib/components/trackers/TrackerEditorDialog.svelte
+msgid "For example, G7 Sensor"
+msgstr "For example, G7 Sensor"
+
+#: src/lib/components/trackers/TrackerEditorDialog.svelte
+msgid "For example, 10x24 or 10d"
+msgstr "For example, 10x24 or 10d"
+
+#: src/lib/components/trackers/TrackerReservoirFields.svelte
+msgid "For example, 20"
+msgstr "For example, 20"
+
+#: src/lib/components/trackers/TrackerStartDialog.svelte
+msgid "For example, Dr. Smith, Room 204"
+msgstr "For example, Dr. Smith, Room 204"
+
+#: src/lib/components/trackers/TrackerStartDialog.svelte
+msgid "For example, left arm, lot #12345"
+msgstr "For example, left arm, lot #12345"
+
+#: src/routes/(authenticated)/trackers/+page.svelte
+msgid "For example, G7 Sensor (Left Arm)"
+msgstr "For example, G7 Sensor (Left Arm)"
+
+#: src/routes/(authenticated)/trackers/+page.svelte
+msgid "For example, left arm, upper"
+msgstr "For example, left arm, upper"
+
+#: src/lib/components/dashboard/widgets/GoalsWidget.svelte
+msgid "carousel"
+msgstr "carousel"
+
+#: src/lib/components/dashboard/widgets/GoalsWidget.svelte
+msgid "slide"
+msgstr "slide"
+
+#: src/lib/components/reports/hourly-patterns/HourlyGlance.svelte
+msgid "below range"
+msgstr "below range"
+
+#: src/lib/components/treatments/edit-dialog/NoteFormFields.svelte
+msgid "For example, Announcement, Note"
+msgstr "For example, Announcement, Note"
+
+#: src/lib/components/trackers/wizard/TrackerSettingsStep.svelte
+msgid "For example, 10d"
+msgstr "For example, 10d"
+
+#: src/lib/components/ui/duration-input/duration-input.svelte
+msgid "For example, 7x24 or 168"
+msgstr "For example, 7x24 or 168"
+
+#: src/routes/(authenticated)/reports/ehba1c/+page.svelte
+msgid "For example, 6.54"
+msgstr "For example, 6.54"
+
+#: src/routes/(authenticated)/reports/ehba1c/+page.svelte
+msgid "For example, 50.3"
+msgstr "For example, 50.3"
+
+#: src/routes/(authenticated)/reports/ehba1c/+page.svelte
+msgid "For example, GP lab"
+msgstr "For example, GP lab"
+
+#. 0: (insulinStats.manualBolus ?? 0).toFixed(1); 1: (insulinStats.automaticBolus ?? 0).toFixed(1)
+#: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
+msgid "manual {0} U / automatic {1} U"
+msgstr "manual {0} U / automatic {1} U"
+
+#: src/routes/(authenticated)/reports/sleep/+page.svelte
+msgid "nights"
+msgstr "nights"
+
+#: src/routes/(authenticated)/reports/sleep/+page.svelte
+msgid "avg pre-wake change"
+msgstr "avg pre-wake change"
+
+#: src/routes/(authenticated)/settings/account/+page.svelte
+msgid "For example, MacBook Touch ID"
+msgstr "For example, MacBook Touch ID"
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+msgid "nginx, Traefik, or a different proxy that you already operate."
+msgstr "nginx, Traefik, or a different proxy that you already operate."
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "nginx, Traefik, or a different proxy that you operate."
+msgstr "nginx, Traefik, or a different proxy that you operate."
+
+#: src/lib/components/reports/sleep/single-night/BiometricsCard.svelte
+msgid "breaths/min"
+msgstr "breaths/min"
+
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "For example, lily"
+msgstr "For example, lily"
+
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "For example, Lily"
+msgstr "For example, Lily"
+
+#: src/routes/(unauthenticated)/auth/bot/authorize/+page.svelte
+msgid "For example, myfamily"
+msgstr "For example, myfamily"
