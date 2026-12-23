@@ -35,6 +35,7 @@ public class AlarmAckHandlerTests
             _tenant.Contexts.AsNocturneFactory(),
             _tenant.Accessor,
             new Mock<IAlertRepository>().RecordingSnoozesIn(_tenant.Contexts.AsNocturneFactory()).Object,
+            StoredSupersession.Of(AlertSupersession.None),
             _tenant.Broadcast.Object,
             relay,
             new AlertRenotifier(

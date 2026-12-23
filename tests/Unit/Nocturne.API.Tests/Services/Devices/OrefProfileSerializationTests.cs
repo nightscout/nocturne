@@ -34,4 +34,33 @@ public class OrefProfileSerializationTests
         using var document = JsonDocument.Parse(json);
         document.RootElement.GetProperty("carbRatio").GetDouble().Should().Be(12.5);
     }
+
+    [Fact]
+    public void AnInsulinsPeak_IsSentUnderEachKeyOrefReadsItFrom()
+    {
+        var json = JsonSerializer.Serialize(new OrefProfile { Dia = 5, Peak = 55 }, ServiceOptions);
+
+        using var document = JsonDocument.Parse(json);
+        document.RootElement.GetProperty("peak").GetInt32().Should().Be(55);
+        document.RootElement.GetProperty("insulinPeakTime").GetInt32().Should().Be(55);
+        document.RootElement.GetProperty("useCustomPeakTime").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public void WithNoPeak_OrefIsLeftOnThePeakOfItsCurve()
+    {
+        var json = JsonSerializer.Serialize(new OrefProfile { Dia = 5, Curve = "ultra-rapid" }, ServiceOptions);
+
+        using var document = JsonDocument.Parse(json);
+        document.RootElement.TryGetProperty("peak", out _).Should().BeFalse();
+        document.RootElement.TryGetProperty("insulinPeakTime", out _).Should().BeFalse();
+        document.RootElement.GetProperty("useCustomPeakTime").GetBoolean().Should().BeFalse();
+    }
+
+    [Fact]
+    public void OrefsCob_IsReadFromTheKeyItAnswersIn()
+    {
+        JsonSerializer.Deserialize<Nocturne.Core.Oref.Models.CobResult>("""{"mealCob":23.2,"carbsAbsorbed":36.8}""", ServiceOptions)!.Cob.Should().Be(23.2);
+        JsonSerializer.Deserialize<Nocturne.Core.Oref.Models.CobResult>("""{"carbsAbsorbed":36.8}""", ServiceOptions)!.Cob.Should().BeNull();
+    }
 }

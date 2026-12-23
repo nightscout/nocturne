@@ -7,13 +7,14 @@
   import { untrack } from "svelte";
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
-  import { getLocalTimeZone, parseDate, today } from "@internationalized/date";
+  import { getLocalTimeZone, parseDate } from "@internationalized/date";
   import type { DateRange } from "bits-ui";
   import {
     requireDateParamsContext,
     withRange,
     type RangeWrite,
   } from "#lib/hooks/date-params.svelte.js";
+  import { reportToday } from "#lib/reports/report-day.js";
   import { getReportSlots } from "#lib/hooks/report-slots.svelte.js";
   import { RangeCalendar } from "#lib/components/ui/range-calendar/index.js";
   import { dayCount, exceedsDaySpan, outsideDaySpan } from "#lib/utils/date-range.js";
@@ -84,8 +85,7 @@
     const end = draftCalendarValue?.end;
     if (!start || !end) return undefined;
 
-    const tz = getLocalTimeZone();
-    if (end.compare(today(tz)) !== 0) return undefined;
+    if (end.toString() !== reportToday()) return undefined;
 
     const days = dayCount(start.toString(), end.toString());
     return dayPresets.some((p) => p.days === days) ? days : undefined;
@@ -106,7 +106,7 @@
   );
 
   function selectPreset(daysCount: number) {
-    const endDate = today(getLocalTimeZone());
+    const endDate = parseDate(reportToday());
     draftCalendarValue = {
       start: endDate.subtract({ days: daysCount - 1 }),
       end: endDate,

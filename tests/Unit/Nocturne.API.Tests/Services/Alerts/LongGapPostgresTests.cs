@@ -122,7 +122,7 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
                 new RustBackedAlertEngine(
                     Trackers, gate, new AlertEngineErrors(new TestMeterFactory(), Time), new ConditionVersionLog(),
                     new NotTrueRecordingFloor(Time), canonical.Object, Time, NullLogger<RustBackedAlertEngine>.Instance),
-                Alerts, gate, new AlertRuleDecisions(Time), tenant, enricher.Object, opened.Object, resolution,
+                new StoredSupersession(Alerts), gate, new AlertRuleDecisions(Time), tenant, enricher.Object, opened.Object, resolution,
                 Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IClockAnomalyNotice>(), Mock.Of<IAlertSupersessionCheck>(),
                 new AcknowledgementEndedHandler(
                     Alerts,

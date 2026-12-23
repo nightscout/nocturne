@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { tick, type Snippet } from "svelte";
   import { Key } from "@nocturne/ui/keys";
   import { useModifierKey } from "@nocturne/ui/modifier-key";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
@@ -59,9 +59,19 @@
     toApiConfig,
     createInternalElement,
     createInternalRow,
+    elementPlace,
+    isBackgroundChart,
+    moveElement,
+    type MoveDirection,
+    backgroundImageUrl,
     isTrackerHiddenNow,
     isChartFeatureKey,
   } from "#lib/clock-builder/index.js";
+  import {
+    backgroundImageRefused,
+    canvasElementName,
+    newClockName,
+  } from "#lib/clock-builder/labels.svelte.js";
 
   import {
     AddElementMenu,
@@ -76,9 +86,9 @@
 
   // State
   let config = $state<InternalConfig>({ rows: [], settings: {} });
-  let clockName = $state("My clock face");
-  const save = useToastSubmission("Failed to save clock face");
-  const linkSave = useSubmission({ fallback: "The clock face is not saved." });
+  let clockName = $state(newClockName());
+  const save = useToastSubmission("Could not save the clock. Try again.");
+  const linkSave = useSubmission({ fallback: "The clock is not saved." });
   let linkSaving = $state(false);
   /** The face's link, shown for the member to copy when the browser refused to copy it. */
   let manualLink = $state<string | null>(null);
@@ -204,8 +214,6 @@
     }
   }
 
-  const hasBackgroundImage = $derived(!!config.settings?.backgroundImage);
-
   // Selected element
   const selectedElement = $derived.by(() => {
     if (!selectedElementId) return null;
@@ -243,9 +251,63 @@
     }
     selectedElementId = internalElement._id;
     addMenuOpen = null;
+    void focusElement(internalElement._id);
+  }
+
+  const ARROW_MOVES: Partial<Record<string, MoveDirection>> = {
+    [Key.ArrowLeft]: "left",
+    [Key.ArrowRight]: "right",
+    [Key.ArrowUp]: "up",
+    [Key.ArrowDown]: "down",
+  };
+
+  /** Says where a keyboard move put the element, for a person who cannot see the canvas. */
+  let moveStatus = $state("");
+
+  /** The canvas draws its elements by place, so focus stays on the place unless it is moved along. */
+  async function focusElement(elementId: string | undefined) {
+    await tick();
+    const target = elementId
+      ? document.querySelector(`[data-element-id="${CSS.escape(elementId)}"]`)
+      : document.querySelector("[data-add-element='bottom']");
+    if (target instanceof HTMLElement) target.focus();
+  }
+
+  function handleElementKeydown(e: KeyboardEvent, element: InternalElement) {
+    if (selectedElementId !== element._id || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) {
+      return;
+    }
+    if (e.key === Key.Delete || e.key === Key.Backspace) {
+      e.preventDefault();
+      const rowIndex = config.rows.findIndex((row) =>
+        row.elements.some((other) => other._id === element._id)
+      );
+      removeElement(rowIndex, element._id);
+      return;
+    }
+    const direction = ARROW_MOVES[e.key];
+    if (!direction) return;
+    e.preventDefault();
+    const moved = moveElement(config.rows, element._id, direction);
+    if (!moved) return;
+    config.rows = moved;
+    const place = elementPlace(moved, element._id);
+    if (place) moveStatus = `Row ${place.row + 1}, position ${place.position + 1}.`;
+    void focusElement(element._id);
+  }
+
+  /** The element that takes the focus of one that goes: the next one on the canvas, else the last. */
+  function neighborOf(elementId: string): string | undefined {
+    const ids = config.rows
+      .flatMap((row) => row.elements)
+      .filter((element) => !isBackgroundChart(element))
+      .map((element) => element._id);
+    const at = ids.indexOf(elementId);
+    return at < 0 ? ids.at(-1) : (ids[at + 1] ?? ids[at - 1]);
   }
 
   function removeElement(rowIndex: number, elementId: string) {
+    void focusElement(neighborOf(elementId));
     config.rows[rowIndex].elements = config.rows[rowIndex].elements.filter(
       (e) => e._id !== elementId
     );
@@ -374,7 +436,7 @@
     try {
       config = initializeInternalConfig(await fresh(getStarterClockFace()));
     } catch (err) {
-      toast.error(remoteErrorMessage(err, "Failed to reset clock face"));
+      toast.error(remoteErrorMessage(err, "Could not reset the clock. Try again."));
       return;
     }
     selectedElementId = null;
@@ -392,7 +454,7 @@
     loading = true;
     try {
       const clockFace = await fresh(getClockFaceById(id));
-      clockName = clockFace.name ?? "My clock face";
+      clockName = clockFace.name ?? newClockName();
       if (clockFace.config) {
         config = initializeInternalConfig(clockFace.config);
       }
@@ -400,7 +462,7 @@
       history.clear();
     } catch (err) {
       console.error("Failed to load clock face:", err);
-      toast.error(remoteErrorMessage(err, "Failed to load clock face"));
+      toast.error(remoteErrorMessage(err, "Could not load the clock. Try again."));
       goto(resolve("clock"));
     } finally {
       loading = false;
@@ -411,6 +473,14 @@
     const request = { name: clockName, config: toApiConfig(config) };
     await updateClockFace({ id, request });
     savedState = JSON.stringify(request);
+  }
+
+  /** Refuses an image address the API would refuse, beside the field that holds it. */
+  function imageRefused(): boolean {
+    if (!config.settings.backgroundImage || backgroundImageUrl(config.settings)) return false;
+    settingsOpen = true;
+    toast.error(backgroundImageRefused());
+    return true;
   }
 
   async function saveForLink(id: string): Promise<boolean> {
@@ -428,13 +498,13 @@
   // Saves first, for the reason at `copyLabel` in `ClockBuilderHeader`. The copy starts in the
   // click with the link still to come, so the save cannot outlast the click's permission to copy.
   async function copyLink() {
-    if (!clockFaceId) return;
+    if (!clockFaceId || imageRefused()) return;
     const id = clockFaceId;
     const link = `${window.location.origin}/clock/${id}`;
     manualLink = null;
     const saved = dirty ? saveForLink(id) : Promise.resolve(true);
     const copied = await copy.copyDeferred(
-      saved.then((ok) => (ok ? link : Promise.reject(new Error("The clock face is not saved."))))
+      saved.then((ok) => (ok ? link : Promise.reject(new Error("The clock is not saved."))))
     );
     if (!(await saved)) {
       toast.error("Link not copied", { description: linkSave.error ?? undefined });
@@ -451,7 +521,7 @@
 
   // The device opens the saved face, and the sheet describes what it shows.
   async function openScreenSetup() {
-    if (!clockFaceId) return;
+    if (!clockFaceId || imageRefused()) return;
     if (dirty && !(await saveForLink(clockFaceId))) {
       toast.error("The screen setup did not open", { description: linkSave.error ?? undefined });
       return;
@@ -460,18 +530,18 @@
   }
 
   async function saveConfiguration() {
-    if (!browser || !clockFaceId) return;
+    if (!browser || !clockFaceId || imageRefused()) return;
     const id = clockFaceId;
     await save.run(async () => {
       await persist(id);
-      toast.success("Clock face saved");
+      toast.success("Clock saved");
     });
   }
 </script>
 
 <svelte:window onkeydown={handleKeydown} />
 <svelte:head>
-  <title>Clock builder - Nocturne</title>
+  <title>Edit clock - Nocturne</title>
 </svelte:head>
 
 {#snippet removeButton(rowIndex: number, elementId: string)}
@@ -507,7 +577,15 @@
         : hiddenNow
           ? 'border border-dashed border-transparent hover:border-white/40'
           : 'hover:ring-1 hover:ring-white/30'}"
-      onclick={() => (selectedElementId = element._id)}
+      aria-label={canvasElementName(element)}
+      aria-pressed={selectedElementId === element._id}
+      data-element-id={element._id}
+      onclick={(e) => {
+        selectedElementId = element._id;
+        // Safari does not focus a button that is clicked, and the keys work on the focused one.
+        e.currentTarget.focus();
+      }}
+      onkeydown={(e) => handleElementKeydown(e, element)}
     >
       {@render content()}
     </button>
@@ -526,14 +604,11 @@
     ondragover={(e) => handleDragOver(e, rowIndex)}
     ondragleave={handleDragLeave}
     ondrop={(e) => handleDrop(e, rowIndex)}
-    role="list"
+    role="group"
+    aria-label="Row {rowIndex + 1}"
   >
     {@render content()}
-    {#if
-      config.rows[rowIndex].elements.filter(
-        (e) => !(e.type === "chart" && e.chartConfig?.asBackground)
-      ).length === 0
-    }
+    {#if config.rows[rowIndex].elements.filter((e) => !isBackgroundChart(e)).length === 0}
       <span class="text-sm text-white/30">Drop elements here</span>
     {/if}
   </div>
@@ -548,7 +623,13 @@
     element._id
       ? 'ring-2 ring-primary'
       : ''}"
-    onclick={() => (selectedElementId = element._id)}
+    aria-pressed={selectedElementId === element._id}
+    data-element-id={element._id}
+    onclick={(e) => {
+      selectedElementId = element._id;
+      e.currentTarget.focus();
+    }}
+    onkeydown={(e) => handleElementKeydown(e, element)}
   >
     Background chart
   </button>
@@ -609,6 +690,7 @@
 {/snippet}
 
 <UnsavedGuard {dirty} />
+<span role="status" class="sr-only">{moveStatus}</span>
 
 <ClockPreviewDialog
   open={previewOpen}
@@ -654,7 +736,6 @@
     >
       <DisplaySettings
         settings={config.settings}
-        {hasBackgroundImage}
         open={settingsOpen}
         onOpenChange={(open) => (settingsOpen = open)}
         onSettingsChange={(settings) => (config.settings = settings)}

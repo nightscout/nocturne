@@ -1,18 +1,23 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const getGlucose = vi.fn();
+const screens: string[] = [];
 const getClockAlerts = vi.fn();
 const acknowledgeClockAlert = vi.fn();
 const snoozeClockAlert = vi.fn();
 const getClockFaceData = vi.fn();
 const getClockFaceChart = vi.fn();
 vi.mock("#lib/api/browser-clients.js", () => ({
-  clockFacesClient: () => ({ getGlucose }),
+  clockFacesClient: (screen: string) => {
+    screens.push(screen);
+    return { getGlucose };
+  },
   clockFaceAlertsClient: () => ({ getClockAlerts, acknowledgeClockAlert, snoozeClockAlert }),
   clockFaceDataClient: () => ({ getClockFaceData, getClockFaceChart }),
 }));
 
 const { ClockFaceAlertsClient, ClockFacesClient } = await import("@nocturne/api-client");
+const { clockScreenId } = await import("./clock-screen-id");
 const { PublicClockStore } = await import("./public-clock-store.svelte");
 const { FACE_NOT_FOUND_CODE, MISSING_AFTER_MS, MISSING_POLL_INTERVAL_MS, isFaceNotFound } =
   await import("./clock-face-not-found.js");
@@ -26,6 +31,34 @@ async function storeOf(readings: unknown[]) {
   store.stop();
   return store;
 }
+
+it("polls at an interval of its own, so pages that load together drift apart", async () => {
+  vi.useFakeTimers();
+  try {
+    getGlucose.mockResolvedValue([]);
+    const pollsIn = async (random: number, ms: number) => {
+      vi.spyOn(Math, "random").mockReturnValue(random);
+      const store = new PublicClockStore("clock-id");
+      await store.start();
+      getGlucose.mockClear();
+      await vi.advanceTimersByTimeAsync(ms);
+      store.stop();
+      return getGlucose.mock.calls.length;
+    };
+
+    expect(await pollsIn(0, 25_000)).toBe(1);
+    expect(await pollsIn(0.9, 25_000)).toBe(0);
+    expect(await pollsIn(0.9, 35_000)).toBe(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("polls as this tab's screen", async () => {
+  await storeOf([]);
+
+  expect(screens.at(-1)).toBe(clockScreenId());
+});
 
 /** A page whose visibility the test sets, as the Page Visibility API reports it. */
 class FakeDocument extends EventTarget {
@@ -43,6 +76,7 @@ beforeEach(() => {
   vi.stubGlobal("window", globalThis);
   page = new FakeDocument();
   vi.stubGlobal("document", page);
+  vi.spyOn(Math, "random").mockReturnValue(0.5);
   getGlucose.mockReset();
   getClockAlerts.mockReset();
   acknowledgeClockAlert.mockReset();

@@ -25,6 +25,13 @@ public static class ColumnLengths
         public const int EventType = 256;
     }
 
+    /// <summary>The columns of a physical device that identify it.</summary>
+    public static class Device
+    {
+        public const int Type = 128;
+        public const int Serial = 128;
+    }
+
     /// <summary>The string columns of an APS snapshot that a client sets.</summary>
     public static class ApsSnapshot
     {
@@ -71,19 +78,26 @@ public static class ColumnLengths
         public const int OriginalId = 255;
     }
 
-    /// <summary>The string columns of a system event.</summary>
     /// <summary>The string column of a page view count.</summary>
     public static class PageViewCount
     {
         public const int RouteId = 200;
     }
 
+    /// <summary>The string columns of a system event.</summary>
     public static class SystemEvent
     {
         public const int Code = 100;
         public const int Description = 1000;
         public const int Source = 50;
         public const int OriginalId = 255;
+    }
+
+    /// <summary>The string columns of a settings document.</summary>
+    public static class Settings
+    {
+        /// <summary>The <c>app</c>, <c>device</c> and <c>entered_by</c> columns.</summary>
+        public const int Provenance = 200;
     }
 
     /// <summary>The string columns of a food.</summary>
