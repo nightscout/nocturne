@@ -11,7 +11,7 @@ using Xunit.Abstractions;
 
 namespace Nocturne.API.Tests.Integration.Auth;
 
-/// <summary>Every error on a v3 path is <c>{status, message}</c>, as in Nightscout 15.0.9; no other version's changes.</summary>
+/// <summary>An error the framework answers on a v3 path is <c>{status, message}</c>, as in Nightscout 15.0.9; no other version's changes.</summary>
 [Collection(ApiIntegrationShards.Three)]
 [Trait("Category", "Integration")]
 public class V3ErrorShapeIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
@@ -46,6 +46,9 @@ public class V3ErrorShapeIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     [InlineData("PATCH", "/api/v3/treatments/abc", "api:treatments:update")]
     [InlineData("DELETE", "/api/v3/food/abc", "api:food:delete")]
     [InlineData("GET", "/api/v3/profile", "api:profile:read")]
+    [InlineData("GET", "/api/v3/settings", "api:settings:admin")]
+    [InlineData("GET", "/api/v3/settings/history/0", "api:settings:admin")]
+    [InlineData("GET", "/api/v3/settings/abc", "api:settings:read")]
     public async Task A_refused_permission_is_named_as_Nightscout_names_it(string method, string path, string permission)
     {
         using var client = await ReaderAsync();
@@ -85,6 +88,21 @@ public class V3ErrorShapeIntegrationTests(ApiIntegrationTestFixture fixture, ITe
             await SendAsync(AuthenticatedClient, "POST", "/api/v3/treatments", body), HttpStatusCode.BadRequest, message);
 
     [Fact]
+    public async Task A_field_of_one_in_a_list_is_named() =>
+        await ShouldBeAsync(
+            await SendAsync(AuthenticatedClient, "POST", "/api/v3/entries/bulk", """[{"type":"sgv","mills":"x"}]"""),
+            HttpStatusCode.BadRequest, "Bad or missing mills field");
+
+    [Fact]
+    public async Task A_status_an_action_answers_without_a_body_has_one()
+    {
+        using var text = new StringContent("x", Encoding.UTF8, "text/plain");
+
+        await ShouldBeAsync(
+            await AuthenticatedClient.PostAsync("/api/v3/treatments", text), HttpStatusCode.UnsupportedMediaType, "Unsupported Media Type");
+    }
+
+    [Fact]
     public async Task A_query_parameter_that_cannot_be_read_is_named() =>
         await ShouldBeAsync(
             await AuthenticatedClient.GetAsync("/api/v3/entries/history/0?limit=x"),
@@ -95,13 +113,19 @@ public class V3ErrorShapeIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     {
         using var client = await ReaderAsync();
 
-        foreach (var response in new[]
+        using var text = new StringContent("x", Encoding.UTF8, "text/plain");
+        foreach (var (response, section) in new[]
         {
-            await SendAsync(client, "POST", "/api/v1/entries", "{}"),
-            await AuthenticatedClient.GetAsync("/api/v4/nosuch"),
+            (await SendAsync(client, "POST", "/api/v1/entries", "{}"), "15.5.4"),
+            (await AuthenticatedClient.GetAsync("/api/v4/nosuch"), "15.5.5"),
+            (await AuthenticatedClient.PostAsync("/api/v4/foods", text), "15.5.16"),
         })
         {
-            (await response.Content.ReadFromJsonAsync<JsonElement>()).TryGetProperty("title", out _).Should().BeTrue();
+            var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+            response.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json", body.ToString());
+            body.GetProperty("type").GetString().Should().Be($"https://tools.ietf.org/html/rfc9110#section-{section}");
+            body.GetProperty("title").GetString().Should().NotBeNullOrEmpty();
+            body.GetProperty("traceId").GetString().Should().NotBeNullOrEmpty();
         }
     }
 }
