@@ -16,7 +16,7 @@ namespace Nocturne.Infrastructure.Data;
 /// <para>
 /// Not safe, and easy to miss:
 /// <list type="bullet">
-/// <item><description>a dropped unique index: an older version's <c>ON CONFLICT</c> fails with 42P10;</description></item>
+/// <item><description>a dropped unique index: an older version's upsert on it fails with 42P10;</description></item>
 /// <item><description>a column with a volatile default (<c>gen_random_uuid()</c>): it rewrites the table under a lock;</description></item>
 /// <item><description>a required column made nullable, once the new code writes nulls an older version cannot read;</description></item>
 /// <item><description>a backfill, a move to another table or a delete: an older version still writes the old shape or
