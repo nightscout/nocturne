@@ -30,7 +30,11 @@
   import { dataCategoryDescription, dataCategoryName } from "./data-category-labels.svelte";
   import { accessEndDate } from "./access-end";
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
-  import { describeSubmitError, errorCode } from "#lib/forms/submit-error.js";
+  import {
+    describeSubmitError,
+    errorCode,
+    type ProblemCodeMessages,
+  } from "#lib/forms/submit-error.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import { FormError } from "#lib/forms/index.js";
@@ -70,17 +74,20 @@
   let errorMessage = $state<string | null>(null);
   let scopeWritesInFlight = $state(0);
 
-  // The read that loads this card deliberately does not carry the URL; it travels only when asked
-  // for, and each reveal is audited.
-  let revealedUrl = $state<string | null>(null);
+  type ShareLink = Awaited<ReturnType<typeof revealShareLink>>;
+
+  /**
+   * What the last reveal or new link gave. The read that loads this card deliberately does not
+   * carry the URL; it travels only when asked for, and each reveal is audited.
+   */
+  let held = $state<{ url: string | null; canReveal: boolean; createdAt: number } | null>(null);
+  /** `held`, until the card reads that a later link took its place. */
+  const revealed = $derived(held && linkTime(share) > held.createdAt ? null : held);
+  const revealedUrl = $derived(revealed?.url ?? null);
   let revealing = $state(false);
   /** Whether the URL is on screen, as opposed to merely fetched. Copying does not show it. */
   let plainVisible = $state(false);
-  /**
-   * What a reveal found, once one has run. It outranks the query's answer, which is read off the
-   * columns and so cannot see a link whose stored copy no longer decrypts.
-   */
-  let revealSucceeded = $state<boolean | null>(null);
+  const plainShown = $derived(plainVisible && revealedUrl != null);
 
   const loadFailed = $derived(share == null && !!shareQuery?.error);
   const callerAccessEndsAt = $derived(share?.callerAccessEndsAt);
@@ -120,7 +127,11 @@
   }
 
   const redactedUrl = $derived(share?.redactedUrl ?? null);
-  const canReveal = $derived(revealSucceeded ?? share?.canReveal ?? false);
+  /**
+   * What a reveal found outranks the query's answer, which is read off the columns and so cannot
+   * see a link whose stored copy no longer decrypts.
+   */
+  const canReveal = $derived(revealed?.canReveal ?? share?.canReveal ?? false);
   /** Whether there is a link to show or copy at all, as opposed to only to regenerate. */
   const recoverable = $derived(canReveal || revealedUrl != null);
 
@@ -150,16 +161,18 @@
         onEnabled?.();
       } else {
         await disableShareLink();
-        revealedUrl = null;
+        held = null;
         plainVisible = false;
-        revealSucceeded = null;
       }
     } catch (err) {
-      confirmIdentity.askAfterRefusal(err);
-      errorMessage = describeSubmitError(
+      await showRefusal(
         err,
-        on ? "Could not create the link. Try again." : "Could not disable public access. Try again."
+        on
+          ? "Could not create the link. Try again."
+          : "Could not disable public access. Try again.",
+        { share_link_on: "Public access is already on, so the link was not replaced." }
       );
+      if (errorCode(err) === "share_link_on") onEnabled?.();
     } finally {
       busy = false;
       pendingEnabled = null;
@@ -173,11 +186,9 @@
     try {
       await mint({ replace: true });
     } catch (err) {
-      await showRefusal(
-        err,
-        "Could not regenerate the link. Try again.",
-        "Public access is off, so there is no link to replace."
-      );
+      await showRefusal(err, "Could not regenerate the link. Try again.", {
+        share_link_off: "Public access is off, so there is no link to replace.",
+      });
     } finally {
       busy = false;
     }
@@ -185,32 +196,44 @@
 
   /** Takes a freshly minted link onto the screen: the owner just asked for it. */
   async function mint({ replace }: { replace: boolean }) {
-    revealedUrl = (await rotateShareLink({ replace })).url ?? null;
+    hold(await rotateShareLink({ replace }));
     plainVisible = revealedUrl != null;
-    revealSucceeded = null;
   }
 
-  /** The URL, fetched once per visit and then reused. */
-  async function loadUrl(): Promise<string | null> {
-    if (revealedUrl) return revealedUrl;
+  /** When a link was made, or NaN, which equals and precedes nothing, when that is not known. */
+  function linkTime(link: ShareLink | null): number {
+    return new Date(link?.linkCreatedAt ?? NaN).getTime();
+  }
 
+  /**
+   * Keeps what the server answered of the link that is on. A server that cannot show the link again
+   * answers with no URL, so the URL of the same link, held since it was made, stays.
+   */
+  function hold(link: ShareLink) {
+    const createdAt = linkTime(link);
+    const url = link.url ?? (held?.createdAt === createdAt ? held.url : null);
+    held = { url, canReveal: link.canReveal ?? url != null, createdAt };
+  }
+
+  /**
+   * The URL of the link that works now. It is asked for each time, since the link can be replaced
+   * elsewhere while the card holds one.
+   */
+  async function loadUrl(fallback: string): Promise<string | null> {
     revealing = true;
     errorMessage = null;
     try {
       const link = await revealShareLink();
       if (link.enabled === false) {
         errorMessage = "Public access is off, so there is no link to show or copy.";
-        await showAsOff();
+        await readAgain();
         return null;
       }
-      revealedUrl = link.url ?? null;
-      // Settles what the card could only guess at until now, which is what withdraws the show and
-      // copy controls when the stored copy turns out not to decrypt.
-      revealSucceeded = link.canReveal ?? revealedUrl != null;
+      hold(link);
       return revealedUrl;
     } catch (err) {
       confirmIdentity.askAfterRefusal(err);
-      errorMessage = describeSubmitError(err, "Could not show the link. Try again.");
+      errorMessage = describeSubmitError(err, fallback);
       return null;
     } finally {
       revealing = false;
@@ -218,29 +241,31 @@
   }
 
   async function togglePlain() {
-    if (plainVisible) {
+    if (plainShown) {
       plainVisible = false;
       return;
     }
-    plainVisible = (await loadUrl()) != null;
+    plainVisible = (await loadUrl("Could not show the link. Try again.")) != null;
   }
 
-  /** Says why a change was refused, with `whenOff` for a link that was turned off elsewhere. */
-  async function showRefusal(err: unknown, fallback: string, whenOff: string) {
+  /** Says why a change was refused, with `changed` for a link that was turned on or off elsewhere. */
+  async function showRefusal(err: unknown, fallback: string, changed: ProblemCodeMessages) {
     confirmIdentity.askAfterRefusal(err);
-    errorMessage = describeSubmitError(err, fallback, { share_link_off: whenOff });
-    if (errorCode(err) === "share_link_off") await showAsOff();
+    errorMessage = describeSubmitError(err, fallback, changed);
+    const code = errorCode(err);
+    if (code !== undefined && code in changed) await readAgain();
   }
 
   async function showChangeRefusal(err: unknown, fallback: string) {
-    await showRefusal(err, fallback, "Public access is off, so your change was not saved.");
+    await showRefusal(err, fallback, {
+      share_link_off: "Public access is off, so your change was not saved.",
+    });
   }
 
-  /** Reads a link that was turned off elsewhere again, and drops what the card holds of it. */
-  async function showAsOff() {
-    revealedUrl = null;
+  /** Reads a link that was turned on or off elsewhere again, and drops what the card holds of it. */
+  async function readAgain() {
+    held = null;
     plainVisible = false;
-    revealSucceeded = null;
     confirmingRotate = false;
     pendingFullHistory = null;
     await shareQuery?.refresh().catch(() => {});
@@ -275,10 +300,16 @@
     }
   }
 
+  // The copy starts in the click with the link still to come (see `copyDeferredToClipboard`).
   async function copyLink() {
-    const url = await loadUrl();
-    if (!url) return;
-    await copy.copy(url);
+    const loaded = loadUrl("Could not copy the link. Try again.");
+    const copied = await copy.copyDeferred(
+      loaded.then((url) => url ?? Promise.reject(new Error("There is no link to copy.")))
+    );
+    if ((await loaded) && !copied) {
+      errorMessage =
+        "Could not copy to the clipboard. Show the link, then select it and copy it manually.";
+    }
   }
 
   function formatDate(date: Date | string | undefined | null): string {
@@ -375,7 +406,7 @@
               class="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-lg border border-border bg-background px-3 font-mono text-sm"
             >
               <LinkIcon class="h-4 w-4 shrink-0 text-muted-foreground" />
-              {#if plainVisible && revealedUrl}
+              {#if plainShown}
                 <span class="truncate" data-testid="public-access-url">{revealedUrl}</span>
               {:else if redactedUrl}
                 <span class="truncate" data-testid="public-access-url-redacted">
@@ -393,15 +424,15 @@
                   variant="ghost"
                   size="icon"
                   class="shrink-0"
-                  disabled={revealing || (handOutLocked && !plainVisible)}
+                  disabled={busy || revealing || (handOutLocked && !plainShown)}
                   aria-describedby={handOutLocked ? handOutDescribedBy : undefined}
                   onclick={togglePlain}
-                  aria-label={plainVisible ? "Hide the link" : "Show the link"}
+                  aria-label={plainShown ? "Hide the link" : "Show the link"}
                   data-testid="public-access-reveal"
                 >
                   {#if revealing}
                     <Loader2 class="h-4 w-4 animate-spin" />
-                  {:else if plainVisible}
+                  {:else if plainShown}
                     <EyeOff class="h-4 w-4" />
                   {:else}
                     <Eye class="h-4 w-4" />
@@ -410,7 +441,7 @@
                 <Button
                   variant="outline"
                   class="shrink-0"
-                  disabled={revealing || handOutLocked}
+                  disabled={busy || revealing || handOutLocked}
                   aria-describedby={handOutLocked ? handOutDescribedBy : undefined}
                   onclick={copyLink}
                 >
