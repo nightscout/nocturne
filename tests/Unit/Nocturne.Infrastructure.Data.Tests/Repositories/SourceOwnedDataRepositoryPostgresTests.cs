@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Core.Contracts.V4;
@@ -13,6 +14,7 @@ using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Mocks;
 using Npgsql;
@@ -111,6 +113,52 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         });
         await db.SaveChangesAsync();
         return tenant;
+    }
+
+    /// <summary>Counts the connections contexts open, each of which writes the session.</summary>
+    private sealed class OpenCount : DbConnectionInterceptor
+    {
+        public int Opened { get; private set; }
+
+        public override Task ConnectionOpenedAsync(
+            DbConnection connection, ConnectionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            Opened++;
+            return Task.CompletedTask;
+        }
+    }
+
+    public static TheoryData<string, Func<INocturneDbContextFactory, Task>> ReadsOfEveryTable()
+    {
+        var now = DateTime.UtcNow;
+        SourceOwnedDataRepository Sources(INocturneDbContextFactory contexts) =>
+            new(contexts, User(), Mock.Of<IStatusOverrideKeeper>());
+        return new()
+        {
+            { "buckets", c => Sources(c).BucketsAsync(now.AddDays(-1), now, default) },
+            { "writer buckets", c => Sources(c).WriterBucketsAsync(now.AddDays(-1), now, shownOnly: true, default) },
+            { "rows by data source", c => Sources(c).HoldsRowsByDataSourceAsync("nobody", default) },
+            { "rows by handle", c => Sources(c).HoldsRowsAsync("nobody", default) },
+            { "stats", c => Sources(c).StatsBySourceAsync(Source, now, default) },
+            { "latest treatment", c => Sources(c).LatestTreatmentTimestampAsync(Source, default) },
+            { "demo data", c => new DemoDataPurgeRepository(
+                c, TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>()).HoldsDataAsync(default) },
+            { "last modified", c => new CollectionLastModifiedReader(c).LastModifiedAsync("treatments", default) },
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(ReadsOfEveryTable))]
+    public async Task AReadOfManyTablesOpensOneConnection(string read, Func<INocturneDbContextFactory, Task> run)
+    {
+        var tenant = await SeedTenantAsync();
+        var opens = new OpenCount();
+        var queries = new QueryCapture();
+
+        await run(new SuppliedContextFactory(() => Context(tenant, opens, queries)));
+
+        queries.Queries.Should().HaveCountGreaterThan(1, "{0} reads several tables", read);
+        opens.Opened.Should().Be(1);
     }
 
     [Fact]
