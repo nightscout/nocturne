@@ -14,7 +14,7 @@ namespace Nocturne.Connectors.Tandem.Tests.Services;
 /// </summary>
 public partial class TandemE2eSyncTests
 {
-    private const string BolusEventsOnly = "eventCodes=64%2C65%2C66%2C20%2C21";
+    private const string BolusEventsOnly = "eventCodes=20%2C21%2C64%2C65%2C66";
     private const string BolusId = "tandem_bolus_7";
 
     private static string[] Request(long sequenceNumber, string at, int carbs, int glucose, int options, int percentNow, int minutes) =>
@@ -32,13 +32,13 @@ public partial class TandemE2eSyncTests
         Logs.Event(code, sequenceNumber, at,
             FormattableString.Invariant($$"""{"completionStatus": 3, "bolusId": 7, "iob": 2, "insulinDelivered": {{units}}, "insulinRequested": {{units}}}"""));
 
-    private static readonly string[] AutomaticRequest = Request(1100, "2026-05-15T23:58:00", 45, 151, options: 3, percentNow: 100, minutes: 0);
+    private static string[] AutomaticRequest => Request(1100, "2026-05-15T23:58:00", 45, 151, options: 3, percentNow: 100, minutes: 0);
 
     /// <summary>1 U at once and 3 U over three hours.</summary>
-    private static readonly string[] ExtendedStart =
+    private static string[] ExtendedStart =>
         [.. Request(1100, "2026-05-15T22:00:00", 0, 0, options: 1, percentNow: 25, minutes: 180), Completed(20, 1110, "2026-05-15T22:01:00", 1)];
 
-    private static readonly string ExtendedEnd = Completed(21, 1300, "2026-05-16T01:01:00", 3);
+    private static string ExtendedEnd => Completed(21, 1300, "2026-05-16T01:01:00", 3);
 
     /// <summary>One scheduled run at <paramref name="time"/>, which finds what the pump had logged by then.</summary>
     private static async Task<Fixture> RunAtAsync(
