@@ -138,9 +138,9 @@ internal sealed class RemovedPumpEvents(
     /// </summary>
     private async Task<DateTime?> EndOfNextStatusAsync(StateSpan open, CancellationToken ct)
     {
-        PumpModeSpanClock.Transition? opener = PumpStatusTransitions.OpenerId(open) is { } id
+        PumpModeSpanClock.Transition? opener = PumpModeFolder.OpenerId(open) is { } id
             && (await snapshots.GetByIdsPastClampAsync([id], ct)).FirstOrDefault() is { } status
-                ? PumpStatusTransitions.TransitionOf(status)
+                ? PumpModeFolder.TransitionOf(status)
                 : null;
         var next = await FirstDeliveringAfterAsync(opener?.SentAt ?? open.StartTimestamp, ct);
         if (next is not null
@@ -148,7 +148,7 @@ internal sealed class RemovedPumpEvents(
             next = await snapshots.GetFirstSuspendedAsync(next.Timestamp, before: null, ct) is { } suspended
                 ? await FirstDeliveringAfterAsync(suspended.Timestamp, ct)
                 : null;
-        return next is null ? null : PumpModeSpanClock.EndAt(open, PumpStatusTransitions.TransitionOf(next), opener);
+        return next is null ? null : PumpModeSpanClock.EndAt(open, PumpModeFolder.TransitionOf(next), opener);
     }
 
     private async Task<PumpSnapshot?> FirstDeliveringAfterAsync(DateTime after, CancellationToken ct) =>

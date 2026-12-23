@@ -11,13 +11,18 @@ namespace Nocturne.API.Services.Alerts;
 /// </param>
 /// <param name="ActorName">Who did it, as <see cref="AlertExcursionEvent"/> or <see cref="AlertReceipt"/> names them.</param>
 /// <param name="SnoozedUntil">When a snooze or its extension ends; null for any other entry.</param>
+/// <param name="SupersededBy">
+/// For <see cref="AlertTimelineEntryKind.Superseded"/>, the name the rule that silenced the alarm had
+/// then, or null when it was gone; null for any other entry.
+/// </param>
 public sealed record AlertTimelineEntry(
     AlertTimelineEntryKind Kind,
     DateTime At,
     AlertActorKind ActorKind,
     Guid? ActorId,
     string? ActorName,
-    DateTime? SnoozedUntil);
+    DateTime? SnoozedUntil,
+    string? SupersededBy = null);
 
 /// <summary>
 /// Reads an alarm's timeline: its events (<see cref="AlertExcursionEventLog"/>) and its receipts, in
@@ -82,7 +87,7 @@ public static class AlertTimeline
     internal static IEnumerable<AlertTimelineEntry> EntriesOf(AlertExcursionEvent e)
     {
         yield return new AlertTimelineEntry(
-            KindOf(e.Kind), e.OccurredAt, e.ActorKind, e.ActorId, e.ActorName, e.SnoozedUntil);
+            KindOf(e.Kind), e.OccurredAt, e.ActorKind, e.ActorId, e.ActorName, e.SnoozedUntil, e.SupersededBy);
         if (e.EndedAt is { } endedAt)
             yield return new AlertTimelineEntry(
                 AlertTimelineEntryKind.AcknowledgementEnded, endedAt, AlertActorKind.System, null, null, null);
@@ -95,6 +100,8 @@ public static class AlertTimeline
         AlertExcursionEventKind.SnoozeEnded => AlertTimelineEntryKind.SnoozeEnded,
         AlertExcursionEventKind.Acknowledged => AlertTimelineEntryKind.Acknowledged,
         AlertExcursionEventKind.Muted => AlertTimelineEntryKind.Muted,
+        AlertExcursionEventKind.Superseded => AlertTimelineEntryKind.Superseded,
+        AlertExcursionEventKind.SupersessionEnded => AlertTimelineEntryKind.SupersessionEnded,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 }

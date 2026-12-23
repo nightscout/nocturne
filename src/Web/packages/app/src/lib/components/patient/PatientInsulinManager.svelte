@@ -1,10 +1,11 @@
 <script lang="ts">
+  import { toast } from "svelte-sonner";
   import { labelFor } from "#lib/components/ui/enum-value.js";
   import { formatMediumDate } from "#lib/utils/formatting.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
-  import { FormError, useSubmission } from "#lib/forms/index.js";
+  import { FormError, describeSubmitError, useSubmission } from "#lib/forms/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
   import Syringe from "@lucide/svelte/icons/syringe";
@@ -122,7 +123,9 @@
 
   let dialogOpen = $state(false);
   let editing = $state<PatientInsulin | null>(null);
-  let deleteId = $state<string | null>(null);
+  let toDelete = $state.raw<PatientInsulin | null>(null);
+  let isDeleting = $state(false);
+  let deleteError = $state<string | null>(null);
 
   let insulinCategory = $state<string | InsulinCategory>(InsulinCategory.RapidActing);
   let insulinFormulationId = $state("");
@@ -216,10 +219,32 @@
     dialogOpen = true;
   }
 
+  function insulinLabel(insulin: PatientInsulin): string {
+    return insulin.name || "Unknown insulin";
+  }
+
+  function askToDelete(insulin: PatientInsulin) {
+    deleteError = null;
+    toDelete = insulin;
+  }
+
+  // The reader can cancel while a delete runs, and ask to delete another insulin. A delete then
+  // changes only the dialog it was started from.
   async function handleDelete() {
-    if (!deleteId) return;
-    await insulinList.remove(deleteId);
-    deleteId = null;
+    const deleted = toDelete;
+    if (!deleted?.id) return;
+    isDeleting = true;
+    deleteError = null;
+    try {
+      await insulinList.remove(deleted.id);
+      if (toDelete === deleted) toDelete = null;
+    } catch (err) {
+      const reason = describeSubmitError(err, "Failed to delete the insulin.");
+      if (toDelete === deleted) deleteError = reason;
+      else toast.error(`Failed to delete ${insulinLabel(deleted)}`, { description: reason });
+    } finally {
+      isDeleting = false;
+    }
   }
 </script>
 
@@ -258,7 +283,8 @@
                 variant="ghost-destructive"
                 size="icon"
                 class="shrink-0"
-                onclick={() => insulinList.remove(insulin.id!)}
+                aria-label="Delete {insulinLabel(insulin)}"
+                onclick={() => askToDelete(insulin)}
               >
                 <Trash2 class="h-4 w-4" />
               </Button>
@@ -410,7 +436,12 @@
             >
               <Pencil class="h-4 w-4" />
             </Button>
-            <Button variant="ghost" size="icon" onclick={() => (deleteId = insulin.id ?? null)}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Delete {insulinLabel(insulin)}"
+              onclick={() => askToDelete(insulin)}
+            >
               <Trash2 class="h-4 w-4 text-destructive" />
             </Button>
           </div>
@@ -517,20 +548,25 @@
       </form>
     </Dialog.Content>
   </Dialog.Root>
-
-  <!-- Insulin Delete Confirmation -->
-  <ConfirmDialog
-    open={deleteId !== null}
-    onOpenChange={(open) => {
-      if (!open) deleteId = null;
-    }}
-    title="Delete insulin"
-    confirmLabel="Delete"
-    destructive
-    onConfirm={handleDelete}
-  >
-    {#snippet description()}
-      Are you sure you want to delete this insulin? This action cannot be undone.
-    {/snippet}
-  </ConfirmDialog>
 {/if}
+
+<ConfirmDialog
+  open={toDelete !== null}
+  onOpenChange={(open) => {
+    if (!open) toDelete = null;
+  }}
+  title="Delete insulin"
+  confirmLabel="Delete"
+  destructive
+  busy={isDeleting}
+  onConfirm={handleDelete}
+>
+  {#snippet description()}
+    Nocturne deletes <strong>{toDelete ? insulinLabel(toDelete) : ""}</strong> from your insulin
+    list. You cannot undo this action.
+  {/snippet}
+
+  {#if deleteError}
+    <p role="alert" class="text-sm text-destructive">{deleteError}</p>
+  {/if}
+</ConfirmDialog>

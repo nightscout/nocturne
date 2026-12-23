@@ -68,6 +68,18 @@ public interface IConnectorFoodEntryRepository
         CancellationToken ct = default);
 
     /// <summary>
+    /// The external entry ids of the pending entries of <paramref name="connectorSource"/> consumed in the window
+    /// and absent from <paramref name="presentExternalEntryIds"/>, which
+    /// <see cref="MarkMissingAsDeletedAsync"/> would mark.
+    /// </summary>
+    Task<IReadOnlyList<string>> FindMissingAsync(
+        string connectorSource,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        IReadOnlySet<string> presentExternalEntryIds,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// Marks the pending entries of <paramref name="connectorSource"/> consumed in the window and
     /// absent from <paramref name="presentExternalEntryIds"/> as <see cref="ConnectorFoodEntryStatus.Deleted"/>.
     /// Each is claimed with an update conditional on it still being pending, so an entry matched or
@@ -101,9 +113,9 @@ public interface IConnectorFoodEntryRepository
 
     /// <summary>
     /// Every stored entry of <paramref name="connectorSource"/> that is not
-    /// <see cref="ConnectorFoodEntryStatus.Deleted"/>: its external entry id, and its meal name, empty when it has none.
+    /// <see cref="ConnectorFoodEntryStatus.Deleted"/>, by its external entry id.
     /// </summary>
-    Task<IReadOnlyDictionary<string, string>> GetStoredMealNamesAsync(
+    Task<IReadOnlyDictionary<string, StoredFoodEntry>> GetStoredEntriesAsync(
         string connectorSource, CancellationToken ct = default);
 
     /// <summary>The matched entries that are food lines of the carb intakes in <paramref name="carbIntakeIds"/>, oldest first.</summary>
@@ -135,6 +147,11 @@ public interface IConnectorFoodEntryRepository
     /// </summary>
     Task<int> PurgeSourceAsync(string connectorSource, bool keepOut, CancellationToken ct = default);
 }
+
+/// <summary>What a re-correction needs to know of an entry already stored.</summary>
+/// <param name="MealName">Its meal name, empty when it has none.</param>
+/// <param name="ConsumedAt">The time it is stored at, before the re-correction.</param>
+public sealed record StoredFoodEntry(string MealName, DateTimeOffset ConsumedAt);
 
 /// <summary>How many entries a source holds, and the span of their consumed times.</summary>
 public sealed record ConnectorFoodEntryStats(long Count, int CountLast24Hours, DateTime Latest, DateTime Oldest);
