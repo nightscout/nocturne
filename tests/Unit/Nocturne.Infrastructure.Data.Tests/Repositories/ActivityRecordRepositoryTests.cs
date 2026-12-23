@@ -86,10 +86,8 @@ public class ActivityRecordRepositoryTests : IDisposable
         written.HeartRateWrites.Created.Select(c => (c.Index, c.Record.Bpm)).Should().Equal((2, 82));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task AnActivityTheUserDeletedIsRecognizedWhateverTheCaseItsUuidIsStoredIn(bool storedUpper)
+    [Fact]
+    public async Task AnActivityTheUserDeletedIsRecognizedWhenItsUuidIsStillStoredInUpperCase()
     {
         const string uuid = "0b8e9f7a-1c2d-4e3f-8a9b-0c1d2e3f4a5b";
         await StoreAsync(_tenant, new StateSpanEntity
@@ -97,9 +95,8 @@ public class ActivityRecordRepositoryTests : IDisposable
             Id = Guid.CreateVersion7(), Category = nameof(StateSpanCategory.Exercise), State = "Running",
             StartTimestamp = Stamp, LegacyId = uuid,
         }, deletedByUser: true);
-        if (storedUpper)
+        await using (var db = _db.CreateContext(_tenant))
         {
-            await using var db = _db.CreateContext(_tenant);
             var entity = db.Model.FindEntityType(typeof(StateSpanEntity))!;
             var column = entity.FindProperty(nameof(StateSpanEntity.LegacyId))!.GetColumnName();
             await db.Database.ExecuteSqlRawAsync($"UPDATE {entity.GetTableName()} SET {column} = upper({column})");

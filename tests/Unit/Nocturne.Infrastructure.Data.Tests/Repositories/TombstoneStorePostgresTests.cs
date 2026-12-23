@@ -440,7 +440,7 @@ public class TombstoneStorePostgresTests(TombstoneStorePostgresTests.Database da
     }
 
     [Fact]
-    public async Task DeleteAsync_PermanentOfADeviceStatusWithAnEmptyCorrelation_LeavesTheOthersThatHaveOne()
+    public async Task DeleteAsync_PermanentOfADeviceStatus_LeavesOtherStatusesWithAnEmptyCorrelation()
     {
         var tenant = await SeedTenantAsync();
         var (aps, _, _) = await SeedDeletedStatusAsync(tenant, "erased-uncorrelated", LongAgo, Guid.Empty);

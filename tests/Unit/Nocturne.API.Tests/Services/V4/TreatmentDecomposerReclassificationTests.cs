@@ -8,6 +8,7 @@ using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
@@ -867,7 +868,10 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         await Decomposer().DecomposeBatchAsync([InsulinAlone("meal-keyed"), splitCarbs], WriteOrigin.Live);
         _context.ChangeTracker.Clear();
 
-        await Decomposer().DecomposeBatchAsync([Carbs("meal-keyed-carbs", "loop")], WriteOrigin.Live);
+        var connector = SystemAuditContext.ForService("connector:loop");
+        _context.AttributedTo(connector);
+        await TreatmentDecomposerDoubles.Stored(_factory, _dedup, connector, stateSpans: _stateSpans.Object)
+            .DecomposeBatchAsync([Carbs("meal-keyed-carbs", "loop")], WriteOrigin.Live);
 
         _context.ChangeTracker.Clear();
         (await _context.CarbIntakes.AsNoTracking().Select(c => new { c.LegacyId, c.Carbs }).ToListAsync())

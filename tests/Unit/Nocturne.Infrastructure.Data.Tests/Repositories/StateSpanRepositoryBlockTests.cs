@@ -9,7 +9,8 @@ namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 
 /// <summary>
 /// A span whose row was erased leaves only a block under its legacy id: an upsert of that id writes
-/// nothing and is answered as skipped, as one a user tombstone governs is.
+/// nothing and is answered as skipped, as one a user tombstone governs is, and
+/// <see cref="StateSpanLegacyKeys"/> reads the id as held by a user delete.
 /// </summary>
 [Trait("Category", "Unit")]
 [Trait("Category", "Repository")]

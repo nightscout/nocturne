@@ -173,20 +173,25 @@ public class DecomposedTreatmentKeysTests : IDisposable
     };
 
     [Fact]
-    public async Task AnErasedRecordCountsAsDeletedAndASpanOfARetiredCategoryDoesNot()
+    public async Task AnErasedRecordCountsAsDeleted()
+    {
+        await using (var db = _db.CreateContext(_tenant))
+            await StoreAsync(_tenant, Block(db.Model.FindEntityType(typeof(BolusEntity))!.GetTableName()!, "erased"),
+                Block(db.Model.FindEntityType(typeof(StateSpanEntity))!.GetTableName()!, "erased-span"));
+
+        (await Keys(_tenant).GetDeletedLegacyIdsAsync(["erased", "erased-span", "absent"]))
+            .Should().BeEquivalentTo(["erased", "erased-span"]);
+    }
+
+    [Fact]
+    public async Task ADeletedSpanOfARetiredCategoryDoesNotCountAsADeletedRecord()
     {
         var retired = Override("retired-span", Connector);
         retired.Category = "RetiredCategory";
         await DeleteAsync(_tenant, retired, byUser: true);
         await DeleteAsync(_tenant, Override("deleted-span", Connector), byUser: true);
-        await using (var db = _db.CreateContext(_tenant))
-            await StoreAsync(_tenant, Block(db.Model.FindEntityType(typeof(BolusEntity))!.GetTableName()!, "erased"),
-                Block(db.Model.FindEntityType(typeof(StateSpanEntity))!.GetTableName()!, "erased-span"));
 
-        var deleted = await Keys(_tenant).GetDeletedLegacyIdsAsync(
-            ["retired-span", "deleted-span", "erased", "erased-span", "absent"]);
-
-        deleted.Should().BeEquivalentTo(["deleted-span", "erased", "erased-span"]);
+        (await Keys(_tenant).GetDeletedLegacyIdsAsync(["retired-span", "deleted-span"])).Should().Equal("deleted-span");
     }
 
     [Fact]
