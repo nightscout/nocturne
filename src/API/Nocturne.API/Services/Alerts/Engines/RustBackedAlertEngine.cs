@@ -158,15 +158,17 @@ internal sealed class RustBackedAlertEngine(
     }
 
     /// <summary>
-    /// The next change to record for <paramref name="rule"/>: only one that
-    /// <see cref="RuleTrees.WaitsForNextChange"/> is ever read, so no other is written, and none
+    /// The next change to record for <paramref name="rule"/>: only one of a rule that
+    /// <see cref="RuleTrees.WaitsForNextChange"/> or <see cref="RuleTrees.FollowsTargetRange"/> is ever
+    /// read, so no other is written, and none
     /// from a library that does not report it (<see cref="RustAlertEngine.ReportsNextChange()"/>).
     /// </summary>
     private NextChange? RecordedNextChange(AlertRuleSnapshot rule, RustRuleResult result, SensorContext context)
     {
         try
         {
-            return LibraryReportsNextChange() && RuleTrees.WaitsForNextChange(rule)
+            return LibraryReportsNextChange()
+                   && (RuleTrees.WaitsForNextChange(rule) || RuleTrees.FollowsTargetRange(rule))
                 ? new NextChange(result.NextChangeAt, NextChange.GlucoseOf(context))
                 : null;
         }

@@ -163,6 +163,14 @@ internal static class RuleTrees
         return waits;
     }
 
+    /// <summary>
+    /// Whether the rule reads the target range and is not evaluated on the wall clock, so the sweep
+    /// evaluates it only where the range can have moved (docs/alerts/engine-semantics.md §5.1).
+    /// </summary>
+    /// <exception cref="RustAlertEngineException">The engine rejected the request.</exception>
+    public static bool FollowsTargetRange(AlertRuleSnapshot rule) =>
+        Reads(rule).Contains(ContextFactWrites.TargetRange) && !ReferencesWallClock(rule);
+
     private static RustRuleConditionsRequest ConditionsRequest(AlertRuleSnapshot rule) => new()
     {
         ConditionType = AlertConditionTypeNames.ToWireString(rule.ConditionType),

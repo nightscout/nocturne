@@ -14,7 +14,7 @@ namespace Nocturne.API.Services.Alerts;
 /// <summary>
 /// Replays the tenant's enabled rule set over a historical glucose window. This service builds a
 /// tick at each reading and, in a gap between readings, a sample of the other facts every
-/// <see cref="SampleInterval"/>, each with its context as of that instant, through the same
+/// <see cref="SampleInterval"/> and where the target range can move, each with its context as of that instant, through the same
 /// <see cref="ISensorContextEnricher"/> the live engine uses
 /// (<see cref="ISensorContextEnricher.EnrichAsOfAsync"/>), resolves Do Not Disturb per tick, and
 /// captures the fact timelines. The <see cref="IAlertReplayEngine"/> steps the rules over those
@@ -288,6 +288,7 @@ internal sealed class AlertReplayService(
         // The window's start stands for the evaluation of the last reading before it, so every rule
         // is evaluated there; after it, a tick is a reading where live evaluated it, or a sample.
         var isReading = true;
+        DateTime? rangeHoldsUntil = null;
         for (var tick = windowStart; tick < windowEnd;)
         {
             ct.ThrowIfCancellationRequested();
@@ -333,6 +334,7 @@ internal sealed class AlertReplayService(
                 SensorState = valueless ? new SensorStateSnapshot(SensorState.NoValue, valuelessSince) : null,
                 LatestSource = current is null ? null : ReadingSource.Of(current),
                 GlucoseSeries = glucoseSeries,
+                TargetRangeHoldsUntil = rangeHoldsUntil,
                 ActiveAlerts = new Dictionary<Guid, ActiveAlertSnapshot>(),
             };
 
@@ -362,7 +364,10 @@ internal sealed class AlertReplayService(
                 .ToHashSet();
             ticks.Add(new AlertReplayTick(tickUtc, enrichedBase, suppressed, isReading));
 
+            rangeHoldsUntil = enrichedBase.TargetRangeHoldsUntil;
             var sample = tick + SampleInterval;
+            if (rangeHoldsUntil > tick && rangeHoldsUntil < sample)
+                sample = rangeHoldsUntil.Value;
             var next = await NextEvaluationAsync(readings, arrivals, arriving, recent);
             isReading = next <= sample;
             tick = isReading ? next!.Value : sample;

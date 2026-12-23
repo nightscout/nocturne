@@ -11,6 +11,7 @@ using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -34,7 +35,7 @@ namespace Nocturne.API.Services.Alerts;
 ///   <item>Tell the owners of each channel of an enabled rule that does not send (<see cref="IAlertChannelNotice"/>).</item>
 ///   <item>Archive a clock-anomaly notification once no stored reading is ahead of the clock (<see cref="IClockAnomalyNotice.NeedsReadingReport"/>).</item>
 ///   <item>Evaluate every enabled rule against a newest reading no evaluation completed for (<see cref="EvaluateLostReadingAsync"/>).</item>
-///   <item>Evaluate rules with a wall-clock-sensitive condition (<see cref="RuleTrees.ReferencesWallClock"/>).</item>
+///   <item>Evaluate rules with a wall-clock-sensitive condition (<see cref="RuleTrees.ReferencesWallClock"/>), and rules over the target range where it can have moved (<see cref="RuleTrees.FollowsTargetRange"/>).</item>
 ///   <item>Run periodic auto-resolve for excursions whose conditions don't depend on the latest reading.</item>
 ///   <item>Fall back from sends through Nocturne Relay with no status or that failed, and send fallbacks never sent (<see cref="FallBackFromSilentRelaySendsAsync"/>).</item>
 ///   <item>Fail chat deliveries still pending past <see cref="ChatBotProvider.ReportBound"/> (<see cref="FailUnreportedChatDeliveriesAsync"/>).</item>
@@ -67,8 +68,8 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     internal static readonly TimeSpan SweepMaxBackoff = Interval;
 
     /// <summary>
-    /// Per tenant, <see cref="RuleTrees.ReferencesWallClock"/> and <see cref="RuleTrees.WaitsForNextChange"/>
-    /// per enabled rule, kept while the rule's body and auto-resolve configuration are unchanged, so a
+    /// Per tenant, <see cref="RuleTrees.ReferencesWallClock"/>, <see cref="RuleTrees.WaitsForNextChange"/>
+    /// and <see cref="RuleTrees.FollowsTargetRange"/> per enabled rule, kept while the rule's body and auto-resolve configuration are unchanged, so a
     /// rule is asked about, and a failure reported, once per version rather than every run.
     /// </summary>
     private readonly ConcurrentDictionary<Guid, IReadOnlyDictionary<Guid, WallClockVerdict>> _wallClock = new();
@@ -80,7 +81,8 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         string? AutoResolveParams,
         string OnUnknown,
         bool References,
-        bool WaitsForNextChange);
+        bool WaitsForNextChange,
+        bool FollowsTargetRange);
 
     /// <summary>
     /// Per tenant whose newest canonical reading has no glucose value, what
@@ -889,6 +891,11 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     /// the bound is reached with no reading (docs/alerts/engine-semantics.md §6.4).
     /// </para>
     /// <para>
+    /// A rule that <see cref="RuleTrees.FollowsTargetRange"/> is evaluated once at each instant the target
+    /// range can have moved (<see cref="WhereTargetRangeMovedAsync"/>), so it does not wait for the next
+    /// reading there.
+    /// </para>
+    /// <para>
     /// A rule <see cref="EvaluateLostReadingAsync"/> evaluated in the same run is skipped: it was just
     /// decided against the same reading. One that threw there is not retried here but by the next
     /// run's backstop, since its reading is neither recorded as evaluated nor kept claimed.
@@ -903,10 +910,16 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
             .Where(rule => ReferencesWallClock(rule, kept, verdicts) && !sweep.EvaluatedByBackstop.Contains(rule.Id))
             .ToList();
         _wallClock[sweep.TenantId] = verdicts;
-        var heldDue = (await sweep.Services.GetRequiredService<IHeldRuleNotice>().DueAsync(enabled, sweep.Now, ct))
+        var alsoDue = (await sweep.Services.GetRequiredService<IHeldRuleNotice>().DueAsync(enabled, sweep.Now, ct))
             .Where(rule => !sweep.EvaluatedByBackstop.Contains(rule.Id))
             .ToList();
-        if (wallClockRules.Count == 0 && heldDue.Count == 0) return;
+        alsoDue.AddRange(await WhereTargetRangeMovedAsync(
+            sweep,
+            enabled.Where(rule => verdicts[rule.Id].FollowsTargetRange
+                                  && !sweep.EvaluatedByBackstop.Contains(rule.Id)
+                                  && alsoDue.All(r => r.Id != rule.Id)),
+            ct));
+        if (wallClockRules.Count == 0 && alsoDue.Count == 0) return;
 
         var last = await LastUsableReadingAsync(sweep, ct);
         var context = last switch
@@ -923,7 +936,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         };
         if (last.Newest)
             wallClockRules = await NotYetDueAsync(sweep, wallClockRules, verdicts, NextChange.GlucoseOf(context), ct);
-        wallClockRules.AddRange(heldDue.Where(rule => wallClockRules.All(r => r.Id != rule.Id)));
+        wallClockRules.AddRange(alsoDue.Where(rule => wallClockRules.All(r => r.Id != rule.Id)));
         if (wallClockRules.Count == 0) return;
 
         var orchestrator = sweep.Services.GetRequiredService<IAlertOrchestrator>();
@@ -1045,6 +1058,31 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     }
 
     /// <summary>
+    /// Those of <paramref name="rules"/> whose last evaluation came before an instant the target range
+    /// can have moved at, now past (<see cref="ITargetRangeResolver.BGTargetHoldsUntilAsync"/>). That
+    /// evaluation recorded a next change no later than the instant, and one after it records a later one,
+    /// so a rule is due once per instant.
+    /// </summary>
+    private static async Task<List<AlertRuleSnapshot>> WhereTargetRangeMovedAsync(
+        Sweep sweep, IEnumerable<AlertRuleSnapshot> rules, CancellationToken ct)
+    {
+        var due = new List<AlertRuleSnapshot>();
+        foreach (var rule in rules)
+        {
+            if (await sweep.Services.GetRequiredService<IAlertTrackerRepository>().GetTrackerStateAsync(rule.Id, ct)
+                    is not { NextChangeKnown: true, NextChangeAt: { } next }
+                || next > sweep.Now)
+                continue;
+
+            var held = await sweep.Services.GetRequiredService<ITargetRangeResolver>()
+                .BGTargetHoldsUntilAsync(next.AddMilliseconds(-1), ct);
+            if (held <= sweep.Now)
+                due.Add(rule);
+        }
+        return due;
+    }
+
+    /// <summary>
     /// The reading every swept context measures <see cref="SensorContext.LastReadingAt"/> from:
     /// the newest canonical reading with a glucose value that <see cref="AlertReadings"/> selects,
     /// so <c>signal_loss</c> counts readings with no value as no signal. When the selected reading
@@ -1143,9 +1181,21 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
                 rule.Id);
         }
 
+        var followsTargetRange = false;
+        try
+        {
+            followsTargetRange = !references && RuleTrees.FollowsTargetRange(rule);
+        }
+        catch (RustAlertEngineException ex)
+        {
+            logger.LogWarning(ex,
+                "The engine could not read the facts rule {AlertRuleId} reads; a target range that moves reaches it at its next reading",
+                rule.Id);
+        }
+
         verdicts[rule.Id] = new WallClockVerdict(
             rule.ConditionType, rule.ConditionParams, rule.AutoResolveEnabled, rule.AutoResolveParams, rule.OnUnknown,
-            references, waits);
+            references, waits, followsTargetRange);
         return references;
     }
 }

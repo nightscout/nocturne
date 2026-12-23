@@ -274,6 +274,7 @@ internal static class RustEnvelopeMapper
             GlucoseBucket = ctx.GlucoseBucket is { } gb ? WireEnum(gb) : null,
             TargetLow = ctx.TargetLow,
             TargetHigh = ctx.TargetHigh,
+            TargetRangeHoldsUntil = Utc(ctx.TargetRangeHoldsUntil),
             LastCarbAt = Utc(ctx.LastCarbAt),
             LastFluidAt = Utc(ctx.LastFluidAt),
             LastBolusAt = Utc(ctx.LastBolusAt),
@@ -467,6 +468,7 @@ internal static class RustEnvelopeMapper
         [JsonPropertyName("glucose_bucket")] public string? GlucoseBucket { get; init; }
         [JsonPropertyName("target_low")] public decimal? TargetLow { get; init; }
         [JsonPropertyName("target_high")] public decimal? TargetHigh { get; init; }
+        [JsonPropertyName("target_range_holds_until")] public DateTime? TargetRangeHoldsUntil { get; init; }
         [JsonPropertyName("last_carb_at")] public DateTime? LastCarbAt { get; init; }
         [JsonPropertyName("last_fluid_at")] public DateTime? LastFluidAt { get; init; }
         [JsonPropertyName("last_bolus_at")] public DateTime? LastBolusAt { get; init; }
