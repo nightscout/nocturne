@@ -107,7 +107,8 @@ internal static class ContextFactWrites
     /// <see cref="SleepSession"/>, a <see cref="FluidIntake"/>, an <see cref="AlertExcursion"/>, and a Do Not Disturb window
     /// (<see cref="DndWindowRecord"/>) or the schedule in the tenant's alert settings
     /// (<see cref="TenantAlertSettingsSnapshot"/>). A <see cref="PatientRecord"/> announces only when its
-    /// timezone changes, the one field of it a fact reads.
+    /// timezone changes, the one field of it a fact reads. A <see cref="StateSpan"/> can be a pump suspension, which is
+    /// a temp basal of 0 U/h where no record covers it.
     /// </remarks>
     public static readonly IReadOnlyDictionary<Type, string[]> MovedBy = new Dictionary<Type, string[]>
     {
@@ -133,7 +134,7 @@ internal static class ContextFactWrites
         [typeof(CarbRatioSchedule)] = [Carbs, Predictions],
         [typeof(SensitivitySchedule)] = [Insulin, Carbs, Predictions],
         [typeof(TargetRangeSchedule)] = [Glucose, Predictions, TargetRange],
-        [typeof(StateSpan)] = [StateSpans],
+        [typeof(StateSpan)] = [StateSpans, Insulin],
         [typeof(TrackerDefinition)] = [Trackers],
         [typeof(TrackerInstance)] = [Trackers],
         [typeof(SleepSession)] = [Sleep],

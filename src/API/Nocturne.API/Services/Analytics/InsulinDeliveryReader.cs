@@ -164,6 +164,15 @@ public sealed class InsulinDeliveryReader(
     public Task<IEnumerable<TempBasal>> ReadTempBasalsAsync(DateTime from, DateTime to, CancellationToken ct) =>
         ReadTempBasalsAsync(tempBasalRepository, from, to, ct);
 
+    /// <summary>The temp basal that started last at or before <paramref name="to"/>, however long ago; null when there is none.</summary>
+    public async Task<TempBasal?> ReadNewestTempBasalAsync(DateTime to, CancellationToken ct) =>
+        (await tempBasalRepository.GetAsync(null, to, null, null, limit: 1, offset: 0, descending: true, ct: ct))
+        .FirstOrDefault();
+
+    /// <inheritdoc cref="IStateSpanRepository.GetNewestPumpSuspensionAsync"/>
+    public Task<StateSpan?> ReadNewestPumpSuspensionAsync(DateTime to, CancellationToken ct) =>
+        stateSpanRepository.GetNewestPumpSuspensionAsync(to, ct);
+
     /// <inheritdoc cref="StatisticsService.ReadPumpSuspensionsAsync"/>
     public Task<PumpSuspensions> ReadPumpSuspensionsAsync(DateTime windowStart, DateTime to, CancellationToken ct) =>
         StatisticsService.ReadPumpSuspensionsAsync(

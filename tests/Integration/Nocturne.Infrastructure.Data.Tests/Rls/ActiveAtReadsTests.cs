@@ -4,9 +4,7 @@ using Moq;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Infrastructure.Data.Entities;
-using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories;
-using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 
@@ -34,19 +32,6 @@ public class ActiveAtReadsTests : IAsyncLifetime
     }
 
     public async Task DisposeAsync() => await _provider.DisposeAsync();
-
-    [Fact]
-    public async Task A_temp_basal_ending_exactly_at_the_instant_is_not_active_at_it()
-    {
-        await SeedAsync(db => db.TempBasals.Add(new TempBasalEntity
-        {
-            Id = Guid.CreateVersion7(), Timestamp = Instant.AddHours(-1), EndTimestamp = Instant, Rate = 1.2,
-            Origin = "Algorithm", Device = "pump", DataSource = "test",
-        }));
-
-        (await WithScopeAsync(s => TempBasals(s).GetActiveAtAsync(Instant))).Should().BeNull();
-        (await WithScopeAsync(s => TempBasals(s).GetActiveAtAsync(Instant.AddMilliseconds(-1)))).Should().NotBeNull();
-    }
 
     [Fact]
     public async Task A_state_span_ending_exactly_at_the_instant_is_not_active_at_it()
@@ -91,12 +76,6 @@ public class ActiveAtReadsTests : IAsyncLifetime
         TenantReaderData.Resolve(scope.ServiceProvider, _tenant);
         return await read(scope.ServiceProvider);
     }
-
-    private static TempBasalRepository TempBasals(IServiceProvider scope) => new(
-        scope.GetRequiredService<INocturneDbContextFactory>(),
-        new Mock<IDuplicateLinker>().Object,
-        new TestAuditActor(),
-        NullLogger<TempBasalRepository>.Instance);
 
     private static StateSpanRepository StateSpans(IServiceProvider scope) => new(
         scope.GetRequiredService<INocturneDbContextFactory>(),

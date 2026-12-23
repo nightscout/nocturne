@@ -151,6 +151,15 @@ public class RustEnvelopeMapperTests
     }
 
     [Fact]
+    public void BuildContext_sends_an_unknown_temp_basal_only_when_it_is_one()
+    {
+        RustEnvelopeMapper.BuildContext(BuildContext() with { ActiveTempBasalUnknown = true })
+            .GetProperty("active_temp_basal_unknown").GetBoolean().Should().BeTrue();
+        RustEnvelopeMapper.BuildContext(BuildContext())
+            .TryGetProperty("active_temp_basal_unknown", out _).Should().BeFalse();
+    }
+
+    [Fact]
     public void BuildContext_sends_a_windows_tenant_zone_as_iana()
     {
         var context = BuildContext() with { TenantTimeZoneId = "AUS Eastern Standard Time" };

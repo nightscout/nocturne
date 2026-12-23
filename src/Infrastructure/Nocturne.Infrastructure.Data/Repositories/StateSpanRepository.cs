@@ -1899,6 +1899,20 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <inheritdoc />
+    public async Task<StateSpan?> GetNewestPumpSuspensionAsync(DateTime to, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var category = nameof(StateSpanCategory.PumpMode);
+        var entity = await NewestFirst(Readable(db)
+                .Where(s => s.Category == category && s.StartTimestamp <= to
+                    && (s.EndTimestamp == null || s.EndTimestamp != s.StartTimestamp))
+                .Where(StateSpanSuccession.OnLine(PumpModeLine.Suspension))
+                .ExcludeDuplicates())
+            .FirstOrDefaultAsync(cancellationToken);
+        return entity is null ? null : Served(db, entity);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<StateSpan>> GetAllCopiesAsync(
         StateSpanCategory category,
         DateTime from,

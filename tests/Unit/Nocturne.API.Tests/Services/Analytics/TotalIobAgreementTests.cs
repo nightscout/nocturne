@@ -443,7 +443,7 @@ public class TotalIobAgreementTests
             Mock.Of<IDeviceEventRepository>(),
             _pump.Object,
             _aps.Object,
-            TempBasals(ReadingMills),
+            CurrentBasalReaders.Over(InsulinDeliveryReaders.Over(TempBasals(ReadingMills)), _aps.Object),
             Mock.Of<IUploaderSnapshotRepository>(),
             Mock.Of<IStateSpanService>(),
             Mock.Of<IAlertRepository>(),
