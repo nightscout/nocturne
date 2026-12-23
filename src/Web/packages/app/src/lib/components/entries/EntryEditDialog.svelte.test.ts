@@ -1,3 +1,4 @@
+import { tick } from "svelte";
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -145,10 +146,16 @@ async function addSection(name: string) {
   await page.getByRole("menuitem", { name }).click();
 }
 
-/** Types into a number field key by key; `fill` refuses text that is not a number. */
+/**
+ * Types into a number field key by key; `fill` refuses text that is not a number. Svelte writes the
+ * bound value back a frame after each key, which erases "2e" when both keys come within one.
+ */
 async function typeInto(label: string, text: string) {
   await page.getByLabelText(label).click();
-  await userEvent.keyboard(text);
+  for (const key of text) {
+    await userEvent.keyboard(key);
+    await tick();
+  }
 }
 
 async function chooseBolusType(name: string) {
@@ -321,7 +328,7 @@ describe("EntryEditDialog saves", () => {
     it("gives new carbs the id the server gave the new bolus", async () => {
       handlers["bolus.create"].mockResolvedValueOnce({ id: id(1), correlationId: GROUP });
       const onClose = vi.fn();
-      render(EntryEditDialog, { open: true, entry: null, onClose });
+      await render(EntryEditDialog, { open: true, entry: null, onClose });
 
       await enterMeal();
       await saveButton().click();
@@ -350,7 +357,7 @@ describe("EntryEditDialog saves", () => {
       "gives $added the id of the stored entry, which keeps its own",
       async ({ entry, section, field, stored, added }) => {
         const onClose = vi.fn();
-        render(EntryEditDialog, { open: true, entry, onClose });
+        await render(EntryEditDialog, { open: true, entry, onClose });
 
         await addSection(section);
         await page.getByLabelText(field).fill("5");
@@ -365,7 +372,7 @@ describe("EntryEditDialog saves", () => {
     it("gives a stored entry without an id the one the server gave the new section", async () => {
       handlers["carbs.create"].mockResolvedValueOnce({ id: id(2), correlationId: GROUP });
       const onClose = vi.fn();
-      render(EntryEditDialog, {
+      await render(EntryEditDialog, {
         open: true,
         entry: { kind: "bolus", data: { id: id(1), mills: at, insulin: 2 } },
         onClose,
@@ -385,7 +392,7 @@ describe("EntryEditDialog saves", () => {
 
     it("sends no id for a stored pair, so the server keeps the pair", async () => {
       const onClose = vi.fn();
-      render(EntryEditDialog, {
+      await render(EntryEditDialog, {
         open: true,
         entry: { kind: "bolus", data: { id: id(1), mills: at, insulin: 2, correlationId: GROUP } },
         correlatedRecords: [
@@ -405,7 +412,7 @@ describe("EntryEditDialog saves", () => {
 
     it("saves each amount to its own record when the group holds two of a kind", async () => {
       const onClose = vi.fn();
-      render(EntryEditDialog, {
+      await render(EntryEditDialog, {
         open: true,
         entry: { kind: "bolus", data: { id: id(1), mills: at, insulin: 2, correlationId: GROUP } },
         correlatedRecords: [
@@ -431,7 +438,7 @@ describe("EntryEditDialog saves", () => {
         body: { message: "Carbs are too high" },
       });
       const onClose = vi.fn();
-      render(EntryEditDialog, { open: true, entry: null, onClose });
+      await render(EntryEditDialog, { open: true, entry: null, onClose });
 
       await enterMeal();
       await saveButton().click();
@@ -454,7 +461,7 @@ describe("EntryEditDialog saves", () => {
       handlers["bolus.create"].mockRejectedValueOnce({ status: 500 });
       handlers["carbs.create"].mockResolvedValueOnce({ id: id(2), correlationId: OTHER_GROUP });
       const onClose = vi.fn();
-      render(EntryEditDialog, { open: true, entry: null, onClose });
+      await render(EntryEditDialog, { open: true, entry: null, onClose });
 
       await enterMeal();
       await saveButton().click();
@@ -473,7 +480,7 @@ describe("EntryEditDialog saves", () => {
       () => new Promise((resolve) => (answer = resolve))
     );
     const onClose = vi.fn();
-    render(EntryEditDialog, {
+    await render(EntryEditDialog, {
       open: true,
       entry: { kind: "bolus", data: { id: id(1), mills: at, insulin: 2, correlationId: GROUP } },
       correlatedRecords: [
@@ -496,7 +503,7 @@ describe("EntryEditDialog saves", () => {
   describe("a new section with no amount", () => {
     it("is not saved beside one that has an amount", async () => {
       const onClose = vi.fn();
-      render(EntryEditDialog, { open: true, entry: null, onClose });
+      await render(EntryEditDialog, { open: true, entry: null, onClose });
 
       await page.getByLabelText("Insulin (U)").fill("2");
       await saveButton().click();
@@ -508,7 +515,7 @@ describe("EntryEditDialog saves", () => {
 
     it("is saved when a 0 is typed", async () => {
       const onClose = vi.fn();
-      render(EntryEditDialog, { open: true, entry: null, onClose });
+      await render(EntryEditDialog, { open: true, entry: null, onClose });
 
       await page.getByLabelText("Insulin (U)").fill("2");
       await page.getByLabelText("Carbs (g)").fill("0");
@@ -519,14 +526,14 @@ describe("EntryEditDialog saves", () => {
     });
 
     it("leaves nothing to save when no section has one", async () => {
-      render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
 
       await expect.element(saveButton()).toBeDisabled();
       await expect.element(page.getByText("Enter an amount to save.")).toBeVisible();
     });
 
     it("holds the save and says why when something else was typed in it", async () => {
-      render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
       const reason = page.getByText(
         "Enter the insulin for this bolus. You cannot save it without an amount."
       );
@@ -552,7 +559,7 @@ describe("EntryEditDialog saves", () => {
 
     it("holds the save and says why, beside carbs that are valid", async () => {
       const onClose = vi.fn();
-      render(EntryEditDialog, { open: true, entry: null, onClose });
+      await render(EntryEditDialog, { open: true, entry: null, onClose });
 
       await page.getByLabelText("Carbs (g)").fill("30");
       await expect.element(saveButton()).toBeEnabled();
@@ -580,7 +587,7 @@ describe("EntryEditDialog saves", () => {
       { entry: { kind: "bgCheck", data: { id: id(3), glucose: 120 } }, label: "Glucose" },
       { entry: { kind: "basalInjection", data: { id: id(6), units: 10 } }, label: "Units (U)" },
     ])("holds the save of a stored $entry.kind", async ({ entry, label }) => {
-      render(EntryEditDialog, { open: true, entry, onClose: () => {} });
+      await render(EntryEditDialog, { open: true, entry, onClose: () => {} });
       const save = page.getByRole("button", { name: "Save changes" });
       await expect.element(save).toBeEnabled();
 
@@ -593,7 +600,7 @@ describe("EntryEditDialog saves", () => {
     });
 
     it("no longer holds the save once its field is gone", async () => {
-      render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
 
       await enterMeal();
       await chooseBolusType("Square wave");
@@ -610,7 +617,7 @@ describe("EntryEditDialog saves", () => {
 
   describe("a duration left from another bolus type", () => {
     it("does not hold the save of the carbs", async () => {
-      render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
 
       await page.getByLabelText("Carbs (g)").fill("30");
       await chooseBolusType("Square wave");
@@ -623,7 +630,7 @@ describe("EntryEditDialog saves", () => {
 
     it("is not sent with a new Normal bolus", async () => {
       const onClose = vi.fn();
-      render(EntryEditDialog, { open: true, entry: null, onClose });
+      await render(EntryEditDialog, { open: true, entry: null, onClose });
 
       await enterMeal();
       await chooseBolusType("Square wave");
@@ -638,7 +645,7 @@ describe("EntryEditDialog saves", () => {
     it("is not sent with a stored Normal bolus", async () => {
       const onClose = vi.fn();
       const entry: EntryRecord = { kind: "bolus", data: { id: id(1), mills: at, insulin: 2 } };
-      render(EntryEditDialog, { open: true, entry, onClose });
+      await render(EntryEditDialog, { open: true, entry, onClose });
 
       await chooseBolusType("Square wave");
       await page.getByLabelText("Duration (min)").fill("60");
@@ -658,7 +665,7 @@ describe("EntryEditDialog saves", () => {
           kind: "bolus",
           data: { id: id(1), mills: at, insulin: 2, bolusType: BolusType.Square, duration: 60 },
         };
-        render(EntryEditDialog, { open: true, entry, onClose });
+        await render(EntryEditDialog, { open: true, entry, onClose });
 
         await page.getByLabelText("Duration (min)").fill("");
         await typeInto("Duration (min)", typed);
@@ -674,7 +681,7 @@ describe("EntryEditDialog saves", () => {
       handlers["bolus.create"].mockResolvedValueOnce({ id: id(1), duration: 60 });
       handlers["carbs.create"].mockRejectedValueOnce({ status: 500 });
       const onClose = vi.fn();
-      render(EntryEditDialog, { open: true, entry: null, onClose });
+      await render(EntryEditDialog, { open: true, entry: null, onClose });
 
       await enterMeal();
       await chooseBolusType("Square wave");
@@ -695,7 +702,7 @@ describe("EntryEditDialog saves", () => {
       const refreshesTurnedOff = () =>
         updatedBy(createBolus).length + updatedBy(createCarbs).length;
       const before = refreshesTurnedOff();
-      render(EntryEditDialog, { open: true, entry: null, onClose });
+      await render(EntryEditDialog, { open: true, entry: null, onClose });
 
       await enterMeal();
       await saveButton().click();
@@ -779,7 +786,7 @@ describe("EntryEditDialog saves", () => {
 
     it("does not run when nothing was saved", async () => {
       handlers["bolus.create"].mockRejectedValueOnce({ status: 500 });
-      render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
 
       await page.getByLabelText("Insulin (U)").fill("2");
       await saveButton().click();
@@ -792,7 +799,7 @@ describe("EntryEditDialog saves", () => {
     it("does not make a save fail when it fails", async () => {
       refreshAll.mockRejectedValueOnce(new Error("offline"));
       const onClose = vi.fn();
-      render(EntryEditDialog, { open: true, entry: null, onClose });
+      await render(EntryEditDialog, { open: true, entry: null, onClose });
 
       await enterMeal();
       await saveButton().click();
@@ -809,7 +816,7 @@ describe("EntryEditDialog saves", () => {
       () => new Promise((resolve) => (answer = resolve))
     );
     const onClose = vi.fn();
-    render(EntryEditDialog, { open: true, entry: null, onClose });
+    await render(EntryEditDialog, { open: true, entry: null, onClose });
 
     await enterMeal();
     const carbs = page.getByLabelText("Carbs (g)").element();
@@ -834,7 +841,7 @@ describe("EntryEditDialog saves", () => {
 
     it("holds the second save of a section that was saved", async () => {
       handlers["carbs.create"].mockRejectedValueOnce({ status: 500 });
-      render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
 
       await enterMeal();
       await saveButton().click();
@@ -871,7 +878,7 @@ describe("EntryEditDialog saves", () => {
       },
     ])("holds the save of a stored $entry.kind, and a typed 0 does not", async (row) => {
       const onClose = vi.fn();
-      render(EntryEditDialog, { open: true, entry: row.entry, onClose });
+      await render(EntryEditDialog, { open: true, entry: row.entry, onClose });
       const save = page.getByRole("button", { name: "Save changes" });
       const amount = page.getByLabelText(row.label, { exact: true });
 
@@ -901,7 +908,7 @@ describe("EntryEditDialog saves", () => {
       },
     ])("holds the save of a new $section section", async ({ section, label, reason, handler }) => {
       const onClose = vi.fn();
-      render(EntryEditDialog, { open: true, entry: null, onClose });
+      await render(EntryEditDialog, { open: true, entry: null, onClose });
 
       await page.getByLabelText("Insulin (U)").fill("2");
       await addSection(section);
