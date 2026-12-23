@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Legacy.Socket;
 
@@ -88,6 +89,12 @@ public sealed class LegacySocketWriteService(
             catch (JsonException ex)
             {
                 logger.LogDebug(ex, "Classic socket dbAdd to {Collection} could not be read", collection.Name);
+            }
+            // Stryker disable once Block : the block only logs
+            catch (HistoryClampRefusalException ex)
+            {
+                // Stryker disable once Statement,String : a log line no behaviour depends on
+                logger.LogDebug(ex, "Classic socket dbAdd to {Collection} was refused", collection.Name);
             }
         }
 
