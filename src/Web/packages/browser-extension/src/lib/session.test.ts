@@ -13,7 +13,9 @@ const link: Link = {
 describe("serverOrigin", () => {
   it("takes the origin of an address, adding https when none is typed", () => {
     expect(serverOrigin("rhys.nocturne.run")).toBe("https://rhys.nocturne.run");
-    expect(serverOrigin("  https://rhys.nocturne.run/dashboard?x=1 ")).toBe("https://rhys.nocturne.run");
+    expect(serverOrigin("  https://rhys.nocturne.run/dashboard?x=1 ")).toBe(
+      "https://rhys.nocturne.run"
+    );
     expect(serverOrigin("http://192.168.1.20:1612")).toBe("http://192.168.1.20:1612");
   });
 
@@ -41,7 +43,9 @@ describe("needsRefresh", () => {
 
 describe("sameConnection", () => {
   it("is the same connection after a refresh writes new tokens", () => {
-    expect(sameConnection(link, { ...link, accessToken: "new", refreshToken: "new", expiresAt: 2 })).toBe(true);
+    expect(
+      sameConnection(link, { ...link, accessToken: "new", refreshToken: "new", expiresAt: 2 })
+    ).toBe(true);
   });
 
   it("is a new connection for another link or none", () => {

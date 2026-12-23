@@ -4,9 +4,9 @@
 // and the match is anchored at the cursor, so a long text node cannot backtrack.
 
 export const AUDIO_INPUT_REGEX =
-	// eslint-disable-next-line security/detect-unsafe-regex -- optional groups hold the only nested quantifiers; anchored at the cursor it stays linear (media-input-rules.test.ts times it)
-	/(?:^|\s)(!\[([^\]]*)\]\((\S+\.(?:mp3|wav|ogg|oga|m4a|aac|flac|opus|weba)(?:[?#][^\s)]*)?)(?:\s+["']([^"']*)["'])?\))$/i;
+  // eslint-disable-next-line security/detect-unsafe-regex -- optional groups hold the only nested quantifiers; anchored at the cursor it stays linear (media-input-rules.test.ts times it)
+  /(?:^|\s)(!\[([^\]]*)\]\((\S+\.(?:mp3|wav|ogg|oga|m4a|aac|flac|opus|weba)(?:[?#][^\s)]*)?)(?:\s+["']([^"']*)["'])?\))$/i;
 
 export const VIDEO_INPUT_REGEX =
-	// eslint-disable-next-line security/detect-unsafe-regex -- optional groups hold the only nested quantifiers; anchored at the cursor it stays linear (media-input-rules.test.ts times it)
-	/(?:^|\s)(!\[([^\]]*)\]\((\S+\.(?:mp4|webm|ogv|mov|m4v|mkv)(?:[?#][^\s)]*)?)(?:\s+["']([^"']*)["'])?\))$/i;
+  // eslint-disable-next-line security/detect-unsafe-regex -- optional groups hold the only nested quantifiers; anchored at the cursor it stays linear (media-input-rules.test.ts times it)
+  /(?:^|\s)(!\[([^\]]*)\]\((\S+\.(?:mp4|webm|ogv|mov|m4v|mkv)(?:[?#][^\s)]*)?)(?:\s+["']([^"']*)["'])?\))$/i;

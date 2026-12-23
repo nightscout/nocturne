@@ -3,10 +3,7 @@ import type { ActiveExcursionResponse } from "@nocturne/api-client";
 import type { ActionEvent, Chat, SlashCommandEvent } from "chat";
 import { registerAlertCommands } from "./alerts.js";
 import { runWithContext, type BotRequestContext } from "../lib/request-context.js";
-import type {
-  BotApiClient,
-  DirectoryCandidate,
-} from "../types.js";
+import type { BotApiClient, DirectoryCandidate } from "../types.js";
 import { encodeActionValue, encodeTenantKey } from "../lib/action-value.js";
 import { cardFields, cardTexts, cardTitle } from "../cards/card.test-utils.js";
 
@@ -36,11 +33,7 @@ const TWIN_B = candidate(TWIN_TENANT_B, "twin-b-clinic", "twin-b");
 const cardValue = (tenantId: string, excursionId: string) =>
   encodeActionValue({ tenantId, excursionId });
 
-function candidate(
-  tenantId: string,
-  tenantSlug: string,
-  label: string,
-): DirectoryCandidate {
+function candidate(tenantId: string, tenantSlug: string, label: string): DirectoryCandidate {
   return {
     id: `link-${label}`,
     tenantId,
@@ -64,7 +57,7 @@ interface ScopedAlerts {
 
 function createContext(
   candidates: DirectoryCandidate[] | null,
-  activeAlerts: ActiveExcursionResponse[] | null = [],
+  activeAlerts: ActiveExcursionResponse[] | null = []
 ) {
   const resolve = vi.fn().mockResolvedValue(candidates);
   const ambientAcknowledge = vi.fn().mockResolvedValue(undefined);
@@ -129,18 +122,12 @@ function createSlashEvent() {
 
 function registerHandlers() {
   const actions = new Map<string, (event: ActionEvent) => Promise<void>>();
-  const commands = new Map<
-    string,
-    (event: SlashCommandEvent) => Promise<void>
-  >();
+  const commands = new Map<string, (event: SlashCommandEvent) => Promise<void>>();
   const bot = {
     onAction: (id: string, fn: (event: ActionEvent) => Promise<void>) => {
       actions.set(id, fn);
     },
-    onSlashCommand: (
-      name: string,
-      fn: (event: SlashCommandEvent) => Promise<void>,
-    ) => {
+    onSlashCommand: (name: string, fn: (event: SlashCommandEvent) => Promise<void>) => {
       commands.set(name, fn);
     },
   } as unknown as Chat;
@@ -150,8 +137,7 @@ function registerHandlers() {
 }
 
 /** The confirmation the handler posts is a card, so assert on its text. */
-const postedText = (post: Mock, call = 0) =>
-  cardTexts(post.mock.calls[call]?.[0]);
+const postedText = (post: Mock, call = 0) => cardTexts(post.mock.calls[call]?.[0]);
 
 /** The request that acknowledges as the tapping user's linked member. */
 const asLinkedMember = (excursionId: string | null) => ({
@@ -183,12 +169,12 @@ describe("ack_alert action", () => {
     const alerts = ctx.alertsBySlug.get("work-clinic")!;
     expect(alerts.acknowledgeAsLinkedMember).toHaveBeenCalledExactlyOnceWith(
       "link-work",
-      asLinkedMember(EXCURSION),
+      asLinkedMember(EXCURSION)
     );
     expect(ctx.ambientAcknowledge).not.toHaveBeenCalled();
     expect(post).toHaveBeenCalledOnce();
     expect(postedText(post)).toContain(
-      "Acknowledged for everyone by Sam Tester. Any other active alerts are untouched.",
+      "Acknowledged for everyone by Sam Tester. Any other active alerts are untouched."
     );
   });
 
@@ -201,12 +187,10 @@ describe("ack_alert action", () => {
     const alerts = ctx.alertsBySlug.get("work-clinic")!;
     expect(alerts.acknowledgeAsLinkedMember).toHaveBeenCalledExactlyOnceWith(
       "link-work",
-      asLinkedMember(null),
+      asLinkedMember(null)
     );
     expect(post).toHaveBeenCalledOnce();
-    expect(postedText(post)).toContain(
-      "All alerts acknowledged for everyone by Sam Tester.",
-    );
+    expect(postedText(post)).toContain("All alerts acknowledged for everyone by Sam Tester.");
   });
 
   it("acknowledges the excursion named by a two-UUID value", async () => {
@@ -217,7 +201,7 @@ describe("ack_alert action", () => {
 
     expect(ctx.scopedApiFactory).toHaveBeenCalledExactlyOnceWith("work-clinic");
     expect(
-      ctx.alertsBySlug.get("work-clinic")!.acknowledgeAsLinkedMember,
+      ctx.alertsBySlug.get("work-clinic")!.acknowledgeAsLinkedMember
     ).toHaveBeenCalledExactlyOnceWith("link-work", asLinkedMember(EXCURSION));
   });
 
@@ -241,26 +225,22 @@ describe("ack_alert action", () => {
 
     expect(ctx.scopedApiFactory).toHaveBeenCalledExactlyOnceWith("home-clinic");
     expect(
-      ctx.alertsBySlug.get("home-clinic")!.acknowledgeAsLinkedMember,
+      ctx.alertsBySlug.get("home-clinic")!.acknowledgeAsLinkedMember
     ).toHaveBeenCalledExactlyOnceWith("link-home", asLinkedMember(null));
     expect(post).toHaveBeenCalledOnce();
-    expect(postedText(post)).toContain(
-      "All alerts acknowledged for everyone by Sam Tester.",
-    );
+    expect(postedText(post)).toContain("All alerts acknowledged for everyone by Sam Tester.");
   });
 
   it("tells an unlinked user to connect and calls no api", async () => {
     const ctx = createContext([]);
-    const { event, post, postEphemeral } = createActionEvent(
-      cardValue(WORK_TENANT, EXCURSION),
-    );
+    const { event, post, postEphemeral } = createActionEvent(cardValue(WORK_TENANT, EXCURSION));
 
     await runWithContext(ctx.context, () => handler(event));
 
     expect(postEphemeral).toHaveBeenCalledExactlyOnceWith(
       event.user,
       "Your Discord account isn't linked to a Nocturne account yet. Run `/connect` to get started.",
-      { fallbackToDM: true },
+      { fallbackToDM: true }
     );
     expect(ctx.scopedApiFactory).not.toHaveBeenCalled();
     expect(ctx.ambientAcknowledge).not.toHaveBeenCalled();
@@ -269,9 +249,7 @@ describe("ack_alert action", () => {
 
   it("treats a missing directory response as unlinked", async () => {
     const ctx = createContext(null);
-    const { event, post, postEphemeral } = createActionEvent(
-      cardValue(WORK_TENANT, EXCURSION),
-    );
+    const { event, post, postEphemeral } = createActionEvent(cardValue(WORK_TENANT, EXCURSION));
 
     await runWithContext(ctx.context, () => handler(event));
 
@@ -283,16 +261,14 @@ describe("ack_alert action", () => {
 
   it("refuses a tenant the tapping user has no link to", async () => {
     const ctx = createContext([HOME]);
-    const { event, post, postEphemeral } = createActionEvent(
-      cardValue(WORK_TENANT, EXCURSION),
-    );
+    const { event, post, postEphemeral } = createActionEvent(cardValue(WORK_TENANT, EXCURSION));
 
     await runWithContext(ctx.context, () => handler(event));
 
     expect(postEphemeral).toHaveBeenCalledExactlyOnceWith(
       event.user,
       "That belongs to a Nocturne account you aren't linked to. Your linked accounts: `home`.",
-      { fallbackToDM: true },
+      { fallbackToDM: true }
     );
     expect(ctx.scopedApiFactory).not.toHaveBeenCalled();
     expect(post).not.toHaveBeenCalled();
@@ -308,7 +284,7 @@ describe("ack_alert action", () => {
     expect(ctx.alertsBySlug.has("home-clinic")).toBe(false);
     expect(post).toHaveBeenCalledOnce();
     expect(postedText(post)).toContain(
-      "Acknowledged for everyone by Sam Tester. Any other active alerts are untouched.",
+      "Acknowledged for everyone by Sam Tester. Any other active alerts are untouched."
     );
   });
 
@@ -321,9 +297,7 @@ describe("ack_alert action", () => {
     expect(ctx.scopedApiFactory).toHaveBeenCalledExactlyOnceWith("work-clinic");
     expect(postEphemeral).not.toHaveBeenCalled();
     expect(post).toHaveBeenCalledOnce();
-    expect(postedText(post)).toContain(
-      "All alerts acknowledged for everyone by Sam Tester.",
-    );
+    expect(postedText(post)).toContain("All alerts acknowledged for everyone by Sam Tester.");
   });
 
   it("asks a multi-link user to choose when the button carries no tenant", async () => {
@@ -335,7 +309,7 @@ describe("ack_alert action", () => {
     expect(postEphemeral).toHaveBeenCalledExactlyOnceWith(
       event.user,
       "You have multiple linked Nocturne accounts: `home` (HOME), `work` (WORK). Use the matching command with a label, or set a default in Settings → Integrations → Discord.",
-      { fallbackToDM: true },
+      { fallbackToDM: true }
     );
     expect(ctx.scopedApiFactory).not.toHaveBeenCalled();
     expect(post).not.toHaveBeenCalled();
@@ -344,16 +318,14 @@ describe("ack_alert action", () => {
   it("refuses when two linked tenants answer to the same key", async () => {
     expect(encodeTenantKey(TWIN_TENANT_A)).toBe(encodeTenantKey(TWIN_TENANT_B));
     const ctx = createContext([TWIN_A, TWIN_B]);
-    const { event, post, postEphemeral } = createActionEvent(
-      cardValue(TWIN_TENANT_A, EXCURSION),
-    );
+    const { event, post, postEphemeral } = createActionEvent(cardValue(TWIN_TENANT_A, EXCURSION));
 
     await runWithContext(ctx.context, () => handler(event));
 
     expect(postEphemeral).toHaveBeenCalledExactlyOnceWith(
       event.user,
       "You have multiple linked Nocturne accounts: `twin-a` (TWIN-A), `twin-b` (TWIN-B). Use the matching command with a label, or set a default in Settings → Integrations → Discord.",
-      { fallbackToDM: true },
+      { fallbackToDM: true }
     );
     expect(ctx.scopedApiFactory).not.toHaveBeenCalled();
     expect(ctx.ambientAcknowledge).not.toHaveBeenCalled();
@@ -365,7 +337,7 @@ describe("ack_alert action", () => {
     async (segment) => {
       const ctx = createContext([HOME, WORK]);
       const { event, post, postEphemeral } = createActionEvent(
-        `${encodeTenantKey(WORK_TENANT)}:${segment}`,
+        `${encodeTenantKey(WORK_TENANT)}:${segment}`
       );
 
       await runWithContext(ctx.context, () => handler(event));
@@ -377,9 +349,9 @@ describe("ack_alert action", () => {
       expect(postEphemeral).toHaveBeenCalledExactlyOnceWith(
         event.user,
         "Couldn't tell which alert this button is for. Nothing was acknowledged.",
-        { fallbackToDM: true },
+        { fallbackToDM: true }
       );
-    },
+    }
   );
 
   it("reports a failure without retrying against another tenant", async () => {
@@ -391,7 +363,7 @@ describe("ack_alert action", () => {
           alerts: {
             acknowledgeAsLinkedMember: vi.fn().mockRejectedValue(new Error("503")),
           },
-        }) as unknown as BotApiClient,
+        }) as unknown as BotApiClient
     );
 
     await runWithContext(ctx.context, () => handler(event));
@@ -401,7 +373,7 @@ describe("ack_alert action", () => {
     expect(postEphemeral).toHaveBeenCalledExactlyOnceWith(
       event.user,
       "Failed to acknowledge. Please try again.",
-      { fallbackToDM: true },
+      { fallbackToDM: true }
     );
   });
 
@@ -417,12 +389,12 @@ describe("ack_alert action", () => {
     });
 
     expect(
-      ctx.alertsBySlug.get("work-clinic")!.acknowledgeAsLinkedMember,
+      ctx.alertsBySlug.get("work-clinic")!.acknowledgeAsLinkedMember
     ).toHaveBeenCalledExactlyOnceWith("link-work", asLinkedMember(EXCURSION));
     expect(post).toHaveBeenCalledOnce();
     expect(cardTitle(post.mock.calls[0]?.[0])).toBe("Alert muted for you");
     expect(postedText(post)).toContain(
-      "Muted for Sam Tester only. Everyone else is still alerted, because acknowledging for everyone needs permission to manage alerts.",
+      "Muted for Sam Tester only. Everyone else is still alerted, because acknowledging for everyone needs permission to manage alerts."
     );
     expect(postedText(post)).not.toContain("Acknowledged for everyone");
   });
@@ -442,7 +414,7 @@ describe("ack_alert action", () => {
 
     expect(cardTitle(post.mock.calls[0]?.[0])).toBe("Already acknowledged");
     expect(postedText(post)).toContain(
-      "This alert was already acknowledged for everyone by Alex Owner.",
+      "This alert was already acknowledged for everyone by Alex Owner."
     );
     expect(postedText(post)).not.toContain("Sam Tester");
   });
@@ -467,13 +439,9 @@ describe("ack_alert action", () => {
     const { event, post } = createActionEvent(cardValue(WORK_TENANT, EXCURSION));
     post.mockRejectedValue(new Error("channel_not_found"));
 
-    await expect(
-      runWithContext(ctx.context, () => handler(event)),
-    ).resolves.toBeUndefined();
+    await expect(runWithContext(ctx.context, () => handler(event))).resolves.toBeUndefined();
 
-    expect(
-      ctx.alertsBySlug.get("work-clinic")!.acknowledgeAsLinkedMember,
-    ).toHaveBeenCalledOnce();
+    expect(ctx.alertsBySlug.get("work-clinic")!.acknowledgeAsLinkedMember).toHaveBeenCalledOnce();
     expect(post).toHaveBeenCalledOnce();
   });
 });
@@ -494,15 +462,13 @@ describe("/alerts command", () => {
   it("lists every active excursion", async () => {
     const ctx = createContext(
       [asDefault(WORK)],
-      [excursion("e1", "Urgent low"), excursion("e2", "High")],
+      [excursion("e1", "Urgent low"), excursion("e2", "High")]
     );
     const { event, post } = createSlashEvent();
 
     await runWithContext(ctx.context, () => handler(event));
 
-    expect(
-      ctx.alertsBySlug.get("work-clinic")!.getActiveAlerts,
-    ).toHaveBeenCalledOnce();
+    expect(ctx.alertsBySlug.get("work-clinic")!.getActiveAlerts).toHaveBeenCalledOnce();
     expect(cardFields(post.mock.calls[0]?.[0])).toEqual([
       `Urgent low: Firing, started ${ago(3)}`,
       `High: Firing, started ${ago(3)}`,
@@ -536,13 +502,11 @@ describe("/alerts command", () => {
           alerts: {
             getActiveAlerts: vi.fn().mockRejectedValue(new Error("503")),
           },
-        }) as unknown as BotApiClient,
+        }) as unknown as BotApiClient
     );
 
     await runWithContext(ctx.context, () => handler(event));
 
-    expect(post).toHaveBeenCalledExactlyOnceWith(
-      "Failed to fetch alerts. Please try again.",
-    );
+    expect(post).toHaveBeenCalledExactlyOnceWith("Failed to fetch alerts. Please try again.");
   });
 });

@@ -1,13 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { PLATFORMS, channelTarget, defaultLinkSetting, platformName, resolvePlatforms } from "./registry.js";
+import {
+  PLATFORMS,
+  channelTarget,
+  defaultLinkSetting,
+  platformName,
+  resolvePlatforms,
+} from "./registry.js";
 
 describe("the platform registry", () => {
   it("delivers each alert channel type on one platform", () => {
     const types = PLATFORMS.flatMap((p) => Object.keys(p.channelTypes));
 
     expect(new Set(types).size).toBe(types.length);
-    expect(channelTarget("telegram_group")).toMatchObject({ platform: { name: "telegram" }, kind: "channel" });
-    expect(channelTarget("resend_email")).toMatchObject({ platform: { name: "resend" }, kind: "direct" });
+    expect(channelTarget("telegram_group")).toMatchObject({
+      platform: { name: "telegram" },
+      kind: "channel",
+    });
+    expect(channelTarget("resend_email")).toMatchObject({
+      platform: { name: "resend" },
+      kind: "direct",
+    });
     expect(channelTarget("webhook")).toBeUndefined();
   });
 
@@ -32,7 +44,9 @@ describe("the platform registry", () => {
   });
 
   it("takes commands typed in a direct message only on WhatsApp", () => {
-    expect(PLATFORMS.filter((p) => p.commands === "typed").map((p) => p.name)).toEqual(["whatsapp"]);
+    expect(PLATFORMS.filter((p) => p.commands === "typed").map((p) => p.name)).toEqual([
+      "whatsapp",
+    ]);
   });
 });
 
@@ -41,15 +55,27 @@ describe("resolvePlatforms", () => {
 
   it("runs a platform with its stored settings", () => {
     const platforms = resolvePlatforms(
-      [{ category: "telegram", enabled: true, fields: { botToken: "stored", webhookSecretToken: "secret" } }],
-      env,
+      [
+        {
+          category: "telegram",
+          enabled: true,
+          fields: { botToken: "stored", webhookSecretToken: "secret" },
+        },
+      ],
+      env
     );
 
-    expect(platforms.telegram).toEqual({ enabled: true, botToken: "stored", webhookSecretToken: "secret" });
+    expect(platforms.telegram).toEqual({
+      enabled: true,
+      botToken: "stored",
+      webhookSecretToken: "secret",
+    });
   });
 
   it("turns off a platform whose stored settings are disabled, whatever the environment holds", () => {
-    expect(resolvePlatforms([{ category: "telegram", enabled: false, fields: {} }], env).telegram).toBe(false);
+    expect(
+      resolvePlatforms([{ category: "telegram", enabled: false, fields: {} }], env).telegram
+    ).toBe(false);
   });
 
   it("runs a platform with no stored settings when the environment configures it", () => {
@@ -60,7 +86,11 @@ describe("resolvePlatforms", () => {
   });
 
   it("leaves Resend off when it is enabled with no API key in the settings or the environment", () => {
-    const resend = { category: "resend", enabled: true, fields: { fromAddress: "alerts@nocturne.test" } };
+    const resend = {
+      category: "resend",
+      enabled: true,
+      fields: { fromAddress: "alerts@nocturne.test" },
+    };
 
     expect(resolvePlatforms([resend], env).resend).toBe(false);
     expect(resolvePlatforms([resend], { ...env, RESEND_API_KEY: "" }).resend).toBe(false);
@@ -71,7 +101,9 @@ describe("resolvePlatforms", () => {
     const stored = { category: "resend", enabled: true, fields: { ...fields, apiKey: "stored" } };
 
     expect(resolvePlatforms([stored], env).resend).toMatchObject({ apiKey: "stored" });
-    expect(resolvePlatforms([{ ...stored, fields }], { ...env, RESEND_API_KEY: "env-key" }).resend).toMatchObject({
+    expect(
+      resolvePlatforms([{ ...stored, fields }], { ...env, RESEND_API_KEY: "env-key" }).resend
+    ).toMatchObject({
       fromAddress: "alerts@nocturne.test",
     });
   });
@@ -87,7 +119,9 @@ describe("resolvePlatforms", () => {
   });
 
   describe("with Discord offered through Nocturne Relay", () => {
-    const relay = { discord: { applicationId: "1100000000000000001", send: async () => ({ ok: true }) } };
+    const relay = {
+      discord: { applicationId: "1100000000000000001", send: async () => ({ ok: true }) },
+    };
 
     it("runs Discord through the relay when nothing here configures it", () => {
       expect(resolvePlatforms([], {}, relay).discord).toEqual({ relay: relay.discord });
@@ -98,7 +132,11 @@ describe("resolvePlatforms", () => {
     });
 
     it("keeps Discord on the stored bot, and off when the stored settings turn it off", () => {
-      const stored = { category: "discord", enabled: true, fields: { botToken: "t", publicKey: "k", applicationId: "a" } };
+      const stored = {
+        category: "discord",
+        enabled: true,
+        fields: { botToken: "t", publicKey: "k", applicationId: "a" },
+      };
 
       expect(resolvePlatforms([stored], {}, relay).discord).toMatchObject({ botToken: "t" });
       expect(resolvePlatforms([{ ...stored, enabled: false }], {}, relay).discord).toBe(false);

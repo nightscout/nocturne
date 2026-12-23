@@ -12,8 +12,8 @@ const isRemote = (url) => url.pathname.startsWith("/_app/remote/");
  * Call `setPhase(k)` before the film's kth action and `stop()` once the page has settled; `phases`
  * holds what was recorded, one `{ asked, answers }` per phase.
  *
- * Bodies are read through a route, as the inspector drops a large one (90 days of readings) before it
- * can be read back. Responses can arrive out of order, so the order comes from the requests.
+ * Bodies are read through a route, as the inspector drops a large one (90 days of readings) before
+ * it can be read back. Responses can arrive out of order, so the order comes from the requests.
  */
 export async function recordRemote(page, { label, transform = (encoded) => encoded }) {
   const phases = [{ asked: {}, answers: {} }];
@@ -39,7 +39,9 @@ export async function recordRemote(page, { label, transform = (encoded) => encod
     // asks for those again, so they are recorded as answers of this phase.
     const data = body?.type === "result" ? parse(body.data) : null;
     if (!data || !("_" in data)) {
-      console.warn(`${label}: ${fn} answered ${response.status()} ${body?.type ?? ""}; not recorded`);
+      console.warn(
+        `${label}: ${fn} answered ${response.status()} ${body?.type ?? ""}; not recorded`
+      );
       return;
     }
     answers[fn] ??= {};
@@ -77,8 +79,8 @@ export async function scrollThrough(page, steps, timeout) {
 
 /**
  * One phase's answers: `results` holds one per function; a function the page called with several
- * arguments (the two periods of a comparison) also keeps every answer, in call order, under `calls`,
- * and the argument each answered, under `args`.
+ * arguments (the two periods of a comparison) also keeps every answer, in call order, under
+ * `calls`, and the argument each answered, under `args`.
  */
 export function answersOf({ asked, answers }) {
   const results = {};
@@ -98,7 +100,8 @@ export function answersOf({ asked, answers }) {
 /** SvelteKit's own types in a remote function's argument: a sorted object, map or set. */
 const revivers = {
   __skrao: (value) => value,
-  __skram: (entries) => new Map(entries.map(([key, value]) => [parse(key, revivers), parse(value, revivers)])),
+  __skram: (entries) =>
+    new Map(entries.map(([key, value]) => [parse(key, revivers), parse(value, revivers)])),
   __skras: (items) => new Set(items.map((item) => parse(item, revivers))),
 };
 

@@ -5,8 +5,7 @@ export const LINKS = {
   githubLabel: "https://github.com/nightscout/nocturne/labels/get-involved",
   github: "https://github.com/nightscout/nocturne",
   docsIssue: "https://github.com/nightscout/nocturne/issues/new",
-  translationFiles:
-    "https://github.com/nightscout/nocturne/tree/main/src/Web/locales",
+  translationFiles: "https://github.com/nightscout/nocturne/tree/main/src/Web/locales",
   facebook: "https://www.facebook.com/groups/cgminthecloud",
   hackDiabetes: "https://hackdiabetes.io",
   testimonials: "mailto:testimonials@nocturne.run",

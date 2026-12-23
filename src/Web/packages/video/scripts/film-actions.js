@@ -18,7 +18,8 @@ export async function performFilmActions(page, film, onAction = () => {}) {
   page.on("requestfailed", end);
   const quiet = async () => {
     const deadline = Date.now() + 120_000;
-    while (Date.now() < deadline && (pending.size > 0 || Date.now() - quietSince < 800)) await page.waitForTimeout(100);
+    while (Date.now() < deadline && (pending.size > 0 || Date.now() - quietSince < 800))
+      await page.waitForTimeout(100);
   };
   let k = 0;
   for (const scene of film?.scenes ?? []) {
@@ -28,7 +29,8 @@ export async function performFilmActions(page, film, onAction = () => {}) {
         onAction(k);
         const selector = spec.click ?? spec.type ?? spec.choose;
         let target = page.locator(`${selector} >> visible=true`);
-        if (spec.click !== undefined && spec.text !== undefined) target = target.filter({ hasText: spec.text });
+        if (spec.click !== undefined && spec.text !== undefined)
+          target = target.filter({ hasText: spec.text });
         target = target.first();
         if (spec.type !== undefined) await target.fill(spec.text);
         else if (spec.choose !== undefined) await target.selectOption(spec.value);

@@ -3,7 +3,11 @@ import type { WebhookOptions } from "chat";
 import { errorMessage, fitFailureError } from "../lib/error-message.js";
 import { getScopedApiFactory } from "../lib/request-context.js";
 import { parseAlertPayload } from "../alerts/parse-dispatch.js";
-import { alertTemplateMessage, readTemplatePayload, type AlertTemplate } from "../whatsapp/alert-template.js";
+import {
+  alertTemplateMessage,
+  readTemplatePayload,
+  type AlertTemplate,
+} from "../whatsapp/alert-template.js";
 import {
   WINDOW_CLOSED_ERROR_CODE,
   WINDOW_CLOSED_REASON,
@@ -41,7 +45,10 @@ function statusError(value: unknown): StatusError {
   };
 }
 
-/** The message types a user sends; reactions and system notices do not open the customer service window. */
+/**
+ * The message types a user sends; reactions and system notices do not open the customer service
+ * window.
+ */
 const WINDOW_OPENING_TYPES = new Set([
   "text",
   "image",
@@ -103,16 +110,20 @@ function failureReason(errors: StatusError[]): string {
  *
  * Every message a user sends is recorded in {@link WhatsAppWindow}, so delivery can tell an open
  * window from a closed one before sending. Meta accepts a send outside the window and fails it
- * afterwards in a `failed` status, which the stock adapter drops: here a failed status for an
- * alert message marks that alert's delivery failed. The API keeps the failure if the bot's own
- * report of the send lands after it. With an alert template configured, a card Meta fails for the
- * window is sent again as the template instead.
+ * afterwards in a `failed` status, which the stock adapter drops: here a failed status for an alert
+ * message marks that alert's delivery failed. The API keeps the failure if the bot's own report of
+ * the send lands after it. With an alert template configured, a card Meta fails for the window is
+ * sent again as the template instead.
  */
 export class NocturneWhatsAppAdapter extends WhatsAppAdapter {
   /** The approved template an alert is sent as outside the window, or null when none is configured. */
   readonly alertTemplate: AlertTemplate | null;
 
-  constructor(config: ConstructorParameters<typeof WhatsAppAdapter>[0] & { alertTemplate?: AlertTemplate | null }) {
+  constructor(
+    config: ConstructorParameters<typeof WhatsAppAdapter>[0] & {
+      alertTemplate?: AlertTemplate | null;
+    }
+  ) {
     const { alertTemplate, ...adapterConfig } = config;
     super(adapterConfig);
     this.alertTemplate = alertTemplate ?? null;
@@ -144,7 +155,9 @@ export class NocturneWhatsAppAdapter extends WhatsAppAdapter {
       const threadId = this.encodeThreadId({ phoneNumberId, userWaId: identity.userId });
       await window
         .recordInbound(threadId, Number.isFinite(sentAt) ? sentAt : Date.now())
-        .catch((error: unknown) => this.logger.warn("Failed to record a WhatsApp message time", { error }));
+        .catch((error: unknown) =>
+          this.logger.warn("Failed to record a WhatsApp message time", { error })
+        );
     }
     return identity;
   }
@@ -161,7 +174,7 @@ export class NocturneWhatsAppAdapter extends WhatsAppAdapter {
     if (!inbound.button || !action) return super.handleButtonResponse(...args);
     return super.handleButtonResponse(
       { ...inbound, button: { ...inbound.button, payload: action.actionId, text: action.value } },
-      ...rest,
+      ...rest
     );
   }
 
@@ -186,7 +199,9 @@ export class NocturneWhatsAppAdapter extends WhatsAppAdapter {
     ...args: Parameters<WhatsAppAdapter["recipient"]>
   ): ReturnType<WhatsAppAdapter["recipient"]> {
     const recipient = (await this.storedRecipient(...args)) ?? (await super.recipient(...args));
-    return recipient.to && /^\d+$/.test(recipient.to) ? { ...recipient, to: `+${recipient.to}` } : recipient;
+    return recipient.to && /^\d+$/.test(recipient.to)
+      ? { ...recipient, to: `+${recipient.to}` }
+      : recipient;
   }
 
   /**
@@ -197,11 +212,14 @@ export class NocturneWhatsAppAdapter extends WhatsAppAdapter {
   private async storedRecipient(
     ...args: Parameters<WhatsAppAdapter["recipient"]>
   ): Promise<Awaited<ReturnType<WhatsAppAdapter["recipient"]>> | null> {
-    if (!this.chat) throw new Error("The WhatsApp adapter holds no bot state to read the recipient's route from");
+    if (!this.chat)
+      throw new Error("The WhatsApp adapter holds no bot state to read the recipient's route from");
     const { phoneNumberId, userWaId } = this.outboundThread(...args);
     const route = await this.chat
       .getState()
-      .get<{ bsuid?: string; parent?: string; phone?: string }>(this["key"]("route", phoneNumberId, userWaId));
+      .get<{ bsuid?: string; parent?: string; phone?: string }>(
+        this["key"]("route", phoneNumberId, userWaId)
+      );
     const recipient = route?.bsuid ?? route?.parent;
     if (!route?.phone && !recipient) return null;
     return { ...(route?.phone ? { to: route.phone } : {}), ...(recipient ? { recipient } : {}) };
@@ -211,13 +229,19 @@ export class NocturneWhatsAppAdapter extends WhatsAppAdapter {
     return this.chat ? new WhatsAppWindow(this.chat.getState()) : null;
   }
 
-  /** Whether the bot first tried to report this status over {@link REPORT_RETRY_MS} ago. Unknown is no. */
+  /**
+   * Whether the bot first tried to report this status over {@link REPORT_RETRY_MS} ago. Unknown is
+   * no.
+   */
   private async pastRetrying(window: WhatsAppWindow, messageId: string): Promise<boolean> {
     const now = Date.now();
     try {
       return now - (await window.firstReportAttempt(messageId, now)) > REPORT_RETRY_MS;
     } catch (error) {
-      this.logger.warn("Failed to read when a WhatsApp status was first reported", { messageId, error });
+      this.logger.warn("Failed to read when a WhatsApp status was first reported", {
+        messageId,
+        error,
+      });
       return false;
     }
   }
@@ -239,7 +263,10 @@ export class NocturneWhatsAppAdapter extends WhatsAppAdapter {
         const windowClosed = status.errors.some((e) => e.code === WINDOW_CLOSED_ERROR_CODE);
         let alert = await window.sentAlert(status.id);
         if (!alert) {
-          await window.rememberEarlyFailure(status.id, { reason: failureReason(status.errors), windowClosed });
+          await window.rememberEarlyFailure(status.id, {
+            reason: failureReason(status.errors),
+            windowClosed,
+          });
           alert = await window.sentAlert(status.id);
           if (!alert) continue;
         }
@@ -247,9 +274,12 @@ export class NocturneWhatsAppAdapter extends WhatsAppAdapter {
           await window.recordClosed(alert.threadId, alert.sentAt);
           if (alert.fallback && this.alertTemplate) {
             await this.sendFallback(window, alert, this.alertTemplate, status.id);
-            await window
-              .forgetSent(status.id)
-              .catch((e: unknown) => this.logger.warn("Failed to forget a WhatsApp alert", { messageId: status.id, error: e }));
+            await window.forgetSent(status.id).catch((e: unknown) =>
+              this.logger.warn("Failed to forget a WhatsApp alert", {
+                messageId: status.id,
+                error: e,
+              })
+            );
             continue;
           }
         }
@@ -259,15 +289,21 @@ export class NocturneWhatsAppAdapter extends WhatsAppAdapter {
         });
         await window.forgetSent(status.id);
       } catch (error) {
-        this.logger.error("Failed to report a WhatsApp alert's status", { messageId: status.id, error });
+        this.logger.error("Failed to report a WhatsApp alert's status", {
+          messageId: status.id,
+          error,
+        });
         if (status.status !== "failed") continue;
         // No retry can land a report the API refused itself (the delivery or its tenant is gone),
         // and one refused for over an hour is given up.
         if (!isRefusal(error) && !(await this.pastRetrying(window, status.id))) reported = false;
         else
-          await window
-            .forgetSent(status.id)
-            .catch((e: unknown) => this.logger.warn("Failed to forget a WhatsApp alert", { messageId: status.id, error: e }));
+          await window.forgetSent(status.id).catch((e: unknown) =>
+            this.logger.warn("Failed to forget a WhatsApp alert", {
+              messageId: status.id,
+              error: e,
+            })
+          );
       }
     }
     return reported;
@@ -280,12 +316,20 @@ export class NocturneWhatsAppAdapter extends WhatsAppAdapter {
    * failed with Meta's reason. Once the template is sent nothing here throws, so a retry of the
    * webhook cannot send it twice.
    */
-  private async sendFallback(window: WhatsAppWindow, card: SentAlert, template: AlertTemplate, cardId: string) {
+  private async sendFallback(
+    window: WhatsAppWindow,
+    card: SentAlert,
+    template: AlertTemplate,
+    cardId: string
+  ) {
     const alerts = getScopedApiFactory()(card.tenantSlug).alerts;
     const payload = parseAlertPayload(await alerts.getDeliveryPayload(card.deliveryId));
     const message = payload ? alertTemplateMessage(template, payload) : null;
     if (!message) {
-      await alerts.markFailed(card.deliveryId, { error: WINDOW_CLOSED_REASON, platformMessageId: cardId });
+      await alerts.markFailed(card.deliveryId, {
+        error: WINDOW_CLOSED_REASON,
+        platformMessageId: cardId,
+      });
       return;
     }
     if (!(await window.claimFallback(cardId))) return;
@@ -295,13 +339,18 @@ export class NocturneWhatsAppAdapter extends WhatsAppAdapter {
     try {
       sentId = (await this.sendTemplate(card.threadId, message)).id;
     } catch (error) {
-      this.logger.error("The WhatsApp alert template failed", { deliveryId: card.deliveryId, error });
+      this.logger.error("The WhatsApp alert template failed", {
+        deliveryId: card.deliveryId,
+        error,
+      });
       // After a refusal nothing went out, so a retry that the report below may need is free to
       // send it. Any other error can follow a template that went out: the claim is kept.
       if (isRefusedUnsent(error)) {
         await window
           .releaseFallback(cardId)
-          .catch((e: unknown) => this.logger.warn("Failed to release a WhatsApp template claim", { cardId, error: e }));
+          .catch((e: unknown) =>
+            this.logger.warn("Failed to release a WhatsApp template claim", { cardId, error: e })
+          );
       }
       await alerts.markFailed(card.deliveryId, {
         error: fitFailureError(errorMessage(error)),
@@ -310,17 +359,28 @@ export class NocturneWhatsAppAdapter extends WhatsAppAdapter {
       return;
     }
     const early = await window
-      .rememberSent(sentId, { deliveryId: card.deliveryId, tenantSlug: card.tenantSlug, threadId: card.threadId, sentAt })
+      .rememberSent(sentId, {
+        deliveryId: card.deliveryId,
+        tenantSlug: card.tenantSlug,
+        threadId: card.threadId,
+        sentAt,
+      })
       .then(() => window.takeEarlyFailure(sentId))
       .catch((error: unknown) => {
         this.logger.error("Failed to remember a sent WhatsApp alert", { messageId: sentId, error });
         return null;
       });
     const recorded = early
-      ? alerts.markFailed(card.deliveryId, { error: fitFailureError(early.reason), platformMessageId: sentId })
+      ? alerts.markFailed(card.deliveryId, {
+          error: fitFailureError(early.reason),
+          platformMessageId: sentId,
+        })
       : alerts.markDelivered(card.deliveryId, { platformMessageId: sentId });
     await recorded.catch((error: unknown) =>
-      this.logger.error("Failed to record a WhatsApp alert template's outcome", { deliveryId: card.deliveryId, error }),
+      this.logger.error("Failed to record a WhatsApp alert template's outcome", {
+        deliveryId: card.deliveryId,
+        error,
+      })
     );
   }
 }

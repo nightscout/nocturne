@@ -23,8 +23,8 @@ let connection: HubConnection | null = null;
 let connectedServer: string | null = null;
 
 /**
- * `Authorize` joins the tenant's authorized group (`dataUpdate`) and, for a credential that
- * names its subject, that subject's group (`notificationCreated`, `notificationUpdated`,
+ * `Authorize` joins the tenant's authorized group (`dataUpdate`) and, for a credential that names
+ * its subject, that subject's group (`notificationCreated`, `notificationUpdated`,
  * `notificationArchived`). It is called again after every reconnect, on a new connection.
  */
 async function authorize(hub: HubConnection): Promise<void> {
@@ -34,8 +34,8 @@ async function authorize(hub: HubConnection): Promise<void> {
 }
 
 /**
- * Connects to the linked site's data hub, or keeps the connection there is. A connection that
- * gave up reconnecting is replaced, so the service worker's minute alarm brings it back.
+ * Connects to the linked site's data hub, or keeps the connection there is. A connection that gave
+ * up reconnecting is replaced, so the service worker's minute alarm brings it back.
  */
 export async function ensureRealtime(server: string, handlers: RealtimeHandlers): Promise<void> {
   if (
@@ -58,8 +58,12 @@ export async function ensureRealtime(server: string, handlers: RealtimeHandlers)
     .configureLogging(LogLevel.Warning)
     .build();
 
-  hub.on("notificationCreated", (notification: InAppNotificationDto) => handlers.notificationCreated(notification));
-  hub.on("notificationUpdated", (notification: InAppNotificationDto) => handlers.notificationUpdated(notification));
+  hub.on("notificationCreated", (notification: InAppNotificationDto) =>
+    handlers.notificationCreated(notification)
+  );
+  hub.on("notificationUpdated", (notification: InAppNotificationDto) =>
+    handlers.notificationUpdated(notification)
+  );
   hub.on("notificationArchived", (payload: { notification?: InAppNotificationDto }) => {
     if (payload?.notification) handlers.notificationArchived(payload.notification);
   });
@@ -72,7 +76,7 @@ export async function ensureRealtime(server: string, handlers: RealtimeHandlers)
   hub.onreconnected(() => {
     void authorize(hub).then(
       () => handlers.reconnected(),
-      () => hub.stop(),
+      () => hub.stop()
     );
   });
 

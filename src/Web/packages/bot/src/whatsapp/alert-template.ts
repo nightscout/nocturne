@@ -29,18 +29,26 @@ const NO_READING_KINDS: ReadonlySet<string> = new Set<AlertConditionType>([
 const MAX_PARAMETER_LENGTH = 100;
 
 /**
- * Meta refuses a template parameter with a line break, a tab or more than four spaces in a row,
- * and a body over its length limit.
+ * Meta refuses a template parameter with a line break, a tab or more than four spaces in a row, and
+ * a body over its length limit.
  */
 function parameter(text: string): string {
-  const clean = text.replace(/[\r\n\t]+/g, " ").replace(/ {5,}/g, "    ").trim() || "-";
-  return clean.length > MAX_PARAMETER_LENGTH ? `${clean.slice(0, MAX_PARAMETER_LENGTH - 1).trimEnd()}…` : clean;
+  const clean =
+    text
+      .replace(/[\r\n\t]+/g, " ")
+      .replace(/ {5,}/g, "    ")
+      .trim() || "-";
+  return clean.length > MAX_PARAMETER_LENGTH
+    ? `${clean.slice(0, MAX_PARAMETER_LENGTH - 1).trimEnd()}…`
+    : clean;
 }
 
 /** The reading as the alert card shows it: value, unit and trend arrow. */
 function reading(payload: AlertPayload): string {
   if (payload.glucoseValue == null) {
-    return payload.alertType != null && NO_READING_KINDS.has(payload.alertType) ? "no reading" : "unknown";
+    return payload.alertType != null && NO_READING_KINDS.has(payload.alertType)
+      ? "no reading"
+      : "unknown";
   }
   const arrow = payload.trend ? ` ${trendArrow(payload.trend)}` : "";
   return `${formatGlucose(payload.glucoseValue, "mg/dL")}${arrow}`;
@@ -48,11 +56,14 @@ function reading(payload: AlertPayload): string {
 
 /**
  * The alert as the configured template: body {{1}} the person, {{2}} the alert's name, {{3}} the
- * reading with its unit and trend, and a quick reply that acknowledges the alert. Null for a
- * notice that a rule cannot run or is on hold: the template states a reading and offers to
- * acknowledge, which such a notice has neither of.
+ * reading with its unit and trend, and a quick reply that acknowledges the alert. Null for a notice
+ * that a rule cannot run or is on hold: the template states a reading and offers to acknowledge,
+ * which such a notice has neither of.
  */
-export function alertTemplateMessage(template: AlertTemplate, payload: AlertPayload): WhatsAppTemplateMessage | null {
+export function alertTemplateMessage(
+  template: AlertTemplate,
+  payload: AlertPayload
+): WhatsAppTemplateMessage | null {
   if (payload.kind != null && payload.kind !== AlertPayloadKind.Excursion) return null;
   return {
     name: template.name,
@@ -74,7 +85,7 @@ export function alertTemplateMessage(template: AlertTemplate, payload: AlertPayl
             type: "payload",
             payload: templatePayload(
               ACKNOWLEDGE_ACTION,
-              encodeActionValue({ tenantId: payload.tenantId, excursionId: payload.excursionId }),
+              encodeActionValue({ tenantId: payload.tenantId, excursionId: payload.excursionId })
             ),
           },
         ],

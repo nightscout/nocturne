@@ -1,1 +1,1 @@
-export { default as ToolBarCommands } from './toolbar-commands.ts';
+export { default as ToolBarCommands } from "./toolbar-commands.ts";

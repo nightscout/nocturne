@@ -1,7 +1,7 @@
 /**
  * The values `KeyboardEvent.key` carries. They are fixed DOM names, not copy, so they live in a
- * plain module that wuchale never extracts: a literal in a component is translated, and the
- * handler then never matches in another locale.
+ * plain module that wuchale never extracts: a literal in a component is translated, and the handler
+ * then never matches in another locale.
  */
 export const Key = {
   Enter: "Enter",

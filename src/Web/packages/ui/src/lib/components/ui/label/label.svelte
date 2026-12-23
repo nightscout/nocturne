@@ -1,11 +1,7 @@
 <script lang="ts">
   import { Label as LabelPrimitive } from "bits-ui";
   import { cn } from "../../../utils";
-  import {
-    labelVariants,
-    type LabelSize,
-    type LabelVariant,
-  } from "./index.js";
+  import { labelVariants, type LabelSize, type LabelVariant } from "./index.js";
 
   let {
     ref = $bindable(null),

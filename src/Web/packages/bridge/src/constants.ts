@@ -5,10 +5,9 @@ export const AlarmLevel = {
 } as const;
 
 /**
- * The AlarmHub events that carry the API's alert engine alarms, as distinct from the
- * legacy `alarm`, `urgent_alarm` and `clear_alarm` raised through v2 notifications.
- * The bridge relays them to the `/alarm` namespace only: the web app shows engine
- * alerts as in-app notifications instead.
+ * The AlarmHub events that carry the API's alert engine alarms, as distinct from the legacy
+ * `alarm`, `urgent_alarm` and `clear_alarm` raised through v2 notifications. The bridge relays them
+ * to the `/alarm` namespace only: the web app shows engine alerts as in-app notifications instead.
  */
 export const EngineAlarmEvents = {
   Alarm: "engine_alarm",
@@ -16,9 +15,7 @@ export const EngineAlarmEvents = {
   ClearAlarm: "engine_clear_alarm",
 } as const;
 
-/**
- * Environment variable names for the WebSocket Bridge
- */
+/** Environment variable names for the WebSocket Bridge */
 export const EnvironmentVariables = {
   SocketIoPort: "SOCKETIO_PORT",
   HealthPort: "HEALTH_PORT",

@@ -6,7 +6,10 @@ export default {
       selector: 'div[data-slot="card"]:has(dl)',
       heading: "Your last 14 days",
       beats: [
-        { at: [0.6, 0.85], note: "81% of your readings are in range, 70 to 180 mg/dL. The target is at least 70%." },
+        {
+          at: [0.6, 0.85],
+          note: "81% of your readings are in range, 70 to 180 mg/dL. The target is at least 70%.",
+        },
         {
           element: "dl > div:nth-child(1)",
           at: [0.86, 0.75],
@@ -26,8 +29,14 @@ export default {
       selector: 'section[aria-label="All reports"]',
       heading: "Every report",
       beats: [
-        { element: 'a[href="/reports/agp"]', note: "Each report looks at your data in a different way. The AGP shows your typical day in full." },
-        { element: 'a[href="/reports/hourly-stats"]', note: "Hourly Patterns finds the hours of the day that go well, and the hours that are harder." },
+        {
+          element: 'a[href="/reports/agp"]',
+          note: "Each report looks at your data in a different way. The AGP shows your typical day in full.",
+        },
+        {
+          element: 'a[href="/reports/hourly-stats"]',
+          note: "Hourly Patterns finds the hours of the day that go well, and the hours that are harder.",
+        },
       ],
     },
   ],

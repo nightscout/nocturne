@@ -2,10 +2,7 @@ import { Card, Fields, Field } from "chat";
 import type { SensorGlucose } from "@nocturne/api-client";
 import { formatGlucose, timeAgo, trendArrow } from "../lib/format.js";
 
-export function GlucoseCard(props: {
-  reading: SensorGlucose;
-  unit?: "mg/dL" | "mmol/L";
-}) {
+export function GlucoseCard(props: { reading: SensorGlucose; unit?: "mg/dL" | "mmol/L" }) {
   const { reading, unit = "mg/dL" } = props;
   const value = reading.mgdl != null ? formatGlucose(reading.mgdl, unit) : "N/A";
   const arrow = reading.direction ? trendArrow(reading.direction) : "";

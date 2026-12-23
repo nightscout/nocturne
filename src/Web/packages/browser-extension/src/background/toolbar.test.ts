@@ -33,7 +33,7 @@ beforeEach(() => {
     "OffscreenCanvas",
     class {
       getContext = () => ({ getImageData: () => ({}) });
-    },
+    }
   );
   vi.stubGlobal("chrome", {
     action: { setTitle: async () => {}, setIcon: async () => {}, setBadgeText: async () => {} },

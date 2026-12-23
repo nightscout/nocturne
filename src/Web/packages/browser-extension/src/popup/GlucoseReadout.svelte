@@ -14,7 +14,8 @@
   import TrendArrow from "@nocturne/ui/ui/trend-arrow.svelte";
   import type { V4SummaryResponse } from "@nocturne/api-client";
 
-  let { summary, units, now }: { summary: V4SummaryResponse; units: GlucoseUnits; now: number } = $props();
+  let { summary, units, now }: { summary: V4SummaryResponse; units: GlucoseUnits; now: number } =
+    $props();
 
   const reading = $derived(summary.current);
   const isStale = $derived(isReadingStale(reading?.mills, now, summary.staleAfterMills));
@@ -32,7 +33,9 @@
       />
       {#if !isStale}
         <div class="flex items-center gap-1 {deltaColorClass(direction)}">
-          {#if direction}<span class="inline-flex items-center"><TrendArrow {direction} size={24} /></span>{/if}
+          {#if direction}
+            <span class="inline-flex items-center"><TrendArrow {direction} size={24} /></span>
+          {/if}
           <span class="text-xl font-medium">{formatGlucoseDelta(reading.delta, units, "en")}</span>
         </div>
       {/if}

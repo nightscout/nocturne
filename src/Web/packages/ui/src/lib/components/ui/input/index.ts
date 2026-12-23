@@ -42,7 +42,7 @@ export type InputSize = VariantProps<typeof inputVariants>["size"];
 export type InputVariant = VariantProps<typeof inputVariants>["variant"];
 
 export {
-	Root,
-	//
-	Root as Input,
+  Root,
+  //
+  Root as Input,
 };

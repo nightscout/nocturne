@@ -4,7 +4,7 @@
  * show (a clock face, an alert rule with smart snooze, quiet hours, a guest link, a public link),
  * then signs a browser in and visits every page:
  *
- *   NOCTURNE_API_URL=http://localhost:<api-port> node scripts/capture-features.js [feature...]
+ * NOCTURNE_API_URL=http://localhost:<api-port> node scripts/capture-features.js [feature...]
  *
  * Writes src/fixtures/features/<feature>.json in the shape `capture-fixtures.js` writes for
  * reports, `phases` included: when the feature's film has `do` actions they are performed in the
@@ -53,11 +53,15 @@ async function api(path, { method = "GET", body } = {}) {
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
-  if (!response.ok) throw new Error(`${method} ${path}: ${response.status} ${await response.text()}`);
+  if (!response.ok)
+    throw new Error(`${method} ${path}: ${response.status} ${await response.text()}`);
   return response.status === 204 ? null : response.json().catch(() => null);
 }
 
-/** What each feature's film needs in the tenant before its pages are visited; returns route parameters. */
+/**
+ * What each feature's film needs in the tenant before its pages are visited; returns route
+ * parameters.
+ */
 const arrange = {
   async clocks() {
     const faces = await api("/api/v4/clockfaces");
@@ -68,7 +72,10 @@ const arrange = {
   async caregivers() {
     const roles = await api("/api/v4/roles");
     const caretaker = roles.find((r) => r.slug === "caretaker")?.id;
-    await api("/api/v4/member-invites", { method: "POST", body: { label: "Mum", roleIds: [caretaker] } });
+    await api("/api/v4/member-invites", {
+      method: "POST",
+      body: { label: "Mum", roleIds: [caretaker] },
+    });
     return {};
   },
   async "guest-links"() {
@@ -78,7 +85,10 @@ const arrange = {
   // The film pairs the newest unattributed meal, so it is this one: its carbs fit the film's numbers
   // whatever the sample day holds.
   async food() {
-    await api("/api/v4/nutrition/carbs", { method: "POST", body: { timestamp: new Date(Date.now() - 20 * 60_000).toISOString(), carbs: 21 } });
+    await api("/api/v4/nutrition/carbs", {
+      method: "POST",
+      body: { timestamp: new Date(Date.now() - 20 * 60_000).toISOString(), carbs: 21 },
+    });
     return {};
   },
   // Created disabled, as the docs screenshots do: a rule the engine evaluated would raise live alerts.
@@ -94,7 +104,9 @@ const arrange = {
         conditionParams: { schema_version: 2, operator: "<", value: 70 },
         channels: [{ channelType: "in_app" }],
         autoResolveEnabled: false,
-        clientConfiguration: { snooze: { defaultMinutes: 15, options: [5, 15, 30, 60], maxCount: 3, smartSnooze: false } },
+        clientConfiguration: {
+          snooze: { defaultMinutes: 15, options: [5, 15, 30, 60], maxCount: 3, smartSnooze: false },
+        },
       },
     });
     return { id: rule.id };
@@ -115,15 +127,18 @@ async function latestEntries() {
 
 /**
  * The film with each action's `live` selector pressed in its place, where there is one: Playwright
- * will not press an element with no area (a replay's alert tick, an SVG line), which a film can. The
- * count of actions, and so the phase each records, is the film's.
+ * will not press an element with no area (a replay's alert tick, an SVG line), which a film can.
+ * The count of actions, and so the phase each records, is the film's.
  */
 function live(film) {
   if (!film) return film;
   const swap = (spec) => (spec.live ? { click: spec.live } : spec);
   return {
     ...film,
-    scenes: film.scenes.map((scene) => ({ ...scene, beats: scene.beats.map((beat) => ({ ...beat, do: beat.do?.map(swap) })) })),
+    scenes: film.scenes.map((scene) => ({
+      ...scene,
+      beats: scene.beats.map((beat) => ({ ...beat, do: beat.do?.map(swap) })),
+    })),
   };
 }
 
@@ -131,7 +146,10 @@ const out = new URL("../src/fixtures/features/", import.meta.url);
 mkdirSync(out, { recursive: true });
 
 const browser = await chromium.launch();
-const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 1000 } });
+const context = await browser.newContext({
+  ignoreHTTPSErrors: true,
+  viewport: { width: 1440, height: 1000 },
+});
 // The film has no coach marks (no provider), and in the live app they cover what the actions press.
 await context.addInitScript(() => localStorage.setItem("nocturne:coach-marks-disabled", "true"));
 const page = await context.newPage();
@@ -169,8 +187,12 @@ for (const [name, { pages }] of Object.entries(features)) {
     ...(acted ? { phases: phases.slice(1).map(answersOf) } : {}),
   };
   writeFileSync(new URL(`${name}.json`, out), JSON.stringify(fixture, null, 1) + "\n");
-  const after = acted ? `; after ${acted} action(s): ${fixture.phases.map((p, i) => `${i + 1}:[${Object.keys(p.results).join(",")}]`).join(" ")}` : "";
+  const after = acted
+    ? `; after ${acted} action(s): ${fixture.phases.map((p, i) => `${i + 1}:[${Object.keys(p.results).join(",")}]`).join(" ")}`
+    : "";
   console.log(`${name}: ${Object.keys(fixture.results).sort().join(", ")}${after}`);
 }
 await browser.close();
-await fetch(`${API}/api/v4/dev-only/admin/tenants/${seeded.tenantId}`, { method: "DELETE" }).catch(() => {});
+await fetch(`${API}/api/v4/dev-only/admin/tenants/${seeded.tenantId}`, { method: "DELETE" }).catch(
+  () => {}
+);

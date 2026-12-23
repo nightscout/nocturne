@@ -35,10 +35,17 @@ beforeEach(() => {
 
 describe("runNotificationAction", () => {
   it("runs a served dismiss on the server, which archives it for any credential", async () => {
-    const page = await runNotificationAction(api, notification(InAppNotificationType.ExternalApp), NotificationActionId.Dismiss);
+    const page = await runNotificationAction(
+      api,
+      notification(InAppNotificationType.ExternalApp),
+      NotificationActionId.Dismiss
+    );
 
     expect(page).toBeNull();
-    expect(api.notifications.executeAction).toHaveBeenCalledWith("n1", NotificationActionId.Dismiss);
+    expect(api.notifications.executeAction).toHaveBeenCalledWith(
+      "n1",
+      NotificationActionId.Dismiss
+    );
   });
 
   it("archives an external notification after its link opens, and opens no other page", async () => {
@@ -46,7 +53,7 @@ describe("runNotificationAction", () => {
       api,
       notification(InAppNotificationType.ExternalApp),
       NotificationActionId.Navigate,
-      { rendersLinks: true },
+      { rendersLinks: true }
     );
 
     expect(page).toBeNull();
@@ -55,7 +62,11 @@ describe("runNotificationAction", () => {
   });
 
   it("runs an action on an alert on the server", async () => {
-    await runNotificationAction(api, notification(InAppNotificationType.AlertFiring), NotificationActionId.Ack);
+    await runNotificationAction(
+      api,
+      notification(InAppNotificationType.AlertFiring),
+      NotificationActionId.Ack
+    );
 
     expect(api.notifications.executeAction).toHaveBeenCalledWith("n1", NotificationActionId.Ack);
   });
@@ -64,7 +75,7 @@ describe("runNotificationAction", () => {
     const page = await runNotificationAction(
       api,
       notification(InAppNotificationType.MealMatchingSuggestedMatch),
-      NotificationActionId.Accept,
+      NotificationActionId.Accept
     );
 
     expect(page).toBeNull();
@@ -75,7 +86,7 @@ describe("runNotificationAction", () => {
     const page = await runNotificationAction(
       api,
       notification(InAppNotificationType.MealMatchingSuggestedMatch),
-      NotificationActionId.Review,
+      NotificationActionId.Review
     );
 
     expect(page).toBe("https://ns.example.com/notifications");

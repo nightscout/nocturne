@@ -57,7 +57,9 @@
           Mark all read
         </Button>
       {/if}
-      <a href="{api.server}/notifications" class="text-xs text-muted-foreground hover:underline">Manage</a>
+      <a href="{api.server}/notifications" class="text-xs text-muted-foreground hover:underline">
+        Manage
+      </a>
     </div>
   </div>
   {#if error}
@@ -68,7 +70,10 @@
   {:else}
     <div class="max-h-80 overflow-y-auto">
       {#each sorted as notification (notification.id)}
-        <NotificationItem {notification} onAction={(actionId) => handleAction(notification, actionId)} />
+        <NotificationItem
+          {notification}
+          onAction={(actionId) => handleAction(notification, actionId)}
+        />
       {/each}
     </div>
   {/if}

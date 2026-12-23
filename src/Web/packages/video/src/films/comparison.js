@@ -32,16 +32,32 @@ export default {
       selector: TABLE,
       heading: "What changed",
       beats: [
-        { element: ROW(2), at: [0.674, 0.5], note: "The table updates at once. Over 30 days, time in range went from 72.5% to 78.2%." },
-        { element: ROW(5), at: [0.6, 0.5], note: "Your Glycemic Risk Index fell from 37 to 29. A bar to the left means lower, and here lower is better." },
+        {
+          element: ROW(2),
+          at: [0.674, 0.5],
+          note: "The table updates at once. Over 30 days, time in range went from 72.5% to 78.2%.",
+        },
+        {
+          element: ROW(5),
+          at: [0.6, 0.5],
+          note: "Your Glycemic Risk Index fell from 37 to 29. A bar to the left means lower, and here lower is better.",
+        },
       ],
     },
     {
       card: "Time in Range — stacked comparison",
       heading: "Time in range, side by side",
       beats: [
-        { chart: 0, at: [0.5, 0.75], note: "In the earlier 30 days, 72% of your readings were in range." },
-        { chart: 1, at: [0.5, 0.75], note: "In the last 30 days, 78% are in range, and the red very high band is smaller." },
+        {
+          chart: 0,
+          at: [0.5, 0.75],
+          note: "In the earlier 30 days, 72% of your readings were in range.",
+        },
+        {
+          chart: 1,
+          at: [0.5, 0.75],
+          note: "In the last 30 days, 78% are in range, and the red very high band is smaller.",
+        },
       ],
     },
   ],

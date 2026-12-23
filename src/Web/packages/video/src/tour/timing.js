@@ -5,7 +5,10 @@ export const TRAVEL = 1.1;
 export const SCRUB = 3.2;
 /** After the pull back starts, when the logo begins; it then runs its course and holds. */
 export const LOGO_IN = 1.4;
-/** The logo runs `LOGO_DURATION` (src/logo), which this module cannot import: the build reads it in Node. */
+/**
+ * The logo runs `LOGO_DURATION` (src/logo), which this module cannot import: the build reads it in
+ * Node.
+ */
 export const OUTRO = LOGO_IN + 6;
 
 /** How long a click or a choice takes on screen, and how fast typed text appears, per character. */
@@ -15,7 +18,10 @@ export const KEY = 0.06;
 /** Long enough to read a note at a relaxed pace, with a moment to look at the chart. */
 export const readTime = (text) => Math.max(3.4, 1.4 + text.trim().split(/\s+/).length * 0.3);
 
-/** When each of a beat's actions starts, counted from the moment the cursor arrives, and how long they all take. */
+/**
+ * When each of a beat's actions starts, counted from the moment the cursor arrives, and how long
+ * they all take.
+ */
 export function actionTimes(actions = []) {
   let t = 0;
   const starts = actions.map((action) => {

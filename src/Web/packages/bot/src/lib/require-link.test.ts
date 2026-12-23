@@ -32,7 +32,7 @@ const asDefault = (c: DirectoryCandidate): DirectoryCandidate => ({
 function createContext(candidates: DirectoryCandidate[] | null) {
   const resolve = vi.fn().mockResolvedValue(candidates);
   const scopedApiFactory = vi.fn(
-    (tenantSlug: string) => ({ tenantSlug }) as unknown as BotApiClient,
+    (tenantSlug: string) => ({ tenantSlug }) as unknown as BotApiClient
   );
   const context: BotRequestContext = {
     unscopedApi: { directory: { resolve } } as unknown as BotApiClient,
@@ -58,7 +58,7 @@ function createSlashEvent(text: string, platform: string) {
 async function runSlash(
   candidates: DirectoryCandidate[] | null,
   text: string,
-  platform = "discord",
+  platform = "discord"
 ) {
   const ctx = createContext(candidates);
   const { event, postEphemeral } = createSlashEvent(text, platform);
@@ -68,7 +68,7 @@ async function runSlash(
     requireLink(event, async (link) => {
       seen.push((getApi() as unknown as { tenantSlug: string }).tenantSlug);
       return link.label;
-    }),
+    })
   );
 
   return { ...ctx, postEphemeral, result, seen };
@@ -122,7 +122,7 @@ describe("requireLink", () => {
     expect(run.postEphemeral).toHaveBeenCalledExactlyOnceWith(
       expect.anything(),
       "You have multiple linked Nocturne accounts: `home` (HOME), `work` (WORK). Use `/bg <label>` to pick one, or set a default in Settings → Integrations → Discord.",
-      { fallbackToDM: true },
+      { fallbackToDM: true }
     );
   });
 
@@ -134,7 +134,7 @@ describe("requireLink", () => {
     expect(run.postEphemeral).toHaveBeenCalledExactlyOnceWith(
       expect.anything(),
       "No linked account named `beach`. Your linked accounts: `home`, `work`.",
-      { fallbackToDM: true },
+      { fallbackToDM: true }
     );
   });
 
@@ -144,7 +144,7 @@ describe("requireLink", () => {
     expect(run.postEphemeral).toHaveBeenCalledExactlyOnceWith(
       expect.anything(),
       "Your WhatsApp account isn't linked to a Nocturne account yet. Run `/connect` to get started.",
-      { fallbackToDM: true },
+      { fallbackToDM: true }
     );
   });
 
@@ -154,7 +154,7 @@ describe("requireLink", () => {
     expect(run.postEphemeral).toHaveBeenCalledExactlyOnceWith(
       expect.anything(),
       "You have multiple linked Nocturne accounts: `home` (HOME), `work` (WORK). Use `/bg <label>` to pick one.",
-      { fallbackToDM: true },
+      { fallbackToDM: true }
     );
   });
 
@@ -166,7 +166,7 @@ describe("requireLink", () => {
     expect(run.postEphemeral).toHaveBeenCalledExactlyOnceWith(
       expect.anything(),
       "Your Discord account isn't linked to a Nocturne account yet. Run `/connect` to get started.",
-      { fallbackToDM: true },
+      { fallbackToDM: true }
     );
   });
 });

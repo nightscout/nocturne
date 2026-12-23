@@ -1,12 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { AcknowledgedCard, ActiveAlertsCard, AlertCard } from "./alert.js";
-import {
-  cardButtons,
-  cardFields,
-  cardStyles,
-  cardTexts,
-  cardTitle,
-} from "./card.test-utils.js";
+import { cardButtons, cardFields, cardStyles, cardTexts, cardTitle } from "./card.test-utils.js";
 import { decodeActionValue, encodeTenantKey } from "../lib/action-value.js";
 import { MissingTherapySetting, type ActiveExcursionResponse } from "@nocturne/api-client";
 import { CARD_TEXT } from "../lib/alert-card-text.js";
@@ -17,10 +11,9 @@ const TENANT = "018f2a1b-3c4d-7000-8000-a1b2c3d4e5f6";
 const EXCURSION = "33333333-3333-3333-3333-333333333333";
 
 /**
- * Mirrors `encodeTelegramCallbackData` in `@chat-adapter/telegram`
- * (`dist/index.js`), which the package does not export: it prefixes `chat:` to
- * `JSON.stringify({ a: actionId, v: value })` and throws above 64 bytes, failing
- * the whole delivery.
+ * Mirrors `encodeTelegramCallbackData` in `@chat-adapter/telegram` (`dist/index.js`), which the
+ * package does not export: it prefixes `chat:` to `JSON.stringify({ a: actionId, v: value })` and
+ * throws above 64 bytes, failing the whole delivery.
  */
 const TELEGRAM_CALLBACK_DATA_LIMIT_BYTES = 64;
 const telegramCallbackBytes = (actionId: string, value: string) =>
@@ -51,7 +44,7 @@ describe("AlertCard button values", () => {
     expect(buttons()).not.toHaveLength(0);
     for (const { id, value } of buttons()) {
       expect(telegramCallbackBytes(id, value ?? "")).toBeLessThanOrEqual(
-        TELEGRAM_CALLBACK_DATA_LIMIT_BYTES,
+        TELEGRAM_CALLBACK_DATA_LIMIT_BYTES
       );
     }
   });
@@ -74,7 +67,11 @@ describe("AlertCard button values", () => {
 describe("AlertCard for a rule that cannot run", () => {
   const owner: AlertRecipient = { canSetTherapy: true, canChangeRule: true, hasFullAccess: true };
   const writer: AlertRecipient = { canSetTherapy: true, canChangeRule: true, hasFullAccess: false };
-  const caretaker: AlertRecipient = { canSetTherapy: false, canChangeRule: true, hasFullAccess: false };
+  const caretaker: AlertRecipient = {
+    canSetTherapy: false,
+    canChangeRule: true,
+    hasFullAccess: false,
+  };
   const notice: AlertPayload = {
     ...payload,
     kind: "unevaluable",
@@ -96,7 +93,10 @@ describe("AlertCard for a rule that cannot run", () => {
   });
 
   it("says a rule whose repeat settings cannot run sends each alert one time", () => {
-    const card = AlertCard({ payload: { ...notice, kind: "repeat_unevaluable" }, recipient: caretaker });
+    const card = AlertCard({
+      payload: { ...notice, kind: "repeat_unevaluable" },
+      recipient: caretaker,
+    });
 
     expect(cardTexts(card)).toEqual([
       "This rule sends alerts, but its repeat settings cannot run as set, so it sends each alert one time only. Open the rule, check its settings, and save it.",
@@ -105,7 +105,10 @@ describe("AlertCard for a rule that cannot run", () => {
   });
 
   it("says the first alert of a rule with no level 0 channel that sends goes to the next level", () => {
-    const card = AlertCard({ payload: { ...notice, kind: "no_level_zero_channel" }, recipient: caretaker });
+    const card = AlertCard({
+      payload: { ...notice, kind: "no_level_zero_channel" },
+      recipient: caretaker,
+    });
 
     expect(cardTitle(card)).toBe("CRITICAL: Urgent low");
     expect(cardTexts(card)).toEqual([
@@ -116,10 +119,14 @@ describe("AlertCard for a rule that cannot run", () => {
   });
 
   it.each([
-    ["who cannot change the rule", { canSetTherapy: true, canChangeRule: false, hasFullAccess: false }],
+    [
+      "who cannot change the rule",
+      { canSetTherapy: true, canChangeRule: false, hasFullAccess: false },
+    ],
     ["who is not known", undefined],
   ])("tells a recipient %s only what is wrong with the rule", (_who, recipient) => {
-    const text = (kind: AlertPayload["kind"]) => cardTexts(AlertCard({ payload: { ...notice, kind }, recipient }));
+    const text = (kind: AlertPayload["kind"]) =>
+      cardTexts(AlertCard({ payload: { ...notice, kind }, recipient }));
 
     expect(text("unevaluable")).toEqual(["This rule cannot run as set, so it sends no alerts."]);
     expect(text("partly_unevaluable")).toEqual([
@@ -135,24 +142,39 @@ describe("AlertCard for a rule that cannot run", () => {
   });
 
   it.each([
-    [MissingTherapySetting.Sensitivity, "no insulin sensitivity", "Set the insulin sensitivity in the therapy profile."],
+    [
+      MissingTherapySetting.Sensitivity,
+      "no insulin sensitivity",
+      "Set the insulin sensitivity in the therapy profile.",
+    ],
     [MissingTherapySetting.CarbRatio, "no carb ratio", "Set a carb ratio in the therapy profile."],
     [
       MissingTherapySetting.InsulinActionTime,
       "no insulin action time",
       "Set a rapid-acting insulin and its action time in Devices.",
     ],
-  ])("tells an owner what to set when a rule's forecast lacks a setting: %s", (missingSetting, phrase, help) => {
-    const card = AlertCard({ payload: { ...notice, kind: "forecast_off", missingSetting }, recipient: owner });
+  ])(
+    "tells an owner what to set when a rule's forecast lacks a setting: %s",
+    (missingSetting, phrase, help) => {
+      const card = AlertCard({
+        payload: { ...notice, kind: "forecast_off", missingSetting },
+        recipient: owner,
+      });
 
-    expect(cardTexts(card)).toEqual([
-      `This rule uses the glucose forecast. Forecast off: ${phrase} set. ${help}`,
-    ]);
-  });
+      expect(cardTexts(card)).toEqual([
+        `This rule uses the glucose forecast. Forecast off: ${phrase} set. ${help}`,
+      ]);
+    }
+  );
 
   it("sends a therapy writer without full access to the patient record for the insulin", () => {
     const text = (missingSetting: MissingTherapySetting) =>
-      cardTexts(AlertCard({ payload: { ...notice, kind: "forecast_off", missingSetting }, recipient: writer }));
+      cardTexts(
+        AlertCard({
+          payload: { ...notice, kind: "forecast_off", missingSetting },
+          recipient: writer,
+        })
+      );
 
     expect(text(MissingTherapySetting.InsulinActionTime)).toEqual([
       "This rule uses the glucose forecast. Forecast off: no insulin action time set. Set a rapid-acting insulin and its action time in the patient record.",
@@ -167,7 +189,9 @@ describe("AlertCard for a rule that cannot run", () => {
     ["who is not known", undefined],
   ])("tells a recipient %s only what is missing", (_who, recipient) => {
     const text = (missingSetting?: MissingTherapySetting) =>
-      cardTexts(AlertCard({ payload: { ...notice, kind: "forecast_off", missingSetting }, recipient }));
+      cardTexts(
+        AlertCard({ payload: { ...notice, kind: "forecast_off", missingSetting }, recipient })
+      );
 
     for (const setting of Object.values(MissingTherapySetting)) {
       expect(text(setting), setting).toEqual([
@@ -193,15 +217,24 @@ describe("AlertCard for a rule that cannot run", () => {
 
   it("keeps the generic forecast text for a setting this build does not know", () => {
     const card = AlertCard({
-      payload: { ...notice, kind: "forecast_off", missingSetting: "future_setting" as MissingTherapySetting },
+      payload: {
+        ...notice,
+        kind: "forecast_off",
+        missingSetting: "future_setting" as MissingTherapySetting,
+      },
       recipient: owner,
     });
 
-    expect(cardTexts(card)).toEqual([`${CARD_TEXT.forecastOff} Open the rule to see which setting.`]);
+    expect(cardTexts(card)).toEqual([
+      `${CARD_TEXT.forecastOff} Open the rule to see which setting.`,
+    ]);
   });
 
   it("says a rule whose auto-resolve or smart snooze cannot run still sends alerts", () => {
-    const card = AlertCard({ payload: { ...notice, kind: "partly_unevaluable" }, recipient: caretaker });
+    const card = AlertCard({
+      payload: { ...notice, kind: "partly_unevaluable" },
+      recipient: caretaker,
+    });
 
     expect(cardTitle(card)).toBe("CRITICAL: Urgent low");
     expect(cardTexts(card)).toEqual([
@@ -254,7 +287,9 @@ describe("AlertCard for a rule held for 24 hours", () => {
   });
 
   it("shows a fact or reason this build does not know as it was sent", () => {
-    const card = AlertCard({ payload: { ...held, heldFacts: [{ fact: "warp_core", reason: "melted" }] } });
+    const card = AlertCard({
+      payload: { ...held, heldFacts: [{ fact: "warp_core", reason: "melted" }] },
+    });
 
     expect(cardFields(card)).toEqual(["warp_core: melted"]);
   });
@@ -315,13 +350,16 @@ describe("AlertCard for an alert a forecast or loop condition started", () => {
         "COB forecast: 65 mg/dL in 20 minutes",
         "Carbs needed: 12 g",
         "Eventual glucose: 75 mg/dL",
-      ]),
+      ])
     );
   });
 
   it("shows the forecast in the reader's unit, and a curve this build does not know as it was sent", () => {
     const card = AlertCard({
-      payload: { ...payload, metBy: [{ leafId: 0, kind: "predicted", curve: "ar2", offsetMinutes: 5, value: 72 }] },
+      payload: {
+        ...payload,
+        metBy: [{ leafId: 0, kind: "predicted", curve: "ar2", offsetMinutes: 5, value: 72 }],
+      },
       unit: "mmol/L",
     });
 
@@ -350,11 +388,40 @@ describe("AlertCard for an alert a forecast or loop condition started", () => {
       payload: {
         ...payload,
         metBy: [
-          { leafId: 0, kind: "threshold", value: 66, limit: 70, limitFact: "target_low", limitOffset: -10 },
+          {
+            leafId: 0,
+            kind: "threshold",
+            value: 66,
+            limit: 70,
+            limitFact: "target_low",
+            limitOffset: -10,
+          },
           { leafId: 1, kind: "threshold", value: 76, limit: 80, limitFact: "target_low" },
-          { leafId: 2, kind: "predicted", curve: "default", offsetMinutes: 15, value: 49, limit: 50, limitFact: "latest_glucose", limitOffset: -30 },
-          { leafId: 3, kind: "eventual_glucose", value: 200, limit: 180, limitFact: "target_middle" },
-          { leafId: 4, kind: "eventual_glucose", value: 220, limit: 200, limitFact: "target_high", limitOffset: 20 },
+          {
+            leafId: 2,
+            kind: "predicted",
+            curve: "default",
+            offsetMinutes: 15,
+            value: 49,
+            limit: 50,
+            limitFact: "latest_glucose",
+            limitOffset: -30,
+          },
+          {
+            leafId: 3,
+            kind: "eventual_glucose",
+            value: 200,
+            limit: 180,
+            limitFact: "target_middle",
+          },
+          {
+            leafId: 4,
+            kind: "eventual_glucose",
+            value: 220,
+            limit: 200,
+            limitFact: "target_high",
+            limitOffset: 20,
+          },
         ],
       },
     });
@@ -366,14 +433,14 @@ describe("AlertCard for an alert a forecast or loop condition started", () => {
         "Default forecast: 49 mg/dL in 15 minutes, limit 50 mg/dL (latest glucose minus 30 mg/dL)",
         "Eventual glucose: 200 mg/dL, limit 180 mg/dL (target_middle)",
         "Eventual glucose: 220 mg/dL, limit 200 mg/dL (target high plus 20 mg/dL)",
-      ]),
+      ])
     );
   });
 
   it("shows nothing for a kind this build does not know, or with no met point", () => {
     const fields = cardFields(AlertCard({ payload }));
     const unknown = cardFields(
-      AlertCard({ payload: { ...payload, metBy: [{ leafId: 0, kind: "warp_core", value: 1 }] } }),
+      AlertCard({ payload: { ...payload, metBy: [{ leafId: 0, kind: "warp_core", value: 1 }] } })
     );
 
     expect(unknown).toEqual(fields);
@@ -394,7 +461,7 @@ describe("ActiveAlertsCard", () => {
   const excursion = (
     id: string,
     ruleName: string,
-    over: Partial<ActiveExcursionResponse> = {},
+    over: Partial<ActiveExcursionResponse> = {}
   ): ActiveExcursionResponse => ({
     id,
     ruleName,
@@ -446,9 +513,7 @@ describe("ActiveAlertsCard", () => {
       excursions: [excursion("e1", "Urgent low", { startedAt: undefined })],
     });
 
-    expect(cardFields(card)).toEqual([
-      "Urgent low: Firing, started at an unknown time",
-    ]);
+    expect(cardFields(card)).toEqual(["Urgent low: Firing, started at an unknown time"]);
   });
 });
 

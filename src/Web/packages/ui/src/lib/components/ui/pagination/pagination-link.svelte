@@ -1,10 +1,7 @@
 <script lang="ts">
   import { Pagination as PaginationPrimitive } from "bits-ui";
   import { cn } from "../../../utils";
-  import {
-    type Props,
-    buttonVariants,
-  } from "../button/index.js";
+  import { type Props, buttonVariants } from "../button/index.js";
 
   let {
     ref = $bindable(null),

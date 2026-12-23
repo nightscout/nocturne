@@ -1,8 +1,4 @@
-import {
-  HubConnection,
-  HubConnectionBuilder,
-  LogLevel,
-} from "@microsoft/signalr";
+import { HubConnection, HubConnectionBuilder, LogLevel } from "@microsoft/signalr";
 import { createHash } from "crypto";
 import logger from "./logger.js";
 import MessageTranslator from "./message-translator.js";
@@ -19,12 +15,16 @@ interface SignalRConfig {
   reconnectDelay: number;
   maxReconnectDelay: number;
   instanceKey: string;
-  /** Extra headers sent on every SignalR HTTP request (negotiate + WebSocket
-   *  upgrade). Used to pass X-Forwarded-Host for tenant resolution. */
+  /**
+   * Extra headers sent on every SignalR HTTP request (negotiate + WebSocket upgrade). Used to pass
+   * X-Forwarded-Host for tenant resolution.
+   */
   connectionHeaders?: Record<string, string>;
-  /** Asked before each reconnect; the client reconnects only on true and asks again on its next
-   *  attempt otherwise. A tenant's hubs are reached by slug, so a slug that came to name another
-   *  tenant would otherwise reconnect this client to that tenant's data. */
+  /**
+   * Asked before each reconnect; the client reconnects only on true and asks again on its next
+   * attempt otherwise. A tenant's hubs are reached by slug, so a slug that came to name another
+   * tenant would otherwise reconnect this client to that tenant's data.
+   */
   confirmReconnect?: () => Promise<boolean>;
 }
 
@@ -52,10 +52,7 @@ class SignalRClient {
   private disconnectRequested: boolean = false;
   private isCleaningUpConnections: boolean = false;
   private connectionLossPromise: Promise<void> | null = null;
-  private readonly connectionStartPromises = new Map<
-    HubConnection,
-    Promise<void>
-  >();
+  private readonly connectionStartPromises = new Map<HubConnection, Promise<void>>();
 
   constructor(messageHandler: MessageTranslator, config: SignalRConfig) {
     this.messageHandler = messageHandler;
@@ -116,9 +113,7 @@ class SignalRClient {
       }
 
       if (this.configHubUrl) {
-        const keyHash = createHash("sha256")
-          .update(this.instanceKey)
-          .digest("hex");
+        const keyHash = createHash("sha256").update(this.instanceKey).digest("hex");
         this.configConnection = this.buildConnection(this.configHubUrl, {
           // X-Instance-Service marks this as a genuine service call so the
           // API honors the instance key (a bare key is ignored).
@@ -147,7 +142,7 @@ class SignalRClient {
 
   private buildConnection(
     hubUrl: string,
-    options?: { headers?: Record<string, string> },
+    options?: { headers?: Record<string, string> }
   ): HubConnection {
     const headers = { ...this.connectionHeaders, ...options?.headers };
     return new HubConnectionBuilder()
@@ -244,29 +239,20 @@ class SignalRClient {
 
     // Handle in-app notification events. The relayed copy names the recipient as a second
     // argument because the payload itself has no user id.
-    this.dataConnection.on(
-      "notificationCreated",
-      (data: unknown, subjectId?: string) => {
-        logger.debug("Received notificationCreated from SignalR:", data);
-        this.messageHandler.handleNotificationCreated(data, subjectId);
-      },
-    );
+    this.dataConnection.on("notificationCreated", (data: unknown, subjectId?: string) => {
+      logger.debug("Received notificationCreated from SignalR:", data);
+      this.messageHandler.handleNotificationCreated(data, subjectId);
+    });
 
-    this.dataConnection.on(
-      "notificationArchived",
-      (data: unknown, subjectId?: string) => {
-        logger.debug("Received notificationArchived from SignalR:", data);
-        this.messageHandler.handleNotificationArchived(data, subjectId);
-      },
-    );
+    this.dataConnection.on("notificationArchived", (data: unknown, subjectId?: string) => {
+      logger.debug("Received notificationArchived from SignalR:", data);
+      this.messageHandler.handleNotificationArchived(data, subjectId);
+    });
 
-    this.dataConnection.on(
-      "notificationUpdated",
-      (data: unknown, subjectId?: string) => {
-        logger.debug("Received notificationUpdated from SignalR:", data);
-        this.messageHandler.handleNotificationUpdated(data, subjectId);
-      },
-    );
+    this.dataConnection.on("notificationUpdated", (data: unknown, subjectId?: string) => {
+      logger.debug("Received notificationUpdated from SignalR:", data);
+      this.messageHandler.handleNotificationUpdated(data, subjectId);
+    });
 
     this.dataConnection.on("trackerUpdate", (data: unknown) => {
       logger.debug("Received trackerUpdate from SignalR:", data);
@@ -381,15 +367,10 @@ class SignalRClient {
   private async authenticateWithDataHub(): Promise<void> {
     if (!this.dataConnection) return;
     if (!this.instanceKey) {
-      throw new Error(
-        "INSTANCE_KEY is not configured for the websocket bridge",
-      );
+      throw new Error("INSTANCE_KEY is not configured for the websocket bridge");
     }
     try {
-      const secretHash = createHash("sha256")
-        .update(this.instanceKey)
-        .digest("hex")
-        .toLowerCase();
+      const secretHash = createHash("sha256").update(this.instanceKey).digest("hex").toLowerCase();
 
       const authData = {
         client: "websocket-bridge",
@@ -421,16 +402,10 @@ class SignalRClient {
       const subscribeResult = await this.dataConnection.invoke("Subscribe", {});
 
       if (subscribeResult?.success) {
-        logger.info(
-          "Successfully subscribed to storage collections:",
-          subscribeResult.collections,
-        );
+        logger.info("Successfully subscribed to storage collections:", subscribeResult.collections);
         return true;
       } else {
-        logger.warn(
-          "Failed to subscribe to some storage collections:",
-          subscribeResult,
-        );
+        logger.warn("Failed to subscribe to some storage collections:", subscribeResult);
       }
     } catch (error) {
       logger.error("Error subscribing to storage collections:", error);
@@ -442,16 +417,11 @@ class SignalRClient {
   private async subscribeToAlarmHub(): Promise<void> {
     if (!this.alarmConnection) return;
     if (!this.instanceKey) {
-      throw new Error(
-        "INSTANCE_KEY is not configured for the websocket bridge",
-      );
+      throw new Error("INSTANCE_KEY is not configured for the websocket bridge");
     }
 
     try {
-      const secretHash = createHash("sha256")
-        .update(this.instanceKey)
-        .digest("hex")
-        .toLowerCase();
+      const secretHash = createHash("sha256").update(this.instanceKey).digest("hex").toLowerCase();
 
       logger.info("Subscribing to SignalR AlarmHub...");
       const subscribeResult = await this.alarmConnection.invoke("Subscribe", {
@@ -469,8 +439,10 @@ class SignalRClient {
     }
   }
 
-  /** A hub that closes the connection under a call made while connecting refused the connection,
-   *  as the API does for a tenant other than the one the client expects; that fails the connect. */
+  /**
+   * A hub that closes the connection under a call made while connecting refused the connection, as
+   * the API does for a tenant other than the one the client expects; that fails the connect.
+   */
   private static rethrowIfClosed(connection: HubConnection | null, error: unknown): void {
     if (connection?.state !== "Connected") throw error;
   }
@@ -482,26 +454,20 @@ class SignalRClient {
     this.reconnectAttempts++;
     const delay = Math.min(
       this.reconnectDelay * Math.pow(2, this.reconnectAttempts - 1),
-      this.maxReconnectDelay,
+      this.maxReconnectDelay
     );
 
     const attemptLabel = isSetupRequired
       ? `setup pending, attempt ${this.reconnectAttempts}`
       : `attempt ${this.reconnectAttempts}`;
-    logger.info(
-      `Attempting to reconnect to SignalR hub in ${delay}ms (${attemptLabel})`,
-    );
+    logger.info(`Attempting to reconnect to SignalR hub in ${delay}ms (${attemptLabel})`);
 
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       void (async () => {
         if (this.connectPromise) await this.connectPromise;
         if (this.connectionLossPromise) await this.connectionLossPromise;
-        if (
-          this.disconnectRequested ||
-          this.reconnectTimer ||
-          this.isConnected()
-        ) {
+        if (this.disconnectRequested || this.reconnectTimer || this.isConnected()) {
           return;
         }
         if (this.confirmReconnect && !(await this.confirmReconnect().catch(() => false))) {
@@ -526,16 +492,11 @@ class SignalRClient {
     await this.cleanupFailedConnections();
   }
 
-  private async stopConnection(
-    connection: HubConnection | null,
-    name: string,
-  ): Promise<void> {
+  private async stopConnection(connection: HubConnection | null, name: string): Promise<void> {
     if (!connection || connection.state === "Disconnected") return;
 
     if (connection.state === "Connecting") {
-      logger.warn(
-        `Skipping stop for SignalR ${name}: connection is still starting`,
-      );
+      logger.warn(`Skipping stop for SignalR ${name}: connection is still starting`);
       return;
     }
 
@@ -548,23 +509,21 @@ class SignalRClient {
   }
 
   isConnected(): boolean {
-    const dataConnected =
-      this.dataConnection !== null && this.dataConnection.state === "Connected";
+    const dataConnected = this.dataConnection !== null && this.dataConnection.state === "Connected";
     const alarmConnected =
       !this.alarmHubUrl ||
-      (this.alarmConnection !== null &&
-        this.alarmConnection.state === "Connected");
+      (this.alarmConnection !== null && this.alarmConnection.state === "Connected");
     const configConnected =
       !this.configHubUrl ||
-      (this.configConnection !== null &&
-        this.configConnection.state === "Connected");
+      (this.configConnection !== null && this.configConnection.state === "Connected");
 
     return dataConnected && alarmConnected && configConnected;
   }
 
-  /** The tenant's alarm still sounding, from the API's AlarmHub, as an `/alarm`
-   *  subscriber hears it. Null when nothing sounds or the AlarmHub connection
-   *  isn't open. */
+  /**
+   * The tenant's alarm still sounding, from the API's AlarmHub, as an `/alarm` subscriber hears it.
+   * Null when nothing sounds or the AlarmHub connection isn't open.
+   */
   async currentAlarm(): Promise<{ event: AlarmEvent; alarm: Payload } | null> {
     if (!this.alarmConnection || this.alarmConnection.state !== "Connected") {
       logger.warn("Cannot replay the sounding alarm: AlarmHub connection not open");
@@ -572,21 +531,23 @@ class SignalRClient {
     }
     const notify = await this.alarmConnection.invoke<unknown>("CurrentAlarm");
     if (!notify) return null;
-    const event: AlarmEvent = fieldsOf(notify).level === AlarmLevel.Urgent ? "urgent_alarm" : "alarm";
+    const event: AlarmEvent =
+      fieldsOf(notify).level === AlarmLevel.Urgent ? "urgent_alarm" : "alarm";
     return { event, alarm: this.messageHandler.translateAlarm(event, notify) };
   }
 
-  /** Forward an alarm ack to the API's AlarmHub. The v3 `/alarm` namespace
-   *  receives positional `ack` events from AAPS and relays them here so the
-   *  silence propagates server-side, naming the subscriber it is for. No-op
-   *  when the AlarmHub connection isn't open. Failures are logged and
-   *  swallowed — a dropped ack just means the alarm isn't silenced
-   *  server-side, not a bridge failure. */
+  /**
+   * Forward an alarm ack to the API's AlarmHub. The v3 `/alarm` namespace receives positional `ack`
+   * events from AAPS and relays them here so the silence propagates server-side, naming the
+   * subscriber it is for. No-op when the AlarmHub connection isn't open. Failures are logged and
+   * swallowed — a dropped ack just means the alarm isn't silenced server-side, not a bridge
+   * failure.
+   */
   async invokeAlarmAck(
     level: number,
     group: string,
     silenceTime: number,
-    subscriber: AlarmAckSubscriber,
+    subscriber: AlarmAckSubscriber
   ): Promise<void> {
     if (!this.alarmConnection || this.alarmConnection.state !== "Connected") {
       logger.warn("Cannot forward alarm ack: AlarmHub connection not open");
@@ -598,7 +559,7 @@ class SignalRClient {
         grantId: subscriber.grantId ?? null,
       });
       logger.info(
-        `Forwarded alarm ack to AlarmHub: level=${level} group=${group} silence=${silenceTime}ms`,
+        `Forwarded alarm ack to AlarmHub: level=${level} group=${group} silence=${silenceTime}ms`
       );
     } catch (error) {
       logger.error("Error forwarding alarm ack to AlarmHub:", error);

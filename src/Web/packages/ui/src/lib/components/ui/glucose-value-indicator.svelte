@@ -35,8 +35,9 @@
      */
     background?: Snippet;
     /**
-     * What a screen reader speaks, politely, when it changes: the value, its direction and its range.
-     * Empty while there is no current reading to speak. Without it the indicator holds no live region.
+     * What a screen reader speaks, politely, when it changes: the value, its direction and its
+     * range. Empty while there is no current reading to speak. Without it the indicator holds no
+     * live region.
      */
     announcement?: string;
     /** Set after the value inside the tile, in the tile's own foreground, e.g. a trend arrow */
@@ -95,7 +96,9 @@
     neutral: "bg-muted text-muted-foreground",
   };
 
-  const tileFill = $derived(glucoseTileFill(variant, { stale: isStale, disconnected: isDisconnected }));
+  const tileFill = $derived(
+    glucoseTileFill(variant, { stale: isStale, disconnected: isDisconnected })
+  );
   const fillClasses = $derived(variantClasses[tileFill.fill]);
   const showBackground = $derived(background !== undefined && tileFill.painted);
 
@@ -136,7 +139,9 @@
      baseline and carry the line's descent below it, a few pixels the loaded value does not. -->
 <div
   data-slot="glucose-value-indicator"
-  class="items-center gap-2 {size === 'xl' ? 'flex @container w-full min-w-0' : 'inline-flex'} {className}"
+  class="items-center gap-2 {size === 'xl'
+    ? 'flex @container w-full min-w-0'
+    : 'inline-flex'} {className}"
 >
   {#if announcement !== undefined}
     <!-- Kept mounted through loading: a live region added with its text already in it is not spoken. -->
@@ -157,10 +162,9 @@
       bind:this={tile}
       onanimationend={endPulse}
       {@attach (node) => on(node, "animationcancel", endPulse)}
-      class="font-bold rounded-lg {showBackground ? 'relative isolate overflow-hidden' : ''} {sizeClasses} {fillClasses} {getBorderStyle(
-        isDisconnected,
-        isStale
-      )} {isPulsing
+      class="font-bold rounded-lg {showBackground
+        ? 'relative isolate overflow-hidden'
+        : ''} {sizeClasses} {fillClasses} {getBorderStyle(isDisconnected, isStale)} {isPulsing
         ? 'pulse-once'
         : ''}"
     >

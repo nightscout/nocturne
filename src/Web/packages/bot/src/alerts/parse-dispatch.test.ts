@@ -16,9 +16,16 @@ const payload = {
   severity: "critical",
 };
 
-const event = { deliveryId: "d-1", channelType: "discord_dm", destination: "c-1", tenantSlug: "acme", payload };
+const event = {
+  deliveryId: "d-1",
+  channelType: "discord_dm",
+  destination: "c-1",
+  tenantSlug: "acme",
+  payload,
+};
 
-const parse = (over: Record<string, unknown>) => parseChatAlertDispatch({ ...event, payload: { ...payload, ...over } });
+const parse = (over: Record<string, unknown>) =>
+  parseChatAlertDispatch({ ...event, payload: { ...payload, ...over } });
 
 describe("parseChatAlertDispatch", () => {
   it("reads a dispatch the API sends, with its nulls as absent values", () => {
@@ -39,14 +46,20 @@ describe("parseChatAlertDispatch", () => {
   it("reads a fact an older API does not send as one the recipient lacks", () => {
     const recipient = { canSetTherapy: true, hasFullAccess: true };
 
-    expect(parseChatAlertDispatch({ ...event, recipient })?.recipient).toEqual({ ...recipient, canChangeRule: false });
+    expect(parseChatAlertDispatch({ ...event, recipient })?.recipient).toEqual({
+      ...recipient,
+      canChangeRule: false,
+    });
   });
 
   it.each([
     ["that is absent, as an older API leaves it", undefined],
     ["that is null", null],
     ["with no fields", {}],
-    ["whose fields are not booleans", { canSetTherapy: "true", canChangeRule: "true", hasFullAccess: 1 }],
+    [
+      "whose fields are not booleans",
+      { canSetTherapy: "true", canChangeRule: "true", hasFullAccess: 1 },
+    ],
   ])("reads a recipient %s as one who can change nothing", (_what, recipient) => {
     expect(parseChatAlertDispatch({ ...event, recipient })?.recipient).toEqual({
       canSetTherapy: false,
@@ -60,7 +73,9 @@ describe("parseChatAlertDispatch", () => {
   });
 
   it("delivers an alert type this build does not know", () => {
-    expect(parse({ alertType: "glucose_variability" })?.payload.alertType).toBe("glucose_variability");
+    expect(parse({ alertType: "glucose_variability" })?.payload.alertType).toBe(
+      "glucose_variability"
+    );
   });
 
   it("delivers a payload kind this build does not know", () => {
@@ -85,21 +100,45 @@ describe("parseChatAlertDispatch", () => {
 
   it("reads what met the condition, keeping each field only when it has its type", () => {
     const parsed = parse({
-      metBy: [{ leafId: 0, kind: "predicted", curve: "zt", offsetMinutes: 25, value: 62.5 }, "x", { kind: 3, value: "12" }],
+      metBy: [
+        { leafId: 0, kind: "predicted", curve: "zt", offsetMinutes: 25, value: 62.5 },
+        "x",
+        { kind: 3, value: "12" },
+      ],
     });
 
     expect(parsed?.payload.metBy).toEqual([
       { leafId: 0, kind: "predicted", curve: "zt", offsetMinutes: 25, value: 62.5 },
-      { leafId: undefined, kind: undefined, curve: undefined, offsetMinutes: undefined, value: undefined },
+      {
+        leafId: undefined,
+        kind: undefined,
+        curve: undefined,
+        offsetMinutes: undefined,
+        value: undefined,
+      },
     ]);
   });
 
   it("reads the limit a condition compared with and the fact it came from", () => {
     const parsed = parse({
-      metBy: [{ leafId: 0, kind: "threshold", value: 66, limit: 70, limitFact: "target_low", limitOffset: -10 }, { kind: "threshold", value: 76, limit: "80", limitFact: 1, limitOffset: "x" }],
+      metBy: [
+        {
+          leafId: 0,
+          kind: "threshold",
+          value: 66,
+          limit: 70,
+          limitFact: "target_low",
+          limitOffset: -10,
+        },
+        { kind: "threshold", value: 76, limit: "80", limitFact: 1, limitOffset: "x" },
+      ],
     });
 
-    expect(parsed?.payload.metBy?.[0]).toMatchObject({ limit: 70, limitFact: "target_low", limitOffset: -10 });
+    expect(parsed?.payload.metBy?.[0]).toMatchObject({
+      limit: 70,
+      limitFact: "target_low",
+      limitOffset: -10,
+    });
     expect(parsed?.payload.metBy?.[1]?.limitOffset).toBeUndefined();
     expect(parsed?.payload.metBy?.[1]?.limit).toBeUndefined();
     expect(parsed?.payload.metBy?.[1]?.limitFact).toBeUndefined();
@@ -110,7 +149,9 @@ describe("parseChatAlertDispatch", () => {
   });
 
   it("delivers a timestamp with no offset", () => {
-    expect(parse({ readingTimestamp: "2026-01-01T00:00:00" })?.payload.readingTimestamp).toBe("2026-01-01T00:00:00");
+    expect(parse({ readingTimestamp: "2026-01-01T00:00:00" })?.payload.readingTimestamp).toBe(
+      "2026-01-01T00:00:00"
+    );
   });
 
   it("delivers ids that are not RFC 9562 GUIDs", () => {
@@ -125,21 +166,29 @@ describe("parseChatAlertDispatch", () => {
     expect(parseChatAlertDispatch({ ...event, payload: rest })).toBeUndefined();
   });
 
-  it.each(["ruleName", "subjectName", "readingTimestamp"])("delivers a payload with no %s", (name) => {
-    const { [name]: _omitted, ...rest } = payload as Record<string, unknown>;
+  it.each(["ruleName", "subjectName", "readingTimestamp"])(
+    "delivers a payload with no %s",
+    (name) => {
+      const { [name]: _omitted, ...rest } = payload as Record<string, unknown>;
 
-    expect(parseChatAlertDispatch({ ...event, payload: rest })?.payload).toMatchObject({ [name]: "" });
-  });
+      expect(parseChatAlertDispatch({ ...event, payload: rest })?.payload).toMatchObject({
+        [name]: "",
+      });
+    }
+  );
 
   it("delivers a payload whose rule name is not a string", () => {
     expect(parse({ ruleName: 7 })?.payload.ruleName).toBe("");
   });
 
-  it.each(["deliveryId", "channelType", "destination", "tenantSlug"])("refuses an event with no %s", (name) => {
-    const { [name]: _omitted, ...rest } = event as Record<string, unknown>;
+  it.each(["deliveryId", "channelType", "destination", "tenantSlug"])(
+    "refuses an event with no %s",
+    (name) => {
+      const { [name]: _omitted, ...rest } = event as Record<string, unknown>;
 
-    expect(parseChatAlertDispatch(rest)).toBeUndefined();
-  });
+      expect(parseChatAlertDispatch(rest)).toBeUndefined();
+    }
+  );
 
   it("refuses a body that is not an object", () => {
     expect(parseChatAlertDispatch(null)).toBeUndefined();

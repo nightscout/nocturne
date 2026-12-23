@@ -1,266 +1,266 @@
-import { autoUpdate, computePosition, flip, offset } from '@floating-ui/dom';
-import { type Editor, Extension } from '@tiptap/core';
-import { PluginKey } from '@tiptap/pm/state';
-import Suggestion, { type SuggestionKeyDownProps, type SuggestionProps } from '@tiptap/suggestion';
-import type { Component } from 'svelte';
-import SvelteRenderer from '../../svelte-renderer.ts';
-import { getGroups } from './groups.ts';
-import { Key } from '@nocturne/ui/keys';
+import { autoUpdate, computePosition, flip, offset } from "@floating-ui/dom";
+import { type Editor, Extension } from "@tiptap/core";
+import { PluginKey } from "@tiptap/pm/state";
+import Suggestion, { type SuggestionKeyDownProps, type SuggestionProps } from "@tiptap/suggestion";
+import type { Component } from "svelte";
+import SvelteRenderer from "../../svelte-renderer.ts";
+import { getGroups } from "./groups.ts";
+import { Key } from "@nocturne/ui/keys";
 
-const extensionName = 'slashCommand';
+const extensionName = "slashCommand";
 
-declare module '@tiptap/core' {
-	interface Storage {
-		slashCommand: {
-			rect: Pick<DOMRect, 'width' | 'height' | 'left' | 'top' | 'right' | 'bottom'>;
-		};
-	}
+declare module "@tiptap/core" {
+  interface Storage {
+    slashCommand: {
+      rect: Pick<DOMRect, "width" | "height" | "left" | "top" | "right" | "bottom">;
+    };
+  }
 }
 
 interface PopupState {
-	element: HTMLElement | null;
-	cleanup: (() => void) | null;
-	isVisible: boolean;
+  element: HTMLElement | null;
+  cleanup: (() => void) | null;
+  isVisible: boolean;
 }
 
 const popup: PopupState = {
-	element: null,
-	cleanup: null,
-	isVisible: false
+  element: null,
+  cleanup: null,
+  isVisible: false,
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export default (menuList: Component<any, any, ''>): Extension =>
-	Extension.create({
-		name: extensionName,
+export default (menuList: Component<any, any, "">): Extension =>
+  Extension.create({
+    name: extensionName,
 
-		priority: 200,
+    priority: 200,
 
-		onCreate() {
-			// Create popup container
-			popup.element = document.createElement('div');
-			popup.element.style.position = 'fixed';
-			popup.element.style.zIndex = '9999';
-			popup.element.style.maxWidth = '16rem';
-			popup.element.style.visibility = 'hidden';
-			popup.element.style.pointerEvents = 'none';
-			popup.element.className = 'slash-command-popup';
-			document.body.appendChild(popup.element);
-		},
+    onCreate() {
+      // Create popup container
+      popup.element = document.createElement("div");
+      popup.element.style.position = "fixed";
+      popup.element.style.zIndex = "9999";
+      popup.element.style.maxWidth = "16rem";
+      popup.element.style.visibility = "hidden";
+      popup.element.style.pointerEvents = "none";
+      popup.element.className = "slash-command-popup";
+      document.body.appendChild(popup.element);
+    },
 
-		addProseMirrorPlugins() {
-			return [
-				Suggestion({
-					editor: this.editor,
-					char: '/',
-					allowSpaces: true,
-					pluginKey: new PluginKey(extensionName),
-					allow: ({ state, range }) => {
-						const $from = state.doc.resolve(range.from);
-						const afterContent = $from.parent.textContent?.substring(
-							$from.parent.textContent?.indexOf('/')
-						);
-						const isValidAfterContent = !afterContent?.endsWith('  ');
+    addProseMirrorPlugins() {
+      return [
+        Suggestion({
+          editor: this.editor,
+          char: "/",
+          allowSpaces: true,
+          pluginKey: new PluginKey(extensionName),
+          allow: ({ state, range }) => {
+            const $from = state.doc.resolve(range.from);
+            const afterContent = $from.parent.textContent?.substring(
+              $from.parent.textContent?.indexOf("/")
+            );
+            const isValidAfterContent = !afterContent?.endsWith("  ");
 
-						return isValidAfterContent;
-					},
-					// eslint-disable-next-line @typescript-eslint/no-explicit-any
-					command: ({ editor, props }: { editor: Editor; props: any }) => {
-						const { view, state } = editor;
-						const { $head, $from } = view.state.selection;
+            return isValidAfterContent;
+          },
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          command: ({ editor, props }: { editor: Editor; props: any }) => {
+            const { view, state } = editor;
+            const { $head, $from } = view.state.selection;
 
-						try {
-							const end = $from.pos;
-							const from = $head?.nodeBefore
-								? end -
-									($head.nodeBefore.text?.substring($head.nodeBefore.text?.indexOf('/')).length ??
-										0)
-								: $from.start();
+            try {
+              const end = $from.pos;
+              const from = $head?.nodeBefore
+                ? end -
+                  ($head.nodeBefore.text?.substring($head.nodeBefore.text?.indexOf("/")).length ??
+                    0)
+                : $from.start();
 
-							const tr = state.tr.deleteRange(from, end);
-							view.dispatch(tr);
-						} catch (error) {
-							console.error(error);
-						}
+              const tr = state.tr.deleteRange(from, end);
+              view.dispatch(tr);
+            } catch (error) {
+              console.error(error);
+            }
 
-						props.onClick(editor);
-						view.focus();
-					},
-					items: ({ query }: { query: string }) => {
-						const withFilteredCommands = getGroups().map((group) => ({
-							...group,
-							commands: group.actions.filter((item) => {
-								const labelNormalized = item.tooltip!.toLowerCase().trim();
-								const queryNormalized = query.toLowerCase().trim();
-								return labelNormalized.includes(queryNormalized);
-							})
-						}));
+            props.onClick(editor);
+            view.focus();
+          },
+          items: ({ query }: { query: string }) => {
+            const withFilteredCommands = getGroups().map((group) => ({
+              ...group,
+              commands: group.actions.filter((item) => {
+                const labelNormalized = item.tooltip!.toLowerCase().trim();
+                const queryNormalized = query.toLowerCase().trim();
+                return labelNormalized.includes(queryNormalized);
+              }),
+            }));
 
-						const withoutEmptyGroups = withFilteredCommands.filter((group) => {
-							if (group.commands.length > 0) {
-								return true;
-							}
+            const withoutEmptyGroups = withFilteredCommands.filter((group) => {
+              if (group.commands.length > 0) {
+                return true;
+              }
 
-							return false;
-						});
+              return false;
+            });
 
-						const withEnabledSettings = withoutEmptyGroups.map((group) => ({
-							...group,
-							commands: group.commands.map((command) => ({
-								...command,
-								isEnabled: true
-							}))
-						}));
+            const withEnabledSettings = withoutEmptyGroups.map((group) => ({
+              ...group,
+              commands: group.commands.map((command) => ({
+                ...command,
+                isEnabled: true,
+              })),
+            }));
 
-						return withEnabledSettings;
-					},
-					render: () => {
-						// eslint-disable-next-line @typescript-eslint/no-explicit-any
-						let component: any;
+            return withEnabledSettings;
+          },
+          render: () => {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            let component: any;
 
-						let scrollHandler: (() => void) | null = null;
+            let scrollHandler: (() => void) | null = null;
 
-						return {
-							onStart: (props: SuggestionProps) => {
-								component = new SvelteRenderer(menuList, {
-									props,
-									editor: props.editor
-								});
+            return {
+              onStart: (props: SuggestionProps) => {
+                component = new SvelteRenderer(menuList, {
+                  props,
+                  editor: props.editor,
+                });
 
-								const { view } = props.editor;
+                const { view } = props.editor;
 
-								if (popup.element) {
-									popup.element.appendChild(component.element);
-									popup.element.style.visibility = 'visible';
-									popup.element.style.pointerEvents = 'auto';
-									popup.isVisible = true;
+                if (popup.element) {
+                  popup.element.appendChild(component.element);
+                  popup.element.style.visibility = "visible";
+                  popup.element.style.pointerEvents = "auto";
+                  popup.isVisible = true;
 
-									const updatePosition = () => {
-										if (!popup.element || !props.clientRect) return;
+                  const updatePosition = () => {
+                    if (!popup.element || !props.clientRect) return;
 
-										const rect = props.clientRect();
-										if (!rect) return;
+                    const rect = props.clientRect();
+                    if (!rect) return;
 
-										const referenceElement = {
-											getBoundingClientRect: () => rect
-										};
+                    const referenceElement = {
+                      getBoundingClientRect: () => rect,
+                    };
 
-										computePosition(referenceElement, popup.element, {
-											placement: 'bottom-start',
-											middleware: [
-												offset({ mainAxis: 8, crossAxis: 16 }),
-												flip({ fallbackPlacements: ['top-start', 'bottom-start'] })
-											]
-										}).then(({ x, y }) => {
-											if (popup.element) {
-												popup.element.style.left = `${x}px`;
-												popup.element.style.top = `${y}px`;
-											}
-										});
-									};
+                    computePosition(referenceElement, popup.element, {
+                      placement: "bottom-start",
+                      middleware: [
+                        offset({ mainAxis: 8, crossAxis: 16 }),
+                        flip({ fallbackPlacements: ["top-start", "bottom-start"] }),
+                      ],
+                    }).then(({ x, y }) => {
+                      if (popup.element) {
+                        popup.element.style.left = `${x}px`;
+                        popup.element.style.top = `${y}px`;
+                      }
+                    });
+                  };
 
-									updatePosition();
+                  updatePosition();
 
-									// Set up auto-update for scroll events
-									if (props.clientRect) {
-										const referenceElement = {
-											getBoundingClientRect: () => props.clientRect?.() || new DOMRect()
-										};
-										popup.cleanup = autoUpdate(referenceElement, popup.element, updatePosition);
-									}
+                  // Set up auto-update for scroll events
+                  if (props.clientRect) {
+                    const referenceElement = {
+                      getBoundingClientRect: () => props.clientRect?.() || new DOMRect(),
+                    };
+                    popup.cleanup = autoUpdate(referenceElement, popup.element, updatePosition);
+                  }
 
-									scrollHandler = updatePosition;
-									view.dom.parentElement?.addEventListener('scroll', scrollHandler);
-								}
-							},
+                  scrollHandler = updatePosition;
+                  view.dom.parentElement?.addEventListener("scroll", scrollHandler);
+                }
+              },
 
-							onUpdate(props: SuggestionProps) {
-								component.updateProps(props);
+              onUpdate(props: SuggestionProps) {
+                component.updateProps(props);
 
-								if (popup.element && popup.isVisible && props.clientRect) {
-									const rect = props.clientRect();
-									if (rect) {
-										const referenceElement = {
-											getBoundingClientRect: () => rect
-										};
+                if (popup.element && popup.isVisible && props.clientRect) {
+                  const rect = props.clientRect();
+                  if (rect) {
+                    const referenceElement = {
+                      getBoundingClientRect: () => rect,
+                    };
 
-										computePosition(referenceElement, popup.element, {
-											placement: 'bottom-start',
-											middleware: [
-												offset({ mainAxis: 8, crossAxis: 16 }),
-												flip({ fallbackPlacements: ['top-start', 'bottom-start'] })
-											]
-										}).then(({ x, y }) => {
-											if (popup.element) {
-												popup.element.style.left = `${x}px`;
-												popup.element.style.top = `${y}px`;
-											}
-										});
+                    computePosition(referenceElement, popup.element, {
+                      placement: "bottom-start",
+                      middleware: [
+                        offset({ mainAxis: 8, crossAxis: 16 }),
+                        flip({ fallbackPlacements: ["top-start", "bottom-start"] }),
+                      ],
+                    }).then(({ x, y }) => {
+                      if (popup.element) {
+                        popup.element.style.left = `${x}px`;
+                        popup.element.style.top = `${y}px`;
+                      }
+                    });
 
-										props.editor.storage.slashCommand.rect = rect;
-									}
-								}
-							},
+                    props.editor.storage.slashCommand.rect = rect;
+                  }
+                }
+              },
 
-							onKeyDown(props: SuggestionKeyDownProps) {
-								if (props.event.key === Key.Escape) {
-									if (popup.element) {
-										popup.element.style.visibility = 'hidden';
-										popup.element.style.pointerEvents = 'none';
-										popup.isVisible = false;
-									}
-									return true;
-								}
+              onKeyDown(props: SuggestionKeyDownProps) {
+                if (props.event.key === Key.Escape) {
+                  if (popup.element) {
+                    popup.element.style.visibility = "hidden";
+                    popup.element.style.pointerEvents = "none";
+                    popup.isVisible = false;
+                  }
+                  return true;
+                }
 
-								if (!popup.isVisible && popup.element) {
-									popup.element.style.visibility = 'visible';
-									popup.element.style.pointerEvents = 'auto';
-									popup.isVisible = true;
-								}
+                if (!popup.isVisible && popup.element) {
+                  popup.element.style.visibility = "visible";
+                  popup.element.style.pointerEvents = "auto";
+                  popup.isVisible = true;
+                }
 
-								if (props.event.key === Key.Enter) return true;
+                if (props.event.key === Key.Enter) return true;
 
-								// return component.ref?.onKeyDown(props);
-								return false;
-							},
+                // return component.ref?.onKeyDown(props);
+                return false;
+              },
 
-							onExit(props) {
-								if (popup.element) {
-									popup.element.style.visibility = 'hidden';
-									popup.element.style.pointerEvents = 'none';
-									popup.element.innerHTML = '';
-									popup.isVisible = false;
-								}
+              onExit(props) {
+                if (popup.element) {
+                  popup.element.style.visibility = "hidden";
+                  popup.element.style.pointerEvents = "none";
+                  popup.element.innerHTML = "";
+                  popup.isVisible = false;
+                }
 
-								if (popup.cleanup) {
-									popup.cleanup();
-									popup.cleanup = null;
-								}
+                if (popup.cleanup) {
+                  popup.cleanup();
+                  popup.cleanup = null;
+                }
 
-								if (scrollHandler) {
-									const { view } = props.editor;
-									view.dom.parentElement?.removeEventListener('scroll', scrollHandler);
-									scrollHandler = null;
-								}
+                if (scrollHandler) {
+                  const { view } = props.editor;
+                  view.dom.parentElement?.removeEventListener("scroll", scrollHandler);
+                  scrollHandler = null;
+                }
 
-								component.destroy();
-							}
-						};
-					}
-				})
-			];
-		},
+                component.destroy();
+              },
+            };
+          },
+        }),
+      ];
+    },
 
-		addStorage() {
-			return {
-				rect: {
-					width: 0,
-					height: 0,
-					left: 0,
-					top: 0,
-					right: 0,
-					bottom: 0
-				}
-			};
-		}
-	});
+    addStorage() {
+      return {
+        rect: {
+          width: 0,
+          height: 0,
+          left: 0,
+          top: 0,
+          right: 0,
+          bottom: 0,
+        },
+      };
+    },
+  });

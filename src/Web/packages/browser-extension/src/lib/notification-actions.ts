@@ -7,19 +7,24 @@ import { notificationDestination } from "@nocturne/app/components/layout/notific
 import { resolve } from "./sveltekit/app-paths";
 
 /**
- * Runs an in-app notification's action the way the app does (`notificationDestination`) and
- * answers with the page of the linked server to open, if any. The app's dialogs live on its
- * notifications page, so an action that opens one there opens that page here. The server serves
- * only the actions this credential can run, so any other action runs on the server.
+ * Runs an in-app notification's action the way the app does (`notificationDestination`) and answers
+ * with the page of the linked server to open, if any. The app's dialogs live on its notifications
+ * page, so an action that opens one there opens that page here. The server serves only the actions
+ * this credential can run, so any other action runs on the server.
  *
- * `rendersLinks` is true where `NotificationItem` draws the action, whose link button has
- * already opened the page of a `link` action.
+ * `rendersLinks` is true where `NotificationItem` draws the action, whose link button has already
+ * opened the page of a `link` action.
  */
 export async function runNotificationAction(
-  api: { notifications: Pick<NotificationsClient, "dismissNotification" | "executeAction" | "markAsRead"> },
+  api: {
+    notifications: Pick<
+      NotificationsClient,
+      "dismissNotification" | "executeAction" | "markAsRead"
+    >;
+  },
   notification: InAppNotificationDto,
   actionId: string,
-  { rendersLinks = false }: { rendersLinks?: boolean } = {},
+  { rendersLinks = false }: { rendersLinks?: boolean } = {}
 ): Promise<string | null> {
   const id = notification.id;
   if (!id) return null;

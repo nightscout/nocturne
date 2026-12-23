@@ -18,7 +18,10 @@ function alertTemplate(configured: PlatformCredentials | undefined): AlertTempla
   return { name, language: configured.alertTemplateLanguage || DEFAULT_TEMPLATE_LANGUAGE };
 }
 
-/** A WhatsApp setting from the stored platform settings, else the environment. Refuses to start without one. */
+/**
+ * A WhatsApp setting from the stored platform settings, else the environment. Refuses to start
+ * without one.
+ */
 function setting(name: string, stored: string | undefined, envVar: string): string {
   const value = stored || process.env[envVar];
   if (!value) {
@@ -45,12 +48,21 @@ export const whatsapp = {
     alertTemplateLanguage: fields["alertTemplateLanguage"],
   }),
   configuredInEnvironment: (env) =>
-    !!(env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_APP_SECRET && env.WHATSAPP_PHONE_NUMBER_ID && env.WHATSAPP_VERIFY_TOKEN),
+    !!(
+      env.WHATSAPP_ACCESS_TOKEN &&
+      env.WHATSAPP_APP_SECRET &&
+      env.WHATSAPP_PHONE_NUMBER_ID &&
+      env.WHATSAPP_VERIFY_TOKEN
+    ),
   createAdapter: (credentials) =>
     new NocturneWhatsAppAdapter({
       accessToken: setting("accessToken", credentials?.accessToken, "WHATSAPP_ACCESS_TOKEN"),
       appSecret: setting("appSecret", credentials?.appSecret, "WHATSAPP_APP_SECRET"),
-      phoneNumberId: setting("phoneNumberId", credentials?.phoneNumberId, "WHATSAPP_PHONE_NUMBER_ID"),
+      phoneNumberId: setting(
+        "phoneNumberId",
+        credentials?.phoneNumberId,
+        "WHATSAPP_PHONE_NUMBER_ID"
+      ),
       verifyToken: setting("verifyToken", credentials?.verifyToken, "WHATSAPP_VERIFY_TOKEN"),
       apiUrl: process.env.WHATSAPP_API_URL,
       alertTemplate: alertTemplate(credentials),

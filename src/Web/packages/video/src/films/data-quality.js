@@ -2,7 +2,10 @@
 const STRIP = '[data-slot="card"]:has(> dl)';
 
 export default {
-  intro: { title: "Data Quality", line: "Find readings that may come from the sensor, not from your glucose." },
+  intro: {
+    title: "Data Quality",
+    line: "Find readings that may come from the sensor, not from your glucose.",
+  },
   scenes: [
     {
       selector: STRIP,
@@ -23,13 +26,22 @@ export default {
           do: [{ type: "#start-date", text: "2026-10-22" }],
           note: "To scan a night for compression lows, pick its date. Add an end date to scan more nights.",
         },
-        { do: [{ click: "button", text: "Run Detection" }], note: "Then select Run Detection. A notice shows how many wait for review." },
+        {
+          do: [{ click: "button", text: "Run Detection" }],
+          note: "Then select Run Detection. A notice shows how many wait for review.",
+        },
       ],
     },
     {
       selector: STRIP,
       heading: "Review what it found",
-      beats: [{ element: "dl > div:first-child", at: [0.3, 0.75], note: "It found 1 possible compression low. It now waits here for your review." }],
+      beats: [
+        {
+          element: "dl > div:first-child",
+          at: [0.3, 0.75],
+          note: "It found 1 possible compression low. It now waits here for your review.",
+        },
+      ],
     },
     {
       selector: '[data-slot="card"]:has(a[href$="compression-lows"])',

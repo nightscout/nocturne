@@ -1,4 +1,7 @@
-/** Tracker ages quoted here come from src/fixtures/features/trackers.json; re-capturing means re-reading them. */
+/**
+ * Tracker ages quoted here come from src/fixtures/features/trackers.json; re-capturing means
+ * re-reading them.
+ */
 const TABS = '[role="tablist"]';
 
 export default {
@@ -21,7 +24,10 @@ export default {
       heading: "How long it lasts",
       beats: [
         {
-          do: [{ click: '[role="tab"]', text: "Definitions" }, { click: 'button[aria-label="Edit Infusion Site"]' }],
+          do: [
+            { click: '[role="tab"]', text: "Definitions" },
+            { click: 'button[aria-label="Edit Infusion Site"]' },
+          ],
           note: "To set one up, open its definition.",
         },
         {
@@ -51,7 +57,12 @@ export default {
           note: "Minus 6 means 6 hours before the site is due.",
         },
         {
-          do: [{ type: '[role="dialog"] input[placeholder="Message shown when triggered"]', text: "Change your site tonight" }],
+          do: [
+            {
+              type: '[role="dialog"] input[placeholder="Message shown when triggered"]',
+              text: "Change your site tonight",
+            },
+          ],
           note: "Write what the reminder says.",
         },
         {

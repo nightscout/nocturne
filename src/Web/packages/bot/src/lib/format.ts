@@ -1,8 +1,4 @@
-import {
-  MGDL_PER_MMOL,
-  UNKNOWN_DIRECTION_GLYPH,
-  canonicalDirection,
-} from "@nocturne/ui/glucose";
+import { MGDL_PER_MMOL, UNKNOWN_DIRECTION_GLYPH, canonicalDirection } from "@nocturne/ui/glucose";
 import { relativeAge } from "@nocturne/ui/relative-time";
 
 // Plain-text arrows rather than the web app's Unicode glyphs: chat platforms render these
@@ -30,7 +26,7 @@ export function trendArrow(direction: string): string {
 
 export function timeAgo(
   dateMs: number,
-  locale: string = new Intl.DateTimeFormat().resolvedOptions().locale,
+  locale: string = new Intl.DateTimeFormat().resolvedOptions().locale
 ): string {
   return relativeAge(dateMs, locale);
 }

@@ -1,5 +1,10 @@
 import { Card, CardText, Fields, Field, Actions, Button } from "chat";
-import { AlertConditionType, AlertPayloadKind, AlertRuleSeverity, type ActiveExcursionResponse } from "@nocturne/api-client";
+import {
+  AlertConditionType,
+  AlertPayloadKind,
+  AlertRuleSeverity,
+  type ActiveExcursionResponse,
+} from "@nocturne/api-client";
 import type { AlertPayload, AlertRecipient } from "../types.js";
 import { formatGlucose, timeAgo, trendArrow } from "../lib/format.js";
 import { encodeActionValue } from "../lib/action-value.js";
@@ -10,8 +15,8 @@ import { describeHeldFacts } from "../lib/held-facts.js";
 import { describeMetBy } from "../lib/met-by.js";
 
 /**
- * The condition kinds that fire on readings stopping, so a payload of one with no glucose value
- * is an alert about having no reading rather than a reading the card failed to get.
+ * The condition kinds that fire on readings stopping, so a payload of one with no glucose value is
+ * an alert about having no reading rather than a reading the card failed to get.
  */
 const NO_READING_KINDS: ReadonlySet<string> = new Set<AlertConditionType>([
   AlertConditionType.SignalLoss,
@@ -42,11 +47,11 @@ export function AlertCard(props: {
   if (payload.kind === AlertPayloadKind.Held || payload.kind === AlertPayloadKind.HeldClosed) {
     return HeldCard({ payload, closed: payload.kind === AlertPayloadKind.HeldClosed });
   }
-  const noReading = payload.glucoseValue == null && payload.alertType != null && NO_READING_KINDS.has(payload.alertType);
-  const value =
-    payload.glucoseValue != null
-      ? formatGlucose(payload.glucoseValue, unit)
-      : "N/A";
+  const noReading =
+    payload.glucoseValue == null &&
+    payload.alertType != null &&
+    NO_READING_KINDS.has(payload.alertType);
+  const value = payload.glucoseValue != null ? formatGlucose(payload.glucoseValue, unit) : "N/A";
   const arrow = payload.trend ? trendArrow(payload.trend) : "";
   const text = noReading
     ? `There is no glucose reading for ${payload.subjectName}.`
@@ -61,15 +66,10 @@ export function AlertCard(props: {
 
   return (
     <Card title={`${titlePrefix}: ${payload.ruleName}`}>
-      <CardText style={severity === AlertRuleSeverity.Critical ? "bold" : "plain"}>
-        {text}
-      </CardText>
+      <CardText style={severity === AlertRuleSeverity.Critical ? "bold" : "plain"}>{text}</CardText>
       <Fields>
         {!noReading && (
-          <Field
-            label="Time"
-            value={new Date(payload.readingTimestamp).toLocaleTimeString()}
-          />
+          <Field label="Time" value={new Date(payload.readingTimestamp).toLocaleTimeString()} />
         )}
         {payload.trendRate != null && (
           <Field
@@ -121,10 +121,9 @@ function HeldCard(props: { payload: AlertPayload; closed: boolean }) {
 }
 
 /**
- * Posted in the thread once Acknowledge is tapped. The alert card is left
- * standing rather than edited: an `ActionEvent` carries the message id but
- * none of the card's content, so an edit would have to replace the reading,
- * trend, subject and timestamp with this summary.
+ * Posted in the thread once Acknowledge is tapped. The alert card is left standing rather than
+ * edited: an `ActionEvent` carries the message id but none of the card's content, so an edit would
+ * have to replace the reading, trend, subject and timestamp with this summary.
  */
 export function AcknowledgedCard(props: { title?: string; detail: string }) {
   return (

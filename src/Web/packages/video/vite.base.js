@@ -8,7 +8,10 @@ export const app = here("../app/");
 const stub = (name) => `${app}src/lib/test-stubs/${name}`;
 const shim = here("src/layerchart/");
 
-/** The fixture's capture instant. The clock reads it before any app module runs, so it carries nothing else. */
+/**
+ * The fixture's capture instant. The clock reads it before any app module runs, so it carries
+ * nothing else.
+ */
 export function capturedAt(fixturePath) {
   const { capturedAt } = JSON.parse(readFileSync(fixturePath, "utf8"));
   return `export const capturedAt = ${Number(capturedAt)};`;
@@ -31,11 +34,17 @@ export function baseConfig({ out, content, aliases = [], compilerOptions }) {
         load(id) {
           const path = id.replaceAll("\\", "/");
           if (!path.startsWith(`${app}src/`) || !path.endsWith(".remote.ts")) return null;
-          const exports = [...readFileSync(path, "utf8").matchAll(/^export const (\w+) = (query|command|form)\b/gm)];
+          const exports = [
+            ...readFileSync(path, "utf8").matchAll(
+              /^export const (\w+) = (query|command|form)\b/gm
+            ),
+          ];
           const kind = { query: "replayQuery", command: "replayCommand", form: "replayForm" };
           return [
             `import { replayQuery, replayCommand, replayForm } from "${here("src/replay/remote.js")}";`,
-            ...exports.map(([, fn, type]) => `export const ${fn} = ${kind[type]}(${JSON.stringify(fn)});`),
+            ...exports.map(
+              ([, fn, type]) => `export const ${fn} = ${kind[type]}(${JSON.stringify(fn)});`
+            ),
           ].join("\n");
         },
       },
@@ -44,7 +53,12 @@ export function baseConfig({ out, content, aliases = [], compilerOptions }) {
         name: "layerchart-shim",
         enforce: "pre",
         resolveId(source, importer) {
-          if (source !== "layerchart" || !importer || importer.replaceAll("\\", "/").startsWith(shim)) return null;
+          if (
+            source !== "layerchart" ||
+            !importer ||
+            importer.replaceAll("\\", "/").startsWith(shim)
+          )
+            return null;
           return `${shim}index.js`;
         },
       },
