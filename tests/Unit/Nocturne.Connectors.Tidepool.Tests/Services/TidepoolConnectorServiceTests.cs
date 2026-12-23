@@ -694,21 +694,24 @@ public class TidepoolConnectorServiceTests
         StartsOf(handler)["food"].Should().Be(StartOf(Noon.AddMinutes(5).AddMonths(-6)));
     }
 
-    /// <summary>The look-back ends where the first read of the run starts, so no new dose is counted twice.</summary>
+    /// <summary>
+    /// The look-back ends at the later of the two starts of the run's first read, so no new dose is counted
+    /// twice and none between the two starts is left out.
+    /// </summary>
     [Fact]
-    public async Task TheLookBack_EndsWhereTheFirstReadStarts()
+    public async Task TheLookBack_EndsAtTheLaterStartOfTheFirstRead()
     {
         var handler = new TidepoolFakeHandler();
-        var fixture = new ServiceFixture(handler, withPublisher: true, clock: new FakeTimeProvider(Noon));
-        fixture.Newest[SyncDataType.Boluses] = Noon.AddHours(-3);
+        var fixture = new ServiceFixture(
+            handler, withPublisher: true, clock: new FakeTimeProvider(Noon), state: LookedBack(Noon.AddHours(-3)));
+        fixture.Newest[SyncDataType.Boluses] = Noon.AddHours(-6);
         fixture.Newest[SyncDataType.CarbIntake] = Noon.AddHours(-1);
 
         await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
 
-        // Before the first look-back both types are read from the earlier point.
-        var end = $"endDate={Noon.AddHours(-3).AddMinutes(-5):yyyy-MM-ddTHH:mm:ss}.0000000Z";
         handler.DataQueries.Take(3).Should().OnlyContain(query => !query.Contains("endDate="));
-        handler.DataQueries.Skip(3).Should().HaveCount(2).And.OnlyContain(query => query.Contains(end));
+        handler.DataQueries.Skip(3).Should().HaveCount(2)
+            .And.OnlyContain(query => query.Contains("endDate=2026-03-01T10:55:00.0000000Z"));
     }
 
     /// <summary>A range is answered as asked, and does not count as the look-back.</summary>
