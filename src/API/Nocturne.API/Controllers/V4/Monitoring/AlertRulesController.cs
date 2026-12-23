@@ -17,6 +17,7 @@ using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -202,6 +203,34 @@ public class AlertRulesController : ControllerBase
         return Ok(new AutoResolveSuggestionResponse
         {
             Condition = suggestion is null ? null : AlertRuleResponses.Json(suggestion),
+        });
+    }
+
+    /// <summary>
+    /// Whether an alert with the given condition could open and close at once, because the given
+    /// auto-resolve condition can be true together with it. It answers for one glucose threshold against
+    /// one, with a limit that names a target read from the profile's target ranges, and is false for any
+    /// other pair. A rule whose conditions overlap can still be saved.
+    /// </summary>
+    [HttpPost("auto-resolve-overlap")]
+    [RequireScope(Scope.AlertsReadWrite)]
+    [RemoteCommand]
+    [ProducesResponseType(typeof(AutoResolveOverlapResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<AutoResolveOverlapResponse>> CheckAutoResolveOverlap(
+        [FromBody] AutoResolveOverlapRequest request,
+        [FromServices] ITargetRangeResolver targetRanges,
+        CancellationToken ct)
+    {
+        var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
+        var entries = (await targetRanges.FindPermanentScheduleAsync(now, ct))?.Entries ?? [];
+        if (await targetRanges.FindBGTargetEntryAsync(now, ct: ct) is { } current)
+            entries = [.. entries, current];
+        return Ok(new AutoResolveOverlapResponse
+        {
+            Overlaps = AutoResolveOverlap.Between(
+                JsonSerializer.Serialize(request.Condition),
+                JsonSerializer.Serialize(request.AutoResolve),
+                [.. entries.Select(e => new AutoResolveOverlap.TargetRange(e.Low.ToDecimal(), e.High.ToDecimal()))]),
         });
     }
 
@@ -968,6 +997,21 @@ public class AutoResolveSuggestionRequest
 {
     /// <summary>A condition node as a rule stores it: its type, and its payload under that name.</summary>
     public object? Condition { get; set; }
+}
+
+public class AutoResolveOverlapRequest
+{
+    /// <summary>The rule's condition node: its type, and its payload under that name.</summary>
+    public object? Condition { get; set; }
+
+    /// <summary>The auto-resolve condition node, in the same shape.</summary>
+    public object? AutoResolve { get; set; }
+}
+
+public class AutoResolveOverlapResponse
+{
+    /// <summary>Whether one glucose value can meet both conditions.</summary>
+    public bool Overlaps { get; set; }
 }
 
 public class ForecastUseRequest
