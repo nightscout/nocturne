@@ -206,7 +206,9 @@ public class ActivityController : ControllerBase
                 return BadRequest(new { error = "Invalid activity data format" });
 
             if (activityList.Count == 0)
-                return BadRequest(new { error = "At least one activity is required" });
+                return activities is JsonElement sent && NightscoutJsonBody.IsEmptyUpload(sent)
+                    ? Ok(Array.Empty<Activity>())
+                    : BadRequest(new { error = "At least one activity is required" });
 
             var missingScope = ActivityWriteScopeGuard.FindMissingScope(
                 activityList, _activityDecomposer, HttpContext.GetGrantedScopes());
