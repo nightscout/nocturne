@@ -91,10 +91,11 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     /// <remarks>
     /// On success, responds with `201 Created` and a `Location` header containing the URL of the newly created record.
     ///
+    /// An `id` that a deleted record, or a record the caller cannot reach, holds is refused with `409 Conflict`.
+    ///
     /// A record whose `(dataSource, syncIdentifier)` is held by a record the owner deleted is
     /// refused with `409 Conflict` — deleting a record stops that record's source from
-    /// re-uploading it. Restore it from `GET deleted` instead. An `id` is refused in the same way when a
-    /// deleted record, or a record the caller cannot reach, holds it.
+    /// re-uploading it. Restore it from `GET deleted` instead.
     /// </remarks>
     [HttpPost]
     [RemoteForm]

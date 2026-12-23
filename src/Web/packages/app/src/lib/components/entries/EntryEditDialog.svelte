@@ -1,6 +1,5 @@
 <script lang="ts">
   import { isRecord } from "#lib/utils/type-guards.js";
-  import { randomUUID } from "#lib/utils/index.js";
   import { useSubmission, type Submission } from "#lib/forms/index.js";
   import type {
     Bolus,
@@ -40,6 +39,7 @@
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
   import { toast } from "svelte-sonner";
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+  import { randomUUID } from "#lib/utils/index.js";
   import { canWriteEntryKind } from "./can-log-events";
   import { useToastSubmission } from "#lib/forms/index.js";
   import {
@@ -146,8 +146,9 @@
   });
 
   /**
-   * The id each section gives the record it creates. It stays the same until the dialog opens again: a save whose
-   * answer was lost can have stored the record, and the next save must write that one, not a second one.
+   * The id each section gives the record it creates. It stays the same until the dialog opens
+   * again: a save whose answer was lost can have stored the record, and the next save must write
+   * that one, not a second one.
    */
   let newRecordIds = $state(freshIds());
   const entryId = $derived(entry?.data.id);

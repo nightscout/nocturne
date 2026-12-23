@@ -151,6 +151,10 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
         return new SyncUpsert<TModel>(await InsertAsync(ctx, entity, origin, ct), Created: true);
     }
 
+    /// <summary>The ids that <see cref="UpsertAsync"/> matches <paramref name="records"/> by.</summary>
+    private List<Guid> ChosenIds(IEnumerable<TModel> records) =>
+        [.. records.Where(r => r.Id != Guid.Empty && ToEntity(r).SyncKey() is null).Select(r => r.Id)];
+
     /// <summary>
     /// The stored row with the id a create chose, or null when the writer sees none.
     /// </summary>
@@ -259,10 +263,6 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
 
         return [.. named, .. rows.Where(r => keys.Contains((r.DataSource!, r.SyncIdentifier!))).Select(r => r.Timestamp)];
     }
-
-    /// <summary>The ids that <see cref="UpsertAsync"/> matches <paramref name="records"/> by.</summary>
-    private List<Guid> ChosenIds(IEnumerable<TModel> records) =>
-        [.. records.Where(r => r.Id != Guid.Empty && ToEntity(r).SyncKey() is null).Select(r => r.Id)];
 
     /// <inheritdoc cref="ISyncKeyedRepository{T}.OfStoredGroupsAsync" />
     public async Task<IEnumerable<TModel>> OfStoredGroupsAsync(

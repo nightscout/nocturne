@@ -116,14 +116,6 @@ import EntryEditDialog from "./EntryEditDialog.svelte";
 const at = Date.UTC(2026, 9, 27, 7, 30);
 const id = (n: number) => `0192f0e4-0000-7000-8000-00000000000${n}`;
 
-async function removeCarbs() {
-  const amount = page.getByLabelText("Carbs (g)");
-  let section = amount.element().parentElement;
-  while (section && !section.querySelector("button svg.lucide-x")) section = section.parentElement;
-  section!.querySelector("button svg.lucide-x")!.closest("button")!.click();
-  await expect.element(amount).not.toBeInTheDocument();
-}
-
 describe("EntryEditDialog saves", () => {
   beforeEach(() => {
     for (const handler of Object.values(handlers)) handler.mockClear();
@@ -231,7 +223,9 @@ describe("EntryEditDialog saves", () => {
       await vi.waitFor(() => expect(toastError).toHaveBeenCalled());
       await expect.element(save()).toBeEnabled();
 
-      await removeCarbs();
+      const [, removeCarbs] = document.querySelectorAll("button svg.lucide-x");
+      removeCarbs.closest("button")!.click();
+      await expect.element(amount).not.toBeInTheDocument();
       await page.getByRole("button", { name: "Add section" }).click();
       await page.getByRole("menuitem", { name: "Carbs" }).click();
       await amount.fill("30");
@@ -284,7 +278,11 @@ describe("EntryEditDialog saves", () => {
       });
 
       const amount = page.getByLabelText("Carbs (g)");
-      await removeCarbs();
+      let section = amount.element().parentElement;
+      while (section && !section.querySelector("button svg.lucide-x"))
+        section = section.parentElement;
+      section!.querySelector("button svg.lucide-x")!.closest("button")!.click();
+      await expect.element(amount).not.toBeInTheDocument();
       await page.getByRole("button", { name: "Add section" }).click();
       await page.getByRole("menuitem", { name: "Carbs" }).click();
       await expect.element(amount).toBeInTheDocument();
