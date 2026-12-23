@@ -1,8 +1,8 @@
 namespace Nocturne.Connectors.Core.Models;
 
 /// <summary>
-/// A basal program whose newest reading from the pump holds a rate the connector could not read, so none of that
-/// reading is stored.
+/// A basal program of the newest pump settings with a rate the connector could not read, so none of that reading is
+/// stored.
 /// </summary>
 /// <param name="Name">The name the program has on the pump.</param>
 /// <param name="KeepsEarlierVersion">

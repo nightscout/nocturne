@@ -1,3 +1,4 @@
+using System.Globalization;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.MyLife.Configurations;
@@ -22,7 +23,7 @@ internal static class MyLifePumpSettingsMapper
     /// </summary>
     /// <param name="readouts">The readouts the sync fetched.</param>
     /// <param name="stored">The stored schedules of the programs that <see cref="UnreadableProgramNames"/> names.</param>
-    /// <param name="unreadable">Takes the programs whose newest reading could not be read.</param>
+    /// <param name="unreadable">Takes the programs of the newest readout that could not be read.</param>
     /// <remarks>
     /// A program with an entry that cannot be read is sent with its last version that was read whole, because a
     /// document's stores replace those of the one before it: left out, a program in use would give way to the default
@@ -75,13 +76,11 @@ internal static class MyLifePumpSettingsMapper
             });
         }
 
-        var newestReadings = readouts
-            .SelectMany(readout => NamedPrograms(readout).Select(program => (Readout: readout, Program: program)))
-            .GroupBy(read => (Device: DeviceOf(read.Readout), Name: read.Program.BasalProgramName!))
-            .Select(group => group.MaxBy(read => read.Readout.UploadDateTime));
-        foreach (var (readout, program) in newestReadings.Where(read => !IsReadable(read.Program)))
-            unreadable?.Add(new UnreadableBasalProgram(
-                program.BasalProgramName!, versions.LastBefore(readout, program.BasalProgramName!) is not null));
+        if (readouts.MaxBy(readout => readout.UploadDateTime) is { } newest)
+        {
+            foreach (var name in NamedPrograms(newest).Where(p => !IsReadable(p)).Select(p => p.BasalProgramName!).Distinct(StringComparer.Ordinal))
+                unreadable?.Add(new UnreadableBasalProgram(name, versions.LastBefore(newest, name) is not null));
+        }
 
         return profiles;
     }
@@ -89,33 +88,42 @@ internal static class MyLifePumpSettingsMapper
     /// <summary>The versions of the basal programs that were read whole, in this sync or an earlier one.</summary>
     private sealed class ReadVersions
     {
-        private readonly List<(string? Device, string Name, long Mills, List<TimeValue> Entries)> _versions = [];
+        private sealed record Version(string? Device, string Name, long Mills, List<TimeValue> Entries);
+
+        private readonly List<Version> _versions = [];
 
         public ReadVersions(IReadOnlyList<MyLifePumpSettingsReadout> readouts, IReadOnlyList<BasalSchedule> stored)
         {
-            var sent = new Dictionary<string, (MyLifePumpSettingsReadout Readout, MyLifeBasalProgram Program)>(StringComparer.Ordinal);
+            // By time and not by document, since a readout with no id is stored under a new one at each sync.
+            var sent = new Dictionary<(string Name, long Mills), (MyLifePumpSettingsReadout Readout, MyLifeBasalProgram Program)>();
             foreach (var readout in readouts)
+            {
                 foreach (var program in NamedPrograms(readout))
                 {
-                    if (readout.Id is { } id)
-                        sent[LegacyIdCase.DocumentKey(LegacyIdCase.Stored(id)!, program.BasalProgramName!)] = (readout, program);
-                    if (IsReadable(program))
-                        _versions.Add((DeviceOf(readout), program.BasalProgramName!,
-                            MyLifeMapperHelpers.ToUnixMilliseconds(readout.UploadDateTime), ReadableEntries(program)));
+                    var (name, mills) = (program.BasalProgramName!, MyLifeMapperHelpers.ToUnixMilliseconds(readout.UploadDateTime));
+                    sent[(name, mills)] = (readout, program);
+                    if (IsReadable(program) && ReadableEntries(program) is { Count: > 0 } entries)
+                        _versions.Add(new Version(DeviceOf(readout), name, mills, entries));
                 }
+            }
 
-            foreach (var schedule in stored.Where(IsWhole))
+            foreach (var schedule in stored.Where(IsWhole).OrderBy(schedule => schedule.Mills))
             {
                 string? device = null;
-                if (schedule.LegacyId is { } key && sent.TryGetValue(key, out var source))
+                if (sent.TryGetValue((schedule.ProfileName, schedule.Mills), out var source))
                 {
-                    // A program was once stored without the entries that could not be read, and is no version then.
-                    if (IsReadable(source.Program) || IsSame(schedule.Entries, ReadableEntries(source.Program)))
+                    if (IsReadable(source.Program) || IsReadablePartOf(source.Program, schedule))
                         continue;
+
+                    // What an earlier sync sent in place of this reading is a copy, and the version it copied or a newer one stands.
+                    if (_versions.Any(v => v.Name == schedule.ProfileName && v.Mills <= schedule.Mills
+                        && (v.Device is null || v.Device == DeviceOf(source.Readout)) && IsSame(schedule, v.Entries)))
+                        continue;
+
                     device = DeviceOf(source.Readout);
                 }
 
-                _versions.Add((device, schedule.ProfileName, schedule.Mills, [.. schedule.Entries.Select(entry =>
+                _versions.Add(new Version(device, schedule.ProfileName, schedule.Mills, [.. schedule.Entries.Select(entry =>
                     new TimeValue { Time = entry.Time, Value = entry.Value, TimeAsSeconds = entry.TimeAsSeconds })]));
             }
         }
@@ -125,21 +133,29 @@ internal static class MyLifePumpSettingsMapper
         {
             var mills = MyLifeMapperHelpers.ToUnixMilliseconds(readout.UploadDateTime);
             var device = DeviceOf(readout);
-            var candidates = _versions
+            return _versions
                 .Where(v => v.Name == name && v.Mills <= mills && (v.Device is null || v.Device == device))
                 .OrderBy(v => v.Mills)
+                .LastOrDefault()?.Entries
+                .Select(e => new TimeValue { Time = e.Time, Value = e.Value, TimeAsSeconds = e.TimeAsSeconds })
                 .ToList();
-            return candidates.Count == 0
-                ? null
-                : [.. candidates[^1].Entries.Select(e => new TimeValue { Time = e.Time, Value = e.Value, TimeAsSeconds = e.TimeAsSeconds })];
         }
 
         /// <summary>A negative rate was once stored as it was read.</summary>
         private static bool IsWhole(BasalSchedule schedule) =>
             schedule.Entries.Count > 0 && schedule.Entries.All(entry => entry.Value >= 0);
 
-        private static bool IsSame(List<ScheduleEntry> entries, List<TimeValue> readable) =>
-            entries.Select(e => (e.TimeAsSeconds, e.Value)).SequenceEqual(readable.Select(e => (e.TimeAsSeconds, e.Value)));
+        /// <summary>
+        /// Whether <paramref name="schedule"/> is what was once stored of <paramref name="program"/>: the entries that
+        /// could be read, and up to v0.4.1 with a decimal comma read as a separator of thousands (0,8 as 8).
+        /// </summary>
+        private static bool IsReadablePartOf(MyLifeBasalProgram program, BasalSchedule schedule) =>
+            IsSame(schedule, ReadableEntries(program))
+            || IsSame(schedule, EntriesOf(program, entry =>
+                double.TryParse(entry.BasalRateUnitsPerHour, NumberStyles.Any, CultureInfo.InvariantCulture, out var rate) ? rate : null));
+
+        private static bool IsSame(BasalSchedule schedule, List<TimeValue> entries) =>
+            schedule.Entries.Select(e => (e.TimeAsSeconds, e.Value)).SequenceEqual(entries.Select(e => (e.TimeAsSeconds, e.Value)));
     }
 
     private static string DeviceOf(MyLifePumpSettingsReadout readout) => readout.DeviceSerialNumber ?? string.Empty;
@@ -204,12 +220,14 @@ internal static class MyLifePumpSettingsMapper
     private static bool IsReadable(MyLifeBasalProgram program) =>
         (program.BasalProgramEntries ?? []).All(entry => RateOf(entry) is not null);
 
-    private static List<TimeValue> ReadableEntries(MyLifeBasalProgram program)
+    private static List<TimeValue> ReadableEntries(MyLifeBasalProgram program) => EntriesOf(program, RateOf);
+
+    private static List<TimeValue> EntriesOf(MyLifeBasalProgram program, Func<MyLifeBasalProgramEntry, double?> rateOf)
     {
         var result = new List<TimeValue>();
         foreach (var entry in program.BasalProgramEntries ?? [])
         {
-            if (RateOf(entry) is not { } rate)
+            if (rateOf(entry) is not { } rate)
                 continue;
 
             result.Add(new TimeValue

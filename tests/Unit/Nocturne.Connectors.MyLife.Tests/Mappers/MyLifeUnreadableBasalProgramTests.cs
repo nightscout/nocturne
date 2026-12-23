@@ -99,6 +99,8 @@ public class MyLifeUnreadableBasalProgramTests
     [InlineData(new[] { "0.5", "x" }, new[] { 0.5 })]
     [InlineData(new[] { "0.5", "-1" }, new[] { 0.5, -1 })]
     [InlineData(new[] { "x" }, new double[0])]
+    [InlineData(new[] { "0,8", "1,05", "" }, new[] { 8.0, 105 })]
+    [InlineData(new[] { "0,8", "1,05", "" }, new[] { 0.8, 1.05 })]
     public void WhatWasOnceStoredOfAnUnreadableProgramIsNoVersionOfIt(string[] rates, double[] once)
     {
         var (last, unreadable) = Map(
@@ -107,6 +109,36 @@ public class MyLifeUnreadableBasalProgramTests
         Rates(last, "Day").Should().Equal(0.8);
         unreadable.Should().Equal(new UnreadableBasalProgram("Day", true));
     }
+
+    [Fact]
+    public void AStoredRowOfAReadoutThatIsReadNowGivesWayToWhatIsReadNow() =>
+        Rates(Map([Readout(0, "Day", Program("Day", "0,8")), Readout(1, "Day", Program("Day", "x"))], Stored(0, "Day", 8)).Last, "Day")
+            .Should().Equal(0.8);
+
+    [Fact]
+    public void AVersionWithNoEntriesIsPassedOver()
+    {
+        var (last, unreadable) = Map(
+            [Readout(0, "Day", Program("Day", "0.8")), Readout(1, "Day", Program("Day")), Readout(2, "Day", Program("Day", "x"))]);
+
+        Rates(last, "Day").Should().Equal(0.8);
+        unreadable.Should().Equal(new UnreadableBasalProgram("Day", true));
+    }
+
+    [Fact]
+    public void ACopyStoredByAnEarlierSyncGivesWayToANewerVersion() =>
+        Rates(
+            Map(
+                [
+                    Readout(1, "Day", Program("Day", "0.1")), Readout(3, "Day", Program("Day", "0.3")), Readout(5, "Day", Program("Day", "x")),
+                ],
+                Stored(5, "Day", 0.1)).Last, "Day")
+            .Should().Equal(0.3);
+
+    [Fact]
+    public void AProgramThatTheNewestReadoutDoesNotHoldIsNotNamed() =>
+        Map([Readout(0, "Day", Program("Old", "x"), Program("Day", "0.8")), Readout(1, "Day", Program("Day", "0.8"))])
+            .Unreadable.Should().BeEmpty();
 
     [Fact]
     public void TheActiveProgramWithNoEarlierVersionIsTheDefaultWithNoRate()
