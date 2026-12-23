@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Nocturne.API.Tests.TestDoubles;
 using Castle.DynamicProxy;
 using Microsoft.EntityFrameworkCore;
@@ -99,7 +100,11 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
 
     private static Treatment PlainNote() => new()
     {
-        Id = "aaps-1", EventType = "Note", Mills = At, Notes = "Rhys (110%,1h)", EnteredBy = "openaps://AndroidAPS",
+        Id = "aaps-1",
+        EventType = "Note",
+        Mills = At,
+        Notes = "Rhys (110%,1h)",
+        EnteredBy = "openaps://AndroidAPS",
     };
 
     private static Treatment EffectiveSwitch() => new()
@@ -271,7 +276,11 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
     {
         await DecomposeAsync(new Treatment
         {
-            Id = "aaps-1", EventType = eventType, Mills = At, Notes = "Rhys (110%,1h)", EnteredBy = "openaps://AndroidAPS",
+            Id = "aaps-1",
+            EventType = eventType,
+            Mills = At,
+            Notes = "Rhys (110%,1h)",
+            EnteredBy = "openaps://AndroidAPS",
         });
         _published.Batches.Clear();
 
@@ -314,8 +323,12 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
     {
         var span = new StateSpanEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = originalId, Source = source,
-            Category = nameof(StateSpanCategory.Override), State = "Custom",
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = originalId,
+            Source = source,
+            Category = nameof(StateSpanCategory.Override),
+            State = "Custom",
             StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
             SupersededById = supersededBy,
         };
@@ -325,11 +338,17 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
 
     private static LinkedRecordEntity Link(
         Guid canonical, Guid recordId, bool isPrimary, RecordType type = RecordType.StateSpan) => new()
-    {
-        Id = Guid.CreateVersion7(), TenantId = TenantId, CanonicalId = canonical,
-        RecordType = RecordTypeKeys.Key(type), RecordId = recordId,
-        SourceTimestamp = At, DataSource = "aaps", IsPrimary = isPrimary, SysCreatedAt = DateTime.UtcNow,
-    };
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            CanonicalId = canonical,
+            RecordType = RecordTypeKeys.Key(type),
+            RecordId = recordId,
+            SourceTimestamp = At,
+            DataSource = "aaps",
+            IsPrimary = isPrimary,
+            SysCreatedAt = DateTime.UtcNow,
+        };
 
     private async Task LinkAsync(RecordType type, Guid primary, params Guid[] copies)
     {
@@ -360,13 +379,25 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         var at = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime;
         _context.Boluses.Add(new BolusEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = bolusKey, DataSource = "loop",
-            Timestamp = at, Insulin = 3, CorrelationId = group,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = bolusKey,
+            DataSource = "loop",
+            Timestamp = at,
+            Insulin = 3,
+            CorrelationId = group,
         });
         _context.CarbIntakes.Add(new CarbIntakeEntity
         {
-            Id = carbsId, TenantId = TenantId, LegacyId = carbsKey, DataSource = "loop", SyncIdentifier = carbsSync,
-            Timestamp = at, Carbs = onlyFat ? 0 : 40, FatGrams = onlyFat ? 12 : null, CorrelationId = group,
+            Id = carbsId,
+            TenantId = TenantId,
+            LegacyId = carbsKey,
+            DataSource = "loop",
+            SyncIdentifier = carbsSync,
+            Timestamp = at,
+            Carbs = onlyFat ? 0 : 40,
+            FatGrams = onlyFat ? 12 : null,
+            CorrelationId = group,
             WrittenLive = carbsSent,
         });
         await _context.SaveChangesAsync();
@@ -388,7 +419,11 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         var (id, group) = (Guid.CreateVersion7(), await _context.Boluses.AsNoTracking().Select(b => b.CorrelationId).SingleAsync());
         _context.CarbIntakes.Add(new CarbIntakeEntity
         {
-            Id = id, TenantId = TenantId, DataSource = "loop", Carbs = grams, CorrelationId = group,
+            Id = id,
+            TenantId = TenantId,
+            DataSource = "loop",
+            Carbs = grams,
+            CorrelationId = group,
             Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
         });
         await _context.SaveChangesAsync();
@@ -778,8 +813,13 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
             var group = await _context.CarbIntakes.AsNoTracking().Select(c => c.CorrelationId).SingleAsync();
             _context.Boluses.Add(new BolusEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "correction", DataSource = "loop",
-                Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Insulin = 1.5, CorrelationId = group,
+                Id = Guid.CreateVersion7(),
+                TenantId = TenantId,
+                LegacyId = "correction",
+                DataSource = "loop",
+                Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
+                Insulin = 1.5,
+                CorrelationId = group,
             });
             await _context.SaveChangesAsync();
             _context.ChangeTracker.Clear();
@@ -1034,6 +1074,115 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         (await _context.Notes.AsNoTracking().SingleAsync()).LegacyId.Should().Be("retyped");
     }
 
+    /// <summary>
+    /// The pages of one import, each stored by a decomposer of its own with what the pages before it noted, in the
+    /// form a checkpoint keeps it.
+    /// </summary>
+    private async Task ImportPagesAsync(params Treatment[][] pages)
+    {
+        var stored = "[]";
+        foreach (var page in pages)
+        {
+            var rows = new ImportedRows(JsonSerializer.Deserialize<List<ImportedRow>>(stored));
+            using (NightscoutImport.Begin(rows))
+                await Decomposer().DecomposeBatchAsync(page, WriteOrigin.Backfill);
+            stored = JsonSerializer.Serialize(rows.Notes);
+        }
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task A_pull_of_the_retyped_treatment_alone_leaves_the_record_another_page_of_the_import_wrote_onto_its_row(
+        bool retypedFirst, bool pageBetween)
+    {
+        await ImportAsync(Carbs("retyped", "aaps", "sync-1"));
+        var row = await _context.CarbIntakes.AsNoTracking().Select(c => c.Id).SingleAsync();
+        Treatment[] retyped = [RetypedNote("retyped")];
+        Treatment[] other = [Carbs("new-carbs", "aaps", "sync-1", grams: 45)];
+        Treatment[][] between = pageBetween ? [[Carbs("unrelated", "aaps", "sync-2", grams: 5)]] : [];
+        await ImportPagesAsync(retypedFirst ? [retyped, .. between, other] : [other, .. between, retyped]);
+
+        (await DeletedRowsAsync()).Should().Be(0);
+        using (NightscoutPull.Begin())
+            await Decomposer().DecomposeBatchAsync([RetypedNote("retyped")], WriteOrigin.Live);
+
+        (await StoredCarbsAsync()).Should().Contain(("new-carbs", 45)).And.NotContain(c => c.LegacyId == "retyped");
+        (await _context.CarbIntakes.AsNoTracking().SingleAsync(c => c.LegacyId == "new-carbs")).Id.Should().Be(row);
+        var note = await _context.Notes.AsNoTracking().SingleAsync();
+        note.LegacyId.Should().Be("retyped");
+        (await _context.CarbIntakes.AsNoTracking().AnyAsync(c => c.CorrelationId == note.CorrelationId))
+            .Should().BeFalse("the two are different records");
+    }
+
+    [Fact]
+    public async Task Two_imports_share_nothing_they_noted()
+    {
+        await ImportAsync(Carbs("retyped", "aaps", "sync-1"));
+
+        await ImportAsync(Carbs("new-carbs", "aaps", "sync-1", grams: 45));
+        await ImportAsync(RetypedNote("retyped"));
+
+        (await StoredCarbsAsync()).Should().Equal(("retyped", 45));
+    }
+
+    [Fact]
+    public async Task An_import_keeps_the_row_of_a_treatment_it_reads_with_its_part_again()
+    {
+        await ImportAsync(Carbs("retyped", "aaps", "sync-1"));
+
+        await ImportPagesAsync(
+            [RetypedNote("retyped")],
+            [Carbs("retyped", "aaps", "sync-1", grams: 40)],
+            [Carbs("new-carbs", "aaps", "sync-1", grams: 45)]);
+
+        (await StoredCarbsAsync()).Should().Equal(("retyped", 45));
+    }
+
+    [Fact]
+    public async Task An_import_keeps_the_row_a_retyped_treatment_wrote_again_after_another_record_did()
+    {
+        await ImportAsync(Carbs("retyped", "aaps", "sync-1"));
+
+        await ImportPagesAsync(
+            [Carbs("new-carbs", "aaps", "sync-1", grams: 45)],
+            [Carbs("retyped", "aaps", "sync-1", grams: 40)],
+            [RetypedNote("retyped")]);
+
+        (await StoredCarbsAsync()).Should().Equal(("retyped", 40));
+    }
+
+    /// <summary>The two halves of a meal share a group, and each writes its own row.</summary>
+    [Fact]
+    public async Task An_import_does_not_hand_the_bolus_of_a_retyped_meal_to_the_treatment_of_its_carbs()
+    {
+        await SeedKeyedApartMealAsync("meal-keyed", "meal-keyed-carbs");
+
+        await ImportPagesAsync(
+            [InsulinAlone("meal-keyed"), Carbs("meal-keyed-carbs", "loop")],
+            [RetypedNote("meal-keyed")]);
+
+        _context.ChangeTracker.Clear();
+        (await _context.Boluses.AsNoTracking().SingleAsync()).LegacyId.Should().Be("meal-keyed");
+        (await _context.CarbIntakes.AsNoTracking().SingleAsync()).LegacyId.Should().Be("meal-keyed-carbs");
+    }
+
+    /// <summary>The last record written onto the row is the one it holds.</summary>
+    [Fact]
+    public async Task A_row_two_pages_wrote_with_other_records_goes_to_the_later_one()
+    {
+        await ImportAsync(Carbs("retyped", "aaps", "sync-1"));
+
+        await ImportPagesAsync(
+            [Carbs("first", "aaps", "sync-1", grams: 45)],
+            [Carbs("second", "aaps", "sync-1", grams: 50)],
+            [RetypedNote("retyped")]);
+
+        (await StoredCarbsAsync()).Should().Equal(("second", 50));
+    }
+
     [Fact]
     public async Task A_second_import_of_a_retyped_treatment_and_the_record_on_its_row_gives_the_same_rows()
     {
@@ -1055,9 +1204,16 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
     {
         _context.CarbIntakes.Add(new CarbIntakeEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "retyped", DataSource = "aaps", SyncIdentifier = "sync-1",
-            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Carbs = 40, CorrelationId = Guid.CreateVersion7(),
-            WrittenLive = true, WriteBackSentFingerprint = "sent-as-retyped",
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = "retyped",
+            DataSource = "aaps",
+            SyncIdentifier = "sync-1",
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
+            Carbs = 40,
+            CorrelationId = Guid.CreateVersion7(),
+            WrittenLive = true,
+            WriteBackSentFingerprint = "sent-as-retyped",
         });
         await _context.SaveChangesAsync();
         _context.ChangeTracker.Clear();
@@ -1105,8 +1261,13 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         await SeedSentCarbsAsync();
         var deleted = new NoteEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "retyped", DataSource = "aaps", Text = "re-typed",
-            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, DeletedAt = DateTime.UtcNow,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = "retyped",
+            DataSource = "aaps",
+            Text = "re-typed",
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
+            DeletedAt = DateTime.UtcNow,
         };
         _context.Notes.Add(deleted);
         _context.Entry(deleted).Property(NocturneDbContext.DeletedByUserProperty).CurrentValue = true;
@@ -1155,8 +1316,13 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         await ImportAsync(Carbs("retyped", "aaps", "sync-1"));
         var deleted = new CarbIntakeEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "new-carbs", DataSource = "aaps",
-            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Carbs = 45, DeletedAt = DateTime.UtcNow,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = "new-carbs",
+            DataSource = "aaps",
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
+            Carbs = 45,
+            DeletedAt = DateTime.UtcNow,
         };
         _context.CarbIntakes.Add(deleted);
         _context.Entry(deleted).Property(NocturneDbContext.DeletedByUserProperty).CurrentValue = true;
@@ -1220,7 +1386,11 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
     {
         await DecomposeAsync(new Treatment
         {
-            Id = "ps-1", EventType = "Profile Switch", Mills = At, Profile = "Weekend", Duration = 0,
+            Id = "ps-1",
+            EventType = "Profile Switch",
+            Mills = At,
+            Profile = "Weekend",
+            Duration = 0,
             ProfileJson = """{"units":"mmol","dia":5,"basal":[{"time":"00:00","timeAsSeconds":0,"value":0.9}]}""",
         });
 
@@ -1275,14 +1445,20 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         // A meal stored before meals were decomposed by content: a 0 U bolus beside the carbs
         _context.Boluses.Add(new BolusEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "meal-pre-fix",
-            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Insulin = 0,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = "meal-pre-fix",
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
+            Insulin = 0,
             CorrelationId = Guid.CreateVersion7(),
         });
         _context.CarbIntakes.Add(new CarbIntakeEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "meal-pre-fix",
-            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Carbs = 60,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = "meal-pre-fix",
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
+            Carbs = 60,
             CorrelationId = Guid.CreateVersion7(),
         });
         await _context.SaveChangesAsync();
@@ -1376,8 +1552,12 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
     {
         _context.TempBasals.Add(new TempBasalEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "syn-temp-basal",
-            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Rate = 1.25, Origin = "Algorithm",
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = "syn-temp-basal",
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
+            Rate = 1.25,
+            Origin = "Algorithm",
         });
         await _context.SaveChangesAsync();
         _context.ChangeTracker.Clear();
