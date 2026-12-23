@@ -474,13 +474,15 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         var released = new TaskCompletionSource();
         _upstream.WhileWriting = _ => released.Task;
 
-        await CreateV4Async(Boluses, BolusOf(2.5)).WaitAsync(TimeSpan.FromSeconds(20));
+        var bolus = await CreateV4Async(Boluses, BolusOf(2.5)).WaitAsync(TimeSpan.FromSeconds(20));
         released.Task.IsCompleted.Should().BeFalse();
         released.SetResult();
 
-        for (var tries = 0; tries < 50 && (await TreatmentsUpstreamAsync()).Count == 0; tries++)
-            await Task.Delay(100);
-        Number(await TreatmentUpstreamAsync(), "insulin").Should().Be(2.5);
+        // Sends go one at a time, so this one also waits for the first to be done with the database.
+        await V4Async(HttpMethod.Put, $"{Boluses}/{bolus}", BolusOf(3.5));
+
+        Sent.Select(w => Number(JsonNode.Parse(w.Body) is JsonArray sent ? sent[0]!.AsObject() : JsonNode.Parse(w.Body)!.AsObject(), "insulin"))
+            .Should().Equal(2.5, 3.5);
     }
 
     [Fact]
