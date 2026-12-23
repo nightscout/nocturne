@@ -2005,9 +2005,15 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     private static PumpModeSpanClock.Transition TransitionOf(V4Models.PumpSnapshot snapshot) =>
         new(ParseTimestampToDateTime(snapshot.Clock) ?? snapshot.Timestamp, snapshot.CreatedAt, snapshot.Timestamp);
 
-    /// <summary>The end of a suspension that expired.</summary>
-    private static PumpModeSpanClock.Transition TransitionOf(ReportedSuspensions.Expiry expiry) =>
-        TransitionOf(expiry.First) with { SuspendedAt = TransitionOf(expiry.Status).At };
+    /// <summary>
+    /// The end of a suspension that expired. A pump clock that ran ahead when the pump last said suspended does not
+    /// put that status later than it was sent.
+    /// </summary>
+    private static PumpModeSpanClock.Transition TransitionOf(ReportedSuspensions.Expiry expiry)
+    {
+        var suspended = TransitionOf(expiry.Status);
+        return TransitionOf(expiry.First) with { SuspendedAt = TimeBounds.Earlier(suspended.At, suspended.SentAt ?? suspended.At) };
+    }
 
     /// <summary>
     /// A pump-mode span whose arrival, until it is stored, is <paramref name="arrivedAt"/>: when the snapshot
