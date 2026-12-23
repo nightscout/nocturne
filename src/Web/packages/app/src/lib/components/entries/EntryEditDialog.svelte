@@ -679,6 +679,11 @@
       if (storedRecord(kind)?.id === id) sections[kind] = null;
       if (savedRecords[kind]?.id === id) delete savedRecords[kind];
       delete savedAs[kind];
+      // The server refuses a create under the id of a deleted record.
+      if (newRecordIds[kind] === id) {
+        newRecordIds[kind] = randomUUID();
+        attempted = attempted.filter((k) => k !== kind);
+      }
       if (openedRecord(kind)?.data.id === id) removals = removals.filter((k) => k !== kind);
     }
     deletedIds = [...deletedIds, ...ids];

@@ -1077,6 +1077,34 @@ describe("EntryEditDialog saves", () => {
         expect(toastSaid.mock.calls[0][0]).toBe("Deleted 4 U and 45 g");
       });
 
+      it("gives carbs that are added after the ones this dialog created were deleted an id of their own", async () => {
+        handlers["carbs.create"].mockImplementationOnce(async (sent) => ({
+          id: (sent as { recordId: string }).recordId,
+          correlationId: GROUP,
+        }));
+        handlers["bolus.update"].mockRejectedValueOnce({ status: 500 });
+        commands["bolus.remove"].mockRejectedValueOnce({ status: 500 });
+        const onClose = await open([]);
+
+        await addSection("Carbs");
+        await page.getByLabelText("Carbs (g)").fill("20");
+        await save.click();
+        await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+        await deleteButton.click();
+        await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(2));
+        await addSection("Carbs");
+        await page.getByLabelText("Carbs (g)").fill("30");
+        await save.click();
+
+        await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        const [first, second] = [0, 1].map(
+          (call) => received("carbs.create", call) as { recordId: string; isRepeat: boolean }
+        );
+        expect(commands["carbs.remove"].mock.calls).toEqual([[first.recordId]]);
+        expect(second.recordId).not.toBe(first.recordId);
+        expect(second.isRepeat).toBe(false);
+      });
+
       it("offers the Undo of the part that went when the dialog is canceled", async () => {
         commands["carbs.remove"].mockRejectedValueOnce({ status: 500 });
         await open();
