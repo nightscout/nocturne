@@ -19,9 +19,9 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// <para>
     /// A real lost connection that began at about the same time has the same category and state, so it can be hidden
     /// in the duplicate group of a false one. A group that a deleted span led is led by its next live span: an open
-    /// one before an ended one, then the earliest. The live primary of each group that held a deleted span is
-    /// stamped, since the group can be served under another identity now. No span supersedes another in this
-    /// category, so no end or pointer changes.
+    /// one before an ended one, then the earliest. A deleted row keeps its link, so its duplicate flag follows it as a
+    /// live row's does. The live primary of each group that held a deleted span is stamped, since the group can be
+    /// served under another identity now. No span supersedes another in this category, so no end or pointer changes.
     /// </para>
     /// <para>
     /// As the audited soft delete does, each row written moves its <c>sys_updated_at</c>,
@@ -31,7 +31,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// by hand from the audit row's time.
     /// </para>
     /// </remarks>
-    [NotOverlapSafe("Soft-deletes existing state_spans rows. A build still serving can store a time without sensor data from Glooko as a lost pump again after this pass, which nothing revisits.")]
+    [NotOverlapSafe("Soft-deletes existing state_spans rows. A build still serving can store a time without sensor data from Glooko as a lost pump again after this pass, and so can a copy from another Nocturne that is not updated. Nothing revisits those rows.")]
     [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Soft-deletes, as a system delete that stays local, the live PumpConnectivity state spans of Glooko's camaps_no_cgm series, and shows the next live span of a duplicate group one of them led. It writes deleted_at, deleted_by_user, is_duplicate and sys_updated_at only: no insulin, carbs, time, duration or rate, and no identity column. The connector's rows are not sent, but one a person edited can have been, and it keeps its upstream copy.")]
     public partial class RetireGlookoNoCgmSpans : Migration
     {
@@ -93,6 +93,17 @@ namespace Nocturne.Infrastructure.Data.Migrations
                       AND lr.record_type = 'statespan'
                       AND lr.canonical_id = p.canonical_id
                       AND lr.is_primary <> (lr.record_id = p.record_id);
+
+                    UPDATE state_spans s
+                    SET is_duplicate = true
+                    FROM linked_records lr
+                    WHERE s.tenant_id = t.id
+                      AND s.id = ANY (false_ids)
+                      AND NOT s.is_duplicate
+                      AND lr.tenant_id = t.id
+                      AND lr.record_type = 'statespan'
+                      AND lr.record_id = s.id
+                      AND NOT lr.is_primary;
 
                     UPDATE state_spans s
                     SET is_duplicate = false,

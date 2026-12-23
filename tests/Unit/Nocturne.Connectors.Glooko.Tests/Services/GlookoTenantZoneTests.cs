@@ -297,11 +297,12 @@ public class GlookoTenantZoneTests
 
     /// <summary>A cached session outlives the choice of patient in Glooko, so each run asks again.</summary>
     [Theory]
-    [InlineData(false, 0)]
-    [InlineData(true, 0)]
-    [InlineData(false, 5)]
+    [InlineData(false, 0, false)]
+    [InlineData(true, 0, false)]
+    [InlineData(false, 5, false)]
+    [InlineData(true, 0, true)]
     public async Task A_run_whose_signed_in_user_is_not_the_current_patient_stores_nothing_and_says_so(
-        bool history, double offset)
+        bool history, double offset, bool ssv2)
     {
         var rig = new Rig
         {
@@ -313,6 +314,8 @@ public class GlookoTenantZoneTests
                 """,
         };
         rig.UseV3();
+        if (ssv2)
+            rig.UseSsv2(new GlookoSsv2Cursor(Rig.NextCursor, "stored"));
         rig.Config.TimezoneOffset = offset;
 
         var stopped = await rig.SyncAsync();

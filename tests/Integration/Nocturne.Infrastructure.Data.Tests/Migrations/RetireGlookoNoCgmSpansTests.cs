@@ -50,7 +50,7 @@ public class RetireGlookoNoCgmSpansFixture : IAsyncLifetime
         new Seed("OpenCopy_Ended", NoPump, Group: 2, At: 1),
         new Seed("OpenCopy_Shown", NoPump, Group: 2, At: 2, Ended: false),
 
-        new Seed("LedByReal_Shown", NoPump, Group: 3, Primary: true),
+        new Seed("LedByReal_Shown", NoPump, Group: 3, At: 3, Primary: true),
         new Seed("LedByReal_False", NoCgm, Group: 3, At: 1),
         new Seed("LedByReal_Hidden", NoPump, Group: 3, At: 2),
 
@@ -306,6 +306,13 @@ public class RetireGlookoNoCgmSpansTests(RetireGlookoNoCgmSpansFixture fixture)
         (after.IsDuplicate, after.Leads, after.DeletedAt).Should().Be((false, true, null));
         after.SysUpdatedAt.Should().BeAfter(fixture.Before[real].SysUpdatedAt, "a history client is sent the span");
         fixture.AfterUp[hiddenBy].Leads.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Every_duplicate_flag_agrees_with_its_link_deleted_rows_included()
+    {
+        fixture.Before.Values.Should().OnlyContain(row => row.IsDuplicate == (row.Leads == false));
+        fixture.AfterUp.Values.Should().OnlyContain(row => row.IsDuplicate == (row.Leads == false));
     }
 
     [Fact]
