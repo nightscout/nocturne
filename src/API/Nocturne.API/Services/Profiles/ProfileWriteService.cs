@@ -94,8 +94,7 @@ public class ProfileWriteService : IProfileWriteService
         var profileList = profiles.ToList();
         _processing.PurifyDocuments(profileList);
         (profileList, var refused) = UnstorableText.Split(profileList, UnstorableText.ReasonFor);
-        if (refused.Count > 0 && _rejected is not null)
-            await _rejected.RecordAsync([.. refused.Select(UnstorableText.Of)], CancellationToken.None);
+        await UnstorableText.RecordAsync(refused, UnstorableText.Of, _rejected);
 
         if (resolveServedIds)
             await ResolveIdsAsync(profileList, cancellationToken);
@@ -141,7 +140,7 @@ public class ProfileWriteService : IProfileWriteService
 
         profile.Id = id;
         await ResolveIdsAsync([profile], cancellationToken);
-        UnstorableText.ThrowIf(UnstorableText.ReasonFor(profile));
+        await UnstorableText.RefuseEditAsync(profile, UnstorableText.ReasonFor, UnstorableText.Of, _rejected);
 
         var named = await ReadNamedAsync([profile], cancellationToken);
 

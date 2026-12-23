@@ -23,16 +23,18 @@ public interface IRejectedUploadStore
     Task<int> DeleteAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
 }
 
-/// <summary>A refused record of a collection other than the treatments, and who sent it.</summary>
+/// <summary>Why a record of a collection other than the treatments was refused, and who sent it.</summary>
+/// <remarks>
+/// It does not carry the record: whoever may read the rejected uploads need not be allowed to read glucose, sleep or
+/// therapy records, and a profile holds the uploader's push token.
+/// </remarks>
 /// <param name="RecordType"><see cref="RejectedUpload.RecordType"/>.</param>
-/// <param name="Record">The record as submitted.</param>
 /// <param name="Reason">Why it cannot be stored, fit to show the client.</param>
-/// <param name="Id">The id the client gave it, or null.</param>
 /// <param name="Origin">The connector that fetched it, or null for an upload.</param>
 /// <param name="App">The app that sent it, as the record names it.</param>
 /// <param name="Device">The device that sent it, as the record names it.</param>
 public sealed record RefusedUpload(
-    string RecordType, object Record, string Reason, string? Id, string? Origin, string? App, string? Device);
+    string RecordType, string Reason, string? Origin, string? App, string? Device);
 
 /// <summary>
 /// Keeps refused records in the tenant's rejected uploads and tells the owner about new ones.
@@ -46,7 +48,11 @@ public interface IRejectedUploadRecorder
     Task RecordTreatmentsAsync(
         IReadOnlyList<BulkWriteRejection<Treatment>> refused, CancellationToken ct = default);
 
-    /// <inheritdoc cref="RecordTreatmentsAsync"/>
+    /// <summary>
+    /// Records the causes of <paramref name="refused"/>, one rejected upload for each however many records it refused,
+    /// so an uploader that sends a new record every few minutes neither fills the list nor tells the owner again.
+    /// Never throws, as <see cref="RecordTreatmentsAsync"/>.
+    /// </summary>
     Task RecordAsync(IReadOnlyList<RefusedUpload> refused, CancellationToken ct = default);
 
     /// <summary>

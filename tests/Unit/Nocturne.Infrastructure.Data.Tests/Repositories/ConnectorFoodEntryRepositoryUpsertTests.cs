@@ -321,28 +321,6 @@ public class ConnectorFoodEntryRepositoryUpsertTests : IDisposable
         (await _context.ConnectorFoodEntries.CountAsync()).Should().Be(0);
     }
 
-    [Theory]
-    [InlineData("entry")]
-    [InlineData("food")]
-    [InlineData("named food")]
-    public async Task AnImportWhoseIdIsLongerThanItsColumn_IsSkippedAlone(string id)
-    {
-        var tooLong = new string('i', 256);
-        var refused = Import();
-        switch (id)
-        {
-            case "entry": refused.ExternalEntryId = tooLong; break;
-            case "food": refused.Food!.ExternalId = tooLong; break;
-            default: refused.Food = null; refused.ExternalFoodId = tooLong; break;
-        }
-        var good = Import();
-        good.ExternalEntryId = "good";
-
-        var upsert = await _repository.UpsertAsync([refused, good]);
-
-        upsert.Entries.Should().ContainSingle().Which.ExternalEntryId.Should().Be("good");
-    }
-
     private sealed class FailingSaveInterceptor : SaveChangesInterceptor
     {
         /// <summary>Refuses a save that inserts an entry, so a food saved before it would survive.</summary>

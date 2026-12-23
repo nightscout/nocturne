@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Web;
+using Nocturne.Core.Constants;
 
 namespace Nocturne.Core.Models.Queries;
 
@@ -219,23 +220,23 @@ public sealed class FindQuery
         Rewrite(from, cond => cond with { Path = to });
 
     /// <summary>
-    /// The query with each whole name a condition compares <c>device</c> with cut as a V4 record holds it
-    /// (<see cref="ColumnText.DeviceOrApp"/>), so a find by a name longer than the column matches the records stored
+    /// The query with each whole name a condition compares <c>device</c> with cut to
+    /// <paramref name="length"/>, by default as a V4 record holds it (<see cref="ColumnText.DeviceOrApp"/>), so a find by a name longer than the column matches the records stored
     /// under it. A <c>$regex</c> or a range is left as sent.
     /// </summary>
-    public FindQuery WithStoredDevice() => Rewrite("device", cond => cond.Op switch
+    public FindQuery WithStoredDevice(int length = RecordColumnLengths.Provenance) => Rewrite("device", cond => cond.Op switch
     {
-        "$eq" or "$ne" => cond with { StringValue = ColumnText.DeviceOrApp(cond.StringValue) },
+        "$eq" or "$ne" => cond with { StringValue = ColumnText.Fit(cond.StringValue, length) },
         "$in" or "$nin" when cond.JsonValue is { ValueKind: JsonValueKind.Array } names => cond with
         {
             JsonValue = JsonSerializer.SerializeToElement(names.EnumerateArray().Select(name =>
                 name.ValueKind == JsonValueKind.String
-                    ? JsonSerializer.SerializeToElement(ColumnText.DeviceOrApp(name.GetString()))
+                    ? JsonSerializer.SerializeToElement(ColumnText.Fit(name.GetString()!, length))
                     : name)),
         },
         "$in" or "$nin" => cond with
         {
-            StringValue = string.Join('|', cond.StringValue.Split('|').Select(name => ColumnText.DeviceOrApp(name))),
+            StringValue = string.Join('|', cond.StringValue.Split('|').Select(name => ColumnText.Fit(name, length))),
         },
         _ => cond,
     });

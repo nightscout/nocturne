@@ -165,8 +165,6 @@ public class ActivityController : ControllerBase
             return this.ForbiddenForScope(missingScope);
 
         var result = await _activityService.CreateActivitiesAsync(activityList, WriteOrigin.Live, cancellationToken);
-        if (result is { Count: 0, Rejected: [{ Reason: var reason }, ..] })
-            throw new InputRefusedException(reason);
         return StatusCode(StatusCodes.Status201Created, result);
     }
 

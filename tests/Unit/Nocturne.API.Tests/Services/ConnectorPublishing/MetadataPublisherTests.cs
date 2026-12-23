@@ -18,6 +18,7 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -41,6 +42,7 @@ public class MetadataPublisherTests
     private readonly Mock<ISystemEventRepository> _mockSystemEventRepository;
     private readonly Mock<ISleepService> _mockSleepService;
     private readonly PublishSkipTally _skips = new();
+    private readonly Mock<IRejectedUploadRecorder> _rejected = new();
     private readonly Mock<ITenantOwnerResolver> _mockTenantOwnerResolver;
     private readonly SettableTenantAccessor _tenantAccessor;
 
@@ -102,7 +104,7 @@ public class MetadataPublisherTests
             Mock.Of<IBasalScheduleRepository>(),
             new TestAuditActor(),
             _skips,
-            Mock.Of<IDocumentProcessingService>(), NullLogger<MetadataPublisher>.Instance
+            Mock.Of<IDocumentProcessingService>(), NullLogger<MetadataPublisher>.Instance, _rejected.Object
         );
     }
 
@@ -478,5 +480,30 @@ public class MetadataPublisherTests
 
         _mockSystemEventRepository.Verify(r => r.BulkUpsertAsync(
             It.Is<IEnumerable<SystemEvent>>(e => e.Single().OriginalId == new string('j', 255)), It.IsAny<CancellationToken>()));
+        _rejected.Verify(r => r.RecordAsync(
+            It.Is<IReadOnlyList<RefusedUpload>>(u => u.Single().RecordType == "system event"), It.IsAny<CancellationToken>()));
+    }
+
+    [Theory]
+    [InlineData("entry")]
+    [InlineData("food")]
+    [InlineData("named food")]
+    public async Task A_connector_meal_whose_id_is_longer_than_its_column_is_refused_alone_and_kept(string id)
+    {
+        var tooLong = new string('i', 256);
+        var refused = new ConnectorFoodEntryImport { ConnectorSource = "c", ExternalEntryId = id == "entry" ? tooLong : "bad" };
+        if (id == "food")
+            refused.Food = new ConnectorFoodImport { ExternalId = tooLong };
+        else if (id == "named food")
+            refused.ExternalFoodId = tooLong;
+        var good = new ConnectorFoodEntryImport { ConnectorSource = "c", ExternalEntryId = new string('g', 255) };
+
+        await CreatePublisher().PublishConnectorFoodEntriesAsync([refused, good], "c", WriteOrigin.Live);
+
+        _mockConnectorFoodEntryService.Verify(s => s.ImportAsync(
+            OwnerSubjectId, It.Is<IEnumerable<ConnectorFoodEntryImport>>(e => e.Single() == good), It.IsAny<CancellationToken>()));
+        _rejected.Verify(r => r.RecordAsync(
+            It.Is<IReadOnlyList<RefusedUpload>>(u => u.Single().RecordType == "food entry" && u.Single().Origin == "c"), It.IsAny<CancellationToken>()));
+        _skips.Refused.Should().Be(1);
     }
 }

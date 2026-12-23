@@ -24,6 +24,7 @@ internal static class UnstorableText
         ?? TooLong("data_source", entry.DataSource, RecordColumnLengths.Provenance);
 
     /// <inheritdoc cref="ReasonFor(Entry)"/>
+    /// <remarks>Only for a status that stores a snapshot under its id (<see cref="IDeviceStatusService.HasLegacyKeyedSnapshot"/>).</remarks>
     public static string? ReasonFor(DeviceStatus status) =>
         TooLong("_id", status.Id, RecordColumnLengths.LegacyId);
 
@@ -41,8 +42,9 @@ internal static class UnstorableText
     };
 
     /// <inheritdoc cref="ReasonFor(Entry)"/>
-    public static string? ReasonFor(Profile profile) =>
-        TooLong("startDate", RecordTime.FitUploaded(profile.StartDate, ColumnLengths.TherapySettings.StartDate), ColumnLengths.TherapySettings.StartDate)
+    public static string? ReasonFor(Profile profile) => !ProfileDecomposer.CarriesWritableStore(profile)
+        ? null
+        : TooLong("startDate", RecordTime.FitUploaded(profile.StartDate, ColumnLengths.TherapySettings.StartDate), ColumnLengths.TherapySettings.StartDate)
         ?? profile.Store
             .Where(store => !ProfileDecomposer.IsProfileSwitchStoreName(store.Key))
             .Select(store =>
@@ -61,6 +63,16 @@ internal static class UnstorableText
         TooLong("key", settings.Key, ColumnLengths.Settings.Key)
         ?? TooLong("created_at", settings.CreatedAt, ColumnLengths.Settings.CreatedAt);
 
+    /// <inheritdoc cref="ReasonFor(Entry)"/>
+    public static string? ReasonFor(ConnectorFoodEntryImport import) =>
+        TooLong("id of the entry", import.ExternalEntryId?.Trim(), ColumnLengths.ConnectorFoodEntry.ExternalEntryId)
+        ?? TooLong("id of the food", import.ExternalFoodId?.Trim(), ColumnLengths.ConnectorFoodEntry.ExternalFoodId)
+        ?? TooLong("id of the food", import.Food?.ExternalId?.Trim(), ColumnLengths.Food.ExternalId);
+
+    /// <inheritdoc cref="ReasonFor(Entry)"/>
+    public static string? ReasonFor(SystemEvent systemEvent) =>
+        TooLong("id", systemEvent.OriginalId, ColumnLengths.SystemEvent.OriginalId);
+
     /// <summary>The records of an upload that can be written, and the refused ones by their position in it.</summary>
     public static (List<T> Storable, IReadOnlyList<BulkWriteRejection<T>> Refused) Split<T>(
         IReadOnlyList<T> records, Func<T, string?> reasonFor)
@@ -78,28 +90,48 @@ internal static class UnstorableText
         return (storable, refused);
     }
 
-    /// <summary>Refuses an edit, which holds one record, for <paramref name="reason"/>.</summary>
-    /// <exception cref="InputRefusedException"><paramref name="reason"/> is not null.</exception>
-    public static void ThrowIf(string? reason)
+    /// <summary>
+    /// Refuses an edit, which holds one record, when <paramref name="reasonFor"/> gives a reason, and keeps the cause
+    /// as a create's refusal is kept.
+    /// </summary>
+    /// <exception cref="InputRefusedException">The record cannot be stored.</exception>
+    public static async Task RefuseEditAsync<T>(
+        T record, Func<T, string?> reasonFor, Func<BulkWriteRejection<T>, RefusedUpload> causeOf, IRejectedUploadRecorder? recorder)
     {
-        if (reason is not null)
-            throw new InputRefusedException(reason);
+        if (reasonFor(record) is not { } reason)
+            return;
+
+        await RecordAsync([new BulkWriteRejection<T>(0, record, reason)], causeOf, recorder);
+        throw new InputRefusedException(reason);
     }
 
-    public static RefusedUpload Of(BulkWriteRejection<Entry> refused) => new(
-        "entry", refused.Record, refused.Reason, refused.Record.Id, refused.Record.DataSource, refused.Record.App, refused.Record.Device);
+    /// <summary>Keeps the causes of <paramref name="refused"/> in the rejected uploads.</summary>
+    public static Task RecordAsync<T>(
+        IReadOnlyList<BulkWriteRejection<T>> refused, Func<BulkWriteRejection<T>, RefusedUpload> causeOf, IRejectedUploadRecorder? recorder) =>
+        refused.Count == 0 || recorder is null
+            ? Task.CompletedTask
+            : recorder.RecordAsync([.. refused.Select(causeOf)], CancellationToken.None);
 
-    public static RefusedUpload Of(BulkWriteRejection<DeviceStatus> refused, string? source) => new(
-        "device status", refused.Record, refused.Reason, refused.Record.Id, source, null, refused.Record.Device);
+    public static RefusedUpload Of(BulkWriteRejection<Entry> refused) =>
+        new("entry", refused.Reason, refused.Record.DataSource, refused.Record.App, refused.Record.Device);
 
-    public static RefusedUpload Of(BulkWriteRejection<Activity> refused) => new(
-        "activity", refused.Record, refused.Reason, refused.Record.Id, refused.Record.DataSource, refused.Record.EnteredBy, null);
+    public static RefusedUpload Of(BulkWriteRejection<DeviceStatus> refused, string? source) =>
+        new("device status", refused.Reason, source, null, refused.Record.Device);
 
-    public static RefusedUpload Of(BulkWriteRejection<Profile> refused) => new(
-        "profile", refused.Record, refused.Reason, refused.Record.Id, refused.Record.DataSource, refused.Record.EnteredBy, null);
+    public static RefusedUpload Of(BulkWriteRejection<Activity> refused) =>
+        new("activity", refused.Reason, refused.Record.DataSource, refused.Record.EnteredBy, null);
 
-    public static RefusedUpload Of(BulkWriteRejection<Food> refused) => new(
-        "food", refused.Record, refused.Reason, refused.Record.Id, refused.Record.DataSource, null, null);
+    public static RefusedUpload Of(BulkWriteRejection<Profile> refused) =>
+        new("profile", refused.Reason, refused.Record.DataSource, refused.Record.EnteredBy, null);
+
+    public static RefusedUpload Of(BulkWriteRejection<Food> refused) =>
+        new("food", refused.Reason, refused.Record.DataSource, null, null);
+
+    public static RefusedUpload Of(BulkWriteRejection<ConnectorFoodEntryImport> refused) =>
+        new("food entry", refused.Reason, refused.Record.ConnectorSource, null, null);
+
+    public static RefusedUpload Of(BulkWriteRejection<SystemEvent> refused, string source) =>
+        new("system event", refused.Reason, source, null, null);
 
     private static string? TooLong(string field, string? text, int length) =>
         text?.Length > length ? $"The {field} is longer than Nocturne can store ({length} characters)" : null;

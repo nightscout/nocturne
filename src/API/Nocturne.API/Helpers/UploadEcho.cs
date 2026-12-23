@@ -4,17 +4,18 @@ using Nocturne.Core.Contracts.V4.Repositories;
 
 namespace Nocturne.API.Helpers;
 
-/// <summary>The v1 reply to a bulk write that refused a record: <see cref="TreatmentEcho"/> for every other collection.</summary>
+/// <summary>The reply to a bulk write that refused a record: <see cref="TreatmentEcho"/> for every other collection.</summary>
 public static class UploadEcho
 {
     /// <summary>
-    /// The written records, with each refused one put back at its position as submitted and carrying
-    /// <see cref="TreatmentEcho.RefusalMember"/>. A record left out of <paramref name="written"/> for another reason
-    /// moves the ones after it up.
+    /// The written records as <paramref name="serve"/> gives them, by default as v1 serves them, with each refused one
+    /// put back as submitted, carrying <see cref="TreatmentEcho.RefusalMember"/>. It stands at its submitted position
+    /// when the write answers the other records in submission order and leaves none out, which the v1 activity write
+    /// does not promise.
     /// </summary>
-    public static object[] InSubmittedOrder<T>(BulkWrite<T> written) where T : class
+    public static object[] InSubmittedOrder<T>(BulkWrite<T> written, Func<T, object>? serve = null) where T : class
     {
-        var echo = new List<object>(written);
+        List<object> echo = [.. serve is null ? written : written.Select(serve)];
         foreach (var refused in written.Rejected.OrderBy(r => r.Index))
             echo.Insert(Math.Min(refused.Index, echo.Count), Refused(refused.Record, refused.Reason));
 

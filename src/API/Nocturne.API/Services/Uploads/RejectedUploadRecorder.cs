@@ -58,7 +58,7 @@ public sealed class RejectedUploadRecorder(
     public Task RecordAsync(IReadOnlyList<RefusedUpload> refused, CancellationToken ct = default)
     {
         var seenAt = clock.GetUtcNow().UtcDateTime;
-        return KeepAsync(refused.Select(upload => ToUpload(upload, seenAt)));
+        return KeepAsync(refused.Distinct().Select(upload => ToUpload(upload, seenAt)));
     }
 
     private async Task KeepAsync(IEnumerable<RejectedUpload> uploads)
@@ -107,35 +107,20 @@ public sealed class RejectedUploadRecorder(
 
     private static RejectedUpload ToUpload(RefusedUpload refused, DateTime seenAt)
     {
-        var (payload, bytes) = Bounded(NodeOf(refused.Record));
+        const string noPayload = "{}";
         return new RejectedUpload
         {
             RecordType = refused.RecordType,
-            Identity = Hash(refused.Id is { Length: > 0 } id ? "id:" + id : "payload:" + payload),
-            Payload = payload,
-            PayloadBytes = bytes,
+            Identity = Hash(JsonSerializer.Serialize(
+                new[] { refused.Reason, refused.Origin, refused.App, refused.Device }.Select(Clean))),
+            Payload = noPayload,
+            PayloadBytes = noPayload.Length,
             Reason = refused.Reason,
             Origin = Clean(refused.Origin) is { Length: > 0 } origin ? origin : "api",
             App = Clean(refused.App),
             Device = Clean(refused.Device),
             LastSeenAt = seenAt,
         };
-    }
-
-    /// <summary>
-    /// <paramref name="record"/> as JSON that jsonb can hold, or an empty object when an extension field holds an
-    /// escape for an unpaired surrogate, which cannot be written again.
-    /// </summary>
-    private static JsonNode? NodeOf(object record)
-    {
-        try
-        {
-            return Cleaned(JsonSerializer.SerializeToNode(record, record.GetType(), PayloadOptions));
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or JsonException or ArgumentException)
-        {
-            return new JsonObject();
-        }
     }
 
     /// <returns>The payload to keep, and the size in bytes of the record before it was bounded.</returns>
@@ -153,11 +138,6 @@ public sealed class RejectedUploadRecorder(
             treatment.AdditionalProperties = received;
         }
 
-        return Bounded(node);
-    }
-
-    private static (string Payload, int Bytes) Bounded(JsonNode? node)
-    {
         var whole = node?.ToJsonString() ?? "null";
         var bytes = Encoding.UTF8.GetByteCount(whole);
 

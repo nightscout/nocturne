@@ -4,7 +4,7 @@ using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.V4;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
-using Nocturne.Core.Constants;
+using Nocturne.API.Services.Uploads;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Connectors;
@@ -16,6 +16,7 @@ using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.Repositories;
@@ -33,6 +34,7 @@ namespace Nocturne.API.Services.ConnectorPublishing;
 internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPublisher
 {
     private readonly IProfileWriteService _profileWriteService;
+    private readonly IRejectedUploadRecorder? _rejected;
     private readonly IFoodService _foodService;
     private readonly IConnectorFoodEntryService _connectorFoodEntryService;
     private readonly IActivityService _activityService;
@@ -72,9 +74,11 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         IAuditContext auditContext,
         PublishSkipTally skips,
         IDocumentProcessingService processing,
-        ILogger<MetadataPublisher> logger)
+        ILogger<MetadataPublisher> logger,
+        IRejectedUploadRecorder? rejected = null)
         : base(auditContext, skips, tenantAccessor, processing, logger)
     {
+        _rejected = rejected;
         _profileActivations = profileActivations ?? throw new ArgumentNullException(nameof(profileActivations));
         _profileActivationWriter = profileActivationWriter ?? throw new ArgumentNullException(nameof(profileActivationWriter));
         _basalSchedules = basalSchedules ?? throw new ArgumentNullException(nameof(basalSchedules));
@@ -192,9 +196,12 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         try
         {
             var subject = await ResolveNotificationSubjectAsync(source, cancellationToken);
+            var (storable, refused) = UnstorableText.Split(entryList, UnstorableText.ReasonFor);
+            await UnstorableText.RecordAsync(refused, UnstorableText.Of, _rejected);
+            RecordRefused(refused.Count);
             using (PushSystemAudit())
             {
-                return await _connectorFoodEntryService.ImportAsync(subject, entryList, cancellationToken);
+                return await _connectorFoodEntryService.ImportAsync(subject, storable, cancellationToken);
             }
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
@@ -469,8 +476,9 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         Purify(systemEventList);
         try
         {
-            var storable = systemEventList.Where(e => e.OriginalId is not { Length: > ColumnLengths.SystemEvent.OriginalId }).ToList();
-            RecordRefused(systemEventList.Count - storable.Count);
+            var (storable, refused) = UnstorableText.Split(systemEventList, UnstorableText.ReasonFor);
+            await UnstorableText.RecordAsync(refused, r => UnstorableText.Of(r, source), _rejected);
+            RecordRefused(refused.Count);
             await _systemEventRepository.BulkUpsertAsync(storable, cancellationToken);
             return true;
         }

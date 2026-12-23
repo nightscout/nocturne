@@ -139,6 +139,24 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
     }
 
     [Fact]
+    public async Task A_find_by_the_whole_long_device_name_matches_the_activities_that_hold_it_cut_and_whole()
+    {
+        var device = Long('d', 300);
+        await PostAsync("/api/v1/activity", new object[]
+        {
+            new { type = "hr-bpm", timeStamp = MillsAt(10), bpm = 70, device },
+            new { type = "hr-bpm", timeStamp = MillsAt(9), bpm = 71, device = "watch" },
+            new { type = "Exercise", created_at = At(8), duration = 10, device },
+        });
+
+        var listed = JsonDocument.Parse(await AuthenticatedClient.GetStringAsync($"/api/v1/activity?count=10&find[device]={device}"));
+        var counted = JsonDocument.Parse(await AuthenticatedClient.GetStringAsync($"/api/v1/count/activity/where?find[device]={device}"));
+
+        listed.RootElement.EnumerateArray().Select(a => a.GetProperty("device").GetString()).Should().BeEquivalentTo([device[..255], device]);
+        counted.RootElement[0].GetProperty("count").GetInt64().Should().Be(2);
+    }
+
+    [Fact]
     public async Task Deleting_statuses_by_the_whole_long_device_name_deletes_only_its_own()
     {
         var device = Long('d', 300);
@@ -362,12 +380,13 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
     {
         for (var sent = 0; sent < 2; sent++)
         {
-            var response = await AuthenticatedClient.PostAsJsonAsync($"/api/v1/{collection}", new[] { refused, good });
+            var response = await AuthenticatedClient.PostAsJsonAsync($"/api/v1/{collection}", new[] { refused, good, refused });
             var body = await response.Content.ReadAsStringAsync();
             response.StatusCode.Should().Be(HttpStatusCode.OK, body);
             var echo = JsonDocument.Parse(body).RootElement;
-            echo.GetArrayLength().Should().Be(2);
-            echo[0].GetProperty("nocturneError").GetString().Should().StartWith($"The {field} is longer than");
+            echo.GetArrayLength().Should().Be(3);
+            foreach (var at in new[] { 0, 2 })
+                echo[at].GetProperty("nocturneError").GetString().Should().StartWith($"The {field} is longer than");
             echo[1].TryGetProperty("nocturneError", out _).Should().BeFalse();
         }
 
@@ -376,7 +395,8 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
 
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         var kept = await db.RejectedUploads.SingleAsync();
-        (kept.RecordType, kept.Occurrences).Should().Be((recordType, 3));
+        (kept.RecordType, kept.Occurrences, kept.Payload).Should().Be(
+            (recordType, 3, "{}"), "who reads the list need not be allowed to read the record");
         (collection switch
         {
             "entries" => await db.Set<SensorGlucoseEntity>().CountAsync() + await db.Set<MeterGlucoseEntity>().CountAsync(),
@@ -419,6 +439,7 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync());
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         (await db.Set<TherapySettingsEntity>().Select(t => t.Units).ToListAsync()).Should().Equal("mg/dl");
+        (await db.RejectedUploads.SingleAsync()).RecordType.Should().Be("profile", "the owner is told of a refused edit too");
     }
 
     [Fact]
@@ -442,5 +463,64 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
         var stored = await db.Set<TherapySettingsEntity>().SingleAsync();
         (stored.StartDate, stored.Timestamp).Should().Be(
             ("2026-12-09T21:00:00.000Z", new DateTime(2026, 12, 9, 21, 0, 0, DateTimeKind.Utc)));
+    }
+
+    [Fact]
+    public async Task Refused_records_with_one_cause_are_one_rejected_upload()
+    {
+        for (var i = 0; i < 3; i++)
+            await PostAsync("/api/v1/entries", new[]
+            {
+                new { _id = $"65f0000000000000000000b{i}", type = "sgv", sgv = 120, date = MillsAt(10 + i), data_source = Long('s', 300) },
+            });
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.RejectedUploads.SingleAsync()).Occurrences.Should().Be(3);
+    }
+
+    public static TheoryData<string, object[], int> V3Arrays => new()
+    {
+        { "entries/bulk", [new { _id = GoodId, type = "sgv", sgv = 125, date = MillsAt(5) }, new { _id = Long('i', 300), type = "sgv", sgv = 120, date = MillsAt(10) }], 1 },
+        { "devicestatus", [new { _id = GoodId, device = "rig", app = "app", date = MillsAt(5), uploader = new { battery = 71 } }, new { _id = Long('i', 300), device = "rig", app = "app", date = MillsAt(10), uploader = new { battery = 70 } }], 1 },
+        { "food", [new { type = "food", name = "Oats", date = MillsAt(5) }, new { type = "food", name = "Rice", date = MillsAt(5), data_source = Long('s', 51) }], 1 },
+        { "profile", [ProfileDocument(GoodId), ProfileDocument(OtherId, units: Long('u', 11))], 1 },
+    };
+
+    [Theory]
+    [MemberData(nameof(V3Arrays))]
+    public async Task A_v3_array_names_the_reason_beside_the_document_it_refused(string path, object[] documents, int refusedAt)
+    {
+        var response = await AuthenticatedClient.PostAsJsonAsync($"/api/v3/{path}", documents);
+
+        var body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.Created, body);
+        var root = JsonDocument.Parse(body).RootElement;
+        var echo = root.ValueKind == JsonValueKind.Array ? root : root.GetProperty("result");
+        echo.EnumerateArray().Select(e => e.TryGetProperty("nocturneError", out _))
+            .Should().Equal(Enumerable.Range(0, documents.Length).Select(i => i == refusedAt));
+    }
+
+    [Fact]
+    public async Task A_stored_reading_sent_again_under_a_long_id_is_not_refused()
+    {
+        await PostAsync("/api/v1/entries", new[] { new { _id = GoodId, type = "sgv", sgv = 120, date = MillsAt(10), device = "phone" } });
+
+        var response = await AuthenticatedClient.PostAsJsonAsync("/api/v1/entries",
+            new[] { new { _id = Long('i', 300), type = "sgv", sgv = 120, date = MillsAt(10), device = "phone" } });
+
+        (await response.Content.ReadAsStringAsync()).Should().NotContain("nocturneError");
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Set<SensorGlucoseEntity>().CountAsync()).Should().Be(1);
+        (await db.RejectedUploads.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_status_that_stores_nothing_under_its_long_id_is_not_refused()
+    {
+        await PostAsync("/api/v1/devicestatus",
+            new[] { new { _id = Long('i', 300), device = "rig", created_at = At(10), xdripjs = new { state = 6 } } });
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.RejectedUploads.CountAsync()).Should().Be(0);
     }
 }

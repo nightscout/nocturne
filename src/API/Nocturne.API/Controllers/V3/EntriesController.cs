@@ -6,6 +6,7 @@ using Nocturne.API.Authorization;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Filters;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
@@ -296,7 +297,9 @@ public class EntriesController : BaseV3Controller<Entry>
             createdEntries.Count()
         );
 
-        return StatusCode(201, createdEntries.ToV3Responses());
+        return createdEntries.Rejected.Count == 0
+            ? StatusCode(201, createdEntries.ToV3Responses())
+            : StatusCode(201, UploadEcho.InSubmittedOrder(createdEntries, entry => entry.ToV3Response()));
     }
 
     /// <summary>

@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models;
@@ -208,14 +207,6 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             var connectorSource = import.ConnectorSource.Trim();
             var externalEntryId = import.ExternalEntryId.Trim();
             var externalFoodId = import.ExternalFoodId?.Trim() ?? string.Empty;
-
-            if (externalEntryId.Length > ColumnLengths.ConnectorFoodEntry.ExternalEntryId
-                || externalFoodId.Length > ColumnLengths.ConnectorFoodEntry.ExternalFoodId
-                || FoodIdOf(import)?.Length > ColumnLengths.Food.ExternalId)
-            {
-                _logger.LogWarning("Skipping connector food import whose id is longer than its column, from {ConnectorSource}", connectorSource);
-                continue;
-            }
 
             // The lookup below cannot see an entry this batch has added but not saved, so a second
             // import of one key would insert a second row. The first import's values stand, as a

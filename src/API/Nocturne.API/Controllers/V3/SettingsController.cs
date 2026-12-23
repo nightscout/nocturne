@@ -498,13 +498,6 @@ public class SettingsController : BaseV3Controller<Settings>
     /// </summary>
     /// <param name="settings">Settings record to process</param>
     /// <returns>The 400 to answer when the record has no key; null otherwise</returns>
-    /// <summary>The refusal of a document that holds a text <see cref="UnstorableText"/> names, or null.</summary>
-    private ActionResult? UnstorableRefusal(Settings settings)
-    {
-        settings.CreatedAt = RecordTime.FitUploaded(settings.CreatedAt, ColumnLengths.Settings.CreatedAt);
-        return UnstorableText.ReasonFor(settings) is { } reason ? CreateV3ErrorResponse(400, reason) : null;
-    }
-
     private ActionResult? ProcessSettingsForCreation(Settings settings)
     {
         // Legacy API v3 behavior: Settings don't have date fallback fields
@@ -528,6 +521,13 @@ public class SettingsController : BaseV3Controller<Settings>
         // Ensure key is unique-friendly (no spaces, special chars)
         settings.Key = settings.Key.Trim();
         return UnstorableRefusal(settings);
+    }
+
+    /// <summary>The refusal of a document that holds a text <see cref="UnstorableText"/> names, or null.</summary>
+    private ActionResult? UnstorableRefusal(Settings settings)
+    {
+        settings.CreatedAt = RecordTime.FitUploaded(settings.CreatedAt, ColumnLengths.Settings.CreatedAt);
+        return UnstorableText.ReasonFor(settings) is { } reason ? CreateV3ErrorResponse(400, reason) : null;
     }
 
     /// <summary>

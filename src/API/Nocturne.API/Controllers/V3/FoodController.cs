@@ -6,6 +6,7 @@ using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Filters;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
@@ -415,7 +416,7 @@ public class FoodController : BaseV3Controller<Food>
 
         if (foodData.ValueKind == JsonValueKind.Array)
         {
-            return StatusCode(201, createdRecords.ToArray());
+            return StatusCode(201, UploadEcho.InSubmittedOrder(createdRecords));
         }
 
         if (createdRecords.Invalidated is [var invalidated])

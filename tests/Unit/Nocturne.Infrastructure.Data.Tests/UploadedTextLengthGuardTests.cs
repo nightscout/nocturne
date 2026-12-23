@@ -28,8 +28,8 @@ public class UploadedTextLengthGuardTests
     /// <summary>
     /// Identities and texts something reads whole, which are never cut. A legacy upload with a longer one is refused
     /// alone: <c>UnstorableText</c> in the API leaves the record out before the write, and a treatment's write tells
-    /// which record the store refused. A V4 body is capped by its validator. A connector builds them itself, and only
-    /// the paths of <c>UnstorableText</c> check what it built.
+    /// which record the store refused. A v3 array of settings is refused whole. A V4 body is capped by its validator. A
+    /// V4 record a connector builds is not checked, so a longer identity still fails that write.
     /// </summary>
     private static readonly string[] RefusedAlone =
     [

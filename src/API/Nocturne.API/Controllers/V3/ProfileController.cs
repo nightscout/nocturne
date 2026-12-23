@@ -6,6 +6,7 @@ using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Filters;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Legacy;
@@ -257,7 +258,7 @@ public class ProfileController : BaseV3Controller<Profile>
 
         if (profileData.ValueKind == JsonValueKind.Array)
         {
-            return StatusCode(201, createdProfiles.ToArray());
+            return StatusCode(201, UploadEcho.InSubmittedOrder(createdProfiles));
         }
 
         if (createdProfiles.Count == 0)

@@ -222,16 +222,17 @@ public class FoodService : IFoodService
     }
 
     /// <inheritdoc />
-    public async Task ImportFoodAsync(IReadOnlyList<Food> foods, CancellationToken cancellationToken = default)
+    public async Task<int> ImportFoodAsync(IReadOnlyList<Food> foods, CancellationToken cancellationToken = default)
     {
         if (foods.Count == 0)
-            return;
+            return 0;
 
         _documentProcessingService.PurifyDocuments(foods);
 
-        var (storable, _) = await RefuseUnstorableAsync(foods);
+        var (storable, refused) = await RefuseUnstorableAsync(foods);
         if (storable.Count > 0)
             await CreateWithInvalidAsync(storable, announce: false, cancellationToken);
+        return refused.Count;
     }
 
     /// <summary>Leaves out the foods <see cref="UnstorableText"/> refuses and keeps them in the rejected uploads.</summary>
@@ -239,8 +240,7 @@ public class FoodService : IFoodService
         IReadOnlyList<Food> foods)
     {
         var split = UnstorableText.Split(foods, UnstorableText.ReasonFor);
-        if (split.Refused.Count > 0 && _rejected is not null)
-            await _rejected.RecordAsync([.. split.Refused.Select(UnstorableText.Of)], CancellationToken.None);
+        await UnstorableText.RecordAsync(split.Refused, UnstorableText.Of, _rejected);
         return split;
     }
 
@@ -373,7 +373,7 @@ public class FoodService : IFoodService
         // Stryker disable once Statement,String : a debug trace line, not behaviour
         _logger.LogDebug("Updating food record with ID: {Id}", id);
 
-        UnstorableText.ThrowIf(UnstorableText.ReasonFor(food));
+        await UnstorableText.RefuseEditAsync(food, UnstorableText.ReasonFor, UnstorableText.Of, _rejected);
         var updatedFood = await _food.UpdateFoodAsync(id, food, cancellationToken);
 
         if (updatedFood != null)

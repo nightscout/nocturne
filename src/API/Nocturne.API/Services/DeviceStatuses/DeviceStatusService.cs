@@ -91,7 +91,7 @@ internal sealed class DeviceStatusService(
 
         (statuses, var refused) = await RefuseUnstorableAsync(statuses, source);
         var result = await decomposer.DecomposeBatchAsync(statuses, source, WriteOrigin.Backfill, cancellationToken);
-        result.SkippedUnsupported += refused.Count;
+        result.RefusedAlone += refused.Count;
         return result;
     }
 
@@ -99,11 +99,13 @@ internal sealed class DeviceStatusService(
     private async Task<(IReadOnlyList<DeviceStatus> Storable, IReadOnlyList<BulkWriteRejection<DeviceStatus>> Refused)>
         RefuseUnstorableAsync(IReadOnlyList<DeviceStatus> statuses, string? source)
     {
-        var (storable, refused) = UnstorableText.Split(statuses, UnstorableText.ReasonFor);
-        if (refused.Count > 0 && rejected is not null)
-            await rejected.RecordAsync([.. refused.Select(r => UnstorableText.Of(r, source))], CancellationToken.None);
+        var (storable, refused) = UnstorableText.Split(statuses, ReasonFor);
+        await UnstorableText.RecordAsync(refused, r => UnstorableText.Of(r, source), rejected);
         return (storable, refused);
     }
+
+    private string? ReasonFor(DeviceStatus status) =>
+        decomposer.HasLegacyKeyedSnapshot(status) ? UnstorableText.ReasonFor(status) : null;
 
     public Task<IReadOnlyList<(DateTime At, Guid Id)>> ImportSeededDeviceStatusesAsync(
         IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken cancellationToken = default)
@@ -145,9 +147,11 @@ internal sealed class DeviceStatusService(
     public async Task<DeviceStatus?> ReplaceDeviceStatusAsync(
         string id, DeviceStatus status, CancellationToken cancellationToken = default)
     {
-        UnstorableText.ThrowIf(UnstorableText.ReasonFor(status));
-        if (await store.GetByIdAsync(id, cancellationToken) is not { Id: { } storedId }
-            || await decomposer.ReplaceAsync(storedId, status, WriteOrigin.Live, cancellationToken) is null)
+        if (await store.GetByIdAsync(id, cancellationToken) is not { Id: { } storedId })
+            return null;
+
+        await UnstorableText.RefuseEditAsync(status, ReasonFor, r => UnstorableText.Of(r, null), rejected);
+        if (await decomposer.ReplaceAsync(storedId, status, WriteOrigin.Live, cancellationToken) is null)
             return null;
 
         var updated = await store.GetByIdAsync(status.Id!, cancellationToken) ?? status;

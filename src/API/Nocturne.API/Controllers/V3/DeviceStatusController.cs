@@ -7,6 +7,7 @@ using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Filters;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Legacy;
@@ -241,7 +242,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
             return CreatedAtAction(
                 nameof(GetDeviceStatusById),
                 new { id = projectedResults.First().Id },
-                new V3Envelope<object> { Result = projectedResults.Select(ToDocument).ToList() }
+                new V3Envelope<object> { Result = UploadEcho.InSubmittedOrder(projectedResults, ToDocument) }
             );
         }
 
