@@ -77,7 +77,7 @@ public class RecoveryCodeService : IRecoveryCodeService
             : null;
 
     /// <inheritdoc />
-    public async Task<bool> VerifyAndConsumeAsync(Guid? subjectId, string code, Func<CancellationToken, Task>? withSpend = null)
+    public async Task<bool> VerifyAndConsumeAsync(Guid? subjectId, string code, Func<Guid, Task<bool>>? spend = null)
     {
         var live = await _codes.GetLiveAsync(subjectId ?? Guid.Empty, CancellationToken.None);
 
@@ -96,12 +96,14 @@ public class RecoveryCodeService : IRecoveryCodeService
             }
         }
 
-        if (matchedId is null)
+        if (matchedId is not { } verified)
         {
             return false;
         }
 
-        return await _codes.TryConsumeAsync(matchedId.Value, DateTime.UtcNow, CancellationToken.None, withSpend);
+        return spend is null
+            ? await _codes.TryConsumeAsync(verified, DateTime.UtcNow, CancellationToken.None)
+            : await spend(verified);
     }
 
     /// <inheritdoc />

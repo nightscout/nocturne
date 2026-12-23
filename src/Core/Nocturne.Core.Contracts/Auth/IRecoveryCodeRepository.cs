@@ -19,12 +19,7 @@ public interface IRecoveryCodeRepository
     /// Uses code <paramref name="codeId"/> at <paramref name="now"/>, in one statement conditioned
     /// on it still being live, so two requests presenting the same code cannot both succeed.
     /// </summary>
-    /// <remarks>
-    /// <paramref name="withSpend"/> runs inside the use's transaction, once the code is claimed: when it
-    /// throws, the code stays live. It runs again when a transient failure repeats the transaction, and
-    /// what it writes through other contexts commits on its own, so it must be safe to repeat.
-    /// </remarks>
-    Task<bool> TryConsumeAsync(Guid codeId, DateTime now, CancellationToken ct, Func<CancellationToken, Task>? withSpend = null);
+    Task<bool> TryConsumeAsync(Guid codeId, DateTime now, CancellationToken ct);
 
     /// <summary>Invalidates the subject's live codes at <paramref name="now"/> and returns how many.</summary>
     Task<int> InvalidateLiveAsync(Guid subjectId, DateTime now, CancellationToken ct);

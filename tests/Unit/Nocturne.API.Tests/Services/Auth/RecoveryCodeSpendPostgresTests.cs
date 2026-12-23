@@ -13,6 +13,7 @@ using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 
@@ -76,13 +77,11 @@ public class RecoveryCodeSpendPostgresTests(RecoveryCodeSpendPostgresTests.Datab
     }
 
     /// <summary>
-    /// The controller with the member's own codes spent on <paramref name="codes"/>, an issued code claimed on
-    /// <paramref name="claim"/>, the session started on <paramref name="session"/> and the trusted devices of
-    /// <paramref name="devices"/>.
+    /// The controller with an issued code claimed on <paramref name="claim"/>, the session stored on
+    /// <paramref name="session"/> and the trusted devices of <paramref name="devices"/>.
     /// </summary>
     private PasskeyController Controller(
         Member member,
-        INocturneDbContextFactory? codes = null,
         INocturneDbContextFactory? claim = null,
         INocturneDbContextFactory? session = null,
         ITrustedDeviceService? devices = null)
@@ -97,7 +96,7 @@ public class RecoveryCodeSpendPostgresTests(RecoveryCodeSpendPostgresTests.Datab
                 Mock.Of<IAuthAuditService>()),
             PasskeyEnrolments.NotReached(),
             devices ?? Mock.Of<ITrustedDeviceService>(),
-            Codes(codes ?? contexts),
+            Codes(contexts),
             new RecoverySession(
                 session ?? contexts, LoginCodes(), tenantMembers, Options.Create(new OidcOptions()),
                 Mock.Of<IPendingIdentityLinkRepository>(), NullLogger<RecoverySession>.Instance),
@@ -170,24 +169,64 @@ public class RecoveryCodeSpendPostgresTests(RecoveryCodeSpendPostgresTests.Datab
     }
 
     [Theory]
-    [InlineData(TransactionFault.BeforeCommit, 2)]
-    [InlineData(TransactionFault.AfterCommit, 1)]
-    public async Task A_spend_whose_commit_reports_failure_spends_one_code_and_hands_over_a_live_session(
-        TransactionFault at, int sessionsStarted)
+    [InlineData(TransactionFault.SaveChanges)]
+    [InlineData(TransactionFault.BeforeCommit)]
+    public async Task A_members_own_code_stays_live_when_the_session_cannot_be_stored(TransactionFault at)
     {
         var member = await SeedMemberAsync();
         var fault = new FirstTransactionFault(at);
-        var devices = new Mock<ITrustedDeviceService>();
-        var controller = Controller(member, codes: Contexts(member.Tenant, fault), devices: devices.Object);
+        var controller = Controller(member, session: Failing(member.Tenant, fault));
+
+        var verifying = () => VerifyAsync(controller, member);
+
+        await verifying.Should().ThrowAsync<TransientFault>();
+        fault.Fired.Should().BeTrue();
+        (await LiveCodesAsync(member)).Should().Be(member.Codes.Count);
+        SessionCookies(controller).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(TransactionFault.BeforeCommit)]
+    [InlineData(TransactionFault.AfterCommit)]
+    public async Task A_spend_whose_commit_reports_failure_spends_one_code_and_hands_over_a_live_session(TransactionFault at)
+    {
+        var member = await SeedMemberAsync();
+        var fault = new FirstTransactionFault(at);
+        var controller = Controller(member, session: Contexts(member.Tenant, fault));
 
         (await VerifyAsync(controller, member)).Result.Should().BeOfType<OkObjectResult>();
 
         fault.Fired.Should().BeTrue();
         (await LiveCodesAsync(member)).Should().Be(member.Codes.Count - 1);
-        devices.Verify(d => d.RevokeAllAsync(member.Subject, It.IsAny<CancellationToken>()), Times.Exactly(sessionsStarted));
+        (await IsLiveSessionAsync(member, controller)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Of_two_presentations_of_one_code_at_once_one_gets_a_session_that_stays_live()
+    {
+        var member = await SeedMemberAsync();
+        PasskeyController? other = null;
+        var beforeTheSpend = new BeforeStatement(
+            BeforeStatement.UpdateOf("recovery_codes"), 1,
+            async () =>
+            {
+                other = Controller(member);
+                (await VerifyAsync(other, member)).Result.Should().BeOfType<OkObjectResult>();
+            });
+        var late = Controller(member, session: Contexts(member.Tenant, beforeTheSpend));
+
+        (await VerifyAsync(late, member)).Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
+
+        SessionCookies(late).Should().Be(0);
+        (await IsLiveSessionAsync(member, other!)).Should().BeTrue();
+        (await LiveCodesAsync(member)).Should().Be(member.Codes.Count - 1);
+    }
+
+    private async Task<bool> IsLiveSessionAsync(Member member, PasskeyController controller)
+    {
         var code = controller.Response.Headers.SetCookie.Single()!.Split(';')[0][(RecoverySession.CookieName.Length + 1)..];
         await using var db = await Contexts(member.Tenant).CreateAsync(Ct);
-        (await LoginCodes().FindLiveAsync(db, code, [LoginCodePurpose.RecoverySession])).Should().NotBeNull();
+        return await LoginCodes().FindLiveAsync(db, code, [LoginCodePurpose.RecoverySession]) is not null;
     }
 
     private async Task<string> EmailedLinkAsync(Member member)

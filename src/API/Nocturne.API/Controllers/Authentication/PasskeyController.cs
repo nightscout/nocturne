@@ -23,6 +23,7 @@ using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Repositories;
 
 namespace Nocturne.API.Controllers.Authentication;
 
@@ -583,9 +584,9 @@ public class PasskeyController : ControllerBase
     /// Verify a recovery code and issue a restricted recovery session
     /// </summary>
     /// <remarks>
-    /// As in <see cref="RecoveryModeRedeem"/>, the session is started inside the spend, so a failure
-    /// before the member can be handed a session leaves the code unspent. The devices it stopped
-    /// trusting stay untrusted, which costs them one authenticator code each.
+    /// The session is stored in the commit that spends the code, so a failure before the member can be
+    /// handed a session leaves the code unspent. The devices it stopped trusting stay untrusted, which
+    /// costs each of them one authenticator code.
     /// </remarks>
     [HttpPost("recovery/verify")]
     [AllowAnonymous]
@@ -610,8 +611,16 @@ public class PasskeyController : ControllerBase
 
         // Unknown usernames go through the same verification; see IRecoveryCodeService.VerifyAndConsumeAsync.
         string? session = null;
+        var remaining = 0;
         var verified = await _recoveryCodeService.VerifyAndConsumeAsync(
-            subject?.Id, request.Code, async _ => session = await StartRecoveryAsync(subject!.Id));
+            subject?.Id, request.Code,
+            async codeId =>
+            {
+                // Counted before the spend, so no read can fail once the code is gone.
+                remaining = await _recoveryCodeService.GetRemainingCountAsync(subject!.Id) - 1;
+                session = await SpendOnRecoverySessionAsync(subject.Id, codeId);
+                return session is not null;
+            });
         if (!verified)
         {
             await _auditService.LogAsync(AuthAuditEventType.FailedAuth, subject?.Id, success: false,
@@ -635,18 +644,20 @@ public class PasskeyController : ControllerBase
         return Ok(new RecoveryVerifyResponse
         {
             Success = true,
-            RemainingCodes = await _recoveryCodeService.GetRemainingCountAsync(subjectId),
+            RemainingCodes = remaining,
         });
     }
 
     /// <summary>
-    /// What one of the member's own recovery codes buys: a recovery session, whose code it returns. A
-    /// recovery code is what someone who lost their factors uses, so nothing an earlier sign-in left
-    /// behind may shorten the next one, and every trusted device goes first.
+    /// Spends the member's own recovery code <paramref name="codeId"/> on a recovery session and returns the
+    /// session's code, or null when another request spent the recovery code first. A recovery code is what
+    /// someone who lost their factors uses, so nothing an earlier sign-in left behind may shorten the next
+    /// one, and every trusted device goes before the code does.
     /// </summary>
-    private async Task<string> StartRecoveryAsync(Guid subjectId)
+    private async Task<string?> SpendOnRecoverySessionAsync(Guid subjectId, Guid codeId)
     {
-        var untrusted = await _trustedDevices.RevokeAllAsync(subjectId, HttpContext.RequestAborted);
+        var ct = HttpContext.RequestAborted;
+        var untrusted = await _trustedDevices.RevokeAllAsync(subjectId, ct);
         if (untrusted > 0)
         {
             await _auditService.LogAsync(AuthAuditEventType.DeviceTrustRevoked, subjectId, success: true,
@@ -655,7 +666,10 @@ public class PasskeyController : ControllerBase
                 detailsJson: JsonSerializer.Serialize(new { all = true, count = untrusted, reason = "recovery_code" }));
         }
 
-        return await _recoverySession.IssueAsync(HttpContext, subjectId, HttpContext.RequestAborted);
+        return await _recoverySession.IssueSpendingAsync(
+            HttpContext, subjectId,
+            (unit, token) => new RecoveryCodeRepository(unit).TryConsumeAsync(codeId, _time.GetUtcNow().UtcDateTime, token),
+            ct);
     }
 
     /// <summary>

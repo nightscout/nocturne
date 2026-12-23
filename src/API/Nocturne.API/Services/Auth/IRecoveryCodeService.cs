@@ -43,11 +43,12 @@ public interface IRecoveryCodeService
     /// </summary>
     /// <param name="subjectId">Whose code it is; null when no such account is known.</param>
     /// <param name="code">The code as it was typed.</param>
-    /// <param name="withSpend">
-    /// What the code buys, run only for a code that verified and before it is spent for good: when it
-    /// throws, the code stays live (<see cref="IRecoveryCodeRepository.TryConsumeAsync"/>).
+    /// <param name="spend">
+    /// Spends the code that verified, given its id, and says whether it did; it runs for no other code. A
+    /// caller that stores what the code buys spends it here with
+    /// <see cref="IRecoveryCodeRepository.TryConsumeAsync"/> in that store's own commit. Null spends it alone.
     /// </param>
-    Task<bool> VerifyAndConsumeAsync(Guid? subjectId, string code, Func<CancellationToken, Task>? withSpend = null);
+    Task<bool> VerifyAndConsumeAsync(Guid? subjectId, string code, Func<Guid, Task<bool>>? spend = null);
 
     /// <summary>
     /// Invalidates every unused code the subject holds, so <see cref="WereCodesResetAsync"/>

@@ -2,14 +2,13 @@ using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
-using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.Infrastructure.Data.Repositories;
 
 /// <summary>
 /// <see cref="IRecoveryCodeRepository"/> over <see cref="NocturneDbContext"/>, one context per call,
-/// or the caller's <see cref="DbUnitOfWork"/> for the invalidation when constructed over one.
+/// or the caller's <see cref="DbUnitOfWork"/> for the consume and the invalidation when constructed over one.
 /// The consume is an <c>ExecuteUpdate</c> whose predicate is the code's liveness, so the row's
 /// lock, not the change tracker, decides which of two presentations of a code spends it.
 /// </summary>
@@ -25,8 +24,8 @@ public class RecoveryCodeRepository : IRecoveryCodeRepository
     }
 
     /// <summary>
-    /// A repository whose invalidation runs on <paramref name="unit"/>, which the caller owns. Called
-    /// inside the work the owner commits, it lands with that work or not at all.
+    /// A repository whose consume and invalidation run on <paramref name="unit"/>, which the caller
+    /// owns. Called inside the work the owner commits, they land with that work or not at all.
     /// </summary>
     public RecoveryCodeRepository(DbUnitOfWork unit)
     {
@@ -34,7 +33,7 @@ public class RecoveryCodeRepository : IRecoveryCodeRepository
     }
 
     private INocturneDbContextFactory Standalone => _contexts ?? throw new InvalidOperationException(
-        "A repository over a unit of work serves only the invalidation of a subject's codes.");
+        "A repository over a unit of work serves only the consume of a code and the invalidation of a subject's codes.");
 
     /// <inheritdoc/>
     public virtual async Task ReplaceAsync(Guid subjectId, IReadOnlyList<string> codeHashes, DateTime now, CancellationToken ct)
@@ -68,24 +67,13 @@ public class RecoveryCodeRepository : IRecoveryCodeRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<bool> TryConsumeAsync(
-        Guid codeId, DateTime now, CancellationToken ct, Func<CancellationToken, Task>? withSpend = null)
+    public virtual async Task<bool> TryConsumeAsync(Guid codeId, DateTime now, CancellationToken ct)
     {
-        await using var db = await Standalone.CreateAsync(ct);
-        return await db.ExecuteInTransactionJudgedByCommitAsync(
-            async token =>
-            {
-                var consumed = await db.RecoveryCodes
-                    .Where(r => r.Id == codeId && r.UsedAt == null && r.InvalidatedAt == null)
-                    .ExecuteUpdateAsync(s => s.SetProperty(r => r.UsedAt, now), token);
-                if (consumed != 1)
-                    return false;
-                if (withSpend is not null)
-                    await withSpend(token);
-                return true;
-            },
-            standsWithoutCheck: consumed => !consumed,
-            ct: ct);
+        await using var lease = await DbContextLease.OpenAsync(_unit, _contexts, ct);
+        var consumed = await lease.Context.RecoveryCodes
+            .Where(r => r.Id == codeId && r.UsedAt == null && r.InvalidatedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.UsedAt, now), ct);
+        return consumed == 1;
     }
 
     /// <inheritdoc/>

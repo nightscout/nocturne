@@ -10,6 +10,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Helpers;
 using Nocturne.API.Multitenancy;
@@ -829,6 +830,7 @@ public class PasskeyServiceTests
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         using var provider = RegisteredProvider();
         var passkeys = new Mock<IPasskeyCredentialRepository>();
+        passkeys.Setup(p => p.GetCredentialIdsAsync(_subjectId, It.IsAny<CancellationToken>())).ReturnsAsync([]);
         passkeys.Setup(p => p.CreateAsync(It.IsAny<NewPasskeyCredential>(), It.IsAny<CancellationToken>(), It.IsAny<Guid?>()))
             .ThrowsAsync(new DbUpdateException("refused", new PostgresException("refused", "ERROR", "ERROR", sqlState)));
         var service = RegisteredService(provider, passkeys: passkeys.Object);

@@ -56,6 +56,22 @@ public sealed class RecoverySession(
         return issued.Code;
     }
 
+    /// <summary>
+    /// <see cref="IssueAsync"/> for a session bought with a code that <paramref name="spend"/> spends on the
+    /// session's own unit, first: one commit spends the code and stores the session, or neither
+    /// (<see cref="ILoginCodeService.IssueJudgedAsync"/>). Null when it answers false.
+    /// </summary>
+    public async Task<string?> IssueSpendingAsync(
+        HttpContext http, Guid subjectId, Func<DbUnitOfWork, CancellationToken, Task<bool>> spend, CancellationToken ct)
+    {
+        await using var unit = await DbUnitOfWork.OpenAsync(contexts, ct);
+        var issued = await loginCodes.IssueJudgedAsync(
+            unit.Context, subjectId, LoginCodePurpose.RecoverySession, token => spend(unit, token),
+            http.GetClientAddress(), http.Request.Headers.UserAgent.ToString(),
+            AuthAuditActor.From(http.GetAuthContext()), ct);
+        return issued?.Code;
+    }
+
     /// <summary>Hands the session <paramref name="code"/> names to the caller in its cookie.</summary>
     public void Present(HttpContext http, string code)
     {
