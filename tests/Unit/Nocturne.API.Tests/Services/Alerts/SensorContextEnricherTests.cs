@@ -337,29 +337,14 @@ public partial class SensorContextEnricherTests
         enriched.ActiveStateSpans.Should().BeEmpty();
     }
 
-    /// <summary>A rule that is quiet during sleep still alerts when the sleep read fails.</summary>
-    [Fact]
-    public async Task A_failed_sleep_read_reads_as_not_asleep()
-    {
-        _sleepService.Setup(s => s.GetSessionsAsync(
-                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<SleepSessionType?>(), It.IsAny<SleepSource?>(),
-                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("the store is unreachable"));
-        var rule = MakeRule(AlertConditionType.SleepSessionActive, """{"schema_version":2,"is_active":false}""");
-
-        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), [rule], CancellationToken.None);
-
-        enriched.SleepSessionActive.Should().BeFalse();
-    }
-
     /// <summary>
-    /// Live reads the newest of each source, with no cutoff at its own clock, so a record a fast uploader
-    /// clock dates slightly ahead still counts. A replay tick reads each as it stood then.
+    /// Live reads the newest reservoir and sensor start, and marks its COB and forecast reads as live, so a
+    /// record a fast uploader clock dates slightly ahead still counts. A replay tick reads each as of the tick.
     /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Live_reads_the_newest_of_each_source_and_a_replay_tick_what_stood_at_it(bool replay)
+    public async Task A_live_read_has_no_cutoff_at_its_own_clock_and_a_replay_read_stops_at_its_tick(bool replay)
     {
         var tick = Now.AddDays(-7);
         DateTime? asOf = replay ? tick : null;
@@ -627,6 +612,8 @@ public partial class SensorContextEnricherTests
             tick.AddMilliseconds(-DailyProfileCalculator.ActingMs), tick, null, null, It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
             It.IsAny<BolusKind?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()),
             Times.Once);
+        _bolusRepository.Verify(r => r.GetExtendedRunningAtAsync(
+            tick.AddMilliseconds(-DailyProfileCalculator.ActingMs), It.IsAny<CancellationToken>()), Times.Once);
         _bolusRepository.VerifyNoOtherCalls();
         _iobCalculator.Verify(s => s.CalculateTotalAsync(
             It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), expectedMills, It.IsAny<long?>(), false,

@@ -189,25 +189,36 @@ public class AlertSweepJobWallClockTests
         fixture.InstancesCreated.Should().Be(1);
     }
 
+    /// <summary>
+    /// A connector backfills a reading with a value behind an unchanged newest one: the next run reads it,
+    /// so the signal is not lost as long as it was.
+    /// </summary>
     [NativeFact]
-    public async Task The_lookback_for_a_usable_reading_runs_once_per_newest_reading()
+    public async Task A_usable_reading_backfilled_behind_the_newest_one_is_read_by_the_next_run()
+    {
+        var fixture = new Fixture(AlertConditionType.SignalLoss, SignalLoss15);
+        fixture.Readings.Add(new SensorGlucose { Timestamp = T0, Mgdl = 110 });
+        fixture.Readings.Add(new SensorGlucose { Timestamp = T0.AddMinutes(12), Mgdl = 0 });
+        await fixture.SweepAt(T0.AddMinutes(13));
+
+        fixture.Readings.Add(new SensorGlucose { Timestamp = T0.AddMinutes(10), Mgdl = 115 });
+        await fixture.SweepAt(T0.AddMinutes(16));
+
+        fixture.InstancesCreated.Should().Be(0, "the last reading with a value is six minutes old");
+    }
+
+    [NativeFact]
+    public async Task A_run_looks_back_for_a_usable_reading_once()
     {
         var fixture = new Fixture(AlertConditionType.SignalLoss, SignalLoss15);
         fixture.Readings.Add(new SensorGlucose { Timestamp = T0, Mgdl = 110 });
         fixture.Readings.Add(new SensorGlucose { Timestamp = T0.AddMinutes(5), Mgdl = 0 });
-        fixture.LastReadingAt = T0.AddMinutes(5);
+        fixture.AutoResolving.Add(new AutoResolveExcursionSnapshot(Guid.NewGuid(), Tenant, fixture.Rules[0]));
 
         await fixture.SweepAt(T0.AddMinutes(6));
-        await fixture.SweepAt(T0.AddMinutes(6.5));
-        await fixture.SweepAt(T0.AddMinutes(7));
-        fixture.Canonical.Verify(
-            c => c.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
 
-        fixture.Readings.Add(new SensorGlucose { Timestamp = T0.AddMinutes(10), Mgdl = 0 });
-        await fixture.SweepAt(T0.AddMinutes(15.5));
         fixture.Canonical.Verify(
-            c => c.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
-        fixture.InstancesCreated.Should().Be(1, "the last usable reading is still the one at T0");
+            c => c.GetLatestUsableAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [NativeFact]
@@ -725,6 +736,90 @@ public class AlertSweepJobWallClockTests
     }
 
     /// <summary>
+    /// The sweep read the site change before a write removed it, and reaches the rule after the write's
+    /// evaluation decided it from the older one, which is due sooner.
+    /// </summary>
+    [NativeFact]
+    public async Task A_sweep_that_read_before_a_write_records_nothing_over_the_writes_evaluation()
+    {
+        var fixture = new Fixture(AlertConditionType.SiteAge, """{"schema_version": 2, "operator": ">", "minutes": 4320}""")
+        {
+            LastReadingAt = T0,
+            LastSiteChangeAt = T0,
+        };
+        fixture.AfterEnriching.Enqueue(() =>
+        {
+            fixture.LastSiteChangeAt = T0.AddDays(-2);
+            return fixture.WriteAt(T0.AddMinutes(1), ContextFactWrites.DeviceAges);
+        });
+
+        await fixture.SweepAt(T0.AddMinutes(1));
+
+        fixture.Evaluations.Should().Be(1, "only the write's evaluation decided the rule");
+        fixture.LastContext!.LastSiteChangeAt.Should().Be(T0.AddDays(-2));
+        (await fixture.TrackerRepo.GetTrackerStateAsync(RuleId))!.NextChangeAt.Should().BeCloseTo(T0.AddDays(1), TimeSpan.FromMinutes(1));
+
+        await fixture.SweepAt(T0.AddDays(1).AddMinutes(1));
+        fixture.InstancesCreated.Should().Be(1, "a later run evaluates the rule as usual");
+    }
+
+    /// <summary>The run's place in the read order is before its rules and its reading, not only its facts.</summary>
+    [NativeFact]
+    public async Task A_sweep_yields_to_a_write_that_landed_after_it_selected_its_reading()
+    {
+        var fixture = new Fixture(AlertConditionType.SignalLoss, SignalLoss15) { LastReadingAt = T0 };
+        var written = false;
+        fixture.ClockNotice
+            .Setup(n => n.ReportReadingAsync(It.IsAny<AlertReadingSelection>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Returns(async () =>
+            {
+                if (written) return;
+                written = true;
+                fixture.LastReadingAt = T0.AddMinutes(1);
+                await fixture.WriteAt(T0.AddMinutes(1), ContextFactWrites.Glucose);
+            });
+
+        await fixture.SweepAt(T0.AddMinutes(1));
+
+        written.Should().BeTrue();
+        fixture.Evaluations.Should().Be(1, "only the write's evaluation decided the rule");
+        fixture.LastContext!.LatestTimestamp.Should().Be(T0.AddMinutes(1));
+    }
+
+    /// <summary>
+    /// The sweep's auto-resolve pass read the site change a write then removed: closing on it would end
+    /// an alert the write's evaluation just kept open.
+    /// </summary>
+    [NativeTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_sweep_auto_resolves_only_a_rule_no_later_evaluation_decided(bool written)
+    {
+        const string newSite = """{"schema_version": 2, "type": "site_age", "site_age": {"operator": "<", "minutes": 60}}""";
+        var fixture = new Fixture(AlertConditionType.SiteAge, """{"schema_version": 2, "operator": ">", "minutes": 4320}""")
+        {
+            LastReadingAt = T0,
+            LastSiteChangeAt = T0.AddDays(-4),
+        };
+        await fixture.SetAutoResolve(newSite);
+        await fixture.SweepAt(T0.AddMinutes(1));
+        fixture.InstancesCreated.Should().Be(1);
+
+        fixture.AutoResolving.Add(new AutoResolveExcursionSnapshot(
+            (await fixture.TrackerRepo.GetTrackerStateAsync(RuleId))!.ActiveExcursionId!.Value, Tenant, fixture.Rules[0]));
+        // The rule waits for its next change, so the run's only enrichment is the auto-resolve pass's.
+        fixture.LastSiteChangeAt = T0.AddMinutes(1);
+        fixture.AfterEnriching.Enqueue(() =>
+        {
+            fixture.LastSiteChangeAt = T0.AddDays(-4);
+            return written ? fixture.WriteAt(T0.AddMinutes(2), ContextFactWrites.DeviceAges) : Task.CompletedTask;
+        });
+        await fixture.SweepAt(T0.AddMinutes(2));
+
+        fixture.Closed.Should().HaveCount(written ? 0 : 1);
+    }
+
+    /// <summary>
     /// An anchor moved later, by a new site change or a re-pick of the later copy, is evaluated when it
     /// is announced and records the later bound, so the bound first recorded opens nothing.
     /// </summary>
@@ -1136,6 +1231,12 @@ public class AlertSweepJobWallClockTests
         /// <summary>The context the last evaluation of <see cref="RuleId"/> read.</summary>
         public SensorContext? LastContext => _engine.LastContext;
 
+        /// <summary>
+        /// Runs after an enrichment has read its facts and before the pass it was for goes on, one per
+        /// enrichment, in order; null for one that nothing happens after.
+        /// </summary>
+        public Queue<Func<Task>?> AfterEnriching { get; } = [];
+
         public Task SweepAt(DateTime at)
         {
             Time.SetUtcNow(at);
@@ -1149,13 +1250,14 @@ public class AlertSweepJobWallClockTests
             LastReadingAt = at;
             var context = new TenantContext(Tenant, "slug", "Slug", true, IsDemo: false);
             await using var scope = TenantJobScope.Open(_services, context, "reading");
+            var readAt = scope.ServiceProvider.GetRequiredService<AlertRuleDecisions>().BeginRead().Sequence;
             var reading = new SensorGlucose { Timestamp = at, CreatedAt = at, Mgdl = LatestMgdl ?? 120 };
             var trend = await ReadingTrend.ForAsync(reading, Canonical.Object, CancellationToken.None);
             var rules = await scope.ServiceProvider.GetRequiredService<IAlertRepository>()
                 .GetEnabledRulesAsync(CancellationToken.None);
             await scope.ServiceProvider.GetRequiredService<IAlertOrchestrator>().EvaluateRulesAsync(
                 rules, rules.Select(r => r.Id).ToHashSet(), CanonicalAlertEvaluator.ContextFor(reading, trend),
-                CancellationToken.None);
+                readAt, runsAgain: false, CancellationToken.None);
         }
 
         /// <summary>A committed write at <paramref name="at"/> that moved <paramref name="facts"/>, evaluated as its record-changed event is.</summary>
@@ -1181,6 +1283,14 @@ public class AlertSweepJobWallClockTests
         {
             Rules[0] = Rules[0] with { OnUnknown = onUnknown };
             (await TrackerRepo.GetRuleAsync(RuleId))!.OnUnknown = onUnknown;
+        }
+
+        /// <summary>Turns the rule under test's auto-resolve on, in its snapshot and its stored row.</summary>
+        public async Task SetAutoResolve(string tree)
+        {
+            Rules[0] = Rules[0] with { AutoResolveEnabled = true, AutoResolveParams = tree };
+            var row = (await TrackerRepo.GetRuleAsync(RuleId))!;
+            (row.AutoResolveEnabled, row.AutoResolveParams) = (true, tree);
         }
 
         /// <summary>The sweep as a new process runs it, with only what is stored.</summary>
@@ -1266,10 +1376,7 @@ public class AlertSweepJobWallClockTests
                     Readings.Where(r => r.Timestamp <= notAfter).MaxBy(r => r.Timestamp) is { } bounded
                         ? Stored(bounded)
                         : null);
-            canonical
-                .Setup(x => x.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((DateTime since, CancellationToken _) =>
-                    Readings.Where(r => r.Timestamp >= since).OrderByDescending(r => r.Timestamp).Select(Stored).ToList());
+            canonical.LooksBackOver(() => Readings.Select(Stored));
             canonical
                 .Setup(x => x.GetStreamPredecessorAsync(It.IsAny<SensorGlucose>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((SensorGlucose reading, DateTime since, CancellationToken _) => Readings
@@ -1294,8 +1401,9 @@ public class AlertSweepJobWallClockTests
             enricher
                 .Setup(x => x.EnrichAsync(
                     It.IsAny<SensorContext>(), It.IsAny<IEnumerable<AlertRuleSnapshot>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((SensorContext c, IEnumerable<AlertRuleSnapshot> _, CancellationToken _) =>
-                    c with
+                .Returns(async (SensorContext c, IEnumerable<AlertRuleSnapshot> _, CancellationToken _) =>
+                {
+                    var read = c with
                     {
                         ActiveAlerts = ActiveAlerts,
                         LastApsCycleAt = LastApsCycleAt,
@@ -1304,7 +1412,11 @@ public class AlertSweepJobWallClockTests
                         LastSensorStartAt = LastSensorStartAt,
                         LastBolusAt = LastBolusAt,
                         SensorState = ReportedSensorState ?? c.SensorState,
-                    });
+                    };
+                    if (AfterEnriching.TryDequeue(out var next) && next is not null)
+                        await next();
+                    return read;
+                });
             services.AddSingleton(enricher.Object);
 
             var resolution = new Mock<IExcursionResolutionHandler>();

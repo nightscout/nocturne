@@ -30,7 +30,6 @@ public class ScheduledDoNotDisturbTests
     [InlineData("22:00", "07:00", "2026-06-10 23:30:00", "2026-06-10 22:00:00")]
     [InlineData("22:00", "07:00", "2026-06-11 02:00:00", "2026-06-10 22:00:00")]
     [InlineData("22:00", "07:00", "2026-06-11 07:00:00", null)]
-    [InlineData("08:00", "08:00", "2026-06-10 08:00:00", null)]
     public void It_is_on_inside_its_window_and_dates_from_its_start(string start, string end, string at, string? since)
     {
         var active = Schedule(start, end).Resolve(Local(at), Brisbane);

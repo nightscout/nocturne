@@ -1,4 +1,5 @@
 <script lang="ts">
+  import BasalScheduleNote from "#lib/components/reports/BasalScheduleNote.svelte";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { a1cFigureUnit, a1cLabel, formatA1cFigure } from "#lib/utils/a1c-formatting.js";
   import {
@@ -254,6 +255,7 @@
               Bolus total: manual {(insulinStats?.manualBolus ?? 0).toFixed(1)} U / automatic
               {(insulinStats?.automaticBolus ?? 0).toFixed(1)} U
             </p>
+            <BasalScheduleNote hours={insulinStats?.basalScheduleMissingHours} />
           </div>
 
           <Separator />

@@ -170,7 +170,7 @@ internal sealed class ReservoirEstimationService(
         var recent = await tempBasals.GetAsync(
             from: now - HighestRateWindow, to: now, device: null, source: null,
             limit: RecordFetchLimit, offset: 0, descending: false, ct: ct);
-        var highest = recent.Max(t => t.Rate);
+        var highest = recent.Max(t => t.DeliveredRate());
         return highest is > 0 ? highest.Value.ToDecimal() : null;
     }
 

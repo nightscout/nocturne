@@ -105,7 +105,8 @@ public class AlertSweepJobRunTests
 
         orchestrator.Verify(o => o.EvaluateRulesAsync(
             It.Is<IReadOnlyList<AlertRuleSnapshot>>(rules => rules.SequenceEqual(new[] { blind })),
-            It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<long>(), It.IsAny<bool>(),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

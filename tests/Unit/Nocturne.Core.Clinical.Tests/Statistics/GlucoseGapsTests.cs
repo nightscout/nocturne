@@ -111,4 +111,19 @@ public class GlucoseGapsTests
         GlucoseGaps.Mark(readings, Reading(28)).Starts[0].Should().BeFalse();
         GlucoseGaps.Mark(readings).Starts[0].Should().BeFalse();
     }
+
+    [Fact]
+    public void OnlyAGapAsLongAsABucketStartsARunInAThinnedSeries()
+    {
+        var readings = Series(0, 5, 10, 30, 35, 40, 100, 105, 110);
+        var runs = GlucoseGaps.Mark(readings);
+        StartIndexes(runs).Should().Equal(3, 6);
+
+        int[] StartsAt(double bucketMinutes) =>
+            [.. GlucoseGaps.StartsAcrossBuckets(readings, runs, (long)(bucketMinutes * 60000)).Select((s, i) => (s, i)).Where(p => p.s).Select(p => p.i)];
+
+        StartsAt(20).Should().Equal(3, 6);
+        StartsAt(21).Should().Equal(6);
+        StartsAt(61).Should().BeEmpty();
+    }
 }

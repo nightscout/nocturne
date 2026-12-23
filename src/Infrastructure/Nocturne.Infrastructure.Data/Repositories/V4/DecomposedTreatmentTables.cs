@@ -25,25 +25,26 @@ public static class DecomposedTreatmentTables
 {
     public static IReadOnlyList<DecomposedTreatmentTable> All { get; } =
     [
-        Table<Bolus, BolusEntity>(db => db.Boluses, ObservationWindow.InWindow, BolusMapper.ToEntity),
-        Table<TempBasal, TempBasalEntity>(db => db.TempBasals, ObservationWindow.InWindow, TempBasalMapper.ToEntity),
-        Table<CarbIntake, CarbIntakeEntity>(db => db.CarbIntakes, ObservationWindow.InWindow, CarbIntakeMapper.ToEntity),
-        Table<BGCheck, BGCheckEntity>(db => db.BGChecks, ObservationWindow.InWindow, BGCheckMapper.ToEntity),
-        Table<Note, NoteEntity>(db => db.Notes, ObservationWindow.InWindow, NoteMapper.ToEntity),
+        Table<Bolus, BolusEntity>(db => db.Boluses, ObservationWindow.InWindow, BolusMapper.ToEntity, BolusMapper.ToDomainModel),
+        Table<TempBasal, TempBasalEntity>(db => db.TempBasals, ObservationWindow.InWindow, TempBasalMapper.ToEntity, TempBasalMapper.ToDomainModel),
+        Table<CarbIntake, CarbIntakeEntity>(db => db.CarbIntakes, ObservationWindow.InWindow, CarbIntakeMapper.ToEntity, CarbIntakeMapper.ToDomainModel),
+        Table<BGCheck, BGCheckEntity>(db => db.BGChecks, ObservationWindow.InWindow, BGCheckMapper.ToEntity, BGCheckMapper.ToDomainModel),
+        Table<Note, NoteEntity>(db => db.Notes, ObservationWindow.InWindow, NoteMapper.ToEntity, NoteMapper.ToDomainModel),
         Table<DeviceEvent, DeviceEventEntity>(
-            db => db.DeviceEvents, ObservationWindow.InWindow, DeviceEventMapper.ToEntity, DeviceEventRepository.PersonsDeleteOfAsync),
-        Table<BolusCalculation, BolusCalculationEntity>(db => db.BolusCalculations, ObservationWindow.InWindow, BolusCalculationMapper.ToEntity),
-        Table<ProfileActivation, ProfileActivationEntity>(db => db.ProfileActivations, ServedInWindow, ProfileActivationMapper.ToEntity),
+            db => db.DeviceEvents, ObservationWindow.InWindow, DeviceEventMapper.ToEntity, DeviceEventMapper.ToDomainModel, DeviceEventRepository.PersonsDeleteOfAsync),
+        Table<BolusCalculation, BolusCalculationEntity>(db => db.BolusCalculations, ObservationWindow.InWindow, BolusCalculationMapper.ToEntity, BolusCalculationMapper.ToDomainModel),
+        Table<ProfileActivation, ProfileActivationEntity>(db => db.ProfileActivations, ServedInWindow, ProfileActivationMapper.ToEntity, ProfileActivationMapper.ToDomainModel),
     ];
 
     private static DecomposedTreatmentTable<TEntity> Table<TModel, TEntity>(
         Func<NocturneDbContext, DbSet<TEntity>> rowsOf,
         Func<IQueryable<TEntity>, DateTime?, DateTime?, IQueryable<TEntity>> inWindow,
         Func<TModel, TEntity> toEntity,
+        Func<TEntity, TModel> toModel,
         Func<NocturneDbContext, IQueryable<TEntity>, CancellationToken, Task<DuplicateDelete>>? personsDelete = null)
         where TModel : IV4Record
         where TEntity : class, IV4TimeSeriesEntity, IAuditable, IUpstreamFingerprinted, IWriteBackSent
-        => new(typeof(TModel), rowsOf, inWindow, record => toEntity((TModel)record), personsDelete);
+        => new(typeof(TModel), rowsOf, inWindow, record => toEntity((TModel)record), row => toModel(row), personsDelete);
 
     /// <summary>
     /// Whether a write under <paramref name="stored"/>'s legacy id is the record the row holds: what a
@@ -66,6 +67,11 @@ public static class DecomposedTreatmentTables
             TreatmentClientId.AllOf(incoming().AdditionalPropertiesJson),
             TreatmentClientId.AllOf(stored.AdditionalPropertiesJson));
 
+    /// <summary>As <see cref="DecomposedTreatmentTable.CopiesTakenWithAsync"/>, for a delete of the treatment spans <paramref name="matched"/>.</summary>
+    public static Task<IReadOnlyList<LinkedCopy>> SpanCopiesTakenWithAsync(
+        NocturneDbContext db, IQueryable<StateSpanEntity> matched, IReadOnlyCollection<Guid> kept, CancellationToken ct) =>
+        db.CopiesTakenWithAsync(matched, SourcedLegacyRows.Spans, kept, ct);
+
     /// <summary>The table whose rows <paramref name="record"/> is stored as.</summary>
     internal static DecomposedTreatmentTable Of(IV4Record record) =>
         All.FirstOrDefault(t => t.Model.IsInstanceOfType(record))
@@ -82,6 +88,12 @@ public static class DecomposedTreatmentTables
 
 /// <summary>A legacy id one of <see cref="DecomposedTreatmentTables"/> stores, and its row's event time.</summary>
 public sealed record StoredLegacyId(string LegacyId, DateTime At);
+
+/// <summary>
+/// A copy a delete takes with the row it matches (<see cref="DecomposedTreatmentTable.CopiesTakenWithAsync"/>), with
+/// the duplicate group it is in and its event time.
+/// </summary>
+public sealed record LinkedCopy(Guid Group, Guid Id, string? LegacyId, DateTime At);
 
 /// <summary>One of <see cref="DecomposedTreatmentTables"/>.</summary>
 public abstract class DecomposedTreatmentTable(Type model)
@@ -109,6 +121,16 @@ public abstract class DecomposedTreatmentTable(Type model)
     public abstract Task<AuditedSoftDeleteResult<Guid>> SoftDeleteAsync(
         NocturneDbContext db, string[] legacyIds, string? source, IAuditContext audit, string scope,
         DuplicateDelete duplicates, IReadOnlyCollection<Guid> kept, CancellationToken ct);
+
+    /// <summary>
+    /// The copies a soft delete of the rows under <paramref name="legacyIds"/>, and of <paramref name="rowIds"/>, takes
+    /// with them when it takes every copy and leaves <paramref name="kept"/>.
+    /// </summary>
+    public abstract Task<IReadOnlyList<LinkedCopy>> CopiesTakenWithAsync(
+        NocturneDbContext db, string[] legacyIds, Guid[] rowIds, IReadOnlyCollection<Guid> kept, CancellationToken ct);
+
+    /// <summary>The records of the rows among <paramref name="ids"/>, deleted ones included, that the clamp the context reads under shows.</summary>
+    public abstract Task<IReadOnlyList<IV4Record>> RecordsAsync(NocturneDbContext db, Guid[] ids, CancellationToken ct);
 
     /// <summary>The live rows under <paramref name="legacyIds"/>, as the clamp the context reads under shows them.</summary>
     internal abstract Task<List<StoredGroupRow>> LiveUnderAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct);
@@ -196,6 +218,7 @@ internal sealed class DecomposedTreatmentTable<T>(
     Func<NocturneDbContext, DbSet<T>> rowsOf,
     Func<IQueryable<T>, DateTime?, DateTime?, IQueryable<T>> inWindow,
     Func<IV4Record, T> toEntity,
+    Func<T, IV4Record> toModel,
     Func<NocturneDbContext, IQueryable<T>, CancellationToken, Task<DuplicateDelete>>? personsDelete) : DecomposedTreatmentTable(model)
     where T : class, IV4TimeSeriesEntity, IAuditable, IUpstreamFingerprinted, IWriteBackSent
 {
@@ -213,14 +236,31 @@ internal sealed class DecomposedTreatmentTable<T>(
             ? only
             : new AuditedSoftDeleteResult<Guid>(
                 deletes.Sum(d => d.Count), [.. deletes.SelectMany(d => d.Entities)], [.. deletes.SelectMany(d => d.Promoted)],
-                [.. deletes.SelectMany(d => d.Reidentified)], [.. deletes.SelectMany(d => d.StreamPromoted)]);
+                [.. deletes.SelectMany(d => d.Reidentified)], [.. deletes.SelectMany(d => d.StreamPromoted)])
+            {
+                Copies = [.. deletes.SelectMany(d => d.Copies)],
+            };
     }
+
+    public override async Task<IReadOnlyList<IV4Record>> RecordsAsync(NocturneDbContext db, Guid[] ids, CancellationToken ct) =>
+        [.. (await db.LookUpPlannedForAsync(
+            ids.Length, token => rowsOf(db).IncludingDeleted().AsNoTracking().Where(e => ids.Contains(e.Id)).ToListAsync(token), ct))
+            .Select(toModel)];
 
     private async Task<DuplicateDelete> CopiesAsync(
         NocturneDbContext db, IQueryable<T> rows, DuplicateDelete duplicates, CancellationToken ct)
         => duplicates == DuplicateDelete.EveryCopy && personsDelete is not null
             ? await personsDelete(db, rows, ct)
             : duplicates;
+
+    public override Task<IReadOnlyList<LinkedCopy>> CopiesTakenWithAsync(
+        NocturneDbContext db, string[] legacyIds, Guid[] rowIds, IReadOnlyCollection<Guid> kept, CancellationToken ct)
+    {
+        var forms = LegacyIdCase.LookupForms(legacyIds);
+        return db.CopiesTakenWithAsync(
+            rowsOf(db).Where(e => (e.LegacyId != null && forms.Contains(e.LegacyId)) || rowIds.Contains(e.Id)),
+            SourcedLegacyRows.Legacy<T>(), kept, ct);
+    }
 
     private IQueryable<T> Under(NocturneDbContext db, string[] legacyIds)
     {

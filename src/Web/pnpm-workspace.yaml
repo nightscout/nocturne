@@ -2,7 +2,14 @@ packages:
   - "packages/*"
   # The catalogues and loaders wuchale writes; the app reaches them as @nocturne/translations.
   - "locales"
-  # The watercolour library, ryceg/water-ui vendored as a git subtree.
+  # The watercolour library, ryceg/water-ui vendored as a squashed git subtree. Not a submodule: git
+  # refuses to remove a worktree that ever initialized one without --force. Its wasm is not committed;
+  # without `pnpm --filter water-ui build:wasm` the artwork shows its baked stills. Change it upstream,
+  # then, from the repository root:
+  #   git subtree pull --prefix=src/Web/vendor/water-ui https://github.com/ryceg/water-ui.git main --squash
+  # The pull finds the last import by the git-subtree-dir commit in the history, so merge the pull
+  # request with a merge commit: a squash merge drops that commit, and the next pull fails or takes a
+  # wrong base. An edit made here reaches a branch upstream only with `git subtree push`.
   - "vendor/water-ui/packages/water-ui"
 
 enableGlobalVirtualStore: true

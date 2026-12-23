@@ -17,6 +17,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 /// <see cref="TenantAlertSettingsRepository"/> over an InMemory store: that the settings write
 /// and the manual toggle commit as one save, announced together after it.
 /// </summary>
+[Trait("Category", "Unit")]
 public class TenantAlertSettingsRepositoryTests
 {
     private static readonly Guid Tenant = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");

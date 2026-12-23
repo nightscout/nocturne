@@ -34,12 +34,21 @@ export function chartSpanStateLabel(state: string): string {
 }
 
 /**
+ * What basal time with no known rate is called. A schedule is never shared, so a public share
+ * cannot say that there is none.
+ */
+export function noBasalScheduleLabel(shared: boolean): string {
+  return shared ? "Basal not known" : "No basal schedule";
+}
+
+/**
  * The glucose chart's words in the viewer's language. Built per call so wuchale reads them in the
  * current locale. A template that opens on a value is extracted only when marked.
  */
-export function glucoseChartLabels(): ChartLabels {
+export function glucoseChartLabels(shared = false): ChartLabels {
   return {
     glucose: "Glucose",
+    forecast: "Forecast",
     bolus: "Bolus",
     carbs: "Carbs",
     iob: "IOB",
@@ -62,6 +71,7 @@ export function glucoseChartLabels(): ChartLabels {
     sleep: "Sleep",
     lastPumpSync: "Last pump sync",
     notReportedByPump: "Not reported by pump",
+    noBasalSchedule: noBasalScheduleLabel(shared),
     fingerstickBg: "Fingerstick BG",
     fluid: "Fluid",
     sensorError: "Sensor error",
@@ -100,5 +110,7 @@ export function glucoseChartLabels(): ChartLabels {
     spanCategory: (category) =>
       isStringEnumMember(StateSpanCategory, category) ? stateSpanCategoryLabel(category) : category,
     spanState: chartSpanStateLabel,
+    // @wc-include
+    spanStateAge: (state, age) => `${state}, ${age}`,
   };
 }

@@ -140,13 +140,32 @@ public class AlertRulesControllerRelayChannelTests
         var listed = (await Create(RuleScopeClass.Low, db).GetRules(CancellationToken.None))
             .Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeAssignableTo<List<AlertRuleResponse>>().Subject;
         listed.Single(r => r.Id == created.Id).LeftOnRelay.Should().BeTrue();
-        (await Create(RuleScopeClass.Low, db, TestRelayGate.Off).ToggleRule(created.Id, CancellationToken.None))
+        (await Create(RuleScopeClass.Low, db, TestRelayGate.Off).SetRuleEnabled(created.Id, new() { Enabled = false }, CancellationToken.None))
             .Result.Should().BeOfType<OkObjectResult>();
 
         var relayed = Create(RuleScopeClass.Low, db);
-        var result = await relayed.ToggleRule(created.Id, CancellationToken.None);
+        var result = await relayed.SetRuleEnabled(created.Id, new() { Enabled = true }, CancellationToken.None);
 
         result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest, detail: RelayChannelRequirements.NonRelayFirstDetail);
+        (await db.AlertRules.AsNoTracking().SingleAsync(r => r.Id == created.Id)).IsEnabled.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_urgent_low_rule_that_is_on_and_left_only_on_the_relay_can_be_set_on_again_or_off(bool enabled)
+    {
+        var options = new DbContextOptionsBuilder<NocturneDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        var db = new NocturneDbContext(options) { TenantId = Tenant };
+        var created = (await Create(RuleScopeClass.Low, db, TestRelayGate.Off)
+                .CreateRule(Rule(AlertRuleSeverity.Critical, Discord()), CancellationToken.None))
+            .Result.Should().BeOfType<CreatedAtActionResult>().Subject.Value.Should().BeOfType<AlertRuleResponse>().Subject;
+
+        var result = await Create(RuleScopeClass.Low, db)
+            .SetRuleEnabled(created.Id, new() { Enabled = enabled }, CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<AlertRuleResponse>().Which.IsEnabled.Should().Be(enabled);
     }
 
     [Fact]

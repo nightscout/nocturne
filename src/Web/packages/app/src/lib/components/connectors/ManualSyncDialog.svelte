@@ -13,6 +13,7 @@
   import { untrack } from "svelte";
   import { plural } from "#lib/utils/plural.js";
   import { syncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
+  import SyncedTotal from "./SyncedTotal.svelte";
 
   interface Props {
     open: boolean;
@@ -80,21 +81,6 @@
     return "all-succeeded";
   });
 </script>
-
-<!--
-  A failed sync is usually a partial one, so this total is the only thing that says how much of the
-  run still landed.
--->
-{#snippet syncedTotal(items: SyncResult["itemsSynced"])}
-  {#if items}
-    <p class="text-xs text-muted-foreground">
-      {plural(
-        Object.values(items).reduce<number>((a, b) => a + (b ?? 0), 0),
-        ["# item synced", "# items synced"]
-      )}
-    </p>
-  {/if}
-{/snippet}
 
 <Dialog.Root bind:open>
   <Dialog.Content class="max-w-2xl max-h-[80vh] overflow-y-auto">
@@ -196,12 +182,16 @@
                           {manualSyncRefusals[connectorId] ?? syncReasonText(result.reason)}
                         </p>
                       {/if}
-                      {@render syncedTotal(result.itemsSynced)}
+                      <SyncedTotal
+                        items={result.itemsSynced}
+                        class="text-xs text-muted-foreground"
+                      />
                       <SkippedRecordsNote
                         deleted={result.itemsSkipped}
                         refused={result.itemsRefused}
                         unreadable={result.itemsUnreadable}
                         dosesUnreadable={result.dosesUnreadable}
+                        unreadableBasalPrograms={result.unreadableBasalPrograms}
                         heldByAnotherSource={result.itemsHeldByAnotherSource}
                         class="text-xs text-muted-foreground"
                       />

@@ -8,8 +8,10 @@ import {
   type MealPeriod,
   type MissingTherapySetting,
 } from "@nocturne/charts";
+import { noBasalScheduleLabel } from "../chart-labels.svelte.js";
 import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { bgLabel, formatCarbDisplay, formatInsulinDisplay, bgText } from "#lib/utils/formatting.js";
+import { chartSpanStateLabel } from "../chart-labels.svelte";
 
 // ===== Types =====
 
@@ -94,7 +96,9 @@ export function createPointInspection(
    * Opens the picker even at a point with only glucose to inspect, because the picker offers more
    * than inspection there (logging an entry at that time).
    */
-  alwaysPick: () => boolean = () => false
+  alwaysPick: () => boolean = () => false,
+  /** The chart is on a public share. */
+  shared: () => boolean = () => false
 ): PointInspection {
   let timestamp = $state<Date | null>(null);
   let glucosePoint = $state<InspectedGlucose | null>(null);
@@ -115,11 +119,17 @@ export function createPointInspection(
 
     if (context.basalRate != null) {
       const rate = context.basalRate ?? 0;
-      const mode = context.pumpMode ?? "Basal";
+      const mode = context.pumpMode ? chartSpanStateLabel(context.pumpMode) : "Basal";
       opts.push({
         type: "delivery",
         label: "Delivery",
         preview: `${mode}, ${rate.toFixed(2)} U/hr`,
+      });
+    } else if (context.basalOrigin === BasalDeliveryOrigin.Unknown) {
+      opts.push({
+        type: "delivery",
+        label: "Delivery",
+        preview: noBasalScheduleLabel(shared()),
       });
     }
 
@@ -170,7 +180,7 @@ export function createPointInspection(
       noInsulinActionTime: iobVal?.value == null && seriesData.noInsulinActionTime(),
       cob: cobVal?.value ?? undefined,
       cobMissingSettings: cobVal?.value == null ? seriesData.cobMissingSettings() : undefined,
-      basalRate: basal?.rate ?? basalDelivery?.rate,
+      basalRate: basal ? basal.rate : basalDelivery?.rate,
       scheduledBasalRate: basal?.scheduledRate,
       basalOrigin: basal?.origin ?? basalDelivery?.origin,
       pumpMode: pumpMode?.state,
@@ -219,7 +229,7 @@ export function createPointInspection(
   function inspectFromTrack(time: Date): void {
     const nearest = finders.findSeriesValue(glucoseData(), time);
     const point = nearest
-      ? { sgv: nearest.sgv, color: nearest.color }
+      ? { sgv: nearest.sgv, color: nearest.color, direction: nearest.direction }
       : { sgv: 0, color: "var(--color-muted)" };
     gatherContext(time, point, nearest?.dataSource);
   }

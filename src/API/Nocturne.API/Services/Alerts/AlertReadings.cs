@@ -1,5 +1,6 @@
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Alerts;
@@ -29,18 +30,38 @@ internal static class AlertReadings
     public static async Task<UsableLookBack> LookBackAsync(
         ICanonicalGlucoseService canonical, SensorGlucose newest, CancellationToken ct)
     {
-        var recent = (await canonical.GetRecentAsync(newest.Timestamp - UsableReadingLookback, ct))
-            .Where(r => r.Timestamp <= newest.Timestamp)
-            .ToList();
-        var usable = recent.Where(HasValue).MaxBy(r => r.Timestamp);
-        var valueless = recent
-            .Where(r => !HasValue(r) && (usable is null || r.Timestamp > usable.Timestamp))
-            .Select(r => r.Timestamp)
-            .DefaultIfEmpty(newest.Timestamp)
-            .Min();
-        var at = usable?.Timestamp ?? (recent.Count > 0 ? recent.Min(r => r.Timestamp) : newest.Timestamp);
-        return new UsableLookBack(usable, at, valueless);
+        var since = newest.Timestamp - UsableReadingLookback;
+        var usable = await canonical.GetLatestUsableAsync(since, newest.Timestamp, ct);
+        var first = await canonical.GetEarliestAsync(usable?.Timestamp ?? since, newest.Timestamp, after: usable, ct);
+        var valueless = first?.Timestamp ?? newest.Timestamp;
+        return new UsableLookBack(usable, usable?.Timestamp ?? valueless, valueless);
     }
+
+    /// <summary>
+    /// What an alert context at any time reads from <paramref name="selected"/>, the reading
+    /// <see cref="SelectAsync"/> selected: it, or with no value in it, what is found behind it. With no
+    /// reading selected the last signal is <paramref name="lastSignalAt"/>.
+    /// </summary>
+    public static async Task<UsableReading> UsableAsync(
+        ICanonicalGlucoseService canonical, SensorGlucose? selected, DateTime? lastSignalAt, CancellationToken ct)
+    {
+        if (selected is null)
+            return new UsableReading(null, lastSignalAt);
+        if (HasValue(selected))
+            return new UsableReading(selected, selected.Timestamp);
+        var back = await LookBackAsync(canonical, selected, ct);
+        return new UsableReading(null, back.At, (selected, back));
+    }
+
+    /// <summary>
+    /// <paramref name="selected"/> when it has a value and is at most
+    /// <see cref="AlertRuleGlucoseFreshness.Default"/> old, the bar for telling a person, or a smart
+    /// snooze, what their glucose is now: an older value would describe somebody who may have moved on.
+    /// </summary>
+    public static SensorGlucose? Fresh(SensorGlucose? selected, DateTime now) =>
+        selected is not null && HasValue(selected) && now - selected.Timestamp <= AlertRuleGlucoseFreshness.Default
+            ? selected
+            : null;
 
     /// <summary>The latest timestamp a reading an alert context reads at <paramref name="now"/> may have.</summary>
     public static DateTime Bound(DateTime now) => now + RustAlertEngine.ClockTolerance();
@@ -70,16 +91,25 @@ internal static class AlertReadings
 /// <summary>
 /// What an alert context reads when its reading has no glucose value: the newest reading before it
 /// that has one, which <c>signal_loss</c> and <c>staleness</c> measure from, and the first reading
-/// with no value after that, when the sensor's <see cref="Nocturne.Core.Models.Alerts.SensorState.NoValue"/>
+/// with no value after that, when the sensor's <see cref="SensorState.NoValue"/>
 /// state began.
 /// </summary>
 /// <param name="Usable">The newest reading with a value within <see cref="AlertReadings.UsableReadingLookback"/>, or null.</param>
 /// <param name="At">
 /// What <see cref="Nocturne.Core.Models.SensorContext.LastReadingAt"/> is: <paramref name="Usable"/>'s
-/// time, or with none the oldest reading looked at, since the outage is at least that old.
+/// time, or with none the oldest reading of the look back, since the outage is at least that old.
 /// </param>
 /// <param name="ValuelessSince">The first reading with no value after <paramref name="Usable"/>.</param>
 internal sealed record UsableLookBack(SensorGlucose? Usable, DateTime At, DateTime ValuelessSince);
+
+/// <summary>What the newest selectable reading gives an alert context (<see cref="AlertReadings.UsableAsync"/>).</summary>
+/// <param name="Reading">The selected reading when it has a glucose value.</param>
+/// <param name="At">What <see cref="Nocturne.Core.Models.SensorContext.LastReadingAt"/> is, or null for a tenant that has had no reading.</param>
+/// <param name="Valueless">The selected reading when it has no glucose value, with what was found behind it.</param>
+internal sealed record UsableReading(
+    SensorGlucose? Reading,
+    DateTime? At,
+    (SensorGlucose Newest, UsableLookBack Back)? Valueless = null);
 
 /// <param name="Selected">The reading the alert context is built from, or null when no reading is selectable.</param>
 /// <param name="Newest">The newest stored reading by timestamp, which differs from <paramref name="Selected"/> only when it was skipped.</param>

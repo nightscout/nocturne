@@ -617,7 +617,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
     [Theory]
     [InlineData("wamid.9", "thread-9")]
     [InlineData(null, null)]
-    public async Task A_late_delivered_report_replaces_an_earlier_failure_and_stores_the_message_ids(
+    public async Task A_late_delivered_report_replaces_an_earlier_failure_and_stores_the_message_ids_it_names(
         string? messageId, string? threadId)
     {
         var deliveryId = await SeedWhatsAppDeliveryAsync("failed", null);

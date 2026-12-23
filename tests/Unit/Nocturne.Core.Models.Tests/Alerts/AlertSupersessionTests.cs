@@ -12,8 +12,10 @@ public class AlertSupersessionTests
     public void A_rule_comes_after_every_rule_above_it_and_the_rest_keep_their_order()
     {
         var (urgent, low, soon, high) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
-        var chain = new AlertSupersession(
-            new Dictionary<Guid, IReadOnlyList<Guid>> { [urgent] = [low], [low] = [soon] }, new HashSet<Guid>());
+        var chain = AlertSupersession.None with
+        {
+            Supersedes = new Dictionary<Guid, IReadOnlyList<Guid>> { [urgent] = [low], [low] = [soon] },
+        };
 
         chain.Order([soon, high, low, urgent], id => id).Should().Equal(high, urgent, low, soon);
     }

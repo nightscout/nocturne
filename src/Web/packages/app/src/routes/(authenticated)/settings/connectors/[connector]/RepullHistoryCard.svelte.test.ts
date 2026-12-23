@@ -3,7 +3,7 @@ import { render } from "vitest-browser-svelte";
 import { page as browser } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { page } from "$app/state";
-import type { SyncResult } from "@nocturne/api-client";
+import { ConnectorSyncReason, type SyncResult } from "@nocturne/api-client";
 
 let sentPayload: unknown;
 let resetImpl: () => Promise<SyncResult>;
@@ -95,6 +95,39 @@ describe("RepullHistoryCard", () => {
     await browser.getByRole("button", { name: "Download history" }).last().click();
 
     await expect.element(browser.getByText("Glucose: 412")).toBeVisible();
+  });
+
+  it("shows how much a re-pull stored before it was cut short", async () => {
+    resetImpl = async () => ({
+      success: false,
+      reason: ConnectorSyncReason.SyncCutShort,
+      itemsSynced: { Glucose: 400, Boluses: 12 },
+    });
+    await renderCard();
+
+    await browser.getByLabelText("Download from").fill("2026-07-01");
+    await browser.getByTestId("repull-history-start").click();
+    await browser.getByRole("button", { name: "Download history" }).last().click();
+
+    await expect.element(browser.getByText("412 items synced")).toBeVisible();
+  });
+
+  it("does not count records as synced when they could not be saved", async () => {
+    resetImpl = async () => ({
+      success: false,
+      reason: ConnectorSyncReason.PublishFailed,
+      itemsSynced: { Glucose: 400, Boluses: 12 },
+    });
+    await renderCard();
+
+    await browser.getByLabelText("Download from").fill("2026-07-01");
+    await browser.getByTestId("repull-history-start").click();
+    await browser.getByRole("button", { name: "Download history" }).last().click();
+
+    await expect
+      .element(browser.getByText("Nocturne could not save the data it fetched. Try again later."))
+      .toBeVisible();
+    await expect.element(browser.getByText("412 items synced")).not.toBeInTheDocument();
   });
 
   it("says how many re-pulled records another source holds", async () => {

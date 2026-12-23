@@ -54,10 +54,7 @@ public class AlertSweepJobAutoResolveTests
         canonical
             .Setup(c => c.GetLatestAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _readings.MaxBy(r => r.Timestamp));
-        canonical
-            .Setup(c => c.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DateTime since, CancellationToken _) =>
-                _readings.Where(r => r.Timestamp >= since).OrderByDescending(r => r.Timestamp).ToList());
+        canonical.LooksBackOver(() => _readings);
 
         var enricher = new Mock<ISensorContextEnricher>();
         enricher

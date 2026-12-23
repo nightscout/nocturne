@@ -568,6 +568,20 @@ public partial class TenantOverviewServiceTests : TenantOverviewDatabases
     }
 
     [Fact]
+    public void ThinToBuckets_marksTheBucketAfterAGap_whicheverReadingOfItIsKept()
+    {
+        var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        SensorGlucose At(double minutes) => new() { Mgdl = 100, Timestamp = start.AddMinutes(minutes) };
+        // One reading a minute, four minutes without one (shorter than a bucket), then twenty.
+        double[] minutes = [0, 1, 2, 3, 4, 8, 9, 10, 11, 31, 32, 33];
+
+        var points = TenantOverviewService.ThinToBuckets(minutes.Select(At).Reverse());
+
+        points.Select(p => ((p.Timestamp - start).TotalMinutes, p.StartsRun))
+            .Should().Equal((4, false), (9, false), (11, false), (33, true));
+    }
+
+    [Fact]
     public async Task GetOverview_recentReadings_askForTheLastThreeHoursAndAreEmptyWithNone()
     {
         var subjectId = Guid.NewGuid();
@@ -689,17 +703,22 @@ public partial class TenantOverviewServiceTests : TenantOverviewDatabases
         var subjectId = Guid.NewGuid();
         var options = NewOptions();
         SeedMembership(options, subjectId, "with", [Scope.GlucoseRead, Scope.DevicesRead]);
-        var snapshotAt = DateTime.UtcNow.AddMinutes(-4);
+        var uploadedAt = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 240).UtcDateTime;
+        var pumpReadAt = uploadedAt.AddHours(-20);
         var fakes = new Fakes();
         fakes.Default = new TenantData
         {
-            Pump = new PumpSnapshot { Reservoir = 87.5, BatteryPercent = 60, Timestamp = snapshotAt },
+            Pump = new PumpSnapshot
+            {
+                Reservoir = 87.5, BatteryPercent = 60, Timestamp = uploadedAt,
+                Clock = pumpReadAt.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'"),
+            },
         };
 
         var service = NewService(options, fakes: fakes);
         var item = (await service.GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty))
             .Tenants.Single();
-        item.Devices.Should().Be(new TenantOverviewDevices(87.5, 60, snapshotAt));
+        item.Devices.Should().Be(new TenantOverviewDevices(87.5, 60, pumpReadAt));
 
         fakes.Default = new TenantData();
         item = (await service.GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty))

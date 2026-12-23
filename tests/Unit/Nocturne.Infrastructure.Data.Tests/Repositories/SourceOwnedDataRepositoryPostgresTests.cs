@@ -445,8 +445,44 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         (await repository.LatestTreatmentTimestampAsync("nobody", CancellationToken.None)).Should().BeNull();
     }
 
+    [Fact]
+    public async Task ASourceHasStatsWhenEitherHandleOfALiveRowOfTheTenantNamesIt()
+    {
+        var tenant = await InsertTenantAsync();
+        var other = await InsertTenantAsync();
+        var now = DateTime.UtcNow;
+        await using (var db = Context(tenant))
+        {
+            db.Boluses.Add(new BolusEntity { Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = "by-source", DataSource = "by-source", Timestamp = now, Insulin = 1 });
+            db.Boluses.Add(new BolusEntity { Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = "deleted", DataSource = "deleted", Timestamp = now, Insulin = 1, DeletedAt = now });
+            db.SensorGlucose.Add(new SensorGlucoseEntity { Id = Guid.CreateVersion7(), TenantId = tenant, DataSource = "relay", Device = "by-device", Timestamp = now, Mgdl = 100 });
+            db.StateSpans.Add(new StateSpanEntity { Id = Guid.CreateVersion7(), TenantId = tenant, Source = "by-span", Category = "PumpMode", State = "Automatic", StartTimestamp = now });
+            db.HeartRates.Add(new HeartRateEntity { Id = Guid.CreateVersion7(), TenantId = tenant, DataSource = "uncounted", Timestamp = now, Bpm = 60 });
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = Context(other))
+        {
+            db.Boluses.Add(new BolusEntity { Id = Guid.CreateVersion7(), TenantId = other, LegacyId = "elsewhere", DataSource = "elsewhere", Timestamp = now, Insulin = 1 });
+            await db.SaveChangesAsync();
+        }
+
+        string[] asked = ["by-source", "by-device", "by-span", "deleted", "uncounted", "elsewhere", "nobody"];
+        var repository = Repository(tenant);
+
+        (await repository.SourcesWithStatsAsync(asked, CancellationToken.None))
+            .Should().BeEquivalentTo("by-source", "by-device", "by-span");
+        foreach (var source in asked)
+        {
+            var stats = await repository.StatsBySourceAsync(source, now.AddHours(-24), CancellationToken.None);
+            stats.Any(s => s.Count > 0).Should().Be(source.StartsWith("by-", StringComparison.Ordinal), source);
+        }
+
+        (await repository.SourcesWithStatsAsync([], CancellationToken.None)).Should().BeEmpty();
+    }
+
     /// <summary>
-    /// Rows of <c>boluses</c> and <c>sensor_glucose</c> whose handles <paramref name="handles"/> picks, then
+    /// Rows of <c>boluses</c>, <c>sensor_glucose</c> and <c>state_spans</c> whose handles <paramref name="handles"/> picks, then
     /// an ANALYZE so the planner sizes them from real statistics.
     /// </summary>
     private async Task SeedBulkAsync(Guid tenant, int count, Func<int, (string? DataSource, string Device)> handles)
@@ -467,6 +503,11 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
                     Id = Guid.CreateVersion7(), TenantId = tenant, DataSource = dataSource, Device = device,
                     Timestamp = now.AddMinutes(-i), Mgdl = 100,
                 });
+                db.StateSpans.Add(new StateSpanEntity
+                {
+                    Id = Guid.CreateVersion7(), TenantId = tenant, Source = dataSource ?? device,
+                    Category = "PumpMode", State = "Automatic", StartTimestamp = now.AddMinutes(-i),
+                });
             }
 
             await db.SaveChangesAsync();
@@ -474,7 +515,7 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
 
         await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
         await conn.OpenAsync();
-        await using var analyze = new NpgsqlCommand("ANALYZE boluses, sensor_glucose", conn);
+        await using var analyze = new NpgsqlCommand("ANALYZE boluses, sensor_glucose, state_spans", conn);
         await analyze.ExecuteNonQueryAsync();
     }
 
@@ -531,6 +572,7 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
 
         foreach (var source in sources)
         {
+            await repository.SourcesWithStatsAsync([source, "nobody-else"], CancellationToken.None);
             await repository.StatsBySourceAsync(source, DateTime.UtcNow.AddHours(-24), CancellationToken.None);
             await repository.LatestTreatmentTimestampAsync(source, CancellationToken.None);
             await repository.OldestTreatmentTimestampAsync(source, CancellationToken.None);
@@ -549,7 +591,8 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
             var plan = (string)(await explain.ExecuteScalarAsync())!;
 
             ScansOf(JsonNode.Parse(plan)![0]!["Plan"]!)
-                .Where(scan => (string)scan["Relation Name"]! is "boluses" or "sensor_glucose")
+                .Where(scan => (string)scan["Relation Name"]! is "boluses" or "sensor_glucose"
+                    || (string)scan["Relation Name"]! is "state_spans" && sql.Contains("unnest("))
                 .Should().OnlyContain(scan => BoundBySource(scan),
                     "a read of a table with statistics is a range of an index on its source handles, not of the tenant's rows:\n{0}\n{1}",
                     sql, plan);
@@ -561,11 +604,12 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         (node["Relation Name"] is null ? [] : new[] { node })
             .Concat(node["Plans"]?.AsArray().SelectMany(child => ScansOf(child!)) ?? []);
 
-    /// <summary>Whether a scan reads only rows an index condition on a source handle bounds.</summary>
+    /// <summary>Whether a scan reads only rows an index condition on the tenant and a source handle bounds.</summary>
     private static bool BoundBySource(JsonNode node) => (string)node["Node Type"]! switch
     {
         "Index Scan" or "Index Only Scan" or "Bitmap Index Scan" =>
-            node["Index Cond"]?.GetValue<string>() is { } cond && (cond.Contains("source") || cond.Contains("device")),
+            node["Index Cond"]?.GetValue<string>() is { } cond && cond.Contains("tenant_id")
+                && (cond.Contains("source") || cond.Contains("device")),
         "BitmapAnd" => node["Plans"]!.AsArray().Any(child => BoundBySource(child!)),
         "BitmapOr" => node["Plans"]!.AsArray().All(child => BoundBySource(child!)),
         "Bitmap Heap Scan" => BoundBySource(node["Plans"]![0]!),

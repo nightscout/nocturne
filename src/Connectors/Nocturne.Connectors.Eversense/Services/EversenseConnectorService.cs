@@ -95,10 +95,8 @@ public class EversenseConnectorService
             {
                 // Token acquisition or the API call failed (already tracked). Surface as unhealthy
                 // so the failure is visible rather than looking like a successful empty sync.
-                result.Success = false;
-                result.Reason = ConnectorSyncReason.FetchFailed;
-                result.Errors.Add(
-                    "Could not reach Eversense. Nocturne will try again at the next sync.");
+                RecordFetchFailure(
+                    result, "Could not reach Eversense. Nocturne will try again at the next sync.", RequestFailure);
                 return result;
             }
 

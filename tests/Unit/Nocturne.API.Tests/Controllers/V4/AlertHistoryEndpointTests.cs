@@ -349,6 +349,27 @@ public class AlertHistoryEndpointTests
     }
 
     [Fact]
+    public async Task GetAlertHistory_Timeline_NamesTheRuleThatSilencedTheAlarm()
+    {
+        var excursionId = await SeedEndedExcursionAsync(DateTime.UtcNow.AddMinutes(-1));
+        await using (var db = new NocturneDbContext(_options) { TenantId = _tenantId })
+        {
+            var silenced = Event(_tenantId, excursionId, AlertExcursionEventKind.Superseded, T0, AlertActorKind.System, null);
+            silenced.SupersededBy = "Urgent low";
+            db.AlertExcursionEvents.AddRange(
+                silenced,
+                Event(_tenantId, excursionId, AlertExcursionEventKind.SupersessionEnded, T0.AddMinutes(9), AlertActorKind.System, null));
+            await db.SaveChangesAsync();
+        }
+
+        var item = Body(await CreateController().GetAlertHistory(ct: CancellationToken.None)).Items.Single();
+
+        item.Timeline.Select(e => (e.Kind, e.At, e.ActorKind, e.ActorName, e.SupersededBy)).Should().Equal(
+            (AlertTimelineEntryKind.Superseded, T0, AlertActorKind.System, (string?)null, "Urgent low"),
+            (AlertTimelineEntryKind.SupersessionEnded, T0.AddMinutes(9), AlertActorKind.System, null, null));
+    }
+
+    [Fact]
     public async Task GetAlertHistory_Timeline_ReadsEachExcursionsOwnEntries()
     {
         var first = await SeedEndedExcursionAsync(DateTime.UtcNow.AddMinutes(-2));

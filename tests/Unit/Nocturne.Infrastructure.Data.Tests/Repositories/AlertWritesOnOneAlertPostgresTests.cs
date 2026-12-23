@@ -90,8 +90,8 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
                     SnoozedUntil = quiet == Before.Snoozed ? Quieted : null,
                     SnoozeCount = quiet == Before.Snoozed ? 1 : 0,
                     SuppressionReason = "dnd:all",
-                    RenotifyCount = quiet == Before.Acknowledged ? 3 : 0,
-                    RenotifyLevel = quiet == Before.Acknowledged ? 2 : 0,
+                    RenotifyCount = quiet is Before.Acknowledged or Before.Muted ? 3 : 0,
+                    RenotifyLevel = quiet is Before.Acknowledged or Before.Muted ? 2 : 0,
                 });
             if (instance)
                 db.AlertDeliveries.Add(new AlertDeliveryEntity
@@ -153,18 +153,18 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
         switch (write)
         {
             case Write.EndSnoozeAndSend:
-                return await alerts.EndLapsedSnoozeAsync(instance, Quieted, null, Now, level: 1, Now, ct) == QuietEnd.EndedHoldingOpening;
+                return await alerts.EndLapsedSnoozeAsync(instance, Quieted, null, Now, level: 1, Now, null, ct) == QuietEnd.EndedHoldingOpening;
             case Write.EndSnoozeQuietly:
-                return await alerts.EndLapsedSnoozeAsync(instance, Quieted, null, null, level: 0, null, ct) == QuietEnd.Ended;
+                return await alerts.EndLapsedSnoozeAsync(instance, Quieted, null, null, level: 0, null, null, ct) == QuietEnd.Ended;
             case Write.ExtendSnooze:
                 return await alerts.ExtendLapsedSnoozeAsync(instance, Quieted, Now.AddMinutes(10), 2, Now, ct);
             case Write.Snooze:
                 return await alerts.RecordSnoozesAsync(
                     [new SnoozeClaim(instance, null, 0, Now.AddMinutes(30), 1)], AlertActor.System("test"), Now, ct);
             case Write.Silence:
-                return await alerts.SilenceExcursionAsync(excursion, Now, ct);
+                return await alerts.SilenceExcursionAsync(excursion, new(Now, null), ct);
             case Write.Release:
-                return await alerts.EndSilenceAsync(excursion, Quieted, null, Now, level: 1, Now, ct) == QuietEnd.EndedHoldingOpening;
+                return await alerts.EndSilenceAsync(excursion, Quieted, Now, null, Now, level: 1, Now, null, ct) == QuietEnd.EndedHoldingOpening;
             case Write.Repeat:
                 return await alerts.RecordRepeatAsync(
                     new(excursion, rule, instance, "", null, null, 0, null, null, 0), count: 1, level: 1, Now, Now, ct) == QuietEnd.EndedHoldingOpening;
@@ -250,9 +250,10 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
 
     /// <summary>A gap ends what was answered before it; the snooze on the timeline is not an answer.</summary>
     [Theory]
-    [InlineData(Write.EndAcknowledgement, Before.Acknowledged)]
-    [InlineData(Write.EndMutes, Before.Muted)]
-    public async Task An_answer_that_a_gap_ends_is_gone_and_its_escalation_starts_over(Write write, Before before)
+    [InlineData(Write.EndAcknowledgement, Before.Acknowledged, 0, 0)]
+    [InlineData(Write.EndMutes, Before.Muted, 3, 2)]
+    public async Task An_answer_that_a_gap_ends_is_gone_and_only_an_acknowledged_alerts_escalation_starts_over(
+        Write write, Before before, int count, int level)
     {
         var seeded = await SeedAsync(before);
 
@@ -262,7 +263,7 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
         var excursion = seeded.Subject.Excursion;
         var instance = await db.AlertInstances.SingleAsync(i => i.Id == seeded.Subject.Instance);
         (instance.Status, instance.RenotifyCount, instance.RenotifyLevel, instance.RenotifiedAt)
-            .Should().Be(("triggered", 0, 0, (DateTime?)Now));
+            .Should().Be(("triggered", count, level, (DateTime?)Now));
         (await db.AlertExcursionMutes.AnyAsync(m => m.AlertExcursionId == excursion)).Should().BeFalse();
         (await db.AlertExcursionEvents.Where(e => e.AlertExcursionId == excursion).ToDictionaryAsync(e => e.Kind, e => e.EndedAt))
             .Should().BeEquivalentTo(new Dictionary<AlertExcursionEventKind, DateTime?>
@@ -435,7 +436,7 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
         superseded.Should().HaveCount(3).And.ContainSingle(c => c.ExcursionId == seeded.Opening.Excursion && c.InstanceId == null);
     }
 
-    /// <summary>A release sends at the level the repeats reached, so the people of that level hear it too.</summary>
+    /// <summary>The engine reads the level of a release from this count.</summary>
     [Fact]
     public async Task A_supersession_candidate_keeps_the_repeats_it_had_counted()
     {
@@ -510,15 +511,17 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
     /// clock put back dates it ahead. A mute made inside the gap was made knowing of it, and stands.
     /// </summary>
     [Theory]
-    [InlineData(-20, -10, new[] { -20, -15 })]
-    [InlineData(-5, -30, new[] { -20, -15, -5 })]
-    public async Task A_gap_ends_the_mutes_made_before_it_and_the_one_it_read(int readMinutes, int boundMinutes, int[] ended)
+    [InlineData(new[] { -20, -15, -5 }, -10, new[] { -20, -15 })]
+    [InlineData(new[] { 20 }, -30, new[] { 20 })]
+    public async Task A_gap_ends_the_mutes_made_before_it_and_the_one_it_read(int[] mutes, int boundMinutes, int[] ended)
     {
         var seeded = await SeedAsync(Before.Sounding);
         var excursion = seeded.Subject.Excursion;
         await using (var db = Context(seeded.Tenant))
         {
-            foreach (var minutes in new[] { -15, -5 })
+            await db.AlertExcursionMutes.Where(m => m.AlertExcursionId == excursion).ExecuteDeleteAsync();
+            await db.AlertExcursionEvents.Where(e => e.AlertExcursionId == excursion).ExecuteDeleteAsync();
+            foreach (var minutes in mutes)
             {
                 var member = Guid.CreateVersion7();
                 var mute = Guid.CreateVersion7();
@@ -536,13 +539,13 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
         }
 
         await new AlertTrackerRepository(Contexts(seeded.Tenant)).ExecuteInTransactionAsync((t, token) => t.EndAcknowledgementAsync(
-            excursion, new ExcursionAnswer(Now.AddMinutes(readMinutes), false, null, null, null), Now,
+            excursion, new ExcursionAnswer(Now.AddMinutes(mutes.Min()), false, null, null, null), Now,
             mutedBy: Now.AddMinutes(boundMinutes), renotify: true, Now, token), CancellationToken.None);
 
         int MinutesOf(DateTime at) => (int)(at - Now).TotalMinutes;
         await using var after = Context(seeded.Tenant);
         var standing = await after.AlertExcursionMutes.Where(m => m.AlertExcursionId == excursion).Select(m => m.CreatedAt).ToListAsync();
-        standing.Select(MinutesOf).Should().BeEquivalentTo(new[] { -20, -15, -5 }.Except(ended));
+        standing.Select(MinutesOf).Should().BeEquivalentTo(mutes.Except(ended));
         var events = await after.AlertExcursionEvents
             .Where(e => e.AlertExcursionId == excursion && e.Kind == AlertExcursionEventKind.Muted && e.EndedAt != null)
             .Select(e => e.OccurredAt).ToListAsync();
@@ -604,14 +607,18 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
         await using (var db = Context(seeded.Tenant))
             await db.AlertRules.Where(r => r.Id == seeded.Past.Rule).ExecuteUpdateAsync(s => s.SetProperty(r => r.IsEnabled, false));
 
-        await repository.RecordHeldNoticeAsync(seeded.Subject.Rule, Quieted, Now, CancellationToken.None);
+        var standing = await repository.RecordHeldNoticeAsync(seeded.Subject.Rule, Quieted, Now, CancellationToken.None);
         var ending = await repository.RecordHeldNoticeAsync(seeded.Twin.Rule, Quieted, Now, CancellationToken.None);
         var ofARuleThatIsOff = await repository.RecordHeldNoticeAsync(seeded.Past.Rule, Quieted, Now, CancellationToken.None);
         await repository.EndNoticeAsync(ending!.ExcursionId, Now.AddMinutes(1), CancellationToken.None);
 
         ofARuleThatIsOff.Should().BeNull();
         await using var after = Context(seeded.Tenant);
-        (await after.AlertExcursions.Where(e => e.HeldSince != null && e.EndedAt == Now.AddMinutes(1)).Select(e => e.AlertRuleId).ToListAsync())
-            .Should().Equal(seeded.Twin.Rule);
+        (await after.AlertExcursions.Where(e => e.HeldSince != null).ToDictionaryAsync(e => e.Id, e => (e.AlertRuleId, e.EndedAt)))
+            .Should().BeEquivalentTo(new Dictionary<Guid, (Guid, DateTime?)>
+            {
+                [standing!.ExcursionId] = (seeded.Subject.Rule, AlertExcursionEntity.NoticeStandingEnd),
+                [ending.ExcursionId] = (seeded.Twin.Rule, Now.AddMinutes(1)),
+            });
     }
 }

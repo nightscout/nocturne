@@ -17,6 +17,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 /// <see cref="DndWindowSnapshot.IsActiveAt"/>, the manual toggle's supersede rule, and that a write is
 /// announced after its save only when it changed a window.
 /// </summary>
+[Trait("Category", "Unit")]
 public class DndWindowModuleTests
 {
     private static readonly Guid Tenant = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");

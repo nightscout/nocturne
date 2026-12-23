@@ -115,7 +115,7 @@ public class AlertReplayServicePagingTests
 
     /// <summary>
     /// Backs the glucose repository with an in-memory series that honours the keyset cursor, the
-    /// offset and the row limit exactly as <c>SensorGlucoseRepository</c> does — ordering by
+    /// offset and the row limit exactly as <c>SensorGlucoseRepository</c> does: ordering by
     /// <c>(Timestamp, Id)</c> ascending and seeking strictly past the cursor.
     /// </summary>
     private void SetupSeries(IReadOnlyList<SensorGlucose> all)

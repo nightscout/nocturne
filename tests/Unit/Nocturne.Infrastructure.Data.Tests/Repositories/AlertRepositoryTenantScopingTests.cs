@@ -20,6 +20,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 /// EF InMemory honours the <c>e.TenantId == context.TenantId</c> global filter but has no Row-Level
 /// Security; <c>AlertRepositorySweepIntegrationTests</c> covers the same reads under RLS.
 /// </remarks>
+[Trait("Category", "Unit")]
 public class AlertRepositoryTenantScopingTests
 {
     private static readonly Guid TenantA = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
@@ -235,8 +236,10 @@ public class AlertRepositoryTenantScopingTests
         inHysteresis.Should().BeEquivalentTo([new HysteresisExcursionSnapshot(legacyExcursion, TenantA, legacy.Id, null)]);
     }
 
-    [Fact]
-    public async Task GetTenantAlertContextAsync_FromAScopeWithNoTenant_ReadsTheGivenTenantsPatientName()
+    [Theory]
+    [InlineData(true, "Alex")]
+    [InlineData(false, "Blake")]
+    public async Task GetTenantAlertContextAsync_FromAScopeWithNoTenant_ReadsTheGivenTenants(bool first, string patient)
     {
         var options = NewStore();
         await SeedAsync(options, ctx =>
@@ -248,9 +251,12 @@ public class AlertRepositoryTenantScopingTests
         });
         var repo = Repository(options, scopeTenant: Guid.Empty);
 
-        var context = await repo.GetTenantAlertContextAsync(TenantA, CancellationToken.None);
+        var asked = first ? TenantA : TenantB;
 
-        context!.SubjectName.Should().Be("Alex");
+        var context = await repo.GetTenantAlertContextAsync(asked, CancellationToken.None);
+
+        context!.TenantId.Should().Be(asked);
+        context.SubjectName.Should().Be(patient);
     }
 
     [Theory]
@@ -399,19 +405,4 @@ public class AlertRepositoryTenantScopingTests
     /// <summary>A repository whose scope is resolved to <paramref name="scopeTenant"/>.</summary>
     private static AlertRepository Repository(DbContextOptions<NocturneDbContext> options, Guid scopeTenant) =>
         new(new SuppliedContextFactory(() => new NocturneDbContext(options) { TenantId = scopeTenant }));
-
-    /// <summary>The tenants table has no tenant of its own, so the read names the one it is about.</summary>
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task GetTenantAlertContextAsync_IsTheAskedTenants(bool first)
-    {
-        var options = NewStore();
-        await SeedAsync(options, ctx => ctx.Tenants.AddRange(NewTenant(TenantA), NewTenant(TenantB)));
-        var asked = first ? TenantA : TenantB;
-
-        var read = await Repository(options, scopeTenant: asked).GetTenantAlertContextAsync(asked, CancellationToken.None);
-
-        read!.TenantId.Should().Be(asked);
-    }
 }

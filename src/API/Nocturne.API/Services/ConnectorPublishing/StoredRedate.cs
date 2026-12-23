@@ -6,8 +6,9 @@ namespace Nocturne.API.Services.ConnectorPublishing;
 
 /// <summary>
 /// How a stored row takes the time its source now reads for its record: the times and the offset move to
-/// the record's, and nothing else the row holds changes. <see cref="Connectors.Tandem.TandemRedate"/> and a
-/// sync's re-date (<see cref="ConnectorPublisherBase"/>) both read, move and write rows by it.
+/// the record's, and nothing else the row holds changes. A time a person set stays
+/// (<see cref="IPersonEditable"/>). <see cref="Connectors.Tandem.TandemRedate"/> and a sync's re-date
+/// (<see cref="ConnectorPublisherBase"/>) both read, move and write rows by it.
 /// </summary>
 internal static class StoredRedate
 {
@@ -20,10 +21,11 @@ internal static class StoredRedate
     /// <returns>Whether <paramref name="stored"/> moved.</returns>
     public static bool Record<T>(T stored, T mapped) where T : IV4Record
     {
-        if (stored.Timestamp == mapped.Timestamp && stored.UtcOffset == mapped.UtcOffset)
+        var timestamp = stored is IPersonEditable edits && edits.HoldsEdit(nameof(stored.Timestamp)) ? stored.Timestamp : mapped.Timestamp;
+        if (stored.Timestamp == timestamp && stored.UtcOffset == mapped.UtcOffset)
             return false;
 
-        stored.Timestamp = mapped.Timestamp;
+        stored.Timestamp = timestamp;
         stored.UtcOffset = mapped.UtcOffset;
         return true;
     }

@@ -600,8 +600,8 @@ fn a_decision_ahead_within_the_tolerance_starts_the_hold_once_unreported() {
     }
 }
 
-/// Two pump modes and a tracker of the auto-resolve tree start ahead of the
-/// clock: each fact is reported once, by its furthest instant, wherever in the
+/// Two pump modes, and an override that the auto-resolve tree reads, start ahead
+/// of the clock: each fact is reported once, by its furthest instant, wherever in the
 /// rule it is read.
 #[test]
 fn every_anchor_ahead_is_reported_by_its_furthest_instant() {
@@ -716,8 +716,8 @@ fn a_run_that_only_a_hold_preceded_starts_where_its_fact_did() {
     let alone = enabled(rule("sustained", body["sustained"].take()));
     assert!(opened(&alone, &ctx(1, None), &ctx(1, Some(-15))));
 
-    // A sibling run was seen not true at 12:00, so the rule had been judged:
-    // the suspension counts from no earlier than that.
+    // A sibling run was seen not true at 12:00, so the rule had been judged, and
+    // the run of the suspension starts now, at 12:20.
     let beside = enabled(rule(
         "composite",
         json!({ "operator": "or", "conditions": [

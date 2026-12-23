@@ -12,6 +12,8 @@ import {
  */
 export interface ChartLabels {
   glucose: string;
+  /** The name of a forecast glucose value. */
+  forecast: string;
   bolus: string;
   carbs: string;
   iob: string;
@@ -36,6 +38,8 @@ export interface ChartLabels {
   sleep: string;
   lastPumpSync: string;
   notReportedByPump: string;
+  /** Basal time with no known rate. */
+  noBasalSchedule: string;
   fingerstickBg: string;
   /** A fluid intake record's name. */
   fluid: string;
@@ -82,6 +86,8 @@ export interface ChartLabels {
    * are.
    */
   spanState: (state: string) => string;
+  /** A state that is not known to be current, with how long ago it was, e.g. "Automatic, 3h ago". */
+  spanStateAge: (state: string, age: string) => string;
 }
 
 /** The labels that name one member of an enum, and the members each can be asked for. */
@@ -119,6 +125,7 @@ type ChartLabelFunction =
   | "target"
   | "alarms"
   | "scheduledTrackers"
+  | "spanStateAge"
   | EnumLabel;
 
 type CountedLabel = "alarms" | "scheduledTrackers";
@@ -148,6 +155,7 @@ export function serializeChartLabels(labels: ChartLabels): SerializedChartLabels
     systemEvent,
     spanCategory,
     spanState,
+    spanStateAge,
     ...words
   } = labels;
   return {
@@ -160,6 +168,7 @@ export function serializeChartLabels(labels: ChartLabels): SerializedChartLabels
       basalInjection: basalInjection(FIRST, SECOND),
       rangeLimits: rangeLimits(FIRST, SECOND),
       target: target(FIRST),
+      spanStateAge: spanStateAge(FIRST, SECOND),
     },
     counted: {
       alarms: { one: alarms(1), many: alarms(MANY) },
@@ -199,5 +208,6 @@ export function deserializeChartLabels(data: SerializedChartLabels): ChartLabels
     systemEvent: member("systemEvent"),
     spanCategory: member("spanCategory"),
     spanState: member("spanState"),
+    spanStateAge: (state, age) => fill(data.templates.spanStateAge, state, age),
   };
 }
