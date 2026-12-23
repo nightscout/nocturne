@@ -1579,6 +1579,19 @@ describe("EntryEditDialog saves", () => {
       expect(refreshAll).not.toHaveBeenCalled();
     });
 
+    it("runs after a Cancel when the answer to a save was lost", async () => {
+      handlers["bolus.create"].mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
+
+      await page.getByLabelText("Insulin (U)").fill("2");
+      await saveButton().click();
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+      await expect.element(saveButton()).toBeEnabled();
+      await page.getByRole("button", { name: "Cancel" }).click();
+
+      await vi.waitFor(() => expect(refreshAll).toHaveBeenCalledOnce());
+    });
+
     it("does not make a save fail when it fails", async () => {
       refreshAll.mockRejectedValueOnce(new Error("offline"));
       const onClose = vi.fn();

@@ -650,7 +650,10 @@
     return savedAs[key] === contentOf(key) && !(grouped && correlationIdToSend(grouped));
   }
 
-  /** Whether a record was stored since the last refresh of the page. */
+  /**
+   * Whether a record was stored or deleted since the last refresh of the page, or may have been:
+   * the page then has to show what is stored.
+   */
   let wroteRecord = false;
 
   async function handleSave() {
@@ -699,6 +702,8 @@
         savedRecords[key] = stored;
         delete possibleRecords[key];
       } else if (creates && lost && sent) {
+        wroteRecord = true;
+        realtimeStore?.noteTreatmentWrite();
         possibleRecords[key] = { stored: { kind: key, id, amount: amountOf(sent) }, sent };
       }
       if (complete) savedAs[key] = content;
@@ -738,7 +743,6 @@
         removals = removals.filter((k) => k !== kind);
     }
     deletedIds = [...deletedIds, ...ids];
-    // Also for a delete that may have worked, so that the page shows what is stored.
     if (records.length === 0 && unsure.length === 0) return;
     wroteRecord = true;
     realtimeStore?.noteTreatmentWrite();
@@ -858,7 +862,7 @@
       toast.error(error);
       return;
     }
-    if (taken.length === 0) toast.success("This entry was already deleted.");
+    if (taken.length === 0) toast.success("This entry is not stored.");
     setOpen(false);
   }
 </script>
