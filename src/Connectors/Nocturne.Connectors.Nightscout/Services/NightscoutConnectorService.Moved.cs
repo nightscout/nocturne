@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Nightscout.Services;
