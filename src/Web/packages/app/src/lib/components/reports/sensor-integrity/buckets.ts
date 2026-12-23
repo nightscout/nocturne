@@ -76,7 +76,7 @@ function windowContaining(windows: Map<string, DayWindow>, ms: number): DayWindo
  * patient's IANA zone. A null zone falls back to UTC.
  */
 export function buildDayBuckets(
-  entries: SensorGlucose[],
+  entries: Pick<SensorGlucose, "mills" | "mgdl">[],
   clusters: GlucoseCluster[],
   hypoEvents: SensorIntegrityHypoEvent[],
   days: string[],

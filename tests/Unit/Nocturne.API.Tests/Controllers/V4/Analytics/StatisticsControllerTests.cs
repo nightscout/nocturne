@@ -3905,4 +3905,55 @@ public partial class StatisticsControllerTests
             It.IsAny<IEnumerable<DeviceEvent>>(),
             It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>()), Times.Once);
     }
+
+    [Fact]
+    public async Task GetSiteChangeImpact_ReadsTheCanonicalStreamAndEveryDeviceEventUncapped()
+    {
+        var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Unspecified);
+        var end = start.AddDays(365);
+        var (startUtc, endUtc) = (DateTime.SpecifyKind(start, DateTimeKind.Utc), DateTime.SpecifyKind(end, DateTimeKind.Utc));
+        SensorGlucose[] readings = [new() { Id = Guid.NewGuid(), Timestamp = startUtc, Mgdl = 100 }];
+        DeviceEvent[] events = [new() { Id = Guid.NewGuid(), Timestamp = startUtc }];
+        var analysis = new SiteChangeImpactAnalysis { Thresholds = new GlycemicThresholds() };
+        _glucoseRepoMock
+            .Setup(r => r.GetForAnalyticsAsync(
+                It.Is<DateTime?>(d => d == startUtc && d.Value.Kind == DateTimeKind.Utc),
+                It.Is<DateTime?>(d => d == endUtc && d.Value.Kind == DateTimeKind.Utc),
+                null, null, int.MaxValue, 0, false, null, null, It.IsAny<CancellationToken>(), null, GlucoseStreams.Canonical))
+            .ReturnsAsync(readings);
+        _deviceEventRepoMock
+            .Setup(r => r.GetAsync(startUtc, endUtc, null, null, int.MaxValue, 0, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(events);
+        _statsServiceMock.Setup(s => s.CalculateSiteChangeImpact(readings, events, 6, 48, 15)).Returns(analysis);
+
+        var result = await CreateController().GetSiteChangeImpact(start, end, 6, 48, 15);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeSameAs(analysis);
+    }
+
+    [Fact]
+    public async Task GetSiteChangeImpact_WithoutDevicesRead_ReadsNoDeviceEvent()
+    {
+        var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        SetupGlucose([new SensorGlucose { Id = Guid.NewGuid(), Timestamp = start, Mgdl = 100 }]);
+        var controller = CreateController();
+        controller.HttpContext.Items["GrantedScopes"] = new HashSet<string> { Scope.ReportsRead, Scope.GlucoseRead };
+
+        await controller.GetSiteChangeImpact(start, start.AddDays(30));
+
+        _statsServiceMock.Verify(s => s.CalculateSiteChangeImpact(
+            It.IsAny<IEnumerable<SensorGlucose>>(), It.Is<IEnumerable<DeviceEvent>>(e => !e.Any()), 12, 24, 30));
+        _deviceEventRepoMock.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task GetSiteChangeImpact_RefusesASpanLongerThanAReportReads()
+    {
+        var start = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        var result = await CreateController().GetSiteChangeImpact(start, start.AddDays(V4ReadLimits.MaxDateSpanDays + 1));
+
+        result.Result.Should().BeAssignableTo<ObjectResult>().Which.StatusCode.Should().Be(400);
+        _glucoseRepoMock.VerifyNoOtherCalls();
+    }
 }

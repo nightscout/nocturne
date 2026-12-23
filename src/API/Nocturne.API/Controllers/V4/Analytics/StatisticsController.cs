@@ -50,9 +50,9 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 public class StatisticsController : ControllerBase
 {
     /// <summary>
-    /// Body ceiling for every action here that computes over a caller-supplied collection. A report
-    /// covering a year posts every reading in the range in one body, so the bound is set by the
-    /// longest range a report can ask for rather than by a typical request.
+    /// Body ceiling for every action here that computes over a caller-supplied collection. A client may
+    /// post a year of readings in one body, so the bound is set by the longest range a report covers
+    /// rather than by a typical request.
     /// </summary>
     public const int ComputeBodyLimitBytes = 100 * 1024 * 1024;
 
@@ -785,6 +785,44 @@ public class StatisticsController : ControllerBase
             request.BucketSizeMinutes
         );
         return Ok(result);
+    }
+
+    /// <summary>
+    /// How glucose runs in the hours around each pump site change of a date range, from the
+    /// canonical stream's readings. A caller without <c>devices.read</c> is served no site change
+    /// (<see cref="StatisticsReadScopeGuard"/>).
+    /// </summary>
+    /// <param name="startDate">Start of the window (inclusive, UTC).</param>
+    /// <param name="endDate">End of the window (UTC).</param>
+    /// <param name="hoursBeforeChange">Hours before each site change to analyze.</param>
+    /// <param name="hoursAfterChange">Hours after each site change to analyze.</param>
+    /// <param name="bucketSizeMinutes">Time bucket size in minutes.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The analysis, with <c>hasSufficientData</c> false when the window holds too few site changes or readings</returns>
+    [HttpGet("site-change-impact")]
+    [RequireScope(Scope.ReportsRead)]
+    [RemoteQuery]
+    public async Task<ActionResult<SiteChangeImpactAnalysis>> GetSiteChangeImpact(
+        [FromQuery] DateTime startDate,
+        [FromQuery] DateTime endDate,
+        [FromQuery, Range(SiteChangeImpactRequest.MinHours, SiteChangeImpactRequest.MaxHours)] int hoursBeforeChange = 12,
+        [FromQuery, Range(SiteChangeImpactRequest.MinHours, SiteChangeImpactRequest.MaxHours)] int hoursAfterChange = 24,
+        [FromQuery, Range(SiteChangeImpactRequest.MinBucketSizeMinutes, SiteChangeImpactRequest.MaxBucketSizeMinutes)] int bucketSizeMinutes = 30,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (this.RejectDateSpan(startDate, endDate) is { } overlong)
+            return overlong;
+
+        var (startUtc, endUtc) = (startDate.AsUtc(), endDate.AsUtc());
+        var glucoseTask = RangeAnalyticsReader.ReadGlucoseAsync(_sensorGlucoseRepository, startUtc, endUtc, cancellationToken);
+        var eventsTask = StatisticsReadScopeGuard.AllowsDevices(HttpContext.GetGrantedScopes())
+            ? _deviceEventRepository.GetAsync(startUtc, endUtc, null, null, int.MaxValue, 0, descending: false, cancellationToken)
+            : Task.FromResult<IEnumerable<DeviceEvent>>([]);
+        await Task.WhenAll(glucoseTask, eventsTask);
+
+        return Ok(_statisticsService.CalculateSiteChangeImpact(
+            await glucoseTask, await eventsTask, hoursBeforeChange, hoursAfterChange, bucketSizeMinutes));
     }
 
     /// <summary>
