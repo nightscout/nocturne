@@ -58,6 +58,7 @@ export function glucoseChartLabels(shared = false): ChartLabels {
     basal: "Basal",
     autoBasal: "Auto basal",
     tempBasal: "Temp basal",
+    extendedBolus: "Extended bolus",
     scheduled: "Scheduled",
     scheduledBasal: "Scheduled basal",
     suspended: "Suspended",
