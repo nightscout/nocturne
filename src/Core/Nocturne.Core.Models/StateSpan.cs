@@ -28,6 +28,13 @@ public class StateSpan
     [JsonIgnore]
     public Guid? RecordId { get; set; }
 
+    /// <summary>
+    /// The time of the record already stored that a fold opens the span from, which the writer whose upload it folds may
+    /// not be able to read; null when the upload holds the record. The span can start at another time, by the pump's clock.
+    /// </summary>
+    [JsonIgnore]
+    public DateTime? OpenedFromRecordAt { get; set; }
+
     [JsonPropertyName("category")]
     public StateSpanCategory Category { get; set; }
 

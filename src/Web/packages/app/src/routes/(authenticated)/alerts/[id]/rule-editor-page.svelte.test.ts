@@ -285,6 +285,20 @@ describe("alert rule editor", () => {
       .toMatchTextContent("less than");
   });
 
+  it("says every reason to review the rule, since a save clears them", async () => {
+    rule = {
+      ...original,
+      reviewReasons: ["severity_unrecognized", "legacy_threshold_implausible"],
+    } as unknown as AlertRuleResponse;
+    openRule(RULE_ID);
+
+    await render(RuleEditorPage, {});
+
+    const attention = page.getByTestId("rule-attention");
+    await expect.element(attention).toMatchTextContent("Check its severity and save it.");
+    await expect.element(attention).toMatchTextContent("Check its threshold and save it.");
+  });
+
   describe("a save refused over the repeat interval", () => {
     const sentence = () => "The minutes between alerts must be a whole number from 3 to 30.";
 

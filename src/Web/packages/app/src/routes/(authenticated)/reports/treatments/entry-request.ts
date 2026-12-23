@@ -20,6 +20,12 @@ function common(data: EntryRecord["data"]) {
   };
 }
 
+/** The API refuses an injection without its units. */
+function injectedUnits(units: number | null | undefined): number {
+  if (units == null) throw new Error("A long-acting injection has no units");
+  return units;
+}
+
 /** Build the `{ kind, data }` payload for `createEntry`. */
 export function toCreateEntryInput(record: EntryRecord) {
   switch (record.kind) {
@@ -96,7 +102,7 @@ export function toCreateEntryInput(record: EntryRecord) {
         data: {
           ...common(d),
           patientInsulinId: d.insulinContext?.patientInsulinId,
-          units: d.units,
+          units: injectedUnits(d.units),
           notes: d.notes || undefined,
           correlationId: d.correlationId,
         },
@@ -210,7 +216,7 @@ export function toUpdateEntryInput(record: EntryRecord) {
           ...common(d),
           ...preserved(d),
           patientInsulinId: d.insulinContext?.patientInsulinId,
-          units: d.units,
+          units: injectedUnits(d.units),
           notes: d.notes || undefined,
           correlationId: d.correlationId,
         },

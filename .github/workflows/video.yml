@@ -1,7 +1,8 @@
 name: Films
 
-# Bundles the report films and the feature films (src/Web/packages/video). A render needs a browser
-# and a running stack, so this only bundles, which is where an alias or an import breaks.
+# Bundles the report films and the feature films (src/Web/packages/video), where an alias or an import
+# breaks, and plays them in a browser from their recordings, where a page that changed breaks them.
+# It renders none.
 #
 # A workflow of its own, not a job of tests.yml, so that main builds the films only for a push that
 # touches them.
@@ -27,6 +28,8 @@ on:
       - 'src/Web/pnpm-lock.yaml'
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
 
 permissions:
@@ -38,6 +41,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # A merge group builds the films when its own files touch them. A push to main builds them unless
+  # the merge queue built them on the same commit.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -47,7 +52,13 @@ jobs:
       pull-requests: read
     outputs:
       skip: ${{ steps.run.outputs.skip }}
-      video: ${{ steps.filter.outputs.video == 'true' || github.event_name != 'pull_request' }}
+      # `client` runs only when the films are built, so its name says that they were.
+      video: >-
+        ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+        && steps.filter.outputs.video == 'true' || github.event_name == 'workflow_dispatch'
+        || github.event_name == 'push' && !(contains(fromJSON(steps.queue.outputs.passed || '[]'), 'client')
+        && contains(fromJSON(steps.queue.outputs.passed || '[]'), 'video-build (report)')
+        && contains(fromJSON(steps.queue.outputs.passed || '[]'), 'video-build (feature)')) }}
     steps:
       - uses: actions/checkout@v5
       - name: Must this run do the work?
@@ -59,6 +70,11 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           EVENT_DRAFT: ${{ github.event.pull_request.draft }}
         run: bash .github/scripts/pull-request-run.sh
+      - id: queue
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/queue-passed.sh video.yml
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         if: steps.run.outputs.skip != 'true'
@@ -118,7 +134,8 @@ jobs:
     if: >-
       ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.skip != 'true'
       && (needs.client.result == 'success' || needs.client.result == 'skipped') }}
-    runs-on: ubuntu-latest
+    # Playwright has no browser for a newer Ubuntu yet.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -126,8 +143,10 @@ jobs:
         include:
           - films: report
             script: build
+            play: play
           - films: feature
             script: build:features
+            play: play:features
     steps:
       - uses: actions/checkout@v5
         if: needs.changes.outputs.video == 'true'
@@ -144,3 +163,11 @@ jobs:
         if: needs.changes.outputs.video == 'true'
         working-directory: src/Web
         run: pnpm --filter @nocturne/video run ${{ matrix.script }}
+      - uses: ./.github/actions/setup-playwright
+        if: needs.changes.outputs.video == 'true'
+        with:
+          working-directory: src/Web/packages/video
+      - name: Play the films
+        if: needs.changes.outputs.video == 'true'
+        working-directory: src/Web
+        run: pnpm --filter @nocturne/video run ${{ matrix.play }}

@@ -64,7 +64,8 @@ public static class UploadedRest
             : (replaced.AdditionalProperties ?? []).Where(field =>
                 IsKeepable(field.Key)
                 && (!RestatesDose(field.Key) || StandingOf(edit).Dose == StandingOf(replaced).Dose)
-                && !Contradicts(edit, field.Key, field.Value));
+                && !Contradicts(edit, field.Key, field.Value))
+                .Concat(edit.BolusCalc is null && replaced.BolusCalc is { } calculated ? [new(UploadedBolusCalc.Field, calculated)] : []);
 
     /// <summary>Whether the field calls a bolus an SMB that <paramref name="treatment"/> says a person gave.</summary>
     private static bool Contradicts(Treatment treatment, string name, object? value) =>

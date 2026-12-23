@@ -52,7 +52,7 @@ public class ExtendedBolusReportAgreementTests
     {
         var temps = Day();
         await InsulinDeliveryReader.FillMissingScheduledRatesAsync(
-            temps, BasalScheduleAccess.From(_ => Task.FromResult(new ProfileBasalSchedule(schedule, []))), CancellationToken.None);
+            temps, BasalScheduleAccess.From(_ => Task.FromResult<ProfileBasalSchedule?>(new ProfileBasalSchedule(schedule, []))), CancellationToken.None);
         return new StatisticsService(TimeProvider.System).CalculateInsulinDeliveryStatistics(
             [], [], temps, PumpSuspensions.None, [], Start, Start.AddDays(1), To);
     }

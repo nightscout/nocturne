@@ -112,11 +112,11 @@ describe("RepullHistoryCard", () => {
     await expect.element(browser.getByText("412 items synced")).toBeVisible();
   });
 
-  it("does not count records as synced when they could not be saved", async () => {
+  it("shows what was saved when the save of another kind of data failed", async () => {
     resetImpl = async () => ({
       success: false,
       reason: ConnectorSyncReason.PublishFailed,
-      itemsSynced: { Glucose: 400, Boluses: 12 },
+      itemsSynced: { Glucose: 400, Boluses: 0 },
     });
     await renderCard();
 
@@ -127,7 +127,7 @@ describe("RepullHistoryCard", () => {
     await expect
       .element(browser.getByText("Nocturne could not save the data it fetched. Try again later."))
       .toBeVisible();
-    await expect.element(browser.getByText("412 items synced")).not.toBeInTheDocument();
+    await expect.element(browser.getByText("400 items synced")).toBeVisible();
   });
 
   it("says how many re-pulled records another source holds", async () => {

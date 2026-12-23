@@ -384,10 +384,6 @@
           <span class="font-mono text-sm">{formatDateTime(status.build)}</span>
         </div>
       {/if}
-      <div class="flex items-center justify-between py-2 border-b">
-        <span class="text-muted-foreground">License</span>
-        <span>AGPL-3.0</span>
-      </div>
       <div class="flex items-center justify-between py-2">
         <span class="text-muted-foreground">API compatibility</span>
         <Badge variant="secondary">Nightscout v1-v4</Badge>

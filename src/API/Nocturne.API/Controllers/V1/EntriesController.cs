@@ -7,6 +7,7 @@ using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
 using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
@@ -356,6 +357,7 @@ public class EntriesController : ControllerBase
     /// <param name="cancellationToken">Cancellation token for async operations</param>
     /// <returns>Created entries with assigned IDs</returns>
     [HttpPost]
+    [AcceptsFormBody]
     [Authorize]
     [RequireScope(Scope.GlucoseReadWrite)]
     [NightscoutEndpoint("/api/v1/entries")]
@@ -507,7 +509,7 @@ public class EntriesController : ControllerBase
 
         if (entryData is JsonElement jsonElement)
         {
-            if (NightscoutJsonBody.ReadObjects<Entry>(jsonElement) is not { } read)
+            if (NightscoutUploadBody.ReadObjects<Entry>(jsonElement) is not { } read)
                 return false;
 
             entries.AddRange(read);
@@ -531,7 +533,7 @@ public class EntriesController : ControllerBase
             {
                 var jsonString = JsonSerializer.Serialize(entryData);
                 var element = JsonSerializer.Deserialize<JsonElement>(jsonString);
-                if (NightscoutJsonBody.ReadObjects<Entry>(element) is not { } read)
+                if (NightscoutUploadBody.ReadObjects<Entry>(element) is not { } read)
                     return false;
 
                 entries.AddRange(read);
@@ -616,6 +618,7 @@ public class EntriesController : ControllerBase
     /// <param name="cancellationToken">Cancellation token for async operations</param>
     /// <returns>Updated entry</returns>
     [HttpPut("{id}")]
+    [AcceptsFormBody]
     [Authorize]
     [RequireScope(Scope.GlucoseReadWrite)]
     [NightscoutEndpoint("/api/v1/entries/{id}")]

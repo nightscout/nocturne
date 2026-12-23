@@ -77,7 +77,11 @@
       </Button>
     {/snippet}
   </DropdownMenu.Trigger>
-  <DropdownMenu.Content class="w-80 max-h-96" align="start" data-testid="alert-add-picker">
+  <DropdownMenu.Content
+    class="w-80 max-h-[min(24rem,var(--bits-dropdown-menu-content-available-height))]"
+    align="start"
+    data-testid="alert-add-picker"
+  >
     {#each FACT_GROUP_ORDER as group (group)}
       {@const facts = LEAF_FACTS.filter((f) => f.group === group)}
       {#if facts.length > 0}

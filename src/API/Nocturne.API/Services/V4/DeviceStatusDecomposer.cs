@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Logging;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 
 using V4Models = Nocturne.Core.Models.V4;
@@ -122,6 +123,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         var replaced = withdrawn
             .FirstOrDefault(s => IsSameKey(s.OriginalId, group.LegacyId) && IsAsSent(s, group.Aps?.OverrideJson));
 
+        // A section the edit adds has no fingerprint, which beside its siblings' would read as a change of the source.
+        using var restated = OpenRestatedScope([group.LegacyId]);
         BatchStatus status = new(ds, group.LegacyId, group.CorrelationId, ResolveTimestamp(ds));
         var result = new DeviceStatusDecomposition { CorrelationId = status.CorrelationId };
         result.Begin([status.CorrelationId]);
@@ -887,7 +890,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// <remarks>
     /// Four phases, each a fixed number of queries whatever the batch's size: the preload, the models
     /// built in memory, one bulk upsert per table, and the override and pump-mode folds over the
-    /// spans the preload read, written back in one update and one upsert.
+    /// spans the preload read, written back in one update and one upsert. Written with no connector publish
+    /// under way, the snapshots' upstream fingerprints are cleared (<see cref="DecomposerBase.OpenRestatedScope"/>).
     /// </remarks>
     public async Task<DeviceStatusDecomposition> DecomposeBatchAsync(
         IReadOnlyList<DeviceStatus> statuses, string? source, WriteOrigin origin, CancellationToken ct = default,
@@ -917,6 +921,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         result.Stored = stored;
         result.Begin([.. batch.Select(s => s.CorrelationId)]);
 
+        using var restated = OpenRestatedScope(batch.Select(s => s.LegacyId));
         var writing = await SettleInvalidAsync(batch, source, origin, result, ct);
         return writing.Count == 0 ? result : await DecomposeAsync(writing, source, group: null, origin, result, ct);
     }
@@ -1108,6 +1113,10 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         var models = batch
             .Select((status, i) => BuildModels(status, source, devices[i].Pump, devices[i].Uploader, links, group))
             .ToList();
+        if (group is null)
+            (batch, models) = await WithoutRefusedMovesAsync(batch, models, source, result, ct);
+        if (batch.Count == 0)
+            return result;
 
         await WriteSnapshotsAsync(models, group, result, origin, ct);
         await StampLoopAsync(result, ct);
@@ -1117,6 +1126,36 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         await _pumpModes.FoldAsync(result.StoredRecords.OfType<V4Models.PumpSnapshot>(), spans, result.SpanOwners, ct);
         await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, origin, ct);
         return result;
+    }
+
+    /// <summary>
+    /// The statuses of <paramref name="batch"/> with their models, without each status whose write would move a
+    /// snapshot the caller's history clamp hides into the window. Such a status is refused whole, since the rest of it
+    /// would be stored under a time its hidden snapshot does not have.
+    /// </summary>
+    private async Task<(IReadOnlyList<BatchStatus> Batch, List<BatchModels> Models)> WithoutRefusedMovesAsync(
+        IReadOnlyList<BatchStatus> batch, List<BatchModels> models, string? source, DeviceStatusDecomposition result,
+        CancellationToken ct)
+    {
+        HashSet<object> refused = new(ReferenceEqualityComparer.Instance);
+        refused.UnionWith(await _apsRepo.FindRefusedMovesAsync([.. models.Select(m => m.Aps).OfType<V4Models.ApsSnapshot>()], replaced: [], ct));
+        refused.UnionWith(await _pumpRepo.FindRefusedMovesAsync([.. models.Select(m => m.Pump).OfType<V4Models.PumpSnapshot>()], replaced: [], ct));
+        refused.UnionWith(await _uploaderRepo.FindRefusedMovesAsync([.. models.Select(m => m.Uploader).OfType<V4Models.UploaderSnapshot>()], replaced: [], ct));
+        if (refused.Count == 0)
+            return (batch, models);
+
+        var refusal = new HistoryClampRefusalException();
+        var kept = batch.Zip(models).ToList();
+        foreach (var (status, _) in kept.Where(s => IsRefused(s.Second)))
+        {
+            Logger.LogRefused(nameof(DeviceStatus), refusal.Message, source ?? "api", refusal);
+            result.Reject(status.Status, refusal.Message);
+        }
+
+        kept.RemoveAll(s => IsRefused(s.Second));
+        return ([.. kept.Select(s => s.First)], [.. kept.Select(s => s.Second)]);
+
+        bool IsRefused(BatchModels m) => new object?[] { m.Aps, m.Pump, m.Uploader }.Any(r => r is not null && refused.Contains(r));
     }
 
     /// <inheritdoc />

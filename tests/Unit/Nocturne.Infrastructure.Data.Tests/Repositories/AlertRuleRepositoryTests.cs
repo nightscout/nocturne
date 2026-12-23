@@ -295,6 +295,82 @@ public class AlertRuleRepositoryTests
             ("other-member", null, 3));
     }
 
+    private static AlertRuleChannelWrite Webhook(string destination, string? metadata = null, bool keepsSecret = false) =>
+        new(ChannelType.Webhook, destination, null, null, null, Metadata: metadata, KeepsStoredSecret: keepsSecret);
+
+    private async Task<List<AlertRuleChannelEntity>> ChannelsAsync(Guid rule)
+    {
+        await using var check = Db();
+        return await check.AlertRuleChannels.AsNoTracking().Where(c => c.AlertRuleId == rule).OrderBy(c => c.SortOrder).ToListAsync();
+    }
+
+    [Fact]
+    public async Task ReplacingChannelsWritesOverTheRowOfEachTypeAndDestinationAndDeletesOrInsertsOnlyTheRest()
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+        var id = await repo.CreateAsync(
+            new NewAlertRule(Low(), [Webhook("https://a.example"), Webhook("https://b.example"), Webhook("https://c.example")]), CancellationToken.None);
+        var before = (await ChannelsAsync(id)).ToDictionary(c => c.Destination);
+        _clock.Advance(TimeSpan.FromHours(1));
+
+        await repo.ReplaceChannelsAsync(
+            id,
+            [
+                Webhook("https://c.example") with { DestinationLabel = "C", Metadata = "{\"k\":1}", Secret = "cipher-c", FromLevel = 2 },
+                Webhook("https://d.example"),
+                Webhook("https://a.example"),
+            ],
+            kept: null,
+            CancellationToken.None);
+
+        var after = await ChannelsAsync(id);
+        after.Select(c => (c.Destination, c.SortOrder)).Should().Equal(
+            ("https://c.example", 0), ("https://d.example", 1), ("https://a.example", 2));
+        (after[0].Id, after[0].CreatedAt).Should().Be((before["https://c.example"].Id, before["https://c.example"].CreatedAt));
+        (after[0].DestinationLabel, after[0].Metadata, after[0].Secret, after[0].FromLevel).Should().Be(("C", "{\"k\":1}", "cipher-c", 2));
+        before.Values.Select(c => c.Id).Should().NotContain(after[1].Id);
+        after[1].CreatedAt.Should().Be(Now.UtcDateTime.AddHours(1));
+        after[2].Id.Should().Be(before["https://a.example"].Id);
+    }
+
+    [Fact]
+    public async Task ChannelsOfOneTypeAndDestinationKeepTheRowThatHoldsTheirMetadata()
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+        var id = await repo.CreateAsync(
+            new NewAlertRule(Low(), [Webhook("https://a.example", "{\"n\":1}"), Webhook("https://a.example", "{\"n\":2}")]), CancellationToken.None);
+        var before = (await ChannelsAsync(id)).ToDictionary(c => c.Metadata!);
+
+        await repo.ReplaceChannelsAsync(
+            id,
+            [Webhook("https://a.example", "{\"n\":3}"), Webhook("https://a.example", "{ \"n\": 1 }"), Webhook("https://a.example", "{\"n\":4}")],
+            kept: null,
+            CancellationToken.None);
+
+        var after = await ChannelsAsync(id);
+        after.Should().HaveCount(3);
+        after[1].Id.Should().Be(before["{\"n\":1}"].Id);
+        after[0].Id.Should().Be(before["{\"n\":2}"].Id);
+        before.Values.Select(c => c.Id).Should().NotContain(after[2].Id);
+    }
+
+    [Fact]
+    public async Task AKeptChannelIsNotWrittenOverByAChannelOfItsTypeAndDestination()
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+        var id = await repo.CreateAsync(new NewAlertRule(Low(), [Webhook("https://a.example", "{\"n\":1}")]), CancellationToken.None);
+        var stored = (await ChannelsAsync(id)).Single();
+
+        await repo.ReplaceChannelsAsync(id, [Webhook("https://a.example", "{\"n\":2}")], kept: _ => true, CancellationToken.None);
+
+        var after = await ChannelsAsync(id);
+        after.Select(c => c.Metadata).Should().Equal("{\"n\":2}", "{\"n\":1}");
+        after[1].Id.Should().Be(stored.Id);
+    }
+
     [Fact]
     public async Task ASecretHeldByTwoChannelsOfOnePairIsRetainedByNeither()
     {

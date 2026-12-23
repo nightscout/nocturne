@@ -22,7 +22,8 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 /// a sendable entity type or a <c>DbSet</c> (through any receiver) in a source that also saves, removes, updates or
 /// executes a bulk change.
 /// A write whose table is not a literal name (an interpolated <c>{table}</c>, a loop variable) is read as a write
-/// of a sendable table. It cannot see a write through a type it was not handed, or a table named only at run time.
+/// of a sendable table. It cannot see a write through a type it was not handed, or a table named only at run time,
+/// and it does not count a table that holds a sent row's parts and is not sendable itself (<c>treatment_foods</c>).
 /// </remarks>
 internal static class WriteBackWrites
 {
