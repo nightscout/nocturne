@@ -2139,7 +2139,7 @@ public partial class SensorContextEnricherTests
             .Setup(s => s.GetProfileSpansForRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((long from, long to, CancellationToken _) => [new ProfileSpan("Default", from, to, null)]);
         var five = new DateTime(2026, 3, 22, 5, 0, 0, DateTimeKind.Utc);
-        var six = five.AddHours(1);
+        var six = five.AddHours(1).AddSeconds(-30);
         var context = BaseContext() with { LatestValue = 75m };
 
         foreach (var rule in TargetAndBucketRules())

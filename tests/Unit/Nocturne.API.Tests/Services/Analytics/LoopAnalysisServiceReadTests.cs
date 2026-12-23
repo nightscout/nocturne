@@ -397,6 +397,24 @@ public class LoopAnalysisServiceReadTests
     }
 
     [Theory]
+    [InlineData(TempBasalOrigin.ExtendedBolus, true)]
+    [InlineData(TempBasalOrigin.Manual, false)]
+    public async Task Predictions_ReadAnExtendedBolusGivenAsATempBasal_AsAManualBolus(TempBasalOrigin origin, bool interrupted)
+    {
+        var start = From.AddHours(10);
+        _tempBasals
+            .Setup(r => r.GetDeliveriesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<IReadOnlyCollection<string>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new TempBasal { StartTimestamp = start.AddMinutes(2), EndTimestamp = start.AddHours(2), Rate = 2.5, Origin = origin }]);
+        _snapshots
+            .Setup(r => r.GetPredictionsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ApsPredictionPoint(start, "loop://iPhone", true, AidAlgorithm.Loop, "[120,120,120,120,120,120,120]", null, null, null, null)]);
+
+        var report = await Service().GetPredictionAccuracyAsync(new LoopAnalysisFilter { From = From, To = To, Now = To.AddDays(1) }, Utc);
+
+        report.Primary.Curves.Single().Horizons.Any(h => h.Interrupted > 0).Should().Be(interrupted);
+    }
+
+    [Theory]
     [InlineData("Manual", 0)]
     [InlineData("manual", 0)]
     [InlineData("Off", 0)]
@@ -644,9 +662,9 @@ public class LoopAnalysisServiceReadTests
         var span = new ProfileSpan("Default", From.ToMills(), null, new CircadianAdjustment(200, 4 * 3_600_000L),
             new ProfileActivationSnapshot { Targets = TwoTargets() });
 
-        var (daily, resolved) = await TargetBothWaysAsync(span, From.AddHours(5), StoredTargets(50, 60));
+        var (daily, resolved) = await TargetBothWaysAsync(span, From.AddHours(7), StoredTargets(50, 60));
 
-        daily.Should().Be((90.0, 130.0), "05:00 shifted by four hours is 09:00");
+        daily.Should().Be((80.0, 120.0), "the 06:00 entry shifted by four hours starts at 10:00");
         resolved.Should().Be(daily);
     }
 

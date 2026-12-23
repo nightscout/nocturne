@@ -493,6 +493,18 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
     }
 
     [Fact]
+    public async Task AnExtendedBolusDeliveredAsATempBasal_IsServedUnderAnOriginInstalledWidgetsKnow()
+    {
+        Schedule("Default", (0, 0.8));
+        _temps.Add(Temp(10, 20, 2.5, TempBasalOrigin.ExtendedBolus));
+
+        var basal = (await SummaryAsync()).Basal!;
+
+        basal.Origin.Should().Be(BasalDeliveryOrigin.Manual);
+        basal.Rate.Should().Be(2.5);
+    }
+
+    [Fact]
     public async Task ATempBasalThatReportsItsScheduledRate_KeepsIt()
     {
         Schedule("Default", (0, 0.8));
@@ -559,7 +571,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         var basal = (await SummaryAsync()).Basal!;
 
         basal.ScheduledRate.Should().Be(0.8);
-        basal.HoldsUntilMills.Should().Be(NowMills + 2 * Minute);
+        basal.HoldsUntilMills.Should().Be(NowMills + 2 * Minute - Minute / 2, "a schedule is read at the nearest minute");
     }
 
     [Fact]
