@@ -119,7 +119,7 @@ public class ProfileActivation : V4RecordBase, IDeviceAttributed, ISyncIdentifie
 /// resolves without the profile store.
 /// </summary>
 /// <remarks>Sensitivity and targets are mg/dL, as the decomposed profile schedules are.</remarks>
-public sealed record ProfileActivationSnapshot
+public sealed class ProfileActivationSnapshot
 {
     public List<ScheduleEntry>? Basal { get; set; }
 

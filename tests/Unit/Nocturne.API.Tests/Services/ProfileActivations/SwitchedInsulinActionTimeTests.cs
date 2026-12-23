@@ -50,6 +50,7 @@ public sealed class SwitchedInsulinActionTimeTests : IDisposable
     {
         ProfileName = Profile, Timestamp = T0.AddDays(-1), Units = "mg/dl", Dia = ProfileDia, CarbsHr = 30, Timezone = "UTC",
     };
+    private TherapySettings? _other;
     private IReadOnlyList<ProfileStoreRow> _storeIndex =
         [new ProfileStoreRow("document", true, Profile, T0.AddDays(-1), true)];
 
@@ -65,6 +66,7 @@ public sealed class SwitchedInsulinActionTimeTests : IDisposable
         therapy.Setup(r => r.GetActiveAtAsync(Profile, It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(_settings);
         therapy.Setup(r => r.GetByProfileNameAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         therapy.Setup(r => r.GetByProfileNameAsync(Profile, It.IsAny<CancellationToken>())).ReturnsAsync([_settings]);
+        therapy.Setup(r => r.GetByProfileNameAsync("Other", It.IsAny<CancellationToken>())).ReturnsAsync(() => _other is null ? [] : [_other]);
         var basal = new Mock<IBasalScheduleRepository>();
         basal.Setup(r => r.GetActiveAtAsync(Profile, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new BasalSchedule { ProfileName = Profile, Entries = AllDay(0.8) });
@@ -112,22 +114,29 @@ public sealed class SwitchedInsulinActionTimeTests : IDisposable
         await ExpectAsync(InsulinActionTimeSource.PrimaryInsulin, PrimaryDia);
     }
 
-    /// <summary>A switch recorded before the capture left the action time out holds the profile's.</summary>
+    /// <summary>
+    /// A document that drops the profile leaves the switch on its own schedules. The action time then is
+    /// still the primary insulin's, else the one the switch copied, and never another profile's.
+    /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task AStoredSwitchThatHoldsTheProfilesActionTimeKeepsThePrimaryInsulins(bool profileInStore)
+    [InlineData(true, null, false)]
+    [InlineData(true, 2.0, true)]
+    [InlineData(false, null, false)]
+    [InlineData(false, 2.0, false)]
+    [InlineData(false, 2.0, true)]
+    public async Task ASwitchWhoseProfileLeftTheStoreReadsNoOtherProfilesActionTime(
+        bool primary, double? otherDia, bool otherManaged)
     {
-        if (!profileInStore)
-            _storeIndex = [new ProfileStoreRow("document", true, "Other", T0.AddDays(-1), true)];
-        await StoreAsync(new ProfileActivation
-        {
-            Origin = ProfileActivationOrigin.User,
-            DataSource = DataSources.ManualEntry,
-            Snapshot = Snapshot(everyKind: profileInStore),
-        });
+        if (!primary)
+            PrimaryInsulin(null);
+        if (otherDia is { } dia)
+            _other = new TherapySettings { ProfileName = "Other", Timestamp = T0.AddDays(-1), Dia = dia, IsExternallyManaged = otherManaged };
+        await SwitchAsync();
 
-        await ExpectAsync(InsulinActionTimeSource.PrimaryInsulin, PrimaryDia);
+        _storeIndex = [new ProfileStoreRow("newer", true, "Other", T0.AddMinutes(1), true)];
+
+        await ExpectAsync(
+            primary ? InsulinActionTimeSource.PrimaryInsulin : InsulinActionTimeSource.Profile, primary ? PrimaryDia : ProfileDia);
     }
 
     [Fact]
@@ -135,37 +144,45 @@ public sealed class SwitchedInsulinActionTimeTests : IDisposable
     {
         PrimaryInsulin(null);
         await SwitchAsync();
-        await ExpectAsync(InsulinActionTimeSource.Profile, ProfileDia);
-
         _settings.Dia = 4;
 
         await ExpectAsync(InsulinActionTimeSource.Profile, 4);
     }
 
     [Fact]
-    public async Task ASwitchToAProfileAnAidManagesKeepsThatProfilesActionTime()
+    public async Task ASwitchToAProfileAnAidManagesReadsThatProfilesActionTimeAsItStandsNow()
     {
         _settings.IsExternallyManaged = true;
-
         await SwitchAsync();
+        _settings.Dia = 4;
 
-        await ExpectAsync(InsulinActionTimeSource.ExternalProfile, ProfileDia);
+        await ExpectAsync(InsulinActionTimeSource.ExternalProfile, 4);
     }
 
-    [Fact]
-    public async Task ASwitchAnAidUploadedBringsItsOwnActionTime()
+    /// <summary>An AAPS effective switch, its Profile Switch, and a switch a person entered in an upload.</summary>
+    [Theory]
+    [InlineData(ProfileActivationOrigin.Uploader, ProfileActivationPhase.Effective, true)]
+    [InlineData(ProfileActivationOrigin.Uploader, ProfileActivationPhase.Requested, false)]
+    [InlineData(ProfileActivationOrigin.User, ProfileActivationPhase.Requested, false)]
+    public async Task AnUploadedSwitchBringsItsOwnActionTime(
+        ProfileActivationOrigin origin, ProfileActivationPhase phase, bool customized)
     {
-        var snapshot = Snapshot(everyKind: true);
-        snapshot.Dia = 7;
-        await StoreAsync(new ProfileActivation
+        _storeIndex = [new ProfileStoreRow("document", true, "Other", T0.AddDays(-1), true)];
+        var activation = new ProfileActivation
         {
-            Origin = ProfileActivationOrigin.Uploader,
-            Phase = ProfileActivationPhase.Effective,
-            EnteredBy = "openaps://AndroidAPS",
+            StartTimestamp = T0,
+            BaseProfileName = Profile,
+            Origin = origin,
+            Phase = phase,
+            EnteredBy = origin == ProfileActivationOrigin.User ? "careportal" : "openaps://AndroidAPS",
             LegacyId = "65f000000000000000000001",
-            Snapshot = snapshot,
-            SnapshotIsCustomized = true,
-        });
+            Snapshot = new ProfileActivationSnapshot
+            {
+                Basal = AllDay(0.8), CarbRatio = AllDay(10), Sensitivity = AllDay(50), Targets = Targets(), Dia = 7,
+            },
+            SnapshotIsCustomized = customized,
+        };
+        await _repository.CreateAsync(activation, WriteOrigin.Live);
 
         await ExpectAsync(InsulinActionTimeSource.ExternalProfile, 7);
     }
@@ -209,28 +226,11 @@ public sealed class SwitchedInsulinActionTimeTests : IDisposable
         ClearCache();
     }
 
-    private async Task StoreAsync(ProfileActivation activation)
-    {
-        activation.StartTimestamp = T0;
-        activation.BaseProfileName = Profile;
-        await _repository.CreateAsync(activation, WriteOrigin.Live);
-        ClearCache();
-    }
-
     /// <summary>The host clears the cached activations on a write; the repository here is built without that.</summary>
     private void ClearCache() => _memory.Clear();
 
     private void PrimaryInsulin(PatientInsulin? insulin) =>
         _insulins.Setup(r => r.GetPrimaryBolusInsulinAsync(It.IsAny<CancellationToken>())).ReturnsAsync(insulin);
-
-    private static ProfileActivationSnapshot Snapshot(bool everyKind) => new()
-    {
-        Basal = AllDay(0.8),
-        CarbRatio = AllDay(10),
-        Sensitivity = AllDay(50),
-        Targets = everyKind ? Targets() : null,
-        Dia = ProfileDia,
-    };
 
     private static List<ScheduleEntry> AllDay(double value) => [new() { Time = "00:00", TimeAsSeconds = 0, Value = value }];
 

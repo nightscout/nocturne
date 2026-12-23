@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.Core.Clinical.Schedules;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -64,23 +65,29 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
     /// <summary>The primary bolus insulin is returned only when the chain reached it.</summary>
     /// <remarks>
     /// Schedules an activation was uploaded with come from an AID that manages the profile, so their
-    /// DIA stands as an externally managed profile's does.
+    /// DIA stands as an externally managed profile's does. A switch recorded in Nocturne
+    /// (<see cref="ProfileActivationSource.IsNative"/>) holds a copy of its profile's DIA, which ranks as that
+    /// profile's: below a recorded insulin, and read only when the store no longer holds the profile, whose
+    /// place another profile then takes in <see cref="ProfileStoreTimeline.StoreFor"/>.
     /// </remarks>
     private async Task<(InsulinActionTimeSource Source, double? Hours, PatientInsulin? PrimaryBolus)> ResolveDiaAsync(
         long timeMills, string? specProfile, CancellationToken ct)
     {
-        if (specProfile is null
-            && await _activeProfileResolver.GetActiveSchedulesAsync(timeMills, ct) is { } snapshot
-            && SnapshotDia(snapshot) is { } snapshotDia)
+        var (profileName, active) = specProfile is null
+            ? (await _activeProfileResolver.GetActiveAtAsync([timeMills], ct))[0]
+            : new ActiveProfileAt(specProfile, null);
+        var snapshotDia = active?.Schedules is { } snapshot ? SnapshotDia(snapshot) : null;
+        var recorded = active is not null && ProfileActivationSource.IsNative(active.Activation);
+        if (snapshotDia is not null && !recorded)
             return (InsulinActionTimeSource.ExternalProfile, snapshotDia, null);
-
-        var profileName = specProfile ?? await _activeProfileResolver.GetProfileNameAsync(timeMills, ct);
 
         var timestamp = timeMills.ToUtcDateTime();
         var settings = await GetCachedSettingsAsync(profileName, timestamp, ct);
+        var copyStands = snapshotDia is not null
+            && (settings is null || !string.Equals(profileName, active!.ProfileName, StringComparison.Ordinal));
 
         // An AID that manages the profile owns the DIA, so it outranks a recorded insulin.
-        if (settings is { IsExternallyManaged: true, Dia: > 0 })
+        if (!copyStands && settings is { IsExternallyManaged: true, Dia: > 0 })
             return (InsulinActionTimeSource.ExternalProfile, settings.Dia, null);
 
         // A recorded insulin applies before any therapy settings exist.
@@ -88,8 +95,9 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
         if (primaryBolus is { Dia: > 0 })
             return (InsulinActionTimeSource.PrimaryInsulin, primaryBolus.Dia, primaryBolus);
 
-        return settings is { Dia: > 0 }
-            ? (InsulinActionTimeSource.Profile, settings.Dia, primaryBolus)
+        var profileDia = copyStands ? snapshotDia : settings?.Dia;
+        return profileDia is > 0
+            ? (InsulinActionTimeSource.Profile, profileDia, primaryBolus)
             : (InsulinActionTimeSource.Unset, null, primaryBolus);
     }
 

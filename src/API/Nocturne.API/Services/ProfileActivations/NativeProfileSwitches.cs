@@ -225,10 +225,7 @@ public sealed class NativeProfileSwitches
         return latest >= now ? latest.AddMilliseconds(1) : now;
     }
 
-    /// <summary>
-    /// The stored profile's schedules at <paramref name="at"/>, without its insulin action time
-    /// (<see cref="ProfileActivationResolver"/>); null when the store has no such profile.
-    /// </summary>
+    /// <summary>The stored profile's schedules at <paramref name="at"/>; null when the store has no such profile.</summary>
     private async Task<ProfileActivationSnapshot?> CaptureAsync(string name, DateTime at, CancellationToken ct)
     {
         if (await _therapySettings.GetActiveAtAsync(name, at, ct) is not { } settings)
@@ -241,6 +238,7 @@ public sealed class NativeProfileSwitches
             Sensitivity = (await _sensitivity.GetActiveAtAsync(name, at, ct))?.Entries,
             Targets = (await _targets.GetActiveAtAsync(name, at, ct))?.Entries,
             Units = settings.Units,
+            Dia = settings.Dia,
             CarbsHr = settings.CarbsHr,
             Timezone = settings.Timezone,
         };

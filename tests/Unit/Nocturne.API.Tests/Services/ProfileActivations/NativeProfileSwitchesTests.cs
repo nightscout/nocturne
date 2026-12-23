@@ -150,7 +150,7 @@ public sealed class NativeProfileSwitchesTests : IDisposable
         });
         stored.Snapshot!.Basal.Should().BeEquivalentTo(_storedBasal);
         stored.Snapshot.Targets.Should().BeEquivalentTo(RhysTargets);
-        stored.Snapshot.Should().BeEquivalentTo(new { Units = "mmol/L", Dia = (double?)null, CarbsHr = 30, Timezone = "Australia/Sydney" });
+        stored.Snapshot.Should().BeEquivalentTo(new { Units = "mmol/L", Dia = 5.0, CarbsHr = 30, Timezone = "Australia/Sydney" });
         stored.Snapshot.HasEverySchedule.Should().BeTrue();
         ProfileActivationSource.IsNative(stored).Should().BeTrue();
     }
