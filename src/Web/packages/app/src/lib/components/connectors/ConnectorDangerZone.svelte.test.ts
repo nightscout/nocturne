@@ -38,7 +38,6 @@ async function attemptDeleteConfiguration() {
   });
 
   await page.getByRole("button", { name: "Delete config", exact: true }).click();
-  await page.getByRole("textbox").fill("DELETE CONFIGURATION");
   await page.getByRole("button", { name: "Delete configuration", exact: true }).click();
 }
 
@@ -54,7 +53,7 @@ async function attemptDeleteData() {
   });
 
   await page.getByRole("button", { name: "Delete data", exact: true }).click();
-  await page.getByRole("textbox").fill("DELETE DATA");
+  await page.getByRole("textbox").fill("DELETE");
   await page.getByRole("button", { name: "Delete all data" }).click();
 }
 
@@ -72,6 +71,49 @@ describe("ConnectorDangerZone", () => {
     await expect.poll(() => deleteDataArgs).toEqual([{ id: "dexcom", allowReimport: false }]);
   });
 
+  it("keeps the data delete off until the word is typed, and asks for none to delete a configuration", async () => {
+    await render(ConnectorDangerZone, {
+      props: {
+        connectorId: "dexcom",
+        displayName: "Dexcom",
+        hasExistingConfig: true,
+        hasData: true,
+        dataSummary: null,
+      },
+    });
+
+    await page.getByRole("button", { name: "Delete data", exact: true }).click();
+    await expect.element(page.getByRole("button", { name: "Delete all data" })).toBeDisabled();
+    await page.getByRole("button", { name: "Cancel" }).click();
+
+    await page.getByRole("button", { name: "Delete config", exact: true }).click();
+    await expect
+      .element(page.getByRole("button", { name: "Delete configuration", exact: true }))
+      .toBeEnabled();
+    expect(page.getByRole("textbox").elements()).toHaveLength(0);
+  });
+
+  it("closes and tells its owner once the configuration is deleted", async () => {
+    const onConfigDeleted = vi.fn();
+    await render(ConnectorDangerZone, {
+      props: {
+        connectorId: "dexcom",
+        displayName: "Dexcom",
+        hasExistingConfig: true,
+        hasData: false,
+        dataSummary: null,
+        onConfigDeleted,
+      },
+    });
+
+    await page.getByRole("button", { name: "Delete config", exact: true }).click();
+    expect(onConfigDeleted).not.toHaveBeenCalled();
+    await page.getByRole("button", { name: "Delete configuration", exact: true }).click();
+
+    await expect.poll(() => onConfigDeleted.mock.calls.length).toBe(1);
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
   it("allows re-import of synced data when the option is checked", async () => {
     await render(ConnectorDangerZone, {
       props: {
@@ -85,7 +127,7 @@ describe("ConnectorDangerZone", () => {
 
     await page.getByRole("button", { name: "Delete data", exact: true }).click();
     await page.getByRole("checkbox", { name: /Allow re-import/ }).click();
-    await page.getByRole("textbox").fill("DELETE DATA");
+    await page.getByRole("textbox").fill("DELETE");
     await page.getByRole("button", { name: "Delete and allow re-import" }).click();
 
     await expect.poll(() => deleteDataArgs).toEqual([{ id: "dexcom", allowReimport: true }]);

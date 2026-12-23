@@ -34,7 +34,7 @@
   } from "#lib/api/index.js";
   import { deviceCategoryLabels, aidAlgorithmLabels } from "./labels.svelte";
   import { DeviceListState } from "./state.svelte";
-  import { FormError, useSubmission } from "#lib/forms/index.js";
+  import { FormError, describeSubmitError, useSubmission } from "#lib/forms/index.js";
   import { EmptyState } from "#lib/components/shared/index.js";
   import DeviceNameCombobox from "./DeviceNameCombobox.svelte";
   import { trackerNote } from "./device-catalog";
@@ -117,6 +117,8 @@
   let dialogOpen = $state(false);
   let editing = $state<PatientDevice | null>(null);
   let deleteId = $state<string | null>(null);
+  let isDeleting = $state(false);
+  let deleteError = $state<string | null>(null);
 
   let deviceCategory = $state<string>(DeviceCategory.InsulinPump);
   let deviceManufacturer = $state("");
@@ -186,10 +188,23 @@
     dialogOpen = true;
   }
 
+  function askToDelete(id: string | undefined) {
+    deleteError = null;
+    deleteId = id ?? null;
+  }
+
   async function handleDelete() {
     if (!deleteId) return;
-    await deviceList.remove(deleteId);
-    deleteId = null;
+    isDeleting = true;
+    deleteError = null;
+    try {
+      await deviceList.remove(deleteId);
+      deleteId = null;
+    } catch (err) {
+      deleteError = describeSubmitError(err, "Failed to delete the device.");
+    } finally {
+      isDeleting = false;
+    }
   }
 
   // ── Rank reordering ─────────────────────────────────────────────
@@ -258,7 +273,8 @@
                 variant="ghost-destructive"
                 size="icon"
                 class="shrink-0"
-                onclick={() => deviceList.remove(device.id!)}
+                aria-label="Delete device"
+                onclick={() => askToDelete(device.id)}
               >
                 <Trash2 class="h-4 w-4" />
               </Button>
@@ -466,7 +482,12 @@
             >
               <Pencil class="h-4 w-4" />
             </Button>
-            <Button variant="ghost" size="icon" onclick={() => (deleteId = device.id ?? null)}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Delete device"
+              onclick={() => askToDelete(device.id)}
+            >
               <Trash2 class="h-4 w-4 text-destructive" />
             </Button>
           </div>
@@ -691,20 +712,24 @@
       </form>
     </Dialog.Content>
   </Dialog.Root>
-
-  <!-- Device Delete Confirmation -->
-  <ConfirmDialog
-    open={deleteId !== null}
-    onOpenChange={(open) => {
-      if (!open) deleteId = null;
-    }}
-    title="Delete device"
-    confirmLabel="Delete"
-    destructive
-    onConfirm={handleDelete}
-  >
-    {#snippet description()}
-      Are you sure you want to delete this device? This action cannot be undone.
-    {/snippet}
-  </ConfirmDialog>
 {/if}
+
+<ConfirmDialog
+  open={deleteId !== null}
+  onOpenChange={(open) => {
+    if (!open) deleteId = null;
+  }}
+  title="Delete device"
+  confirmLabel="Delete"
+  destructive
+  busy={isDeleting}
+  onConfirm={handleDelete}
+>
+  {#snippet description()}
+    Are you sure you want to delete this device? This action cannot be undone.
+  {/snippet}
+
+  {#if deleteError}
+    <p role="alert" class="text-sm text-destructive">{deleteError}</p>
+  {/if}
+</ConfirmDialog>

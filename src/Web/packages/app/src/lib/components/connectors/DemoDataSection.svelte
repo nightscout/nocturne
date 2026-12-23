@@ -1,11 +1,11 @@
 <script lang="ts">
   import { formatNumber } from "#lib/utils/formatting.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
+  import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import Sparkles from "@lucide/svelte/icons/sparkles";
   import CheckCircle from "@lucide/svelte/icons/circle-check-big";
   import AlertCircle from "@lucide/svelte/icons/circle-alert";
-  import Loader2 from "@lucide/svelte/icons/loader-circle";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import { deleteDemoData as deleteDemoDataRemote } from "#lib/api/generated/services.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
@@ -24,6 +24,7 @@
   );
 
   let isDeletingDemo = $state(false);
+  let showConfirm = $state(false);
   let demoDeleteResult = $state<{
     success?: boolean;
     totalDeleted?: number;
@@ -58,6 +59,7 @@
       };
     } finally {
       isDeletingDemo = false;
+      showConfirm = false;
     }
   }
 </script>
@@ -121,16 +123,25 @@
     <Dialog.Footer>
       <Button variant="outline" onclick={() => (open = false)}>Close</Button>
       {#if canManage && !demoDeleteResult?.success}
-        <Button variant="destructive" onclick={deleteDemoData} disabled={isDeletingDemo}>
-          {#if isDeletingDemo}
-            <Loader2 class="h-4 w-4 animate-spin" />
-            Deleting...
-          {:else}
-            <Trash2 class="h-4 w-4" />
-            Clear demo data
-          {/if}
+        <Button variant="destructive" onclick={() => (showConfirm = true)}>
+          <Trash2 class="h-4 w-4" />
+          Clear demo data
         </Button>
       {/if}
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>
+
+<ConfirmDialog
+  bind:open={showConfirm}
+  title="Permanently delete demo data"
+  confirmLabel="Delete demo data"
+  confirmationPhrase="DELETE"
+  destructive
+  busy={isDeletingDemo}
+  onConfirm={deleteDemoData}
+>
+  {#snippet description()}
+    Nocturne deletes all demo data. Your real health data is not affected.
+  {/snippet}
+</ConfirmDialog>

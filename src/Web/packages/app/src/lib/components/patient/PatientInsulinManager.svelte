@@ -4,7 +4,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
-  import { FormError, useSubmission } from "#lib/forms/index.js";
+  import { FormError, describeSubmitError, useSubmission } from "#lib/forms/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
   import Syringe from "@lucide/svelte/icons/syringe";
@@ -123,6 +123,8 @@
   let dialogOpen = $state(false);
   let editing = $state<PatientInsulin | null>(null);
   let deleteId = $state<string | null>(null);
+  let isDeleting = $state(false);
+  let deleteError = $state<string | null>(null);
 
   let insulinCategory = $state<string | InsulinCategory>(InsulinCategory.RapidActing);
   let insulinFormulationId = $state("");
@@ -216,10 +218,23 @@
     dialogOpen = true;
   }
 
+  function askToDelete(id: string | undefined) {
+    deleteError = null;
+    deleteId = id ?? null;
+  }
+
   async function handleDelete() {
     if (!deleteId) return;
-    await insulinList.remove(deleteId);
-    deleteId = null;
+    isDeleting = true;
+    deleteError = null;
+    try {
+      await insulinList.remove(deleteId);
+      deleteId = null;
+    } catch (err) {
+      deleteError = describeSubmitError(err, "Failed to delete the insulin.");
+    } finally {
+      isDeleting = false;
+    }
   }
 </script>
 
@@ -258,7 +273,8 @@
                 variant="ghost-destructive"
                 size="icon"
                 class="shrink-0"
-                onclick={() => insulinList.remove(insulin.id!)}
+                aria-label="Delete insulin"
+                onclick={() => askToDelete(insulin.id)}
               >
                 <Trash2 class="h-4 w-4" />
               </Button>
@@ -410,7 +426,12 @@
             >
               <Pencil class="h-4 w-4" />
             </Button>
-            <Button variant="ghost" size="icon" onclick={() => (deleteId = insulin.id ?? null)}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Delete insulin"
+              onclick={() => askToDelete(insulin.id)}
+            >
               <Trash2 class="h-4 w-4 text-destructive" />
             </Button>
           </div>
@@ -517,20 +538,24 @@
       </form>
     </Dialog.Content>
   </Dialog.Root>
-
-  <!-- Insulin Delete Confirmation -->
-  <ConfirmDialog
-    open={deleteId !== null}
-    onOpenChange={(open) => {
-      if (!open) deleteId = null;
-    }}
-    title="Delete insulin"
-    confirmLabel="Delete"
-    destructive
-    onConfirm={handleDelete}
-  >
-    {#snippet description()}
-      Are you sure you want to delete this insulin? This action cannot be undone.
-    {/snippet}
-  </ConfirmDialog>
 {/if}
+
+<ConfirmDialog
+  open={deleteId !== null}
+  onOpenChange={(open) => {
+    if (!open) deleteId = null;
+  }}
+  title="Delete insulin"
+  confirmLabel="Delete"
+  destructive
+  busy={isDeleting}
+  onConfirm={handleDelete}
+>
+  {#snippet description()}
+    Are you sure you want to delete this insulin? This action cannot be undone.
+  {/snippet}
+
+  {#if deleteError}
+    <p role="alert" class="text-sm text-destructive">{deleteError}</p>
+  {/if}
+</ConfirmDialog>

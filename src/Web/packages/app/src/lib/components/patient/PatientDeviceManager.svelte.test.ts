@@ -159,6 +159,44 @@ describe("PatientDeviceManager", () => {
     expect(form.get("catalogId")).toBeNull();
   });
 
+  describe.each(["inline", "dialog"] as const)("deleting a device in the %s variant", (variant) => {
+    const id = "11111111-1111-1111-1111-111111111111";
+
+    beforeEach(async () => {
+      devicesCurrent = [makeDevice(id)];
+      await render(PatientDeviceManager, { variant });
+      await page.getByRole("button", { name: "Delete device" }).click();
+    });
+
+    it("deletes only after the reader confirms, with nothing to type", async () => {
+      const confirm = page.getByRole("alertdialog");
+      await expect.element(confirm).toBeVisible();
+      expect(confirm.getByRole("textbox").elements()).toHaveLength(0);
+      expect(deleteDevice).not.toHaveBeenCalled();
+
+      await confirm.getByRole("button", { name: "Delete", exact: true }).click();
+
+      expect(deleteDevice).toHaveBeenCalledExactlyOnceWith(id);
+      await expect.element(confirm).not.toBeInTheDocument();
+    });
+
+    it("keeps the device when the reader cancels", async () => {
+      await page.getByRole("button", { name: "Cancel" }).click();
+
+      await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+      expect(deleteDevice).not.toHaveBeenCalled();
+    });
+
+    it("says why the delete was refused, and stays open", async () => {
+      deleteDevice.mockRejectedValueOnce({ status: 409, body: { message: "The pump is in use." } });
+
+      await page.getByRole("button", { name: "Delete", exact: true }).click();
+
+      await expect.element(page.getByRole("alert")).toHaveTextContent("The pump is in use.");
+      await expect.element(page.getByRole("alertdialog")).toBeVisible();
+    });
+  });
+
   describe("usage dates", () => {
     const reason = "The end date is before the start date.";
 
