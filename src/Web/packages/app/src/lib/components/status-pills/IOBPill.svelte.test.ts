@@ -10,7 +10,7 @@ const iobPill = (extra: Partial<IOBPillData> = {}): IOBPillData => ({ display: "
 
 describe("IOBPill basal IOB", () => {
   it("omits the row when the server has none", async () => {
-    render(IOBPill, { data: iobPill({ source: "Loop" }) });
+    await render(IOBPill, { data: iobPill({ source: "Loop" }) });
 
     await page.getByRole("button", { name: /IOB/ }).click();
     await expect.element(page.getByText("Loop")).toBeVisible();
@@ -18,11 +18,27 @@ describe("IOBPill basal IOB", () => {
   });
 
   it("shows the row, below zero too", async () => {
-    render(IOBPill, { data: iobPill({ basalIob: -0.42 }) });
+    await render(IOBPill, { data: iobPill({ basalIob: -0.42 }) });
 
     await page.getByRole("button", { name: /IOB/ }).click();
     await expect.element(page.getByText("Basal IOB")).toBeVisible();
     await expect.element(page.getByText("-0.42U")).toBeVisible();
+  });
+});
+
+describe("IOBPill with an extended bolus", () => {
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])("says that the IOB counts it whole only when it does: %s", async (countedWhole, rows) => {
+    await render(IOBPill, {
+      data: iobPill({ source: "Calculated", extendedBolusCountedWhole: countedWhole }),
+    });
+
+    await page.getByRole("button", { name: /IOB/ }).click();
+    await expect.element(page.getByText("Calculated")).toBeVisible();
+    expect(page.getByText("Extended bolus").elements()).toHaveLength(rows);
+    expect(page.getByText(/Counted as given all at once/).elements()).toHaveLength(rows);
   });
 });
 
@@ -34,7 +50,7 @@ describe("IOBPill last bolus time", () => {
 
   it("follows the 24-hour preference", async () => {
     timeFormat.hydrate("24");
-    render(IOBPill, { data: withBolus() });
+    await render(IOBPill, { data: withBolus() });
 
     await page.getByRole("button", { name: /IOB/ }).click();
     await expect.element(page.getByText(/@ 14:30/)).toBeVisible();
@@ -42,7 +58,7 @@ describe("IOBPill last bolus time", () => {
 
   it("follows the 12-hour preference", async () => {
     timeFormat.hydrate("12");
-    render(IOBPill, { data: withBolus() });
+    await render(IOBPill, { data: withBolus() });
 
     await page.getByRole("button", { name: /IOB/ }).click();
     await expect.element(page.getByText(/@ 2:30\s?PM/i)).toBeVisible();
@@ -59,7 +75,7 @@ describe("IOBPill with no insulin action time", () => {
 
   it("gives a reader who cannot set it the reason and no instruction", async () => {
     pageState.data = { effectivePermissions: ["glucose.read", "therapy.read"] };
-    render(IOBPill, { data: null, noInsulinActionTime: true });
+    await render(IOBPill, { data: null, noInsulinActionTime: true });
 
     await page.getByRole("button", { name: /IOB/ }).click();
     await expect.element(page.getByText("No insulin action time")).toBeVisible();
@@ -67,7 +83,7 @@ describe("IOBPill with no insulin action time", () => {
   });
 
   it("shows no number and gives the reason", async () => {
-    const { container } = render(IOBPill, {
+    const { container } = await render(IOBPill, {
       data: null,
       noInsulinActionTime: true,
     });
@@ -82,7 +98,7 @@ describe("IOBPill with no insulin action time", () => {
   });
 
   it("gives no reason when there is simply no data", async () => {
-    render(IOBPill, { data: null });
+    await render(IOBPill, { data: null });
 
     await expect.element(page.getByText("---U")).toBeVisible();
     expect(page.getByRole("button", { name: /IOB/ }).elements()).toHaveLength(0);
@@ -90,7 +106,7 @@ describe("IOBPill with no insulin action time", () => {
   });
 
   it("shows a device's own IOB, which does not need an insulin action time", async () => {
-    render(IOBPill, { data: iobPill({}), noInsulinActionTime: true });
+    await render(IOBPill, { data: iobPill({}), noInsulinActionTime: true });
 
     await expect.element(page.getByText("1.25U")).toBeVisible();
   });
@@ -100,7 +116,7 @@ describe("IOBPill while the boluses have a gap", () => {
   const NOTICE = "Could not load all data.";
 
   it("says so in place of the last bolus, until a read covers the gap", async () => {
-    const view = render(IOBPill, { data: iobPill({ lastBolus: null }) });
+    const view = await render(IOBPill, { data: iobPill({ lastBolus: null }) });
 
     await page.getByRole("button").click();
     await expect.element(page.getByText("Last bolus")).toBeVisible();
@@ -111,4 +127,17 @@ describe("IOBPill while the boluses have a gap", () => {
     await expect.element(page.getByText(/1\.5/)).toBeVisible();
     expect(page.getByText(NOTICE).elements()).toHaveLength(0);
   });
+});
+
+it("says that the last bolus is loading until the first read lands with none", async () => {
+  const view = await render(IOBPill, { data: iobPill({ lastBolus: "pending" }) });
+
+  await page.getByRole("button").click();
+  await expect.element(page.getByText("Last bolus")).toBeVisible();
+  await expect.element(page.getByText("Loading…")).toBeVisible();
+
+  await view.rerender({ data: iobPill({ lastBolus: undefined, source: "Loop" }) });
+
+  await expect.element(page.getByText("Loop")).toBeVisible();
+  expect(page.getByText("Last bolus").elements()).toHaveLength(0);
 });

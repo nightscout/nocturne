@@ -14,6 +14,7 @@ using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.Analytics;
 
@@ -595,6 +596,20 @@ public class SummaryServiceTests
         var result = await StateAsync();
 
         result.Bwp.Should().Be(expected, "Nightscout's summary is Math.round(bolusEstimate * 100) / 100, which rounds a half up");
+    }
+
+    [Fact]
+    public async Task SummaryState_ReadsBwpAsANumberOnAServerThatWritesADecimalComma()
+    {
+        using var _ = new CultureScope("de-DE");
+        _mockPropertiesService
+            .Setup(x => x.GetAllPropertiesAsync(It.IsAny<DData>(), It.IsAny<IobCobReading?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, object>
+            {
+                ["bwp"] = new Dictionary<string, object> { ["bolusEstimate"] = 1.25 },
+            });
+
+        (await StateAsync()).Bwp.Should().Be(1.25);
     }
 
     [Fact]

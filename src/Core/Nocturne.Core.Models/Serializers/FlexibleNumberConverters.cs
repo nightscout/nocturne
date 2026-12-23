@@ -45,7 +45,7 @@ internal static class FlexibleNumberReader
                 )
                     return result;
 
-                return TryParseDouble(stringValue, out var parsed) ? RoundToInt(parsed) : null;
+                return SourceNumber.TryParseInvariant(stringValue, out var parsed) ? RoundToInt(parsed) : null;
 
             case JsonTokenType.StartObject:
             case JsonTokenType.StartArray:
@@ -83,7 +83,7 @@ internal static class FlexibleNumberReader
                 )
                     return result;
 
-                return TryParseDouble(stringValue, out var parsed) ? RoundToLong(parsed) : null;
+                return SourceNumber.TryParseInvariant(stringValue, out var parsed) ? RoundToLong(parsed) : null;
 
             case JsonTokenType.StartObject:
             case JsonTokenType.StartArray:
@@ -109,9 +109,7 @@ internal static class FlexibleNumberReader
                 if (string.IsNullOrWhiteSpace(stringValue))
                     return null;
 
-                return TryParseDouble(stringValue, out var parsed) && double.IsFinite(parsed)
-                    ? parsed
-                    : null;
+                return SourceNumber.TryParseInvariant(stringValue, out var parsed) ? parsed : null;
 
             case JsonTokenType.StartObject:
             case JsonTokenType.StartArray:
@@ -153,9 +151,6 @@ internal static class FlexibleNumberReader
                 return null;
         }
     }
-
-    private static bool TryParseDouble(string value, out double result) =>
-        double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out result);
 
     private static int? RoundToInt(double value)
     {

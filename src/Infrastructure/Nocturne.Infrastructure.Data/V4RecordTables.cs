@@ -626,16 +626,28 @@ internal abstract class V4RecordTable(Type entity, string name, string dataType,
     /// <summary>Whether any row the source owns is live, read as a source's rows are read.</summary>
     public abstract Task<bool> HoldsOwnedRowAsync(NocturneDbContext db, string source, CancellationToken ct);
 
-    /// <summary>Soft-deletes the rows <paramref name="selector"/> names, under its <see cref="RecordSelector.Scope"/>.</summary>
+    /// <summary>
+    /// Whether the table holds a live row <paramref name="source"/> owns, as tests within a query that yields the
+    /// source: one for each handle, so that each is read off that handle's index.
+    /// </summary>
+    public abstract IEnumerable<Expression> HoldsOwnedRow(NocturneDbContext db, Expression source);
+
+    /// <summary>
+    /// Soft-deletes the rows <paramref name="selector"/> names, under its <see cref="RecordSelector.Scope"/>.
+    /// <paramref name="reopened"/> is as <see cref="AuditedBulkDeleteExtensions.AuditedSoftDeleteAsync{T}"/> takes it.
+    /// </summary>
     public abstract Task<int> SoftDeleteAsync(
-        NocturneDbContext db, RecordSelector selector, IAuditContext? audit, CancellationToken ct);
+        NocturneDbContext db, RecordSelector selector, IAuditContext? audit, ISet<Guid> reopened, CancellationToken ct);
 
     /// <summary>Releases the user tombstones of the rows <paramref name="selector"/> names.</summary>
     public abstract Task<int> AllowReimportAsync(
         NocturneDbContext db, RecordSelector selector, IAuditContext? audit, CancellationToken ct);
 
-    /// <summary>Hard-deletes the source's rows, soft-deleted ones included (<see cref="PurgeExtensions"/>).</summary>
-    public abstract Task<int> PurgeAsync(NocturneDbContext db, string source, CancellationToken ct);
+    /// <summary>
+    /// Hard-deletes the source's rows, soft-deleted ones included (<see cref="PurgeExtensions"/>).
+    /// <paramref name="reopened"/> is as <see cref="AuditedBulkDeleteExtensions.AuditedSoftDeleteAsync{T}"/> takes it.
+    /// </summary>
+    public abstract Task<int> PurgeAsync(NocturneDbContext db, string source, ISet<Guid> reopened, CancellationToken ct);
 }
 
 /// <inheritdoc cref="V4RecordTable"/>
@@ -790,9 +802,43 @@ internal sealed class V4RecordTable<T> : V4RecordTable
     public override Task<bool> HoldsOwnedRowAsync(NocturneDbContext db, string by, CancellationToken ct) =>
         ReadOwned(db, by).AnyAsync(ct);
 
+    /// <remarks>
+    /// Each test asks for the first row of a range in the handle's order. For an <c>EXISTS</c> on an equality the
+    /// planner expects a match early in the table, by how common the source is across the instance, and reads all of
+    /// it when the tenant holds none.
+    /// </remarks>
+    public override IEnumerable<Expression> HoldsOwnedRow(NocturneDbContext db, Expression source)
+    {
+        yield return HoldsRowNamedBy(Source);
+        if (typeof(ISourcedEntity).IsAssignableFrom(typeof(T)))
+        {
+            var row = Expression.Parameter(typeof(T), "e");
+            yield return HoldsRowNamedBy(Expression.Lambda<Func<T, string?>>(
+                Expression.Property(row, nameof(ISourcedEntity.Device)), row));
+        }
+
+        Expression HoldsRowNamedBy(Expression<Func<T, string?>> handle)
+        {
+            var order = Expression.Call(typeof(string), nameof(string.Compare), null, handle.Body, source);
+            var named = Expression.Lambda<Func<T, bool>>(
+                Expression.AndAlso(
+                    Expression.GreaterThanOrEqual(order, Expression.Constant(0)),
+                    Expression.LessThanOrEqual(order, Expression.Constant(0))),
+                handle.Parameters);
+            var rows = Expression.Call(
+                typeof(Queryable), nameof(Queryable.Where), [typeof(T)], ((IQueryable<T>)Set(db)).Expression, Expression.Quote(named));
+            var ordered = Expression.Call(
+                typeof(Queryable), nameof(Queryable.OrderBy), [typeof(T), typeof(string)], rows, Expression.Quote(handle));
+            var names = Expression.Call(
+                typeof(Queryable), nameof(Queryable.Select), [typeof(T), typeof(string)], ordered, Expression.Quote(handle));
+            var first = Expression.Call(typeof(Queryable), nameof(Queryable.FirstOrDefault), [typeof(string)], names);
+            return Expression.NotEqual(first, Expression.Constant(null, typeof(string)));
+        }
+    }
+
     public override Task<int> SoftDeleteAsync(
-        NocturneDbContext db, RecordSelector selector, IAuditContext? audit, CancellationToken ct) =>
-        db.AuditedSoftDeleteAsync(Selected(db, selector), audit, selector.Scope, ct: ct);
+        NocturneDbContext db, RecordSelector selector, IAuditContext? audit, ISet<Guid> reopened, CancellationToken ct) =>
+        db.AuditedSoftDeleteAsync(Selected(db, selector), audit, selector.Scope, reopened: reopened, ct: ct);
 
     /// <remarks>Releases the blocks of the erased rows <paramref name="selector"/> names too (<see cref="RecreationBlockStore.ReleaseAsync{TEntity}"/>).</remarks>
     public override async Task<int> AllowReimportAsync(
@@ -803,8 +849,8 @@ internal sealed class V4RecordTable<T> : V4RecordTable
         return released;
     }
 
-    public override Task<int> PurgeAsync(NocturneDbContext db, string by, CancellationToken ct) =>
-        Set(db).PurgeAsync(_ownedBy(by), ct);
+    public override Task<int> PurgeAsync(NocturneDbContext db, string by, ISet<Guid> reopened, CancellationToken ct) =>
+        Set(db).PurgeAsync(_ownedBy(by), reopened, ct);
 }
 
 /// <summary>

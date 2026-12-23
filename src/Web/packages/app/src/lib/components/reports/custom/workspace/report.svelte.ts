@@ -1468,17 +1468,13 @@ export class Report {
     const at = this.state.blocks.findIndex((b) => b.key === block.key);
     if (at < 0 || block.ws.built.panels.length === 0) return "Add a signal first.";
     const own = block.ws.ownRange;
-    const panels = block.ws.built.panels.map(
-      (panel, i): Json => ({
-        ...copyJson(panel),
-        id: `b${block.key}-${String(panel.id)}`,
-        ...(panel.group ? { group: `b${block.key}` } : {}),
-        ...(i === 0 && !panel.group && block.ws.title.trim()
-          ? { title: block.ws.title.trim() }
-          : {}),
-        ...(own !== null ? { range: { hours: own } } : {}),
-      })
-    );
+    const panels = block.ws.built.panels.map((panel, i): Json => ({
+      ...copyJson(panel),
+      id: `b${block.key}-${String(panel.id)}`,
+      ...(panel.group ? { group: `b${block.key}` } : {}),
+      ...(i === 0 && !panel.group && block.ws.title.trim() ? { title: block.ws.title.trim() } : {}),
+      ...(own !== null ? { range: { hours: own } } : {}),
+    }));
     const blocks: GivenBlock[] = panels.map((panel) => ({
       kind: "given",
       key: freshKey(),

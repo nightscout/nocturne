@@ -1,4 +1,5 @@
 using System.Globalization;
+using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Schedules;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
@@ -181,6 +182,7 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
                 Mills = cycle.Mills,
                 SensitivityRatio = cycle.SensitivityRatio.Value,
                 Sensitivity = ScaledRounding.Round(sensitivity[step].Value / cycle.SensitivityRatio.Value, ValueDigits),
+                StartsRun = points.Count > 0 && cycle.Mills - points[^1].Mills > LoopHealthCalculator.LoopGapMs,
             });
         }
 
@@ -191,16 +193,15 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
         long fromMs, long toMs, DateTime from, DateTime to, CancellationToken ct)
     {
         var targets = new List<ProfileLaneStep>();
-        foreach (var span in (await _stateSpans.GetByCategory(StateSpanCategory.TemporaryTarget, from, to, ct))
-            .Where(s => !TemporaryTargetStates.IsCancelled(s.State))
-            .OrderBy(s => s.StartMills))
+        var spans = await _stateSpans.GetByCategories([StateSpanCategory.TemporaryTarget], from, to, ct);
+        foreach (var (span, ranTo) in TemporaryTargetRuns.Of(spans[StateSpanCategory.TemporaryTarget]))
         {
             var (top, bottom) = TemporaryTargetUnits.ToMgdl(
                 (double?)span.Metadata.TryReadDecimal("targetTop"),
                 (double?)span.Metadata.TryReadDecimal("targetBottom"),
                 span.Metadata.TryReadString("units"));
             var start = Math.Max(span.StartMills, fromMs);
-            var end = Math.Min(span.EndMills ?? toMs, toMs);
+            var end = Math.Min(ranTo ?? toMs, toMs);
             if ((bottom ?? top, top ?? bottom) is (double low, double high) && end > start)
                 targets.Add(new ProfileLaneStep { StartMills = start, EndMills = end, Value = low, High = high });
         }

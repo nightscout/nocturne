@@ -35,7 +35,7 @@ public class GlookoStoredRecordMoveTests
         _service = Service(new GlookoEndpointHandler(withBolusAndGlucose: true));
     }
 
-    private GlookoConnectorService Service(GlookoEndpointHandler handler)
+    private GlookoConnectorService Service(GlookoEndpointHandler handler, StoringConnectorPublisher? store = null)
     {
         var history = new Mock<ITimezoneTimelineService>();
         history.Setup(h => h.GetTimelineAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
@@ -49,7 +49,7 @@ public class GlookoStoredRecordMoveTests
             Mock.Of<IRetryDelayStrategy>(),
             new StaticGlookoTokenProvider(_clock),
             _clock,
-            _store,
+            store ?? _store,
             timezoneTimelineService: history.Object,
             endpointPause: TimeSpan.Zero,
             therapySettings: profile.Object);
@@ -208,6 +208,69 @@ public class GlookoStoredRecordMoveTests
         _store.Stored.Values.OfType<Bolus>().Should().NotBeEmpty()
             .And.OnlyContain(bolus => bolus.Timestamp < Now.AddDays(-15));
         _state.Vendor.Should().NotContainKey(GlookoConstants.RecordWalkZonesKey);
+    }
+
+    /// <summary>The V2 boluses are deleted at Glooko, and the V3 ones have only a programmed amount.</summary>
+    private static GlookoEndpointHandler LeftOutBoluses() => new(
+        withBolusAndGlucose: true,
+        v2BolusInsulin: "2.5,\"softDeleted\":true",
+        v3BolusAmounts: "\"programmedUnits\":6.0");
+
+    /// <summary>What the boluses of <see cref="LeftOutBoluses"/> were stored as.</summary>
+    private async Task<StoringConnectorPublisher> StoredEarlierAsync(bool useV3Api)
+    {
+        var earlier = new StoringConnectorPublisher();
+        _service = Service(
+            new GlookoEndpointHandler(withBolusAndGlucose: true, v3BolusAmounts: "\"deliveredUnits\":6.0"), earlier);
+        await SyncAsync(FullWalk, useV3Api);
+        return earlier;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_stored_rows_of_a_bolus_that_is_left_out_move_and_no_bolus_is_stored(bool useV3Api)
+    {
+        var earlier = await StoredEarlierAsync(useV3Api);
+        _service = Service(LeftOutBoluses());
+
+        (await SyncAsync(FullWalk, useV3Api)).Success.Should().BeTrue();
+
+        var boluses = earlier.Stored.Values.OfType<Bolus>().ToList();
+        boluses.Should().NotBeEmpty();
+        _store.Redated[nameof(Bolus)].Cast<Bolus>().Select(bolus => (bolus.LegacyId, bolus.Timestamp))
+            .Should().BeEquivalentTo(boluses.Select(bolus => (bolus.LegacyId, bolus.Timestamp)));
+        _store.Redated[nameof(CarbIntake)].Cast<CarbIntake>().Select(carb => carb.LegacyId)
+            .Should().Contain(earlier.Stored.Values.OfType<CarbIntake>().Select(carb => carb.LegacyId));
+        StoredTypes.Should().NotContain(nameof(Bolus));
+        _store.TempBasalPublishes.SelectMany(publish => publish.LegacyIds)
+            .Should().NotIntersectWith(boluses.Select(bolus => bolus.LegacyId));
+    }
+
+    /// <summary>The boluses move before the carbs do, so the first run has moved them when it fails.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_run_that_fails_after_the_move_gives_the_same_times_again_and_a_recorded_walk_gives_none(bool useV3Api)
+    {
+        _service = Service(LeftOutBoluses());
+        _store.RefusesRedate = records => records.OfType<CarbIntake>().Any();
+        (await SyncAsync(FullWalk, useV3Api)).Success.Should().BeFalse();
+        var first = MovedBoluses();
+        first.Should().NotBeEmpty();
+        _state.Vendor.Should().NotContainKey(GlookoConstants.RecordWalkZonesKey);
+
+        _store.RefusesRedate = null;
+        (await SyncAsync(FullWalk, useV3Api)).Success.Should().BeTrue();
+        var both = MovedBoluses();
+        both.Should().HaveCount(first.Count * 2);
+        both.Distinct().Should().BeEquivalentTo(first);
+
+        (await SyncAsync(FullWalk, useV3Api)).Success.Should().BeTrue();
+        MovedBoluses().Should().HaveCount(both.Count);
+
+        List<(string?, DateTime)> MovedBoluses() =>
+            [.. _store.Redated[nameof(Bolus)].Cast<Bolus>().Select(bolus => (bolus.LegacyId, bolus.Timestamp))];
     }
 
     /// <summary>The window holds a basal and a bolus every hour for 11 days.</summary>

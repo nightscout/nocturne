@@ -470,7 +470,9 @@
 </script>
 
 <svelte:window onkeydown={handleKeydown} />
-<svelte:head><title>Clock builder - Nocturne</title></svelte:head>
+<svelte:head>
+  <title>Clock builder - Nocturne</title>
+</svelte:head>
 
 {#snippet removeButton(rowIndex: number, elementId: string)}
   <Button
@@ -527,7 +529,11 @@
     role="list"
   >
     {@render content()}
-    {#if config.rows[rowIndex].elements.filter((e) => !(e.type === "chart" && e.chartConfig?.asBackground)).length === 0}
+    {#if
+      config.rows[rowIndex].elements.filter(
+        (e) => !(e.type === "chart" && e.chartConfig?.asBackground)
+      ).length === 0
+    }
       <span class="text-sm text-white/30">Drop elements here</span>
     {/if}
   </div>
@@ -542,8 +548,10 @@
     element._id
       ? 'ring-2 ring-primary'
       : ''}"
-    onclick={() => (selectedElementId = element._id)}>Background chart</button
+    onclick={() => (selectedElementId = element._id)}
   >
+    Background chart
+  </button>
 
   {#if selectedElementId === element._id}
     {@render removeButton(rowIndex, element._id)}

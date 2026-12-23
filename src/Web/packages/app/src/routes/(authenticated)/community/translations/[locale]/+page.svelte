@@ -331,22 +331,20 @@
           </a>
           <h1 class="text-2xl font-bold">
             {nativeLanguageLabel}
-            <span class="text-muted-foreground font-normal">
-              · {languageLabel}
-            </span>
+            <span class="text-muted-foreground font-normal">· {languageLabel}</span>
           </h1>
         </div>
         <div class="flex items-center gap-2">
           {#if saveState === "saving"}
             <span class="text-sm text-muted-foreground">Saving…</span>
           {:else if saveState === "error"}
-            <span class="text-sm text-destructive"
-              >Draft save failed. Edits retry on next change</span
-            >
+            <span class="text-sm text-destructive">
+              Draft save failed. Edits retry on next change
+            </span>
           {/if}
-          <Button variant="outline" disabled={drafts.size === 0} onclick={() => (clearOpen = true)}
-            ><Trash2 class="mr-1 h-4 w-4" />Clear drafts</Button
-          >
+          <Button variant="outline" disabled={drafts.size === 0} onclick={() => (clearOpen = true)}>
+            <Trash2 class="mr-1 h-4 w-4" />Clear drafts
+          </Button>
 
           <Button
             disabled={drafts.size === 0}
@@ -430,9 +428,9 @@
           {/if}
         </div>
         <Dialog.Footer>
-          <Button variant="outline" onclick={() => (submitOpen = false)} disabled={submitting}
-            >Cancel</Button
-          >
+          <Button variant="outline" onclick={() => (submitOpen = false)} disabled={submitting}>
+            Cancel
+          </Button>
 
           <Button onclick={submit} disabled={submitting || contributorName.trim().length === 0}>
             {#if submitting}

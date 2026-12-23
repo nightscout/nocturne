@@ -22,7 +22,7 @@ const connection: Connection = {
 
 describe("ConnectionRow", () => {
   it("places the status beside the chevron, outside the text column", async () => {
-    render(ConnectionRow, { connection, windowDays: 30, onclick: () => {} });
+    await render(ConnectionRow, { connection, windowDays: 30, onclick: () => {} });
 
     const row = page.getByRole("button", { name: /Dexcom Share/ });
     await expect.element(row).toBeVisible();

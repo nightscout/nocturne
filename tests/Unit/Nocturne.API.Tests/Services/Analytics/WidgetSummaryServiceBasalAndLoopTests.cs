@@ -64,12 +64,12 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
             .Setup(r => r.GetAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int _, bool _, CancellationToken _) =>
+            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int _, bool descending, CancellationToken _) =>
                 _newestCycleReadFails && from is null
                     ? throw new InvalidOperationException("boom")
                     : _cycles
                     .Where(c => (from is null || c.Timestamp >= from) && (to is null || c.Timestamp <= to))
-                    .OrderByDescending(c => c.Timestamp)
+                    .OrderBy(c => descending ? -c.Timestamp.Ticks : c.Timestamp.Ticks)
                     .Take(limit)
                     .ToList());
         _tempStore
@@ -670,6 +670,15 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
     }
 
     [Fact]
+    public async Task TheNewestCommandOfALoop_IsTheTempThatRuns()
+    {
+        _cycles.AddRange(
+            [Cycle(55, enacted: true, rate: 2.0, duration: 60), Cycle(10, enacted: true, rate: 0.3, duration: 30), Cycle(5)]);
+
+        (await SummaryAsync()).Basal!.Rate.Should().Be(0.3);
+    }
+
+    [Fact]
     public async Task ALoopThatUploadsNoTempBasals_GivesTheTempItEnacted()
     {
         Schedule("Default", (0, 0.8));
@@ -868,7 +877,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
     [Fact]
     public async Task ACalculatedFigure_HoldsFromTheTimeItWasCalculated()
     {
-        _iob = new IobResult { Iob = 1.2, BasalIob = -0.256 };
+        _iob = new IobResult { Iob = 1.2, BasalIob = -0.256, ExtendedBolusCountedWhole = true };
         _cob = new CobResult { Cob = 12 };
 
         var summary = await SummaryAsync();
@@ -877,6 +886,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         {
             Source = OnBoardSource.Calculated,
             BasalIob = -0.26,
+            ExtendedBolusCountedWhole = true,
             HoldsUntilMills = NowMills + 30 * Minute,
         });
         summary.CobDetail.Should().BeEquivalentTo(new V4OnBoardDetail

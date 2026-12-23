@@ -30,7 +30,7 @@ const platform: PlatformSettingsSummary = {
 
 describe("Google Health instance settings", () => {
   it("shows the exact public callback and a masked secret within the integrations card", async () => {
-    render(IntegrationsTabContent, {
+    await render(IntegrationsTabContent, {
       platforms: [platform],
       onSave: vi.fn(),
       onDelete: vi.fn(),
@@ -45,7 +45,7 @@ describe("Google Health instance settings", () => {
 
   it("saves through the admin callback, clears the typed secret and preserves the callback URL", async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
-    render(IntegrationsTabContent, {
+    await render(IntegrationsTabContent, {
       platforms: [platform],
       onSave,
       onDelete: vi.fn(),
@@ -59,7 +59,7 @@ describe("Google Health instance settings", () => {
 
   it("sends the callback only when it was edited", async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
-    render(IntegrationsTabContent, { platforms: [platform], onSave, onDelete: vi.fn() });
+    await render(IntegrationsTabContent, { platforms: [platform], onSave, onDelete: vi.fn() });
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect.poll(() => onSave.mock.calls.length).toBe(1);
     expect(onSave.mock.calls[0][2]).toMatchObject({ redirectUri: "" });
@@ -73,7 +73,7 @@ describe("Google Health instance settings", () => {
 
   it("shows the callback from the refreshed summary after a save", async () => {
     const stored = "https://stored.example/api/v4/google-health/oauth/callback";
-    render(IntegrationsTabContent, {
+    await render(IntegrationsTabContent, {
       platforms: [platform],
       refreshed: [
         {
@@ -101,7 +101,7 @@ describe("a refused save", () => {
         code: "missing_scope",
       },
     });
-    render(IntegrationsTabContent, { platforms: [platform], onSave, onDelete: vi.fn() });
+    await render(IntegrationsTabContent, { platforms: [platform], onSave, onDelete: vi.fn() });
     await page.getByRole("button", { name: "Save", exact: true }).click();
 
     await expect.poll(() => toastError.mock.calls.length).toBe(1);

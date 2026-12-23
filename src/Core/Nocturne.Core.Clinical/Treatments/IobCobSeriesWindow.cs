@@ -13,7 +13,8 @@ public sealed record IobCobSeriesWindow(long FirstTick, long LastTick, long Inte
 {
     /// <summary>
     /// Where boluses and carb intakes are read from: <see cref="DailyProfileCalculator.ActingMs"/>
-    /// before the first tick, the look-back of insulin and carbs still acting on it.
+    /// before the first tick, the look-back of insulin and carbs still acting on it. An extended bolus still
+    /// running then is read as well, however long before it started.
     /// </summary>
     public long InsulinReadStart => FirstTick - DailyProfileCalculator.ActingMs;
 

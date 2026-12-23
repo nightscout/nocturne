@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -147,6 +148,58 @@ public class NightscoutConnectorFollowsEntryEditsIntegrationTests(ApiIntegration
 
         await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
             (await db.MeterGlucose.AnyAsync(e => e.LegacyId == id)).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// The entry was dated two days ago and is now dated ten: outside the 72 hours the full reconcile reads. The row keeps
+    /// its id, so nothing of the entry is left at its old time.
+    /// </summary>
+    [Theory]
+    [InlineData("sgv")]
+    [InlineData("mbg")]
+    [InlineData("cal")]
+    public async Task An_entry_moved_out_of_the_window_keeps_its_row_and_takes_its_new_time(string type)
+    {
+        var id = await ImportOldReadingAsync(e =>
+        {
+            e["type"] = type;
+            e["device"] = "synthetic-uploader";
+            if (type != "cal")
+            {
+                e[type] = 140;
+                return;
+            }
+
+            e["slope"] = 850;
+            e["intercept"] = 32000;
+            e["scale"] = 1;
+        });
+        var before = (await StoredRowsAsync(type, id)).Should().ContainSingle().Which;
+        before.Timestamp.Should().BeCloseTo(_old.UtcDateTime, TimeSpan.FromMilliseconds(1));
+
+        var moved = _old.AddDays(-8);
+        _upstream.Edit(id, e =>
+        {
+            e["date"] = moved.ToUnixTimeMilliseconds();
+            e["dateString"] = moved.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+        });
+        await CatchUpAsync();
+
+        var after = (await StoredRowsAsync(type, id)).Should().ContainSingle().Which;
+        after.Id.Should().Be(before.Id);
+        after.Timestamp.Should().BeCloseTo(moved.UtcDateTime, TimeSpan.FromMilliseconds(1));
+    }
+
+    private async Task<List<(Guid Id, DateTime Timestamp)>> StoredRowsAsync(string type, string legacyId)
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var rows = type switch
+        {
+            "sgv" => db.SensorGlucose.Where(e => e.LegacyId == legacyId).Select(e => new { e.Id, e.Timestamp }),
+            "mbg" => db.MeterGlucose.Where(e => e.LegacyId == legacyId).Select(e => new { e.Id, e.Timestamp }),
+            _ => db.Calibrations.Where(e => e.LegacyId == legacyId).Select(e => new { e.Id, e.Timestamp }),
+        };
+        return [.. (await rows.ToListAsync()).Select(r => (r.Id, r.Timestamp))];
     }
 
     [Fact]

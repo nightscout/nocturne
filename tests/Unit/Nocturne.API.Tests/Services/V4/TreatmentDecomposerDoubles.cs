@@ -108,7 +108,8 @@ internal static partial class TreatmentDecomposerDoubles
         ILogger<TreatmentDecomposer>? logger = null,
         IDeviceEventRepository? deviceEvents = null,
         IDecomposedTreatmentKeys? keys = null,
-        ICarbIntakeRepository? carbIntakes = null)
+        ICarbIntakeRepository? carbIntakes = null,
+        SkippedTreatmentMemo? skipped = null)
     {
         if (foods is null)
         {
@@ -140,7 +141,8 @@ internal static partial class TreatmentDecomposerDoubles
             audit: audit,
             changes: changes,
             logger: logger,
-            time: time);
+            time: time,
+            skipped: skipped);
     }
 
     /// <summary>Uploads treatments live through <see cref="Stored"/>, each call one upload.</summary>

@@ -25,7 +25,8 @@ public abstract class PumpModeRefoldIntegrationTestBase(ApiIntegrationTestFixtur
     protected static string Iso(DateTime at) => at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
 
     /// <summary>An AndroidAPS status with the pump's clock at <paramref name="clock"/>, which its source dated <paramref name="sent"/>.</summary>
-    protected static DeviceStatus Status(string id, DateTime clock, bool suspended, DateTime? sent = null, string? mode = null)
+    /// <remarks>Null for <paramref name="suspended"/> when the status does not say.</remarks>
+    protected static DeviceStatus Status(string id, DateTime clock, bool? suspended, DateTime? sent = null, string? mode = null)
     {
         var at = sent ?? clock;
         return new DeviceStatus
@@ -37,7 +38,7 @@ public abstract class PumpModeRefoldIntegrationTestBase(ApiIntegrationTestFixtur
             Pump = new PumpStatus
             {
                 Clock = Iso(clock),
-                Status = new PumpStatusDetails { Suspended = suspended, Status = suspended ? "suspended" : "normal" },
+                Status = new PumpStatusDetails { Suspended = suspended, Status = suspended == true ? "suspended" : "normal" },
                 PumpMode = mode,
             },
         };

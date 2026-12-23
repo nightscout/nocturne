@@ -500,6 +500,8 @@ public partial class SensorContextEnricherTests
             tick.AddMilliseconds(-DailyProfileCalculator.ActingMs), tick, null, null, It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
             It.IsAny<BolusKind?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()),
             Times.Once);
+        _bolusRepository.Verify(r => r.GetExtendedRunningAtAsync(
+            tick.AddMilliseconds(-DailyProfileCalculator.ActingMs), It.IsAny<CancellationToken>()), Times.Once);
         _bolusRepository.VerifyNoOtherCalls();
         _iobCalculator.Verify(s => s.CalculateTotalAsync(
             It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), expectedMills, It.IsAny<long?>(), false,
@@ -800,7 +802,8 @@ public partial class SensorContextEnricherTests
 
     /// <summary>
     /// Stores <paramref name="spans"/>, read as the repository reads them: a range read keeps a span that
-    /// ends at or after <c>from</c> and starts at or before <c>to</c>, and an at-read one that contains the instant.
+    /// ends at or after <c>from</c> and starts at or before <c>to</c>, and an at-read one that contains the instant,
+    /// for a temporary target by <see cref="TemporaryTargetRuns"/>.
     /// The suspensions are read from the same spans as the repository reads them.
     /// </summary>
     private void SpansStored(params StateSpan[] spans)
@@ -834,7 +837,13 @@ public partial class SensorContextEnricherTests
         _stateSpanService.Setup(s => s.GetActiveAtAsync(
                 It.IsAny<StateSpanCategory>(), It.IsAny<string?>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((StateSpanCategory category, string? state, DateTime at, CancellationToken _) =>
-                spans.Where(s => s.Category == category
+                category == StateSpanCategory.TemporaryTarget
+                ? TemporaryTargetRuns.Of(spans.Where(s => s.StartTimestamp <= at))
+                    .Where(run => (run.EndMills is null || run.EndMills > at.ToMills())
+                                  && (state is null || run.Span.State == state))
+                    .Select(run => run.Span)
+                    .LastOrDefault()
+                : spans.Where(s => s.Category == category
                                  && (state is null || s.State == state)
                                  && s.StartTimestamp <= at
                                  && (s.EndTimestamp is null || s.EndTimestamp > at))
@@ -1797,6 +1806,55 @@ public partial class SensorContextEnricherTests
         var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
         enriched.ActiveStateSpans.Should().NotContainKey((StateSpanCategory.Profile, "Exercise"));
+    }
+
+    [NativeTheory]
+    [InlineData(-10, false)]
+    [InlineData(10, true)]
+    public async Task A_temporary_target_rule_follows_the_cancel(int cancelledMinutesFromNow, bool active)
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        StateSpan Target(string state, DateTime start, DateTime? end) => new()
+        {
+            Category = StateSpanCategory.TemporaryTarget,
+            State = state,
+            StartTimestamp = start,
+            EndTimestamp = end,
+        };
+        SpansStored(
+            Target("Active", now.AddMinutes(-30), now.AddMinutes(30)),
+            Target("Cancelled", now.AddMinutes(cancelledMinutesFromNow), null));
+        var isActive = MakeRule(AlertConditionType.StateSpanActive,
+            """{"schema_version":2,"category":"TemporaryTarget","is_active":true}""");
+        var isNotActive = MakeRule(AlertConditionType.StateSpanActive,
+            """{"schema_version":2,"category":"TemporaryTarget","is_active":false}""");
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), [isActive, isNotActive], CancellationToken.None);
+
+        (await EvaluatedAsync(isActive, enriched)).ConditionMet.Should().Be(active);
+        (await EvaluatedAsync(isNotActive, enriched)).ConditionMet.Should().Be(!active);
+    }
+
+    [Theory]
+    [InlineData(StateSpanCategory.Illness)]
+    [InlineData(StateSpanCategory.Travel)]
+    [InlineData(StateSpanCategory.Override)]
+    public async Task A_state_a_person_ends_is_still_active_after_three_weeks(StateSpanCategory category)
+    {
+        var start = _timeProvider.GetUtcNow().UtcDateTime.AddDays(-21);
+        SpansStored(new StateSpan { Category = category, State = "Custom", StartTimestamp = start });
+        var rules = new[]
+        {
+            MakeRule(AlertConditionType.StateSpanActive,
+                $"{{\"schema_version\":2,\"category\":\"{category}\",\"is_active\":true}}"),
+            MakeRule(AlertConditionType.OverrideActive, """{"schema_version":2,"is_active":true}"""),
+        };
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), rules, CancellationToken.None);
+
+        enriched.ActiveStateSpans[(category, null)].StartedAt.Should().Be(start);
+        enriched.ActiveOverride.Should().Be(
+            category == StateSpanCategory.Override ? new OverrideSnapshot(start) : null);
     }
 
     [Fact]

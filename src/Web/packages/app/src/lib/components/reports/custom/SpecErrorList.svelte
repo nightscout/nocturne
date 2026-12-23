@@ -32,9 +32,9 @@
   </ul>
   {#if paths.length > 0 || specText}
     <details>
-      <summary class="cursor-pointer text-sm text-muted-foreground"
-        >Show the technical details</summary
-      >
+      <summary class="cursor-pointer text-sm text-muted-foreground">
+        Show the technical details
+      </summary>
       {#if paths.length > 0}
         <ul class="mt-2 space-y-1 text-xs" data-testid="spec-error-paths">
           {#each paths as path, i (i)}

@@ -60,6 +60,7 @@ public class WidgetSummaryShareViewTests
         ["V4GlucoseReading.Mills"] = Glucose,
         ["V4GlucoseReading.Noise"] = Glucose,
         ["V4GlucoseReading.Status"] = Glucose,
+        ["V4GlucoseReading.OutsideSensorRange"] = Glucose,
 
         ["V4GlucoseThresholds.UrgentLow"] = Glucose,
         ["V4GlucoseThresholds.Low"] = Glucose,
@@ -71,6 +72,7 @@ public class WidgetSummaryShareViewTests
         ["V4OnBoardDetail.Device"] = Never,
         ["V4OnBoardDetail.BasalIob"] = OnBoard,
         ["V4OnBoardDetail.HoldsUntilMills"] = OnBoard,
+        ["V4OnBoardDetail.ExtendedBolusCountedWhole"] = Never,
 
         ["V4BasalStatus.Rate"] = Treatments,
         ["V4BasalStatus.Origin"] = Treatments,

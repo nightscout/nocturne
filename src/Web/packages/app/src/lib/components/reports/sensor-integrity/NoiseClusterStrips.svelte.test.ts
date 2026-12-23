@@ -37,7 +37,7 @@ describe("NoiseClusterStrips", () => {
   ] as const)(
     "draws the low and high lines of the %s only once they are known",
     async (_, component, props) => {
-      const unknown = render(component as typeof NoiseDayChart, props as never);
+      const unknown = await render(component as typeof NoiseDayChart, props as never);
       await expect
         .poll(() => unknown.container.querySelectorAll("svg path.fill-none").length)
         .toBe(1);
@@ -45,13 +45,13 @@ describe("NoiseClusterStrips", () => {
       await unknown.unmount();
 
       tenant.thresholds = resolveChartThresholds({ low: 80, high: 160 });
-      const known = render(component as typeof NoiseDayChart, props as never);
+      const known = await render(component as typeof NoiseDayChart, props as never);
       await expect.poll(() => referenceLines(known.container)).toBe(2);
     }
   );
 
   it("draws every day against one ceiling, with no therapy state in the store", async () => {
-    const { container } = render(NoiseClusterStrips, {
+    const { container } = await render(NoiseClusterStrips, {
       buckets: [day(1, [100, 150]), day(2, [100, 380])],
     });
 
@@ -64,7 +64,7 @@ describe("NoiseClusterStrips", () => {
   });
 
   it("draws nothing for days with no readings", async () => {
-    const { container } = render(NoiseClusterStrips, { buckets: [day(1, [])] });
+    const { container } = await render(NoiseClusterStrips, { buckets: [day(1, [])] });
 
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(container.querySelector("svg path.fill-none")).toBeNull();

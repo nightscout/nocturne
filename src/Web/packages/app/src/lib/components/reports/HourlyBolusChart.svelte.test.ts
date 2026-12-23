@@ -10,17 +10,17 @@ const hours = Array.from({ length: 24 }, (_, hour) => ({
 
 describe("HourlyBolusChart", () => {
   it("describes the chart for a screen reader", async () => {
-    render(HourlyBolusChart, { hours });
+    await render(HourlyBolusChart, { hours });
 
     const summary = page.getByTestId("chart-summary");
     await expect.element(summary).toHaveClass("sr-only");
     await expect
       .element(summary)
-      .toHaveTextContent(/manual boluses per day for each hour of the day/);
+      .toMatchTextContent(/manual boluses per day for each hour of the day/);
   });
 
   it("has no summary when there is nothing to chart", async () => {
-    render(HourlyBolusChart, {
+    await render(HourlyBolusChart, {
       hours: hours.map((h) => ({ ...h, manualBolusesPerDay: 0 })),
     });
 

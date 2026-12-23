@@ -56,6 +56,13 @@ public partial class TenantRoleService(
         if (callerEnd is null && !callerLimited)
             return new RoleHolders([], [], heldByPublic, heldByTeam);
 
+        var readers = new List<TenantMemberRecord>();
+        if (callerLimited)
+        {
+            foreach (var member in all)
+                readers.Add(member.WithLimitOfLink(linkOn: !await members.IsShareLinkOffAsync(member, ct)));
+        }
+
         var now = time.GetUtcNow().UtcDateTime;
         var live = (await invites.GetForTenantAsync(tenantId, ct)).Where(i => i.IsValidAt(now)).ToList();
         return new RoleHolders(
@@ -66,7 +73,7 @@ public partial class TenantRoleService(
             heldByPublic,
             heldByTeam)
         {
-            HeldWithFullHistory = all.Where(m => callerLimited && m.HeldAccess.ReadsFullHistory)
+            HeldWithFullHistory = readers.Where(m => m.HeldAccess.ReadsFullHistory)
                 .SelectMany(m => m.Roles.Concat(m.HeldReasons.SelectMany(r => r.Roles)).Select(r => r.RoleId))
                 .ToHashSet(),
             InvitedWithFullHistory = live.Where(i => callerLimited && !i.LimitTo24Hours).SelectMany(i => i.RoleIds).ToHashSet(),

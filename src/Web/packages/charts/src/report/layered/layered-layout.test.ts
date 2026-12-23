@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { ReportLayer, ReportPanel, ReportTrack } from "../types.js";
+import type { ReportField, ReportLayer, ReportPanel, ReportTrack } from "../types.js";
 import {
   AXIS_CLEARANCE,
   AXIS_ROOM,
+  areaPath,
   axisGroups,
   closedDay,
   bandParts,
@@ -15,6 +16,8 @@ import {
   laneNames,
   legend,
   legendDescription,
+  linePath,
+  loneRunMarks,
   nearestSlot,
   MINUTE_ORIGIN,
   paintOrder,
@@ -1211,5 +1214,58 @@ describe("a day's profile", () => {
 
     expect(closedDay(bars)).toBe(bars);
     expect(closedDay(timed)).toBe(timed);
+  });
+});
+
+describe("a field whose rows say where a run starts", () => {
+  const field = { ...glucose, runField: "startsRun" };
+  const at = (minute: number, startsRun?: "yes") => ({
+    time: minute * 60_000,
+    glucose: 100,
+    iob: 1,
+    startsRun,
+  });
+  const rows = [at(60, "yes"), at(65), at(0), at(5), at(120, "yes")];
+  const px = (raw: number) => raw / 60_000;
+  const y = (value: number) => value;
+  const subpaths = (path: string) => path.split("M").length - 1;
+
+  it("breaks its line and its area before each, whatever the rows' order", () => {
+    expect(subpaths(linePath(rows, "time", field, px, y))).toBe(3);
+    expect(subpaths(areaPath(rows, "time", 0, field, px, y))).toBe(3);
+  });
+
+  it("leaves the line of another field of the rows whole", () => {
+    expect(subpaths(linePath(rows, "time", iob, px, y))).toBe(1);
+  });
+
+  it("draws a dot for the run too short for a line", () => {
+    expect(loneRunMarks(rows, "time", field, px, y)).toEqual([
+      { key: 7_200_000, cx: 120, cy: 100 },
+    ]);
+    expect(loneRunMarks(rows, "time", glucose, px, y)).toEqual([]);
+  });
+});
+
+describe("a step field with rows that have no value", () => {
+  const rows = [
+    { time: 0, rate: 1 },
+    { time: 20, rate: null },
+    { time: 30, rate: 2 },
+    { time: 40, rate: null },
+    { time: 50, rate: null },
+  ];
+  const field = { name: "rate", label: "Rate", kind: "number", step: true } as ReportField;
+  const same = (v: number) => v;
+
+  it("holds each value to the row that ends it, and draws nothing past it", () => {
+    expect(linePath(rows, "time", field, same, same)).toBe("M0,1L20,1L20,1M30,2L40,2L40,2");
+    expect(areaPath(rows, "time", 0, field, same, same, true)).toBe(
+      "M0,1L20,1L20,1L20,0L20,0L0,0ZM30,2L40,2L40,2L40,0L40,0L30,0Z"
+    );
+  });
+
+  it("does not hold a field that is not a step", () => {
+    expect(linePath(rows, "time", { ...field, step: false }, same, same)).toBe("M0,1ZM30,2Z");
   });
 });

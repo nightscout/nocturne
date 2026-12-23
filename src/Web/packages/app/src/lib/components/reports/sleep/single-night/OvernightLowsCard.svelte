@@ -65,8 +65,9 @@
                   {veryLow ? "Very low" : "Low"}
                 </span>
                 <span aria-hidden="true">·</span>
-                <span class="tabular-nums">{formatMinutesDuration(event.durationMinutes ?? 0)}</span
-                >
+                <span class="tabular-nums">
+                  {formatMinutesDuration(event.durationMinutes ?? 0)}
+                </span>
                 {#if stage}
                   <span aria-hidden="true">·</span>
                   <span>{stage}</span>

@@ -90,6 +90,10 @@ public class StateSpan
     [JsonPropertyName("metadata")]
     public Dictionary<string, object>? Metadata { get; set; }
 
+    /// <inheritdoc cref="StateSpanMetadataExtensions.GivenName"/>
+    [JsonPropertyName("givenName")]
+    public string? GivenName => Metadata.GivenName();
+
     /// <summary>
     /// Original ID from source system for deduplication
     /// </summary>
@@ -109,6 +113,12 @@ public class StateSpan
     /// </summary>
     [JsonIgnore]
     public bool IsActive => !EndTimestamp.HasValue;
+
+    /// <summary>
+    /// Whether this is a <see cref="StateSpanCategory.DataExclusion"/> span with no end. No later span ends one, so
+    /// statistics leave out every reading from its start on, those still to come included.
+    /// </summary>
+    public bool LeavesOutEveryLaterReading() => Category == StateSpanCategory.DataExclusion && IsActive;
 
     /// <summary>
     /// ID of the span that superseded this one.

@@ -98,13 +98,6 @@ public interface IRefreshTokenService
 
     /// <param name="refreshToken">Plain refresh token string</param>
     Task UpdateLastUsedAsync(string refreshToken);
-
-    /// <summary>
-    /// Delete expired refresh tokens from the database
-    /// </summary>
-    /// <param name="olderThan">Delete tokens that expired before this date</param>
-    /// <returns>Number of tokens deleted</returns>
-    Task<int> PruneExpiredRefreshTokensAsync(DateTime? olderThan = null);
 }
 
 /// <summary>

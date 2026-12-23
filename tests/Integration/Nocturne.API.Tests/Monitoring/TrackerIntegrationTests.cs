@@ -208,6 +208,29 @@ public class TrackerIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task ARunEnteredAfterTheFact_ReadsBackARecordedTimeAfterItsStart()
+    {
+        using var client = AuthTestHelpers.CreateAuthenticatedSubjectClient(Fixture, _accessToken);
+        var definitionId = await CreateDefinitionAndGetIdAsync(client);
+        var startedAt = DateTime.UtcNow.AddHours(-6);
+        var start = await client.PostAsJsonAsync("/api/v4/trackers/instances", new { definitionId, startedAt });
+        start.StatusCode.Should().Be(HttpStatusCode.Created);
+        var id = (await start.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString();
+
+        await AssertRecordedAfterStartAsync("/api/v4/trackers/instances");
+        (await client.PutAsJsonAsync($"/api/v4/trackers/instances/{id}/complete", new { reason = "Completed" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        await AssertRecordedAfterStartAsync("/api/v4/trackers/instances/history");
+
+        async Task AssertRecordedAfterStartAsync(string path)
+        {
+            var run = (await client.GetFromJsonAsync<JsonElement>(path)).EnumerateArray()
+                .Single(i => i.GetProperty("id").GetString() == id);
+            run.GetProperty("recordedAt").GetDateTime().Should().BeAfter(startedAt.AddHours(5));
+        }
+    }
+
+    [Fact]
     public async Task GetUpcomingInstances_FiltersDateRange()
     {
         // Arrange

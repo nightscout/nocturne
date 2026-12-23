@@ -1,3 +1,4 @@
+using System.Net;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
@@ -1004,7 +1005,7 @@ public class ConnectorBackgroundServiceTests
         var sut = new TestConnectorBackgroundService(
             new SyncResult { Success = true },
             logger,
-            onSync: () => throw new OperationCanceledException("The request was canceled due to the configured HttpClient.Timeout."));
+            onSync: () => throw new OperationCanceledException("The operation was canceled."));
 
         var run = () => RunAsync(sut, BuildServiceProvider(db, configServiceMock, Enabled()), tenant);
 
@@ -1012,17 +1013,21 @@ public class ConnectorBackgroundServiceTests
         logger.Messages.Should().NotContain(m => m.Contains("exceeded"));
         VerifyUnhealthyWrite(
             configServiceMock,
-            "OperationCanceledException: The request was canceled due to the configured HttpClient.Timeout.",
+            "OperationCanceledException: The operation was canceled.",
             ConnectorSyncReason.Failed);
     }
 
-    [Fact]
-    public async Task ASyncThatThrows_FailsTheRunAndRecordsTheErrorOnTheHealthRow()
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, ConnectorSyncReason.AccessRefused)]
+    [InlineData(HttpStatusCode.TooManyRequests, ConnectorSyncReason.RateLimited)]
+    [InlineData(null, ConnectorSyncReason.Failed)]
+    public async Task ASyncThatThrows_FailsTheRunAndRecordsTheErrorOnTheHealthRow(
+        HttpStatusCode? status, ConnectorSyncReason expected)
     {
         var (tenant, db) = Tenant();
         using var _ = db;
         var configServiceMock = BuildEnabledConfigMock();
-        var failure = new HttpRequestException("Response status code does not indicate success: 401 (Unauthorized).");
+        var failure = new HttpRequestException("The source refused.", null, status);
         var sut = new TestConnectorBackgroundService(
             new SyncResult { Success = true },
             NullLogger.Instance,
@@ -1033,8 +1038,8 @@ public class ConnectorBackgroundServiceTests
         (await run.Should().ThrowAsync<HttpRequestException>()).Which.Should().BeSameAs(failure);
         VerifyUnhealthyWrite(
             configServiceMock,
-            "HttpRequestException: Response status code does not indicate success: 401 (Unauthorized).",
-            ConnectorSyncReason.Failed);
+            "HttpRequestException: The source refused.",
+            expected);
     }
 
     /// <summary>A configuration that cannot be read fails the run, which the ledger retries after its backoff.</summary>

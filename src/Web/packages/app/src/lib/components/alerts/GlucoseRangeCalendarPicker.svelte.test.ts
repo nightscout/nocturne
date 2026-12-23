@@ -19,7 +19,7 @@ describe("GlucoseRangeCalendarPicker", () => {
 
   it("draws every day against one glucose axis", async () => {
     punchCard.response = CALM_AND_PEAK;
-    const { container } = render(GlucoseRangeCalendarPicker, {
+    const { container } = await render(GlucoseRangeCalendarPicker, {
       startDate: "2000-01-10",
       endDate: "2000-01-11",
     });
@@ -31,7 +31,7 @@ describe("GlucoseRangeCalendarPicker", () => {
     const original = [window.innerWidth, window.innerHeight] as const;
     await page.viewport(360, 800);
     try {
-      const screen = render(GlucoseRangeCalendarPicker);
+      const screen = await render(GlucoseRangeCalendarPicker);
       await expect.element(page.getByLabelText("Next month")).toBeVisible();
 
       const box = screen.container.firstElementChild!.getBoundingClientRect();
@@ -44,7 +44,7 @@ describe("GlucoseRangeCalendarPicker", () => {
   });
 
   it("disables the days that would stretch a range past the cap", async () => {
-    render(GlucoseRangeCalendarPicker, {
+    await render(GlucoseRangeCalendarPicker, {
       startDate: "2000-01-10",
       endDate: "2000-01-11",
       maxDate: "2000-01-31",
@@ -59,7 +59,7 @@ describe("GlucoseRangeCalendarPicker", () => {
   });
 
   it("allows any range when there is no cap", async () => {
-    render(GlucoseRangeCalendarPicker, {
+    await render(GlucoseRangeCalendarPicker, {
       startDate: "2000-01-10",
       endDate: "2000-01-11",
       maxDate: "2000-01-31",

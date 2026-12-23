@@ -12,7 +12,7 @@ const handlers = () => ({
 
 describe("AlarmActiveView", () => {
   it("heads the alarm with the event's message under its title, and shows no threshold", async () => {
-    render(AlarmActiveView, {
+    await render(AlarmActiveView, {
       event: {
         level: "urgent",
         title: "Urgent low",
@@ -35,7 +35,7 @@ describe("AlarmActiveView", () => {
   });
 
   it("shows the title alone when the event has no message", async () => {
-    const { container } = render(AlarmActiveView, {
+    const { container } = await render(AlarmActiveView, {
       event: { level: "warn", title: "Low" },
       profile: null,
       ...handlers(),
@@ -62,7 +62,7 @@ describe("AlarmActiveView", () => {
       });
 
     it("is a layer inside the open dialog, in the profile's colour, under its content", async () => {
-      const { container } = flashing(true);
+      const { container } = await flashing(true);
 
       const dialog = container.querySelector("dialog") as HTMLDialogElement;
       const flash = dialog.querySelector("[data-testid=alarm-flash]") as HTMLElement;
@@ -84,11 +84,11 @@ describe("AlarmActiveView", () => {
     });
 
     it("is not drawn between flashes or for a profile without screen flash", async () => {
-      const off = flashing(true, false);
+      const off = await flashing(true, false);
       expect(off.container.querySelector("[data-testid=alarm-flash]")).toBeNull();
       off.unmount();
 
-      const never = flashing(false);
+      const never = await flashing(false);
       expect(never.container.querySelector("[data-testid=alarm-flash]")).toBeNull();
     });
   });

@@ -37,9 +37,7 @@
 {#if excluded && minutes > 0}
   <Alert.Root variant="info" class={className} data-testid="excluded-time">
     <EyeOff />
-    <Alert.Title>
-      Statistics do not use {duration} of this report period
-    </Alert.Title>
+    <Alert.Title>Statistics do not use {duration} of this report period</Alert.Title>
     <Alert.Description>
       <p>
         {plural(excluded.periods ?? 0, [

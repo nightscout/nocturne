@@ -617,10 +617,8 @@
         {/if}
         {#if lens === "review"}
           {#if reviewData?.from && reviewData.to}
-            Statistics for {formatMediumDateRange(
-              new Date(reviewData.from),
-              new Date(reviewData.to)
-            )}.
+            Statistics for
+            {formatMediumDateRange(new Date(reviewData.from), new Date(reviewData.to))}.
           {/if}
         {:else if overview.live}
           Readings update as they arrive.
@@ -743,7 +741,9 @@
             Try again
           </Button>
         </div>
-      {:else if (!overviewQuery || overviewQuery.loading || rereadingGroups || rereadingViews) && !data}
+      {:else if
+        (!overviewQuery || overviewQuery.loading || rereadingGroups || rereadingViews) && !data
+      }
         <p class="text-sm text-muted-foreground">Loading…</p>
       {:else if data}
         {#if group && hiddenCount > 0 && !stale}

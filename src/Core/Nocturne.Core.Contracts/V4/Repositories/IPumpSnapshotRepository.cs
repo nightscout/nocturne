@@ -46,23 +46,55 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>
     /// any, are among them. Given <paramref name="storedBy"/>, only the snapshots the server stored by then are
     /// read.
     /// </summary>
+    /// <remarks>Reads past the caller's history clamp, as <see cref="GetByIdsPastClampAsync"/> does.</remarks>
     Task<IReadOnlyList<PumpSnapshot>> GetTimelineAsync(
         DateTime from, DateTime through, DateTime? storedBy = null, CancellationToken ct = default);
 
     /// <summary>
-    /// The first snapshot that does not read the pump as suspended dated after each of <paramref name="after"/>,
+    /// The first snapshot that says the pump is not suspended dated after each of <paramref name="after"/>,
     /// other than those of <paramref name="except"/>, in one query. Given <paramref name="storedBy"/>, only the
     /// snapshots the server stored by then are read.
     /// </summary>
+    /// <remarks>Reads past the caller's history clamp, as <see cref="GetByIdsPastClampAsync"/> does.</remarks>
     Task<IReadOnlyList<PumpSnapshot>> GetFirstDeliveringAfterAsync(
         IReadOnlyCollection<DateTime> after, IReadOnlyCollection<Guid> except, DateTime? storedBy = null,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// The snapshots that say whether the pump is suspended (<see cref="PumpSnapshot.Suspended"/> is set) at the
+    /// latest such date before <paramref name="before"/> and at the first such date after <paramref name="after"/>,
+    /// each read only when given. Given <paramref name="storedBy"/>, only the snapshots the server stored by then
+    /// are read.
+    /// </summary>
+    /// <remarks>Reads past the caller's history clamp, as <see cref="GetByIdsPastClampAsync"/> does.</remarks>
+    Task<IReadOnlyList<PumpSnapshot>> GetNearestReportingAsync(
+        DateTime? before, DateTime? after, DateTime? storedBy = null, CancellationToken ct = default);
+
+    /// <summary>
+    /// The first snapshot dated after <paramref name="reportedAt"/>, when a snapshot was dated and stored after
+    /// <paramref name="expiresAt"/> and none after <paramref name="reportedAt"/> through that one says whether the
+    /// pump is suspended; null otherwise. Given <paramref name="storedBy"/>, only the snapshots the server stored
+    /// by then are read.
+    /// </summary>
+    /// <remarks>
+    /// Stored too, so a snapshot its source dated ahead does not count before that time has passed.
+    /// Reads past the caller's history clamp, as <see cref="GetByIdsPastClampAsync"/> does.
+    /// </remarks>
+    Task<PumpSnapshot?> GetFirstOfSilenceAsync(
+        DateTime reportedAt, DateTime expiresAt, DateTime? storedBy = null, CancellationToken ct = default);
+
+    /// <summary>
+    /// As <see cref="IV4Repository{T}.GetByIdsAsync"/>, with those the caller's history clamp hides: a fold decides
+    /// what it writes from them and answers none.
+    /// </summary>
+    Task<IReadOnlyList<PumpSnapshot>> GetByIdsPastClampAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
 
     /// <summary>
     /// The first <paramref name="count"/> snapshots after <paramref name="after"/>, a date and a row id, dated through
     /// <paramref name="through"/>, by date then id. Given <paramref name="storedBy"/>, only the snapshots the server
     /// stored by then are read.
     /// </summary>
+    /// <remarks>Reads past the caller's history clamp, as <see cref="GetByIdsPastClampAsync"/> does.</remarks>
     Task<IReadOnlyList<PumpSnapshot>> GetPageAfterAsync(
         (DateTime At, Guid Id) after, DateTime through, int count, DateTime? storedBy = null, CancellationToken ct = default);
 
@@ -76,13 +108,17 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>
 
     /// <summary>
     /// The ids of the snapshots dated from <paramref name="from"/> on and stored after
-    /// <paramref name="storedAfter"/> and by <paramref name="storedThrough"/> whose suspension or pump mode may
-    /// differ from the snapshot before them: those with no snapshot dated before them, and those with a
-    /// snapshot at the latest date before theirs that was stored after them, or whose suspension (unset read
-    /// as not suspended) or, where theirs is set, pump mode is not theirs.
+    /// <paramref name="storedAfter"/> and by <paramref name="storedThrough"/> that may change the pump's
+    /// suspension or pump mode: those with no snapshot dated before them, and those with a snapshot at the latest
+    /// date before theirs that was stored after them or whose pump mode, where theirs is set, is not theirs. For
+    /// the suspension each is compared with the snapshots at the latest date before it that say whether the pump
+    /// is suspended, whichever device sent them: it is among these when one of those was stored after it, when it
+    /// says something else, and when they say suspended and it says suspended after they expired. One that does
+    /// not say is among these when they say suspended and it is the first after them, or the first dated and
+    /// stored more than <paramref name="expiry"/> after them, which expires them.
     /// </summary>
     Task<IReadOnlySet<Guid>> GetStateChangesAsync(
-        DateTime from, DateTime? storedAfter, DateTime storedThrough, CancellationToken ct = default);
+        DateTime from, DateTime? storedAfter, DateTime storedThrough, TimeSpan expiry, CancellationToken ct = default);
 
     /// <summary>
     /// The earliest date of the snapshots from <paramref name="dataSource"/> with a pump clock that
@@ -114,6 +150,13 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>
     /// <param name="asOf">When non-null, restricts to snapshots with <c>Timestamp &lt;= asOf</c>;
     /// when <c>null</c>, returns the absolute latest.</param>
     Task<PumpSnapshot?> GetLatestAsync(DateTime? asOf, CancellationToken ct = default);
+
+    /// <summary>
+    /// The latest <see cref="PumpSnapshot"/> that is not a reservoir level a person typed in, or
+    /// <c>null</c> if none exists.
+    /// </summary>
+    /// <param name="asOf"><inheritdoc cref="GetLatestAsync" path="/param[@name='asOf']"/></param>
+    Task<PumpSnapshot?> GetLatestFromPumpAsync(DateTime? asOf, CancellationToken ct = default);
 
     /// <summary>
     /// Returns the timestamp of the most recent <see cref="PumpSnapshot"/> for the current tenant,
