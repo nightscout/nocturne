@@ -256,6 +256,15 @@ public class ProfileStoreTimelineTests
         ]);
         uploaded.DocumentDefaultOf("ex").Should().Be("Day");
         uploaded.DependentsOf("next").Should().Contain(["a", "ex"]);
+
+        ProfileStoreTimeline.From(
+        [
+            V4Row("night", -5 * Hour, "Night"),
+            Document("legacy", -4 * Hour, "Day", documentDefault: "Day"),
+            V4Row("ex", -3 * Hour, "Ex"),
+            V4Row("a", -2 * Hour, "A"),
+            Document("next", -1 * Hour, "Day", isDefault: true, documentDefault: "Day"),
+        ]).DependentsOf("next").Should().Contain(["a", "ex"], "the upload took the default mark with it");
     }
 
     [Fact]

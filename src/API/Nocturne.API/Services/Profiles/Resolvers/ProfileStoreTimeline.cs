@@ -282,7 +282,7 @@ internal sealed class ProfileStoreTimeline
         // An upload also ends the run of rows that kept the chosen default after the upload before it.
         for (var before = i - 2; _epochs[i].Sources is null && before >= 0 && _epochs[before].Sources is not null; before--)
         {
-            if (_epochs[before].DiffersAsNewest)
+            if (i == _epochs.Length - 1 || _epochs[before].DiffersAsNewest)
                 yield return _epochs[before].DocumentId;
         }
 
