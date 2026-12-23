@@ -167,6 +167,26 @@ public class NightscoutConnectorPaginationTests
     }
 
     [Fact]
+    public async Task SyncGlucose_OneEntryWithoutATimeOnAFullPage_PagesOnFromTheOldestTime()
+    {
+        var handler = new SequentialMockHandler();
+        var page = CreateEntries(MaxCount, BaseTime);
+        page[3].Mills = 0;
+        handler.Enqueue(JsonResponse(Array.Empty<Entry>())); // auth check
+        handler.Enqueue(JsonResponse(page));
+        handler.Enqueue(JsonResponse(CreateEntries(5, BaseTime.AddDays(-1))));
+
+        var config = GlucoseConfig();
+        var service = CreateService(handler, config, withPublisher: true);
+
+        var result = await service.SyncDataAsync(OpenEndedGlucoseSync(), config, CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        handler.RequestUrls.Should().HaveCount(3);
+        handler.RequestUrls[2].Should().Contain($"count={MaxCount}").And.Contain($"[$lte]={page[^1].Mills}");
+    }
+
+    [Fact]
     public async Task SyncGlucose_ExactlyMaxCount_MakesSecondRequest()
     {
         // Arrange: exactly MaxCount entries triggers a second request to check for more

@@ -162,7 +162,7 @@ public class TandemProfileAndUserModeTests
         Segments(daily.Sens).Should().Equal(("00:00", 0, 50), ("06:30", 23_400, 45), ("12:00", 43_200, 40));
         Segments(daily.CarbRatio).Should().Equal(("00:00", 0, 12), ("06:30", 23_400, 9.5), ("12:00", 43_200, 8));
 
-        static IEnumerable<(string?, int?, double)> Segments(IEnumerable<TimeValue> values) =>
+        static IEnumerable<(string, int?, double)> Segments(IEnumerable<TimeValue> values) =>
             values.Select(value => (value.Time, value.TimeAsSeconds, value.Value));
     }
 
