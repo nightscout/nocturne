@@ -17,6 +17,12 @@ import {
 
 const MS_PER_DAY = 86_400_000;
 
+/**
+ * The most days a relative range may span. The count comes from the address, and the calendar walks
+ * back month by month, so a count without a limit would hold the server's only thread.
+ */
+const MAX_RANGE_DAYS = 36_525;
+
 export type DayRangeStrings = { from: string; to: string };
 
 /** The URL-shaped range: explicit `from`/`to`, or a relative `days` window. */
@@ -80,10 +86,11 @@ export function resolveDayRange(
   if (isDayString(input?.from) && isDayString(input?.to)) {
     return { from: dayPart(input.from), to: dayPart(input.to) };
   }
-  const days = input?.days ?? defaultDays;
+  const asked = Math.trunc(input?.days ?? defaultDays);
+  const days = Number.isFinite(asked) ? Math.min(Math.max(1, asked), MAX_RANGE_DAYS) : defaultDays;
   const zone = isTimeZone(timeZone) ? timeZone : "UTC";
   const end = today(zone);
-  const start = end.subtract({ days: Math.max(1, days) - 1 });
+  const start = end.subtract({ days: days - 1 });
   return { from: start.toString(), to: end.toString() };
 }
 

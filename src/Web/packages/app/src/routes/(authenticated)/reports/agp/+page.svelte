@@ -72,7 +72,7 @@
   const subject = getReportSubject();
   const dailyProfiles = $derived(readDays(reportsParams.dateRangeInput));
   setReportPrintPreparation(async () => {
-    await Promise.allSettled([getReportDays(reportsParams.dateRangeInput)]);
+    if (!dailyProfiles.current) await Promise.allSettled([dailyProfiles.refresh()]);
   });
 
   const goals = reportGoals();

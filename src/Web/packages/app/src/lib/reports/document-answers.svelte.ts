@@ -11,7 +11,7 @@ import { takeOnce } from "#lib/utils/take-once.js";
 class SentAnswer {
   #waiting = $state(true);
   #answer: Promise<unknown>;
-  #query: RemoteQuery<unknown> | undefined;
+  #handed = false;
 
   constructor(answer: Promise<unknown>) {
     this.#answer = answer;
@@ -19,11 +19,14 @@ class SentAnswer {
 
   into<T>(query: RemoteQuery<T>): Read<T> {
     if (!this.#waiting) return query;
-    if (!this.#query) {
-      this.#query = query;
+    if (!this.#handed) {
+      this.#handed = true;
       void arrivesWithDocument(this.#answer).then((value) => {
+        if (!this.#waiting) return;
         // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the server asked the same query
-        if (this.#waiting && value != null) query.set(value as T);
+        if (value != null) query.set(value as T);
+        // The document can bring the failure of the server's read as the query's own.
+        else if (query.error) void query.refresh();
         this.#waiting = false;
       });
     }

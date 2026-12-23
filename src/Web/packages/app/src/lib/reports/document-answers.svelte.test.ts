@@ -2,7 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page as appPage } from "$app/state";
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 import { ARRIVAL_LIMIT_MS } from "#lib/utils/served-with-document.js";
 import { openingKey, type PageOpening } from "./opening.js";
 import Harness from "./DocumentAnswersHarness.test.svelte";
@@ -77,6 +77,15 @@ describe("the answers a document brings", () => {
     open(opening(), arg);
 
     await expect.element(shown()).toHaveTextContent("asked");
+  });
+
+  it("leave the page to ask when the document brings the server's failure", async () => {
+    const failing = remoteQueryError<string>(new Error("down"));
+    vi.spyOn(failing, "refresh");
+    appPage.data.opening = brings(Promise.resolve(null));
+    render(Harness, { props: { query: () => failing, arg: ARG } });
+
+    await vi.waitFor(() => expect(failing.refresh).toHaveBeenCalledOnce());
   });
 
   it("leave the page to ask when the document was cut off", async () => {

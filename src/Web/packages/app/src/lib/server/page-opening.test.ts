@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouteId } from "$app/types";
+import { DOCUMENT_LIMIT_MS } from "#lib/server/document-limit.js";
 import { openingKey } from "#lib/reports/opening.js";
 
 const reads = vi.hoisted(() => {
@@ -96,6 +97,22 @@ describe("the reads a page opens with", () => {
       from: "2026-01-01",
       to: "2026-01-07",
     });
+  });
+
+  it.each(["Infinity", "1e400", "1e15", "-5"])("do not follow a count of %s days", async (days) => {
+    await open(INSULIN_DELIVERY, `isDefault=false&days=${days}`);
+
+    expect(reads.reports.getInsulinDeliveryReport).toHaveBeenCalledOnce();
+  });
+
+  it("are left to the page when its range takes too long", async () => {
+    reads.timeZone.mockReturnValueOnce(new Promise(() => {}));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    const opening = open(EXECUTIVE_SUMMARY);
+    await vi.advanceTimersByTimeAsync(DOCUMENT_LIMIT_MS);
+
+    await expect(opening).resolves.toBeNull();
   });
 
   it("are null where one fails, and leave out what needed it", async () => {

@@ -24,6 +24,7 @@ import {
 } from "#lib/api/reports.remote.js";
 import type { DateRangeInput } from "#lib/hooks/date-params.svelte.js";
 import type { ReportWindow } from "#lib/hooks/report-range-read.js";
+import { withinLimit } from "#lib/server/document-limit.js";
 import { openingKey, type PageOpening } from "#lib/reports/opening.js";
 import { resolveDayRange, type DayRangeStrings } from "#lib/utils/date-range.js";
 
@@ -97,7 +98,7 @@ type Opened = { key: string; answer: Promise<unknown> }[];
  * Starts the reads the requested page opens with, so their answers follow the document: the browser
  * could only ask for them once its scripts run. Null for a page that has none, a viewer who may not
  * see it, and a data request, whose page asks itself. It settles once every read has started, which
- * for a report is when its range is known, and never rejects.
+ * for a report is when its range is known or takes too long, and never rejects.
  *
  * The authenticated layout calls this, not the page: a server load of its own would hold every
  * client navigation to the page for a round trip.
@@ -121,7 +122,8 @@ export async function startPageOpening(
   } else {
     const report = REPORTS[routeId];
     if (!report) return null;
-    await openReport(report, search, send);
+    // Without its range in time, the page asks for all of it.
+    if (!(await withinLimit(openReport(report, search, send)))) return null;
   }
   return {
     servedAt,
@@ -129,15 +131,17 @@ export async function startPageOpening(
   };
 }
 
+/** Whether every read of the report has started. */
 async function openReport(report: ReportReads, search: URLSearchParams, send: Send) {
   const timeZone = await orNull(getPatientTimeZone());
   const input = pickedRange(search, report.defaultDays, timeZone ?? "UTC");
   report.range?.(send, input, resolveDayRange(input, report.defaultDays, timeZone ?? "UTC"));
-  if (!report.window) return;
+  if (!report.window) return true;
 
   send("getReportRange", getReportRange, input);
   const range = await orNull(getReportRange(input));
   if (range) report.window(send, { startDate: range.startDate, endDate: range.endDate });
+  return true;
 }
 
 /** The range the page takes from its address, as `useDateParams` reads it. */
