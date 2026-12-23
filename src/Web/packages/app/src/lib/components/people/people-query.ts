@@ -137,8 +137,7 @@ export function factFilterOf(
  */
 export function hasCheckedFilter(query: QueryState): boolean {
   return query.filters.some(
-    (filter) =>
-      filter.kind === PeopleFilterKind.Fact || filter.kind === PeopleFilterKind.GoalNotMet
+    (filter) => filter.kind === PeopleFilterKind.Fact || filter.kind === PeopleFilterKind.GoalNotMet
   );
 }
 

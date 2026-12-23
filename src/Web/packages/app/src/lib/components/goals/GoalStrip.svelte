@@ -1,6 +1,7 @@
 <!--
   Every goal in force in one ruled strip. Each cell is a tab of the page's tabs: it selects the goal the trajectory
-  and the record show.
+  and the record show. More goals than one row holds are shared between rows that differ by one cell at most, so
+  none is alone in a row on a wide page.
 -->
 <script lang="ts">
   import type { GoalView } from "@nocturne/api-client";
@@ -15,10 +16,19 @@
   }
 
   const { goals }: Props = $props();
+
+  /** The most cells a row holds. */
+  const ROW = 4;
+  const columns = $derived(Math.ceil(goals.length / Math.ceil(goals.length / ROW)));
 </script>
 
 <Card size="flush" class="overflow-hidden">
-  <TabsList variant="strip" aria-label="Goals">
+  <!-- A pixel less than its share, so rounding never pushes a row's last cell to the next row. -->
+  <TabsList
+    variant="strip"
+    aria-label="Goals"
+    style="--strip-cell: max(15rem, calc(100% / {columns} - 1px))"
+  >
     {#each goals as goal (goal.id)}
       <TabsTrigger
         value={goal.id}

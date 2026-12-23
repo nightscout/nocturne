@@ -261,7 +261,44 @@ export interface ChartHorizon {
    * A time the host names, such as a due date: a dashed rule there, with the host's words over it.
    * A time after the end of the axis has no rule: its words are at the axis's end.
    */
-  mark?: { at: number; label: string };
+  mark?: { at: number; label: string; pin?: HorizonPin };
+}
+
+/** How a pin's head is drawn: a host's own pin on its page has the same three. */
+export type PinHead = "filled" | "hollow" | "dashed";
+
+/** The head drawn where a steps layer's step in force meets the horizon's named time. */
+export interface HorizonPin {
+  /** The steps layer, by its id. */
+  layer: string;
+  head: PinHead;
+}
+
+/** The value a steps layer holds at a time: the latest step's that has started and not ended. */
+export function stepValueAt(layer: ReportLayer, at: number): number | null {
+  const { start, end, y } = layer.bindings;
+  const field = boundFields(layer, y)[0];
+  if (!field) return null;
+  const held = sortedBy(layer.rows, start ?? "").findLast((row) => {
+    const from = num(row, start);
+    const to = num(row, end);
+    return from !== null && to !== null && from <= at && at <= to && num(row, field.name) !== null;
+  });
+  return held ? num(held, field.name) : null;
+}
+
+/** The last value of each line of a line layer, for a layer whose last row is at `at`. */
+export function lineEnds(
+  layer: ReportLayer,
+  at: number
+): { field: ReportField; value: number; color: string }[] {
+  if (layer.mark !== "line" || layer.bindings.series) return [];
+  const last = layer.rows.find((row) => num(row, layer.bindings.x) === at);
+  if (!last) return [];
+  return boundFields(layer, layer.bindings.y).flatMap((field) => {
+    const value = num(last, field.name);
+    return value === null ? [] : [{ field, value, color: fieldColor(layer, field) }];
+  });
 }
 
 /**
@@ -402,7 +439,12 @@ interface SideExtent {
   unit: string | null;
   min: number;
   max: number;
+  /** The highest step of a steps layer, which needs {@link STEP_ROOM} over it. */
+  step: number | null;
 }
+
+/** The pixels kept clear over the highest step, for its mark and the mark's words. */
+export const STEP_ROOM = 26;
 
 function sideExtent(
   track: ReportTrack,
@@ -413,6 +455,7 @@ function sideExtent(
   if (!placed) return null;
   let min = 0;
   let max = 0;
+  let step: number | null = null;
   let glucose = false;
   for (const layer of drawnLayers(track).filter((l) => l.side === which))
     for (const field of valueFields(layer)) {
@@ -422,10 +465,11 @@ function sideExtent(
         if (v === null) continue;
         min = Math.min(min, v);
         max = Math.max(max, v);
+        if (layer.mark === "steps") step = Math.max(step ?? v, v);
       }
     }
   if (glucose && highLimit !== null) max = Math.max(max, highLimit);
-  return { unit: placed.unit ?? null, min, max };
+  return { unit: placed.unit ?? null, min, max, step };
 }
 
 /** The values each side of a track must cover beyond its own, as `sharedValueExtents` gives them. */
@@ -452,7 +496,12 @@ export function sideScales(
     let max = also ? Math.max(own.max, also[1]) : own.max;
     if (max === min) max = min + 1;
     const span = max - min;
-    const domain: [number, number] = [min < 0 ? min - span * 0.05 : min, max + span * 0.08];
+    const from = min < 0 ? min - span * 0.05 : min;
+    // On a track too low for the room and a chart, the step keeps the lower half at least. Panels that
+    // share a scale keep it: the room of one panel's own steps would part it from the others.
+    const room = Math.min(0.5, STEP_ROOM / band.height);
+    const overStep = own.step === null || also ? -Infinity : from + (own.step - from) / (1 - room);
+    const domain: [number, number] = [from, Math.max(max + span * 0.08, overStep)];
     const scale = scaleLinear().domain(domain).range([band.bottom, band.top]);
     return { unit: own.unit, domain, toPixel: (v: number) => scale(v) };
   }
@@ -1000,6 +1049,21 @@ export interface ReachedMark {
   cy: number;
   color: string;
   at: number;
+}
+
+/** About the width of one character of the plot's 10 to 11 px words. */
+export const WORD_PIXELS = 6.5;
+
+/** Where a mark's words sit so that they stay between the plot's left edge and `limit`. */
+export function wordsWithin(
+  center: number,
+  words: string,
+  limit: number
+): { x: number; anchor: "start" | "middle" | "end" } {
+  const half = (words.length * WORD_PIXELS) / 2;
+  if (center + half > limit) return { x: limit, anchor: "end" };
+  if (center - half < 0) return { x: 0, anchor: "start" };
+  return { x: center, anchor: "middle" };
 }
 
 /**

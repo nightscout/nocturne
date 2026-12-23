@@ -187,6 +187,37 @@ describe("the Goals page", () => {
       .toHaveAttribute("aria-labelledby", `goal-tab-${TIR}`);
   });
 
+  it.each([
+    [4, [4]],
+    [5, [3, 2]],
+    [6, [3, 3]],
+    [7, [4, 3]],
+    [9, [3, 3, 3]],
+  ])("shares %i goals between rows on a wide page, each row filled", async (count, expected) => {
+    goals.data = makeGoals(
+      Array.from({ length: count }, (_, i) =>
+        makeGoal({ id: `aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa${i}` })
+      )
+    );
+    await render(GoalsPage);
+    await expect.poll(() => tabs().length).toBe(count);
+
+    const rows = Map.groupBy(tabs(), (tab) => Math.round(tab.getBoundingClientRect().top));
+    expect([...rows.values()].map((row) => row.length)).toEqual(expected);
+    const list = page.getByRole("tablist").element().getBoundingClientRect();
+    for (const row of rows.values())
+      expect(row.at(-1)!.getBoundingClientRect().right).toBeCloseTo(list.right, 0);
+  });
+
+  it("keeps one cell in each row, within the page, on a phone", async () => {
+    await page.viewport(360, 780);
+    await render(GoalsPage);
+    await expect.poll(() => tabs().length).toBe(3);
+
+    expect(new Set(tabs().map((tab) => tab.getBoundingClientRect().top)).size).toBe(3);
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(360);
+  });
+
   it("states each goal's measure, figure, rule, distance and change as the API gives them", async () => {
     await render(GoalsPage);
 
@@ -276,6 +307,25 @@ describe("the Goals page", () => {
     await expect.element(record).toMatchTextContent("Reached a goal: At most 4%.");
     await expect.element(record).toMatchTextContent("You set a goal: At most 4%.");
     expect(asked.requests.at(-1)).toMatchObject({ goalId: TBR, field: "timeBelow", days: 14 });
+  });
+
+  it("fades the old goal out in the place where the new one fades in", async () => {
+    await render(GoalsPage);
+    const cards = () => page.getByTestId("goal-trajectory-card").elements();
+    await expect.poll(() => cards().length).toBe(1);
+
+    cell(/Time below range/)
+      .element()
+      .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+    await expect.poll(() => cards().length, { interval: 5 }).toBe(2);
+    const [old, next] = cards();
+    expect(next.getBoundingClientRect().top).toBe(old.getBoundingClientRect().top);
+    expect(next.getBoundingClientRect().left).toBe(old.getBoundingClientRect().left);
+    expect(old.textContent).toContain("Time in consensus range");
+    expect(next.textContent).toContain("Time below range");
+    expect(old.closest("[inert]")).not.toBeNull();
+    await expect.poll(() => cards().length).toBe(1);
   });
 
   it("names a goal over one day as the last 24 hours over the trajectory", async () => {
@@ -544,9 +594,80 @@ describe("the Goals page's trajectory", () => {
       .toBe(2);
     expect(svg.querySelectorAll('[data-testid="report-layer-line"]').length).toBe(1);
     expect(svg.querySelectorAll('[data-testid="report-layer-reached"]').length).toBe(1);
-    expect(svg.querySelector('[data-testid="report-layer-reached-date"]')!.textContent).toMatch(
-      /12/
+    expect(svg.querySelector('[data-testid="report-layer-reached-date"]')!.textContent).toBe(
+      "Reached Nov 12"
     );
+  });
+
+  it("marks the end of the measured line at today with its value, in the line's colour and under the goal it is short of", async () => {
+    await render(GoalsPage);
+
+    const svg = await chartSvg();
+    await expect
+      .poll(() => svg.querySelector('[data-testid="report-line-end-value"]')?.textContent)
+      .toBe("54%");
+    const end = svg.querySelector('[data-testid="report-line-end"]')!;
+    expect(attr(svg, "report-line-end", "cx")).toBeCloseTo(
+      attr(svg, "report-horizon-now", "x1"),
+      3
+    );
+    expect(end.getAttribute("fill")).toBe("var(--glucose-in-range)");
+    expect(attr(svg, "report-line-end-value", "y")).toBeGreaterThan(
+      attr(svg, "report-line-end", "cy")
+    );
+  });
+
+  it("puts the value over the end of a line that is past the goal", async () => {
+    trajectory.data = makeTrajectoryRun({ measured: [50, 66] });
+    await render(GoalsPage);
+
+    const svg = await chartSvg();
+    await expect
+      .poll(() => svg.querySelector('[data-testid="report-line-end-value"]')?.textContent)
+      .toBe("66%");
+    expect(attr(svg, "report-line-end-value", "y")).toBeLessThan(
+      attr(svg, "report-line-end", "cy")
+    );
+  });
+
+  it.each([
+    ["hollow", makeProgress()],
+    ["filled", makeProgress({ outcome: GoalOutcome.Met, met: true, value: 64, distance: 4 })],
+    ["dashed", makeProgress({ outcome: GoalOutcome.TooLittleData })],
+  ])(
+    "puts the strip's %s pin where the step in force meets the due date",
+    async (head, progress) => {
+      goals.data = makeGoals([makeGoal({ id: TIR, dueOn: "2027-03-01", progress })]);
+      await render(GoalsPage);
+
+      const svg = await chartSvg();
+      await expect
+        .poll(() =>
+          svg.querySelector('[data-testid="report-horizon-pin"]')?.getAttribute("data-head")
+        )
+        .toBe(head);
+      await expect.element(page.getByTestId("goal-pin").first()).toHaveAttribute("data-head", head);
+      const step = [...svg.querySelectorAll('[data-testid="report-layer-step"]')].at(-1)!;
+      expect(attr(svg, "report-horizon-pin", "cy")).toBe(Number(step.getAttribute("y1")));
+      expect(attr(svg, "report-horizon-pin", "cx")).toBe(attr(svg, "report-horizon-mark", "x1"));
+    }
+  );
+
+  it("puts no pin on the chart of a goal with no due date, or one past the end of the axis", async () => {
+    goals.data = makeGoals([makeGoal({ id: TIR, dueOn: "2028-11-29" })]);
+    await render(GoalsPage);
+
+    const svg = await chartSvg();
+    await expect
+      .poll(() => svg.querySelector('[data-testid="report-horizon-mark-label"]'))
+      .not.toBeNull();
+    expect(svg.querySelector('[data-testid="report-horizon-pin"]')).toBeNull();
+
+    goals.data = makeGoals([makeGoal({ id: TIR, dueOn: undefined })]);
+    await expect
+      .poll(() => svg.querySelector('[data-testid="report-horizon-mark-label"]'))
+      .toBeNull();
+    expect(svg.querySelector('[data-testid="report-horizon-pin"]')).toBeNull();
   });
 
   it("draws the goal's steps in the chart's own ink, as the pin, and the measure in its fact's colour, with no key", async () => {

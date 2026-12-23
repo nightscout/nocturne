@@ -8,6 +8,7 @@
   import { prefersReducedMotion } from "svelte/motion";
   import { replaceState } from "$app/navigation";
   import { page } from "$app/state";
+  import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import Target from "@lucide/svelte/icons/target";
   import History from "@lucide/svelte/icons/history";
   import Plus from "@lucide/svelte/icons/plus";
@@ -93,7 +94,7 @@
     return [selectedGoal, ...followed.reverse()];
   });
   const stepReached = $derived(selectedGoal?.steps.some((step) => step.reachedAt) ?? false);
-  const fadeIn = $derived({ duration: prefersReducedMotion.current ? 0 : 180 });
+  const crossfade = $derived({ duration: prefersReducedMotion.current ? 0 : 180 });
 
   const canSet = $derived(response?.canSet ?? false);
   const canWrite = $derived(canSet || (response?.canPropose ?? false));
@@ -207,13 +208,15 @@
       <Tabs.Root value={selectedGoal.id} onValueChange={pick} activationMode="manual" class="gap-6">
         <GoalStrip goals={inForce} />
 
-        <Tabs.Content
-          value={selectedGoal.id}
-          class="grid gap-6 @5xl:grid-cols-[minmax(0,1fr)_20rem]"
-        >
+        <Tabs.Content value={selectedGoal.id} class="grid grid-cols-[minmax(0,1fr)]">
+          <!-- The old and the new goal share one grid cell, so one fades out while the other fades in. -->
           {#key selectedGoal.id}
-            <Card class="min-w-0" data-testid="goal-trajectory-card">
-              <div in:fade={fadeIn} class="contents">
+            <div
+              class="col-start-1 row-start-1 grid min-w-0 content-start gap-6 @5xl:grid-cols-[minmax(0,1fr)_20rem]"
+              in:fade={crossfade}
+              out:fade={crossfade}
+            >
+              <Card class="min-w-0" data-testid="goal-trajectory-card">
                 <CardHeader>
                   <CardTitle>
                     <h2 class="leading-snug text-balance">{measureName(selectedGoal)}</h2>
@@ -273,10 +276,8 @@
                     />
                   {/if}
                 </CardContent>
-              </div>
-            </Card>
-            <Card>
-              <div in:fade={fadeIn} class="contents">
+              </Card>
+              <Card>
                 <CardHeader>
                   <CardTitle><h2>Record</h2></CardTitle>
                 </CardHeader>
@@ -316,8 +317,8 @@
                     {/if}
                   </CardFooter>
                 {/if}
-              </div>
-            </Card>
+              </Card>
+            </div>
           {/key}
         </Tabs.Content>
       </Tabs.Root>
@@ -368,10 +369,14 @@
             <p class="text-xs text-muted-foreground">
               {goalRule(goal)}. {declinedLine(goal, viewerId)}
             </p>
-            <details class="pt-1">
+            <details class="group pt-1">
               <summary
-                class="w-fit cursor-pointer rounded-sm text-xs text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                class="flex w-fit cursor-pointer list-none items-center gap-1 rounded-sm text-xs text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden"
               >
+                <ChevronRight
+                  class="size-3.5 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none"
+                  aria-hidden="true"
+                />
                 Record
               </summary>
               <div class="pt-2"><GoalRecord goals={[goal]} {viewerId} /></div>

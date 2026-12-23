@@ -21,6 +21,7 @@
     type SharedSides,
   } from "./layered/layered-layout.js";
   import StatTiles from "./StatTiles.svelte";
+  import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import type { ReportViewLabels } from "./report-view-labels.js";
   import type { ComparisonFigureText, ReportPanel, ReportResult, ReportRow } from "./types.js";
@@ -265,6 +266,7 @@
         {ssr}
         {horizon}
         {layerColors}
+        reachedText={labels.reached}
       />
     {:else if panel.kind === "comparison"}
       <ComparisonChart
@@ -306,10 +308,14 @@
         </p>
       {/if}
       {#if !embedded && panel.status === "ok" && panel.summary && panel.summary !== panel.sentence}
-        <details class="text-xs text-muted-foreground" data-testid="report-summary">
+        <details class="group text-xs text-muted-foreground" data-testid="report-summary">
           <summary
-            class="w-fit cursor-pointer rounded-sm select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            class="flex w-fit cursor-pointer list-none items-center gap-1 rounded-sm select-none [&::-webkit-details-marker]:hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
+            <ChevronRight
+              class="size-3.5 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none"
+              aria-hidden="true"
+            />
             {labels.fullSummary}
           </summary>
           <p class="mt-1.5 max-w-[80ch] whitespace-pre-line">{panel.summary}</p>
