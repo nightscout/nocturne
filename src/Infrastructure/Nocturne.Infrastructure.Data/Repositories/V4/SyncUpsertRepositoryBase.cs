@@ -193,6 +193,108 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
         return [.. rows.Where(r => keys.Contains((r.DataSource!, r.SyncIdentifier!))).Select(r => r.Timestamp)];
     }
 
+    /// <inheritdoc cref="ISyncKeyedRepository{T}.GetLiveFromSourceAsync" />
+    public async Task<IReadOnlyList<TModel>> GetLiveFromSourceAsync(
+        string dataSource, DateTime from, DateTime to, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var rows = await ctx.Set<TEntity>().AsNoTracking()
+            .Where(e => e.DataSource == dataSource && e.Timestamp >= from && e.Timestamp <= to)
+            .ToListAsync(ct);
+        return [.. rows.Select(ToDomain)];
+    }
+
+    /// <inheritdoc cref="ISyncKeyedRepository{T}.ReplaceChangedAsync" />
+    /// <remarks>
+    /// The unique index on the sync key counts live rows only, so a row that a user deleted would not stop the
+    /// write. <see cref="MatchChangedAsync"/> does, as it stops an upsert. A changed row can match another
+    /// event than before, so its duplicate group is judged again once the write has committed. The stored
+    /// correlation id stays, so the two halves of a meal, which are written apart, are never announced as two treatments.
+    /// </remarks>
+    public async Task<IReadOnlyList<Guid>> ReplaceChangedAsync(
+        string dataSource, IReadOnlyList<ChangedRecord<TModel>> changes, WriteOrigin origin, CancellationToken ct = default)
+    {
+        if (changes.Count == 0)
+            return [];
+
+        using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var split = await ctx.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                var attempt = UpsertSplit.Empty([]);
+                foreach (var (row, record) in await MatchChangedAsync(ctx, dataSource, changes, token))
+                {
+                    var before = ToDomain(row);
+                    WriteSyncUpsert(row, record, hidden: false);
+                    row.CorrelationId = before.CorrelationId ?? row.CorrelationId;
+                    attempt.Classify(ctx, row, before);
+                }
+
+                await attempt.SaveAsync(ctx, token);
+                await ctx.RecordSourceChangeAsync<TEntity>(attempt.MateriallyChanged.Count, dataSource, AuditContext, token);
+                return attempt;
+            },
+            standsWithoutCheck: attempt => attempt.UpdatedInPlace.Count == 0,
+            ct: ct);
+
+        if (split.MateriallyChanged.Count == 0)
+            return [];
+
+        var moves = await RelinkCommittedAsync(split.MateriallyChanged, ct);
+        await RaiseBroadcastAsync(
+            [], [.. split.MateriallyChanged.Select(ToDomain)], [], origin, ct,
+            vacated: split.Vacated,
+            hidden: moves.HiddenWith(HiddenCopies(split.MateriallyChanged)),
+            joined: moves.Joined);
+        await AnnounceShownAsync(moves, split.MateriallyChanged, origin, ct);
+        return [.. split.MateriallyChanged.Select(e => e.Id)];
+    }
+
+    /// <summary>
+    /// The tracked row each of <paramref name="changes"/> replaces, with the record. A change is left out when its
+    /// stored keys name no row or more than one, when another change names the same row or the same new key, and when the
+    /// new key is held by a live row, by a row that a user deleted or by the block of an erased one.
+    /// </summary>
+    private async Task<List<(TEntity Row, TModel Record)>> MatchChangedAsync(
+        NocturneDbContext ctx, string dataSource, IReadOnlyList<ChangedRecord<TModel>> changes, CancellationToken ct)
+    {
+        var storedKeys = changes.SelectMany(change => change.StoredKeys).Distinct().ToList();
+        var rowsByKey = (await ctx.Set<TEntity>()
+                .Where(e => e.DataSource == dataSource
+                    && (storedKeys.Contains(e.SyncIdentifier!)
+                        || (e.SyncIdentifier == null && storedKeys.Contains(e.LegacyId!))))
+                .ToListAsync(ct))
+            .ToLookup(e => e.SyncIdentifier ?? e.LegacyId!, StringComparer.Ordinal);
+
+        var matched = changes
+            .Select(change => (
+                change.Record,
+                Key: ToEntity(change.Record),
+                Rows: change.StoredKeys.Distinct().SelectMany(key => rowsByKey[key]).ToList()))
+            .Where(match => match.Rows.Count == 1 && match.Key.SyncKey() is not null)
+            .ToList();
+        if (matched.Count == 0)
+            return [];
+
+        var entities = matched.Select(match => match.Key).ToList();
+        var held = await ctx.Set<TEntity>().IncludingDeleted().AsNoTracking().GoverningRowsBySyncKeyAsync(entities, ct);
+        var blocked = await ctx.GetStoredSyncKeyBlocksAsync(entities, ct);
+        var claimsOnRow = matched.CountBy(match => match.Rows[0].Id).ToDictionary();
+        var claimsOnKey = matched.CountBy(match => match.Key.SyncKey()!, StringComparer.Ordinal).ToDictionary(StringComparer.Ordinal);
+
+        return
+        [
+            .. matched
+                .Where(match => match.Key.SyncKey()! is var key
+                    && !held.ContainsKey(key)
+                    && !blocked.Contains(key)
+                    && claimsOnRow[match.Rows[0].Id] == 1
+                    && claimsOnKey[key] == 1)
+                .Select(match => (match.Rows[0], match.Record)),
+        ];
+    }
+
     /// <summary>
     /// The row that decides a write on the sync key, tracked so a matched live row can be updated
     /// in place. Reads past the soft-delete query filter, which would hide the tombstone holding

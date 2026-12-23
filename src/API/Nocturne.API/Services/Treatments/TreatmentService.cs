@@ -661,6 +661,14 @@ internal class TreatmentService : ITreatmentService
         return served;
     }
 
+    /// <inheritdoc />
+    public async Task AnnounceSentRecordsChangedAsync(
+        IReadOnlyCollection<Guid> recordIds, CancellationToken cancellationToken = default)
+    {
+        foreach (var treatment in await _store.GetSentAsync(recordIds, cancellationToken))
+            await _events.OnUpdatedAsync(treatment, cancellationToken);
+    }
+
     /// <summary>
     /// Announces an edited treatment, or its delete when the edit carried <c>isValid: false</c>, which
     /// stores it deleted.

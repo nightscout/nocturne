@@ -20,6 +20,7 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Timezones;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Timezones;
@@ -236,7 +237,8 @@ public partial class TandemE2eSyncTests
             .Deserialize<ConnectorTimeZone>()
             .Should().BeEquivalentTo(new ConnectorTimeZone
             {
-                Id = "America/New_York", Source = ConnectorTimeZoneSource.TenantZone,
+                Id = "America/New_York",
+                Source = ConnectorTimeZoneSource.TenantZone,
             });
     }
 
@@ -255,7 +257,8 @@ public partial class TandemE2eSyncTests
             .Deserialize<ConnectorTimeZone>()
             .Should().BeEquivalentTo(new ConnectorTimeZone
             {
-                Id = "UTC-04:00", Source = ConnectorTimeZoneSource.ConnectorOffset,
+                Id = "UTC-04:00",
+                Source = ConnectorTimeZoneSource.ConnectorOffset,
             });
     }
 
@@ -315,7 +318,8 @@ public partial class TandemE2eSyncTests
             .Deserialize<ConnectorTimeZone>()
             .Should().BeEquivalentTo(new ConnectorTimeZone
             {
-                Id = "America/Los_Angeles", Source = ConnectorTimeZoneSource.TenantTimeline,
+                Id = "America/Los_Angeles",
+                Source = ConnectorTimeZoneSource.TenantTimeline,
             });
     }
 
@@ -386,7 +390,8 @@ public partial class TandemE2eSyncTests
         fixture.State.Vendor[ConnectorTimeZone.VendorStateKey] =
             JsonSerializer.SerializeToNode(new ConnectorTimeZone
             {
-                Id = "America/Chicago", Source = ConnectorTimeZoneSource.TenantZone,
+                Id = "America/Chicago",
+                Source = ConnectorTimeZoneSource.TenantZone,
             })!;
 
         await fixture.RunAsync();
@@ -415,7 +420,8 @@ public partial class TandemE2eSyncTests
             .Deserialize<ConnectorTimeZone>()
             .Should().BeEquivalentTo(new ConnectorTimeZone
             {
-                Id = "America/New_York", Source = ConnectorTimeZoneSource.TenantZone,
+                Id = "America/New_York",
+                Source = ConnectorTimeZoneSource.TenantZone,
             });
     }
 
@@ -2213,6 +2219,18 @@ public partial class TandemE2eSyncTests
 
         public Task<IReadOnlyDictionary<Treatment, StoredTreatmentKey>> GetKeptDosesAsync(string source, IReadOnlyCollection<Treatment> treatments, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<Treatment, StoredTreatmentKey>>(new Dictionary<Treatment, StoredTreatmentKey>());
+
+        public Task<IReadOnlyList<Bolus>> GetStoredBolusesAsync(string source, DateTime from, DateTime to, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<Bolus>>([]);
+
+        public Task<IReadOnlyList<CarbIntake>> GetStoredCarbIntakesAsync(string source, DateTime from, DateTime to, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<CarbIntake>>([]);
+
+        public Task<int> ReplaceChangedBolusesAsync(IReadOnlyList<ChangedRecord<Bolus>> changes, string source, WriteOrigin origin, CancellationToken ct = default) =>
+            Task.FromResult(0);
+
+        public Task<int> ReplaceChangedCarbIntakesAsync(IReadOnlyList<ChangedRecord<CarbIntake>> changes, string source, WriteOrigin origin, CancellationToken ct = default) =>
+            Task.FromResult(0);
 
         public Task<IReadOnlyDictionary<string, Guid>> GetStoredCarbIntakeIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<string, Guid>>(new Dictionary<string, Guid>());

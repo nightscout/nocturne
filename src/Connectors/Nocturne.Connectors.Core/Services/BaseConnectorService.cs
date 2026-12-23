@@ -7,6 +7,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Outbound;
@@ -871,6 +872,20 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         return await DispatchAsync<T, int?>(route, records, config, null,
             (publisher, origin) => publishRecent(publisher, records, ConnectorSource, origin, cancellationToken));
     }
+
+    /// <summary>
+    ///     Writes records whose values the source changed onto their stored rows through
+    ///     <paramref name="replace"/>, with the identity and the origin a publish of them would have.
+    /// </summary>
+    /// <returns>How many rows changed: none when the publisher is unavailable. A failure of the store is thrown.</returns>
+    protected async Task<int> ReplaceChangedAsync<T>(
+        IReadOnlyList<ChangedRecord<T>> changes,
+        TConfig config,
+        Func<IConnectorPublisher, WriteOrigin, Task<int>> replace) where T : class =>
+        changes.Count == 0
+            ? 0
+            : await DispatchAsync(
+                PublishRoutes.For<T>(), changes.Select(change => change.Record).ToList(), config, 0, replace);
 
     /// <summary>
     ///     The one place the publisher is checked for availability, each record is stamped with its

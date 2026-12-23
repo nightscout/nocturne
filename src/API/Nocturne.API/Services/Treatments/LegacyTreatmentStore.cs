@@ -770,6 +770,10 @@ internal sealed class LegacyTreatmentStore(
             .ToHashSet(StringComparer.Ordinal);
     }
 
+    /// <inheritdoc cref="IWriteBackSentRecords.GetSentRowsAsync"/>
+    internal Task<IReadOnlySet<Guid>> GetSentRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct) =>
+        _sentRecords.GetSentRowsAsync(rowIds, ct);
+
     private static InvalidOperationException ReadBackFailed(string id) =>
         new($"Treatment {id} did not read back after the update");
 

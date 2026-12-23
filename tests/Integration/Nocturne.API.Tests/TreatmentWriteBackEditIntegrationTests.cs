@@ -25,6 +25,7 @@ using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Xunit.Abstractions;
+using Bolus = Nocturne.Core.Models.V4.Bolus;
 
 namespace Nocturne.API.Tests.Integration;
 
@@ -210,7 +211,12 @@ public class TreatmentWriteBackEditIntegrationTests(ApiIntegrationTestFixture fi
         var upstream = new FakeNightscoutTreatments(version);
         await PostUpstreamAsync(upstream, new JsonObject
         {
-            ["_id"] = sentUnder, ["identifier"] = sentUnder, ["eventType"] = "Temp Basal", ["duration"] = 30.0, ["absolute"] = 1.2, ["created_at"] = At(slot),
+            ["_id"] = sentUnder,
+            ["identifier"] = sentUnder,
+            ["eventType"] = "Temp Basal",
+            ["duration"] = 30.0,
+            ["absolute"] = 1.2,
+            ["created_at"] = At(slot),
         });
 
         await WithWriteBackAsync(upstream, service => service.UpdateTreatmentAsync(
@@ -243,7 +249,11 @@ public class TreatmentWriteBackEditIntegrationTests(ApiIntegrationTestFixture fi
         var upstream = new FakeNightscoutTreatments(version);
         await PostUpstreamAsync(upstream, new JsonObject
         {
-            ["_id"] = sentUnder, ["identifier"] = sentUnder, ["eventType"] = "Correction Bolus", ["insulin"] = 0.7, ["created_at"] = At(slot),
+            ["_id"] = sentUnder,
+            ["identifier"] = sentUnder,
+            ["eventType"] = "Correction Bolus",
+            ["insulin"] = 0.7,
+            ["created_at"] = At(slot),
         });
 
         await WithWriteBackAsync(upstream, service => service.PatchTreatmentAsync(
@@ -368,6 +378,63 @@ public class TreatmentWriteBackEditIntegrationTests(ApiIntegrationTestFixture fi
         (await LiveBolusesAsync(slot)).Should().Equal((bolus, 1.1));
     }
 
+    /// <summary>
+    /// A connector changes the amount and the sync key of a bolus that was written back. The change lands on the one
+    /// copy upstream, and pulling that copy back adds no second dose.
+    /// </summary>
+    [Theory]
+    [InlineData("15.0.8")]
+    [InlineData("15.0.6")]
+    public async Task AChangeAConnectorMadeInPlace_MovesTheOneCopyUpstream_AndComesBackAsNoSecondDose(string version)
+    {
+        var slot = UniqueSlot();
+        var legacyId = MongoObjectId.NewObjectId();
+        var (oldKey, newKey) = ($"integration-sync-{Guid.NewGuid():N}", $"integration-sync-{Guid.NewGuid():N}");
+        var upstream = new FakeNightscoutTreatments(version);
+
+        await WithWriteBackAsync(upstream, service => service.CreateTreatmentsAsync(
+        [
+            new Treatment
+            {
+                Id = legacyId, EventType = "Correction Bolus", Insulin = 0.7, CreatedAt = At(slot),
+                DataSource = DataSources.GlookoConnector, SyncIdentifier = oldKey,
+            },
+        ]));
+        var bolus = (await LiveBolusesAsync(slot)).Single().Id;
+
+        IReadOnlyList<Guid> changed;
+        await using (var scope = OpenTenantScope())
+        {
+            changed = await scope.ServiceProvider.GetRequiredService<IBolusRepository>().ReplaceChangedAsync(
+                DataSources.GlookoConnector,
+                [new ChangedRecord<Bolus>([oldKey], new Bolus
+                {
+                    Timestamp = slot.UtcDateTime, Insulin = 1.1, DataSource = DataSources.GlookoConnector,
+                    LegacyId = newKey, SyncIdentifier = newKey,
+                })],
+                WriteOrigin.Live);
+        }
+
+        changed.Should().Equal(bolus);
+        await WithWriteBackAsync(upstream, service => service.AnnounceSentRecordsChangedAsync(changed));
+
+        Copies(upstream).Should().Equal((legacyId, 1.1));
+        upstream.Refusals.Should().Be(0);
+
+        var pulled = JsonSerializer.Deserialize<Treatment>(upstream.Documents.Single().Document.ToJsonString())!;
+        pulled.UpstreamIdentifier = legacyId;
+        pulled.DataSource = DataSources.NightscoutConnector;
+        await using (var scope = OpenTenantScope())
+        {
+            (await scope.ServiceProvider.GetRequiredService<IConnectorPublisher>().Treatments
+                .PublishTreatmentsAsync([pulled], DataSources.NightscoutConnector, WriteOrigin.Live)).Should().BeTrue();
+        }
+
+        (await LiveBolusesAsync(slot)).Should().Equal((bolus, 1.1));
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Boluses.CountAsync(row => row.Timestamp == slot.UtcDateTime)).Should().Be(1);
+    }
+
     public static TheoryData<string, string> SpanReuploads => new()
     {
         { "15.0.8", "Temporary Override" },
@@ -393,8 +460,13 @@ public class TreatmentWriteBackEditIntegrationTests(ApiIntegrationTestFixture fi
         var legacyId = MongoObjectId.NewObjectId();
         JsonObject Document(double duration) => new()
         {
-            ["_id"] = legacyId, ["eventType"] = eventType, ["duration"] = duration, ["created_at"] = At(slot),
-            ["profile"] = "Default", ["targetTop"] = 120.0, ["targetBottom"] = 100.0,
+            ["_id"] = legacyId,
+            ["eventType"] = eventType,
+            ["duration"] = duration,
+            ["created_at"] = At(slot),
+            ["profile"] = "Default",
+            ["targetTop"] = 120.0,
+            ["targetBottom"] = 100.0,
         };
         (await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new JsonArray(Document(30))))
             .IsSuccessStatusCode.Should().BeTrue();
@@ -466,7 +538,11 @@ public class TreatmentWriteBackEditIntegrationTests(ApiIntegrationTestFixture fi
         {
             (await client.PutAsJsonAsync($"{UpstreamUrl}/api/v1/treatments", new JsonObject
             {
-                ["_id"] = bolus.ToString(), ["identifier"] = bolus.ToString(), ["eventType"] = "Correction Bolus", ["insulin"] = 0.7, ["created_at"] = At(slot),
+                ["_id"] = bolus.ToString(),
+                ["identifier"] = bolus.ToString(),
+                ["eventType"] = "Correction Bolus",
+                ["insulin"] = 0.7,
+                ["created_at"] = At(slot),
             })).IsSuccessStatusCode.Should().BeTrue();
         }
 
@@ -522,7 +598,12 @@ public class TreatmentWriteBackEditIntegrationTests(ApiIntegrationTestFixture fi
         var upstream = new PreBolusSplittingNightscout(v15_0_8);
         Treatment Meal(double carbs, double preBolus) => new()
         {
-            Id = legacyId, EventType = "Meal Bolus", Insulin = 2, Carbs = carbs, PreBolus = preBolus, CreatedAt = At(slot),
+            Id = legacyId,
+            EventType = "Meal Bolus",
+            Insulin = 2,
+            Carbs = carbs,
+            PreBolus = preBolus,
+            CreatedAt = At(slot),
         };
 
         await WithWriteBackAsync(upstream, service =>
@@ -560,7 +641,12 @@ public class TreatmentWriteBackEditIntegrationTests(ApiIntegrationTestFixture fi
         var upstream = new PreBolusSplittingNightscout(v15_0_8);
         Treatment Meal() => new()
         {
-            Id = legacyId, EventType = "Meal Bolus", Insulin = 2, Carbs = 30, PreBolus = 15, CreatedAt = At(slot),
+            Id = legacyId,
+            EventType = "Meal Bolus",
+            Insulin = 2,
+            Carbs = 30,
+            PreBolus = 15,
+            CreatedAt = At(slot),
         };
         await WithWriteBackAsync(upstream, service => service.CreateTreatmentsAsync([Meal()]));
 
@@ -618,7 +704,12 @@ public class TreatmentWriteBackEditIntegrationTests(ApiIntegrationTestFixture fi
         var upstream = new PreBolusSplittingNightscout(v15_0_8);
         Treatment Meal(double carbs, double preBolus) => new()
         {
-            Id = legacyId, EventType = "Meal Bolus", Insulin = 2, Carbs = carbs, PreBolus = preBolus, CreatedAt = At(slot),
+            Id = legacyId,
+            EventType = "Meal Bolus",
+            Insulin = 2,
+            Carbs = carbs,
+            PreBolus = preBolus,
+            CreatedAt = At(slot),
         };
         await WithWriteBackAsync(upstream, service => service.CreateTreatmentsAsync([Meal(30, 15)]));
         var bolus = (await LiveBolusesAsync(slot)).Single().Id;

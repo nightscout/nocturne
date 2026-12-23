@@ -721,6 +721,10 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
                 await between.ReachedAsync(Step.BeforeTheLink);
             return await linker.DeduplicateBatchAsync(recordType, records, ct);
         }
+
+        public Task<DeduplicationBatchResult> RelinkAsync(
+            RecordType recordType, IReadOnlyList<DeduplicationInput> records, CancellationToken ct = default) =>
+            linker.RelinkAsync(recordType, records, ct);
     }
 
     /// <summary>Stands between a write's links and its treatment events.</summary>

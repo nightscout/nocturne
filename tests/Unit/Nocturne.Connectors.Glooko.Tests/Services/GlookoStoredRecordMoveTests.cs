@@ -35,7 +35,7 @@ public class GlookoStoredRecordMoveTests
         _service = Service(new GlookoEndpointHandler(withBolusAndGlucose: true));
     }
 
-    private GlookoConnectorService Service(GlookoEndpointHandler handler, StoringConnectorPublisher? store = null)
+    private GlookoConnectorService Service(HttpMessageHandler handler, StoringConnectorPublisher? store = null)
     {
         var history = new Mock<ITimezoneTimelineService>();
         history.Setup(h => h.GetTimelineAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
@@ -245,6 +245,40 @@ public class GlookoStoredRecordMoveTests
         StoredTypes.Should().NotContain(nameof(Bolus));
         _store.TempBasalPublishes.SelectMany(publish => publish.LegacyIds)
             .Should().NotIntersectWith(boluses.Select(bolus => bolus.LegacyId));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Extended_boluses_read_by_cursor_move_before_they_are_stored(bool refused)
+    {
+        _service = Service(new FakeHttpHandler(request => FakeHttpHandler.Json(
+            request.RequestUri!.AbsolutePath == GlookoConstants.Ssv2ExtendedBolusesPath
+                ? """
+                  {"extendedBoluses":[{"guid":"e-1","pumpTimestamp":"2026-07-10T12:00:00.000Z","timestamp":"2026-07-10T12:00:00.000Z",
+                  "insulinDelivered":3.0,"extendedDelivery":3.0,"extendedBolusDuration":60}],
+                  "lastPage":true,"lastUpdatedAt":"2026-07-10T13:00:00.000Z","lastGuid":"e-1"}
+                  """
+                : """{"lastPage":true}""")));
+        _store.RefusesRedate = records => refused && records.OfType<Bolus>().Any();
+        var config = GlookoSyncHarness.Config(useV3Api: false);
+        config.UseSsv2Sync = true;
+
+        var result = await _service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Boluses] }, config, CancellationToken.None);
+
+        _store.Redated[nameof(Bolus)].Cast<Bolus>().Should().OnlyContain(bolus => bolus.LegacyId == "glooko_extended_bolus_e-1");
+        if (refused)
+        {
+            result.Reason.Should().Be(ConnectorSyncReason.GlookoInsulinHeld);
+            StoredTypes.Should().NotContain(nameof(Bolus));
+            _state.Vendor.Should().NotContainKey(GlookoConstants.Ssv2ExtendedBolusesPath);
+        }
+        else
+        {
+            result.Reason.Should().NotBe(ConnectorSyncReason.GlookoInsulinHeld);
+            StoredTypes.Should().Contain(nameof(Bolus));
+        }
     }
 
     /// <summary>The boluses move before the carbs do, so the first run has moved them when it fails.</summary>

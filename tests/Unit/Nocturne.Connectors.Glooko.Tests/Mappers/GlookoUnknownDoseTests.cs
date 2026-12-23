@@ -3,6 +3,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
@@ -180,6 +181,66 @@ public class GlookoUnknownDoseTests
         carbs.Should().BeEmpty();
     }
 
+    private static GlookoFood Food(string? guid, double? carbs, bool deleted, string name = "Toast") => new()
+    {
+        Guid = guid,
+        Timestamp = "2026-06-20T12:00:00.000Z",
+        Carbs = carbs,
+        Name = name,
+        SoftDeleted = deleted,
+    };
+
+    private List<CarbIntake> CarbsOf(params GlookoFood[] foods) =>
+        _mapper.MapBatchData(new GlookoBatchData { Foods = foods }).carbs;
+
+    private List<CarbIntake> LeftOutCarbsOf(params GlookoFood[] foods) =>
+        _mapper.LeftOutRows(new GlookoBatchData { Foods = foods }).carbs;
+
+    [Theory]
+    [InlineData("food-1", 20.0)]
+    [InlineData("food-1", null)]
+    [InlineData(null, 20.0)]
+    public void The_carbs_of_a_v2_food_deleted_at_Glooko_are_named_by_the_id_they_were_stored_under(
+        string? guid, double? carbsOfTheDeleted)
+    {
+        var stored = CarbsOf(Food(guid, 20, deleted: false)).Single();
+
+        var row = LeftOutCarbsOf(Food(guid, carbsOfTheDeleted, deleted: true)).Should().ContainSingle().Subject;
+
+        row.LegacyId.Should().Be(stored.LegacyId);
+        row.Timestamp.Should().Be(stored.Timestamp);
+        LeftOutCarbsOf(Food(guid, 20, deleted: false)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_deleted_v2_food_with_no_guid_and_no_carbs_names_no_row()
+    {
+        LeftOutCarbsOf(Food(null, null, deleted: true)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_deleted_v2_food_does_not_name_the_row_of_a_live_one()
+    {
+        LeftOutCarbsOf(Food("food-1", 20, deleted: true), Food("food-1", 25, deleted: false)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void The_rows_of_live_and_deleted_twins_with_no_guid_are_all_named_once()
+    {
+        var stored = CarbsOf(
+            Food(null, 20, deleted: false, "Apple"),
+            Food(null, 20, deleted: false, "Bread"),
+            Food(null, 20, deleted: false, "Milk")).Select(carb => carb.LegacyId);
+        GlookoFood[] now =
+        [
+            Food(null, 20, deleted: true, "Apple"),
+            Food(null, 20, deleted: false, "Bread"),
+            Food(null, 20, deleted: true, "Milk"),
+        ];
+
+        CarbsOf(now).Concat(LeftOutCarbsOf(now)).Select(carb => carb.LegacyId).Should().BeEquivalentTo(stored);
+    }
+
     [Fact]
     public void A_v3_bolus_that_delivered_nothing_is_neither_stored_nor_counted()
     {
@@ -249,7 +310,10 @@ public class GlookoUnknownDoseTests
     {
         var bolus = new GlookoBolus
         {
-            Timestamp = "2026-06-20T12:00:00.000Z", InsulinDelivered = 4, CarbsInput = 30, SoftDeleted = true,
+            Timestamp = "2026-06-20T12:00:00.000Z",
+            InsulinDelivered = 4,
+            CarbsInput = 30,
+            SoftDeleted = true,
         };
 
         var (boluses, carbs, batches) = _mapper.MapBatchData(new GlookoBatchData { NormalBoluses = [bolus] });
