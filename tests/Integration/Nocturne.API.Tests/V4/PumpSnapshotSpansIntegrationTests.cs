@@ -1,6 +1,4 @@
-using System.Net;
 using System.Net.Http.Json;
-using System.Text.Json;
 using FluentAssertions;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -173,11 +171,15 @@ public class PumpSnapshotSpansIntegrationTests(ApiIntegrationTestFixture fixture
     }
 
     [Fact]
-    public async Task A_pump_suspended_rule_opens_for_a_suspension_sent_through_v4_and_closes_when_the_pump_resumes()
+    public async Task A_pump_suspended_rule_opens_for_a_suspension_sent_through_v4_and_ends_when_the_pump_resumes()
     {
-        await PostAsync("/api/v4/glucose/sensor", new[]
+        await PostAsync("/api/v4/glucose/sensor", new
         {
-            new { timestamp = DateTime.UtcNow.AddMinutes(-1), mgdl = 110.0, device = "cgm://spans", dataSource = "spans", syncIdentifier = "cgm-1" },
+            timestamp = DateTime.UtcNow.AddMinutes(-1),
+            mgdl = 110.0,
+            device = "cgm://spans",
+            dataSource = "spans",
+            syncIdentifier = "cgm-1",
         });
         await PostAsync("/api/v4/alert-rules", new
         {
@@ -189,17 +191,18 @@ public class PumpSnapshotSpansIntegrationTests(ApiIntegrationTestFixture fixture
         });
         await UploadAsync("v4", new Said(0, false, "Automatic"), new Said(5, true, "Automatic"), new Said(58, true, "Automatic"));
 
-        await Eventually.UntilAsync("the suspension to open an alert", async () => await OpenAlertsAsync() == 1);
+        await Eventually.UntilAsync("the suspension to open an alert", async () => await RuleStateAsync() == "active");
 
         await UploadAsync("v4", new Said(59, false, "Automatic"));
 
-        await Eventually.UntilAsync("the resume to close it", async () => await OpenAlertsAsync() == 0);
+        await Eventually.UntilAsync("the resume to end the condition", async () => await RuleStateAsync() == "hysteresis");
     }
 
-    private async Task<int> OpenAlertsAsync()
+    /// <summary>The engine's state of the one rule: <c>hysteresis</c> once its condition is false, until its alert closes.</summary>
+    private async Task<string?> RuleStateAsync()
     {
-        using var response = await AuthenticatedClient.GetAsync("/api/v4/alerts/active");
-        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
-        return JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsStringAsync()).GetArrayLength();
+        await using var conn = await OpenPostgresAsync();
+        await conn.PinTenantAsync(Fixture.TenantId);
+        return (await conn.QueryAsync("SELECT state FROM alert_tracker_state", reader => reader.GetString(0))).SingleOrDefault();
     }
 }

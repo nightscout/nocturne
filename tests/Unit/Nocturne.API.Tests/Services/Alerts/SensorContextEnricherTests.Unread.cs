@@ -128,6 +128,26 @@ public partial class SensorContextEnricherTests
     }
 
     /// <summary>
+    /// The override in effect could not be read, so one a fast uploader clock dates ahead does not say how long
+    /// an override has run.
+    /// </summary>
+    [Fact]
+    public async Task An_override_dated_ahead_does_not_stand_in_for_one_whose_read_failed()
+    {
+        SpanReadsFail();
+        _stateSpanService
+            .Setup(s => s.GetAllCopiesAsync(
+                It.IsAny<StateSpanCategory>(), It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([OverrideSpan(Now.AddMinutes(2), StateSpanMetadataExtensions.DeviceStatusCollection)]);
+        var rule = MakeRule(AlertConditionType.OverrideActive, """{"schema_version":2,"is_active":true}""");
+
+        var enriched = await EnrichedAsync(rule);
+
+        enriched.ActiveOverride.Should().BeNull();
+        enriched.ActiveOverrideUnknown.Should().BeTrue();
+    }
+
+    /// <summary>
     /// The clock reads 12:00 UTC. The schedule is in effect in UTC in the first case and not in the second,
     /// and either is a guess. Delivery is gated by the guess as it always was.
     /// </summary>
