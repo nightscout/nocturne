@@ -14,6 +14,7 @@ using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
@@ -705,6 +706,130 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         await CatchUpAsync();
 
         (await ServedAtStartAsync()).Should().BeEmpty();
+    }
+
+    private string AddOfType(string eventType, DateTimeOffset at)
+    {
+        var id = MongoObjectId.NewObjectId();
+        _upstream.Add(id, at, t =>
+        {
+            t["eventType"] = eventType;
+            t["enteredBy"] = "AndroidAPS";
+            switch (eventType)
+            {
+                case "Correction Bolus":
+                    t["insulin"] = 2;
+                    break;
+                case "Meal Bolus":
+                    t["insulin"] = 2;
+                    t["carbs"] = 30;
+                    break;
+                case "Carb Correction":
+                    t["carbs"] = 30;
+                    break;
+                case "Temp Basal":
+                    t["absolute"] = 0.8;
+                    t["duration"] = 30;
+                    break;
+                case "Temporary Target":
+                    t["targetTop"] = 140;
+                    t["targetBottom"] = 140;
+                    t["units"] = "mg/dl";
+                    t["duration"] = 45;
+                    break;
+                case "Profile Switch":
+                    t["profile"] = "Default";
+                    t["duration"] = 45;
+                    break;
+                case "Temporary Override" or "Exercise":
+                    t["duration"] = 45;
+                    break;
+            }
+        });
+        return id;
+    }
+
+    private sealed record StoredRow(Guid Id, DateTime? DeletedAt);
+
+    /// <summary>Every row stored under <paramref name="id"/>, deleted ones included, less the suspension a pump event opened.</summary>
+    private async Task<List<StoredRow>> RowsAsync(string id)
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var rows = new List<StoredRow>();
+        async Task ReadAsync<T>(IQueryable<T> table) where T : class, ILegacyIdentified =>
+            rows.AddRange(await table.IgnoreQueryFilters().AsNoTracking()
+                .Where(r => r.TenantId == Fixture.TenantId && r.LegacyId == id)
+                .Select(r => new StoredRow(r.Id, r.DeletedAt))
+                .ToListAsync());
+
+        await ReadAsync(db.Boluses);
+        await ReadAsync(db.CarbIntakes);
+        await ReadAsync(db.TempBasals);
+        await ReadAsync(db.DeviceEvents);
+        await ReadAsync(db.ProfileActivations);
+        await ReadAsync(db.StateSpans.Where(s => s.Category != nameof(StateSpanCategory.PumpMode)));
+        return [.. rows.OrderBy(r => r.Id)];
+    }
+
+    private async Task CatchUpInFullAsync()
+    {
+        _state.Resume.Remove("TreatmentsFullReconcile");
+        await CatchUpAsync();
+    }
+
+    /// <summary>
+    /// The edit changes nothing but <c>isValid</c>, on a treatment the crawl does not read again. A span with a
+    /// duration is not one of the open spans, which are read by id.
+    /// </summary>
+    [Theory]
+    [InlineData("Correction Bolus")]
+    [InlineData("Meal Bolus")]
+    [InlineData("Carb Correction")]
+    [InlineData("Temp Basal")]
+    [InlineData("Temporary Target")]
+    [InlineData("Temporary Override")]
+    [InlineData("Exercise")]
+    [InlineData("Profile Switch")]
+    [InlineData("Pump Suspend")]
+    [InlineData("Pump Resume")]
+    public async Task A_treatment_the_source_marked_invalid_is_deleted_and_not_written_again(string eventType)
+    {
+        var at = DateTimeOffset.UtcNow.AddHours(-3);
+        var id = AddOfType(eventType, at);
+        AddRecentCarbs();
+        await ImportAsync();
+        (await ServedNearAsync(at)).Should().ContainSingle();
+
+        _upstream.Edit(id, t => t["isValid"] = false);
+        await CatchUpInFullAsync();
+
+        (await ServedNearAsync(at)).Should().BeEmpty();
+        var deleted = await RowsAsync(id);
+        deleted.Should().NotBeEmpty().And.OnlyContain(r => r.DeletedAt != null);
+
+        await CatchUpInFullAsync();
+        (await RowsAsync(id)).Should().Equal(deleted);
+    }
+
+    [Theory]
+    [InlineData("Correction Bolus")]
+    [InlineData("Temp Basal")]
+    [InlineData("Temporary Target")]
+    [InlineData("Profile Switch")]
+    public async Task A_treatment_the_source_marks_valid_again_comes_back(string eventType)
+    {
+        var at = DateTimeOffset.UtcNow.AddHours(-3);
+        var id = AddOfType(eventType, at);
+        AddRecentCarbs();
+        await ImportAsync();
+        _upstream.Edit(id, t => t["isValid"] = false);
+        await CatchUpInFullAsync();
+        (await ServedNearAsync(at)).Should().BeEmpty();
+
+        _upstream.Edit(id, t => t["isValid"] = true);
+        await CatchUpInFullAsync();
+
+        (await ServedNearAsync(at)).Should().ContainSingle();
     }
 
     [Fact]

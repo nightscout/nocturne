@@ -2674,7 +2674,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// deleted (<see cref="SettleIdentitiesAsync"/>), which is skipped as a user delete. An upstream edit
     /// of a record write-back sent that Nocturne does not store is kept: its record loses every row
     /// (<see cref="DropAbsentAsync"/>), unless the write <see cref="DecomposerBase.RemovesNothing"/>. So is a stored
-    /// treatment with nothing but an unread dose, which loses its other parts. A bolus or carbs under a temp
+    /// treatment with nothing but an unread dose, which loses its other parts, and a stored one read from Nightscout
+    /// with <c>isValid: false</c>, which is deleted (<see cref="SortInvalidAsync"/>). A bolus or carbs under a temp
     /// basal's legacy id writes nothing
     /// while the temp basal is in force, whether it is stored or an earlier version in the batch, unless it is one of
     /// <paramref name="replaceable"/> (<see cref="ReplaceableTempBasalsAsync"/>); a
@@ -2708,7 +2709,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
             var c = treatment.Classification;
             var mayLoseParts = UpstreamEditOf(treatment.Treatment) is not null
-                || (c.Keeps.Count > 0 && treatment.Treatment.Id is { } key && kinds.ContainsKey(key));
+                || (c.Keeps.Count > 0 && treatment.Treatment.Id is { } key && kinds.ContainsKey(key))
+                || (ReadFromNightscout && treatment.Treatment is { IsValid: false, Id: { } invalid }
+                    && (kinds.ContainsKey(invalid) || stored.HoldsSpan(invalid)));
             if (c.ProducesNothing && (RemovesNothing || !mayLoseParts))
             {
                 result.WritesNothing(treatment.Index);
@@ -4287,6 +4290,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// also writes keep the fingerprint they were written with, which the span write does not change.
     /// </para>
     /// <para>
+    /// A treatment the source marks <c>isValid: false</c> is decomposed again whatever its type and its fingerprint,
+    /// which does not cover the mark, while this source holds a live row of it: the write deletes it. One whose rows
+    /// are all deleted already is not selected.
+    /// </para>
+    /// <para>
     /// All of this is keyed by the id each treatment is stored under, which for a copy Nightscout
     /// re-keyed is not the <c>_id</c> it came back with, so each is first planned onto the record it
     /// names (<see cref="PlanForRepublishAsync"/>). A write-back echo is never selected, and an
@@ -4307,6 +4315,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         var (held, deletedByUser) = await _keys.GetHeldLegacyIdsAsync(identified.Select(t => t.Id!).ToHashSet(), ct);
         var stamped = await _keys.GetFingerprintsFromSourceAsync(source, held, ct);
+        string[] unheldInvalid =
+            [.. identified.Where(t => t.IsValid == false && !held.Contains(t.Id!)).Select(t => t.Id!).Distinct(StringComparer.Ordinal)];
+        var alreadyDeleted = unheldInvalid.Length == 0
+            ? new HashSet<string>()
+            : await _keys.GetDeletedLegacyIdsAsync(unheldInvalid, ct);
 
         var republish = new List<Treatment>();
         var spans = new List<Treatment>();
@@ -4316,6 +4329,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             var id = treatment.Id!;
             var stored = held.Contains(id);
+            if (treatment.IsValid == false && UpstreamEditOf(treatment) is null)
+            {
+                if (stamped.ContainsKey(id))
+                    republish.Add(treatment);
+                if (stamped.ContainsKey(id) || alreadyDeleted.Contains(id))
+                    continue;
+            }
+
             var storedAsSpan = stored && UpstreamEditOf(treatment) is null
                 && ClassifyTreatment(treatment).WritesSpan;
             if (deletedByUser.Contains(id) || (!storedAsSpan && !CanRepublish(treatment, stored)))
