@@ -296,11 +296,11 @@ public class AlertRulesControllerRearmPostgresTests(AlertRulesControllerRearmPos
             await cmd.ExecuteNonQueryAsync();
         }
         var shown = (AlertRuleResponse)((OkObjectResult)(await controller.GetRule(rule, CancellationToken.None)).Result!).Value!;
-        shown.ReviewReason.Should().Be(column switch
+        shown.ReviewReasons.Should().Equal(column switch
         {
-            "condition_type" => AlertRuleReviewReasons.ConditionTypeUnrecognized,
-            "severity" => AlertRuleReviewReasons.SeverityUnrecognized,
-            _ => null,
+            "condition_type" => [AlertRuleReviewReasons.ConditionTypeUnrecognized],
+            "severity" => [AlertRuleReviewReasons.SeverityUnrecognized],
+            _ => Array.Empty<string>(),
         });
 
         var saved = await controller.UpdateRule(rule, new UpdateAlertRuleRequest
@@ -314,7 +314,7 @@ public class AlertRulesControllerRearmPostgresTests(AlertRulesControllerRearmPos
             AutoResolveParams = JsonSerializer.Deserialize<JsonElement>(Resolve),
         }, CancellationToken.None);
 
-        ((AlertRuleResponse)((OkObjectResult)saved.Result!).Value!).ReviewReason.Should().BeNull();
+        ((AlertRuleResponse)((OkObjectResult)saved.Result!).Value!).ReviewReasons.Should().BeEmpty();
         await using var db = Context(tenant, new Failure());
         (await db.Database
                 .SqlQuery<string>($"SELECT condition_type || ',' || severity || ',' || scope_class AS \"Value\" FROM alert_rules WHERE id = {rule}")

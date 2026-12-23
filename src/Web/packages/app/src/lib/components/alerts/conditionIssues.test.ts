@@ -354,6 +354,16 @@ describe("conditionIssueSentence", () => {
 });
 
 describe("storedConditionIssuesMessage", () => {
+  it("says that a rule reads a rule that is gone, and what to do only to who can change it", () => {
+    const gone = [issue("not_found", "alert_id")];
+    expect(storedConditionIssuesMessage(gone, false)).toBe(
+      "An alert-state condition uses a rule that does not exist, so this rule cannot alert."
+    );
+    expect(storedConditionIssuesMessage(gone, true)).toContain(
+      "Choose another rule, or remove the condition."
+    );
+  });
+
   it("says nothing about a stored rule with no issues", () => {
     expect(storedConditionIssuesMessage(undefined, true)).toBeNull();
     expect(storedConditionIssuesMessage([], true)).toBeNull();

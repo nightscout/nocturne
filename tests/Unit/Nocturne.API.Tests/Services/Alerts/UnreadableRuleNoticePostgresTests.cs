@@ -375,8 +375,25 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
             Enum.IsDefined(record.Rule.ScopeClass).Should().BeTrue();
             record.Unreadable.Should().Be(unreadableValues);
             record.ReviewReason.Should().BeNull("nothing stored one");
-            record.ShownReviewReason.Should().Be(shownReason);
+            record.ShownReviewReasons.Should().Equal(shownReason is null ? [] : [shownReason]);
         }
+    }
+
+    [Fact]
+    public async Task A_rule_with_several_things_to_review_is_shown_with_each_reason_once()
+    {
+        var harness = await CreateAsync();
+        var rule = await SeedRuleAsync(harness.Tenant, "Legacy", "threshold", "normal");
+        await UpdateRuleAsync(harness.Tenant, rule, "review_reason = @value", AlertRuleReviewReasons.LegacyThresholdImplausible);
+
+        (await harness.Repository.GetRuleAsync(rule, CancellationToken.None))!.ShownReviewReasons
+            .Should().Equal(AlertRuleReviewReasons.SeverityUnrecognized, AlertRuleReviewReasons.LegacyThresholdImplausible);
+
+        await UpdateRuleAsync(harness.Tenant, rule, "condition_type = @value", "threshold_low");
+        await UpdateRuleAsync(harness.Tenant, rule, "review_reason = @value", AlertRuleReviewReasons.SeverityUnrecognized);
+
+        (await harness.Repository.GetRuleAsync(rule, CancellationToken.None))!.ShownReviewReasons
+            .Should().Equal(AlertRuleReviewReasons.ConditionTypeUnrecognized, AlertRuleReviewReasons.SeverityUnrecognized);
     }
 
     [Theory]
@@ -396,8 +413,8 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
             CancellationToken.None);
 
         (await StoredValuesAsync(harness.Tenant, rule)).Should().Be(("threshold", "warning", "undirected", (string?)null));
-        (await harness.Repository.GetRuleAsync(rule, CancellationToken.None))!.ShownReviewReason
-            .Should().BeNull("the rule now holds members, so nothing is left to review");
+        (await harness.Repository.GetRuleAsync(rule, CancellationToken.None))!.ShownReviewReasons
+            .Should().BeEmpty("the rule now holds members, so nothing is left to review");
     }
 
     [NativeTheory]

@@ -43,6 +43,7 @@
   import AppLogo from "#lib/components/ui/AppLogo.svelte";
   import { resolve } from "$app/paths";
 
+  import { conditionIssuesMessage } from "#lib/components/alerts/conditionIssues.svelte.js";
   import AlertRuleRow from "#lib/components/alerts/AlertRuleRow.svelte";
   import RelayFallbackCard from "#lib/components/alerts/RelayFallbackCard.svelte";
   import { getChannelStatuses } from "#lib/api/generated/systems.generated.remote.js";

@@ -130,6 +130,17 @@ describe("nodeFromApi / nodeToApi", () => {
     expect(node?._uid).toBeDefined();
   });
 
+  it.each(["loop_stale", "loop_enaction_stale"] as const)(
+    "keeps the stored comparison of %s, so a save stores the condition that was there",
+    (kind) => {
+      for (const operator of ["<", "<=", ">", ">="]) {
+        const stored = { schema_version: 2, operator, minutes: 15 };
+        const node = nodeFromApi(kind, stored);
+        expect(node?.[kind]).toEqual({ operator, minutes: 15 });
+      }
+    }
+  );
+
   it("returns null when kind or params are missing", () => {
     expect(nodeFromApi(undefined, {})).toBeNull();
     expect(nodeFromApi("threshold", null)).toBeNull();

@@ -1,0 +1,304 @@
+using System.Text.Json;
+using FluentAssertions;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using Nocturne.API.Tests.Services.Relay;
+using Nocturne.Alerts.Corpus;
+using Nocturne.API.Tests.TestDoubles;
+using Nocturne.API.Controllers.V4.Monitoring;
+using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Services.Alerts;
+using Nocturne.Core.Alerts.Native;
+using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Models.Alerts;
+using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
+using Xunit;
+
+namespace Nocturne.API.Tests.Controllers.V4.Monitoring;
+
+/// <summary>
+/// What a save does to the rows other rows name: a channel sent back keeps its row, and no write leaves
+/// a rule turned on that reads a rule that is gone.
+/// </summary>
+[Trait("Category", "Integration")]
+public class AlertRulesControllerSavePostgresTests(AlertRulesControllerSavePostgresTests.Database database)
+    : IClassFixture<AlertRulesControllerSavePostgresTests.Database>
+{
+    private const string Body = """{"schema_version":2,"operator":"<","value":70}""";
+
+    public sealed class Database() : MigratedDatabase("alert_rule_save");
+
+    private static string Reads(Guid rule) => $$"""{"schema_version":2,"alert_id":"{{rule}}","state":"firing"}""";
+
+    private NocturneDbContext Context(Guid tenant) => TestContexts.Context(database.AppConnectionString, tenant);
+
+    private SuppliedContextFactory Contexts(Guid tenant) => new(() => Context(tenant));
+
+    private async Task<(AlertRulesController Controller, Guid Tenant)> CreateAsync()
+    {
+        var tenant = Guid.NewGuid();
+        await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
+        {
+            await conn.OpenAsync();
+            await conn.SeedTenantAsync(tenant, $"save-{tenant:N}", "save-test");
+        }
+
+        var contexts = Contexts(tenant);
+        var alerts = new AlertRepository(contexts);
+        var accessor = SettableTenantAccessor.Resolved(tenant);
+        var controller = new AlertRulesController(
+            TestRelayGate.Off,
+            contexts,
+            new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
+            alerts,
+            new AlertRuleRepository(contexts, TimeProvider.System),
+            accessor,
+            new AlertReferenceService(alerts, accessor, NullLogger<AlertReferenceService>.Instance),
+            Mock.Of<IAlertDeliveryService>(),
+            Mock.Of<IRuleScopeClassifier>(c => c.Classify(It.IsAny<AlertConditionType>(), It.IsAny<string>()) == RuleScopeClass.Low),
+            new AlertRuleConditionValidator(),
+            Mock.Of<ISecretEncryptionService>(),
+            Rearms.Unannounced(),
+            new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
+            Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System);
+        return (controller, tenant);
+    }
+
+    private async Task<Guid> SeedRuleAsync(
+        Guid tenant, AlertConditionType type, string body, bool enabled = true, params AlertRuleChannelWrite[] channels) =>
+        await new AlertRuleRepository(Contexts(tenant), TimeProvider.System).CreateAsync(
+            new NewAlertRule(
+                new AlertRuleWrite(
+                    "Low", null, type, body, RuleScopeClass.Low, AlertRuleSeverity.Warning, enabled, 0, false, false, null, "{}"),
+                channels),
+            CancellationToken.None);
+
+    private static UpdateAlertRuleRequest Request(
+        AlertConditionType type, string body, bool enabled = true, List<CreateAlertRuleChannelRequest>? channels = null) => new()
+    {
+        Name = "Low",
+        ConditionType = type,
+        ConditionParams = JsonSerializer.Deserialize<JsonElement>(body),
+        IsEnabled = enabled,
+        Channels = channels,
+    };
+
+    private async Task<bool?> EnabledAsync(Guid tenant, Guid rule)
+    {
+        await using var db = Context(tenant);
+        return (await db.AlertRules.AsNoTracking().SingleOrDefaultAsync(r => r.Id == rule))?.IsEnabled;
+    }
+
+    private static void ShouldNameTheMissingRule(IActionResult? result)
+    {
+        var problem = result.Should().BeAssignableTo<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(400);
+        problem.Value.Should().BeAssignableTo<ProblemDetails>()
+            .Which.Extensions["issues"].Should().BeAssignableTo<IReadOnlyList<RustValidationIssue>>()
+            .Which.Should().ContainSingle()
+            .Which.Should().Be(new RustValidationIssue("condition", "alert_state", "not_found", "alert_id"));
+    }
+
+    [NativeFact]
+    public async Task A_save_that_sends_the_stored_channels_back_writes_no_channel_row_and_keeps_its_invites()
+    {
+        var (controller, tenant) = await CreateAsync();
+        const string Metadata = """{"zeta":1,"alpha":{"b":[1,2],"a":true}}""";
+        var rule = await SeedRuleAsync(tenant, AlertConditionType.Threshold, Body, channels:
+        [
+            new AlertRuleChannelWrite(ChannelType.Webhook, "https://a.example", null, null, null, "A", Metadata, "cipher-a"),
+            new AlertRuleChannelWrite(ChannelType.TelegramDm, "864203571", Guid.NewGuid(), DateTime.UtcNow.AddDays(3), null),
+        ]);
+        await using (var db = Context(tenant))
+        {
+            var webhook = await db.AlertRuleChannels.SingleAsync(c => c.ChannelType == ChannelType.Webhook);
+            db.AlertInvites.Add(new AlertInviteEntity
+            {
+                TenantId = tenant, CreatedBy = Guid.NewGuid(), Token = Guid.NewGuid().ToString("N"),
+                AlertRuleChannelId = webhook.Id, ExpiresAt = DateTime.UtcNow.AddDays(1),
+            });
+            await db.SaveChangesAsync();
+        }
+        var before = await ChannelVersionsAsync(tenant);
+
+        var saved = await controller.UpdateRule(rule, Request(AlertConditionType.Threshold, Body, channels:
+        [
+            new() { ChannelType = ChannelType.Webhook, Destination = "https://a.example", DestinationLabel = "A", Metadata = JsonSerializer.Deserialize<JsonElement>(Metadata) },
+            new() { ChannelType = ChannelType.TelegramDm, Destination = "864203571" },
+        ]), CancellationToken.None);
+
+        saved.Result.Should().BeOfType<OkObjectResult>();
+        before.Should().HaveCount(2);
+        (await ChannelVersionsAsync(tenant)).Should().Equal(before);
+        await using var read = Context(tenant);
+        (await read.AlertInvites.CountAsync()).Should().Be(1, "an invite is deleted with its channel's row");
+    }
+
+    /// <summary>Each channel's id and row version, which any write of the row changes.</summary>
+    private async Task<List<string>> ChannelVersionsAsync(Guid tenant)
+    {
+        await using var db = Context(tenant);
+        return await db.Database
+            .SqlQuery<string>($"SELECT id::text || ':' || xmin::text || ':' || ctid::text AS \"Value\" FROM alert_rule_channels ORDER BY sort_order")
+            .ToListAsync();
+    }
+
+    [NativeFact]
+    public async Task A_rule_that_reads_a_rule_that_is_gone_is_not_turned_on_and_can_be_turned_off()
+    {
+        var (controller, tenant) = await CreateAsync();
+        var gone = Guid.CreateVersion7();
+        var rule = await SeedRuleAsync(tenant, AlertConditionType.AlertState, Reads(gone), enabled: false);
+
+        ShouldNameTheMissingRule((await controller.ToggleRule(rule, CancellationToken.None)).Result);
+        ShouldNameTheMissingRule((await controller.UpdateRule(
+            rule, Request(AlertConditionType.AlertState, Reads(gone)), CancellationToken.None)).Result);
+        (await EnabledAsync(tenant, rule)).Should().BeFalse();
+
+        var on = await SeedRuleAsync(tenant, AlertConditionType.AlertState, Reads(gone));
+        (await controller.UpdateRule(
+            on, Request(AlertConditionType.AlertState, Reads(gone), enabled: false), CancellationToken.None))
+            .Result.Should().BeOfType<OkObjectResult>();
+        (await EnabledAsync(tenant, on)).Should().BeFalse();
+        var toggled = await SeedRuleAsync(tenant, AlertConditionType.AlertState, Reads(gone));
+        (await controller.ToggleRule(toggled, CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>();
+        (await EnabledAsync(tenant, toggled)).Should().BeFalse();
+    }
+
+    [NativeFact]
+    public async Task A_rule_that_reads_a_rule_that_is_gone_is_created_only_turned_off()
+    {
+        var (controller, tenant) = await CreateAsync();
+        CreateAlertRuleRequest New(bool enabled) => new()
+        {
+            Name = "Chained",
+            ConditionType = AlertConditionType.AlertState,
+            ConditionParams = JsonSerializer.Deserialize<JsonElement>(Reads(Guid.CreateVersion7())),
+            IsEnabled = enabled,
+        };
+
+        ShouldNameTheMissingRule((await controller.CreateRule(New(enabled: true), CancellationToken.None)).Result);
+        await using (var db = Context(tenant))
+            (await db.AlertRules.CountAsync()).Should().Be(0);
+
+        (await controller.CreateRule(New(enabled: false), CancellationToken.None)).Result.Should().BeOfType<CreatedAtActionResult>();
+    }
+
+    [NativeFact]
+    public async Task A_rule_that_reads_one_that_is_only_turned_off_is_saved_and_turned_on()
+    {
+        var (controller, tenant) = await CreateAsync();
+        var target = await SeedRuleAsync(tenant, AlertConditionType.Threshold, Body, enabled: false);
+        var rule = await SeedRuleAsync(tenant, AlertConditionType.AlertState, Reads(target), enabled: false);
+
+        (await controller.ToggleRule(rule, CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>();
+        (await controller.UpdateRule(
+            rule, Request(AlertConditionType.AlertState, Reads(target)), CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>();
+
+        (await EnabledAsync(tenant, rule)).Should().BeTrue();
+    }
+
+    [NativeFact]
+    public async Task The_rule_list_names_the_leaf_that_reads_a_rule_that_is_gone_and_only_that_one()
+    {
+        var (controller, tenant) = await CreateAsync();
+        var target = await SeedRuleAsync(tenant, AlertConditionType.Threshold, Body, enabled: false);
+        await SeedRuleAsync(tenant, AlertConditionType.Composite,
+            $$"""{"schema_version":2,"operator":"and","conditions":[{"type":"alert_state","alert_state":{{Reads(target).Replace("\"schema_version\":2,", "")}}},{"type":"alert_state","alert_state":{{Reads(Guid.CreateVersion7()).Replace("\"schema_version\":2,", "")}}}]}""");
+
+        var listed = (await controller.GetRules(CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeAssignableTo<List<AlertRuleResponse>>().Subject;
+
+        listed.SelectMany(r => r.ConditionIssues).Should().ContainSingle()
+            .Which.Should().Match<RustValidationIssue>(i => i.Reason == "not_found" && i.Path.Contains("[1]"));
+    }
+
+    [NativeFact]
+    public async Task A_low_rule_that_reads_a_rule_that_is_gone_does_not_cover_lows()
+    {
+        var (controller, tenant) = await CreateAsync();
+        var webhook = new AlertRuleChannelWrite(ChannelType.Webhook, "https://a.example", null, null, null);
+        var low = await SeedRuleAsync(tenant, AlertConditionType.Threshold, Body, channels: webhook);
+        await SeedRuleAsync(tenant, AlertConditionType.AlertState, Reads(Guid.CreateVersion7()), channels: webhook);
+
+        var listed = (await controller.GetRules(CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeAssignableTo<List<AlertRuleResponse>>().Subject;
+
+        listed.Where(r => r.CoversLow).Select(r => r.Id).Should().Equal(low);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="write"/> in a transaction that holds the relation lock, starts
+    /// <paramref name="request"/> before it commits, and reports what the request answered after it.
+    /// </summary>
+    private async Task<T> AfterAsync<T>(Guid tenant, Func<AlertRuleRepository, Task> write, Func<Task<T>> request)
+    {
+        await using var unit = await DbUnitOfWork.OpenAsync(Contexts(tenant), CancellationToken.None);
+        Task<T>? started = null;
+        await unit.CommitAsync(async token =>
+        {
+            var rules = new AlertRuleRepository(unit, TimeProvider.System);
+            await rules.LockRelationsAsync(token);
+            await write(rules);
+            await unit.Context.SaveChangesAsync(token);
+            started = Task.Run(request, token);
+            (await Task.WhenAny(started, Task.Delay(TimeSpan.FromSeconds(1), token)))
+                .Should().NotBe(started, "the request waits for the relation lock");
+        });
+        return await started!;
+    }
+
+    [NativeFact]
+    public async Task A_delete_that_meets_a_save_which_adds_a_reference_to_the_rule_is_refused()
+    {
+        var (controller, tenant) = await CreateAsync();
+        var target = await SeedRuleAsync(tenant, AlertConditionType.Threshold, Body);
+        var reader = await SeedRuleAsync(tenant, AlertConditionType.Threshold, Body);
+
+        var result = await AfterAsync(
+            tenant,
+            rules => rules.SetManagedFieldsAsync(
+                reader, new AlertRuleManagedFields(ConditionType: AlertConditionType.AlertState, ConditionParams: Reads(target)), default),
+            () => controller.DeleteRule(target, CancellationToken.None));
+
+        result.Should().BeOfType<ConflictObjectResult>();
+        (await EnabledAsync(tenant, target)).Should().BeTrue();
+    }
+
+    [NativeFact]
+    public async Task A_rule_turned_on_while_the_rule_it_reads_is_deleted_is_refused()
+    {
+        var (controller, tenant) = await CreateAsync();
+        var target = await SeedRuleAsync(tenant, AlertConditionType.Threshold, Body);
+        var reader = await SeedRuleAsync(tenant, AlertConditionType.AlertState, Reads(target), enabled: false);
+
+        var result = await AfterAsync(
+            tenant,
+            rules => rules.DeleteAsync(target, default),
+            () => controller.ToggleRule(reader, CancellationToken.None));
+
+        ShouldNameTheMissingRule(result.Result);
+        (await EnabledAsync(tenant, reader)).Should().BeFalse();
+    }
+
+    [NativeFact]
+    public async Task A_deleted_rule_is_gone_with_its_channels()
+    {
+        var (controller, tenant) = await CreateAsync();
+        var rule = await SeedRuleAsync(
+            tenant, AlertConditionType.Threshold, Body, channels: new AlertRuleChannelWrite(ChannelType.Webhook, "https://a.example", null, null, null));
+
+        (await controller.DeleteRule(rule, CancellationToken.None)).Should().BeOfType<NoContentResult>();
+
+        (await EnabledAsync(tenant, rule)).Should().BeNull();
+        (await ChannelVersionsAsync(tenant)).Should().BeEmpty();
+    }
+}

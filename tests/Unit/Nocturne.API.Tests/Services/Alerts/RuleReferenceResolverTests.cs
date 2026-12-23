@@ -121,6 +121,27 @@ public class RuleReferenceResolverTests
     }
 
     [NativeFact]
+    public void Missing_targets_are_the_leaves_that_name_no_rule_of_the_tenant()
+    {
+        var (self, present, gone) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        string Leaf(Guid id) => $$"""{ "type": "alert_state", "alert_state": { "alert_id": "{{id}}", "state": "firing" } }""";
+        var body = $$"""{ "schema_version": 2, "operator": "or", "conditions": [{{Leaf(self)}}, {{Leaf(present)}}, {{Leaf(gone)}}] }""";
+
+        var missing = RuleReferenceResolver.MissingTargets(self, AlertConditionType.Composite, body, new HashSet<Guid> { present });
+
+        var issue = missing.Should().ContainSingle().Subject;
+        (issue.Scope, issue.Reason, issue.Field).Should().Be(("condition", "not_found", "alert_id"));
+        issue.Path.Should().Contain("[2]");
+    }
+
+    [NativeFact]
+    public void A_body_the_engine_cannot_read_has_no_missing_targets()
+    {
+        RuleReferenceResolver.MissingTargets(null, AlertConditionType.Composite, "{ broken json", new HashSet<Guid>())
+            .Should().BeEmpty();
+    }
+
+    [NativeFact]
     public void Order_preserved()
     {
         var a = MakeRule(Guid.NewGuid(), AlertConditionType.Threshold, """{"schema_version":2,"operator":">","value":180}""");

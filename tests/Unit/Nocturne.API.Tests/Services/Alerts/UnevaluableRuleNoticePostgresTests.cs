@@ -1170,6 +1170,41 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
         """{"schema_version": 2, "type": "predicted", "predicted": {"operator": ">", "value": 90, "within_minutes": 30}}""";
 
     [NativeFact]
+    public async Task A_rule_that_reads_a_rule_that_is_gone_is_told_once_until_it_is_edited()
+    {
+        var run = await SeedAsync();
+        AlertRuleSnapshot Reads(Guid target) => run.Rule(
+            $$"""{"schema_version":2,"alert_id":"{{target}}","state":"firing"}""") with { ConditionType = AlertConditionType.AlertState };
+        var chained = Reads(Guid.CreateVersion7());
+
+        await run.CheckAsync(run.Process(), Enabled(chained), CancellationToken.None);
+        await run.CheckAsync(run.Process(), Enabled(chained), CancellationToken.None);
+
+        run.VerifySent(Times.Once());
+        var standing = (await run.StandingAsync()).Should().ContainSingle().Subject;
+
+        await run.CheckAsync(run.Process(), Enabled(Reads(run.OtherRuleId)), CancellationToken.None);
+
+        run.VerifySent(Times.Once(), because: "the rule it reads now exists");
+        run.VerifyResolved(standing, ExcursionCloseReason.Manual);
+    }
+
+    [NativeFact]
+    public async Task A_rule_that_reads_one_that_is_turned_off_or_unreadable_or_itself_is_not_told()
+    {
+        var run = await SeedAsync();
+        await run.SetEnabledAsync(run.OtherRuleId, false);
+        AlertRuleSnapshot Reads(Guid target) => run.Rule(
+            $$"""{"schema_version":2,"alert_id":"{{target}}","state":"firing"}""") with { ConditionType = AlertConditionType.AlertState };
+
+        foreach (var target in new[] { run.OtherRuleId, run.RuleId })
+            await run.CheckAsync(run.Process(), Enabled(Reads(target)), CancellationToken.None);
+
+        run.VerifySent(Times.Never());
+        (await run.StandingAsync()).Should().BeEmpty();
+    }
+
+    [NativeFact]
     public async Task A_rule_of_forecast_conditions_alone_is_told_once_at_its_severity_which_setting_the_forecast_lacks()
     {
         var run = await SeedAsync();
