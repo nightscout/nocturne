@@ -91,6 +91,7 @@ internal static class V4RecordTables
                 SpansFrom, source => [SpansFrom(source)], s => s.Source,
                 s => s.StartTimestamp, NewestStamp,
                 StateSpanBuckets, StateSpanWriterBuckets)
+            .CountedBySourceAs((db, spans) => spans.WithSourcesShownTo(db))
             .WithDeduplication(table => new DeduplicatedTable<StateSpanEntity>(
                 RecordType.StateSpan, table, s => s.CreatedAt, MatchCriteriaMapper.From,
                 s => new SpanEnd(s.SupersededById, s.EndTimestamp),
@@ -654,6 +655,7 @@ internal sealed class V4RecordTable<T> : V4RecordTable
     private readonly Func<string, IQueryable<T>, DateTime, DateTime, CancellationToken, Task<List<SourceBucket>>>? _buckets;
     private readonly Func<string, IQueryable<T>, DateTime, DateTime, CancellationToken, Task<List<WriterBucket>>>? _writerBuckets;
     private Expression<Func<T, bool>>? _shownOnly;
+    private Func<NocturneDbContext, IQueryable<T>, IQueryable<T>> _sourced = (_, rows) => rows;
 
     public V4RecordTable(
         string dataType,
@@ -721,6 +723,16 @@ internal sealed class V4RecordTable<T> : V4RecordTable
     }
 
     /// <summary>
+    /// Counts the rows by source and by writer as <paramref name="sourced"/> gives them to the reader, for a table that
+    /// withholds some rows' source.
+    /// </summary>
+    public V4RecordTable<T> CountedBySourceAs(Func<NocturneDbContext, IQueryable<T>, IQueryable<T>> sourced)
+    {
+        _sourced = sourced;
+        return this;
+    }
+
+    /// <summary>
     /// The rows a read shows: none deduplication marked a copy of another
     /// (<see cref="ReadVisibilityFilter.ExcludeDuplicatesWhereFlagged{TEntity}"/>), and only those
     /// <see cref="ShowingOnly"/> keeps.
@@ -769,13 +781,13 @@ internal sealed class V4RecordTable<T> : V4RecordTable
         NocturneDbContext db, DateTime windowStart, DateTime last24HoursDate, CancellationToken ct) =>
         _buckets is null
             ? Task.FromResult(new List<SourceBucket>())
-            : _buckets(DataType, Set(db), windowStart, last24HoursDate, ct);
+            : _buckets(DataType, _sourced(db, Set(db)), windowStart, last24HoursDate, ct);
 
     public override Task<List<WriterBucket>> WriterBucketsAsync(
         NocturneDbContext db, DateTime windowStart, DateTime last24HoursDate, bool shownOnly, CancellationToken ct) =>
         _writerBuckets is null
             ? Task.FromResult(new List<WriterBucket>())
-            : _writerBuckets(DataType, shownOnly ? Shown(db) : Set(db), windowStart, last24HoursDate, ct);
+            : _writerBuckets(DataType, _sourced(db, shownOnly ? Shown(db) : Set(db)), windowStart, last24HoursDate, ct);
 
     public override Task<bool> HoldsDataSourceAsync(NocturneDbContext db, string by, CancellationToken ct)
     {

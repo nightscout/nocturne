@@ -221,11 +221,11 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         var events = Decomposed(ctx, eventTypes);
         if (storedBy is { } by)
             events = events.Where(e => e.SysCreatedAt <= by);
-        var entities = await events
+        var timeline = events
             .Where(e => e.Timestamp >= from && e.Timestamp <= through)
             .Concat(events
-                .Where(e => e.Timestamp == events.Where(p => p.Timestamp > through).Min(p => (DateTime?)p.Timestamp)))
-            .ToListAsync(ct);
+                .Where(e => e.Timestamp == events.Where(p => p.Timestamp > through).Min(p => (DateTime?)p.Timestamp)));
+        var entities = await ctx.WriteWithHistoryClampLiftedAsync(token => timeline.ToListAsync(token), ct);
         return [.. entities.Select(DeviceEventMapper.ToDomainModel)];
     }
 
@@ -258,7 +258,7 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
 
         var tenant = ctx.TenantId;
         var type = eventType.ToString();
-        var entities = await ctx.ExecuteInTransactionAsync(async token =>
+        var entities = await ctx.WriteWithHistoryClampLiftedAsync(lifted => ctx.ExecuteInTransactionAsync(async token =>
         {
             await ctx.PlanForEachArrayAsync(Math.Max(times.Length, excluded.Length), token);
             return await ctx.DeviceEvents.FromSql(LiveRows.Apply(tenant, $"""
@@ -275,8 +275,16 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
                 """,
                 // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
                 "e")).AsNoTracking().ToListAsync(token);
-        }, ct: ct);
+        }, ct: lifted), ct);
         return [.. entities.Select(DeviceEventMapper.ToDomainModel)];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<DeviceEvent>> GetByLegacyIdsPastClampAsync(
+        IEnumerable<string> legacyIds, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await ctx.WriteWithHistoryClampLiftedAsync(token => LoadByLegacyIdsAsync(ctx, legacyIds, token), ct);
     }
 
     /// <summary>The live events of <paramref name="eventTypes"/> a treatment was decomposed into, hidden copies included.</summary>

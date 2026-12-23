@@ -1891,9 +1891,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// (<see cref="PumpSuspensionEnds"/>).
     /// </summary>
     /// <remarks>One read for the whole chain: a read per link would cost one per stored span between the batch
-    /// and the open span. The spans the caller's history clamp hides are read too, here and around the batch: a fold
-    /// that could not see one would open again a suspension that ended, or open a second one for it. An update of one
-    /// writes nothing.</remarks>
+    /// and the open span.</remarks>
     private async Task ReadGuardedSpansAsync(
         IReadOnlyList<PumpFold> folds, SpanState spans, CancellationToken ct)
     {
@@ -1920,7 +1918,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             .Select(s => s.At)
             .Distinct()
             .ToList();
-        await PumpSuspensionFold.ReadSpansAsync(_stateSpanService, spans, keys, [.. ends], suspends, ct, pastClamp: true);
+        await PumpSuspensionFold.ReadSpansAsync(_stateSpanService, spans, keys, [.. ends], suspends, ct);
     }
 
     /// <summary>

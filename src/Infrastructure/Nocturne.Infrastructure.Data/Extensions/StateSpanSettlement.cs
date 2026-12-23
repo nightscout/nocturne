@@ -152,11 +152,21 @@ internal sealed class StateSpanSettlement(
         }, ct: ct);
     }
 
-    private Task<int> SaveLiftedAsync(CancellationToken ct) =>
-        ctx.WriteWithHistoryClampLiftedAsync(ctx.SaveChangesAsync, ct);
+    private Task<int> SaveLiftedAsync(CancellationToken ct)
+    {
+        // A span that a writer with the whole history gives an end is in the window, if it is, by that end.
+        if (!ctx.HistoryClamped)
+        {
+            foreach (var row in _taken.Keys.Where(r => r.ReopenedIntoWindow && ctx.Entry(r).Property(s => s.EndTimestamp).IsModified))
+                row.ReopenedIntoWindow = false;
+        }
+
+        return ctx.WriteWithHistoryClampLiftedAsync(ctx.SaveChangesAsync, ct);
+    }
 
     /// <summary>
-    /// What the writer is answered, and what is published, for a row it took, once saved: the row as stored.
+    /// What is published for a row the write took, once saved, and what the writer is answered but for the source it may
+    /// not know (<see cref="WithheldSpanSources.AsAnswered"/>): the row as stored.
     /// A row the settle ended at a span a history-clamped writer cannot read has the end it sent and no pointer,
     /// since the stored ones are that span's start and id. A sent end before the row's start, which the write
     /// opened, is answered as none.

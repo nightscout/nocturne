@@ -513,10 +513,16 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     public async Task<IEnumerable<TModel>> GetByLegacyIdsAsync(
         IEnumerable<string> legacyIds, CancellationToken ct = default)
     {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await LoadByLegacyIdsAsync(ctx, legacyIds, ct);
+    }
+
+    protected async Task<IReadOnlyList<TModel>> LoadByLegacyIdsAsync(
+        NocturneDbContext ctx, IEnumerable<string> legacyIds, CancellationToken ct)
+    {
         var ids = LegacyKeyCase.LookupForms<TEntity>(legacyIds);
         if (ids.Length == 0) return [];
 
-        await using var ctx = await ContextFactory.CreateAsync(ct);
         var entities = await ctx.Set<TEntity>()
             .AsNoTracking()
             .Where(e => e.LegacyId != null && ids.Contains(e.LegacyId))

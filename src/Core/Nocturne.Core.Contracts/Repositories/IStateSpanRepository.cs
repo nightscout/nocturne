@@ -120,7 +120,10 @@ public interface IStateSpanRepository
     /// the spans around them by the succession rule.
     /// </summary>
     /// <remarks>A span's id is its original id when it has one, as <see cref="UpdateStateSpanAsync"/> matches it.</remarks>
-    /// <returns>Per input span, the row it updated, or <c>null</c> where no live row carries its id.</returns>
+    /// <returns>
+    /// Per input span, the row it updated, or <c>null</c> where no live row carries its id or the caller's history clamp
+    /// hides the row.
+    /// </returns>
     Task<IReadOnlyList<StateSpan?>> UpdateStateSpansAsync(
         IReadOnlyList<StateSpan> stateSpans,
         WriteOrigin origin,

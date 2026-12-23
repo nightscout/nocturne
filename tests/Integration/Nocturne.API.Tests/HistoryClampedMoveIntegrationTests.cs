@@ -78,7 +78,7 @@ public class HistoryClampedMoveIntegrationTests(ApiIntegrationTestFixture fixtur
         object Basal(string sync) => new
         {
             timestamp = DateTimeOffset.UtcNow.AddHours(-1), endTimestamp = DateTimeOffset.UtcNow.AddMinutes(-40),
-            rate = 0.5, origin = "Manual", dataSource = "aaps", syncIdentifier = sync,
+            rate = 0.5, dataSource = "aaps", syncIdentifier = sync,
         };
 
         var mixed = await clamped.PostAsJsonAsync("/api/v4/insulin/temp-basals/bulk", new[] { Basal(hidden), Basal(added) });
@@ -190,6 +190,48 @@ public class HistoryClampedMoveIntegrationTests(ApiIntegrationTestFixture fixtur
         (await ColumnAsync<DateTime>(string.Format(CultureInfo.InvariantCulture, StoredTime, "uploader_snapshots"), hidden)).Should().Equal(at);
         (await ColumnAsync<DateTime>(string.Format(CultureInfo.InvariantCulture, StoredTime, "pump_snapshots"), hidden)).Should().BeEmpty();
         (await ColumnAsync<DateTime>(string.Format(CultureInfo.InvariantCulture, StoredTime, "uploader_snapshots"), added)).Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// The override the clamp hides runs into the window once the override that ended it goes. The credential
+    /// then reads it, but not its source: not from a read, and not by adding a dose under its id, which would take the
+    /// key of the record it joins.
+    /// </summary>
+    [Fact]
+    public async Task A_hidden_span_that_a_delete_brings_into_the_window_is_read_without_its_source()
+    {
+        var at = DaysAgo(3);
+        var (hidden, superseder, source) = (NewId(), NewId(), $"stored-{NewId()}");
+        await ExecuteAsync(
+            """
+            INSERT INTO state_spans (id, tenant_id, original_id, category, state, source, start_timestamp, end_timestamp, superseded_by_id, metadata)
+            VALUES (@superseder, @tenant, @supersederKey, 'Override', 'Custom', 'loop', @at + interval '1 day', NULL, NULL, '{"collection":"treatments"}'),
+                   (@id, @tenant, @key, 'Override', 'Custom', @source, @at, @at + interval '1 day', @superseder, '{"collection":"treatments"}')
+            """,
+            hidden, ("id", Guid.CreateVersion7()), ("superseder", Guid.CreateVersion7()), ("supersederKey", superseder), ("source", source), ("at", at));
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        (await clamped.GetStringAsync("/api/v4/state-spans?limit=1000")).Should().NotContain(hidden);
+
+        (await clamped.DeleteAsync($"/api/v4/state-spans/{superseder}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await PostAsync(clamped, "/api/v1/treatments", new[]
+        {
+            new { _id = hidden, eventType = "Correction Bolus", insulin = 1.0, created_at = Iso(DateTime.UtcNow.AddHours(-1)) },
+        });
+
+        (await clamped.GetStringAsync("/api/v4/state-spans?limit=1000")).Should().Contain(hidden);
+        foreach (var path in new[]
+        {
+            "/api/v4/state-spans?limit=1000", "/api/v4/state-spans/overrides?limit=1000", $"/api/v4/state-spans/{hidden}",
+            "/api/v1/treatments?count=1000", "/api/v3/treatments?limit=1000", "/api/v4/insulin/boluses?limit=1000",
+            "/api/v4/services/connections", "/api/v4/services/data-sources",
+        })
+        {
+            var response = await clamped.GetAsync(path);
+            (await response.Content.ReadAsStringAsync()).Should().NotContain(source, "{0} is read by the clamped credential", path);
+            response.StatusCode.Should().BeOneOf([HttpStatusCode.OK, HttpStatusCode.Forbidden], path);
+        }
+
+        (await AuthenticatedClient.GetStringAsync("/api/v4/state-spans?limit=1000")).Should().Contain(source);
     }
 
     [Theory]

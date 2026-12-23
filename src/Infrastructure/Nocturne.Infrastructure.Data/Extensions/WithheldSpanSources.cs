@@ -1,0 +1,72 @@
+using System.Linq.Expressions;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
+using Nocturne.Infrastructure.Data.Entities;
+
+namespace Nocturne.Infrastructure.Data.Extensions;
+
+/// <summary>
+/// Withholds from a history-clamped reader who wrote a span that the clamp shows only because a clamped write reopened
+/// it (<see cref="StateSpanEntity.ReopenedIntoWindow"/>). A write that moves or deletes a span the writer can read
+/// releases the spans that one ended, which can be hidden ones, and the timeline stays right only if it goes through.
+/// </summary>
+/// <remarks>
+/// The source, and the credential that wrote the row, are withheld. <c>enteredBy</c> and the other names an uploader
+/// typed into the span's metadata are part of the span and are served, as its state and times are.
+/// </remarks>
+public static class WithheldSpanSources
+{
+    /// <summary>
+    /// Whether <paramref name="span"/>, as stored before a release or a settle ends it at <paramref name="end"/>, is in the
+    /// window only because of a clamped write: this one, or an earlier one that marked it. One that leaves the window
+    /// loses the mark.
+    /// </summary>
+    internal static bool ReopenedIntoWindow(NocturneDbContext db, StateSpanEntity span, DateTime? end)
+    {
+        var now = db.Clock.GetUtcNow().UtcDateTime;
+        return HistoryClamp.Shows(end, now)
+            && (span.ReopenedIntoWindow || (db.HistoryClamped && !HistoryClamp.Shows(span.EndTimestamp, now)));
+    }
+
+    /// <summary><paramref name="span"/>, mapped from <paramref name="row"/>, as the caller of <paramref name="db"/> is answered it.</summary>
+    internal static StateSpan AsAnswered(this NocturneDbContext db, StateSpanEntity row, StateSpan span)
+    {
+        if (db.HistoryClamped && row.ReopenedIntoWindow)
+            span.Source = null;
+        return span;
+    }
+
+    /// <summary>
+    /// <paramref name="spans"/> as the reader of <paramref name="db"/> may know them. The source is left out before a
+    /// query filters or groups by it, so a reader cannot learn it by asking for a source.
+    /// </summary>
+    public static IQueryable<StateSpanEntity> WithSourcesShownTo(this IQueryable<StateSpanEntity> spans, NocturneDbContext db) =>
+        !db.HistoryClamped
+            ? spans
+            : spans.Select(WithSourceWithheld);
+
+    internal static readonly Expression<Func<StateSpanEntity, StateSpanEntity>> WithSourceWithheld = s => new StateSpanEntity
+    {
+        Id = s.Id,
+        TenantId = s.TenantId,
+        Category = s.Category,
+        State = s.State,
+        StartTimestamp = s.StartTimestamp,
+        EndTimestamp = s.EndTimestamp,
+        Source = s.ReopenedIntoWindow ? null : s.Source,
+        WriterGrantId = s.ReopenedIntoWindow ? null : s.WriterGrantId,
+        MetadataJson = s.MetadataJson,
+        LegacyId = s.LegacyId,
+        SupersededById = s.SupersededById,
+        ReopenedIntoWindow = s.ReopenedIntoWindow,
+        IsDuplicate = s.IsDuplicate,
+        WrittenLive = s.WrittenLive,
+        UpstreamFingerprint = s.UpstreamFingerprint,
+        WriteBackSentFingerprint = s.WriteBackSentFingerprint,
+        DeletedAt = s.DeletedAt,
+        CreatedAt = s.CreatedAt,
+        UpdatedAt = s.UpdatedAt,
+        SysCreatedAt = s.SysCreatedAt,
+        SysUpdatedAt = s.SysUpdatedAt,
+    };
+}

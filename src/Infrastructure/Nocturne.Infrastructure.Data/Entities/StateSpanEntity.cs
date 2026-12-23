@@ -103,6 +103,14 @@ public class StateSpanEntity : ILegacyIdentified, IAuditable, IEntityTimestamped
     public Guid? SupersededById { get; set; }
 
     /// <summary>
+    /// Whether the 24 hour history clamp shows the span only because a history-limited writer moved or removed the
+    /// span that had ended it before the window (<see cref="Extensions.WithheldSpanSources"/>).
+    /// </summary>
+    [AuditIgnored]
+    [Column("reopened_into_window")]
+    public bool ReopenedIntoWindow { get; set; }
+
+    /// <summary>
     /// Soft-delete timestamp. When non-null the record is treated as deleted
     /// by the global query filter and is invisible above the repository layer.
     /// </summary>

@@ -266,7 +266,8 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <summary>
-    /// The live spans the reader of <paramref name="db"/> may read, as it may know them. A share knows a span's bounds
+    /// The live spans the reader of <paramref name="db"/> may read, as it may know them. A clamped member knows no source
+    /// that <see cref="WithheldSpanSources"/> withholds. A share knows a span's bounds
     /// and kind, and a clamped one no start before its window. The rest is left out before a query filters or orders by
     /// it, so a share cannot learn it by asking for a source, or for the spans that began by a time.
     /// </summary>
@@ -274,7 +275,7 @@ public class StateSpanRepository : IStateSpanRepository
     {
         var spans = db.StateSpans.AsNoTracking();
         if (!db.IsShareContext)
-            return spans;
+            return spans.WithSourcesShownTo(db);
 
         DateTime? from = db.HistoryClamped ? db.Clock.GetUtcNow().UtcDateTime - HistoryClamp.Window : null;
         var startFloor = from ?? DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc);
@@ -356,14 +357,14 @@ public class StateSpanRepository : IStateSpanRepository
         if (db.IsShareContext)
             return null;
 
-        var entity = await db.StateSpans.AsNoTracking().FirstOrDefaultAsync(
+        var entity = await Readable(db).FirstOrDefaultAsync(
             s => s.LegacyId != null && forms.Contains(s.LegacyId),
             cancellationToken
         );
 
         if (entity == null && Guid.TryParse(id, out var guidId))
         {
-            entity = await db.StateSpans.AsNoTracking().FirstOrDefaultAsync(
+            entity = await Readable(db).FirstOrDefaultAsync(
                 s => s.Id == guidId,
                 cancellationToken
             );
@@ -394,6 +395,11 @@ public class StateSpanRepository : IStateSpanRepository
     ) => await UpsertBatchAsync(stateSpans.ToList(), origin, keyed: false, activities: false, cancellationToken);
 
     /// <inheritdoc />
+    /// <remarks>
+    /// A fold hands back spans it read past the writer's history clamp, so they are found past it too. One the clamp
+    /// hides is updated only while it stays out of the window (<see cref="HistoryClampRefusalException"/>), and is not
+    /// answered.
+    /// </remarks>
     public async Task<IReadOnlyList<StateSpan?>> UpdateStateSpansAsync(
         IReadOnlyList<StateSpan> stateSpans,
         WriteOrigin origin,
@@ -408,12 +414,20 @@ public class StateSpanRepository : IStateSpanRepository
         var forms = LegacyIdCase.LookupForms(ids);
         using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
         await using var db = await _contexts.CreateAsync(cancellationToken);
-        var entities = await db.StateSpans
-            .Where(s => (s.LegacyId != null && forms.Contains(s.LegacyId)) || guids.Contains(s.Id))
-            .ToListAsync(cancellationToken);
+        var named = db.StateSpans.Where(s => (s.LegacyId != null && forms.Contains(s.LegacyId)) || guids.Contains(s.Id));
+        var entities = await named.ToListAsync(cancellationToken);
+        HashSet<StateSpanEntity> hidden = new(ReferenceEqualityComparer.Instance);
+        if (db.HistoryClamped)
+        {
+            var shown = entities.Select(e => e.Id).ToList();
+            hidden.UnionWith(await db.WriteWithHistoryClampLiftedAsync(
+                token => named.Where(s => !shown.Contains(s.Id)).ToListAsync(token), cancellationToken));
+            entities.AddRange(hidden);
+        }
+
         var byOriginalId = FirstArrivedByKey(entities.Where(e => e.LegacyId != null));
         var byId = entities.ToDictionary(e => e.Id.ToString(), StringComparer.OrdinalIgnoreCase);
-        var superseders = await db.SupersedersAsync(entities, cancellationToken);
+        var superseders = await SupersedersOfAsync(db, entities, hidden, cancellationToken);
         var settlement = new StateSpanSettlement(db, entities, superseders);
 
         var updated = new List<StateSpanEntity?>(stateSpans.Count);
@@ -435,9 +449,9 @@ public class StateSpanRepository : IStateSpanRepository
         foreach (var (entity, sent) in mapped)
             settlement.Take(entity, sent, SpanEndBy.Fold);
 
-        var neighbours = await settlement.SaveAsync(cancellationToken);
+        var neighbours = await settlement.SaveAsync(cancellationToken, () => RefuseMovedIntoWindow(db, hidden));
         var changed = updated.OfType<StateSpanEntity>().Distinct().Where(settlement.Wrote);
-        IReadOnlyList<StateSpan?> committed = [.. updated.Select(e => e is null ? null : settlement.Answer(e))];
+        IReadOnlyList<StateSpan?> committed = [.. updated.Select(e => e is null || hidden.Contains(e) ? null : db.AsAnswered(e, settlement.Answer(e)))];
         await PublishCommittedAsync(
             ChangeOf(
                 origin, updated: [.. changed.Select(row => new WrittenSpan(row, settlement.Answer(row)))], deleted: vacated,
@@ -747,10 +761,7 @@ public class StateSpanRepository : IStateSpanRepository
         var blocked = await db.HeldKeysAsync<StateSpanEntity>(
             RecreationBlockKind.LegacyId, originalIds.Except(governingByOriginalId.Keys), cancellationToken);
         var notDeleted = governingByOriginalId.Values.Where(s => s.DeletedAt == null).ToList();
-        // A hidden row's superseder is hidden too, since it starts where the row ends.
-        var superseders = hidden.Count == 0
-            ? await db.SupersedersAsync(notDeleted, cancellationToken)
-            : await db.WriteWithHistoryClampLiftedAsync(token => db.SupersedersAsync(notDeleted, token), cancellationToken);
+        var superseders = await SupersedersOfAsync(db, notDeleted, hidden, cancellationToken);
         var settlement = new StateSpanSettlement(db, notDeleted, superseders);
 
         var written = new List<(StateSpanEntity Row, StateSpan Sent, UpsertOutcome? Outcome, bool Held)>(stateSpans.Count);
@@ -827,16 +838,10 @@ public class StateSpanRepository : IStateSpanRepository
                 governingByOriginalId[stateSpan.OriginalId!] = entity;
         }
 
-        void RefuseMovedIntoWindow()
-        {
-            if (AnyInWindow(hidden, db.Clock.GetUtcNow().UtcDateTime))
-                throw new HistoryClampRefusalException();
-        }
-
-        var neighbours = await settlement.SaveAsync(cancellationToken, RefuseMovedIntoWindow);
+        var neighbours = await settlement.SaveAsync(cancellationToken, () => RefuseMovedIntoWindow(db, hidden));
 
         IReadOnlyList<StateSpanUpsert> committed =
-            [.. written.Select(w => new StateSpanUpsert(hidden.Contains(w.Row) ? AsSent(w.Row, w.Sent) : settlement.Answer(w.Row), w.Outcome, w.Held))];
+            [.. written.Select(w => new StateSpanUpsert(hidden.Contains(w.Row) ? AsSent(w.Row, w.Sent) : db.AsAnswered(w.Row, settlement.Answer(w.Row)), w.Outcome, w.Held))];
         var writtenRows = Of(UpsertOutcome.Created).Concat(Of(UpsertOutcome.Updated)).Select(w => w.Row).ToList();
         var moves = CopyMoves.None;
         IReadOnlyList<StateSpanEntity> beside = [];
@@ -877,7 +882,7 @@ public class StateSpanRepository : IStateSpanRepository
             .. written.Zip(committed, (write, answer) => (write.Row, answer.Span, write.Outcome))
                 .Where(w => outcome == (w.Outcome == UpsertOutcome.Unchanged && settlement.Wrote(w.Row) ? UpsertOutcome.Updated : w.Outcome))
                 .DistinctBy(w => w.Row)
-                .Select(w => new WrittenSpan(w.Row, w.Span)),
+                .Select(w => new WrittenSpan(w.Row, hidden.Contains(w.Row) ? w.Span : settlement.Answer(w.Row))),
         ];
     }
 
@@ -1065,6 +1070,22 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <summary>
+    /// The spans <paramref name="rows"/> name as superseders, read past the writer's history clamp when it hides one of
+    /// the rows: that row's superseder is hidden too, since it starts where the row ends.
+    /// </summary>
+    private static Task<Dictionary<Guid, StateSpanEntity>> SupersedersOfAsync(
+        NocturneDbContext db, IReadOnlyCollection<StateSpanEntity> rows, HashSet<StateSpanEntity> hidden, CancellationToken ct) =>
+        hidden.Count == 0
+            ? db.SupersedersAsync(rows, ct)
+            : db.WriteWithHistoryClampLiftedAsync(token => db.SupersedersAsync(rows, token), ct);
+
+    private static void RefuseMovedIntoWindow(NocturneDbContext db, HashSet<StateSpanEntity> hidden)
+    {
+        if (AnyInWindow(hidden, db.Clock.GetUtcNow().UtcDateTime))
+            throw new HistoryClampRefusalException();
+    }
+
+    /// <summary>
     /// Whether the history clamp shows any of <paramref name="rows"/> at <paramref name="now"/>, by the rule of its
     /// policy: a live span still open, or ended at or after the window's start.
     /// </summary>
@@ -1166,10 +1187,10 @@ public class StateSpanRepository : IStateSpanRepository
         if (keepRecordId)
             entity.LegacyId = legacyId;
         var neighbours = await settlement.SaveAsync(cancellationToken);
-        var edited = settlement.Answer(entity);
         await PublishAsync(ChangeOf(
-            origin, updated: settlement.Wrote(entity) ? [new WrittenSpan(entity, edited)] : [], deleted: vacated, neighbours: neighbours));
-        return edited;
+            origin, updated: settlement.Wrote(entity) ? [new WrittenSpan(entity, settlement.Answer(entity))] : [],
+            deleted: vacated, neighbours: neighbours));
+        return db.AsAnswered(entity, settlement.Answer(entity));
     }
 
     /// <summary>
@@ -1876,17 +1897,18 @@ public class StateSpanRepository : IStateSpanRepository
         {
             var group = await restore(db, token);
             List<StateSpanEntity> rows = [.. group.Restored, .. group.Copies];
-            var spans = await AnswerRestoredAsync(db, rows, token);
+            var endsHidden = await RestoredEndsHiddenAsync(db, rows, token);
+            StateSpan Restored(StateSpanEntity row) => StateSpanSettlement.Answer(row, endsHidden.Contains(row.Id), ownEnd: null);
             var moves = await MovesOfRestoreAsync(db, group, rows, token);
             return (
                 new BulkRestoreResult<StateSpan>
                 {
-                    Restored = [.. spans.Take(group.Restored.Count)],
+                    Restored = [.. group.Restored.Select(row => db.AsAnswered(row, Restored(row)))],
                     Conflicts = group.Conflicts,
                 },
                 ChangeOf(
                     origin,
-                    created: [.. rows.Zip(spans, (row, span) => new WrittenSpan(row, span))],
+                    created: [.. rows.Select(row => new WrittenSpan(row, Restored(row)))],
                     moves: moves,
                     beside: await MovedBesideAsync(db, moves, rows, token),
                     neighbours: await StoredAsync(db, group.Reidentified.Union(group.Settled), token)));
@@ -1914,29 +1936,27 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <summary>
-    /// What a restore answers for <paramref name="rows"/> (<see cref="StateSpanSettlement.Answer(StateSpanEntity)"/>).
+    /// The ones of <paramref name="rows"/> a restore answers with no end (<see cref="StateSpanSettlement.Answer(StateSpanEntity)"/>).
     /// </summary>
     /// <remarks>
     /// A clamped member can restore only a span it can read, so one it can no longer read was ended by the
     /// restore and had no end of its own. Its end is answered when the member can read the span that gave it.
     /// One it can still read is answered as stored, even where it names a deleted span: its end is its own.
     /// </remarks>
-    private static async Task<IReadOnlyList<StateSpan>> AnswerRestoredAsync(
+    private static async Task<IReadOnlySet<Guid>> RestoredEndsHiddenAsync(
         NocturneDbContext db, IReadOnlyList<StateSpanEntity> rows, CancellationToken ct)
     {
         List<StateSpanEntity> ended = db.HistoryClamped ? [.. rows.Where(r => r.SupersededById is not null)] : [];
-        HashSet<Guid> hidden = [];
-        if (ended.Count > 0)
-        {
-            Guid[] ids = [.. ended.Select(r => r.Id).Union(ended.Select(r => r.SupersededById!.Value))];
-            await db.PlanForEachArrayAsync(ids.Length, ct);
-            var readable = await db.StateSpans.Where(s => ids.Contains(s.Id)).Select(s => s.Id).ToHashSetAsync(ct);
-            hidden = [.. ended
-                .Where(r => !readable.Contains(r.Id) && !readable.Contains(r.SupersededById!.Value))
-                .Select(r => r.Id)];
-        }
+        if (ended.Count == 0)
+            return new HashSet<Guid>();
 
-        return [.. rows.Select(r => StateSpanSettlement.Answer(r, hidden.Contains(r.Id), ownEnd: null))];
+        Guid[] ids = [.. ended.Select(r => r.Id).Union(ended.Select(r => r.SupersededById!.Value))];
+        await db.PlanForEachArrayAsync(ids.Length, ct);
+        var readable = await db.StateSpans.Where(s => ids.Contains(s.Id)).Select(s => s.Id).ToHashSetAsync(ct);
+        return ended
+            .Where(r => !readable.Contains(r.Id) && !readable.Contains(r.SupersededById!.Value))
+            .Select(r => r.Id)
+            .ToHashSet();
     }
 
     /// <inheritdoc />
@@ -2198,7 +2218,7 @@ public class StateSpanRepository : IStateSpanRepository
         if (db.IsShareContext)
             return [];
 
-        var query = Activities(db.StateSpans.AsNoTracking())
+        var query = Activities(Readable(db))
             .InWindow(s => s.StartTimestamp, from, to)
             .ExcludeDuplicates();
 
@@ -2290,7 +2310,7 @@ public class StateSpanRepository : IStateSpanRepository
         if (db.IsShareContext)
             return null;
 
-        var entity = await FindByIdAsync(Activities(db.StateSpans.AsNoTracking()), id, cancellationToken);
+        var entity = await FindByIdAsync(Activities(Readable(db)), id, cancellationToken);
 
         return entity != null ? StateSpanMapper.ToDomainModel(entity) : null;
     }

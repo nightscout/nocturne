@@ -3107,7 +3107,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             // Live rows only: SyncKeyOfAddedPart reads one span per legacy id, which the live-row partial unique
             // index on legacy id guarantees. Reading deleted spans too would break that.
-            spanRows = (await StoredTreatmentSpans(db, ids).AsNoTracking()
+            spanRows = (await StoredTreatmentSpans(db, ids).AsNoTracking().WithSourcesShownTo(db)
                     .Select(s => new { s.LegacyId, s.Category, s.Source })
                     .ToListAsync(ct))
                 .GroupBy(s => s.LegacyId!)
@@ -3343,7 +3343,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// The pump-mode spans the suspension fold reads, in one query when the batch carries a pump suspend
     /// or resume: every open one, those overlapping the batch's window, and the first after it. The window
     /// covers each event's <see cref="PumpModeSpanClock.Transition.ReadAt"/>, so the spans are read once the
-    /// device events are stored and their arrivals known.
+    /// device events are stored and their arrivals known. The fold reads spans and events past the caller's history
+    /// clamp, as <see cref="PumpSuspensionFold.ReadSpansAsync"/> does.
     /// </summary>
     /// <param name="transitions">The transitions of the batch's suspends and resumes.</param>
     /// <param name="ct">Cancels the read.</param>
@@ -3352,7 +3353,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var at = transitions.SelectMany(t => t.ReadAt).ToList();
         return new SpanState(at.Count == 0
             ? []
-            : await _stateSpanService.GetStateSpansAroundAsync(
+            : await _stateSpanService.GetStateSpansAroundPastClampAsync(
                 StateSpanCategory.PumpMode, at.Min(), at.Max(), [null], PumpModeSpanClock.FollowingRead, ct));
     }
 
@@ -3571,7 +3572,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             if (opened.Count == 0)
                 return [];
 
-            var read = await decomposer._repositories.DeviceEvents.GetByLegacyIdsAsync(
+            var read = await decomposer._repositories.DeviceEvents.GetByLegacyIdsPastClampAsync(
                 opened.Select(s => s.OriginalId![PumpSuspensionSpanKeys.TreatmentPrefix.Length..]), ct);
             return MovedOf(opened, [.. read]);
         }

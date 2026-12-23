@@ -206,7 +206,7 @@ public class TreatmentDecomposerFixedQueryTests : IDisposable
             .ReturnsAsync([]);
 
         var spans = Double<IStateSpanService>();
-        spans.Setup(s => s.GetStateSpansAroundAsync(
+        spans.Setup(s => s.GetStateSpansAroundPastClampAsync(
                 It.IsAny<StateSpanCategory>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
                 It.IsAny<IReadOnlyCollection<string?>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
