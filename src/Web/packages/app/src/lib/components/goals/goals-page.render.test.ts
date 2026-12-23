@@ -151,6 +151,9 @@ describe("the Goals page in the server's render", () => {
       body.match(/<div class="([^"]*)"[^>]*data-testid="report-layered-chart"/)?.[1] ?? "";
     expect(box).toContain("@max-3xl:invisible");
     expect(box).not.toContain("max-xl:invisible");
+    // With no JavaScript no later draw comes, so the narrower box shows this plot and scrolls.
+    expect(box).toContain("noscript:@max-3xl:visible");
+    expect(box).toContain("noscript:overflow-x-auto");
     expect(box).toContain("overflow-hidden");
     expect(box).toContain("h-(--plot-height)");
     expect(body).toContain("data-server-size");
