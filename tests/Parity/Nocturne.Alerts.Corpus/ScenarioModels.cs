@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Nocturne.Core.Models.Alerts;
 
 namespace Nocturne.Alerts.Corpus;
 
@@ -379,7 +380,18 @@ public sealed record ExpectedMetPoint(
     [property: JsonPropertyName("value")] decimal Value,
     [property: JsonPropertyName("limit")] decimal? Limit = null,
     [property: JsonPropertyName("limit_fact")] string? LimitFact = null,
-    [property: JsonPropertyName("limit_offset")] decimal? LimitOffset = null);
+    [property: JsonPropertyName("limit_offset")] decimal? LimitOffset = null)
+{
+    /// <summary>The points in the corpus shape, or null when there is none.</summary>
+    public static List<ExpectedMetPoint>? From(IReadOnlyList<AlertMetPoint> points) =>
+        points.Count == 0
+            ? null
+            : points.Select(p => new ExpectedMetPoint(
+                p.LeafId, Wire(p.Kind), p.Curve is { } curve ? Wire(curve) : null, p.OffsetMinutes, p.Value, p.Limit,
+                p.LimitFact is { } fact ? Wire(fact) : null, p.LimitOffset)).ToList();
+
+    private static string Wire<TEnum>(TEnum value) where TEnum : struct, Enum => JsonSerializer.Serialize(value).Trim('"');
+}
 
 public sealed record ExpectedClockAnomaly(
     [property: JsonPropertyName("fact")] string Fact,

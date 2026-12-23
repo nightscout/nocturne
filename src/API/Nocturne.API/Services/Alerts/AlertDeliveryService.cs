@@ -92,7 +92,7 @@ internal sealed class AlertDeliveryService(
             .Where(i => i.Id == alertInstanceId)
             .Select(i => new
             {
-                i.SnoozedUntil, i.ResolvedAt, i.RenotifiedAt, i.RenotifyLevel, i.RenotifyCause,
+                i.SnoozedUntil, i.ResolvedAt, i.RenotifiedAt, i.RenotifyLevel, i.RenotifyCause, i.MetBy,
                 Silenced = i.AlertExcursion!.SilencedAt != null,
             })
             .FirstOrDefaultAsync(ct);
@@ -140,6 +140,8 @@ internal sealed class AlertDeliveryService(
             channels = AlertSendLevel.NoticeChannels(channels);
         else
         {
+            if (AlertMetPoints.Read(instance?.MetBy) is { Count: > 0 } metBy)
+                payload = payload with { MetBy = metBy };
             if (instance?.RenotifiedAt is not null)
             {
                 payload = payload with

@@ -106,7 +106,7 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
                 .Returns(async (AlertRuleSnapshot _, Guid excursion, DateTime owedAt, SensorContext _, Guid _, bool _,
                     IReadOnlyList<AlertMetPoint> _, bool _, CancellationToken ct) =>
                 {
-                    await Alerts.EnsureInstanceAsync(excursion, owedAt, whileOpen: false, ct);
+                    await Alerts.EnsureInstanceAsync(excursion, owedAt, whileOpen: false, metBy: [], ct);
                     await Alerts.SettleTransitionAsync(excursion, ExcursionTransitionType.ExcursionOpened, owedAt, ct);
                 });
             var resolution = Mock.Of<IExcursionResolutionHandler>();

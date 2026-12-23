@@ -170,6 +170,27 @@ public class AlertReplayServiceTests
         new(id, Guid.NewGuid(), "signal-loss", AlertConditionType.SignalLoss,
             $$"""{"schema_version":2,"timeout_minutes":{{minutes}}}""", AlertRuleSeverity.Warning, "{}", 0, false, null);
 
+    [NativeFact]
+    public async Task A_fire_says_what_met_the_rule_and_one_met_by_a_number_says_nothing()
+    {
+        var at = new DateTime(2026, 4, 28, 6, 0, 0, DateTimeKind.Utc);
+        var target = ThresholdRule(Guid.NewGuid(), "<", 0m) with
+        {
+            ConditionParams = """{"schema_version":2,"operator":"<","value_from":{"fact":"target_low","offset":5}}""",
+        };
+        var number = ThresholdRule(Guid.NewGuid(), "<", 80m);
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([target, number]);
+        _targetRanges.Setup(r => r.FindBGTargetEntryAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TargetRangeEntry { Low = 70, High = 180 });
+        SetupReadings(Reading(at.AddMinutes(1), 72));
+
+        var result = await _sut.ReplayAsync(null, null, at, at.AddMinutes(5), CancellationToken.None);
+
+        result.Events.Single(e => e.RuleId == target.Id).MetBy.Should().Equal(
+            new AlertMetPoint(0, AlertConditionType.Threshold, null, null, 72m, 75m, AlertLimitFact.TargetLow, 5m));
+        result.Events.Single(e => e.RuleId == number.Id).MetBy.Should().BeNull();
+    }
+
     /// <summary>
     /// The target range moves from 70 to 80 at 07:00 between two readings of 78, and a rule over it fires
     /// there, as the live sweep evaluates it, not at the reading after; a rule over a number does not.

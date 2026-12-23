@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 
@@ -92,7 +93,7 @@ internal static class AutoResolveOverlap
                     return null;
                 if (payload["value_from"] is not JsonObject from)
                     return NumberOf(payload["value"]) is { } value ? new Threshold(op, null, value) : null;
-                return TextOf(from["fact"]) is "target_low" or "target_high" and { } fact
+                return TextOf(from["fact"]) is { } fact and ("target_low" or "target_high")
                        && (from["offset"] is null ? 0m : NumberOf(from["offset"])) is { } offset
                     ? new Threshold(op, fact, offset)
                     : null;

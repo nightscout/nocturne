@@ -130,6 +130,7 @@ public class AlertsController : ControllerBase
             .ToDictionaryAsync(s => s.AlertRuleId, AlertHold.Of, ct);
 
         var namesAcknowledger = NamesMembers();
+        var scopes = HttpContext.GetGrantedScopes();
         var receipts = await AlertReceiptService.ReadAsync(
             db, excursions.Select(e => e.Id).ToList(), ReceiptsVisibleOnlyFor(), ct);
         var now = _time.GetUtcNow().UtcDateTime;
@@ -146,6 +147,8 @@ public class AlertsController : ControllerBase
             AcknowledgedBy = namesAcknowledger ? e.AcknowledgedBy : null,
             MutedByCaller = mutedByCaller.Contains(e.Id),
             AcknowledgesForEveryone = acknowledgesForEveryone,
+            MetBy = AlertMetByReadScopeGuard.Redact(
+                AlertMetPoints.Read(e.Instances.Where(i => i.MetBy != null).MinBy(i => i.TriggeredAt)?.MetBy), scopes),
             Receipts = AlertReceiptResponse.From(receipts[e.Id]),
             HysteresisStartedAt = e.HysteresisStartedAt,
             SnoozedUntil = e.Instances
@@ -174,6 +177,8 @@ public class AlertsController : ControllerBase
     /// Get paginated history of resolved excursions. Test fires are excluded
     /// by default; pass <paramref name="includeTest"/> = true to include them. An oversized
     /// <c>pageSize</c> or <c>page</c> is clamped to the largest allowed value rather than rejected.
+    /// With <paramref name="from"/> or <paramref name="to"/>, only the excursions that started at or after
+    /// the one and before the other, which the counts and the pages then cover.
     /// </summary>
     /// <remarks>
     /// <paramref name="pageSize"/> is capped at <see cref="V4ReadLimits.MaxOrdinalPageSize"/> and
@@ -190,6 +195,8 @@ public class AlertsController : ControllerBase
         [FromQuery] int pageSize = 20,
         [FromQuery] Guid? alertRuleId = null,
         [FromQuery] bool includeTest = false,
+        [FromQuery] DateTimeOffset? from = null,
+        [FromQuery] DateTimeOffset? to = null,
         CancellationToken ct = default)
     {
         pageSize = V4ReadLimits.ClampPageSize(pageSize);
@@ -209,6 +216,11 @@ public class AlertsController : ControllerBase
 
         if (alertRuleId.HasValue)
             query = query.Where(e => e.AlertRuleId == alertRuleId.Value);
+
+        if (from is { } start)
+            query = query.Where(e => e.StartedAt >= start.UtcDateTime);
+        if (to is { } end)
+            query = query.Where(e => e.StartedAt < end.UtcDateTime);
 
         var ordered = query.OrderByDescending(e => e.EndedAt);
 
@@ -234,10 +246,16 @@ public class AlertsController : ControllerBase
                     .OrderBy(i => i.TriggeredAt)
                     .Select(i => i.ResolutionReason)
                     .FirstOrDefault(),
+                MetBy = e.Instances
+                    .Where(i => i.MetBy != null)
+                    .OrderBy(i => i.TriggeredAt)
+                    .Select(i => i.MetBy)
+                    .FirstOrDefault(),
             })
             .ToListAsync(ct);
 
         var namesAcknowledger = NamesMembers();
+        var scopes = HttpContext.GetGrantedScopes();
         var excursionIds = items.Select(e => e.Id).ToList();
         var receipts = await AlertReceiptService.ReadAsync(db, excursionIds, onlyFor: null, ct);
         var timelines = await AlertTimeline.ReadAsync(db, excursionIds, receipts, ct);
@@ -261,6 +279,7 @@ public class AlertsController : ControllerBase
                 AcknowledgedBy = namesAcknowledger ? e.AcknowledgedBy : null,
                 IsTest = e.IsTest,
                 ResolutionReason = e.ResolutionReason,
+                MetBy = AlertMetByReadScopeGuard.Redact(AlertMetPoints.Read(e.MetBy), scopes),
                 Receipts = AlertReceiptResponse.From(receipts[e.Id]),
                 Timeline = AlertTimelineEntryResponse.From(timelines[e.Id]),
                 Fallbacks = fallbacks[e.Id].ToList(),
@@ -617,6 +636,13 @@ public class ActiveExcursionResponse
     /// </summary>
     public DateTime? SilencedAt { get; set; }
 
+    /// <summary>
+    /// What each true forecast and loop condition of the rule, and each true glucose condition whose limit
+    /// names a fact, met its comparison with when the alert started. Null when there is none, or the caller
+    /// cannot read those values.
+    /// </summary>
+    public IReadOnlyList<AlertMetPoint>? MetBy { get; set; }
+
     public List<ActiveInstanceResponse> ActiveInstances { get; set; } = [];
 
     /// <summary>
@@ -700,6 +726,9 @@ public class HistoryExcursionResponse
     /// data had been missing for 24 hours); null when none was recorded.
     /// </summary>
     public string? ResolutionReason { get; set; }
+
+    /// <inheritdoc cref="ActiveExcursionResponse.MetBy"/>
+    public IReadOnlyList<AlertMetPoint>? MetBy { get; set; }
 
     /// <inheritdoc cref="ActiveExcursionResponse.Receipts"/>
     public List<AlertReceiptResponse> Receipts { get; set; } = [];

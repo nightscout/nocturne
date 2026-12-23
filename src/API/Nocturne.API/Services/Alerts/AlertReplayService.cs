@@ -176,7 +176,10 @@ internal sealed class AlertReplayService(
             {
                 var rule = byId[e.RuleId];
                 return new AlertReplayEvent(
-                    DateTime.SpecifyKind(e.At, DateTimeKind.Utc), rule.Id, rule.Name, rule.Severity, EventKind(e.Kind));
+                    DateTime.SpecifyKind(e.At, DateTimeKind.Utc), rule.Id, rule.Name, rule.Severity, EventKind(e.Kind))
+                {
+                    MetBy = e.MetBy.Count > 0 ? e.MetBy : null,
+                };
             })
             .ToList();
 

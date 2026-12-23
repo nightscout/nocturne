@@ -1316,7 +1316,7 @@ public class AlertSweepJobWallClockTests
                 .Setup(x => x.GetAutoResolveExcursionsAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => AutoResolving.ToList());
             repository
-                .Setup(x => x.EnsureInstanceAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .Setup(x => x.EnsureInstanceAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<bool>(), It.IsAny<IReadOnlyList<AlertMetPoint>>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() =>
                 {
                     InstancesCreated++;

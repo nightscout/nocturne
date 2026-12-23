@@ -9,15 +9,16 @@
     reason = "test code"
 )]
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use chrono::{DateTime, TimeDelta, TimeZone, Utc};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use nocturne_alerts_core::context::SensorContext;
+use nocturne_alerts_core::context::{PredictedPoint, SensorContext};
 use nocturne_alerts_core::engine::{OnUnknown, Rule};
+use nocturne_alerts_core::enums::ForecastCurve;
 use nocturne_alerts_core::eval::DEFAULT_GLUCOSE_FRESHNESS;
 use nocturne_alerts_core::model::{CURRENT_SCHEMA, ConditionKind, SCHEMA_VERSION};
 use nocturne_alerts_core::next_change::RESOLUTION;
@@ -140,6 +141,46 @@ fn a_cycle_keeps_the_given_order() {
     ];
     let out = replay(&rules, [reading(0, 60)], ReplayOptions::default()).unwrap();
     assert_eq!(out.order, vec![id(1), id(2), id(3)]);
+}
+
+/// An opening says which curve and point met it; the close after it says nothing.
+#[test]
+fn an_opening_carries_what_met_it_and_a_close_does_not() {
+    let forecast = |minutes: i64, mgdl: i64| {
+        let mut tick = reading(minutes, 120);
+        tick.context.prediction_curves = BTreeMap::from([(
+            ForecastCurve::Cob,
+            vec![PredictedPoint {
+                offset_minutes: 25,
+                mgdl: Decimal::from(mgdl),
+            }],
+        )]);
+        tick
+    };
+    let rules = [rule(
+        1,
+        ConditionKind::Predicted,
+        json!({ "operator": "<", "value": 70, "within_minutes": 30, "curve": "cob" }),
+    )];
+    let ticks = [
+        forecast(0, 90),
+        forecast(5, 62),
+        forecast(10, 90),
+        forecast(15, 90),
+    ];
+    let out = replay(&rules, ticks, ReplayOptions::default()).unwrap();
+
+    let events = out.to_json()["events"].clone();
+    assert_eq!(events[0]["kind"], "fired");
+    assert_eq!(
+        events[0]["met_by"],
+        json!([{ "leaf_id": 0, "kind": "predicted", "curve": "cob", "offset_minutes": 25, "value": 62 }])
+    );
+    let later = events.as_array().unwrap().iter().skip(1);
+    assert!(later.clone().any(|e| e["kind"] == "closed"));
+    for event in later {
+        assert_eq!(event.get("met_by"), None, "{event}");
+    }
 }
 
 #[test]

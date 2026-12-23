@@ -259,6 +259,14 @@ impl TimerOp {
     }
 }
 
+/// [`Evaluation::met_by`] as it crosses the wire.
+pub(crate) fn met_by_json(met_by: &[(usize, ConditionKind, MetPoint)]) -> Value {
+    met_by
+        .iter()
+        .map(|&(leaf_id, kind, point)| point.to_json(leaf_id, kind))
+        .collect()
+}
+
 impl RuleOutcome {
     /// The corpus result shape (`ExpectedRuleResult`).
     #[must_use]
@@ -288,13 +296,7 @@ impl RuleOutcome {
             );
         }
         if !e.met_by.is_empty() {
-            o.insert(
-                "met_by".into(),
-                e.met_by
-                    .iter()
-                    .map(|&(leaf_id, kind, point)| point.to_json(leaf_id, kind))
-                    .collect(),
-            );
+            o.insert("met_by".into(), met_by_json(&e.met_by));
         }
         o.insert("transition".into(), e.transition.kind.wire().into());
         if let Some(reason) = e.transition.close_reason {

@@ -44,6 +44,27 @@ public class AlertReplayReadScopeTests
         Scope.NormalizeMemberPermissions(
             RoleSeeds.Permissions[RoleSeeds.Viewer]).ToArray();
 
+    [Fact]
+    public void What_met_a_fire_is_shown_by_the_scope_of_its_value()
+    {
+        var glucose = new AlertMetPoint(0, AlertConditionType.Predicted, ForecastCurve.Cob, 25, 62m);
+        var carbs = new AlertMetPoint(1, AlertConditionType.CarbsRequired, null, null, 12m);
+        var result = OneTimelinePerCategory() with
+        {
+            Events =
+            [
+                new AlertReplayEvent(DateTime.UnixEpoch, Guid.NewGuid(), "low soon", AlertRuleSeverity.Warning) { MetBy = [glucose, carbs] },
+            ],
+        };
+        IReadOnlyList<AlertMetPoint>? For(params string[] scopes) =>
+            AlertReplayReadScopeGuard.Redact(result, Granted(scopes)).Events.Single().MetBy;
+
+        For(Scope.AlertsRead).Should().BeNull();
+        For(Scope.AlertsRead, Scope.GlucoseRead).Should().Equal(glucose);
+        For(Scope.AlertsRead, Scope.TreatmentsRead).Should().Equal(carbs);
+        For(Scope.AlertsRead, Scope.GlucoseRead, Scope.TreatmentsRead).Should().Equal(glucose, carbs);
+    }
+
     // ── admission ─────────────────────────────────────────────────────────────────────────────
 
     [Theory]

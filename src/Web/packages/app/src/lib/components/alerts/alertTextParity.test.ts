@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  AlertConditionType,
   AlertLimitFact,
   AlertRuleSeverity,
   ForecastCurve,
@@ -15,6 +16,7 @@ import {
   MISSING_SETTING_PHRASES,
   REASONS,
   SEVERITY_TITLES,
+  describeMetBy,
   forecastOffText,
   ruleNoticeText,
 } from "@nocturne/bot/alert-text";
@@ -22,6 +24,7 @@ import { missingTherapySettingCopy } from "#lib/utils/missing-therapy-setting.sv
 import { resolveNotificationLabel } from "#lib/utils/notification-labels.js";
 import { forecastCurveLabel, limitFactWords } from "./alert-labels.svelte";
 import { KNOWN_FACTS, KNOWN_REASONS, heldFactName, heldReason } from "./holdText.svelte";
+import { metPointText } from "./metByText.svelte";
 import { severityLabel } from "./severityLabel.svelte";
 
 /** The only ways the bot's words may differ from the app's. */
@@ -79,6 +82,40 @@ describe("the app's and the bot's alert text", () => {
     for (const fact of facts) {
       expect(LIMIT_FACT_NAMES[fact], fact).toBe(limitFactWords(fact));
     }
+  });
+
+  it("says the same of what met an alert's conditions", () => {
+    const points = [
+      {
+        leafId: 0,
+        kind: AlertConditionType.Predicted,
+        curve: ForecastCurve.Uam,
+        offsetMinutes: 1,
+        value: 64,
+      },
+      { leafId: 1, kind: AlertConditionType.Predicted, offsetMinutes: 20, value: 64 },
+      {
+        leafId: 2,
+        kind: AlertConditionType.Threshold,
+        value: 66,
+        limit: 70,
+        limitFact: AlertLimitFact.TargetLow,
+        limitOffset: -10,
+      },
+      {
+        leafId: 3,
+        kind: AlertConditionType.EventualGlucose,
+        value: 220,
+        limit: 200,
+        limitFact: AlertLimitFact.TargetHigh,
+        limitOffset: 20,
+      },
+      { leafId: 4, kind: AlertConditionType.CarbsRequired, value: 12 },
+    ];
+
+    expect(points.map(metPointText)).toEqual(
+      describeMetBy(points, "mg/dL").map(({ label, value }) => `${label}: ${value}`)
+    );
   });
 
   it("names the same missing therapy settings, with the app's sentence and its help for an owner", () => {

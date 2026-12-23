@@ -185,7 +185,7 @@ public class AlertRepository : IAlertRepository
     /// <inheritdoc/>
     /// <remarks>See <see cref="AdvisoryLockExtensions"/>.</remarks>
     public virtual async Task<OpenedInstance?> EnsureInstanceAsync(
-        Guid excursionId, DateTime triggeredAt, bool whileOpen, CancellationToken ct)
+        Guid excursionId, DateTime triggeredAt, bool whileOpen, IReadOnlyList<AlertMetPoint> metBy, CancellationToken ct)
     {
         await using var context = await _contexts.CreateAsync(ct);
         return await context.ExecuteInTransactionAsync<OpenedInstance?>(async token =>
@@ -214,6 +214,7 @@ public class AlertRepository : IAlertRepository
                 AlertExcursionId = excursionId,
                 Status = "triggered",
                 TriggeredAt = triggeredAt,
+                MetBy = AlertMetPoints.ToJson(metBy)?.GetRawText(),
             };
             context.AlertInstances.Add(entity);
             await context.SaveChangesAsync(token);

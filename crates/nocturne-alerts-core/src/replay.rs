@@ -11,11 +11,14 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::context::{ActiveAlertSnapshot, SensorContext};
-use crate::engine::{EngineState, Evaluation, Rule, evaluate_parsed_rule, format_instant};
+use crate::engine::{
+    EngineState, Evaluation, Rule, evaluate_parsed_rule, format_instant, met_by_json,
+};
+use crate::eval::MetPoint;
 use crate::excursion::{CloseReason, TrackerState, TrackerStateKind, TransitionType};
 use crate::facts::{ContextFact, RuleConditions, rule_reads};
 use crate::leaf_identity::collect_leaves;
-use crate::model::{Node, Payload};
+use crate::model::{ConditionKind, Node, Payload};
 use crate::next_change::next_change_at;
 use crate::supersession::Supersession;
 use crate::truth::Truth;
@@ -87,6 +90,9 @@ pub struct ReplayEvent {
     pub at: DateTime<Utc>,
     pub rule_id: Uuid,
     pub kind: ReplayEventKind,
+    /// On an opening, what the evaluation that opened it reported as met
+    /// ([`Evaluation::met_by`]); empty on every other kind.
+    pub met_by: Vec<(usize, ConditionKind, MetPoint)>,
 }
 
 /// A rule's state after one evaluation.
@@ -462,7 +468,12 @@ impl Run<'_> {
                         unacknowledged_since: None,
                     },
                 );
-                self.push(at, rule_id, kind);
+                self.events.push(ReplayEvent {
+                    at,
+                    rule_id,
+                    kind,
+                    met_by: e.met_by.clone(),
+                });
             }
             TransitionType::HysteresisStarted => {
                 self.push(at, rule_id, ReplayEventKind::HysteresisStarted);
@@ -492,7 +503,12 @@ impl Run<'_> {
     }
 
     fn push(&mut self, at: DateTime<Utc>, rule_id: Uuid, kind: ReplayEventKind) {
-        self.events.push(ReplayEvent { at, rule_id, kind });
+        self.events.push(ReplayEvent {
+            at,
+            rule_id,
+            kind,
+            met_by: Vec::new(),
+        });
     }
 
     fn record_tick(&mut self, at: DateTime<Utc>, rules: Vec<ReplayRuleTick>) {
@@ -671,16 +687,7 @@ impl ReplayOutcome {
         );
         o.insert(
             "events".into(),
-            self.events
-                .iter()
-                .map(|e| {
-                    json!({
-                        "at": format_instant(e.at),
-                        "rule_id": e.rule_id.to_string(),
-                        "kind": e.kind.wire(),
-                    })
-                })
-                .collect(),
+            self.events.iter().map(event_json).collect(),
         );
         o.insert(
             "leaf_transitions".into(),
@@ -691,6 +698,17 @@ impl ReplayOutcome {
         }
         Value::Object(o)
     }
+}
+
+fn event_json(event: &ReplayEvent) -> Value {
+    let mut o = Map::new();
+    o.insert("at".into(), format_instant(event.at).into());
+    o.insert("rule_id".into(), event.rule_id.to_string().into());
+    o.insert("kind".into(), event.kind.wire().into());
+    if !event.met_by.is_empty() {
+        o.insert("met_by".into(), met_by_json(&event.met_by));
+    }
+    Value::Object(o)
 }
 
 fn leaf_log_json(log: &RuleLeafLog) -> Value {

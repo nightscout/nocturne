@@ -9,6 +9,7 @@ using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
@@ -68,7 +69,8 @@ public class AlertHistoryEndpointTests
         return controller;
     }
 
-    private async Task<Guid> SeedEndedExcursionAsync(DateTime endedAt, bool isTest = false)
+    private async Task<Guid> SeedEndedExcursionAsync(
+        DateTime endedAt, bool isTest = false, DateTime? startedAt = null, string? metBy = null)
     {
         await using var db = new NocturneDbContext(_options);
         db.TenantId = _tenantId;
@@ -85,7 +87,7 @@ public class AlertHistoryEndpointTests
             Id = Guid.NewGuid(),
             TenantId = _tenantId,
             AlertRuleId = rule.Id,
-            StartedAt = DateTime.UtcNow.AddMinutes(-5),
+            StartedAt = startedAt ?? DateTime.UtcNow.AddMinutes(-5),
             EndedAt = endedAt,
         };
         db.AlertExcursions.Add(excursion);
@@ -98,6 +100,7 @@ public class AlertHistoryEndpointTests
             TriggeredAt = excursion.StartedAt,
             ResolvedAt = excursion.StartedAt,
             IsTest = isTest,
+            MetBy = metBy,
         });
         await db.SaveChangesAsync();
         return excursion.Id;
@@ -141,6 +144,56 @@ public class AlertHistoryEndpointTests
 
         var withoutTest = Body(await controller.GetAlertHistory(ct: CancellationToken.None));
         withoutTest.Items.Should().ContainSingle().Which.Id.Should().Be(realId);
+    }
+
+    /// <summary>
+    /// The range is of starts, its start included and its end not, and the count is of the whole range
+    /// whatever the page holds.
+    /// </summary>
+    [Fact]
+    public async Task GetAlertHistory_WithARange_CountsAndPagesTheAlertsThatStartedInIt()
+    {
+        var from = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
+        var to = from.AddDays(7);
+        async Task<Guid> StartedAtAsync(DateTimeOffset at) =>
+            await SeedEndedExcursionAsync(to.UtcDateTime.AddHours(1), startedAt: at.UtcDateTime);
+        await StartedAtAsync(from.AddSeconds(-1));
+        var first = await StartedAtAsync(from);
+        var last = await StartedAtAsync(to.AddSeconds(-1));
+        var after = await StartedAtAsync(to);
+        var controller = CreateController();
+
+        var week = Body(await controller.GetAlertHistory(from: from, to: to, pageSize: 1, ct: CancellationToken.None));
+        week.TotalCount.Should().Be(2);
+        week.TotalPages.Should().Be(2);
+        week.Items.Should().ContainSingle();
+
+        var whole = Body(await controller.GetAlertHistory(from: from, to: to, ct: CancellationToken.None));
+        whole.Items.Select(i => i.Id).Should().BeEquivalentTo([first, last]);
+
+        // The same instants written in another offset are the same range.
+        Body(await controller.GetAlertHistory(
+                from: from.ToOffset(TimeSpan.FromHours(11)), to: to.ToOffset(TimeSpan.FromHours(11)), ct: CancellationToken.None))
+            .TotalCount.Should().Be(2);
+        Body(await controller.GetAlertHistory(from: from, ct: CancellationToken.None)).TotalCount.Should().Be(3);
+        Body(await controller.GetAlertHistory(from: to, ct: CancellationToken.None)).Items.Select(i => i.Id).Should().Equal(after);
+    }
+
+    [Fact]
+    public async Task GetAlertHistory_SaysWhatMetAnAlertToAReaderOfGlucoseOnly()
+    {
+        var point = new AlertMetPoint(0, AlertConditionType.Predicted, ForecastCurve.Cob, 25, 62.5m);
+        await SeedEndedExcursionAsync(
+            DateTime.UtcNow.AddMinutes(-1), metBy: AlertMetPoints.ToJson([point])!.Value.GetRawText());
+        async Task<IReadOnlyList<AlertMetPoint>?> ShownToAsync(params string[] scopes)
+        {
+            var controller = CreateController();
+            controller.HttpContext.Items[AuthContextKeys.GrantedScopes] = scopes.ToHashSet();
+            return Body(await controller.GetAlertHistory(ct: CancellationToken.None)).Items.Single().MetBy;
+        }
+
+        (await ShownToAsync(Scope.AlertsRead, Scope.GlucoseRead)).Should().Equal(point);
+        (await ShownToAsync(Scope.AlertsRead)).Should().BeNull();
     }
 
     [Fact]

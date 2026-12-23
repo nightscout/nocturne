@@ -708,7 +708,8 @@ public sealed record RustReplayResponse : IRustResponseEnvelope
 public sealed record RustReplayEvent(
     [property: JsonPropertyName("at"), JsonRequired] DateTime At,
     [property: JsonPropertyName("rule_id"), JsonRequired] Guid RuleId,
-    [property: JsonPropertyName("kind"), JsonRequired] RustReplayEventKind Kind);
+    [property: JsonPropertyName("kind"), JsonRequired] RustReplayEventKind Kind,
+    [property: JsonPropertyName("met_by")] List<RustMetPoint>? MetBy = null);
 
 /// <summary>Event wire values in <see cref="RustReplayEvent.Kind"/>.</summary>
 [JsonConverter(typeof(StrictStringEnumConverter<RustReplayEventKind>))]

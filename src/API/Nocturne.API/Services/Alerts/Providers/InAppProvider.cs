@@ -61,11 +61,19 @@ internal sealed class InAppProvider(
     /// <summary>The metadata key the web app reads to name the setting a <see cref="AlertPayloadKind.ForecastOff"/> notice is about.</summary>
     internal const string MissingSettingMetadata = "missingSetting";
 
-    /// <summary>What a notice carries beyond its subtitle: the missing setting of a forecast notice, by its wire name.</summary>
-    private static Dictionary<string, object>? NoticeMetadata(AlertPayload payload) =>
+    /// <summary>The metadata key the web app reads to say what met an alert's conditions (<see cref="AlertMetPoints.ToJson"/>).</summary>
+    internal const string MetByMetadata = "metBy";
+
+    /// <summary>
+    /// What the notification carries beyond its subtitle: the missing setting of a forecast notice, by its
+    /// wire name, and what met an alert's conditions.
+    /// </summary>
+    private static Dictionary<string, object>? Metadata(AlertPayload payload) =>
         payload.MissingSetting is { } missing
             ? new Dictionary<string, object> { [MissingSettingMetadata] = EnumWireNames<MissingTherapySetting>.Of(missing) }
-            : null;
+        : AlertMetPoints.ToJson(payload.MetBy) is { } metBy
+            ? new Dictionary<string, object> { [MetByMetadata] = metBy }
+        : null;
 
     private static readonly List<NotificationActionDto> AlertActions = new()
     {
@@ -99,7 +107,7 @@ internal sealed class InAppProvider(
             subtitle: notice ? NoticeSubtitle(payload.Kind) : BuildSubtitle(payload),
             sourceId: payload.ExcursionId.ToString(),
             actions: notice ? null : AlertActions,
-            metadata: notice ? NoticeMetadata(payload) : null,
+            metadata: Metadata(payload),
             cancellationToken: ct);
 
         logger.LogDebug(
