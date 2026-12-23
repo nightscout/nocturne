@@ -97,16 +97,6 @@
     return "In range";
   });
 
-  // eslint-disable-next-line shadcn/require-static-classes -- the only badge tinted by glucose range; a Badge variant per range would serve this one call site.
-  const rangeBadgeClass = $derived.by(() => {
-    if (!thresholds) return "";
-    if (glucoseValue > thresholds.high)
-      return "bg-glucose-high/20 text-glucose-high border-glucose-high/30";
-    if (glucoseValue < thresholds.low)
-      return "bg-glucose-very-low/20 text-glucose-very-low border-glucose-very-low/30";
-    return "bg-glucose-in-range/20 text-glucose-in-range border-glucose-in-range/30";
-  });
-
   // Delta from previous reading
   const delta = $derived(
     previousGlucoseValue != null && !invalid ? glucoseValue - previousGlucoseValue : null
@@ -142,9 +132,15 @@
           </span>
           <span class="text-sm text-muted-foreground">{bgLabel(glucoseUnits)}</span>
           {#if rangeStatus}
-            <Badge variant="outline" class={rangeBadgeClass}>
+            <!-- eslint-disable shadcn/no-restyle -- the only badge tinted by the reading's own color; a Badge variant would serve this one call site. -->
+            <Badge
+              variant="outline"
+              class="border-(--glucose-color)/30 bg-(--glucose-color)/20 text-(--glucose-color)"
+              style="--glucose-color: {glucoseColor}"
+            >
               {rangeStatus}
             </Badge>
+            <!-- eslint-enable shadcn/no-restyle -->
           {/if}
         {/if}
         {#if direction}

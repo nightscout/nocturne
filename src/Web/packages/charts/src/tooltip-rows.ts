@@ -2,11 +2,29 @@ import { getGlucoseColor } from "./colors.js";
 import type { GlucoseChartContext } from "./context.svelte.js";
 import type { GlucosePoint } from "./view/chart-data-view.svelte.js";
 import { glucoseText, glucoseUnitLabel } from "./format.js";
+import { hasReading } from "./marker-hover.js";
+import type { ForecastLinePoint } from "./predictions.js";
+
+/** Whether a hovered row is of the forecast, not a reading. */
+export const isForecast = (row: object): row is ForecastLinePoint =>
+  "isForecast" in row && row.isForecast === true;
 
 interface TooltipRow {
   label: string;
   value: string;
   color: string;
+}
+
+/** The glucose the pointer is on: a reading in its own colour, or a value of the forecast. */
+export function glucoseTooltipRow(
+  chart: Pick<GlucoseChartContext, "view" | "labels" | "glucoseUnits" | "format">,
+  hovered: GlucosePoint | ForecastLinePoint
+): TooltipRow | undefined {
+  const value = `${glucoseText(hovered.sgv, chart.glucoseUnits, chart.format.locale)} ${glucoseUnitLabel(chart.glucoseUnits)}`;
+  if (isForecast(hovered))
+    return { label: chart.labels.forecast, value, color: "var(--pred-main)" };
+  if (!hasReading(hovered) || chart.view.finders.isInvalidReading(hovered)) return undefined;
+  return { label: chart.labels.glucose, value, color: hovered.color };
 }
 
 /** The fingerstick reading near `time`, written as the glucose row is. */

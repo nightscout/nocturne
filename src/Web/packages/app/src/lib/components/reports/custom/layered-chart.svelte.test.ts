@@ -468,3 +468,73 @@ describe("a layered chart on the page", () => {
     }
   });
 });
+
+describe("a glucose layer with readings missing", () => {
+  const hour = 3_600_000;
+  const window = { from: 0, to: 24 * hour };
+  const value = (name: string, more = {}) => ({
+    name,
+    label: name,
+    kind: "number",
+    unit: "mg/dL",
+    color: "glucose-in-range",
+    ...more,
+  });
+  const at = (hours: number, startsRun?: "yes") => ({
+    time: hours * hour,
+    glucose: 120,
+    targetLow: 70,
+    targetHigh: 180,
+    set: "A",
+    startsRun,
+  });
+  const panelWith = (mark: string, bindings: Record<string, unknown>) => ({
+    id: "gaps",
+    title: "Glucose",
+    kind: "chart",
+    status: "ok",
+    window,
+    fields: [],
+    rows: [],
+    xKind: "time",
+    summary: "",
+    tracks: [
+      {
+        id: "t",
+        height: 1,
+        layers: [
+          {
+            id: "l",
+            title: "Glucose",
+            mark,
+            bindings: { x: "time", y: ["glucose"], ...bindings },
+            xKind: "time",
+            unit: "mg/dL",
+            side: "left",
+            status: "ok",
+            window,
+            fields: [
+              { name: "time", label: "Time", kind: "time" },
+              value("glucose", { glucoseScale: true, runField: "startsRun" }),
+              value("targetLow"),
+              value("targetHigh"),
+              { name: "set", label: "Set", kind: "category" },
+            ],
+            rows: [at(1), at(2), at(10, "yes"), at(18, "yes"), at(19)],
+          },
+        ],
+      },
+    ],
+  });
+
+  it.each([
+    ["line", {}],
+    ["line", { series: "set" }],
+    ["area", {}],
+    ["band", { edges: ["targetLow", "targetHigh"] }],
+  ])("draws a dot for the lone reading of a %s layer bound with %o", async (mark, bindings) => {
+    await render(LayeredChart, { panel: panelOf(panelWith(mark, bindings)), format });
+
+    await expect.poll(() => page.getByTestId("report-lone-reading").elements().length).toBe(1);
+  });
+});

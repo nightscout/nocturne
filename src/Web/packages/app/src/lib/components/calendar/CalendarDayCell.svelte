@@ -6,6 +6,7 @@
   import * as Popover from "#lib/components/ui/popover/index.js";
   import { TrackerCategoryIcon } from "#lib/components/icons/index.js";
   import DayStackedBar from "#lib/components/calendar/DayStackedBar.svelte";
+  import { sparklineEntries } from "#lib/components/calendar/sparkline-entry.js";
   import DayGlucoseProfile from "#lib/components/calendar/DayGlucoseProfile.svelte";
   import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   import TrackerPopoverContent from "#lib/components/calendar/TrackerPopoverContent.svelte";
@@ -124,9 +125,7 @@
       totalBasal: day.totalBasal ?? 0,
       basalScheduleMissingHours: day.basalScheduleMissingHours,
       averageGlucose: day.averageGlucose ?? 0,
-      entries: (day.entries ?? []).flatMap((e) =>
-        e.mills != null && e.mgdl != null ? [{ mills: e.mills, mgdl: e.mgdl }] : []
-      ),
+      entries: sparklineEntries(day.entries),
     };
   });
   const lowCoverageText = (percent: number) =>

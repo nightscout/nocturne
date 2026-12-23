@@ -385,3 +385,19 @@ describe("inspection dialogs' names for enum values", () => {
       .toBeVisible();
   });
 });
+
+describe("the glucose dialog's range badge", () => {
+  it("is in the reading's own color", async () => {
+    await render(GlucoseInspectionDialog, {
+      ...shared,
+      glucoseValue: 65,
+      glucoseColor: "rgb(1, 2, 3)",
+      hasDeliveryContext: false,
+      hasTreatmentContext: false,
+    });
+
+    const badge = page.getByRole("dialog").getByText("Low", { exact: true });
+    await expect.element(badge).toBeVisible();
+    expect(getComputedStyle(badge.element()).color).toBe("rgb(1, 2, 3)");
+  });
+});
