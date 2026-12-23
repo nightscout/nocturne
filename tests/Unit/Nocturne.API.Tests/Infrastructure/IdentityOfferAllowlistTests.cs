@@ -1,4 +1,3 @@
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Nocturne.API.Services.Auth;
 
 namespace Nocturne.API.Tests.Infrastructure;
@@ -31,34 +30,37 @@ public class IdentityOfferAllowlistTests
             [Api + "Extensions/ServiceRegistrationExtensions.cs: ServiceRegistrationExtensions.AddAuthenticationAndIdentity"] =
                 "registers the service",
         },
-        source => source.Path.EndsWith("/PendingIdentityLinkService.cs", StringComparison.Ordinal)
-            ? []
-            : SourceMentions.Naming(source, [nameof(PendingIdentityLinkService)]));
+        (compilation, source) => source.Path.EndsWith("/PendingIdentityLinkService.cs", StringComparison.Ordinal)
+            ? MemberUses.None
+            : compilation.MembersNaming(source, [typeof(PendingIdentityLinkService)]));
+
+    private static readonly AllowlistFence Adders = new(
+        "only the account's own answer adds the identity it was offered",
+        [Answers + "Add"],
+        AllowlistFence.Using(typeof(PendingIdentityLinkService), nameof(PendingIdentityLinkService.AddAsync)));
 
     [Fact]
     public void OnlyTheListedMembersHoldTheOffers()
     {
-        Holders.Unlisted(RepoSources.Src).Should().BeEmpty(
-            $"{Holders.Rule}; list a new member with what it does with an offer");
-        Holders.Stale(RepoSources.Src).Should().BeEmpty("a stale entry would silently cover a future holder");
+        Holders.ShouldAdmitOnlyTheListed("list a new member with what it does with an offer");
+        Holders.ShouldHaveNoStaleEntry();
     }
 
     [Fact]
-    public void OnlyTheAccountsAnswerAddsOne() =>
-        RepoSources.Src
-            .Where(source => source.Text.Contains("_pendingLinks.AddAsync", StringComparison.Ordinal))
-            .SelectMany(source => SourceMentions.Where(source, node =>
-                node is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access }
-                && access.ToString() == "_pendingLinks.AddAsync"))
-            .Should().Equal(Answers + "Add");
-
-    [Fact]
-    public void ASignInThatTookTheServiceIsReported()
+    public void OnlyTheAccountsAnswerAddsOne()
     {
-        var elsewhere = new SourceFile(
-            Api + "Extensions/Elsewhere.cs",
-            "class Elsewhere { Task M(HttpContext c) => c.RequestServices.GetRequiredService<PendingIdentityLinkService>().AddAsync(t); }");
+        Adders.ShouldAdmitOnlyTheListed();
+        Adders.ShouldHaveNoStaleEntry();
+    }
 
-        Holders.Unlisted([elsewhere]).Should().Equal(Api + "Extensions/Elsewhere.cs: Elsewhere.M");
+    [Theory]
+    [InlineData("using Nocturne.API.Services.Auth;\nclass Elsewhere { object M(HttpContext c) => c.RequestServices.GetRequiredService<PendingIdentityLinkService>().AddAsync(); }")]
+    [InlineData("using Offers = Nocturne.API.Services.Auth.PendingIdentityLinkService;\nclass Elsewhere { object M(Offers o) => o.AddAsync(); }")]
+    public void ASignInThatTookTheServiceIsReported(string source)
+    {
+        var elsewhere = new SourceFile(Api + "Extensions/Elsewhere.cs", source);
+
+        Holders.Unlisted(elsewhere).Should().Equal(Api + "Extensions/Elsewhere.cs: Elsewhere.M");
+        Adders.Unlisted(elsewhere).Should().Equal(Api + "Extensions/Elsewhere.cs: Elsewhere.M");
     }
 }

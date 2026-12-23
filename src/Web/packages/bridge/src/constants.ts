@@ -15,6 +15,13 @@ export const EngineAlarmEvents = {
   ClearAlarm: "engine_clear_alarm",
 } as const;
 
+/**
+ * The AlarmHub event of an announcement someone wrote as a treatment. Unlike the `announcement`
+ * raised through v2 notifications, only `/alarm` clients that may read treatments hear it, as
+ * `announcement`.
+ */
+export const TREATMENT_ANNOUNCEMENT_EVENT = "treatment_announcement";
+
 /** Environment variable names for the WebSocket Bridge */
 export const EnvironmentVariables = {
   SocketIoPort: "SOCKETIO_PORT",
