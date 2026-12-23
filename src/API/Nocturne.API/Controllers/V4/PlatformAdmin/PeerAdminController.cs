@@ -28,7 +28,6 @@ public class PeerAdminController(
 {
     /// <inheritdoc cref="PeerDirectory.ListAsync"/>
     [HttpGet]
-    [RemoteQuery]
     [ProducesResponseType(typeof(List<PeerSummary>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetPeers(CancellationToken ct) => Ok(await directory.ListAsync(ct));
 
@@ -38,7 +37,6 @@ public class PeerAdminController(
     /// shows now. A conflict carries a <c>reason</c>, such as <c>unreachable</c>.
     /// </remarks>
     [HttpGet("{id:guid}/identity")]
-    [RemoteQuery]
     [ProducesResponseType(typeof(PeerIdentityReview), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
@@ -124,7 +122,6 @@ public class PeerAdminController(
     private static string Reason(PeerRefusal refusal) => JsonNamingPolicy.SnakeCaseLower.ConvertName(refusal.ToString());
 
     [HttpGet("address-rules")]
-    [RemoteQuery]
     [ProducesResponseType(typeof(List<PeerAddressRule>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetAddressRules(CancellationToken ct) => Ok(await rules.ListAsync(ct));
 
@@ -166,7 +163,6 @@ public class PeerAdminController(
     }
 
     [HttpGet("key-blocks")]
-    [RemoteQuery]
     [ProducesResponseType(typeof(List<PeerKeyBlock>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetKeyBlocks(CancellationToken ct) => Ok(await keyBlocks.ListAsync(ct));
 

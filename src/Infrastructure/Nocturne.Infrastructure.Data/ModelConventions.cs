@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
@@ -284,6 +285,30 @@ internal static class ModelConventions
 
     private static readonly ValueConverter<string, string> DocumentKeyCaseConverter =
         new(id => id, id => LegacyIdCase.StoredDocumentKey(id)!);
+
+    private static readonly ValueConverter<string[], string> EditedFieldsConverter =
+        new(names => string.Join(',', names), names => names.Split(',', StringSplitOptions.RemoveEmptyEntries));
+
+    private static readonly ValueComparer<string[]> EditedFieldsComparer = new(
+        (left, right) => (left ?? Array.Empty<string>()).SequenceEqual(right ?? Array.Empty<string>()),
+        names => names.Aggregate(0, (hash, name) => HashCode.Combine(hash, name)),
+        names => names.ToArray());
+
+    /// <summary>
+    /// Stores <see cref="IPersonEditedEntity.EditedFields"/> as one text. The insert by arrays
+    /// (<see cref="ArrayInsertExtensions"/>) sends an array for each column, so it cannot write an array column.
+    /// </summary>
+    internal static void ConfigureEditedFields(ModelBuilder modelBuilder)
+    {
+        foreach (var edited in modelBuilder.Model.GetEntityTypes()
+                     .Where(e => typeof(IPersonEditedEntity).IsAssignableFrom(e.ClrType)).ToList())
+        {
+            modelBuilder.Entity(edited.ClrType).Property<string[]>(nameof(IPersonEditedEntity.EditedFields))
+                .HasConversion(EditedFieldsConverter, EditedFieldsComparer)
+                .HasColumnType("text")
+                .IsRequired(false);
+        }
+    }
 
     /// <summary>Keeps <see cref="IDuplicateFlagged.IsDuplicate"/> out of every save; see <see cref="IDuplicateFlagged"/>.</summary>
     internal static void ConfigureDuplicateFlags(ModelBuilder modelBuilder)

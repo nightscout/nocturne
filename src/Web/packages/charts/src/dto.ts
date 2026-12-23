@@ -36,6 +36,8 @@ export interface BasalPointDto {
   /** Absent where no basal rate is known, which the chart draws as a gap. */
   rate?: number | undefined;
   scheduledRate?: number | undefined;
+  /** The part of `rate` above `scheduledRate` that is an extended bolus, drawn in `fillColor`. */
+  extendedBolusRate?: number | undefined;
   origin?: BasalDeliveryOrigin;
   fillColor?: ChartColor;
   strokeColor?: ChartColor;
@@ -47,6 +49,7 @@ export interface GlucosePointDto {
   direction?: string | undefined;
   dataSource?: string | undefined;
   startsRun?: boolean;
+  outsideSensorRange?: string | undefined;
 }
 
 export interface BolusMarkerDto {

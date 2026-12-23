@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.Authorization;
+
 namespace Nocturne.Core.Contracts.Auth;
 
 /// <summary>
@@ -11,6 +13,9 @@ public interface ISessionService
     /// </summary>
     /// <exception cref="SubjectNotFoundException">No subject has <paramref name="subjectId"/>.</exception>
     /// <exception cref="RemoteAccountSessionException">The subject is a remote account.</exception>
+    /// <exception cref="SignInProofEndedException">
+    /// The subject no longer holds what <see cref="SessionContext.Proof"/> names.
+    /// </exception>
     Task<SessionTokenPair> IssueSessionAsync(
         Guid subjectId, SessionContext context, CancellationToken ct = default);
 
@@ -47,6 +52,20 @@ public sealed class RemoteAccountSessionException(Guid subjectId)
     : InvalidOperationException($"Subject {subjectId} is a remote account and signs in on its home server.");
 
 /// <summary>
+/// A session was not stored because part of the <see cref="SignInProof"/> it was asked for with was removed
+/// while the sign-in ran.
+/// </summary>
+/// <param name="subjectId">The subject the sign-in proved.</param>
+/// <param name="onlyTrustedDevice">
+/// Whether the factors are all still held and only the trusted device is gone, so that a code can finish the sign-in.
+/// </param>
+public sealed class SignInProofEndedException(Guid subjectId, bool onlyTrustedDevice)
+    : InvalidOperationException($"What subject {subjectId} signed in with was removed during the sign-in.")
+{
+    public bool OnlyTrustedDevice { get; } = onlyTrustedDevice;
+}
+
+/// <summary>
 /// The subject, roles and permissions an access token is minted from.
 /// </summary>
 public record SessionClaims(SubjectInfo Subject, List<string> Roles, List<string> Permissions);
@@ -54,13 +73,15 @@ public record SessionClaims(SubjectInfo Subject, List<string> Roles, List<string
 /// <summary>
 /// Contextual metadata attached to a session for audit and device tracking.
 /// <paramref name="LoginCodeId"/> is the login code the session is redeemed from; null for a sign-in.
+/// <paramref name="Proof"/> is what the sign-in proved the subject with; null for a session no sign-in factor started.
 /// </summary>
 public record SessionContext(
     string? OidcSessionId = null,
     string? DeviceDescription = null,
     string? IpAddress = null,
     string? UserAgent = null,
-    Guid? LoginCodeId = null)
+    Guid? LoginCodeId = null,
+    SignInProof? Proof = null)
 {
     /// <summary>
     /// The <see cref="DeviceDescription"/> of a session redeemed from a login code. Rotation copies

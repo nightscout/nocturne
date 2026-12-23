@@ -49,8 +49,6 @@ export interface PlatformModule {
    * so delivery takes the platform from here.
    */
   readonly channelTypes: Readonly<Record<string, ChannelKind>>;
-  /** Where a user picks the default of their linked accounts, as the end of a sentence. */
-  readonly defaultLinkSetting?: string;
   /**
    * The format of the platform's unique, user-chosen handles. A link confirmation names the chat
    * account only by one of these: display names, first names and profile names are free text that

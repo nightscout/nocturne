@@ -1,7 +1,10 @@
 import { serverError } from "./api-errors";
 import { NotLinkedError } from "./session";
 
-/** The request got no answer: the network failed, or the deadline in `authedHttp` passed. */
+/**
+ * The request got no answer: the network failed, or the deadline of a data read or a token refresh
+ * passed.
+ */
 function siteDidNotAnswer(error: unknown): boolean {
   return (
     error instanceof TypeError || (error instanceof DOMException && error.name === "TimeoutError")

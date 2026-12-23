@@ -98,7 +98,6 @@ public class OidcProviderAdminController : ControllerBase
         => Ok(new ConfigManagedResponse(_providerService.IsConfigManaged));
 
     [HttpGet("{id:guid}")]
-    [RemoteQuery]
     [ProducesResponseType(typeof(OidcProviderResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetById(Guid id)

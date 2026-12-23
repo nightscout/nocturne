@@ -121,7 +121,7 @@ describe("requireLink", () => {
     expect(run.seen).toEqual([]);
     expect(run.postEphemeral).toHaveBeenCalledExactlyOnceWith(
       expect.anything(),
-      "You have multiple linked Nocturne accounts: `home` (HOME), `work` (WORK). Use `/bg <label>` to pick one, or set a default in Settings → Integrations → Discord.",
+      "You have multiple linked Nocturne accounts: `home` (HOME), `work` (WORK). Use `/bg <label>` to pick one, or set a default in Settings → Integrations → Chat accounts.",
       { fallbackToDM: true }
     );
   });
@@ -148,8 +148,21 @@ describe("requireLink", () => {
     );
   });
 
+  it.each(["slack", "telegram", "whatsapp"])(
+    "points to the default-link setting on %s",
+    async (platform) => {
+      const run = await runSlash([HOME, WORK], "", platform);
+
+      expect(run.postEphemeral).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(),
+        expect.stringContaining("or set a default in Settings → Integrations → Chat accounts."),
+        { fallbackToDM: true }
+      );
+    }
+  );
+
   it("points only to the label on a platform with no default-link setting", async () => {
-    const run = await runSlash([HOME, WORK], "", "telegram");
+    const run = await runSlash([HOME, WORK], "", "matrix");
 
     expect(run.postEphemeral).toHaveBeenCalledExactlyOnceWith(
       expect.anything(),

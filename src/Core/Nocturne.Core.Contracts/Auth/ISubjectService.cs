@@ -22,6 +22,14 @@ public interface ISubjectService
     /// <param name="issuer">OIDC issuer URL</param>
     Task<Subject?> FindFromOidcAsync(string oidcSubjectId, string issuer);
 
+    /// <summary>
+    /// The id of the OIDC identity while it is linked to <paramref name="subjectId"/>, or null.
+    /// </summary>
+    /// <param name="subjectId">The subject a sign-in with the identity is for.</param>
+    /// <param name="oidcSubjectId">OIDC subject identifier (sub claim)</param>
+    /// <param name="issuer">OIDC issuer URL</param>
+    Task<Guid?> FindOidcIdentityIdAsync(Guid subjectId, string oidcSubjectId, string issuer);
+
     /// <param name="providerId">The configured provider the identity signed in through.</param>
     /// <param name="oidcSubjectId">OIDC subject identifier (sub claim)</param>
     /// <param name="issuer">OIDC issuer URL</param>

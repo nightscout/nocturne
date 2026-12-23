@@ -81,10 +81,11 @@ public interface IAlertRepository
     /// <see cref="ResolveInstancesForExcursionAsync"/>, so callers acting on one opening at once raise one
     /// instance, and an opening and its close do not interleave. With <paramref name="whileOpen"/>, null
     /// instead of an instance once the excursion has ended or no longer exists: a late opening must not
-    /// raise an instance its close will never resolve.
+    /// raise an instance its close will never resolve. <paramref name="metBy"/>, what the opening evaluation's
+    /// conditions met, is stored with the instance this creates.
     /// </summary>
     Task<OpenedInstance?> EnsureInstanceAsync(
-        Guid excursionId, DateTime triggeredAt, bool whileOpen, CancellationToken ct);
+        Guid excursionId, DateTime triggeredAt, bool whileOpen, IReadOnlyList<AlertMetPoint> metBy, CancellationToken ct);
 
     /// <summary>
     /// The tenant's excursions of a condition, and notices that were resolved, whose opening or close

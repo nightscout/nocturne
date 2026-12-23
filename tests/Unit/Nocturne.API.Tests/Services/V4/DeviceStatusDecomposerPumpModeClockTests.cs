@@ -217,6 +217,31 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
             .Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task APumpClockSetBackIntoAnEarlierSuspension_TheResumeCutsOnlyTheOneItEnds()
+    {
+        await FoldAsync(T.AddHours(-2), Suspension("before", T.AddHours(-2), suspended: false, clock: T.AddHours(-2)));
+        await FoldAsync(T.AddHours(-1), Suspension("suspend-1", T.AddHours(-1), suspended: true, clock: T.AddHours(-1)));
+        await FoldAsync(T.AddMinutes(-15), Suspension("resume-1", T.AddMinutes(-15), suspended: false, clock: T.AddMinutes(-15)));
+        await FoldAsync(T, Suspension("suspend-2", T, suspended: true, clock: T));
+        await FoldAsync(T.AddMinutes(10), Suspension("resume-2", T.AddMinutes(10), suspended: false, clock: T.AddMinutes(-50)));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().BeEquivalentTo(
+            [(T.AddHours(-1), (DateTime?)T.AddMinutes(-15)), (T, (DateTime?)T.AddMinutes(10))]);
+    }
+
+    [Fact]
+    public async Task ASuspensionAPersonEnded_KeepsThatEnd_WhenThePumpSaysLaterThatItDelivers()
+    {
+        await FoldAsync(T.AddHours(-1), Suspension("before", T.AddHours(-1), suspended: false));
+        await FoldAsync(T, Suspension("suspend", T, suspended: true));
+        await EndByHandAsync(T, T.AddMinutes(20));
+
+        await FoldAsync(T.AddHours(1), Suspension("resume", T.AddHours(1), suspended: false));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal([(T, (DateTime?)T.AddMinutes(20))]);
+    }
+
     /// <summary>
     /// An uploader whose clock runs an hour behind, and a pump clock set an hour back during a suspension. The
     /// uploader dates the resume before the suspension started, so that time would end it at its own start;

@@ -11,9 +11,11 @@ public interface IAlertAcknowledgementService
 {
     /// <summary>
     /// Acknowledges all active alert instances for the specified tenant, halting
-    /// escalation delivery for those instances.
+    /// escalation delivery for those instances. <paramref name="origin"/> is what the client said about where the
+    /// acknowledgement came from, if anything.
     /// </summary>
-    Task AcknowledgeAllAsync(Guid tenantId, string acknowledgedBy, CancellationToken ct);
+    Task AcknowledgeAllAsync(
+        Guid tenantId, string acknowledgedBy, CancellationToken ct, AcknowledgementOrigin? origin = null);
 
     /// <summary>
     /// The one acknowledgement decision for a single excursion. A caller whose authority includes
@@ -42,6 +44,9 @@ public interface IAlertAcknowledgementService
     /// excursion the FE has not yet rendered.
     /// </param>
     /// <param name="ct">Stops the acknowledgement.</param>
+    /// <param name="origin">
+    /// What the client said about where the acknowledgement came from, if anything. A mute keeps none of it.
+    /// </param>
     /// <returns>
     /// Which outcome applied. An excursion someone already acknowledged reads as
     /// <see cref="AlertAcknowledgementOutcome.Acknowledged"/> whoever asks.
@@ -52,7 +57,8 @@ public interface IAlertAcknowledgementService
         string acknowledgedBy,
         AlertAcknowledgementAuthority caller,
         bool broadcast,
-        CancellationToken ct);
+        CancellationToken ct,
+        AcknowledgementOrigin? origin = null);
 
     /// <summary>
     /// Whether an acknowledgement made with <paramref name="caller"/> would acknowledge for everyone

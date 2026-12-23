@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { SlashCommandEvent } from "chat";
 import { createTelegramAdapter } from "@chat-adapter/telegram";
 import { createLogger } from "../lib/logger.js";
+import { PLATFORM_DISPLAY_NAMES } from "./display-names.js";
 import type { PlatformModule } from "./platform.js";
 
 const logger = createLogger();
@@ -25,7 +26,7 @@ function field(value: unknown, key: string): unknown {
 
 export const telegram = {
   name: "telegram",
-  displayName: "Telegram",
+  displayName: PLATFORM_DISPLAY_NAMES.telegram,
   commands: "slash",
   webhookMethods: ["POST"],
   channelTypes: { telegram_dm: "direct", telegram_group: "channel" },

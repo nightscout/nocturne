@@ -259,9 +259,15 @@ const newTokens = await refreshResponse.json();
 
 <Callout type="danger" title="Refresh tokens rotate">
 
-  Each refresh returns a <strong>new</strong> refresh token and invalidates the old one.
-  Always store the latest refresh token. If you replay an old refresh token,
-  the entire grant is revoked for security and the user will need to re-authorize.
+  Each refresh returns a <strong>new</strong> refresh token. Store it before you use it, and
+  discard the old one. If you use the new token and then send the old one again, Nocturne revokes
+  the entire grant for security, and the user must authorize your app again.
+
+  If the answer to a refresh does not arrive, send the refresh again with the token you have.
+  It works until one of its replacements is used. Keep only the tokens from the last
+  refresh that you sent: Nocturne retires the replacements that it gave before.
+
+  Do not revoke the old token after a refresh. That can sign your app out.
 
 </Callout>
 

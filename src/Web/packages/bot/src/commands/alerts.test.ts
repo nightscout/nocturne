@@ -308,7 +308,7 @@ describe("ack_alert action", () => {
 
     expect(postEphemeral).toHaveBeenCalledExactlyOnceWith(
       event.user,
-      "You have multiple linked Nocturne accounts: `home` (HOME), `work` (WORK). Use the matching command with a label, or set a default in Settings → Integrations → Discord.",
+      "You have multiple linked Nocturne accounts: `home` (HOME), `work` (WORK). Use the matching command with a label, or set a default in Settings → Integrations → Chat accounts.",
       { fallbackToDM: true }
     );
     expect(ctx.scopedApiFactory).not.toHaveBeenCalled();
@@ -324,7 +324,7 @@ describe("ack_alert action", () => {
 
     expect(postEphemeral).toHaveBeenCalledExactlyOnceWith(
       event.user,
-      "You have multiple linked Nocturne accounts: `twin-a` (TWIN-A), `twin-b` (TWIN-B). Use the matching command with a label, or set a default in Settings → Integrations → Discord.",
+      "You have multiple linked Nocturne accounts: `twin-a` (TWIN-A), `twin-b` (TWIN-B). Use the matching command with a label, or set a default in Settings → Integrations → Chat accounts.",
       { fallbackToDM: true }
     );
     expect(ctx.scopedApiFactory).not.toHaveBeenCalled();

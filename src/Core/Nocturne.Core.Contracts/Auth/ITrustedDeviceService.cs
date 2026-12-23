@@ -21,19 +21,23 @@ public interface ITrustedDeviceService
 
     /// <summary>
     /// Trusts the calling device for <paramref name="subjectId"/> and returns the token for its
-    /// cookie, or null when the feature is off.
+    /// cookie, or null when the feature is off or when the authenticator was removed or the session
+    /// ended meanwhile.
     /// </summary>
     /// <remarks>
     /// This method verifies nothing itself. The caller must have verified an authenticator code for
     /// <paramref name="subjectId"/> in the same request.
     /// </remarks>
     /// <param name="subjectId">The subject whose code was just verified.</param>
+    /// <param name="authenticatorId">The authenticator whose code was accepted.</param>
+    /// <param name="refreshToken">The refresh token of the session that code started.</param>
     /// <param name="replacedToken">The token the device already presents, if any. A row it names
     /// for the same subject is removed, so a device is listed once.</param>
     /// <param name="userAgent">The device's user agent, for the label the subject sees.</param>
     /// <param name="ct">Stops the write.</param>
     Task<TrustedDeviceGrant?> TrustAsync(
-        Guid subjectId, string? replacedToken, string? userAgent, CancellationToken ct = default);
+        Guid subjectId, Guid authenticatorId, string refreshToken, string? replacedToken, string? userAgent,
+        CancellationToken ct = default);
 
     /// <summary>
     /// Whether <paramref name="token"/> names a live trusted device of <paramref name="subjectId"/>.
@@ -53,13 +57,6 @@ public interface ITrustedDeviceService
 
     /// <summary>Stops trusting every device of the subject and returns how many there were.</summary>
     Task<int> RevokeAllAsync(Guid subjectId, CancellationToken ct = default);
-
-    /// <summary>
-    /// Stops trusting every device of the subject except the one presenting
-    /// <paramref name="currentToken"/>, and returns how many were removed. With no token, or one
-    /// that names no device of the subject, every device is removed.
-    /// </summary>
-    Task<int> RevokeOthersAsync(Guid subjectId, string? currentToken, CancellationToken ct = default);
 }
 
 /// <summary>A newly trusted device: the token for its cookie and when the trust ends.</summary>

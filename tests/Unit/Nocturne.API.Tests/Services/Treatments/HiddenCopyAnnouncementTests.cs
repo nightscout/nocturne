@@ -376,6 +376,46 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await HistoryLeavesWhatReadsServeAsync(before, since);
     }
 
+    /// <summary>
+    /// Carbs of another source stay when an upload takes their bolus back, and are served with it again once it is sent
+    /// again. Clients held them under their own id meanwhile.
+    /// </summary>
+    [Theory]
+    [InlineData(null, 24)]
+    [InlineData(24.0, 24)]
+    [InlineData(45.0, 69)]
+    public async Task A_bolus_taken_back_and_sent_again_leaves_clients_what_reads_serve(double? carbs, double held)
+    {
+        var bolus = Dose("Correction Bolus", Pump);
+        var key = bolus.Id;
+        await UploadAsync(bolus);
+        var stays = await AddCarbsAsync(24, OtherPump);
+        await ReloadAsync();
+        await _service.CreateTreatmentsAsync([Invalid(Dose("Correction Bolus", Pump), key)]);
+        await HoldsWhatReadsServeAsync(stays.ToString());
+
+        var meal = Dose(carbs is null ? "Correction Bolus" : "Meal Bolus", Pump);
+        await UploadAsync(Resent(meal, key, carbs));
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, held);
+        await HoldsWhatV4ReadsShowAsync();
+    }
+
+    /// <summary>An app that posted the carbs keeps the id of their record, which names them and not the meal.</summary>
+    [Fact]
+    public async Task Carbs_taken_back_by_the_id_of_their_record_leave_clients_the_bolus()
+    {
+        await UploadAsync(Dose("Correction Bolus", Pump));
+        var carbs = await AddCarbsAsync(24, OtherPump);
+        await ReloadAsync();
+
+        await _service.CreateTreatmentsAsync([Invalid(Dose("Carb Correction", OtherPump), MongoObjectId.FromGuid(carbs))]);
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, 0);
+    }
+
     /// <summary>Only the carbs go, so clients keep the bolus under the id they hold the meal under.</summary>
     [Fact]
     public async Task Carbs_taken_back_by_their_own_id_leave_the_bolus_of_their_meal()

@@ -52,17 +52,13 @@ export function platformModule(name: string): PlatformModule | undefined {
   return BY_NAME.get(name);
 }
 
-/** The name a user knows the chat platform by, from its adapter name. */
-export function platformName(name: string): string {
-  return platformModule(name)?.displayName ?? name.charAt(0).toUpperCase() + name.slice(1);
-}
-
 /**
- * Where a user picks the default of their linked accounts on `name`, or null where there is no such
- * page.
+ * Where a user picks the default of their linked accounts on `name`, as the end of a sentence, or
+ * null on a platform that takes no commands and so links no accounts.
  */
 export function defaultLinkSetting(name: string): string | null {
-  return platformModule(name)?.defaultLinkSetting ?? null;
+  const commands = platformModule(name)?.commands ?? "none";
+  return commands === "none" ? null : "set a default in Settings → Integrations → Chat accounts";
 }
 
 /** The platform an alert channel type is delivered on, and how it is addressed there. */

@@ -1,6 +1,7 @@
 import { NocturneWhatsAppAdapter } from "../adapters/nocturne-whatsapp.js";
 import type { AlertTemplate } from "../whatsapp/alert-template.js";
 import { createLogger } from "../lib/logger.js";
+import { PLATFORM_DISPLAY_NAMES } from "./display-names.js";
 import type { PlatformCredentials, PlatformModule } from "./platform.js";
 
 const logger = createLogger();
@@ -32,7 +33,7 @@ function setting(name: string, stored: string | undefined, envVar: string): stri
 
 export const whatsapp = {
   name: "whatsapp",
-  displayName: "WhatsApp",
+  displayName: PLATFORM_DISPLAY_NAMES.whatsapp,
   // Every WhatsApp thread is a direct message, so a reply to a typed command reaches only the user.
   commands: "typed",
   // Meta verifies the callback URL with a GET.

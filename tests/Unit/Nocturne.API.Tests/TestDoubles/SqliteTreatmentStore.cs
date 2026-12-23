@@ -40,9 +40,9 @@ internal sealed class SqliteTreatmentStore : IDisposable
         Publisher = new TreatmentPublisher(
             Mock.Of<ITreatmentService>(),
             TestLegacyRepositories.Of(
-                boluses: new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance),
-                carbIntakes: new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance),
-                bgChecks: new BGCheckRepository(contexts, linker, audit, NullLogger<BGCheckRepository>.Instance),
+                boluses: new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance, Changes),
+                carbIntakes: new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance, Changes),
+                bgChecks: new BGCheckRepository(contexts, linker, audit, NullLogger<BGCheckRepository>.Instance, Changes),
                 tempBasals: TempBasals),
             Mock.Of<IBasalInjectionRepository>(),
             Mock.Of<IPatientInsulinRepository>(),

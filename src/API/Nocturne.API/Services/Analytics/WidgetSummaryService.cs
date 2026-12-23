@@ -266,6 +266,7 @@ public class WidgetSummaryService : IWidgetSummaryService
             Delta = entry.Delta,
             Mills = entry.Mills,
             Noise = entry.Noise,
+            OutsideSensorRange = SensorGlucoseWireFields.ParseRangeSide(entry.OutsideSensorRange),
         };
     }
 

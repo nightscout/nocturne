@@ -2,7 +2,8 @@ import type { ActionEvent, SlashCommandEvent } from "chat";
 import { getUnscopedApi, runWithResolvedLink, type ResolvedLink } from "./request-context.js";
 import { decodeActionValue, encodeTenantKey } from "./action-value.js";
 import type { DirectoryCandidate } from "../types.js";
-import { defaultLinkSetting, platformName } from "../platforms/registry.js";
+import { platformName } from "../platforms/display-names.js";
+import { defaultLinkSetting } from "../platforms/registry.js";
 
 interface LinkResolutionInput {
   platform: string;
@@ -72,7 +73,7 @@ interface LinkResolutionInput {
  *   //   User has "home" and "work", neither set as default. They run `/bg`.
  *   //   Ephemeral: "You have multiple linked Nocturne accounts: `home` (Home),
  *   //   `work` (Work). Use `/bg <label>` to pick one, or set a default in
- *   //   Settings → Integrations → Discord."
+ *   //   Settings → Integrations → Chat accounts."
  *
  * @example
  *   // Multi + label not found:

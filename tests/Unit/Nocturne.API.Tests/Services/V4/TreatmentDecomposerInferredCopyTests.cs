@@ -129,4 +129,46 @@ public class TreatmentDecomposerInferredCopyTests : IDisposable
         (await LiveAsync()).Should().Equal(inferred.Id);
         _reactions.Should().Equal(("deleted", entry), ("replayed", inferred.Id));
     }
+
+    /// <summary>
+    /// One upload that turns two entries into notes: the change Nocturne only inferred beside the entry still
+    /// happened, and the one another source recorded is gone with every copy.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EditingTwoTreatmentsIntoNotesAtOnce_DecidesEachChangeByItsOwnCopies(bool recordedFirst)
+    {
+        const string otherLegacyId = "6500000000000000000000c2";
+        var inferredDay = recordedFirst ? 1 : 0;
+        var recordedDay = 1 - inferredDay;
+        V4Models.DeviceEvent Copy(int day, string source, bool inferred) => new()
+        {
+            Timestamp = InferredAt.AddDays(day),
+            EventType = DeviceEventType.ReservoirChange,
+            DataSource = source,
+            SyncIdentifier = $"{source}-{day}",
+            IsInferred = inferred,
+            LatestPossibleMills = inferred ? InferredAt.AddDays(day).AddMinutes(40).ToMills() : null,
+        };
+        Treatment Upload(string id, int day, string eventType) => new()
+        {
+            Id = id,
+            EventType = eventType,
+            Notes = eventType == "Note" ? "not a change after all" : null,
+            Mills = InferredAt.AddDays(day).AddMinutes(20).ToMills(),
+            EnteredBy = "careportal",
+        };
+        var kept = await _events.CreateAsync(Copy(inferredDay, DataSources.CareLinkConnector, inferred: true), WriteOrigin.Backfill);
+        await _events.CreateAsync(Copy(recordedDay, DataSources.CareLinkConnector, inferred: true), WriteOrigin.Backfill);
+        await _events.CreateAsync(Copy(recordedDay, DataSources.GlookoConnector, inferred: false), WriteOrigin.Backfill);
+        await _decomposer.DecomposeBatchAsync(
+            [Upload(LegacyId, 0, "Insulin Change"), Upload(otherLegacyId, 1, "Insulin Change")], WriteOrigin.Live);
+        _reactions.Clear();
+
+        await _decomposer.DecomposeBatchAsync([Upload(LegacyId, 0, "Note"), Upload(otherLegacyId, 1, "Note")], WriteOrigin.Live);
+
+        (await _context.DeviceEvents.AsNoTracking().Select(e => e.Id).ToListAsync()).Should().Equal(kept.Id);
+        _reactions.Where(r => r.Reaction == "replayed").Should().Equal(("replayed", kept.Id));
+    }
 }

@@ -114,7 +114,30 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                             held.Add(id);
                         return copies.Count > 0 || mayHold;
                     },
-                    cancellationToken);
+                    cancellationToken,
+                    async (ids, ct) =>
+                    {
+                        var hex = missing.Where(s => ids.Contains(s.LegacyId) && MongoObjectId.IsObjectIdAnyCase(s.LegacyId)).ToList();
+                        var asked = hex.Where(s => !LookedUpRecently(NotCompared(s.LegacyId), now)).ToList();
+                        if (recent is null || asked.Count == 0)
+                            return hex.Where(s => !asked.Contains(s)).Select(s => s.LegacyId);
+
+                        try
+                        {
+                            return await HidesAnyOfAsync<Treatment>(
+                                "treatments", [.. asked.Select(s => NotCompared(s.LegacyId))], Nearest(recent.ServedObjectIds, asked.Select(s => s.At)), ct)
+                                ? hex.Select(s => s.LegacyId)
+                                : hex.Except(asked).Select(s => s.LegacyId);
+                        }
+                        catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct))
+                        {
+                            // Not shown gone. The ends of the other spans, read already, must still be published.
+                            _logger.LogWarning(ex,
+                                "[{ConnectorSource}] Comparing the ids of open overrides and temporary targets failed; keeping those not found",
+                                ConnectorSource);
+                            return hex.Select(s => s.LegacyId);
+                        }
+                    });
                 if (confirmed is null)
                     return new PagedCrawlOutcome(0, true);
 

@@ -37,8 +37,14 @@ describe("parseChatAlertDispatch", () => {
     expect(parsed?.payload.alertType).toBeUndefined();
   });
 
-  it("reads what the recipient may change", () => {
-    const recipient = { canSetTherapy: true, canChangeRule: true, hasFullAccess: false };
+  it("reads what the recipient may change, and who manages the profile", () => {
+    const recipient = {
+      canSetTherapy: true,
+      canChangeRule: true,
+      hasFullAccess: false,
+      profileSource: "Synced",
+      profileApp: "Loop",
+    };
 
     expect(parseChatAlertDispatch({ ...event, recipient })?.recipient).toEqual(recipient);
   });

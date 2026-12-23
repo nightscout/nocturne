@@ -23,6 +23,7 @@ export interface ChartLabels {
   basal: string;
   autoBasal: string;
   tempBasal: string;
+  extendedBolus: string;
   scheduled: string;
   scheduledBasal: string;
   suspended: string;
@@ -45,6 +46,10 @@ export interface ChartLabels {
   fluid: string;
   /** A reading the sensor marked invalid, which no statistic counts. */
   sensorError: string;
+  /** The value of a reading lower than the sensor can measure, in place of its number. */
+  belowSensorRange: string;
+  /** The value of a reading higher than the sensor can measure, in place of its number. */
+  aboveSensorRange: string;
   /** A period statistics leave out, which the chart shades. */
   excludedFromStatistics: string;
   inRange: string;

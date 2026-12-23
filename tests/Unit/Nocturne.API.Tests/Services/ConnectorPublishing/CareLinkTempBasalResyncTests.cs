@@ -82,11 +82,13 @@ public class CareLinkTempBasalResyncTests : IDisposable
     /// The temp basals as the connector publishes them: stamped with its data source and, as the
     /// publish stamp does, with the instant of this sync, which is later each time.
     /// </summary>
-    private async Task SyncAsync(params CareLinkMarker[] markers)
+    private Task SyncAsync(params CareLinkMarker[] markers) => SyncAsync(markers, TimeSpan.Zero, reconcile: true);
+
+    private async Task SyncAsync(CareLinkMarker[] markers, TimeSpan offset, bool reconcile)
     {
         _publishedAt = _publishedAt.AddMinutes(5);
         var data = new CareLinkData { MedicalDeviceFamily = "780G", Markers = [.. markers] };
-        var tempBasals = CareLinkTreatmentMapper.MapTempBasals(data, 0);
+        var tempBasals = CareLinkTreatmentMapper.MapTempBasals(data, offset.TotalMilliseconds);
         foreach (var tempBasal in tempBasals)
         {
             tempBasal.DataSource = DataSources.CareLinkConnector;
@@ -95,7 +97,7 @@ public class CareLinkTempBasalResyncTests : IDisposable
         }
 
         var published = await _publisher.PublishTempBasalsAsync(
-            tempBasals, DataSources.CareLinkConnector, WriteOrigin.Live);
+            tempBasals, DataSources.CareLinkConnector, WriteOrigin.Live, reconcile: reconcile);
         published.Should().BeTrue();
     }
 
@@ -111,6 +113,26 @@ public class CareLinkTempBasalResyncTests : IDisposable
         rows.Should().HaveCount(Window.Length);
         rows.Should().OnlyContain(t => t.DeletedAt == null);
         rows.Select(t => t.Id).Should().BeEquivalentTo(first);
+    }
+
+    /// <summary>
+    /// The second sync reads the pump's clock with another offset, so one of the stored spans lies in its range under
+    /// an id it does not carry.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public async Task A_sync_that_reads_other_times_deletes_stored_spans_only_when_it_reconciles(bool reconcile, int deleted)
+    {
+        await SyncAsync([AutoBasal("2026-06-10T11:54:39", 0.275), AutoBasal("2026-06-10T11:57:00", 0.1)]);
+
+        await SyncAsync(
+            [AutoBasal("2026-06-10T11:54:39", 0.275), AutoBasal("2026-06-10T11:57:00", 0.1)],
+            TimeSpan.FromMinutes(1), reconcile);
+
+        var rows = await _context.TempBasals.IgnoreQueryFilters().AsNoTracking().ToListAsync();
+        rows.Should().HaveCount(4);
+        rows.Count(t => t.DeletedAt != null).Should().Be(deleted);
     }
 
     [Fact]
