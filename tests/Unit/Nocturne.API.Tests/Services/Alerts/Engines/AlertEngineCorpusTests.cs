@@ -170,7 +170,9 @@ public class AlertEngineCorpusTests
             ? null
             : new AlertSupersession(
                 supersession.Supersedes.ToDictionary(r => r.Key, r => (IReadOnlyList<Guid>)r.Value),
-                supersession.Open.ToHashSet());
+                supersession.Severities,
+                supersession.Open.ToHashSet(),
+                supersession.Muted.ToHashSet());
 
     private static void AssertMatches(JsonNode actual, JsonNode expected, string scenarioName)
     {

@@ -1939,10 +1939,33 @@ an engine error.
 
 `supersedes` is declared on the higher rule, as a list of rule ids. A rule is **silent** while any
 open rule supersedes it, directly or transitively: the rule is reached from an open rule along
-`supersedes`, and the rules in between need not be open. The host never decides silence. It sends
-the data, `supersession`: every rule's stored `supersedes`, keyed by the rule that declares it, and
-`open`, the rules with an excursion open (active or in hysteresis). The engine reads a rule that no
-open rule reaches as not silent.
+`supersedes`, and the rules in between need not be open. Two kinds of open rule silence nothing:
+
+- **A less severe rule.** An open rule never silences a rule more severe than itself (`info`, then
+  `warning`, then `critical`). The severities compared are those of the open rule and the silenced
+  one; the severity of a rule in between is not read.
+- **A muted rule.** An open rule whose alert Do Not Disturb kept from being sent told nobody, so it
+  silences nothing. A rule it would have silenced then meets Do Not Disturb itself: it is sent when it
+  gets through, and muted when it does not.
+
+An open rule that is not muted still silences when it was acknowledged or snoozed, since a person
+answered it, and when it was sent before Do Not Disturb began, since a person was told. The engine
+knows no channels, so an open rule whose channels do not work silences a rule no more severe than
+itself, and so does a rule in hysteresis that was itself silent, until it resumes or closes.
+
+The host never decides silence. It sends the data, `supersession`: every rule's stored `supersedes`,
+keyed by the rule that declares it; `severities`, the severity of each rule; `open`, the rules with an
+excursion open (active or in hysteresis); and `muted`, the rules of `open` whose alert Do Not Disturb
+kept from being sent, until a re-notification sends it. A rule without an entry in `severities` is
+compared with none. The engine reads a rule that no open rule reaches as not silent. It names the open
+rule that silences: of several, the one the fewest steps away, then the most severe, then the lowest
+id (`superseded_by` in the response of `evaluate`, `tracker_process` and `tracker_act`).
+
+Validation refuses an edit that lets a rule supersede a more severe one, directly or through other
+rules, whether it changes the relation or the severity of either rule. A severity that the host sets
+itself (a tracker's threshold, a setup preset on an adopted rule) is not refused. A pair stored that way,
+or before this check existed, stays in the store, does not stop an edit that leaves it, and silences
+nothing, so the more severe alert it held silent is released by the next check.
 
 Validation keeps cycles out of the store, and the engine does not rely on it. A rule is silent only
 when an open rule reaches it and it does not reach that open rule back: the rules of one cycle (one
@@ -1982,7 +2005,8 @@ not sent twice. A `snooze_lapsed` may carry the same `supersession`: a lapse tha
 while the rule is silent is `snooze_ended` with `quiet` `superseded` and records
 `silenced_since`, so its release re-notifies; a lapse that re-notifies clears `silenced_since`.
 
-**Host.** While an alert is silent nothing is sent for it: its opening is settled without a send,
+**Host.** A release or a lapse that Do Not Disturb covers sends nothing, and mutes an alert that was
+never sent. While an alert is silent nothing is sent for it: its opening is settled without a send,
 a lapse ends quietly, its pending deliveries expire and its alarm clears. It stays in the active
 lists, marked silent. A host runs the `supersession` action for each open excursion of a rule that
 another rule supersedes, and for each that is silent, whenever the open set may have changed or a
@@ -1996,6 +2020,11 @@ stop the send. A lapse's `renotify` likewise ends the snooze only while the excu
 `silenced_since` the lapse read, absent included: a lapse that a silence overtook sends nothing and
 leaves the snooze lapsed for the next resume to decide.
 
+The alarm's timeline records a silence and its end, each in the write that stores the change:
+`superseded` at `silenced_since`, with the name that the rule the engine named had then, and
+`supersession_ended` when a release or a lapse that re-notifies clears the silence. A close ends the
+alarm and records no end of its silence.
+
 A check reads the open set and then writes, so a silence it stores can land after the higher rule
 closed, when that close's own check has already run. The next sweep releases it: such an alert stays
 silent for at most one sweep interval (30 seconds) after the rule that silenced it closed.
@@ -2004,7 +2033,8 @@ Silence covers the whole lower rule even when it has channels the higher lacks. 
 and snooze do not carry from the higher excursion to the lower one; acknowledge-all covers both.
 
 Preset linking runs each time a rule is created from a preset, and links by the stored `preset`
-marker of the tenant's rules, even when the user has edited such a rule or removed its link since.
+marker of the tenant's rules, even when the user has edited such a rule or removed its link since. It
+leaves out a link that would let a rule supersede a more severe one.
 
 #### 6.5.7 `renotify` and escalation
 
@@ -2521,7 +2551,8 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
   excursion opens and leaves it when the excursion closes, by hysteresis or auto-resolve, so a
   parent's change is visible to rules later in the order at the same instant. The open set of
   §6.5.6 follows the same openings and closes, with the relation read from each rule's
-  `supersedes`.
+  `supersedes` and its `severity`. An excursion whose opening was `suppressed_by_dnd` is muted
+  until it closes, since replay reports no re-notification that would send it.
 - **Each evaluation** is §7 steps 1 to 6, so a clear margin (§3) is read open or closed from the
   replayed tracker, as live reads it from the stored one. A rule whose body cannot be evaluated (§1.4), or whose
   `condition_params` is not a payload, is **skipped**: no leaf log, no tracker call. Its
