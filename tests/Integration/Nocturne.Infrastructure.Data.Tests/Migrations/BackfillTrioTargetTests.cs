@@ -14,7 +14,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 /// </summary>
 public class BackfillTrioTargetFixture : IAsyncLifetime
 {
-    private const string PriorMigration = "20261223183947_AddSleepAndDeviceStatusUpstreamFingerprints";
+    private const string PriorMigration = "20261223191059_ClearUploaderNameSourceOnImportedStateSpans";
     private const string Migration = "20261223212212_BackfillTrioTarget";
 
     private const string Earlier = "2026-12-01T12:00:00.000Z";
