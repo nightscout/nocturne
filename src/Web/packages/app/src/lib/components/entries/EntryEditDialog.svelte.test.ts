@@ -190,6 +190,22 @@ describe("EntryEditDialog saves", () => {
       expect(await savedTimes(kinds)).toEqual([at, later, later, later, later, later]);
     });
 
+    it("leaves a record at its own time when its section is removed and added again", async () => {
+      const [entry, carbs] = stored;
+      await render(EntryEditDialog, {
+        open: true,
+        entry,
+        correlatedRecords: [carbs],
+        onClose: () => {},
+      });
+
+      await page.getByRole("button", { name: /^Remove carbs/i }).click();
+      await page.getByRole("button", { name: /^(Add )?carbs/i }).click();
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      expect(await savedTimes(["bolus", "carbs"])).toEqual([at, later]);
+    });
+
     it("keeps the distance between them when the time is changed", async () => {
       const [bolus, carbs] = stored;
       await render(EntryEditDialog, {

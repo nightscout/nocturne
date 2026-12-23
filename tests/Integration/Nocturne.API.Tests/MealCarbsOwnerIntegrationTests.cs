@@ -183,6 +183,137 @@ public class MealCarbsOwnerIntegrationTests(ApiIntegrationTestFixture fixture, I
         (await ShownCarbsAsync()).Should().HaveCount(left);
     }
 
+    /// <summary>Loops dose from a served food log, so an edit of it takes it out of what they read (<c>FoodLogCarbHolds</c>).</summary>
+    [Theory]
+    [InlineData("post", false)]
+    [InlineData("put", false)]
+    [InlineData("put", true)]
+    public async Task An_edit_of_a_meal_whose_carbs_are_a_served_food_log_holds_the_food_log(string edit, bool byLegacyId)
+    {
+        var bolus = await UploadBolusAsync(AuthenticatedClient);
+        await StoreCarbsAsync(bolus, NoGrant);
+        var log = Guid.CreateVersion7();
+        await ExecuteAsync(
+            "UPDATE carb_intakes SET data_source = @source, sync_identifier = @live, fat_grams = 10 WHERE tenant_id = @key",
+            Fixture.TenantId, ("source", DataSources.GoogleHealthConnector), ("live", FoodLogCarbs.Live(log)));
+        var treatment = Bolus(byLegacyId ? bolus : await ServedIdAsync(), carbs: 55);
+
+        await SendAsync(
+            AuthenticatedClient, edit == "put" ? HttpMethod.Put : HttpMethod.Post, "/api/v1/treatments",
+            edit == "put" ? treatment : new JsonArray(treatment));
+
+        (await ColumnAsync<string>(
+                "SELECT sync_identifier || '|' || carbs || '|' || fat_grams FROM carb_intakes WHERE tenant_id = @key AND deleted_at IS NULL",
+                Fixture.TenantId))
+            .Should().Equal($"{FoodLogCarbs.Held(log)}|55|10");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_put_that_leaves_only_the_carbs_of_a_meal_answers_them(bool byCarbsId)
+    {
+        var bolus = await UploadBolusAsync(AuthenticatedClient);
+        var carbsKey = NewLegacyId();
+        await StoreCarbsAsync(bolus, AnotherGrant, carbsKey);
+        await ExecuteAsync("UPDATE boluses SET legacy_id = NULL WHERE legacy_id = @key", bolus);
+        var edited = Bolus(byCarbsId ? carbsKey : await ServedIdAsync(), carbs: 40);
+        edited["eventType"] = "Carb Correction";
+        edited.Remove("insulin");
+
+        await SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/treatments", edited);
+
+        (await ShownCarbsAsync()).Select(c => (c.Carbs, c.LegacyId)).Should().Equal((40.0, carbsKey));
+    }
+
+    /// <summary>An edit names the meal as it is served, carbs included, so what it leaves out is removed.</summary>
+    [Theory]
+    [InlineData("put", "")]
+    [InlineData("put", "own")]
+    [InlineData("patch", "")]
+    [InlineData("patch", "own")]
+    public async Task An_edit_that_leaves_out_the_carbs_of_another_writer_removes_them(string edit, string key)
+    {
+        var bolus = await UploadBolusAsync(AuthenticatedClient);
+        await StoreCarbsAsync(bolus, AnotherGrant, key.Length == 0 ? null : NewLegacyId());
+        var served = await ServedIdAsync();
+
+        if (edit == "put")
+            await SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/treatments", Bolus(served));
+        else
+            await SendAsync(AuthenticatedClient, HttpMethod.Patch, $"/api/v3/treatments/{served}", new JsonObject { ["carbs"] = 0 });
+
+        (await ShownCarbsAsync()).Should().BeEmpty();
+        (await LiveBolusesAsync(bolus)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Carbs_the_meal_lost_before_it_was_taken_back_are_not_its_own_beside_those_that_stayed()
+    {
+        var bolus = await UploadBolusAsync(AuthenticatedClient, carbs: 30);
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus));
+        (await ShownCarbsAsync()).Should().BeEmpty();
+        await StoreCarbsAsync(bolus, AnotherGrant);
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, isValid: false));
+
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, carbs: 30));
+
+        (await ShownCarbsAsync()).Should().ContainSingle();
+    }
+
+    /// <summary>Reads serve a meal at the time of its bolus, so a bolus that moved is not served with the carbs that stayed.</summary>
+    [Fact]
+    public async Task A_bolus_sent_again_at_another_time_leaves_the_carbs_that_stayed_at_theirs()
+    {
+        var bolus = await UploadBolusAsync(AuthenticatedClient);
+        await StoreCarbsAsync(bolus, AnotherGrant);
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, isValid: false));
+
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, at: _at.AddMinutes(60)));
+
+        var carbs = (await ServedAsync()).Where(t => t!["carbs"] is JsonValue v && v.GetValue<double>() > 0)
+            .Should().ContainSingle().Subject!;
+        carbs["created_at"]!.GetValue<string>().Should().StartWith(Iso(_at)[..16]);
+    }
+
+    /// <summary>A client that posted the carbs keeps the id it was answered, which names them and not the meal they joined.</summary>
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("own", false)]
+    [InlineData("", true)]
+    [InlineData("own", true)]
+    public async Task Carbs_taken_back_by_the_id_of_their_record_leave_the_bolus(string key, bool besideTheMeal)
+    {
+        var bolus = await UploadBolusAsync(AuthenticatedClient);
+        await StoreCarbsAsync(bolus, AnotherGrant, key.Length == 0 ? null : NewLegacyId());
+        var carbsId = (await ShownCarbsAsync()).Should().ContainSingle().Subject.Id.ToString("N")[..24];
+        var invalid = new JsonObject
+        {
+            ["_id"] = carbsId, ["eventType"] = "Carb Correction", ["carbs"] = 30, ["created_at"] = Iso(_at), ["isValid"] = false,
+        };
+
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", besideTheMeal ? [Bolus(bolus, carbs: 30), invalid] : [invalid]);
+
+        (await LiveBolusesAsync(bolus)).Should().Be(1);
+        (await ShownCarbsAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_bolus_taken_back_leaves_the_carbs_under_the_id_of_another_bolus_of_its_group()
+    {
+        var bolus = await UploadBolusAsync(AuthenticatedClient);
+        var other = await UploadBolusAsync(AuthenticatedClient);
+        await ExecuteAsync(
+            "UPDATE boluses SET correlation_id = (SELECT correlation_id FROM boluses WHERE legacy_id = @key) WHERE legacy_id = @other",
+            bolus, ("other", other));
+        await StoreCarbsAsync(bolus, Sender, key: other);
+
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, isValid: false));
+
+        (await ShownCarbsAsync()).Should().ContainSingle();
+        (await LiveBolusesAsync(other)).Should().Be(1);
+    }
+
     [Fact]
     public async Task A_meal_edited_to_carbs_alone_is_served_under_the_id_it_was_edited_by()
     {

@@ -152,6 +152,10 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// <see cref="DecomposedTreatmentTables.All"/> deletes the boluses before the carbs, so carbs deleted with their bolus
+    /// are deleted no earlier, and carbs the meal had lost before are.
+    /// </remarks>
     public async Task<IReadOnlyDictionary<string, DeletedBolusGroup>> GetDeletedGroupsWithCarbsAsync(
         IReadOnlyCollection<string> ids, CancellationToken ct = default)
     {
@@ -165,8 +169,12 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
             var forms = LegacyIdCase.LookupForms(chunk);
             var ranges = chunk.Select(id => (Id: id, Range: OwnIdRange(id))).Where(r => r.Range is not null)
                 .ToDictionary(r => r.Id, r => r.Range!.Value, StringComparer.Ordinal);
+            // Repeated to a fixed number, so the statement has one shape with own ids and one without.
+            var own = ranges.Values.ToList();
+            if (own.Count > 0)
+                own.AddRange(Enumerable.Repeat(own[^1], LegacyWireIdLookups.IdsPerStatement - own.Count));
             List<Expression<Func<BolusEntity, bool>>> matches = [e => e.LegacyId != null && forms.Contains(e.LegacyId)];
-            foreach (var (low, high) in ranges.Values)
+            foreach (var (low, high) in own)
                 matches.Add(e => e.Id >= low && e.Id <= high);
 
             var deleted = await ctx.WriteWithHistoryClampLiftedAsync(
@@ -180,8 +188,9 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
                         e.Id,
                         e.LegacyId,
                         CorrelationId = e.CorrelationId!.Value,
+                        e.Timestamp,
                         CarbsDeleted = ctx.CarbIntakes.IncludingDeleted().Any(c => c.CorrelationId == e.CorrelationId
-                            && c.DeletedAt != null && !EF.Property<bool>(c, NocturneDbContext.DeletedByUserProperty)),
+                            && c.DeletedAt >= e.DeletedAt && !EF.Property<bool>(c, NocturneDbContext.DeletedByUserProperty)),
                     })
                     .ToListAsync(token),
                 ct);
@@ -190,8 +199,8 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
                 foreach (var id in chunk)
                 {
                     if (LegacyIdCase.Stored(id) == LegacyIdCase.Stored(bolus.LegacyId)
-                        || (ranges.TryGetValue(id, out var own) && bolus.Id.CompareTo(own.Low) >= 0 && bolus.Id.CompareTo(own.High) <= 0))
-                        groups[id] = new DeletedBolusGroup(bolus.CorrelationId, bolus.CarbsDeleted);
+                        || (ranges.TryGetValue(id, out var range) && bolus.Id.CompareTo(range.Low) >= 0 && bolus.Id.CompareTo(range.High) <= 0))
+                        groups[id] = new DeletedBolusGroup(bolus.CorrelationId, bolus.Timestamp, bolus.CarbsDeleted);
                 }
             }
         }
@@ -202,6 +211,6 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
     /// <summary>The row ids <paramref name="id"/> names when it is one, or the prefix of one that reads serve.</summary>
     private static (Guid Low, Guid High)? OwnIdRange(string id) =>
         Guid.TryParse(id, out var own) ? (own, own)
-        : MongoObjectId.TryGetGuidPrefixRange(id, out var low, out var high) ? (low, high)
+        : MongoObjectId.IsGuidPrefixShaped(id) && MongoObjectId.TryGetGuidPrefixRange(id, out var low, out var high) ? (low, high)
         : null;
 }

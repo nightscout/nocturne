@@ -118,10 +118,9 @@ public interface IBolusRepository
 public sealed record StoredGroupBolus(Guid Id, Guid CorrelationId, string? LegacyId, string? DataSource, Guid? WriterGrantId);
 
 /// <summary>
-/// The group a deleted bolus was in, and whether carbs of that group were deleted by the system too, as those that go
-/// with their bolus are.
+/// The group a deleted bolus was in, when it was given, and whether the system deleted carbs of that group with it.
 /// </summary>
-public sealed record DeletedBolusGroup(Guid CorrelationId, bool CarbsDeleted);
+public sealed record DeletedBolusGroup(Guid CorrelationId, DateTime Timestamp, bool CarbsDeleted);
 
 /// <summary>
 /// The correlation id a stored bolus holds, and whether the caller's history clamp hides the bolus. The

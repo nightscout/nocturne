@@ -25,8 +25,9 @@ internal static class MealCarbsOwnership
 
     /// <summary>
     /// Whether an upload under <paramref name="grant"/> takes out <paramref name="carbs"/> with the bolus they are served
-    /// with: <paramref name="ofBolusWriter"/> says whether they are <see cref="AreOfTheWriterOf"/> it.
+    /// with: <paramref name="ofBolusWriter"/> says whether they are <see cref="AreOfTheWriterOf"/> it, which decides when
+    /// the caller or the carbs name no grant.
     /// </summary>
     public static bool GoWithTheirBolus(this StoredCarbIntake carbs, Guid? grant, bool ofBolusWriter) =>
-        carbs.WriterGrantId is null ? ofBolusWriter : carbs.WasWrittenBy(grant);
+        grant is null || carbs.WriterGrantId is null ? ofBolusWriter : carbs.WasWrittenBy(grant);
 }
