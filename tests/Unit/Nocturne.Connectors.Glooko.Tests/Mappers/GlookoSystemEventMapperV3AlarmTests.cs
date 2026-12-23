@@ -82,6 +82,18 @@ public class GlookoSystemEventMapperV3AlarmTests
         events.Single(e => e.Code == "Low Battery").EventType.Should().Be(SystemEventType.Warning);
     }
 
+    [Theory]
+    [InlineData("Cartridge Empty", SystemEventType.Alarm)]
+    [InlineData("Low Reservoir", SystemEventType.Warning)]
+    [InlineData("Battery depleted", SystemEventType.Warning)]
+    [InlineData("Pump paired", SystemEventType.Info)]
+    public void Transform_WithoutSeverity_AnEmptyOrLowPumpIsNotJustInformation(string name, SystemEventType expected)
+    {
+        var events = _mapper.TransformV3ToSystemEvents(Response(Alarm(name, severity: null)));
+
+        events.Should().ContainSingle().Which.EventType.Should().Be(expected);
+    }
+
     [Fact]
     public void Transform_FallsBackToLegacyFields_WhenNameAbsent()
     {

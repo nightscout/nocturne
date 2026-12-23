@@ -45,6 +45,26 @@ public class GlookoV2FoodMappingTests
     }
 
     [Theory]
+    [InlineData(150.0, 1.0, 150)]
+    [InlineData(2.0, 3.0, 6)]
+    [InlineData(null, 3.0, 3)]
+    [InlineData(2.0, null, 2)]
+    [InlineData(0.0, 1.0, 1)]
+    public void The_servings_eaten_are_the_serving_size_times_the_number_of_servings(double? size, double? number, double expected)
+    {
+        var batch = new GlookoBatchData
+        {
+            Foods = [new GlookoFood
+            {
+                Guid = "food-1", Name = "Toast", Timestamp = "2026-04-28T10:00:00Z", Carbs = 20,
+                ServingQuantity = size, NumberOfServings = number,
+            }],
+        };
+
+        Mapper().MapFoodsToConnectorEntries(batch).Single().Entry.Servings.Should().Be((decimal)expected);
+    }
+
+    [Theory]
     [InlineData(true, 20, 30)]
     [InlineData(false, 0, 0)]
     [InlineData(false, -1, -2)]

@@ -1,0 +1,249 @@
+using System.Collections;
+using System.Globalization;
+using System.Net;
+using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using Moq;
+using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Glooko.Configurations;
+using Nocturne.Connectors.Glooko.Services;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Contracts.Timezones;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.Timezones;
+using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Connectors;
+using Xunit;
+
+namespace Nocturne.Connectors.Glooko.Tests.Services;
+
+/// <summary>
+/// One Glooko account answered from literal JSON, and every record a sync of it publishes. Like Glooko, it serves
+/// only the graph series and the window a request asks for, and nothing to a cursor that is past its last record.
+/// </summary>
+internal sealed class GlookoAccount
+{
+    public const string Users = "/api/v3/session/users";
+    public const string Graph = "/api/v3/graph/data";
+    public const string Histories = "/api/v3/users/summary/histories";
+    public const string Settings = "/api/v3/devices_and_settings";
+
+    /// <summary>The guid a page ends at. A cursor that holds it has no more records to read.</summary>
+    public const string LastGuid = "last";
+
+    private const string NoRecords = """{"lastPage":true}""";
+
+    public static readonly DateTime Now = new(2026, 7, 21, 6, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime UploadedAt = Now.AddHours(-2);
+
+    private readonly GlookoConnectorService _service;
+
+    /// <summary>Accounts on both sides of UTC, one in daylight saving time and one on a half hour.</summary>
+    public static TheoryData<string, int> Zones => new()
+    {
+        { "Australia/Brisbane", 600 },
+        { "Asia/Kolkata", 330 },
+        { "America/New_York", -240 },
+    };
+
+    public GlookoAccount()
+    {
+        var timeline = new Mock<ITimezoneTimelineService>();
+        timeline.Setup(t => t.GetTimelineAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => [.. History]);
+        timeline.Setup(t => t.EnsureOriginAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string zone, CancellationToken _) =>
+            {
+                if (History.Count > 0)
+                    return false;
+                History.Add(From(zone, DateTime.MinValue));
+                return true;
+            });
+
+        DeviceClock.Setup(c => c.GetObservationsAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => ClockEvidenceStored ? [new DeviceClockObservation()] : []);
+        DeviceClock.Setup(c => c.RecordObservationsAsync(
+                It.IsAny<string>(), It.IsAny<IReadOnlyList<DeviceClockObservation>>(), It.IsAny<double?>(),
+                It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, IReadOnlyList<DeviceClockObservation> seen, double? offset, bool _, CancellationToken _) =>
+            {
+                Observations.AddRange(seen);
+                ExpectedOffset = offset;
+                return Measured;
+            });
+
+        var settings = new Mock<ITherapySettingsResolver>();
+        settings.Setup(s => s.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => ProfileZone);
+
+        var publisher = new Mock<IConnectorPublisher>();
+        publisher.SetupGet(p => p.IsAvailable).Returns(true);
+        publisher.SetupGet(p => p.State).Returns(State);
+        publisher.SetupGet(p => p.Glucose).Returns(Capture.Of<IGlucosePublisher>(this));
+        publisher.SetupGet(p => p.Treatments).Returns(Capture.Of<ITreatmentPublisher>(this));
+        publisher.SetupGet(p => p.Device).Returns(Capture.Of<IDevicePublisher>(this));
+        publisher.SetupGet(p => p.Metadata).Returns(Capture.Of<IMetadataPublisher>(this));
+
+        _service = new GlookoConnectorService(
+            new HttpClient(new FakeHttpHandler(Answer)),
+            new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
+            NullLogger<GlookoConnectorService>.Instance,
+            Mock.Of<IRetryDelayStrategy>(),
+            new StaticGlookoTokenProvider(Clock),
+            Clock,
+            publisher.Object,
+            timezoneTimelineService: timeline.Object,
+            deviceClockService: DeviceClock.Object,
+            endpointPause: TimeSpan.Zero,
+            therapySettings: settings.Object);
+    }
+
+    /// <summary>What Glooko answers, by path. A path that is missing holds no records.</summary>
+    public Dictionary<string, string> Answers { get; init; } = [];
+
+    /// <summary>The paths that answer with an error.</summary>
+    public Dictionary<string, HttpStatusCode> Fails { get; } = [];
+
+    public List<TimezoneTimelineEntry> History { get; init; } = [];
+    public string? ProfileZone { get; set; }
+    public IReadOnlyList<DeviceClockSegment> Measured { get; init; } = [];
+    public bool ClockEvidenceStored { get; init; } = true;
+    public Mock<IDeviceClockService> DeviceClock { get; } = new();
+    public List<DeviceClockObservation> Observations { get; } = [];
+    public double? ExpectedOffset { get; private set; }
+    public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(Now));
+    public InMemoryConnectorStateStore State { get; } = new();
+    public List<Uri> Requests { get; } = [];
+
+    /// <summary>Whether the store refuses a batch of records.</summary>
+    public Func<IReadOnlyList<object>, bool> Refuses { get; set; } = _ => false;
+
+    public List<(object Record, WriteOrigin? Origin)> Published { get; } = [];
+    public List<object> Moved { get; } = [];
+
+    public GlookoConnectorConfiguration Config { get; } = new()
+    {
+        ConnectSource = ConnectSource.Glooko,
+        Email = "user@example.com",
+        Password = "secret",
+        Server = "eu",
+        V3IncludeCgmBackfill = true,
+    };
+
+    public IReadOnlyList<T> Of<T>() => [.. Published.Select(p => p.Record).OfType<T>()];
+
+    public static TimezoneTimelineEntry From(string zone, DateTime at) => new() { Timezone = zone, EffectiveFrom = at };
+
+    /// <summary>The Unix seconds Glooko sends for a wall-clock time of 20 July 2026: the wall clock stamped as UTC.</summary>
+    public static long X(string wall) => new DateTimeOffset(Wall(wall)).ToUnixTimeSeconds();
+
+    /// <summary>The instant a wall-clock time of 20 July 2026 names, in an account that many minutes east of UTC.</summary>
+    public static DateTime Utc(string wall, int offsetMinutes) => Wall(wall).AddMinutes(-offsetMinutes);
+
+    private static DateTime Wall(string wall) => Instant("2026-07-20T" + wall + ":00Z");
+
+    private static DateTime Instant(string at) =>
+        DateTime.Parse(at, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
+
+    /// <summary>A scheduled run of every type, or of <paramref name="types"/>, that reaches back two days.</summary>
+    public Task<SyncResult> SyncAsync(params SyncDataType[] types) =>
+        SyncAsync(new SyncRequest { From = Now.AddDays(-2), DataTypes = [.. types] });
+
+    public Task<SyncResult> SyncAsync(SyncRequest request) =>
+        _service.SyncDataAsync(request, Config, CancellationToken.None);
+
+    /// <summary>One query value of each request to <paramref name="path"/>; null for a request without it.</summary>
+    public IReadOnlyList<string?> Asked(string path, string key) =>
+        [.. Requests.Where(uri => uri.AbsolutePath == path).Select(uri => Query(uri)[key].FirstOrDefault())];
+
+    private static ILookup<string, string> Query(Uri uri) =>
+        uri.Query.TrimStart('?').Split('&').Select(pair => pair.Split('=', 2))
+            .ToLookup(pair => Uri.UnescapeDataString(pair[0]), pair => Uri.UnescapeDataString(pair[^1]));
+
+    private HttpResponseMessage Answer(HttpRequestMessage request)
+    {
+        var uri = request.RequestUri!;
+        Requests.Add(uri);
+        if (Fails.TryGetValue(uri.AbsolutePath, out var status))
+            return FakeHttpHandler.Status(status);
+
+        var query = Query(uri);
+        if (!Answers.TryGetValue(uri.AbsolutePath, out var json)
+            || (query["lastUpdatedAt"].FirstOrDefault() is { } cursor && Instant(cursor) > UploadedAt)
+            || query["lastGuid"].Contains(LastGuid))
+            return FakeHttpHandler.Json(NoRecords);
+
+        return FakeHttpHandler.Json(uri.AbsolutePath switch
+        {
+            Graph => InWindow(json, "series", query, (points, name) => query["series[]"].Contains(name), point => point["x"]!.GetValue<long>()),
+            Histories => InWindow(json, null, query, (_, _) => true,
+                entry => new DateTimeOffset(Instant(entry["item"]!["timestamp"]!.GetValue<string>())).ToUnixTimeSeconds()),
+            _ => json,
+        });
+    }
+
+    private static string InWindow(
+        string json, string? envelope, ILookup<string, string> query, Func<JsonArray, string, bool> asked, Func<JsonNode, long> at)
+    {
+        var from = new DateTimeOffset(Instant(query["startDate"].First())).ToUnixTimeSeconds();
+        var to = new DateTimeOffset(Instant(query["endDate"].First())).ToUnixTimeSeconds();
+        var root = JsonNode.Parse(json)!.AsObject();
+        var lists = envelope is null ? root : root[envelope]!.AsObject();
+        foreach (var (name, records) in lists.ToList())
+        {
+            if (!asked(records!.AsArray(), name))
+                lists.Remove(name);
+            else
+                lists[name] = new JsonArray([.. records.AsArray().Where(r => at(r!) >= from && at(r!) <= to).Select(r => r!.DeepClone())]);
+        }
+
+        return root.ToJsonString();
+    }
+
+    /// <summary>A publisher that keeps every record it is given and answers that the store took it.</summary>
+    public class Capture : DispatchProxy
+    {
+        private GlookoAccount _account = null!;
+
+        public static T Of<T>(GlookoAccount account) where T : class
+        {
+            var proxy = Create<T, Capture>();
+            ((Capture)(object)proxy)._account = account;
+            return proxy;
+        }
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            var returned = method!.ReturnType;
+            var records = args?.FirstOrDefault() is IEnumerable given and not string ? given.Cast<object>().ToList() : null;
+            if (returned == typeof(Task<bool>) && records is not null)
+            {
+                if (_account.Refuses(records))
+                    return Task.FromResult(false);
+                if (method.Name.StartsWith("Redate", StringComparison.Ordinal))
+                    _account.Moved.AddRange(records);
+                else
+                    Keep(records);
+                return Task.FromResult(true);
+            }
+
+            if (returned == typeof(Task<IReadOnlyList<ConnectorFoodEntry>>))
+            {
+                Keep(records!);
+                return Task.FromResult<IReadOnlyList<ConnectorFoodEntry>>([]);
+            }
+
+            var result = returned.GetGenericArguments()[0];
+            return typeof(Task).GetMethod(nameof(Task.FromResult))!.MakeGenericMethod(result)
+                .Invoke(null, [result.IsValueType ? Activator.CreateInstance(result) : null]);
+
+            void Keep(List<object> kept) => _account.Published.AddRange(
+                kept.Select(record => (record, args!.OfType<WriteOrigin>().Select(origin => (WriteOrigin?)origin).FirstOrDefault())));
+        }
+    }
+}
