@@ -59876,7 +59876,7 @@ msgstr "Introduce una fecha de inicio y otra de fin."
 #~ msgid "Sign in again to connect Nightscout."
 #~ msgstr "Vuelve a iniciar sesión para conectar Nightscout."
 
-#: src/lib/components/connectors/ManualSyncDialog.svelte
+#: src/lib/components/connectors/SyncedTotal.svelte
 msgid "# item synced"
 msgid_plural "# items synced"
 msgstr[0] "# elemento sincronizado"
@@ -67938,4 +67938,8 @@ msgstr ""
 
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 msgid "Point at the lanes, or select a time in them, to read the values."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The last sync stopped before it read the full date range. Some entries in the range can be missing. Try a later start date. For scheduled syncs, decrease Lookback days in the connector settings."
 msgstr ""
