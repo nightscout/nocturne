@@ -15,7 +15,7 @@ import { directives, extractable } from "../test-utils/wuchale-extract";
  */
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
 
-/** A token no sentence holds, such as `w-full`, `hover:flex`, `!mt-0` or `[&>svg]:size-3`. */
+/** A token seldom in a sentence, such as `w-full`, `hover:flex`, `!mt-0` or `[&>svg]:size-3`. */
 const CLASS = /^(?:[!@-]?[a-z][a-z0-9]*[-:[]|\[)[^\s,;]*[a-z0-9\])%!]$/;
 /** Tailwind classes that are also words. They count only beside a {@link CLASS}. */
 const BARE =
