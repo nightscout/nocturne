@@ -106,7 +106,12 @@
 
   const readingText = $derived(
     glucoseReadingText(
-      { value: currentBG, direction, status: faceStatus },
+      {
+        value: currentBG,
+        outsideSensorRange: glucose.outsideSensorRange,
+        direction,
+        status: faceStatus,
+      },
       faceUnits(config?.settings),
       !isStale
     )

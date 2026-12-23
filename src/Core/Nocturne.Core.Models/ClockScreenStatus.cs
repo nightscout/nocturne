@@ -44,7 +44,7 @@ public class ClockScreenStatus
     /// The least time between two heartbeats one screen writes in the same state. Under
     /// <see cref="WriteFloor"/> only the first of several screens that poll together is written, so it
     /// must then stay quiet long enough for the next polls to record the others. Just under two
-    /// minutes, so a page that polls each 30 or 60 seconds writes at two.
+    /// minutes, so a hidden page, which polls about once a minute, writes at two and not at three.
     /// </summary>
     public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(110);
 

@@ -72,7 +72,7 @@ public static class WriteBackFingerprint
     /// </summary>
     public static string Of(Entry entry)
     {
-        return Hash(
+        string?[] fields =
         [
             Text(entry.Type?.ToLowerInvariant()),
             entry.Mills.ToString(CultureInfo.InvariantCulture),
@@ -95,7 +95,12 @@ public static class WriteBackFingerprint
             Text(entry.Quality),
             Text(entry.SensorStatus),
             entry.IsValid == false ? "invalid" : null,
-        ]);
+        ];
+        // Hashed only when present, so the hash stored for any other entry stays the same.
+        if (Text(entry.OutsideSensorRange) is { } side)
+            fields = [.. fields, $"outside {side}"];
+
+        return Hash(fields);
     }
 
     /// <summary>

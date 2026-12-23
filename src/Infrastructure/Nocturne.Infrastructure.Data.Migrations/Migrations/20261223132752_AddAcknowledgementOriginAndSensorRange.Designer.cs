@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261223152402_TrackClockScreens")]
-    partial class TrackClockScreens
+    [Migration("20261223132752_AddAcknowledgementOriginAndSensorRange")]
+    partial class AddAcknowledgementOriginAndSensorRange
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -289,6 +289,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("AcknowledgedApp")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("acknowledged_app");
+
                     b.Property<DateTime?>("AcknowledgedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("acknowledged_at");
@@ -297,6 +302,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
                         .HasColumnName("acknowledged_by");
+
+                    b.Property<DateTime?>("AcknowledgementGivenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("acknowledgement_given_at");
 
                     b.Property<Guid>("AlertRuleId")
                         .HasColumnType("uuid")
@@ -1425,15 +1434,15 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_seen_at");
 
+                    b.Property<DateTime?>("LastVisibleAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_visible_at");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
                         .HasColumnName("name");
-
-                    b.Property<string>("ScreensJson")
-                        .HasColumnType("jsonb")
-                        .HasColumnName("screens");
 
                     b.Property<DateTime>("SysCreatedAt")
                         .ValueGeneratedOnAdd()
@@ -10013,10 +10022,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("double precision")
                         .HasColumnName("duration");
 
-                    b.Property<double?>("ImmediateInsulin")
-                        .HasColumnType("double precision")
-                        .HasColumnName("immediate_insulin");
-
                     b.Property<double>("Insulin")
                         .HasColumnType("double precision")
                         .HasColumnName("insulin");
@@ -12262,6 +12267,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("noise");
 
+                    b.Property<string>("OutsideSensorRange")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("outside_sensor_range");
+
                     b.Property<Guid?>("PatientDeviceId")
                         .HasColumnType("uuid")
                         .HasColumnName("patient_device_id");
@@ -12945,10 +12955,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<bool>("RateFromSchedule")
                         .HasColumnType("boolean")
                         .HasColumnName("rate_from_schedule");
-
-                    b.Property<double?>("ReportedPercent")
-                        .HasColumnType("double precision")
-                        .HasColumnName("reported_percent");
 
                     b.Property<double?>("ScheduledRate")
                         .HasColumnType("double precision")

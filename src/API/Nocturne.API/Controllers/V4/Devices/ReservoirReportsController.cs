@@ -34,6 +34,7 @@ namespace Nocturne.API.Controllers.V4.Devices;
 [Route("api/v4/reservoir/reports")]
 [Authorize]
 [Produces("application/json")]
+[SendsTreatmentsUpstream]
 public class ReservoirReportsController(
     IPumpSnapshotRepository pumpSnapshots,
     IDeviceEventRepository deviceEvents) : ControllerBase
