@@ -1,0 +1,376 @@
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using FluentAssertions;
+using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Nocturne.API.Tests.Integration;
+
+/// <summary>
+/// Which upload may take out the carbs served with a bolus. Carbs under the bolus's legacy id are the bolus's; any
+/// others are their writer's, whatever is done to the bolus. The bolus here is uploaded by one credential, and the
+/// carbs are stored in its group by the writer each test names.
+/// </summary>
+[Collection(ApiIntegrationShards.Two)]
+[Trait("Category", "Integration")]
+public class MealCarbsOwnerIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
+    : ApiIntegrationTestBase(fixture, output)
+{
+    private const string Sender = "the sender";
+    private const string AnotherGrant = "another grant";
+    private const string NoGrant = "no grant";
+    private const string Uploader = "Uploader";
+
+    private readonly DateTime _at = DateTime.UtcNow.AddHours(-2);
+
+    [Theory]
+    [InlineData(AnotherGrant, "", 1)]
+    [InlineData(AnotherGrant, "own", 1)]
+    [InlineData(NoGrant, "", 1)]
+    [InlineData(NoGrant, "own", 1)]
+    [InlineData(Sender, "", 0)]
+    [InlineData(Sender, "own", 0)]
+    public async Task A_bolus_taken_back_takes_only_the_carbs_its_sender_wrote(string writer, string key, int left)
+    {
+        foreach (var path in new[] { "/api/v1/treatments", "/api/v3/treatments/bulk", "PUT" })
+        {
+            var bolus = await UploadBolusAsync(AuthenticatedClient);
+            await StoreCarbsAsync(bolus, writer, key.Length == 0 ? null : NewLegacyId());
+
+            if (path == "PUT")
+                await SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/treatments", Bolus(bolus, isValid: false));
+            else
+                await PostAsync(AuthenticatedClient, path, Bolus(bolus, isValid: false));
+
+            (await LiveBolusesAsync(bolus)).Should().Be(0, path);
+            (await GroupCarbsAsync(bolus)).Should().HaveCount(left, path);
+        }
+    }
+
+    [Theory]
+    [InlineData(AnotherGrant, null)]
+    [InlineData(AnotherGrant, "one app")]
+    [InlineData(NoGrant, null)]
+    public async Task A_meal_taken_back_and_sent_again_counts_the_carbs_that_stayed_once(string writer, string? source)
+    {
+        var bolus = await UploadBolusAsync(AuthenticatedClient, source: source);
+        await StoreCarbsAsync(bolus, writer, source: source);
+        var stayed = (await GroupCarbsAsync(bolus)).Should().ContainSingle().Subject;
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, isValid: false, source: source));
+
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, carbs: 30, source: source));
+
+        (await ShownCarbsAsync()).Should().Equal([stayed], "the other writer's record is neither copied nor changed");
+        var served = (await ServedAsync()).Should().ContainSingle().Subject!;
+        served["eventType"]!.GetValue<string>().Should().Be("Meal Bolus");
+        served["carbs"]!.GetValue<double>().Should().Be(30);
+
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, carbs: 30, source: source));
+
+        (await ShownCarbsAsync()).Should().Equal(stayed);
+    }
+
+    [Fact]
+    public async Task A_meal_taken_back_and_sent_again_by_its_served_id_counts_the_carbs_that_stayed_once()
+    {
+        var bolus = await UploadBolusAsync(AuthenticatedClient);
+        await StoreCarbsAsync(bolus, AnotherGrant);
+        var served = await ServedIdAsync();
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(served, isValid: false));
+
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(served, carbs: 30));
+
+        (await ShownCarbsAsync()).Should().ContainSingle();
+        (await ServedAsync()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_meal_that_had_carbs_of_its_own_beside_those_that_stayed_gets_them_back()
+    {
+        var bolus = await UploadBolusAsync(AuthenticatedClient, carbs: 30);
+        await StoreCarbsAsync(bolus, AnotherGrant);
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, isValid: false));
+        (await ShownCarbsAsync()).Should().ContainSingle();
+
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, carbs: 30));
+
+        (await ShownCarbsAsync()).Select(c => c.Carbs).Should().Equal(30, 30);
+    }
+
+    [Theory]
+    [InlineData(45, 0)]
+    [InlineData(30, 10)]
+    public async Task A_meal_sent_again_with_other_carbs_than_those_that_stayed_stores_its_own(double carbs, int minutesLater)
+    {
+        var bolus = await UploadBolusAsync(AuthenticatedClient);
+        await StoreCarbsAsync(bolus, AnotherGrant);
+        var stayed = (await GroupCarbsAsync(bolus)).Should().ContainSingle().Subject;
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, isValid: false));
+
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, carbs: carbs, at: _at.AddMinutes(minutesLater)));
+
+        (await ShownCarbsAsync()).Should().HaveCount(2).And.Contain(stayed);
+    }
+
+    [Fact]
+    public async Task Equal_carbs_a_few_seconds_apart_that_were_never_in_one_meal_are_counted_as_two()
+    {
+        var other = await UploadBolusAsync(AuthenticatedClient);
+        await StoreCarbsAsync(other, AnotherGrant);
+        var bolus = NewLegacyId();
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, at: _at.AddSeconds(5)));
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, isValid: false, at: _at.AddSeconds(5)));
+
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, carbs: 30, at: _at.AddSeconds(5)));
+
+        (await ShownCarbsAsync()).Should().HaveCount(2);
+    }
+
+    [Theory]
+    [InlineData("post", AnotherGrant, 1)]
+    [InlineData("put", AnotherGrant, 1)]
+    [InlineData("patch", AnotherGrant, 1)]
+    [InlineData("post", NoGrant, 1)]
+    [InlineData("put", NoGrant, 1)]
+    [InlineData("patch", NoGrant, 1)]
+    [InlineData("post", Sender, 0)]
+    [InlineData("put", Sender, 0)]
+    [InlineData("patch", Sender, 0)]
+    public async Task An_edit_of_a_bolus_leaves_the_carbs_of_another_writer_theirs(string edit, string writer, int left)
+    {
+        var bolus = await UploadBolusAsync(AuthenticatedClient);
+        await StoreCarbsAsync(bolus, writer);
+        var served = await ServedIdAsync();
+
+        switch (edit)
+        {
+            case "post":
+                await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(served, carbs: 35));
+                break;
+            case "put":
+                await SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/treatments", Bolus(served, carbs: 35));
+                break;
+            default:
+                await SendAsync(
+                    AuthenticatedClient, HttpMethod.Patch, $"/api/v3/treatments/{served}", new JsonObject { ["carbs"] = 35 });
+                break;
+        }
+
+        var meal = (await ServedAsync()).Should().ContainSingle().Subject!;
+        meal["_id"]!.GetValue<string>().Should().Be(served, "the meal keeps its id");
+        meal["carbs"]!.GetValue<double>().Should().Be(35);
+        (await ShownCarbsAsync()).Should().ContainSingle("the edit stores no second carbs");
+
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, isValid: false));
+
+        (await LiveBolusesAsync(bolus)).Should().Be(0);
+        (await ShownCarbsAsync()).Should().HaveCount(left);
+    }
+
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public async Task A_batch_that_names_a_meal_by_two_ids_leaves_the_carbs_of_another_writer(bool invalidLast, int boluses)
+    {
+        var bolus = await UploadBolusAsync(AuthenticatedClient);
+        await StoreCarbsAsync(bolus, AnotherGrant);
+        var valid = Bolus(await ServedIdAsync(), carbs: 30);
+        var invalid = Bolus(bolus, isValid: false);
+
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", invalidLast ? [valid, invalid] : [invalid, valid]);
+
+        (await LiveBolusesAsync(bolus)).Should().Be(boluses);
+        (await ShownCarbsAsync()).Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Carbs_taken_back_by_their_own_id_leave_the_bolus_they_were_served_with(bool inOneBatch)
+    {
+        var bolus = await UploadBolusAsync(AuthenticatedClient);
+        var carbsKey = NewLegacyId();
+        await StoreCarbsAsync(bolus, AnotherGrant, carbsKey);
+        await ExecuteAsync("UPDATE boluses SET legacy_id = NULL WHERE legacy_id = @key", bolus);
+        var valid = Bolus(await ServedIdAsync(), carbs: 30);
+        var invalid = new JsonObject
+        {
+            ["_id"] = carbsKey, ["eventType"] = "Carb Correction", ["carbs"] = 30, ["created_at"] = Iso(_at), ["isValid"] = false,
+        };
+
+        if (inOneBatch)
+        {
+            await PostAsync(AuthenticatedClient, "/api/v1/treatments", valid, invalid);
+        }
+        else
+        {
+            await PostAsync(AuthenticatedClient, "/api/v1/treatments", valid);
+            await PostAsync(AuthenticatedClient, "/api/v1/treatments", invalid);
+        }
+
+        (await ColumnAsync<double>("SELECT insulin FROM boluses WHERE tenant_id = @key AND deleted_at IS NULL", Fixture.TenantId))
+            .Should().Equal(2);
+        (await ShownCarbsAsync()).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false, AnotherGrant, 1)]
+    [InlineData(true, AnotherGrant, 1)]
+    [InlineData(false, NoGrant, 1)]
+    [InlineData(true, NoGrant, 1)]
+    [InlineData(false, Sender, 0)]
+    [InlineData(true, Sender, 0)]
+    public async Task A_bolus_sent_again_without_carbs_leaves_those_another_writer_keyed(bool clamped, string writer, int left)
+    {
+        using var limited = await CreateHistoryClampedClientAsync(Uploader);
+        var client = clamped ? limited : AuthenticatedClient;
+        var bolus = await UploadBolusAsync(client);
+        await StoreCarbsAsync(bolus, writer, NewLegacyId());
+
+        await PostAsync(client, "/api/v1/treatments", Bolus(bolus));
+        await PostAsync(client, "/api/v1/treatments", Bolus(bolus));
+
+        (await GroupCarbsAsync(bolus)).Should().HaveCount(left);
+    }
+
+    [Theory]
+    [InlineData(AnotherGrant, 1)]
+    [InlineData(NoGrant, 1)]
+    [InlineData(Sender, 0)]
+    public async Task A_meal_with_no_legacy_id_sent_again_by_its_served_id_without_carbs_leaves_those_of_another_writer(
+        string writer, int left)
+    {
+        var bolus = await UploadBolusAsync(AuthenticatedClient);
+        await StoreCarbsAsync(bolus, writer);
+        await ExecuteAsync("UPDATE boluses SET legacy_id = NULL WHERE legacy_id = @key", bolus);
+        var served = await ServedIdAsync();
+
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(served));
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(served));
+
+        (await ShownCarbsAsync()).Should().HaveCount(left);
+    }
+
+    private JsonObject Bolus(string id, double? carbs = null, bool? isValid = null, string? source = null, DateTime? at = null)
+    {
+        var treatment = new JsonObject
+        {
+            ["_id"] = id, ["eventType"] = "Meal Bolus", ["insulin"] = 2.0, ["created_at"] = Iso(at ?? _at), ["enteredBy"] = "loop",
+        };
+        if (carbs is not null)
+            treatment["carbs"] = carbs;
+        if (isValid is not null)
+            treatment["isValid"] = isValid;
+        if (source is not null)
+            treatment["data_source"] = source;
+        return treatment;
+    }
+
+    private async Task<string> UploadBolusAsync(HttpClient client, double? carbs = null, string? source = null)
+    {
+        var id = NewLegacyId();
+        await PostAsync(client, "/api/v1/treatments", Bolus(id, carbs, source: source));
+        return id;
+    }
+
+    /// <summary>Stores 30 g in the group of <paramref name="bolus"/>, at its time and of its source.</summary>
+    private async Task StoreCarbsAsync(
+        string bolus, string writer, string? key = null, string? source = null)
+    {
+        Guid? grant = writer switch
+        {
+            Sender => await WriterOfAsync(bolus),
+            AnotherGrant => await AnotherGrantAsync(),
+            _ => null,
+        };
+        await ExecuteAsync(
+            """
+            INSERT INTO carb_intakes (id, tenant_id, legacy_id, data_source, correlation_id, carbs, writer_grant_id, "timestamp")
+            SELECT @id, tenant_id, @carbsKey, data_source, correlation_id, 30, @writer, "timestamp"
+            FROM boluses WHERE legacy_id = @key AND deleted_at IS NULL
+            """,
+            bolus, ("id", Guid.CreateVersion7()), ("carbsKey", (object?)key ?? DBNull.Value),
+            ("writer", (object?)grant ?? DBNull.Value));
+        (await GroupCarbsAsync(bolus)).Should().NotBeEmpty();
+        (await ColumnAsync<string>("SELECT coalesce(data_source, '') FROM boluses WHERE legacy_id = @key", bolus))
+            .Should().Equal([source ?? ""], "the source of the bolus is the one the test names");
+    }
+
+    private async Task<Guid> WriterOfAsync(string bolus) =>
+        (await ColumnAsync<Guid>("SELECT writer_grant_id FROM boluses WHERE legacy_id = @key", bolus)).Should().ContainSingle().Subject;
+
+    private async Task<Guid> AnotherGrantAsync()
+    {
+        await using var conn = await OpenPostgresAsync();
+        var (subject, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, Fixture.TenantId, "Another App");
+        return (await ColumnAsync<Guid>("SELECT id FROM oauth_grants WHERE subject_id = @key", subject)).Should().ContainSingle().Subject;
+    }
+
+    private sealed record StoredCarbs(Guid Id, double Carbs, string? LegacyId, DateTime Timestamp);
+
+    private Task<List<StoredCarbs>> GroupCarbsAsync(string bolus) => CarbsAsync(
+        """
+        SELECT id, carbs, legacy_id, "timestamp" FROM carb_intakes
+        WHERE deleted_at IS NULL AND correlation_id IN (SELECT correlation_id FROM boluses WHERE legacy_id = @key)
+        """, bolus);
+
+    /// <summary>Every carb intake that counts: live, and not a copy of another.</summary>
+    private Task<List<StoredCarbs>> ShownCarbsAsync() => CarbsAsync(
+        """
+        SELECT id, carbs, legacy_id, "timestamp" FROM carb_intakes WHERE tenant_id = @key AND deleted_at IS NULL AND NOT is_duplicate
+        """, Fixture.TenantId);
+
+    private async Task<List<StoredCarbs>> CarbsAsync(string sql, object key)
+    {
+        await using var conn = await TenantConnectionAsync();
+        return await conn.QueryAsync(
+            sql,
+            r => new StoredCarbs(r.GetGuid(0), r.GetDouble(1), r.IsDBNull(2) ? null : r.GetString(2), r.GetDateTime(3)),
+            ("key", key));
+    }
+
+    private async Task<int> LiveBolusesAsync(string bolus) =>
+        (await ColumnAsync<Guid>("SELECT id FROM boluses WHERE legacy_id = @key AND deleted_at IS NULL", bolus)).Count;
+
+    private async Task<JsonArray> ServedAsync() =>
+        JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v1/treatments?count=100"))!.AsArray();
+
+    private async Task<string> ServedIdAsync() =>
+        (await ServedAsync()).Should().ContainSingle().Subject!["_id"]!.GetValue<string>();
+
+    private static string NewLegacyId() => Guid.NewGuid().ToString("N")[..24];
+
+    private static string Iso(DateTime at) => at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+
+    private static Task PostAsync(HttpClient client, string path, params JsonObject[] treatments) =>
+        SendAsync(client, HttpMethod.Post, path, new JsonArray([.. treatments]));
+
+    private static async Task SendAsync(HttpClient client, HttpMethod method, string path, JsonNode body)
+    {
+        using var request = new HttpRequestMessage(method, path) { Content = JsonContent.Create(body) };
+        var response = await client.SendAsync(request);
+        response.IsSuccessStatusCode.Should().BeTrue("{0} {1} answered {2}", method, path, await response.Content.ReadAsStringAsync());
+    }
+
+    private async Task<List<T>> ColumnAsync<T>(string sql, object key)
+    {
+        await using var conn = await TenantConnectionAsync();
+        return await conn.QueryAsync(sql, reader => reader.GetFieldValue<T>(0), ("key", key));
+    }
+
+    private async Task ExecuteAsync(string sql, object key, params (string Name, object Value)[] parameters)
+    {
+        await using var conn = await TenantConnectionAsync();
+        await conn.ExecuteAsync(sql, [("key", key), .. parameters]);
+    }
+
+    private async Task<NpgsqlConnection> TenantConnectionAsync()
+    {
+        var conn = await OpenPostgresAsync();
+        await conn.PinTenantAsync(Fixture.TenantId);
+        return conn;
+    }
+}
