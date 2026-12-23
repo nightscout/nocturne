@@ -90,6 +90,7 @@ public class AddDuplicateFlagToLinkedRecordTypesFixture : IAsyncLifetime
         ("sensor_glucose", "sensor_status", "character varying(64)"),
         ("state_spans", "sys_created_at", "timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP"),
         ("state_spans", "sys_updated_at", "timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP"),
+        ("sensor_glucose", "outside_sensor_range", "character varying(16)"),
     ];
 
     /// <summary>

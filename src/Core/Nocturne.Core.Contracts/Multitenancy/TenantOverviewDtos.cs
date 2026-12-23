@@ -243,12 +243,14 @@ public record TenantOverviewRuleBand(double? FromMgdl, double? ToMgdl);
 public record TenantOverviewRuleBound(double Low, double High, bool VariesOverDay);
 
 /// <summary>Latest canonical glucose reading for a tenant.</summary>
+/// <param name="OutsideSensorRange"><inheritdoc cref="SensorGlucose.OutsideSensorRange"/></param>
 public record TenantOverviewReading(
     double Mgdl,
     double? Delta,
     GlucoseDirection? Direction,
     double? TrendRate,
-    DateTime Timestamp);
+    DateTime Timestamp,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SensorRangeSide? OutsideSensorRange = null);
 
 /// <summary>Resolved classification thresholds (mg/dL) for a tenant.</summary>
 public record TenantOverviewThresholds(double UrgentLow, double Low, double High, double UrgentHigh);

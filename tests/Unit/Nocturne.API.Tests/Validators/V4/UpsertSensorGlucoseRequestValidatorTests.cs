@@ -87,6 +87,16 @@ public class UpsertSensorGlucoseRequestValidatorTests
     }
 
     [Fact]
+    public void Undefined_side_of_the_sensors_range_fails()
+    {
+        var request = ValidRequest();
+        request.OutsideSensorRange = SensorRangeSide.Below;
+        _validator.TestValidate(request).ShouldNotHaveAnyValidationErrors();
+        request.OutsideSensorRange = (SensorRangeSide)999;
+        _validator.TestValidate(request).ShouldHaveValidationErrorFor(x => x.OutsideSensorRange);
+    }
+
+    [Fact]
     public void Sensor_status_longer_than_its_column_fails()
     {
         var request = ValidRequest();
