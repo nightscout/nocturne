@@ -48,7 +48,7 @@ public abstract class NightscoutRecordedWriteBackSink<T>(
     protected static void KeepUploaderFields(JsonObject payload, IEnumerable<KeyValuePair<string, object>>? uploaded)
     {
         foreach (var (name, value) in uploaded ?? [])
-            payload.TryAdd(name, JsonSerializer.SerializeToNode(value));
+            payload[name] ??= JsonSerializer.SerializeToNode(value);
     }
 
     /// <summary>Writes an edited record onto the copy upstream holds of it.</summary>
