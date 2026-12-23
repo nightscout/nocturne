@@ -82,19 +82,37 @@ public class SensorStateReportRepository
         string device, string dataSource, DateTime since, DateTime asOf, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var newest = await ctx.SensorStateReports
+        var newest = await NewestFirst(
+                ctx.SensorStateReports.Where(e => e.DataSource == dataSource && e.Device == device), since, asOf)
+            .FirstOrDefaultAsync(ct);
+        return newest?.ToArrived();
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ArrivedSensorStateReport>> GetWindowAsync(
+        DateTime since, DateTime asOf, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var rows = await NewestFirst(ctx.SensorStateReports, since, asOf).ToListAsync(ct);
+        return [.. rows.Select(r => r.ToArrived())];
+    }
+
+    private static IQueryable<ArrivedRow> NewestFirst(IQueryable<SensorStateReportEntity> reports, DateTime since, DateTime asOf) =>
+        reports
             .AsNoTracking()
-            .Where(e => e.DataSource == dataSource && e.Device == device
-                        && e.Timestamp >= since
-                        && e.SysCreatedAt >= since && e.SysCreatedAt <= asOf)
-            .Select(e => new { Entity = e, ArrivedAt = e.Timestamp < e.SysCreatedAt ? e.Timestamp : e.SysCreatedAt })
+            .Where(e => e.Timestamp >= since && e.SysCreatedAt >= since && e.SysCreatedAt <= asOf)
+            .Select(e => new ArrivedRow { Entity = e, ArrivedAt = e.Timestamp < e.SysCreatedAt ? e.Timestamp : e.SysCreatedAt })
             .OrderByDescending(r => r.ArrivedAt)
             .ThenBy(r => r.Entity.State == null ? 1 : r.Entity.State == Ok ? 2 : 0)
-            .ThenBy(r => r.Entity.Id)
-            .FirstOrDefaultAsync(ct);
-        return newest is null
-            ? null
-            : new ArrivedSensorStateReport(SensorStateReportMapper.ToDomainModel(newest.Entity), newest.ArrivedAt);
+            .ThenBy(r => r.Entity.Id);
+
+    private sealed class ArrivedRow
+    {
+        public required SensorStateReportEntity Entity { get; init; }
+
+        public required DateTime ArrivedAt { get; init; }
+
+        public ArrivedSensorStateReport ToArrived() => new(SensorStateReportMapper.ToDomainModel(Entity), ArrivedAt);
     }
 
     /// <inheritdoc />
