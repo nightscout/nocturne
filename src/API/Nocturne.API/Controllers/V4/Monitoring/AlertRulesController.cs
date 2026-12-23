@@ -726,8 +726,8 @@ public class AlertRulesController : ControllerBase
 
     /// <summary>
     /// What a save of the stored rule would reject, given every rule of the tenant. A rule the engine
-    /// cannot take at all is logged and listed without issues, so one such rule does not fail the whole list. The result is null
-    /// then, which tells a rule that could not be checked from one with no issues.
+    /// cannot take at all is logged and listed without issues, so one such rule does not fail the whole
+    /// list. The result is null then, which tells a rule that could not be checked from one with no issues.
     /// </summary>
     private IReadOnlyList<RustValidationIssue>? StoredIssues(AlertRuleSnapshot rule, IReadOnlySet<Guid> tenantRuleIds)
     {

@@ -641,7 +641,7 @@ public class AlertRepository : IAlertRepository
 
         return await MutedInstances(context)
             .AsNoTracking()
-            .Where(i => context.AlertExcursions.Where(AwaitsItsSend).Any(e => e.Id == i.AlertExcursionId))
+            .Where(i => context.AlertExcursions.OfCondition().Where(AwaitsItsSend).Any(e => e.Id == i.AlertExcursionId))
             .OrderBy(i => i.TriggeredAt)
             .Select(i => new MutedAlert(i.AlertExcursionId, i.AlertExcursion!.AlertRuleId, i.Id))
             .ToListAsync(ct);
