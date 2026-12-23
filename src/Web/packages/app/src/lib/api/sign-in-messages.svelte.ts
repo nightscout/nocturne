@@ -18,7 +18,7 @@ export function recoveryCodeRejected(): string {
 }
 
 export function notAMember(): string {
-  return "Your account is not a member here. Go back to sign in, or ask for membership.";
+  return "Your account is not a member here. Go back to sign in, or request membership.";
 }
 
 export function authenticatorCodeRejected(): string {

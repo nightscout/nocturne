@@ -20,7 +20,7 @@ const setupFailures = (): Record<TotpSetupFailure, string> => ({
   [TotpSetupFailure.NoPrimaryFactor]:
     "Add a passkey or link a sign-in provider first. An authenticator app is a second step, not a way in on its own.",
   [TotpSetupFailure.SubjectNotFound]:
-    "We couldn't load your account. Sign out and back in, then try again.",
+    "Could not load your account. Sign out, sign in again, and try again.",
 });
 
 function setupFailure(err: unknown): TotpSetupFailure | undefined {
@@ -36,8 +36,7 @@ function setupFailure(err: unknown): TotpSetupFailure | undefined {
 export const totpSetupFallback = () => "Verification failed. Check the code and try again.";
 
 /** Shown when starting setup fails for a reason we can't name. */
-export const totpSetupStartFallback = () =>
-  "We couldn't start authenticator setup. Please try again.";
+export const totpSetupStartFallback = () => "Could not start the authenticator setup. Try again.";
 
 /**
  * @param err The thrown value.

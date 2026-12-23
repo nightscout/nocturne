@@ -27,7 +27,7 @@
   import {
     describePasskeyError,
     parseCeremonyOptions,
-  } from "#lib/components/auth/passkey-errors.svelte.js";
+  } from "#lib/components/auth/passkey-errors.js";
   import RecoveryCodes from "#lib/components/auth/RecoveryCodes.svelte";
   import OidcProviderButtons from "#lib/components/auth/OidcProviderButtons.svelte";
   import { choiceKey } from "#lib/components/auth/provider-choice.js";

@@ -32,7 +32,7 @@
   import { page } from "$app/state";
   import FirstRecoveryCodes from "./FirstRecoveryCodes.svelte";
   import SignInProviderLogo from "./SignInProviderLogo.svelte";
-  import { describePasskeyError } from "./passkey-errors.svelte";
+  import { describePasskeyError } from "./passkey-errors";
   import {
     offerPasskeyInAutofill,
     runPasskeyAssertion,

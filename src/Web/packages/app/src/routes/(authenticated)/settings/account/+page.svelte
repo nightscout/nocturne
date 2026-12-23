@@ -50,7 +50,7 @@
   import {
     describePasskeyError,
     parseCeremonyOptions,
-  } from "#lib/components/auth/passkey-errors.svelte.js";
+  } from "#lib/components/auth/passkey-errors.js";
   import { describeSubmitError, errorStatus, isSignInRequired } from "#lib/forms/submit-error.js";
   import {
     describeTotpSetupError,

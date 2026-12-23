@@ -43,7 +43,7 @@ type Handler = (
 const issue = { code: (message: string) => ({ message }) };
 
 const NOT_A_MEMBER =
-  "Your account is not a member here. Go back to sign in, or ask for membership.";
+  "Your account is not a member here. Go back to sign in, or request membership.";
 const RATE_LIMITED = "Too many attempts. Wait a few minutes and try again.";
 const NOT_ACCEPTED =
   "The code was not accepted. Type the current code from your app. If this does not work, go back and sign in again.";

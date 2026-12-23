@@ -1,9 +1,5 @@
 import { describe, it, expect } from "vitest";
-import {
-  CeremonyOptionsError,
-  describePasskeyError,
-  parseCeremonyOptions,
-} from "./passkey-errors.svelte";
+import { CeremonyOptionsError, describePasskeyError, parseCeremonyOptions } from "./passkey-errors";
 
 describe("parseCeremonyOptions", () => {
   it("parses a JSON options blob", () => {
@@ -77,7 +73,7 @@ describe("describePasskeyError", () => {
 
   it("handles a device that can't make a passkey", () => {
     expect(describePasskeyError(domError("NotSupportedError"), "register")).toContain(
-      "can't be used to create a passkey"
+      "cannot create a passkey"
     );
   });
 
@@ -102,7 +98,7 @@ describe("describePasskeyError", () => {
   it("hides a 5xx detail behind the fallback", () => {
     expect(
       describePasskeyError({ status: 500, body: { message: "NullReferenceException" } }, "login")
-    ).toBe("We couldn't complete that step. Please try again.");
+    ).toBe("Could not complete this step. Try again.");
   });
 
   it("uses the caller's fallback for anything unrecognised", () => {

@@ -19,7 +19,7 @@
   import {
     describePasskeyError,
     parseCeremonyOptions,
-  } from "#lib/components/auth/passkey-errors.svelte.js";
+  } from "#lib/components/auth/passkey-errors.js";
 
   interface Props {
     open: boolean;
