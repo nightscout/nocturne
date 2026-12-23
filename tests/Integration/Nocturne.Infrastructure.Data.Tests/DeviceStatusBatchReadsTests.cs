@@ -1,3 +1,4 @@
+using Nocturne.Core.Constants;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Core.Contracts.Audit;
@@ -609,22 +610,23 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
     }
 
     /// <summary>
-    /// The first resume after each time, strictly after it, of the events a treatment was decomposed into, other
+    /// The first resume after each time, strictly after it, of the events the suspension fold reads, other
     /// than a deleted one, those left out and those stored after the instant read, in one statement.
     /// </summary>
     [Fact]
-    public async Task GetFirstKeyedAfterAsync_ReadsTheFirstDecomposedResumeAfterEachTime_InOneStatement()
+    public async Task GetFirstKeyedAfterAsync_ReadsTheFirstKeyedResumeAfterEachTime_InOneStatement()
     {
         await using var store = await OpenAsync();
         var suspend = Event(store, At(5), DeviceEventType.PumpSuspend);
-        var uncorrelated = Event(store, At(6), DeviceEventType.PumpResume, correlated: false);
+        var mirrored = Event(store, At(6), DeviceEventType.PumpResume);
+        mirrored.DataSource = DataSources.NocturneRemoteConnector;
         var noLegacyId = Event(store, At(7), DeviceEventType.PumpResume, legacyId: "");
         var deleted = Event(store, At(8), DeviceEventType.PumpResume);
         var left = Event(store, At(9), DeviceEventType.PumpResume);
-        var first = Event(store, At(10), DeviceEventType.PumpResume);
+        var first = Event(store, At(10), DeviceEventType.PumpResume, correlated: false);
         var storedLater = Event(store, At(15), DeviceEventType.PumpResume);
         var second = Event(store, At(20), DeviceEventType.PumpResume);
-        store.Context.DeviceEvents.AddRange(suspend, uncorrelated, noLegacyId, deleted, left, first, storedLater, second);
+        store.Context.DeviceEvents.AddRange(suspend, mirrored, noLegacyId, deleted, left, first, storedLater, second);
         await store.Context.SaveChangesAsync();
         await store.Context.Database.ExecuteSqlAsync($"UPDATE device_events SET deleted_at = now() WHERE id = {deleted.Id}");
         await store.Context.Database.ExecuteSqlAsync(

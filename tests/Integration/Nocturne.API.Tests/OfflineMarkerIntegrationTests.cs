@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Models;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -91,7 +92,7 @@ public class OfflineMarkerIntegrationTests(ApiIntegrationTestFixture fixture, IT
             {
                 ["device"] = "openaps://phone",
                 ["created_at"] = Iso(At(5)),
-                ["pump"] = new JsonObject { ["clock"] = Iso(At(180)), ["reservoir"] = 90 },
+                ["pump"] = new JsonObject { ["clock"] = Iso(At(90)), ["reservoir"] = 90 },
             },
         });
         post.IsSuccessStatusCode.Should().BeTrue(await post.Content.ReadAsStringAsync());
@@ -146,7 +147,7 @@ public class OfflineMarkerIntegrationTests(ApiIntegrationTestFixture fixture, IT
 
         await PostAsync("v3", RunningMode(At(startedAgo), "SUSPENDED_BY_USER", minutes * 60_000L, minutes * 60_000L));
 
-        (await PumpLevelAsync() == 0).Should().Be(offline);
+        (await PumpLevelAsync() == DeviceAgeLevel.None).Should().Be(offline);
     }
 
     [Theory]
@@ -166,7 +167,7 @@ public class OfflineMarkerIntegrationTests(ApiIntegrationTestFixture fixture, IT
         {
             await PostAsync("v3", disabled, disconnected);
             (await SpansAsync()).Should().Equal(("Suspended", At(120), null), ("Suspended", At(90), At(80)));
-            (await PumpLevelAsync()).Should().Be(0);
+            (await PumpLevelAsync()).Should().Be(DeviceAgeLevel.None);
             await PostAsync("v3", running);
         }
 

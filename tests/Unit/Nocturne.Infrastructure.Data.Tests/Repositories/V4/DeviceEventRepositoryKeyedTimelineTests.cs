@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Infrastructure.Data.Entities.V4;
@@ -9,13 +10,13 @@ using Nocturne.Tests.Shared.Infrastructure;
 namespace Nocturne.Infrastructure.Data.Tests.Repositories.V4;
 
 /// <summary>
-/// The suspends and resumes a treatment was decomposed into, as the suspension fold reads them around a batch:
+/// The suspends and resumes stored under a legacy id, as the suspension fold reads them around a batch:
 /// those dated in the window and every one at the first date after it, of those stored by a time when one is given.
 /// </summary>
 [Trait("Category", "Unit")]
 [Trait("Category", "Repository")]
 [Trait("Category", "DeviceEvent")]
-public class DeviceEventRepositoryDecomposedTimelineTests : IDisposable
+public class DeviceEventRepositoryKeyedTimelineTests : IDisposable
 {
     private static readonly Guid TenantId = Guid.Parse("00000000-0000-0000-0000-000000000005");
     private static readonly DateTime T0 = new(2026, 8, 1, 6, 0, 0, DateTimeKind.Utc);
@@ -26,7 +27,7 @@ public class DeviceEventRepositoryDecomposedTimelineTests : IDisposable
     private readonly NocturneDbContext _context;
     private readonly DeviceEventRepository _repo;
 
-    public DeviceEventRepositoryDecomposedTimelineTests()
+    public DeviceEventRepositoryKeyedTimelineTests()
     {
         _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId).WithClock(_clock);
         _context = _db.CreateContext();
@@ -72,19 +73,20 @@ public class DeviceEventRepositoryDecomposedTimelineTests : IDisposable
     }
 
     [Fact]
-    public async Task ReadsOnlyTheSuspendsAndResumesATreatmentWasDecomposedInto()
+    public async Task ReadsTheSuspendsAndResumesOfTreatmentsAndConnectors_ButNotThoseMirroredWithTheirSpans()
     {
         Seed("folded", 0);
         Seed("site-change", 10, DeviceEventType.SiteChange);
-        Seed("no-correlation", 20, correlated: false);
+        Seed("connector", 20, correlated: false, source: DataSources.TConnectSyncConnector);
+        Seed("mirrored", 25, source: DataSources.NocturneRemoteConnector);
         Seed(null, 30);
         Seed("", 40);
 
         var timeline = await _repo.GetKeyedTimelineAsync(T0, T0.AddMinutes(60), Folded);
         var arrivals = await _repo.GetKeyedArrivalsAsync(T0, null, Folded, 10);
 
-        timeline.Select(e => e.LegacyId).Should().Equal("folded");
-        arrivals.Select(a => a.LegacyId).Should().Equal("folded");
+        timeline.Select(e => e.LegacyId).Should().BeEquivalentTo(["folded", "connector"]);
+        arrivals.Select(a => a.LegacyId).Should().BeEquivalentTo(["folded", "connector"]);
     }
 
     [Fact]
@@ -100,14 +102,14 @@ public class DeviceEventRepositoryDecomposedTimelineTests : IDisposable
 
     /// <summary>
     /// The first resume after each time asked, strictly after it, other than those left out, of those stored by a
-    /// time when one is given, and of the ones a treatment was decomposed into.
+    /// time when one is given, and of the ones the fold reads.
     /// </summary>
     [Fact]
-    public async Task TheFirstResumeRead_ReadsTheFirstDecomposedResumeAfterEachTime()
+    public async Task TheFirstResumeRead_ReadsTheFirstKeyedResumeAfterEachTime()
     {
         Seed("suspend", 5);
         Seed("site-change", 6, DeviceEventType.SiteChange);
-        Seed("no-correlation", 7, DeviceEventType.PumpResume, correlated: false);
+        Seed("mirrored", 7, DeviceEventType.PumpResume, source: DataSources.NocturneRemoteConnector);
         Seed("", 8, DeviceEventType.PumpResume);
         var left = Seed("left-out", 9, DeviceEventType.PumpResume);
         Seed("first", 10, DeviceEventType.PumpResume);
@@ -133,7 +135,7 @@ public class DeviceEventRepositoryDecomposedTimelineTests : IDisposable
 
     private Guid Seed(
         string? legacyId, int minutes, DeviceEventType type = DeviceEventType.PumpSuspend, bool correlated = true,
-        TimeSpan? storedAfter = null)
+        TimeSpan? storedAfter = null, string? source = null)
     {
         _clock.SetUtcNow(new DateTimeOffset(T0 + (storedAfter ?? TimeSpan.Zero)));
         var id = Guid.CreateVersion7();
@@ -145,6 +147,7 @@ public class DeviceEventRepositoryDecomposedTimelineTests : IDisposable
             EventType = type.ToString(),
             LegacyId = legacyId,
             CorrelationId = correlated ? Guid.NewGuid() : null,
+            DataSource = source,
         });
         _context.SaveChanges();
         return id;

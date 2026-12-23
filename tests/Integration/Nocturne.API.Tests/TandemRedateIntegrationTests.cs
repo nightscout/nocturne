@@ -14,6 +14,7 @@ using Moq;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.Connectors.Tandem;
+using Nocturne.API.Services.Treatments;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -257,6 +258,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
             services.GetRequiredService<IDeletionAttribution>(),
             services.GetRequiredService<MutationAuditHorizon>(),
             services.GetRequiredService<IBasalRateResolver>(),
+            services.GetRequiredService<ITreatmentDecomposer>(),
             clock ?? TimeProvider.System);
 
         var outcome = await redate.RunAsync(

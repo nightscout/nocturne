@@ -130,19 +130,33 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
             ids => HeldAsync(_pumpSnapshotRepository, ids, cancellationToken),
             ids => HeldAsync(_uploaderSnapshotRepository, ids, cancellationToken));
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// The suspends and resumes fold in the order the connector sent them, which is what orders two of one instant: a
+    /// pump that resumed in the second it suspended would otherwise read as suspended still.
+    /// </remarks>
     public Task<bool> PublishDeviceEventsAsync(
         IEnumerable<DeviceEvent> records,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default)
-        => PublishAsync(
-            records, _deviceEventRepository, source, origin, cancellationToken,
+    {
+        var sent = records.ToList();
+        return PublishAsync(
+            sent, _deviceEventRepository, source, origin, cancellationToken,
             beforeWrite: async recordList =>
             {
                 await _patientDeviceStamper.StampDeviceEventsAsync(recordList, source, cancellationToken);
                 await _decomposer.MovePumpSuspensionsAsync(recordList, origin, cancellationToken);
             },
-            afterWrite: written => _decomposer.FoldPumpSuspensionsAsync(
-                [.. written.OrderBy(e => e.Timestamp).ThenBy(e => e.LegacyId, StringComparer.Ordinal)], origin, cancellationToken));
+            afterWrite: written =>
+            {
+                var order = sent.Select((e, index) => (Id: LegacyIdCase.Stored(e.LegacyId), index)).Where(e => e.Id is not null)
+                    .DistinctBy(e => e.Id).ToDictionary(e => e.Id!, e => e.index, StringComparer.Ordinal);
+                return _decomposer.FoldPumpSuspensionsAsync(
+                    [.. written.OrderBy(e => LegacyIdCase.Stored(e.LegacyId) is { } id ? order.GetValueOrDefault(id, int.MaxValue) : int.MaxValue)],
+                    origin, cancellationToken);
+            });
+    }
 
     public Task<bool> RedateDeviceEventsAsync(
         IEnumerable<DeviceEvent> records, string source, CancellationToken cancellationToken = default)

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Jobs;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -245,7 +246,7 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
     }
 
     [Fact]
-    public async Task A_connectors_suspend_and_resume_in_the_window_open_no_span()
+    public async Task A_connectors_suspend_with_no_id_and_a_mirrored_one_in_the_window_open_no_span()
     {
         var tenant = await HistoryAsync(Stored.AheadEndingAtItsStart);
         await using (var scope = TenantJobScope.Open(Fixture.Services, tenant, "test:connector"))
@@ -254,14 +255,15 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
             await events.CreateAsync(
                 ConnectorEvent(DeviceEventType.PumpSuspend, T0.AddMinutes(10), legacyId: null), WriteOrigin.Backfill);
             await events.CreateAsync(
-                ConnectorEvent(DeviceEventType.PumpResume, T0.AddMinutes(20), legacyId: "tandem-resume"), WriteOrigin.Backfill);
+                ConnectorEvent(DeviceEventType.PumpSuspend, T0.AddMinutes(20), legacyId: "mirrored", DataSources.NocturneRemoteConnector),
+                WriteOrigin.Backfill);
         }
 
         await RunJobAsync(tenant);
 
         await AssertRebuiltAsync(tenant);
         (await AllSpansAsync(tenant)).Should().NotContain(s => s.Key == PumpSuspensionSpanKeys.DeviceEventPrefix)
-            .And.NotContain(s => s.Key == PumpSuspensionSpanKeys.OfDeviceEvent("tandem-resume"));
+            .And.NotContain(s => s.Key == PumpSuspensionSpanKeys.OfDeviceEvent("mirrored"));
     }
 
     /// <summary>
@@ -735,13 +737,13 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
         EnteredBy = "AndroidAPS",
     };
 
-    private static V4Models.DeviceEvent ConnectorEvent(DeviceEventType type, DateTime at, string? legacyId) => new()
+    private static V4Models.DeviceEvent ConnectorEvent(DeviceEventType type, DateTime at, string? legacyId, string source = DataSources.TConnectSyncConnector) => new()
     {
         EventType = type,
         Timestamp = at,
         LegacyId = legacyId,
-        DataSource = "tandem-connector",
-        Device = "tandem-connector",
+        DataSource = source,
+        Device = source,
     };
 
     private async Task StoreTreatmentsAsync(TenantContext tenant, params Treatment[] treatments)

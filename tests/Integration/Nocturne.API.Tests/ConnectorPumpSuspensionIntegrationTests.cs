@@ -1,0 +1,273 @@
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Services.Treatments;
+using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Nocturne.API.Tests.Integration;
+
+/// <summary>
+/// The suspends and resumes a connector publishes as device events open and end the pump suspensions treatments do,
+/// through the same fold: once however often they are sent, beside a treatment's of the same pump, and at the times
+/// the connector moves them to.
+/// </summary>
+[Collection(ApiIntegrationShards.Three)]
+[Trait("Category", "Integration")]
+public class ConnectorPumpSuspensionIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
+    : ApiIntegrationTestBase(fixture, output)
+{
+    private const string Source = DataSources.TConnectSyncConnector;
+    private const DeviceEventType Suspend = DeviceEventType.PumpSuspend;
+    private const DeviceEventType Resume = DeviceEventType.PumpResume;
+
+    private readonly DateTime _t0 = RecordTime.AtMillisecond(DateTime.UtcNow.AddDays(-3));
+
+    private DateTime At(double minutes) => _t0.AddMinutes(minutes);
+
+    private DeviceEvent Event(string id, DeviceEventType type, double minutes, string source = Source, bool syncKeyed = true) => new()
+    {
+        EventType = type,
+        Timestamp = At(minutes),
+        LegacyId = id,
+        SyncIdentifier = syncKeyed ? id : null,
+        DataSource = source,
+        Device = source,
+    };
+
+    private async Task<TenantContext> NewTenantAsync()
+    {
+        var slug = "conn-fold-" + Guid.NewGuid().ToString("N")[..8];
+        return new TenantContext(await AuthTestHelpers.SeedTenantAsync(Fixture, slug, "Connector fold"), slug, "Connector fold", true, false);
+    }
+
+    private async Task InScopeAsync(TenantContext tenant, Func<IServiceProvider, Task> act)
+    {
+        await using var scope = TenantJobScope.Open(Fixture.Services, tenant, "test:connector");
+        await act(scope.ServiceProvider);
+    }
+
+    private Task PublishAsync(TenantContext tenant, params DeviceEvent[] events) => InScopeAsync(tenant, async services =>
+        (await services.GetRequiredService<IConnectorPublisher>().Device
+            .PublishDeviceEventsAsync(events, events[0].DataSource!, WriteOrigin.Live)).Should().BeTrue());
+
+    private Task RedateAsync(TenantContext tenant, params DeviceEvent[] events) => InScopeAsync(tenant, async services =>
+        (await services.GetRequiredService<IConnectorPublisher>().Device.RedateDeviceEventsAsync(events, Source)).Should().BeTrue());
+
+    private Task StoreTreatmentAsync(TenantContext tenant, string eventType, double minutes) => InScopeAsync(tenant, services =>
+        services.GetRequiredService<ITreatmentService>().CreateTreatmentsAsync(
+            [
+                new Treatment
+                {
+                    Id = "tx" + Guid.NewGuid().ToString("N")[..20], EventType = eventType, EnteredBy = "AndroidAPS",
+                    Mills = new DateTimeOffset(At(minutes)).ToUnixTimeMilliseconds(),
+                },
+            ],
+            WriteOrigin.Live, default));
+
+    private sealed record Row(Guid Id, string Key, string? Source, double Start, double? End);
+
+    /// <summary>The live suspensions a read shows, by start, in minutes from the first.</summary>
+    private async Task<List<Row>> RowsAsync(TenantContext tenant)
+    {
+        await using var conn = await OpenPostgresAsync();
+        return await conn.QueryAsync(
+            """
+            SELECT id, original_id, source, start_timestamp, end_timestamp FROM state_spans
+            WHERE tenant_id = @tenant AND deleted_at IS NULL AND NOT is_duplicate AND category = 'PumpMode' AND state = 'Suspended'
+            ORDER BY start_timestamp, id
+            """,
+            r => new Row(
+                r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2), (r.GetDateTime(3) - _t0).TotalMinutes,
+                r.IsDBNull(4) ? null : (r.GetDateTime(4) - _t0).TotalMinutes),
+            ("tenant", tenant.TenantId));
+    }
+
+    private async Task<(double, double?)[]> SuspensionsAsync(TenantContext tenant) =>
+        [.. (await RowsAsync(tenant)).Select(r => (r.Start, r.End))];
+
+    [Fact]
+    public async Task A_suspend_and_the_resume_a_later_sync_brings_are_one_closed_suspension()
+    {
+        var tenant = await NewTenantAsync();
+
+        await PublishAsync(tenant, Event("s", Suspend, 0));
+        (await SuspensionsAsync(tenant)).Should().Equal((0, null));
+        await PublishAsync(tenant, Event("r", Resume, 60));
+
+        var row = (await RowsAsync(tenant)).Should().ContainSingle().Subject;
+        (row.Start, row.End, row.Source, row.Key).Should().Be((0, 60, Source, PumpSuspensionSpanKeys.OfDeviceEvent("s")));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_same_events_sent_again_write_nothing(bool syncKeyed)
+    {
+        var tenant = await NewTenantAsync();
+        DeviceEvent[] Events() =>
+        [
+            Event("s0", Suspend, 0, syncKeyed: syncKeyed), Event("r60", Resume, 60, syncKeyed: syncKeyed),
+            Event("s90", Suspend, 90, syncKeyed: syncKeyed),
+        ];
+        await PublishAsync(tenant, Events());
+        var first = await RowsAsync(tenant);
+
+        await PublishAsync(tenant, Events());
+        await PublishAsync(tenant, Events()[0]);
+        await PublishAsync(tenant, Events()[1..]);
+
+        first.Select(r => (r.Start, r.End)).Should().Equal((0, 60), (90, null));
+        (await RowsAsync(tenant)).Should().Equal(first);
+        await using var conn = await OpenPostgresAsync();
+        (await conn.ScalarAsync<long>(
+            "SELECT count(*) FROM state_spans WHERE tenant_id = @tenant", ("tenant", tenant.TenantId))).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_suspend_whose_span_was_never_written_opens_it_when_it_is_sent_again()
+    {
+        var tenant = await NewTenantAsync();
+        await InScopeAsync(tenant, services => services.GetRequiredService<Core.Contracts.V4.Repositories.IDeviceEventRepository>()
+            .BulkCreateAsync([Event("s", Suspend, 0), Event("r", Resume, 60)], WriteOrigin.Live));
+        (await SuspensionsAsync(tenant)).Should().BeEmpty();
+
+        await PublishAsync(tenant, Event("s", Suspend, 0), Event("r", Resume, 60));
+
+        (await SuspensionsAsync(tenant)).Should().Equal((0, 60));
+    }
+
+    /// <summary>Moments apart the two suspends are copies of one, and further apart the second takes over from the first.</summary>
+    [Theory]
+    [InlineData(0.1, true)]
+    [InlineData(0.1, false)]
+    [InlineData(2, true)]
+    [InlineData(2, false)]
+    public async Task A_connector_and_a_treatment_of_one_pump_do_not_count_a_minute_twice(double apart, bool connectorFirst)
+    {
+        var tenant = await NewTenantAsync();
+        Func<Task>[] writes =
+        [
+            () => PublishAsync(tenant, Event("s", Suspend, 0), Event("r", Resume, 60)),
+            async () =>
+            {
+                await StoreTreatmentAsync(tenant, "Pump Suspend", apart);
+                await StoreTreatmentAsync(tenant, "Pump Resume", 60);
+            },
+        ];
+        foreach (var write in connectorFirst ? writes : writes.Reverse())
+            await write();
+
+        var spans = await SuspensionsAsync(tenant);
+        spans.Zip(spans.Skip(1)).Should().OnlyContain(pair => pair.First.Item2 <= pair.Second.Item1);
+        spans.Sum(s => s.Item2!.Value - s.Item1).Should().BeApproximately(60, apart < 1 ? apart + 0.001 : 0.001);
+    }
+
+    [Fact]
+    public async Task Events_of_one_second_fold_in_the_order_the_pump_logged_them()
+    {
+        var resumed = await NewTenantAsync();
+        await PublishAsync(resumed, Event("b", Suspend, 0), Event("a", Resume, 0));
+        (await SuspensionsAsync(resumed)).Should().Equal((0, 0));
+
+        var suspended = await NewTenantAsync();
+        await PublishAsync(suspended, Event("b", Resume, 0), Event("a", Suspend, 0));
+        (await SuspensionsAsync(suspended)).Should().Equal((0, null));
+    }
+
+    [Fact]
+    public async Task Events_mirrored_with_their_own_spans_open_none()
+    {
+        var tenant = await NewTenantAsync();
+
+        await PublishAsync(tenant, Event("s", Suspend, 0, DataSources.NocturneRemoteConnector));
+
+        (await SuspensionsAsync(tenant)).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A corrected pump clock moves both events, and the store ends the repeated suspension where the next one now
+    /// starts, whether the connector re-dates its rows or sends them again at their new times.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_connector_that_moves_its_events_moves_their_suspensions(bool redate)
+    {
+        var tenant = await NewTenantAsync();
+        DeviceEvent[] Events(double by) =>
+            [Event("s0", Suspend, 0 + by), Event("s30", Suspend, 30 + by), Event("r60", Resume, 60 + by), Event("s90", Suspend, 90 + by)];
+        await PublishAsync(tenant, Events(0));
+        (await SuspensionsAsync(tenant)).Should().Equal((0, 30), (30, 60), (90, null));
+
+        if (redate)
+            await RedateAsync(tenant, Events(-120));
+        await PublishAsync(tenant, Events(-120));
+
+        (await SuspensionsAsync(tenant)).Should().Equal((-120, -90), (-90, -60), (-30, null));
+    }
+
+    [Fact]
+    public async Task An_end_a_person_set_stays_when_the_events_do()
+    {
+        var tenant = await NewTenantAsync();
+        await PublishAsync(tenant, Event("s", Suspend, 0));
+        await InScopeAsync(tenant, async services =>
+        {
+            var spans = services.GetRequiredService<IStateSpanRepository>();
+            var span = (await spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode)).Single();
+            span.EndTimestamp = At(45);
+            (await spans.UpdateStateSpanAsync(span.Id!, span, WriteOrigin.Live)).Should().NotBeNull();
+        });
+
+        await PublishAsync(tenant, Event("s", Suspend, 0), Event("r", Resume, 60));
+        (await SuspensionsAsync(tenant)).Should().Equal((0, 45));
+
+        await RedateAsync(tenant, Event("s", Suspend, 5), Event("r", Resume, 65));
+        (await SuspensionsAsync(tenant)).Should().Equal((5, 45));
+    }
+
+    [Fact]
+    public async Task A_suspension_a_person_deleted_does_not_come_back()
+    {
+        var tenant = await NewTenantAsync();
+        await PublishAsync(tenant, Event("s", Suspend, 0));
+        var id = (await RowsAsync(tenant)).Single().Id;
+        await using (var conn = await OpenPostgresAsync())
+            await conn.ExecuteAsync(
+                "UPDATE state_spans SET deleted_at = now(), deleted_by_user = true WHERE id = @id", ("id", id));
+
+        await PublishAsync(tenant, Event("s", Suspend, 0), Event("r", Resume, 60));
+
+        (await SuspensionsAsync(tenant)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_rebuild_resets_and_folds_the_connectors_suspensions_too()
+    {
+        var tenant = await NewTenantAsync();
+        await PublishAsync(tenant, Event("s", Suspend, 0), Event("r", Resume, 60));
+
+        await InScopeAsync(tenant, async services =>
+        {
+            var decomposer = services.GetRequiredService<ITreatmentDecomposer>();
+            (await services.GetRequiredService<IStateSpanRepository>().ResetPumpModeSpansAsync(At(-1), WriteOrigin.Backfill)).Should().Be(1);
+            (await SuspensionsAsync(tenant)).Should().BeEmpty();
+            var inputs = await decomposer.GetPumpSuspensionInputsAsync(At(-1), null, 10);
+            (await decomposer.ReplayPumpSuspensionsAsync([.. inputs.Select(i => i.Id)], WriteOrigin.Backfill))
+                .Keys.Should().Equal(PumpSuspensionSpanKeys.OfDeviceEvent("s"));
+        });
+
+        (await SuspensionsAsync(tenant)).Should().Equal((0, 60));
+    }
+}
