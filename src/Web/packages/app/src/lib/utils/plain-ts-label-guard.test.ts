@@ -4,7 +4,7 @@ import { basename, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { codeRoots, forEachCodeNode } from "../test-utils/source-parse";
-import { sourceFiles } from "../test-utils/source-files";
+import { sourceFiles, UI_SRC } from "../test-utils/source-files";
 import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
 import { directives } from "../test-utils/wuchale-extract";
 
@@ -16,8 +16,8 @@ import { directives } from "../test-utils/wuchale-extract";
  * The sentence guard in `plain-ts-copy-guard.test.ts` cannot tell a one-word label ("Low") from an
  * enum value. This one reads the property it sits in: a string literal that holds a capital or a
  * space, as the value of an object property named `label`, `name`, `description`, `title` or
- * `placeholder`, in a plain `.ts` module under `lib`. A property behind `@wc-ignore` is not
- * counted, and neither is a fixture file.
+ * `placeholder`, in a plain `.ts` module under `lib` or in `@nocturne/ui`. A property behind
+ * `@wc-ignore` is not counted, and neither is a fixture file.
  */
 const LIB = fileURLToPath(new URL("..", import.meta.url));
 
@@ -35,6 +35,10 @@ const ALLOWED: Record<string, [reason: string, hits: number]> = {
     1,
   ],
   "server/telemetry-redaction.ts": ["a URL path placeholder the redactor matches, never shown", 1],
+  "../../../ui/src/lib/components/ui/input/index.ts": [
+    "the classes of the input's title variant, not text",
+    1,
+  ],
 };
 
 const ignored = (node: ts.Node, file: ts.SourceFile): boolean => {
@@ -93,14 +97,18 @@ function labels(source: string, fileName = "module.ts"): string[] {
 }
 
 function plainTsFiles(): string[] {
-  return sourceFiles(LIB, {
-    extensions: [".ts"],
-    skip: ["generated", "test-stubs", "test-utils"],
-  }).filter(
-    (path) =>
-      !/\.test\.ts$|\.svelte\.ts$|\.d\.ts$|^\+(page|layout)/.test(basename(path)) &&
-      !FIXTURE.test(basename(path))
-  );
+  return [LIB, UI_SRC]
+    .flatMap((root) =>
+      sourceFiles(root, {
+        extensions: [".ts"],
+        skip: ["generated", "test-stubs", "test-utils"],
+      })
+    )
+    .filter(
+      (path) =>
+        !/\.test\.ts$|\.svelte\.ts$|\.d\.ts$|^\+(page|layout)/.test(basename(path)) &&
+        !FIXTURE.test(basename(path))
+    );
 }
 
 const relativePath = (path: string) => relative(LIB, path).replaceAll("\\", "/");

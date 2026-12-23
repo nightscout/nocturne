@@ -1,5 +1,9 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+/** The sources of `@nocturne/ui`, whose texts wuchale extracts into the app's catalogue. */
+export const UI_SRC = fileURLToPath(new URL("../../../../ui/src", import.meta.url));
 
 export interface SourceFileOptions {
   /** File name endings to return, such as `.svelte` or `.svelte.ts`. */

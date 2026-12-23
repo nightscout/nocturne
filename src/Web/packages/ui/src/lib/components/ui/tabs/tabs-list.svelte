@@ -4,9 +4,9 @@
   const bar = "bg-muted text-muted-foreground rounded-lg p-[3px]";
 
   const variantClass: Record<TabsListVariant, string> = {
-    tabs: `${bar} inline-flex w-fit items-center`,
-    row: `${bar} flex w-max max-w-full items-center justify-start overflow-x-auto`,
-    wrap: `${bar} grid w-full grid-cols-[repeat(auto-fit,minmax(7.5rem,1fr))] gap-y-0.5`,
+    tabs: `inline-flex w-fit items-center ${bar}`,
+    row: `flex w-max max-w-full items-center justify-start overflow-x-auto ${bar}`,
+    wrap: `grid w-full grid-cols-[repeat(auto-fit,minmax(7.5rem,1fr))] gap-y-0.5 ${bar}`,
     tiles: "grid w-full grid-cols-[repeat(auto-fit,minmax(4.5rem,1fr))] gap-2",
     // One pixel wider and taller than its box, so a clipping parent hides the rules at the right and bottom edges.
     strip: "bg-card text-foreground -mb-px grid w-[calc(100%+1px)] grid-cols-[repeat(auto-fit,minmax(15rem,1fr))] items-stretch",

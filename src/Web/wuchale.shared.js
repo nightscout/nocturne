@@ -13,7 +13,7 @@ import { DEV_LOCALES_DIR_ENV } from "./packages/app/wuchale.dev.js"
 //
 // Every package's files are listed so one extraction writes the complete shared catalogue.
 // An extraction that saw only one package would obsolete the other's messages.
-const PACKAGES = ['app', 'portal', 'cms']
+const PACKAGES = ['app', 'portal', 'cms', 'ui']
 
 const globs = (patterns) =>
     PACKAGES.flatMap(pkg =>
