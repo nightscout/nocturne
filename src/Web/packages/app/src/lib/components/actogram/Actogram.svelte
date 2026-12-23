@@ -18,6 +18,7 @@
   import ChevronUp from "@lucide/svelte/icons/chevron-up";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import { Button } from "#lib/components/ui/button/index.js";
+  import { afterNextPaint } from "#lib/utils/after-next-paint.js";
   import { bgRange } from "#lib/utils/formatting.js";
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
   import ChartKey, { type ChartKeyItem } from "#lib/components/charts/print/ChartKey.svelte";
@@ -77,6 +78,15 @@
   );
   const visibleDataRows = $derived(dataRows.slice(...shownRange));
   const visibleBgRows = $derived(bgRows.slice(...shownRange));
+
+  // Each row is a chart of its own with hundreds of dots. All at once they hold back every figure
+  // of the page, so the rows are drawn a few a frame.
+  const ROWS_PER_FRAME = 2;
+  let drawnRows = $state(ROWS_PER_FRAME);
+  $effect(() => {
+    if (drawnRows >= visibleDataRows.length) return;
+    return afterNextPaint(() => (drawnRows += ROWS_PER_FRAME));
+  });
 
   // X-axis hour labels at 6-hour intervals across 48h double-plot.
   // Labels show hours mod 24, so both 0h and 24h display as "0h" (midnight).
@@ -182,16 +192,18 @@
       </div>
       <!-- Chart row -->
       <div class="flex-1 h-full border-b border-border/30">
-        <ActogramRow
-          day={dataRow.day}
-          data={dataRow.data}
-          bgData={visibleBgRows[i]?.bgData ?? []}
-          {thresholds}
-          {glucoseMax}
-          height={rowHeight}
-          {row}
-          {tooltipValue}
-        />
+        {#if print.active || i < drawnRows}
+          <ActogramRow
+            day={dataRow.day}
+            data={dataRow.data}
+            bgData={visibleBgRows[i]?.bgData ?? []}
+            {thresholds}
+            {glucoseMax}
+            height={rowHeight}
+            {row}
+            {tooltipValue}
+          />
+        {/if}
       </div>
     </div>
   {/each}
