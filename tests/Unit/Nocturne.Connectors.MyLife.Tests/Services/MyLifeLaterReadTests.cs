@@ -11,6 +11,7 @@ using Nocturne.Connectors.MyLife.Services;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.Connectors.MyLife.Tests.Services;
@@ -32,6 +33,8 @@ public class MyLifeLaterReadTests
     private readonly List<MyLifeEvent> _source = [];
     private readonly MyLifeConnectorService _service;
     private MonthlySource _months = null!;
+    private readonly ListLogger<MyLifeConnectorService> _logger = new();
+    private SyncDataType[] _types = AllTypes;
     private bool _consolidate = true;
 
     public MyLifeLaterReadTests() =>
@@ -40,7 +43,8 @@ public class MyLifeLaterReadTests
             Guid.NewGuid(),
             soap => _months = new MonthlySource(soap, _source),
             _store,
-            _clock);
+            _clock,
+            _logger);
 
     [Theory]
     [InlineData(Insulin)]
@@ -64,6 +68,67 @@ public class MyLifeLaterReadTests
 
         CarbRows().Should().Equal((Nine, 30));
         Rows<Bolus>().Should().HaveCount(2);
+        Rows<CarbIntake>().Single().CorrelationId.Should().NotBeNull()
+            .And.Be(Rows<Bolus>().Single(b => b.Timestamp == Nine).CorrelationId);
+    }
+
+    [Fact]
+    public async Task An_entry_of_a_range_whose_bolus_is_after_its_end_is_stored_under_that_bolus()
+    {
+        var end = April.AddSeconds(-1);
+        _source.AddRange([Carbs(April.AddSeconds(-30), 30), Bolus(April.AddSeconds(30), Insulin)]);
+
+        await RangeAsync(Nine, end);
+        CarbRows().Should().Equal((April.AddSeconds(30), 30));
+        Rows<Bolus>().Should().BeEmpty();
+
+        await RangeAsync(April, April.AddHours(1));
+        CarbRows().Should().Equal((April.AddSeconds(30), 30));
+        TheMealIsOneGroup();
+    }
+
+    [Fact]
+    public async Task An_entry_of_a_range_that_starts_with_the_month_is_stored_with_its_bolus_of_the_month_before()
+    {
+        _types = MealTypes;
+        _source.AddRange([Bolus(April.AddSeconds(-30), InsulinAndCarbs), Carbs(April.AddSeconds(30), 30)]);
+
+        await RangeAsync(April, April.AddHours(1));
+
+        CarbRows().Should().Equal((April.AddSeconds(-30), 30));
+    }
+
+    [Fact]
+    public async Task A_bolus_whose_entry_can_be_in_a_month_that_is_not_read_keeps_its_carbs()
+    {
+        _types = MealTypes;
+        _source.AddRange([Carbs(April.AddSeconds(-30), 30), Bolus(April.AddSeconds(80), Insulin)]);
+        await RangeAsync(April, April.AddHours(1));
+        _source.Add(Bolus(April.AddMinutes(3), Insulin));
+
+        await RangeAsync(April.AddMinutes(2.5), April.AddHours(1));
+
+        CarbRows().Should().Equal((April.AddSeconds(80), 30));
+    }
+
+    [Fact]
+    public async Task The_order_in_which_mylife_sends_the_events_changes_nothing()
+    {
+        MyLifeEvent[] events =
+        [
+            Bolus(Nine, Insulin), Bolus(Nine.AddSeconds(60), Insulin),
+            Carbs(Nine.AddSeconds(30), 30), Carbs(Nine.AddSeconds(90), 20),
+            Carbs(Nine.AddMinutes(9), 10), Bolus(Nine.AddMinutes(10), Insulin), Carbs(Nine.AddMinutes(11), 15),
+        ];
+        await SyncAsync(events);
+        var stored = CarbRows();
+        _source.Reverse();
+
+        await RangeAsync(Nine.AddHours(-1), Nine.AddHours(1));
+
+        stored.Should().Equal(
+            (Nine, 30), (Nine.AddSeconds(60), 20), (Nine.AddMinutes(10), 10), (Nine.AddMinutes(11), 15));
+        CarbRows().Should().Equal(stored);
     }
 
     [Fact]
@@ -120,7 +185,7 @@ public class MyLifeLaterReadTests
         await SyncAsync(Bolus(April.AddSeconds(-30), Insulin), Carbs(April.AddSeconds(30), 30));
         _months.FailingMonth = "202604";
 
-        (await RunAsync(new SyncRequest { From = Nine, DataTypes = [.. Types] })).Success.Should().BeFalse();
+        (await RunAsync(new SyncRequest { From = Nine, DataTypes = [.. _types] })).Success.Should().BeFalse();
 
         CarbRows().Should().Equal((April.AddSeconds(-30), 30));
     }
@@ -164,11 +229,13 @@ public class MyLifeLaterReadTests
     public async Task With_consolidation_switched_off_the_carbs_go_back_to_the_entry()
     {
         await SyncAsync(Carbs(Nine, 30), Bolus(Nine.AddMinutes(1), Insulin));
+        var row = Rows<CarbIntake>().Single().Id;
         _consolidate = false;
 
         await RangeAsync(Nine.AddHours(-1), Nine.AddHours(1));
 
         CarbRows().Should().Equal((Nine, 30));
+        Rows<CarbIntake>().Single().Id.Should().Be(row, "what a person changed is on the row");
         Rows<Bolus>().Should().ContainSingle();
     }
 
@@ -212,11 +279,13 @@ public class MyLifeLaterReadTests
     {
         var bolus = Bolus(Nine.AddMinutes(1), Insulin);
         await SyncAsync(Carbs(Nine, 30), bolus, Bolus(Nine.AddHours(3), Insulin));
+        var row = Rows<CarbIntake>().Single().Id;
         bolus.Deleted = true;
 
         await SyncAsync();
 
         CarbRows().Should().Equal((Nine, 30));
+        Rows<CarbIntake>().Single().Id.Should().Be(row, "what a person changed is on the row");
         Rows<Bolus>().Should().ContainSingle().Which.Timestamp.Should().Be(Nine.AddHours(3));
     }
 
@@ -231,6 +300,19 @@ public class MyLifeLaterReadTests
 
         Rows<Bolus>().Should().ContainSingle();
         CarbRows().Should().Equal((Nine, 30));
+    }
+
+    /// <summary>Its time would have no rate: the span before it ended where it began.</summary>
+    [Fact]
+    public async Task A_basal_from_before_the_sync_stays_when_it_is_deleted()
+    {
+        var rate = Event(MyLifeEventType.BasalRate, Nine, info: "{\"BasalRate\":0.8}");
+        await SyncAsync(rate, Bolus(Nine.AddHours(3), Insulin));
+        rate.Deleted = true;
+
+        await SyncAsync();
+
+        Rows<TempBasal>().Should().ContainSingle();
     }
 
     [Fact]
@@ -264,17 +346,22 @@ public class MyLifeLaterReadTests
             ]);
         }
 
-        _source.Add(Carbs(to.AddHours(1), 30));
+        _source.AddRange([Carbs(to.AddHours(1), 30), Event(MyLifeEventType.BasalRate, to.AddHours(2), info: "{}")]);
 
         await RangeAsync(Nine, to);
 
         _store.Stored.Keys.Select(key => key.Type).Distinct().Should().BeEquivalentTo(
             [nameof(SensorGlucose), nameof(Bolus), nameof(BGCheck), nameof(DeviceEvent), nameof(TempBasal)]);
+        Rows<SensorGlucose>().Single().Timestamp.Should().Be(to);
         Rows<Bolus>().Single().Timestamp.Should().Be(to);
+        Rows<BGCheck>().Single().Timestamp.Should().Be(to);
+        _logger.Warnings.Should().BeEmpty("a rate that cannot be read is after the range");
         Rows<TempBasal>().Single().EndTimestamp.Should().Be(to.AddMinutes(5).AddMilliseconds(1));
     }
 
-    private static readonly SyncDataType[] Types =
+    private static readonly SyncDataType[] MealTypes = [SyncDataType.Boluses, SyncDataType.CarbIntake];
+
+    private static readonly SyncDataType[] AllTypes =
     [
         SyncDataType.Glucose, SyncDataType.Boluses, SyncDataType.CarbIntake, SyncDataType.ManualBG,
         SyncDataType.BolusCalculations, SyncDataType.Notes, SyncDataType.DeviceEvents, SyncDataType.StateSpans,
@@ -302,7 +389,7 @@ public class MyLifeLaterReadTests
     }
 
     private async Task RangeAsync(DateTime from, DateTime to) =>
-        (await RunAsync(new SyncRequest { From = from, To = to, DataTypes = [.. Types] })).Success.Should().BeTrue();
+        (await RunAsync(new SyncRequest { From = from, To = to, DataTypes = [.. _types] })).Success.Should().BeTrue();
 
     private Task<SyncResult> RunAsync(SyncRequest request) => _service.SyncDataAsync(request, Config(), CancellationToken.None);
 

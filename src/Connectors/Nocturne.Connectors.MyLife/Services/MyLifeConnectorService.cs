@@ -226,13 +226,12 @@ public class MyLifeConnectorService(
                         await PublishRecordTypeAsync(result, activeTypes,
                             records.DeviceEvents, config, cancellationToken, monthCtx);
 
-                        // After the carbs, which take over the row of a bolus that is gone. A temp basal is left to the
-                        // reconcile of its window: deleting one from before it would leave its time with no rate.
+                        // After the carbs, which take over the row of a bolus that is gone. A temp basal has an id of
+                        // another shape and is left to the reconcile of its window: deleting one from before it would
+                        // leave its time with no rate.
                         await DeleteGoneAsync(
                             batch.Events,
-                            ev => !MyLifeSensorGlucoseMapper.IsReading(ev)
-                                && ev.EventTypeId is not (MyLifeEventType.TempBasal or MyLifeEventType.BasalRate or MyLifeEventType.Basal)
-                                && Deletes(ev, treatmentSinceTicks),
+                            ev => !MyLifeSensorGlucoseMapper.IsReading(ev) && Deletes(ev, treatmentSinceTicks),
                             key => [MyLifeFactory.TreatmentId(key), MyLifeFactory.SiteChangeId(key)],
                             (publisher, ids) => publisher.Treatments.DeleteTreatmentsAsync(ConnectorSource, ids, cancellationToken));
                     }

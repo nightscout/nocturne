@@ -9,7 +9,7 @@ namespace Nocturne.Tests.Shared.Connectors;
 
 /// <summary>
 ///     A connector publisher that keeps what it is given the way the store does. A record whose type
-///     and key are already held is skipped. A few types are written again instead (below). A second
+///     and key are already held is skipped, but for the group (correlation id) it names. A few types are written again instead (below). A second
 ///     sync of one payload therefore adds nothing only while every record keeps its key. The key is
 ///     the first of the legacy id, sync identifier, original id and external entry id a record type
 ///     carries (device events match on the sync identifier, state spans on the original id and
@@ -206,6 +206,8 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
                     added++;
                 else if (replaceHeld)
                     _stored[(typeof(T).Name, key)] = record!;
+                else if (record is IV4Record { CorrelationId: { } group } && _stored[(typeof(T).Name, key)] is IV4Record held)
+                    held.CorrelationId = group;
             }
         }
 
@@ -262,9 +264,15 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
         {
             foreach (var record in carbs.Where(record => otherIds.ContainsKey(record.LegacyId!)))
             {
-                var elsewhere = otherIds[record.LegacyId!].Count(id => _stored.Remove((nameof(CarbIntake), id)));
-                if (elsewhere > 0 || _stored.ContainsKey((nameof(CarbIntake), record.LegacyId!)))
-                    _stored[(nameof(CarbIntake), record.LegacyId!)] = record;
+                string[] ids = [record.LegacyId!, .. otherIds[record.LegacyId!]];
+                var held = ids.Select(id => _stored.GetValueOrDefault((nameof(CarbIntake), id))).OfType<CarbIntake>().ToList();
+                if (held.Count == 0)
+                    continue;
+
+                foreach (var id in ids)
+                    _stored.Remove((nameof(CarbIntake), id));
+                record.Id = held[0].Id;
+                _stored[(nameof(CarbIntake), record.LegacyId!)] = record;
             }
         }
 
