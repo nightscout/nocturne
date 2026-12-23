@@ -5,6 +5,7 @@ using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.ProfileActivations;
+using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Infrastructure;
@@ -86,7 +87,7 @@ public sealed class SwitchedInsulinActionTimeTests : IDisposable
         _native = new NativeProfileSwitches(
             _repository, new ProfileActivationWriter(_repository, TempBasalTestDeps.NoReresolution()), resolver, active,
             therapy.Object, basal.Object, carbRatio.Object, sensitivity.Object, targets.Object,
-            new TestAuditActor { SubjectName = "Rhys" }, _time);
+            Mock.Of<IProfileOrigins>(), new TestAuditActor { SubjectName = "Rhys" }, _time);
         _point = new TherapySettingsResolver(
             therapy.Object, _insulins.Object, Mock.Of<IPatientRecordRepository>(), active, versions, _time,
             NullLogger<TherapySettingsResolver>.Instance);
@@ -137,6 +138,45 @@ public sealed class SwitchedInsulinActionTimeTests : IDisposable
 
         await ExpectAsync(
             primary ? InsulinActionTimeSource.PrimaryInsulin : InsulinActionTimeSource.Profile, primary ? PrimaryDia : ProfileDia);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASwitchToAProfileWithNoActionTimeThatLeftTheStoreReadsNoOtherProfiles(bool primary)
+    {
+        if (!primary)
+            PrimaryInsulin(null);
+        _settings.Dia = 0;
+        _other = new TherapySettings { ProfileName = "Other", Timestamp = T0.AddDays(-1), Dia = 2, IsExternallyManaged = primary };
+        await SwitchAsync();
+
+        _storeIndex = [new ProfileStoreRow("newer", true, "Other", T0.AddMinutes(1), true)];
+
+        await ExpectAsync(
+            primary ? InsulinActionTimeSource.PrimaryInsulin : InsulinActionTimeSource.Unset, primary ? PrimaryDia : null);
+    }
+
+    [Fact]
+    public async Task ATimelineAcrossTheProfileLeavingTheStoreReadsEachSideAsTheLookupDoes()
+    {
+        PrimaryInsulin(null);
+        await SwitchAsync();
+        _settings.Dia = 4;
+        var dropped = T0.AddHours(2);
+        _storeIndex =
+        [
+            new ProfileStoreRow("document", true, Profile, T0.AddDays(-1), false),
+            new ProfileStoreRow("newer", true, "Other", dropped, true),
+        ];
+
+        var timeline = await _timeline.BuildAsync(T0.AddHours(1).ToMills(), Now.ToMills());
+
+        foreach (var (at, expected) in new[] { (dropped.AddMinutes(-1), 4.0), (dropped, ProfileDia), (dropped.AddHours(1), ProfileDia) })
+        {
+            timeline.SnapshotAt(at.ToMills()).Dia.Should().Be(expected);
+            (await _point.GetDIAAsync(at.ToMills())).Should().Be(expected);
+        }
     }
 
     [Fact]
@@ -210,7 +250,7 @@ public sealed class SwitchedInsulinActionTimeTests : IDisposable
         return (iob.FromBoluses(boluses, Now.ToMills()).Iob, iob.FromBoluses(boluses, snapshot, Now.ToMills(), Now.ToMills()).Iob);
     }
 
-    private async Task ExpectAsync(InsulinActionTimeSource source, double hours)
+    private async Task ExpectAsync(InsulinActionTimeSource source, double? hours)
     {
         var actionTime = await _point.GetActionTimeAsync(Now.ToMills());
         (actionTime.Source, actionTime.Hours).Should().Be((source, hours));

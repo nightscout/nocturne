@@ -83,8 +83,8 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
 
         var timestamp = timeMills.ToUtcDateTime();
         var settings = await GetCachedSettingsAsync(profileName, timestamp, ct);
-        var copyStands = snapshotDia is not null
-            && (settings is null || !string.Equals(profileName, active!.ProfileName, StringComparison.Ordinal));
+        var copyStands = recorded && active!.Schedules is not null
+            && (settings is null || !string.Equals(profileName, active.ProfileName, StringComparison.Ordinal));
 
         // An AID that manages the profile owns the DIA, so it outranks a recorded insulin.
         if (!copyStands && settings is { IsExternallyManaged: true, Dia: > 0 })
