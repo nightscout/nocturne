@@ -1,5 +1,4 @@
 import {
-  PumpModeState,
   type BasalDeliveryOrigin,
   type MissingTherapySetting,
   type DeviceEventType,
@@ -322,7 +321,10 @@ export interface ChartDataView {
   readonly staleBasalData: StaleBasalRange | null;
 
   // Pump mode
-  readonly currentPumpMode: string;
+  /** Undefined when there is no mode data. */
+  readonly currentPumpMode: string | undefined;
+  /** When `currentPumpMode` was last known to be true; null while it is current. */
+  readonly pumpModeLastKnownMills: number | null;
   readonly uniquePumpModes: string[];
 
   // Series finders
@@ -601,18 +603,32 @@ export function createChartDataView(
   });
 
   // ---- Pump mode ----
-  const currentPumpMode = $derived.by(() => {
-    if (displayPumpModeSpans.length === 0) return PumpModeState.Automatic;
+  const currentPumpModeSpan = $derived.by(() => {
     const now = Date.now();
-    const activeSpan = displayPumpModeSpans.find((span) => {
+    // A suspension and the mode under it can both be open: the newest start is the one in force.
+    const byStart = [...displayPumpModeSpans].sort(
+      (a, b) => b.startTime.getTime() - a.startTime.getTime()
+    );
+    const activeSpan = byStart.find((span) => {
       const spanEnd = span.endTime?.getTime() ?? now + 1;
       return span.startTime.getTime() <= now && spanEnd >= now;
     });
-    if (activeSpan) return activeSpan.state ?? PumpModeState.Automatic;
-    const sorted = [...displayPumpModeSpans].sort(
-      (a, b) => (b.endTime?.getTime() ?? now) - (a.endTime?.getTime() ?? now)
-    );
-    return sorted[0]?.state ?? PumpModeState.Automatic;
+    if (activeSpan) return activeSpan;
+    return byStart.sort((a, b) => (b.endTime?.getTime() ?? now) - (a.endTime?.getTime() ?? now))[0];
+  });
+  const currentPumpMode = $derived(currentPumpModeSpan?.state || undefined);
+
+  // A mode that has ended is old from its end, however recent the sync. One that started after the
+  // last sync is itself a report of the pump. A window that ended before now shows what was true
+  // then, so its mode has no age.
+  const pumpModeLastKnownMills = $derived.by(() => {
+    const now = source.nowMinute;
+    if (!currentPumpModeSpan || now - displayDateRange.to.getTime() > PUMP_SYNC_STALE_MS)
+      return null;
+    const end = currentPumpModeSpan.endTime?.getTime();
+    if (end !== undefined && end < now) return end;
+    const lastKnown = Math.max(lastPumpSyncTime, currentPumpModeSpan.startTime.getTime());
+    return now - lastKnown > PUMP_SYNC_STALE_MS ? lastKnown : null;
   });
 
   const uniquePumpModes = $derived(
@@ -892,6 +908,9 @@ export function createChartDataView(
     },
     get currentPumpMode() {
       return currentPumpMode;
+    },
+    get pumpModeLastKnownMills() {
+      return pumpModeLastKnownMills;
     },
     get uniquePumpModes() {
       return uniquePumpModes;

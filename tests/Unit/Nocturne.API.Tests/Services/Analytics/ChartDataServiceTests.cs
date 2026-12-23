@@ -1303,6 +1303,14 @@ public class ChartDataServiceTests
         }
 
         [Fact]
+        public void APumpClockAheadOfItsUploadDatesFromTheUpload()
+        {
+            var status = Pump(Now - 120 * Minute, Iso(Now + 60 * Minute));
+
+            ChartDataService.LastPumpSyncMills([], status).Should().Be(Now - 120 * Minute);
+        }
+
+        [Fact]
         public void AStatusWithoutAPumpClockDatesFromItsUpload()
         {
             ChartDataService.LastPumpSyncMills([], Pump(Now - Minute, null)).Should().Be(Now - Minute);
