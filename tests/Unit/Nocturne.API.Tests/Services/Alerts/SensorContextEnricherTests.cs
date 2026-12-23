@@ -265,6 +265,40 @@ public partial class SensorContextEnricherTests
         errorRead.ConditionMet.Should().BeFalse("the lapsed error is no longer the sensor's state");
     }
 
+    /// <summary>
+    /// "Time since the last carbs" and "since the last bolus" count from the latest treatment that holds
+    /// some, in whatever order the store returns them; one that holds none is not a last one.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_last_carbs_and_the_last_bolus_are_the_latest_of_each(bool newestFirst)
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        Treatment At(int minutesAgo, double? carbs, double? insulin) =>
+            new() { Mills = now.AddMinutes(-minutesAgo).ToMills(), Carbs = carbs, Insulin = insulin };
+        Treatment[] oldestFirst =
+        [
+            At(300, carbs: 40, insulin: 4),
+            At(90, carbs: 15, insulin: null),
+            At(45, carbs: null, insulin: 1.5),
+            At(10, carbs: 0, insulin: 0),
+        ];
+        _treatmentService
+            .Setup(t => t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(newestFirst ? Enumerable.Reverse(oldestFirst).ToArray() : oldestFirst);
+        AlertRuleSnapshot[] rules =
+        [
+            MakeRule(AlertConditionType.TimeSinceLastCarb, """{"schema_version":2,"operator":">","minutes":60}"""),
+            MakeRule(AlertConditionType.TimeSinceLastBolus, """{"schema_version":2,"operator":">","minutes":60}"""),
+        ];
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), rules, CancellationToken.None);
+
+        enriched.LastCarbAt.Should().Be(now.AddMinutes(-90));
+        enriched.LastBolusAt.Should().Be(now.AddMinutes(-45));
+    }
+
     [Fact]
     public async Task BgAndTrend_only_rule_triggers_no_external_fetches()
     {

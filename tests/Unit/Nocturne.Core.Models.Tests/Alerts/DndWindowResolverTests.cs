@@ -173,4 +173,22 @@ public class DndWindowResolverTests
         withAll.Scopes.Should().Contain(DndScope.All);
         withAll.ActiveDoNotDisturb.Should().NotBeNull();
     }
+
+    /// <summary>A mute of lows that began earlier does not date the mute of everything.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheProjectionAnchorsOnAnAllWindow_InWhateverOrderTheWindowsCome(bool reversed)
+    {
+        DndWindowSnapshot[] windows =
+        [
+            Window(DndScope.Lows, startedAt: Min(-240)),
+            Window(DndScope.All, startedAt: Min(-45)),
+            Window(DndScope.All, startedAt: Min(-5)),
+        ];
+
+        var resolved = DndWindowResolver.Resolve(reversed ? Enumerable.Reverse(windows) : windows, T0, receiptGated: false);
+
+        resolved.ActiveDoNotDisturb!.StartedAt.Should().Be(Min(-45));
+    }
 }

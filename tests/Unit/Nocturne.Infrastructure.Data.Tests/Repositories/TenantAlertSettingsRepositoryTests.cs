@@ -113,6 +113,31 @@ public class TenantAlertSettingsRepositoryTests
         (await db.TenantAlertSettings.CountAsync()).Should().Be(1);
     }
 
+    /// <summary>
+    /// Where an alert goes when the relay does not deliver is stored for a tenant with no settings row
+    /// yet, and later beside the Do Not Disturb schedule, in the one row a tenant has.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheRelayFallbackChannelsAreStoredInTheTenantsOneRow(bool hasSettings)
+    {
+        var repo = new TenantAlertSettingsRepository(new TestNocturneDbContextFactory(Db()), _clock);
+        if (hasSettings)
+            await repo.UpdateAsync(Settings, null, default);
+        RelayFallbackChannel[] first = [new(ChannelType.Webhook, "https://example.test/first")];
+        RelayFallbackChannel[] second = [new(ChannelType.Webhook, "https://example.test/second")];
+
+        await repo.SetRelayFallbackChannelsAsync(first, default);
+        (await repo.GetRelayFallbackChannelsAsync(default)).Should().Equal(first);
+        await repo.SetRelayFallbackChannelsAsync(second, default);
+        (await repo.GetRelayFallbackChannelsAsync(default)).Should().Equal(second);
+
+        await using var db = Db();
+        (await db.TenantAlertSettings.CountAsync()).Should().Be(1);
+        (await repo.GetAsync(default)).Should().Be(hasSettings ? Settings : TenantAlertSettingsSnapshot.Empty);
+    }
+
     /// <summary>Stores a concurrent read's row, then refuses this save as the unique index would.</summary>
     private sealed class LoseCreateRace(Func<NocturneDbContext> other, TenantAlertSettingsSnapshot winner)
         : SaveChangesInterceptor

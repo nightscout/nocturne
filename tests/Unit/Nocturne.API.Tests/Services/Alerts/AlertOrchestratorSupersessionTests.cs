@@ -27,6 +27,8 @@ public sealed class AlertOrchestratorSupersessionTests
     private readonly List<(Guid Rule, IReadOnlySet<Guid> Open)> _evaluated = [];
     private readonly HashSet<Guid> _closing = [];
     private readonly HashSet<Guid> _resuming = [];
+    private readonly Dictionary<Guid, ExcursionTransition> _autoResolving = [];
+    private readonly Mock<IExcursionResolutionHandler> _resolution = new();
     private readonly Mock<IAlertSupersessionCheck> _check = new();
 
     private static AlertRuleSnapshot Rule(string name) =>
@@ -49,6 +51,7 @@ public sealed class AlertOrchestratorSupersessionTests
                         : _resuming.Contains(rule.Id)
                             ? new ExcursionTransition(ExcursionTransitionType.HysteresisResumed, Guid.NewGuid())
                             : new ExcursionTransition(ExcursionTransitionType.ExcursionOpened, Guid.NewGuid(), OwedAt: At),
+                    AutoResolveTransition = _autoResolving.GetValueOrDefault(rule.Id),
                 };
             });
 
@@ -65,7 +68,7 @@ public sealed class AlertOrchestratorSupersessionTests
             SettableTenantAccessor.Resolved(Tenant),
             enricher.Object,
             Mock.Of<IExcursionOpenedHandler>(),
-            Mock.Of<IExcursionResolutionHandler>(),
+            _resolution.Object,
             Mock.Of<IUnevaluableRuleNotice>(),
             Mock.Of<IClockAnomalyNotice>(),
             _check.Object,
@@ -138,5 +141,23 @@ public sealed class AlertOrchestratorSupersessionTests
         await PassAsync(Orchestrator(AlertSupersession.None), Lower, Higher);
 
         _evaluated.Select(e => e.Rule).Should().Equal(Lower.Id, Higher.Id);
+    }
+
+    /// <summary>
+    /// A low that auto-resolves on this reading stops sounding now, with its reason, and no longer
+    /// silences the rules after it.
+    /// </summary>
+    [Fact]
+    public async Task An_auto_resolve_in_the_pass_is_closed_at_once_and_leaves_the_open_set()
+    {
+        var closed = new ExcursionTransition(
+            ExcursionTransitionType.ExcursionClosed, Guid.NewGuid(), ExcursionCloseReason.AutoResolve);
+        _autoResolving[Higher.Id] = closed;
+
+        await PassAsync(Orchestrator(Relation(Higher.Id)), Lower, Higher);
+
+        _resolution.Verify(h => h.HandleClosedAsync(closed, Tenant, It.IsAny<CancellationToken>()), Times.Once);
+        _evaluated[1].Open.Should().BeEmpty();
+        _check.Verify(c => c.CheckAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 }

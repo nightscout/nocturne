@@ -368,4 +368,19 @@ public class AlertRepositoryTenantScopingTests
     /// <summary>A repository whose scope is resolved to <paramref name="scopeTenant"/>.</summary>
     private static AlertRepository Repository(DbContextOptions<NocturneDbContext> options, Guid scopeTenant) =>
         new(new SuppliedContextFactory(() => new NocturneDbContext(options) { TenantId = scopeTenant }));
+
+    /// <summary>The tenants table has no tenant of its own, so the read names the one it is about.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetTenantAlertContextAsync_IsTheAskedTenants(bool first)
+    {
+        var options = NewStore();
+        await SeedAsync(options, ctx => ctx.Tenants.AddRange(NewTenant(TenantA), NewTenant(TenantB)));
+        var asked = first ? TenantA : TenantB;
+
+        var read = await Repository(options, scopeTenant: asked).GetTenantAlertContextAsync(asked, CancellationToken.None);
+
+        read!.TenantId.Should().Be(asked);
+    }
 }

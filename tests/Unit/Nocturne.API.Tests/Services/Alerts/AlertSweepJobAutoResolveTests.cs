@@ -31,6 +31,8 @@ public class AlertSweepJobAutoResolveTests
 
     private readonly List<SensorGlucose> _readings = [];
     private readonly List<SensorContext> _evaluated = [];
+    private readonly Mock<IExcursionResolutionHandler> _resolution = new();
+    private ExcursionTransition _decided = new(ExcursionTransitionType.None);
     private DateTime? _anySourceLastReadingAt = Now.AddMinutes(-1);
 
     private static SensorGlucose Reading(double minutesAgo, double mgdl) =>
@@ -68,7 +70,7 @@ public class AlertSweepJobAutoResolveTests
             .Setup(e => e.EvaluateAutoResolveAsync(
                 It.IsAny<AlertRuleSnapshot>(), It.IsAny<SensorContext>(), It.IsAny<CancellationToken>()))
             .Callback<AlertRuleSnapshot, SensorContext, CancellationToken>((_, ctx, _) => _evaluated.Add(ctx))
-            .ReturnsAsync(new ExcursionTransition(ExcursionTransitionType.None));
+            .ReturnsAsync(() => _decided);
 
         var services = new ServiceCollection();
         services.AddLogging();
@@ -76,7 +78,7 @@ public class AlertSweepJobAutoResolveTests
         services.AddSingleton(canonical.Object);
         services.AddSingleton(enricher.Object);
         services.AddSingleton(engine.Object);
-        services.AddSingleton(Mock.Of<IExcursionResolutionHandler>());
+        services.AddSingleton(_resolution.Object);
         services.AddSweepServices();
 
         await using var provider = services.BuildServiceProvider();
@@ -106,5 +108,18 @@ public class AlertSweepJobAutoResolveTests
         var context = _evaluated.Should().ContainSingle().Subject;
         context.LastReadingAt.Should().BeNull();
         context.LatestTimestamp.Should().BeNull();
+    }
+
+    /// <summary>The sweep ends an alert whose auto-resolve became true between readings, and only that.</summary>
+    [Theory]
+    [InlineData(ExcursionTransitionType.ExcursionClosed, 1)]
+    [InlineData(ExcursionTransitionType.None, 0)]
+    public async Task An_auto_resolve_that_closes_is_handed_on_with_its_reason(ExcursionTransitionType decided, int handled)
+    {
+        _decided = new(decided, Guid.NewGuid(), ExcursionCloseReason.AutoResolve);
+
+        await SweepAsync();
+
+        _resolution.Verify(h => h.HandleClosedAsync(_decided, Tenant, It.IsAny<CancellationToken>()), Times.Exactly(handled));
     }
 }

@@ -134,4 +134,11 @@ public class AlertPresetsTests
             CultureInfo.CurrentCulture = previous;
         }
     }
+
+    [Fact]
+    public void OnlyTheIdOfAPresetNamesOne()
+    {
+        AlertPresets.All.Should().OnlyContain(p => AlertPresets.Exists(p.Id));
+        AlertPresets.Exists("not_a_preset").Should().BeFalse();
+    }
 }

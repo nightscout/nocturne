@@ -119,4 +119,15 @@ public class DndSuppressionGateTests
     public void SuppressingScope_is_null_when_not_covered() =>
         DndSuppressionGate.SuppressingScope(Rule(RuleScopeClass.High), Scopes(DndScope.Lows))
             .Should().BeNull();
+
+    [Theory]
+    [InlineData(DndScope.Lows, "dnd:lows")]
+    [InlineData(DndScope.Highs, "dnd:highs")]
+    [InlineData(DndScope.All, "dnd:all")]
+    public void The_recorded_reason_names_the_scope_that_muted(DndScope scope, string reason) =>
+        DndSuppressionGate.SuppressionReason(scope).Should().Be(reason);
+
+    [Fact]
+    public void A_mute_of_highs_silences_a_high_rule() =>
+        DndSuppressionGate.SuppressingScope(Rule(RuleScopeClass.High), Scopes(DndScope.Highs)).Should().Be(DndScope.Highs);
 }

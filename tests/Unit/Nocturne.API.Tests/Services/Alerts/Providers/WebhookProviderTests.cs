@@ -76,6 +76,22 @@ public class WebhookProviderTests
         handler.CapturedBody.Should().BeNull();
     }
 
+    /// <summary>An alert that nobody received is a failed delivery, not a delivered one.</summary>
+    [Theory]
+    [InlineData(WebhookTestHarness.Url, true)]
+    [InlineData("https://169.254.169.254/hook", false)]
+    public async Task SendAsync_that_the_receiver_refuses_or_the_address_policy_stops_fails(string url, bool reached)
+    {
+        var handler = new WebhookTestHarness.CapturingWebhookHandler(System.Net.HttpStatusCode.InternalServerError);
+        var provider = new WebhookProvider(
+            WebhookTestHarness.Sender(handler), WebhookTestHarness.Encryption(), NullLogger<WebhookProvider>.Instance);
+
+        var send = () => provider.SendAsync(url, null, Payload(), CancellationToken.None);
+
+        await send.Should().ThrowAsync<Exception>();
+        (handler.CapturedBody is not null).Should().Be(reached);
+    }
+
     private static (WebhookProvider Provider, WebhookTestHarness.CapturingWebhookHandler Handler,
         ISecretEncryptionService Encryption) CreateProvider()
     {

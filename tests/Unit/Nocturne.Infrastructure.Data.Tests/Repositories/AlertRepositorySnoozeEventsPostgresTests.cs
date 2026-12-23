@@ -510,4 +510,45 @@ public class AlertRepositorySnoozeEventsPostgresTests(AlertRepositorySnoozeEvent
         (await EventsAsync(tenant)).Should().ContainSingle();
         (await EventsAsync(other)).Should().BeEmpty();
     }
+
+    /// <summary>
+    /// The next repeat is one interval after the send that ended the quiet, so the alert is not sent
+    /// twice in a row, and no other open alert's repeat moves with it.
+    /// </summary>
+    [Theory]
+    [InlineData(Renotification.SnoozeLapse)]
+    [InlineData(Renotification.Release)]
+    public async Task A_send_that_ends_a_quiet_restarts_only_its_own_repeat_clock(Renotification kind)
+    {
+        var (tenant, excursion, instance) = await SeedSnoozedAsync();
+        var opened = Lapsed.AddMinutes(-30);
+        var other = Guid.CreateVersion7();
+        await using (var db = Context(tenant))
+        {
+            var seeded = await db.AlertExcursions.SingleAsync();
+            seeded.RenotifyFrom = opened;
+            db.AlertExcursions.Add(new AlertExcursionEntity
+            {
+                Id = other, TenantId = tenant, AlertRuleId = seeded.AlertRuleId, StartedAt = opened, RenotifyFrom = opened,
+            });
+            await db.SaveChangesAsync();
+        }
+        var sentAt = Lapsed.AddMinutes(1);
+        var repository = Repository(tenant);
+
+        if (kind == Renotification.Release)
+        {
+            (await repository.SilenceExcursionAsync(excursion, Lapsed, CancellationToken.None)).Should().BeTrue();
+            await repository.EndSilenceAsync(
+                excursion, Lapsed, hysteresisStartedAt: null, renotifyAt: sentAt, level: 0, renotifyFrom: sentAt, CancellationToken.None);
+        }
+        else
+            await repository.EndLapsedSnoozeAsync(
+                instance, Lapsed, silencedAt: null, renotifyAt: sentAt, level: 0, renotifyFrom: sentAt, CancellationToken.None);
+
+        await using var read = Context(tenant);
+        var clocks = await read.AlertExcursions.AsNoTracking().ToDictionaryAsync(e => e.Id, e => e.RenotifyFrom);
+        clocks[excursion].Should().Be(sentAt);
+        clocks[other].Should().Be(opened);
+    }
 }

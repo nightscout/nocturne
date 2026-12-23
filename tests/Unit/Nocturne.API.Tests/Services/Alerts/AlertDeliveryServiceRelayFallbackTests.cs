@@ -196,6 +196,34 @@ public class AlertDeliveryServiceRelayFallbackTests
         VerifyOwnerTold(Times.Once());
     }
 
+    /// <summary>Each send falls back once: a repeat falls back again, and its two failures tell the owner once.</summary>
+    [Fact]
+    public async Task A_renotification_whose_relay_sends_fail_falls_back_once_more()
+    {
+        var (instance, excursion) = await SeedAsync();
+        var service = Service();
+        AlertRuleChannelSnapshot[] channels =
+            [Discord(), Discord() with { ChannelType = ChannelType.SlackChannel, Destination = "C123" }];
+        async Task FailPendingAsync()
+        {
+            foreach (var sent in (await DeliveriesAsync()).Where(d => d.Status == "pending"))
+                await service.MarkRelayFailedAsync(sent.Id, "The relay could not send", CancellationToken.None);
+        }
+
+        await service.DispatchAsync(instance, channels, Payload(instance, excursion), CancellationToken.None);
+        await FailPendingAsync();
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            (await db.AlertInstances.SingleAsync()).RenotifiedAt = DateTime.UtcNow;
+            await db.SaveChangesAsync();
+        }
+        await service.RenotifyAsync(instance, channels, Payload(instance, excursion), CancellationToken.None);
+        await FailPendingAsync();
+
+        (await DeliveriesAsync()).Count(d => d.FallbackForDeliveryId != null).Should().Be(2);
+        VerifyOwnerTold(Times.Exactly(2));
+    }
+
     [Fact]
     public async Task A_destination_that_refuses_a_relay_send_falls_back_and_is_not_counted_against_the_relay()
     {

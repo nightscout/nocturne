@@ -260,6 +260,32 @@ public class TrackerAlertRuleSyncServiceTests
         (await db.AlertRules.CountAsync()).Should().Be(0);
     }
 
+    /// <summary>
+    /// "4 hours before the end" has no time once the lifespan is cleared, but the rule and the channels
+    /// chosen for it stay, for when the lifespan is set again.
+    /// </summary>
+    [Fact]
+    public async Task Resync_keeps_the_rule_of_a_threshold_that_lost_its_lifespan()
+    {
+        var definition = await SeedDefinitionAsync(lifespanHours: 240, thresholds: [Threshold(-4)]);
+        await _sut.SyncDefinitionAsync(definition.Id);
+        Guid rule;
+        await using (var db = Db())
+        {
+            rule = (await db.AlertRules.SingleAsync()).Id;
+            (await db.TrackerDefinitions.SingleAsync()).LifespanHours = null;
+            await db.SaveChangesAsync();
+        }
+
+        await _sut.SyncDefinitionAsync(definition.Id);
+
+        await using var after = Db();
+        var kept = await after.AlertRules.Include(r => r.Channels).SingleAsync();
+        kept.Id.Should().Be(rule);
+        kept.IsEnabled.Should().BeTrue();
+        kept.Channels.Should().NotBeEmpty();
+    }
+
     [Fact]
     public async Task Resync_preserves_user_edited_channels_and_enabled_state()
     {

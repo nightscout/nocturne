@@ -370,4 +370,45 @@ public class AlertHistoryEndpointTests
 
         item.Timeline.Select(e => e.Kind).Should().Equal(AlertTimelineEntryKind.Seen, AlertTimelineEntryKind.Acknowledged);
     }
+
+    [Fact]
+    public async Task GetAlertHistory_OfOneRule_CountsAndListsOnlyThatRules()
+    {
+        var wanted = await SeedEndedExcursionAsync(DateTime.UtcNow.AddMinutes(-10));
+        await SeedEndedExcursionAsync(DateTime.UtcNow.AddMinutes(-5));
+        await using var db = new NocturneDbContext(_options) { TenantId = _tenantId };
+        var rule = (await db.AlertExcursions.SingleAsync(e => e.Id == wanted)).AlertRuleId;
+
+        var body = Body(await CreateController().GetAlertHistory(alertRuleId: rule, ct: CancellationToken.None));
+
+        body.TotalCount.Should().Be(1);
+        body.Items.Should().ContainSingle().Which.Id.Should().Be(wanted);
+    }
+
+    /// <summary>A bot that polls gets what is still to be sent through its own channel types, oldest first.</summary>
+    [Fact]
+    public async Task GetPendingDeliveries_ReturnsWhatIsStillOwedOnTheAskedChannelTypes_OldestFirst()
+    {
+        var start = DateTime.UtcNow.AddMinutes(-10);
+        AlertDeliveryEntity Delivery(ChannelType type, string status, int minute) => new()
+        {
+            Id = Guid.NewGuid(), TenantId = _tenantId, AlertInstanceId = Guid.NewGuid(), ChannelType = type,
+            Destination = "channel", Payload = "{}", Status = status, CreatedAt = start.AddMinutes(minute),
+        };
+        var late = Delivery(ChannelType.DiscordChannel, "pending", 5);
+        var early = Delivery(ChannelType.DiscordChannel, "pending", 1);
+        var slack = Delivery(ChannelType.SlackChannel, "pending", 3);
+        await using (var db = new NocturneDbContext(_options) { TenantId = _tenantId })
+        {
+            db.AlertDeliveries.AddRange(late, early, slack, Delivery(ChannelType.DiscordChannel, "delivered", 0));
+            await db.SaveChangesAsync();
+        }
+        async Task<IEnumerable<Guid>> PendingAsync(params ChannelType[] types) =>
+            (await CreateController().GetPendingDeliveries(types, CancellationToken.None)).Result
+                .Should().BeOfType<OkObjectResult>().Which.Value
+                .Should().BeAssignableTo<IEnumerable<PendingDeliveryResponse>>().Subject.Select(d => d.Id);
+
+        (await PendingAsync(ChannelType.DiscordChannel)).Should().Equal(early.Id, late.Id);
+        (await PendingAsync()).Should().Equal(early.Id, slack.Id, late.Id);
+    }
 }

@@ -46,6 +46,68 @@ public class AlertSweepJobRunTests
         _repository.Verify(r => r.GetAutoResolveExcursionsAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    /// <summary>With no reading to do it, the sweep closes what has recovered and tells everyone.</summary>
+    [Fact]
+    public async Task An_excursion_whose_hysteresis_has_elapsed_is_closed_and_another_is_left_alone()
+    {
+        HysteresisExcursionSnapshot elapsed = new(Guid.NewGuid(), Tenant, Guid.NewGuid(), Now.UtcDateTime);
+        HysteresisExcursionSnapshot running = new(Guid.NewGuid(), Tenant, Guid.NewGuid(), Now.UtcDateTime);
+        _repository
+            .Setup(r => r.GetExcursionsInHysteresisAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([running, elapsed]);
+        var closed = new ExcursionTransition(
+            ExcursionTransitionType.ExcursionClosed, elapsed.Id, ExcursionCloseReason.Hysteresis);
+        var tracker = new Mock<IExcursionTracker>();
+        tracker.Setup(t => t.CloseElapsedHysteresisAsync(running.AlertRuleId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ExcursionTransition(ExcursionTransitionType.None));
+        tracker.Setup(t => t.CloseElapsedHysteresisAsync(elapsed.AlertRuleId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(closed);
+        var resolution = new Mock<IExcursionResolutionHandler>();
+        await using var services = new ServiceCollection()
+            .AddSingleton(_repository.Object)
+            .AddSingleton(Mock.Of<ICanonicalGlucoseService>())
+            .AddSingleton(tracker.Object)
+            .AddSingleton(resolution.Object)
+            .AddSweepServices()
+            .BuildServiceProvider();
+
+        await new AlertSweepJob(NullLogger<AlertSweepJob>.Instance).RunAsync(services, Tenant, Now);
+
+        resolution.Verify(h => h.HandleClosedAsync(closed, Tenant, It.IsAny<CancellationToken>()), Times.Once);
+        resolution.VerifyNoOtherCalls();
+    }
+
+    /// <summary>
+    /// A rule over glucose alone is not on the clock, but once it has been blind for its bound the sweep
+    /// evaluates it, so somebody is told and an open alert ends.
+    /// </summary>
+    [Fact]
+    public async Task A_rule_that_is_blind_past_its_bound_is_evaluated_though_nothing_on_the_clock_is()
+    {
+        var blind = new AlertRuleSnapshot(Guid.NewGuid(), Tenant, "Low", AlertConditionType.Threshold,
+            """{"schema_version": 2, "operator": "<", "value": 70}""", AlertRuleSeverity.Critical, "{}", 0, false, null);
+        _repository
+            .Setup(r => r.ReadEnabledRulesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EnabledAlertRules([blind], []));
+        var held = new Mock<IHeldRuleNotice>();
+        held.Setup(h => h.DueAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([blind]);
+        var orchestrator = new Mock<IAlertOrchestrator>();
+        await using var services = new ServiceCollection()
+            .AddSingleton(_repository.Object)
+            .AddSingleton(Mock.Of<ICanonicalGlucoseService>())
+            .AddSingleton(held.Object)
+            .AddSingleton(orchestrator.Object)
+            .AddSweepServices()
+            .BuildServiceProvider();
+
+        await new AlertSweepJob(NullLogger<AlertSweepJob>.Instance).RunAsync(services, Tenant, Now);
+
+        orchestrator.Verify(o => o.EvaluateRulesAsync(
+            It.Is<IReadOnlyList<AlertRuleSnapshot>>(rules => rules.SequenceEqual(new[] { blind })),
+            It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<SensorContext>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     public async Task A_run_that_finds_nothing_comes_due_an_interval_later_without_reading_the_tenant()
     {

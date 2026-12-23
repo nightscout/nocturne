@@ -983,6 +983,25 @@ public class AlertReplayServiceTests
             dayStart.AddHours(1), ruleId, "tightened", AlertRuleSeverity.Warning, AlertReplayEventKind.Fired));
     }
 
+    /// <summary>A new rule is replayed beside the saved ones, whether or not there are any.</summary>
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DryRunOverride_OfANewRule_ReplaysItBesideTheStoredRules(bool stored)
+    {
+        var saved = ThresholdRule(Guid.NewGuid(), "<", 70m);
+        var dayStart = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(stored ? [saved] : []);
+        SetupReadings(Reading(dayStart.AddHours(1), 60));
+
+        var result = await _sut.ReplayDryRunAsync(
+            null, null, dayStart, dayStart.AddHours(2), LowDraft(), CancellationToken.None);
+
+        result.Events.Where(e => e.Kind == AlertReplayEventKind.Fired).Select(e => e.RuleName)
+            .Should().BeEquivalentTo(stored ? ["draft", saved.Name] : new[] { "draft" });
+    }
+
     /// <summary>
     /// Before the first reading the threshold is unknown (docs/alerts/engine-semantics.md §2.4), so
     /// whether the dry run fires there is decided by the rule's on_unknown, as live decides it.
