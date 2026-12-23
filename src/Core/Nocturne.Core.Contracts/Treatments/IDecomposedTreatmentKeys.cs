@@ -35,7 +35,7 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
 
     /// <summary>
     /// The parts of <paramref name="source"/> that went last: for each decomposed table and each of
-    /// <paramref name="syncIdentifiers"/> that neither a live row nor one the user deleted holds, the legacy id of the row
+    /// <paramref name="syncIdentifiers"/> that neither a live row nor a record the user deleted holds, the legacy id of the row
     /// deleted last with it. A part that had no row, and a table that keeps no sync identifier, are absent.
     /// </summary>
     Task<IReadOnlyDictionary<(Type Model, string SyncIdentifier), string>> GetFreedSyncIdentifiersAsync(

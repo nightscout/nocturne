@@ -323,10 +323,14 @@ internal sealed class DecomposedTreatmentTable<T>(
                 Holds = e.DeletedAt == null || EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty),
             })
             .ToListAsync(ct);
+        var erased = rows.Count == 0
+            ? new HashSet<string>()
+            : await db.HeldKeysAsync<T>(
+                RecreationBlockKind.SyncKey, syncIdentifiers.Select(id => SoftDeleteDedupExtensions.SyncKey(source, id)!), ct);
         return
         [
             .. rows.GroupBy(r => r.SyncIdentifier, StringComparer.Ordinal)
-                .Where(g => !g.Any(r => r.Holds))
+                .Where(g => !g.Any(r => r.Holds) && !erased.Contains(SoftDeleteDedupExtensions.SyncKey(source, g.Key)!))
                 .Select(g => (g.Key, g.MaxBy(r => r.DeletedAt)!.LegacyId))
                 .Where(r => r.LegacyId is { Length: > 0 })
                 .Select(r => (r.Key, r.LegacyId!)),

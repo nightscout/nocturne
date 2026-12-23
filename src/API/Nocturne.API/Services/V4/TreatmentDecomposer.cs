@@ -5166,8 +5166,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <para>
     /// A treatment none of whose stored rows changed is still decomposed again when it lacks a part that went last with
     /// another document of its sync key (<see cref="IDecomposedTreatmentKeys.GetFreedSyncIdentifiersAsync"/>): that one
-    /// had the part, and is gone or was re-typed. A part that went under the treatment's own id was taken out of it, by
-    /// an edit in Nocturne for example, and stays out. The write is of the whole treatment, so it also puts back what
+    /// had the part, and is gone or was re-typed. A part that went under the treatment's own id, or under that of a
+    /// document among <paramref name="treatments"/> that still has it, was taken out by an edit in Nocturne, and stays
+    /// out. Two documents that come in two calls are not compared so. The write is of the whole treatment, so it also puts back what
     /// such an edit changed in its other parts.
     /// </para>
     /// <para>
@@ -5275,8 +5276,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             var freed = await _keys.GetFreedSyncIdentifiersAsync(
                 source, inPart.Select(p => p.Treatment.SyncIdentifier!).ToHashSet(StringComparer.Ordinal), ct);
+            bool Offers(string id, Type table) => identified.Any(t =>
+                t.Id == id && t.IsValid != false && ClassifyTreatment(t).Tables.Contains(table));
             foreach (var (treatment, lacks) in inPart)
-                (lacks.Any(table => freed.TryGetValue((table, treatment.SyncIdentifier!), out var other) && other != treatment.Id)
+                (lacks.Any(table => freed.TryGetValue((table, treatment.SyncIdentifier!), out var other)
+                        && other != treatment.Id && !Offers(other, table))
                     ? republish : unchanged).Add(treatment);
         }
 

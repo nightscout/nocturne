@@ -1376,6 +1376,57 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         }
     }
 
+    /// <summary>Both documents are still served, and each keeps a part of its own, so neither is what the other left.</summary>
+    [Theory]
+    [InlineData("carbs", true)]
+    [InlineData("carbs", false)]
+    [InlineData("notes", true)]
+    public async Task A_part_a_person_took_out_of_the_newer_document_does_not_come_back_from_the_older(string removed, bool together)
+    {
+        AddVersion(30, TimeSpan.FromMinutes(1), t =>
+        {
+            t["eventType"] = "Meal Bolus";
+            t["insulin"] = 5;
+            if (removed == "notes")
+                t["notes"] = "lunch";
+        });
+        AddRecentCarbs();
+        if (!together)
+            await ImportAsync();
+        AddVersion(45, TimeSpan.FromMinutes(2), t => t["notes"] = "lunch");
+        if (together)
+            await ImportAsync();
+        await CatchUpAsync();
+        (await AmountsAsync()).Should().Be((5, 45));
+
+        foreach (var treatment in await ServedNearAsync(_doseAt))
+        {
+            if (treatment["insulin"] is not null)
+            {
+                treatment["insulin"] = 3;
+            }
+            else
+            {
+                treatment.Remove(removed);
+                if (removed == "carbs")
+                    treatment["eventType"] = "Note";
+            }
+
+            (await AuthenticatedClient.PutAsJsonAsync("/api/v1/treatments", treatment)).IsSuccessStatusCode.Should().BeTrue();
+        }
+
+        (double?, double?) edited = (3, removed == "carbs" ? null : 45);
+        string[] notes = removed == "notes" ? [] : ["lunch"];
+        (await AmountsAsync()).Should().Be(edited);
+        (await NotesAsync()).Should().Equal(notes);
+        for (var sync = 0; sync < 2; sync++)
+        {
+            await CatchUpAsync();
+            (await AmountsAsync()).Should().Be(edited);
+            (await NotesAsync()).Should().Equal(notes);
+        }
+    }
+
     private async Task<List<string>> NotesAsync()
     {
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
