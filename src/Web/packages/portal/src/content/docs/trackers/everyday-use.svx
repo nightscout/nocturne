@@ -46,8 +46,9 @@ appointment or refill it counts down to.
 Starting a duration tracker ends the one already running, so you never have
 two copies each sending their own reminders. The old one is completed at the
 new start time, as **Replaced early**, or as **Expired** if it had reached its
-lifespan. The Start box shows this reason, and a preset asks for it before it
-starts. Select a different one, such as **Failed**, if that is what happened.
+lifespan. The Start box shows this reason, and so does the box that opens when
+you apply a preset. Select a different one, such as **Failed**, if that is what
+happened.
 
 Nocturne refuses a start dated earlier than the one already running, because
 it would end a newer sensor to log an older one. Complete the newer one first
