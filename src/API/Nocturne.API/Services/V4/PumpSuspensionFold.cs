@@ -50,15 +50,15 @@ namespace Nocturne.API.Services.V4;
 /// <para>A status that does not say whether the pump is suspended says nothing: it opens and ends no suspension, and
 /// each status is compared with the newest before it that says, whichever device sent either. So a suspension whose app
 /// stopped, while another app sends statuses that do not say, stays open for <see cref="Expiry"/>. The first such status
-/// after that ends it (<see cref="ReportedSuspensions"/>), at the first status after the last that said suspended: the
-/// pump was last known to be suspended before that one. A status with no pump part is not stored and does not count.
+/// after that ends it (<see cref="ReportedSuspensions"/>), at the first status after the last that said suspended or
+/// sooner (<see cref="PumpModeSpanClock"/>). A status with no pump part is not stored and does not count.
 /// While the span is open the basal pill, insulin on board and <c>pump_suspended</c> read it as suspended for as long as
 /// <see cref="PumpSuspensions"/> lets an open one, which a delivery ends sooner; <c>pump_suspended</c> also needs a recent
 /// pump status, from any app. Once it expired they read the pump as delivering, and the time after its end as
-/// delivered. Where no delivery was recorded, that raises insulin on board once, by the scheduled basal withheld until
-/// then that still acts, and a report over that day counts the basal from that end on. If the pump was in fact suspended
-/// for longer, insulin on board, the day's basal and its total dose are too high and its suspended time too low: the
-/// direction <see cref="PumpSuspensions.Until"/> calls the safe one. A status that says delivering then adds nothing,
+/// delivered. Where no delivery was recorded and that end is before the one they gave the open span, that raises insulin
+/// on board once, by the scheduled basal withheld between the two that still acts, and a report over that day counts
+/// it. If the pump was in fact suspended for longer, insulin on board, the day's basal and its total dose are too
+/// high and its suspended time too low: the direction <see cref="PumpSuspensions.Until"/> calls the safe one. A status that says delivering then adds nothing,
 /// and one that says suspended opens a new suspension. When no status at all comes, nothing expires, and the next that
 /// says delivering ends the suspension at its own time, however late.</para>
 /// </remarks>

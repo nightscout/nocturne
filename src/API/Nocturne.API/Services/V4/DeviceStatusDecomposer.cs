@@ -1622,16 +1622,19 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
                 successors.TryGetValue(expiry.Status.Id, out var successor)
                     ? successor.Follows
                     : batch.Where(p => p.Timestamp >= expiry.Status.Timestamp).MinBy(p => p.Timestamp) ?? newest,
-                new PumpTransition.Resume(TransitionOf(expiry.First)))))
+                new PumpTransition.Resume(TransitionOf(expiry)))))
             .OrderBy(f => f.Pump.Timestamp)
             .ToList();
 
         await ReadGuardedSpansAsync(folds, spans, ct);
-        var openerOf = await OpenersAsync(spans, [.. timeline, .. reported.Snapshots, .. reported.Ends], ct);
+        var openerOf = await OpenersAsync(spans, [.. timeline, .. reported.Snapshots], ct);
+        // A snapshot that ended nothing before the batch arrived is no resume.
+        var replaced = reported.Replaced.Select(TransitionOf).Where(t => spans[StateSpanCategory.PumpMode]
+            .Any(s => PumpModeSpanClock.EndedSuspension(s) && t.Ended(s, openerOf(s))));
         var suspensionFold = await PumpSuspensionFold.OpenAsync(
             spans, [.. folds.Select(f => f.Suspension).OfType<PumpTransition>()],
             new StoredStatuses(
-                _pumpRepo, batch, reported,
+                _pumpRepo, batch, reported, [.. reported.Expiries.Select(TransitionOf), .. replaced],
                 folds.Where(f => f.Suspension is not null).ToDictionary(f => f.Suspension!, f => f.Pump), storedBy),
             openerOf, ct);
         foreach (var fold in folds)
@@ -1790,15 +1793,17 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// <param name="snapshots">Reads the snapshots.</param>
     /// <param name="batch">The snapshots of the batch, which <paramref name="reported"/> holds.</param>
     /// <param name="reported">The snapshots read around the batch.</param>
+    /// <param name="expiries">The ends of the suspensions that expired, now or before the batch arrived.</param>
     /// <param name="snapshotOf">The snapshot each transition takes its time from.</param>
     /// <param name="storedBy">Given, only the snapshots stored by then are read.</param>
     private sealed class StoredStatuses(
         IPumpSnapshotRepository snapshots, IReadOnlyList<V4Models.PumpSnapshot> batch,
-        ReportedSuspensions reported, IReadOnlyDictionary<PumpTransition, V4Models.PumpSnapshot> snapshotOf,
+        ReportedSuspensions reported, IReadOnlyCollection<PumpModeSpanClock.Transition> expiries,
+        IReadOnlyDictionary<PumpTransition, V4Models.PumpSnapshot> snapshotOf,
         DateTime? storedBy) : IPumpTransitionRecords
     {
         public IReadOnlyCollection<PumpModeSpanClock.Transition> Resumes { get; } =
-            [.. reported.Snapshots.Where(p => p.Suspended == false).Concat(reported.Ends).Select(TransitionOf)];
+            [.. reported.Snapshots.Where(p => p.Suspended == false).Select(TransitionOf), .. expiries];
 
         public IReadOnlyCollection<DateTime> Suspends { get; } = [.. reported.Suspends().Select(p => TransitionOf(p).At)];
 
@@ -1864,7 +1869,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             .Where(key => !heldKeys.Contains(key))
             .Distinct(StringComparer.Ordinal)
             .ToList();
-        var ends = folds.SelectMany(f => TransitionOf(f.Pump).Ends).ToHashSet();
+        var ends = folds.SelectMany(f => (f.Suspension?.Clock ?? TransitionOf(f.Pump)).Ends).ToHashSet();
         var from = ends.Min();
         ends.UnionWith(pumpModes.Select(s => s.StartTimestamp).Where(start => start >= from));
         var openKeys = pumpModes.Where(s => s.EndTimestamp is null).Select(s => s.OriginalId).ToHashSet(StringComparer.Ordinal);
@@ -1999,6 +2004,10 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// </summary>
     private static PumpModeSpanClock.Transition TransitionOf(V4Models.PumpSnapshot snapshot) =>
         new(ParseTimestampToDateTime(snapshot.Clock) ?? snapshot.Timestamp, snapshot.CreatedAt, snapshot.Timestamp);
+
+    /// <summary>The end of a suspension that expired.</summary>
+    private static PumpModeSpanClock.Transition TransitionOf(ReportedSuspensions.Expiry expiry) =>
+        TransitionOf(expiry.First) with { SuspendedAt = TransitionOf(expiry.Status).At };
 
     /// <summary>
     /// A pump-mode span whose arrival, until it is stored, is <paramref name="arrivedAt"/>: when the snapshot

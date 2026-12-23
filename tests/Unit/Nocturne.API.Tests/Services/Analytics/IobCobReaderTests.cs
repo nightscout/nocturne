@@ -642,8 +642,50 @@ public class IobCobReaderTests
         (unsaid.Iob.BasalIob ?? 0).Should().Be(0);
     }
 
+    /// <summary>
+    /// The pump says suspended from 0 to <paramref name="saidUntil"/> hours, then nothing comes until a status that does
+    /// not say expires that. Basal counted before that status still counts after it.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 48)]
+    [InlineData(2, 26)]
+    [InlineData(20, 44)]
+    public async Task ASuspensionThatExpires_DoesNotLowerInsulinOnBoard(int saidUntil, int expiredAfter)
+    {
+        var now = NowMills;
+        var start = now - expiredAfter * Hour - 5 * 60_000;
+        DeviceStatus[] suspended = [.. Enumerable.Range(0, saidUntil + 1).Select(h => LoopStatus(start + h * Hour, true))];
+
+        var open = await SpansOfAsync(suspended);
+        MockStateSpans.Hold(_stateSpans, open);
+        var before = await NewReader().ReadTotalAsync(now, live: false);
+        var expired = await SpansOfAsync([.. suspended, LoopStatus(now, null)]);
+        MockStateSpans.Hold(_stateSpans, expired);
+        var after = await NewReader().ReadTotalAsync(now, live: false);
+
+        open.Should().ContainSingle().Which.EndTimestamp.Should().BeNull();
+        expired.Should().ContainSingle().Which.EndTimestamp.Should().Be(Utc(start + 24 * Hour));
+        after.Iob.Iob.Should().BeGreaterThanOrEqualTo(before.Iob.Iob);
+        (after.Iob.BasalIob ?? 0).Should().BeGreaterThanOrEqualTo(before.Iob.BasalIob ?? 0);
+    }
+
     /// <summary>The spans Loop's statuses leave: the pump suspended from two hours to one hour before <paramref name="now"/>.</summary>
-    private static async Task<StateSpan[]> SpansOfLoopAsync(long now, bool says)
+    private static Task<StateSpan[]> SpansOfLoopAsync(long now, bool says) => SpansOfAsync(
+        LoopStatus(now - 3 * Hour, says ? false : null),
+        LoopStatus(now - 2 * Hour, says ? true : null),
+        LoopStatus(now - Hour, says ? false : null));
+
+    private static DeviceStatus LoopStatus(long mills, bool? suspended) => new()
+    {
+        Id = $"loop-{mills}",
+        Mills = mills,
+        Device = "loop://iPhone",
+        Pump = JsonSerializer.Deserialize<PumpStatus>(
+            suspended is { } said ? $$"""{ "suspended": {{(said ? "true" : "false")}} }""" : "{}"),
+    };
+
+    /// <summary>The pump-mode spans <paramref name="statuses"/>, sent in one upload, leave.</summary>
+    private static async Task<StateSpan[]> SpansOfAsync(params DeviceStatus[] statuses)
     {
         using var db = TestDbContextFactory.CreateSqliteWithTenant(Guid.Parse("00000000-0000-0000-0000-000000000001"));
         await using var context = db.CreateContext();
@@ -652,16 +694,8 @@ public class IobCobReaderTests
         var spans = new StateSpanRepository(contexts, Mock.Of<IDuplicateLinker>(), audit, NullLogger<StateSpanRepository>.Instance);
         var decomposer = DeviceStatusDecomposerDoubles.Stored(
             contexts, audit, stateSpans: new StateSpanService(spans, NullLogger<StateSpanService>.Instance));
-        DeviceStatus Sent(int hoursAgo, bool suspended) => new()
-        {
-            Id = $"loop-{hoursAgo}",
-            Mills = now - hoursAgo * Hour,
-            Device = "loop://iPhone",
-            Pump = JsonSerializer.Deserialize<PumpStatus>(
-                says ? $$"""{ "suspended": {{(suspended ? "true" : "false")}} }""" : "{}"),
-        };
 
-        await decomposer.DecomposeBatchAsync([Sent(3, false), Sent(2, true), Sent(1, false)], null, WriteOrigin.Live);
+        await decomposer.DecomposeBatchAsync([.. statuses], null, WriteOrigin.Live);
         return [.. await spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode)];
     }
 

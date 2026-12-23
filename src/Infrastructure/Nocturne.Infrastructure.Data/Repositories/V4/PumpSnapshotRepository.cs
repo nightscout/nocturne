@@ -198,8 +198,9 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
 
     /// <inheritdoc />
     /// <remarks>
-    /// One pass over the snapshots in date order: a lookup for each of the newest before it that says whether the pump
-    /// is suspended would read back to the start of an account whose app never says.
+    /// One pass over the snapshots in date order, a page a statement: a lookup for each of the newest before it that says
+    /// whether the pump is suspended would read back to the start of an account whose app never says, and one snapshot
+    /// stored late can be dated at the start of the history.
     /// </remarks>
     public async Task<IReadOnlySet<Guid>> GetStateChangesAsync(
         DateTime from, DateTime? storedAfter, DateTime storedThrough, TimeSpan expiry, CancellationToken ct = default)
@@ -226,12 +227,23 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
 
         var changes = new HashSet<Guid>();
         var dated = new List<SnapshotState>();
-        await foreach (var state in States(all.Where(e => e.Timestamp >= first && e.Timestamp <= last))
-            .OrderBy(e => e.At).AsAsyncEnumerable().WithCancellation(ct))
+        var (at, id) = (first, Guid.Empty);
+        while (true)
         {
-            if (dated.Count > 0 && dated[0].At != state.At)
-                Pass();
-            dated.Add(state);
+            var page = await States(all
+                    .Where(e => e.Timestamp >= at && e.Timestamp <= last && (e.Timestamp > at || e.Id > id))
+                    .OrderBy(e => e.Timestamp).ThenBy(e => e.Id).Take(StatesPage))
+                .ToListAsync(ct);
+            foreach (var state in page)
+            {
+                if (dated.Count > 0 && dated[0].At != state.At)
+                    Pass();
+                dated.Add(state);
+            }
+
+            if (page.Count < StatesPage)
+                break;
+            (at, id) = (page[^1].At, page[^1].Id);
         }
 
         Pass();
@@ -260,6 +272,8 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
         bool Expires(SnapshotState e) =>
             reported.Any(p => p.Suspended == true && e.At > p.At + expiry && e.StoredAt > p.At + expiry);
     }
+
+    private const int StatesPage = 10_000;
 
     private static IQueryable<SnapshotState> States(IQueryable<PumpSnapshotEntity> snapshots) =>
         snapshots.Select(e => new SnapshotState
