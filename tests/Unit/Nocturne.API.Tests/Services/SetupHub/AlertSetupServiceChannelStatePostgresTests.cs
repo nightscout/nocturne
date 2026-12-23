@@ -251,6 +251,22 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
     }
 
     [Fact]
+    public async Task Saving_a_channel_twice_in_one_list_does_not_stop_it_on_a_rule_where_it_sends()
+    {
+        var setup = await CreateAsync();
+        await setup.Service.SaveAsync(setup.Owner, null, Discord, CancellationToken.None);
+        await StopAsync(setup, StarterAlertKind.High);
+        var twice = Request(ChannelType.DiscordChannel, DiscordChannelId);
+        twice.Channels!.Add(new CreateAlertRuleChannelRequest { ChannelType = ChannelType.DiscordChannel, Destination = DiscordChannelId });
+
+        await setup.Service.SaveAsync(setup.Owner, null, twice, CancellationToken.None);
+
+        var stored = await Rules(setup.Tenant).GetStarterRulesAsync(CancellationToken.None);
+        stored[StarterAlertKind.UrgentLow].Channels.Should().NotBeEmpty().And.OnlyContain(c => c.StopsAt == null);
+        stored[StarterAlertKind.High].Channels.Should().NotBeEmpty().And.OnlyContain(c => c.StopsAt < DateTime.UtcNow);
+    }
+
+    [Fact]
     public async Task A_channel_that_stopped_only_on_a_rule_that_is_off_is_shown_as_stopped_until_it_is_kept()
     {
         var setup = await CreateAsync();

@@ -269,8 +269,11 @@
       const kept = onKeep
         ? await onKeep(id)
         : (await keepChannel({ ruleId: ruleId!, channelId: id })).channels;
-      const stored = kept?.find((c) => c.id === id);
-      if (stored) Object.assign(ch, channelStateOf(stored));
+      // A shared channel is kept with every other copy of its address, so each row takes its answer.
+      for (const row of channels) {
+        const stored = kept?.find((c) => c.id !== undefined && c.id === row.id);
+        if (stored) Object.assign(row, channelStateOf(stored));
+      }
     } catch (err) {
       keepFailure = {
         id,

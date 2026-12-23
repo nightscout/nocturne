@@ -65,6 +65,7 @@
   let answer = $state<"asking" | "no" | "yes" | null>(null);
   let acknowledged = $state(false);
   let busy = $state(false);
+  let saving = $state(false);
   let error = $state<string | undefined>(undefined);
   let permission = $state(getNotificationPermission());
 
@@ -86,6 +87,9 @@
   );
   const savedChannelToKeep = $derived(
     (status.channels ?? []).some((c) => c.state === AlertChannelState.Stopped && c.typedIn === true)
+  );
+  const savedChannelOnIdleRelay = $derived(
+    (status.channels ?? []).some((c) => c.state === AlertChannelState.RelayUnavailable)
   );
   const needsAcknowledgement = $derived(
     !status.deliversWhileClosed && !status.needsDeliveryWhileClosed && !savedChannelNotSending
@@ -138,14 +142,19 @@
   }
 
   async function save() {
-    status = await saveAlertSetup({
-      rules: rules.map((r) => ({
-        kind: r.kind,
-        isEnabled: r.isEnabled,
-        threshold: r.threshold ?? undefined,
-      })),
-      channels: elsewhere ? channels.map(toChannelRequest) : undefined,
-    });
+    saving = true;
+    try {
+      status = await saveAlertSetup({
+        rules: rules.map((r) => ({
+          kind: r.kind,
+          isEnabled: r.isEnabled,
+          threshold: r.threshold ?? undefined,
+        })),
+        channels: elsewhere ? channels.map(toChannelRequest) : undefined,
+      });
+    } finally {
+      saving = false;
+    }
     rules = copyRules(status);
     // A save gives every channel a new id, which keeping a channel needs, and one to this device
     // stores none.
@@ -232,7 +241,8 @@
       </p>
     {/if}
 
-    <section class="flex flex-col gap-3">
+    <!-- The answer to a save replaces both sections, so nothing is entered in them meanwhile. -->
+    <section class="flex flex-col gap-3" inert={saving}>
       <h2 class="text-base font-medium">When to alert</h2>
       <p class="text-sm text-muted-foreground" data-testid="alerts-starting-points">
         {#if status.thresholdsFrom === AlertThresholdSource.Nightscout && voice.kind === "named"}
@@ -297,7 +307,7 @@
       {/if}
     </section>
 
-    <section class="flex flex-col gap-3">
+    <section class="flex flex-col gap-3" inert={saving} data-testid="alerts-where">
       <h2 class="text-base font-medium">Where alerts go</h2>
       {#if caregiver}
         <p class="text-sm text-muted-foreground" data-testid="alerts-caregiver-channel">
@@ -361,6 +371,9 @@
             {#if savedChannelToKeep}
               To finish, keep the channel that stopped, or replace it with one that works while
               Nocturne is closed. Then send another test.
+            {:else if savedChannelOnIdleRelay}
+              Nocturne Relay does not send alerts now. To finish, send another test when it sends
+              alerts again, or add a channel that does not use it.
             {:else}
               To finish, send alerts somewhere that works while Nocturne is closed, then send
               another test.

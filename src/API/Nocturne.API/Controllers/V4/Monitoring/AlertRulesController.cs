@@ -546,7 +546,18 @@ public class AlertRulesController : ControllerBase
         if (HttpContext?.GetSubjectId() is not { } subjectId)
             return this.BadRequestProblem(KeepWithoutMemberDetail);
 
-        if (!await _rules.RestampChannelAsync(ruleId, channelId, subjectId, HttpContext.CallerAccessEndsAt(), ct))
+        // Under the lock of a save, which would otherwise write the stop it read over the new one.
+        await using var unit = await DbUnitOfWork.OpenAsync(_contextFactory, ct);
+        var accessEndsAt = HttpContext.CallerAccessEndsAt();
+        var kept = await unit.CommitAsync(async token =>
+        {
+            var rules = new AlertRuleRepository(unit, _time);
+            await rules.LockRelationsAsync(token);
+            var found = await rules.RestampChannelAsync(ruleId, channelId, subjectId, accessEndsAt, token);
+            await unit.Context.SaveChangesAsync(token);
+            return found;
+        }, ct: ct);
+        if (!kept)
             return NotFound();
 
         return Ok(await ReadBackAsync(ruleId, ct));

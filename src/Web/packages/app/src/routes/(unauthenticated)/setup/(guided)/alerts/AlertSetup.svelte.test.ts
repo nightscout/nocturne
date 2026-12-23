@@ -526,6 +526,39 @@ describe("alerts guided page", () => {
       expect(page.getByText("Did it arrive?").elements()).toHaveLength(0);
     });
 
+    it("tells a caregiver whose channel waits for the relay to test again later, not that it is the wrong channel", async () => {
+      const waiting = {
+        ...savedTo(stopped({ state: AlertChannelState.RelayUnavailable, stopsAt: undefined })),
+        routing: AlertRouting.ToYouAsCaregiver,
+        needsDeliveryWhileClosed: true,
+      };
+      api.save.mockResolvedValue(waiting);
+      render(AlertSetup, { status: waiting, voice: self });
+
+      await page.getByRole("button", { name: "Send a test alert" }).click();
+
+      await expect
+        .element(page.getByTestId("alerts-needs-closed-channel"))
+        .toHaveTextContent(
+          "Nocturne Relay does not send alerts now. To finish, send another test when it sends alerts again, or add a channel that does not use it."
+        );
+      await expect.element(page.getByRole("button", { name: "Yes" })).toBeDisabled();
+    });
+
+    it("takes no input that the answer to a save would discard", async () => {
+      let answer: (saved: AlertSetupStatus) => void = () => {};
+      api.save.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      render(AlertSetup, { status: savedTo(stopped()), voice: self });
+      const where = page.getByTestId("alerts-where");
+      await expect.element(where).not.toHaveAttribute("inert");
+
+      await page.getByRole("button", { name: "Save changes" }).click();
+      await expect.element(where).toHaveAttribute("inert");
+
+      answer(savedTo(stopped()));
+      await expect.element(where).not.toHaveAttribute("inert");
+    });
+
     it("does not ask to accept alerts on an open page only when the channel does not send", async () => {
       api.save.mockResolvedValue(savedTo(stopped()));
       render(AlertSetup, { status: savedTo(stopped()), voice: self });

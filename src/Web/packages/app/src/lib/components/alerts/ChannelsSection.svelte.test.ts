@@ -801,6 +801,24 @@ describe("ChannelsSection", () => {
       expect(channels[0].state).toBe(AlertChannelState.Active);
     });
 
+    it("starts every row the answer to a keep says is started", async () => {
+      const onKeep = vi.fn().mockResolvedValue([
+        { id: "channel-1", state: AlertChannelState.Active },
+        { id: "channel-2", state: AlertChannelState.Active },
+      ]);
+      const stoppedAt = { state: AlertChannelState.Stopped, stopsAt: STOP };
+      const channels = $state([
+        webhook(stoppedAt),
+        webhook({ ...stoppedAt, _uid: "copy", id: "channel-2" }),
+      ]);
+      render(ChannelsSection, { channels, onKeep });
+
+      await page.getByRole("button", KEEP).first().click();
+
+      await expect.element(page.getByTestId("channel-state")).not.toBeInTheDocument();
+      expect(onKeep).toHaveBeenCalledOnce();
+    });
+
     it("says when keeping a channel failed and leaves it stopped", async () => {
       keepChannel.mockRejectedValue(new Error("Only a member can keep a channel."));
       await showing(webhook({ state: AlertChannelState.Stopped, stopsAt: STOP }));
