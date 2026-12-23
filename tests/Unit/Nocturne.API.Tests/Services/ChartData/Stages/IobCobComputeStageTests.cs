@@ -783,7 +783,7 @@ public class IobCobComputeStageTests
                     null, null, 0, null, null))]));
         _mockIobCalculator
             .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>(), It.IsAny<long>()))
-            .Returns((List<Bolus> _, TherapySnapshot snapshot, long _) => new IobResult { Iob = snapshot.Dia });
+            .Returns((List<Bolus> _, TherapySnapshot snapshot, long _, long _) => new IobResult { Iob = snapshot.Dia });
         var context = new ChartDataContext
         {
             StartTime = TestMills,
@@ -1209,7 +1209,7 @@ public class IobCobComputeStageTests
     {
         _mockIobCalculator
             .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>(), It.IsAny<long>()))
-            .Returns((List<Bolus> boluses, TherapySnapshot _, long _) => new IobResult { Iob = boluses[0].InsulinContext?.Dia ?? 0 });
+            .Returns((List<Bolus> boluses, TherapySnapshot _, long _, long _) => new IobResult { Iob = boluses[0].InsulinContext?.Dia ?? 0 });
         Bolus WithDia(double dia) => new()
         {
             Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(TestMills - 5 * Minute).UtcDateTime,
