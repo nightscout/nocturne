@@ -16,7 +16,7 @@
 
   /** A share that is not zero is never written as zero. */
   const shareText = (percent: number) =>
-    percent < 0.1 ? `less than ${onePlacePercent(0.1)}` : onePlacePercent(percent);
+    percent < 0.1 ? `<${onePlacePercent(0.1)}` : onePlacePercent(percent);
 </script>
 
 {#if below > 0 || above > 0}

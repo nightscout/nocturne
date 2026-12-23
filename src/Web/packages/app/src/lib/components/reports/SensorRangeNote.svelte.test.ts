@@ -19,7 +19,7 @@ describe("SensorRangeNote", () => {
   });
 
   it("never writes a share that is not zero as zero", async () => {
-    expect(await text(0, 0.02)).toContain("HIGH for less than 0.1% of the time");
+    expect(await text(0, 0.02)).toContain("HIGH for <0.1% of the time");
   });
 
   it("says nothing when no reading was past the range", async () => {
