@@ -73,6 +73,7 @@ public class UploadedTextLengthGuardTests
         ["sensor_glucose.direction"] = ParsedValue,
         ["sensor_glucose.quality"] = ParsedValue,
         ["sensor_glucose.glucose_processing"] = ParsedValue,
+        ["sensor_glucose.outside_sensor_range"] = ParsedValue,
         ["boluses.bolus_type"] = ParsedValue,
         ["boluses.bolus_kind"] = ParsedValue,
         ["boluses.pump_record_id"] = "a number, or the sequence numbers a pump gives one bolus",

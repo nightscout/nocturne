@@ -93,6 +93,13 @@ public static class ColumnLengths
         public const int OriginalId = 255;
     }
 
+    /// <summary>The string columns of a settings document.</summary>
+    public static class Settings
+    {
+        /// <summary>The <c>app</c>, <c>device</c> and <c>entered_by</c> columns.</summary>
+        public const int Provenance = 200;
+    }
+
     /// <summary>The string columns of a food.</summary>
     public static class Food
     {

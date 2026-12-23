@@ -257,4 +257,60 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         (await db.Set<ApsSnapshotEntity>().Select(a => a.Device).ToListAsync()).Should().Equal("phone");
     }
+
+    [Fact]
+    public async Task A_v3_entry_sent_again_under_a_long_device_name_is_a_duplicate()
+    {
+        object Entry(string device) =>
+            new { type = "sgv", sgv = 120, date = MillsAt(10), device, app = "xdrip" };
+
+        await PostAsync("/api/v3/entries", Entry(Long('d', 300)), HttpStatusCode.Created);
+        await PostAsync("/api/v3/entries", Entry(Long('d', 300)));
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Set<SensorGlucoseEntity>().CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_v3_temp_basal_sent_again_under_a_long_app_name_is_a_duplicate()
+    {
+        var body = new
+        {
+            _id = "65f0000000000000000000e1",
+            eventType = "Temp Basal",
+            date = MillsAt(30),
+            duration = 30,
+            absolute = 0.8,
+            rate = 0.8,
+            app = Long('a', 300),
+        };
+
+        await PostAsync("/api/v3/treatments", body, HttpStatusCode.Created);
+        await PostAsync("/api/v3/treatments", body);
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Set<TempBasalEntity>().CountAsync()).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("app")]
+    [InlineData("device")]
+    public async Task A_v3_settings_document_put_again_with_a_long_name_is_replaced_and_another_name_is_refused(string field)
+    {
+        async Task<HttpStatusCode> PutAsync(string name, string value)
+        {
+            var body = new Dictionary<string, object>
+            {
+                ["key"] = "long-text", ["date"] = MillsAt(10), ["value"] = value, [field] = name,
+            };
+            return (await AuthenticatedClient.PutAsJsonAsync("/api/v3/settings/long-text", body)).StatusCode;
+        }
+
+        (await PutAsync(Long('t', 300), "first")).Should().Be(HttpStatusCode.Created);
+        (await PutAsync(Long('t', 300), "second")).Should().Be(HttpStatusCode.OK);
+        (await PutAsync(Long('o', 300), "third")).Should().Be(HttpStatusCode.BadRequest);
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Set<SettingsEntity>().SingleAsync(s => s.Key == "long-text")).Value.Should().Contain("second");
+    }
 }

@@ -1,3 +1,4 @@
+using Nocturne.Core.Constants;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
@@ -70,7 +71,7 @@ public class SettingsEntity : ITenantScoped, IAuditable, ISystemTimestamped, ISo
     /// Optional app field indicating which application created/modified this setting
     /// </summary>
     [Column("app")]
-    [MaxLength(200)]
+    [MaxLength(ColumnLengths.Settings.Provenance)]
     [FitToColumn]
     public string? App { get; set; }
 
@@ -78,7 +79,7 @@ public class SettingsEntity : ITenantScoped, IAuditable, ISystemTimestamped, ISo
     /// Optional device field indicating which device created/modified this setting
     /// </summary>
     [Column("device")]
-    [MaxLength(200)]
+    [MaxLength(ColumnLengths.Settings.Provenance)]
     [FitToColumn]
     public string? Device { get; set; }
 
@@ -86,7 +87,7 @@ public class SettingsEntity : ITenantScoped, IAuditable, ISystemTimestamped, ISo
     /// User that created or last modified this setting
     /// </summary>
     [Column("entered_by")]
-    [MaxLength(200)]
+    [MaxLength(ColumnLengths.Settings.Provenance)]
     [FitToColumn]
     public string? EnteredBy { get; set; }
 
