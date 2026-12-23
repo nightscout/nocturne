@@ -213,6 +213,21 @@ public class InferredDeviceEventDedupTests : IDisposable
         survivors[entry.Id].Should().Equal(first.Id);
     }
 
+    /// <summary>A person fills the reservoir twice within the hour, between two rises two hours apart.</summary>
+    [Fact]
+    public async Task AnEntryWhoseNearestInferredChangeIsTaken_JoinsTheNextOneInItsSpan()
+    {
+        var first = await WriteAsync(Inferred());
+        var second = await WriteAsync(Inferred(minutesAfter: 120));
+        var firstEntry = await WriteAsync(Recorded(10, DataSources.ManualEntry));
+        var secondEntry = await WriteAsync(Recorded(50, DataSources.ManualEntry));
+
+        var survivors = await SurvivorsAsync(first, second, firstEntry, secondEntry);
+        survivors.Keys.Should().BeEquivalentTo([firstEntry.Id, secondEntry.Id]);
+        survivors[firstEntry.Id].Should().Equal(first.Id);
+        survivors[secondEntry.Id].Should().Equal(second.Id);
+    }
+
     [Theory]
     [InlineData(-121)]
     [InlineData(161)]
