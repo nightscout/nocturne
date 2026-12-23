@@ -192,7 +192,8 @@ rm -rf "$WORK/owned"
 (NOCTURNE_TOOLS=$WORK/owned; claim_tools)
 check "the tools directory is made" test -w "$WORK/owned"
 check "it is not the directory of an installed instance" not grep -qx "INSTALL_DIR=$NOCTURNE_TOOLS" "$REPO/deploy/install/install.sh"
-check "a checkout git refuses ends the setup" not quietly timeout 5 env GIT_DIR="$WORK/none" bash "$REPO/scripts/setup.sh"
+quietly timeout 5 env GIT_DIR="$WORK/none" bash "$REPO/scripts/setup.sh"
+check "a checkout git refuses ends the setup at once" is "$?" 2
 
 # --- the hook --------------------------------------------------------------------------------------
 
