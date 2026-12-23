@@ -92,9 +92,9 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     DELETE FROM settings
                     WHERE tenant_id = t.id AND key IN ('preferredGlucoseProcessing', 'glucoseProcessingSourceDefaults');
 
-                    INSERT INTO settings (tenant_id, id, key, value, mills, srv_created, srv_modified, is_active, app)
+                    INSERT INTO settings (tenant_id, id, key, value, mills, srv_created, is_active, app)
                     SELECT t.id, {{AddJobLedger.UuidV7}}, moved.key, moved.value::text,
-                           (extract(epoch FROM now()) * 1000)::bigint, now(), now(), true, 'nocturne-api'
+                           (extract(epoch FROM now()) * 1000)::bigint, now(), true, 'nocturne-api'
                     FROM (
                         SELECT 'preferredGlucoseProcessing' AS key, to_jsonb(preferred_processing) AS value
                         FROM glucose_processing_settings WHERE tenant_id = t.id
