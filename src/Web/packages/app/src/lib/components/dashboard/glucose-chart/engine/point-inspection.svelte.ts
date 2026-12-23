@@ -12,6 +12,7 @@ import { noBasalScheduleLabel } from "../chart-labels.svelte.js";
 import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { bgLabel, formatCarbDisplay, formatInsulinDisplay, bgText } from "#lib/utils/formatting.js";
 import { rangeSideOf, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
+import { chartSpanStateLabel } from "../chart-labels.svelte";
 
 // ===== Types =====
 
@@ -121,7 +122,7 @@ export function createPointInspection(
 
     if (context.basalRate != null) {
       const rate = context.basalRate ?? 0;
-      const mode = context.pumpMode ?? "Basal";
+      const mode = context.pumpMode ? chartSpanStateLabel(context.pumpMode) : "Basal";
       opts.push({
         type: "delivery",
         label: "Delivery",
@@ -243,6 +244,7 @@ export function createPointInspection(
       ? {
           sgv: nearest.sgv,
           color: nearest.color,
+          direction: nearest.direction,
           outsideSensorRange: nearest.outsideSensorRange,
         }
       : { sgv: 0, color: "var(--color-muted)" };

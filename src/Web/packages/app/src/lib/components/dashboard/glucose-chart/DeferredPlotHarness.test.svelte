@@ -23,7 +23,12 @@
     /** The person's own cuts, as the server sends them. */
     thresholds?: { veryLow: number; low: number; high: number; veryHigh: number };
     /** The readings in the window; none leaves a plot with nothing for the pointer to find. */
-    glucoseData?: { time: number; sgv: number; outsideSensorRange?: string }[];
+    glucoseData?: {
+      time: number;
+      sgv: number;
+      direction?: string;
+      outsideSensorRange?: string;
+    }[];
     plotSnapshot?: string;
     /** Hands the test the setter for `deferDrawing`. */
     onready: (setDeferred: (deferred: boolean) => void) => void;
@@ -51,18 +56,21 @@
   createTestRealtimeStore();
 
   // svelte-ignore state_referenced_locally
-  const initialChartData = transformChartData({
-    maxBasalRate: Math.max(0, ...basalSeries.map((point) => point.rate)),
-    maxIob: 0,
-    minIob: 0,
-    maxCob: 0,
-    glucoseData,
-    bolusMarkers,
-    carbMarkers,
-    bgCheckMarkers,
-    basalSeries,
-    thresholds,
-  });
+  const initialChartData = {
+    readAt: 0,
+    ...transformChartData({
+      maxBasalRate: Math.max(0, ...basalSeries.map((point) => point.rate)),
+      maxIob: 0,
+      minIob: 0,
+      maxCob: 0,
+      glucoseData,
+      bolusMarkers,
+      carbMarkers,
+      bgCheckMarkers,
+      basalSeries,
+      thresholds,
+    }),
+  };
 
   // svelte-ignore state_referenced_locally
   let deferred = $state(initiallyDeferred);

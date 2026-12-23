@@ -2,7 +2,15 @@ import { describe, expect, it } from "vitest";
 import type { ChartLabels } from "./labels.js";
 import type { GlucoseUnits } from "./format.js";
 import { transformChartData } from "./transform.js";
-import { bgCheckTooltipRow, invalidReadingTooltipRow, readingValue } from "./tooltip-rows.js";
+import { markerHoverPoint } from "./marker-hover.js";
+import { drawnForecast } from "./predictions.js";
+import { PredictionDisplayMode } from "./enums.js";
+import {
+  bgCheckTooltipRow,
+  glucoseTooltipRow,
+  invalidReadingTooltipRow,
+  readingValue,
+} from "./tooltip-rows.js";
 import { createStaticChartView } from "./view/chart-data-view.svelte.js";
 import { TREATMENT_PROXIMITY_MS } from "./view/proximity.js";
 
@@ -166,5 +174,80 @@ describe("readingValue", () => {
       "HIGH",
       "401 mg/dL",
     ]);
+  });
+});
+
+describe("glucoseTooltipRow", () => {
+  const chart = (thresholds?: { veryLow: number; low: number; high: number; veryHigh: number }) => {
+    const view = createStaticChartView({
+      data: transformChartData({
+        maxBasalRate: 0,
+        maxIob: 0,
+        minIob: 0,
+        maxCob: 0,
+        thresholds,
+        glucoseData: [45, 60, 100, 200, 300].map((sgv, i) => ({
+          time: at(i * 5).getTime(),
+          sgv,
+        })),
+        invalidGlucoseData: [{ time: at(40).getTime(), sgv: 41 }],
+      }),
+      range: { from: at(0), to: at(60) },
+    });
+    const labels = { glucose: "Glucose", forecast: "Forecast" } as ChartLabels;
+    return { view, glucoseUnits: "mg/dl" as const, format, labels };
+  };
+
+  it("marks a reading with its own colour, by the person's thresholds", () => {
+    const own = chart({ veryLow: 54, low: 70, high: 180, veryHigh: 250 });
+
+    expect(own.view.glucoseData.map((p) => glucoseTooltipRow(own, p))).toEqual(
+      [
+        [45, "very-low"],
+        [60, "low"],
+        [100, "in-range"],
+        [200, "high"],
+        [300, "very-high"],
+      ].map(([sgv, range]) => ({
+        label: "Glucose",
+        value: `${sgv} mg/dL`,
+        color: `var(--glucose-${range})`,
+      }))
+    );
+  });
+
+  it.each(Object.values(PredictionDisplayMode))(
+    "calls a point of the %s forecast a forecast",
+    (mode) => {
+      const curve = [{ timestamp: at(30).getTime(), value: 140 }];
+      const curves = { main: curve, iobOnly: curve, zeroTemp: curve, uam: curve, cob: curve };
+
+      for (const [point] of drawnForecast(curves, mode)) {
+        expect(glucoseTooltipRow(chart(), point)).toEqual({
+          label: "Forecast",
+          value: "140 mg/dL",
+          color: "var(--pred-main)",
+        });
+      }
+    }
+  );
+
+  it("writes a reading past the sensor's range as the word, in its own colour", () => {
+    const shown = chart();
+    const labels = { ...shown.labels, aboveSensorRange: "HIGH" };
+    const reading = { ...shown.view.glucoseData[4], outsideSensorRange: "Above" };
+
+    expect(glucoseTooltipRow({ ...shown, labels }, reading)).toEqual({
+      label: "Glucose",
+      value: "HIGH",
+      color: reading.color,
+    });
+  });
+
+  it("has no row for a marker, nor for a reading the sensor marked invalid", () => {
+    const shown = chart();
+
+    expect(glucoseTooltipRow(shown, markerHoverPoint(at(3)))).toBeUndefined();
+    expect(glucoseTooltipRow(shown, shown.view.invalidGlucoseData[0])).toBeUndefined();
   });
 });

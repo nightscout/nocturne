@@ -48,6 +48,7 @@ export function noBasalScheduleLabel(shared: boolean): string {
 export function glucoseChartLabels(shared = false): ChartLabels {
   return {
     glucose: "Glucose",
+    forecast: "Forecast",
     bolus: "Bolus",
     carbs: "Carbs",
     iob: "IOB",

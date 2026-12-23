@@ -22,7 +22,7 @@
     type StaticKeyItem,
   } from "../report/static/StaticFrame.svelte";
   import { glucoseLinePath, markerPath } from "../report/static/static-marks.js";
-  import { loneRunPoints } from "../view/glucose-runs.js";
+  import { glucoseMarks, pointsFit } from "../view/glucose-runs.js";
 
   interface Props {
     still: StaticRender;
@@ -216,7 +216,7 @@
       />
       <Rule
         y={thresholds.low}
-        stroke={paint(theme, "var(--glucose-very-low)", undefined, 0.5)}
+        stroke={paint(theme, "var(--glucose-low)", undefined, 0.5)}
         dashArray={dashOf("target-range-limit")}
       />
       {#each [...new Set([thresholds.targetLow, thresholds.targetHigh])] as target (target)}
@@ -253,8 +253,7 @@
         strokeWidth={2}
         fill="none"
       />
-      {@const points =
-        glucose.length / Math.max(chart.width, 1) < 0.5 ? glucose : loneRunPoints(glucose)}
+      {@const points = glucoseMarks(glucose, pointsFit(glucose.length, chart.width)).dots}
       {#if points.length > 0}
         <Circle
           data={points}

@@ -300,7 +300,7 @@ export interface ChartDataView {
    */
   readonly glucoseAxisMaxOver: (
     window: { from: Date; to: Date },
-    forecast?: readonly ForecastLinePoint[][]
+    forecast?: readonly Pick<ForecastLinePoint, "time" | "sgv">[][]
   ) => number;
   readonly medianGlucose: number;
 
@@ -490,7 +490,7 @@ export function createChartDataView(
 
   function glucoseAxisMaxOver(
     window: { from: Date; to: Date },
-    forecast: readonly ForecastLinePoint[][] = []
+    forecast: readonly Pick<ForecastLinePoint, "time" | "sgv">[][] = []
   ): number {
     const from = window.from.getTime();
     const to = window.to.getTime();

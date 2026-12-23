@@ -118,6 +118,6 @@ describe("GlucoseResponseChart limits", () => {
     await rerender({ thresholds: { veryLow: 54, low: 70, high: 180, veryHigh: 250 } });
     await expect.poll(() => container.querySelector("path.stroke-glucose-in-range")).not.toBeNull();
     expect(container.querySelector('[class*="stroke-glucose-high"]')).not.toBeNull();
-    expect(container.querySelector('[class*="stroke-glucose-very-low"]')).not.toBeNull();
+    expect(container.querySelector('[class*="stroke-glucose-low"]')).not.toBeNull();
   });
 });

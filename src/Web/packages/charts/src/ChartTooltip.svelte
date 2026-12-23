@@ -2,7 +2,6 @@
   import { Tooltip, getChartContext } from "layerchart";
   import { cn } from "@nocturne/ui/utils";
   import { profileSpanName } from "./view/profile-activation.js";
-  import { GLUCOSE_NEUTRAL_COLOR } from "./colors.js";
   import { BasalDeliveryOrigin, ChartSpanKind } from "./enums.js";
   import {
     formatCarbDisplay,
@@ -14,12 +13,11 @@
     typedPercent,
   } from "./format.js";
   import { getGlucoseChartContext } from "./context.svelte.js";
-  import { hasReading } from "./marker-hover.js";
   import {
     bgCheckTooltipRow,
     fluidTooltipRow,
+    glucoseTooltipRow,
     invalidReadingTooltipRow,
-    readingValue,
   } from "./tooltip-rows.js";
   import { isBasalAdjusted } from "./view/basal-presentation.js";
   import type { GlucosePoint } from "./view/chart-data-view.svelte.js";
@@ -104,10 +102,10 @@
     {@const activeBasalDelivery = findActiveBasalDelivery(data.time)}
     {@const nearbyBolus = findNearbyBolus(data.time)}
     {@const nearbyCarbs = findNearbyCarbs(data.time)}
+    {@const glucoseRow = glucoseTooltipRow(ctx, data)}
     {@const bgCheckRow = bgCheckTooltipRow(ctx, data.time)}
     {@const fluidRow = fluidTooltipRow(ctx, data.time)}
     {@const invalidRow = invalidReadingTooltipRow(ctx, data)}
-    {@const hoveredInvalid = ctx.view.finders.isInvalidReading(data)}
     {@const nearbyDeviceEvent = findNearbyDeviceEvent(data.time)}
     {@const nearbySystemEvent = findNearbySystemEvent(data.time)}
 
@@ -117,11 +115,11 @@
       class="text-popover-foreground border-b border-border pb-1 mb-1 text-sm font-semibold"
     />
     <Tooltip.List>
-      {#if hasReading(data) && !hoveredInvalid}
+      {#if glucoseRow}
         <Tooltip.Item
-          label={labels.glucose}
-          value={readingValue(ctx, data)}
-          color={ctx.view.thresholds ? "var(--glucose-in-range)" : GLUCOSE_NEUTRAL_COLOR}
+          label={glucoseRow.label}
+          value={glucoseRow.value}
+          color={glucoseRow.color}
           class="text-popover-foreground font-bold"
         />
       {/if}

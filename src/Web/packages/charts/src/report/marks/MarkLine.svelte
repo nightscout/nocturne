@@ -7,6 +7,7 @@
   import { LinearGradient, Path } from "layerchart";
   import type { GradientStop } from "../../view/glucose-gradient-stops.js";
   import { bandSets, fieldColor, glucoseColoured, linePath } from "../layered/layered-layout.js";
+  import LoneRunDots from "./LoneRunDots.svelte";
   import { boundFields, type ReportLayer } from "../types.js";
 
   interface Props {
@@ -36,6 +37,7 @@
         strokeWidth={set.comparison ? 1.5 : 2}
         fill="none"
       />
+      <LoneRunDots rows={set.rows} {xName} {field} {x} {y} ink={paint(set.line)} />
     {/each}
   {/each}
 {:else}
@@ -43,17 +45,13 @@
     {@const path = linePath(layer.rows, xName, field, x, y)}
     {#if glucoseStops && glucoseColoured(layer, field)}
       {#if gradient}
-        <Path
-          pathData={path}
-          stroke={
-            gradient(
-              glucoseStops.map(([o, c]): GradientStop => [o, paint(c)]),
-              plotHeight
-            ) ?? paint("var(--glucose-in-range)")
-          }
-          strokeWidth={2}
-          fill="none"
-        />
+        {@const ink =
+          gradient(
+            glucoseStops.map(([o, c]): GradientStop => [o, paint(c)]),
+            plotHeight
+          ) ?? paint("var(--glucose-in-range)")}
+        <Path pathData={path} stroke={ink} strokeWidth={2} fill="none" />
+        <LoneRunDots rows={layer.rows} {xName} {field} {x} {y} {ink} />
       {:else}
         <LinearGradient
           stops={glucoseStops}
@@ -70,6 +68,7 @@
               fill="none"
               data-testid="report-layer-line"
             />
+            <LoneRunDots rows={layer.rows} {xName} {field} {x} {y} ink={stroke} />
           {/snippet}
         </LinearGradient>
       {/if}
@@ -80,6 +79,14 @@
         strokeWidth={2}
         fill="none"
         data-testid="report-layer-line"
+      />
+      <LoneRunDots
+        rows={layer.rows}
+        {xName}
+        {field}
+        {x}
+        {y}
+        ink={paint(fieldColor(layer, field))}
       />
     {/if}
   {/each}

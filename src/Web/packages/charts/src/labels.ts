@@ -12,6 +12,8 @@ import {
  */
 export interface ChartLabels {
   glucose: string;
+  /** The name of a forecast glucose value. */
+  forecast: string;
   bolus: string;
   carbs: string;
   iob: string;
