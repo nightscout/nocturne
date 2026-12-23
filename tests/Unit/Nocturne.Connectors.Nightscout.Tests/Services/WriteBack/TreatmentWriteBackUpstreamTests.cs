@@ -79,6 +79,28 @@ public class TreatmentWriteBackUpstreamTests
         DataSource = "aaps",
     };
 
+    /// <summary>
+    /// What <c>CareLinkTempBasalLegacyIds</c> did to a row a person had edited: stored with no legacy id, it went
+    /// upstream under its row's uuid, and then took the key its connector derives from the start.
+    /// </summary>
+    [Theory]
+    [InlineData("15.0.8", true)]
+    [InlineData("15.0.8", false)]
+    [InlineData("15.0.6", true)]
+    public async Task AnEditOfARowGivenALegacyIdAfterItWasSent_LandsOnItsCopy(string version, bool sentUnderPrefix)
+    {
+        var upstream = new FakeNightscoutTreatments(version);
+        await EarlierPostAsync(upstream, new JsonObject
+        {
+            ["_id"] = RecordPrefix, ["identifier"] = sentUnderPrefix ? RecordPrefix : RecordUuid,
+            ["eventType"] = "Temp Basal", ["duration"] = 30, ["absolute"] = 0.5, ["created_at"] = At,
+        });
+
+        await Sink(upstream).OnUpdatedAsync(TempBasal("carelink_autobasal_1788249600000", rate: 0.8));
+
+        Copies(upstream, "absolute").Should().ContainSingle().Which.Value.Should().Be(0.8);
+    }
+
     private static readonly string RecordPrefix = MongoObjectId.FromGuid(Guid.Parse(RecordUuid));
 
     /// <summary>Writes <paramref name="doc"/> upstream as an earlier write-back sent it, by POST.</summary>

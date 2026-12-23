@@ -3,7 +3,9 @@ using System.Text.RegularExpressions;
 using Match = System.Text.RegularExpressions.Match;
 using Nocturne.API.Services.Database;
 using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Tests.Migrations;
 using Nocturne.Tests.Shared.Infrastructure;
 
@@ -60,9 +62,6 @@ public class WriteBackEffectJobGuardTests
     /// </summary>
     private static readonly IReadOnlyDictionary<string, string> MayLoseIdentity = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        ["RefoldCareLinkPumpClockSpansJob"] = "#6165",
-        ["RefoldCutShortPumpModeSpansJob"] = "#6165",
-        ["RefoldOverlappingPumpSuspensionsJob"] = "#6165",
         ["LegacyIdCaseProfileBackfillJob"] = "#6165",
     };
 
@@ -141,6 +140,14 @@ public class WriteBackEffectJobGuardTests
             "a step that writes legacy_id, original_id or a fingerprint of a sendable table is "
             + "TouchesNoSentRow, ChangesIdentityKeepingUpstreamResolvable or, for a known gap that cites its issue, "
             + "LosesSentIdentity; see docs/postgres/write-back-effect.md");
+    }
+
+    /// <summary>The refold jobs rebuild these spans as new rows and keep nothing of what a row was sent as.</summary>
+    [Fact]
+    public void NoSinkSendsAPumpModeSpan()
+    {
+        StateSpanCategories.TreatmentSpans.Should().NotContain(StateSpanCategory.PumpMode);
+        ActivityStateSpanMapper.ActivityCategories.Should().NotContain(StateSpanCategory.PumpMode);
     }
 
     [Fact]
