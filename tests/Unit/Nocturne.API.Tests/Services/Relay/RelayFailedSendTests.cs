@@ -208,6 +208,23 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task APingGivenTheSendLockWhileTheSessionIsEndingIsNotSent()
+    {
+        var socket = new HeldSocket { CancelsReceives = true, HoldsCancelledSends = true };
+        var session = Session(socket, chat: null);
+        var running = session.RunAsync(CancellationToken.None);
+        socket.HoldSends();
+        var sending = SendOn(session, "alert-1")();
+
+        await BeatAsync();
+        _time.Advance(RelayProtocol.DefaultHeartbeat);
+
+        await FluentActions.Awaiting(() => sending).Should().ThrowAsync<RelaySessionEndedException>();
+        (await running.WaitAsync(Wait)).Should().BeNull();
+        socket.Attempts.Should().Be(1);
+    }
+
+    [Fact]
     public async Task AFrameWhoseSendIgnoresItsTokenFailsAsTheSessionEnds()
     {
         var socket = new HeldSocket { CancelsReceives = true, IgnoresSendToken = true };
@@ -905,6 +922,14 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
         /// <summary>Whether a held send goes on after its token is cancelled.</summary>
         public bool IgnoresSendToken { get; init; }
 
+        /// <summary>
+        /// Whether the cancellation that ends the first send goes no further until a second send starts or
+        /// a moment has passed, so that the send lock is free before the session's other tokens are cancelled.
+        /// </summary>
+        public bool HoldsCancelledSends { get; init; }
+
+        private readonly TaskCompletionSource _secondSend = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         /// <summary>What a held send throws when it is cancelled, once it has aborted the socket.</summary>
         public Exception? CancelledSend { get; init; }
 
@@ -987,7 +1012,12 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
         public override async Task SendAsync(
             ArraySegment<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken)
         {
-            Interlocked.Increment(ref _attempts);
+            if (Interlocked.Increment(ref _attempts) > 1)
+                _secondSend.TrySetResult();
+            // Registered before the wait below, so it runs after that wait has been cancelled. Not disposed:
+            // that would keep this send, and the send lock with it, until the callback ends.
+            if (HoldsCancelledSends && Attempts == 1)
+                _ = cancellationToken.Register(() => _secondSend.Task.Wait(TimeSpan.FromMilliseconds(250)));
             if (_heldSends is { } held)
             {
                 try
