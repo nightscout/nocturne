@@ -210,7 +210,8 @@ internal abstract record StoredTreatment(Treatment Created)
 /// </param>
 /// <param name="UpstreamLegacyIds">
 /// The legacy ids of the deleted records whose upstream copy write-back may delete, as
-/// <see cref="LegacyTreatmentStore.UpstreamCopiesMayBeDeletedAsync"/> decides it; none for a state span.
+/// <see cref="LegacyTreatmentStore.UpstreamCopiesMayBeDeletedAsync"/> decides it, and for a state span the treatment id
+/// it was written under when its own row holds a send upstream accepted.
 /// </param>
 internal sealed record TreatmentDeletion(Treatment? Served, IReadOnlyList<string> UpstreamLegacyIds)
 {

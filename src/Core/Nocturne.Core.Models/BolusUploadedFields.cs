@@ -23,5 +23,6 @@ public static class BolusUploadedFields
         UploadedPumpFields.Restore(treatment, bolus.AdditionalProperties, bolus.PumpRecordId);
         UploadedAppFields.RestoreAll(treatment, bolus.AdditionalProperties, bolus.App, bolus.Device);
         treatment.IsBasalInsulin = KeptField.Bool(bolus.AdditionalProperties, IsBasalInsulin);
+        UploadedRest.Restore(treatment, bolus.AdditionalProperties, UploadedRest.DoseOf(bolus));
     }
 }
