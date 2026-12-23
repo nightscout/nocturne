@@ -110,9 +110,9 @@ public interface IDeviceStatusService
     /// <summary>
     /// Replaces the stored status each of <paramref name="statuses"/> names, as
     /// <see cref="ReplaceDeviceStatusAsync"/> does, with the document its source serves now. One that names no
-    /// stored status is not written.
+    /// stored status is not written. <paramref name="origin"/> says whether the write is live, and so announced, or a
+    /// backfill import.
     /// </summary>
-    /// <param name="origin">Whether the write is live, and so announced, or a backfill import.</param>
     Task RewriteFromUpstreamAsync(
         IReadOnlyList<DeviceStatus> statuses, WriteOrigin origin, CancellationToken cancellationToken = default);
 
