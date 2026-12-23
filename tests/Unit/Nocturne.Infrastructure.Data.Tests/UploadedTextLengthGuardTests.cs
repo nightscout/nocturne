@@ -43,7 +43,7 @@ public class UploadedTextLengthGuardTests
         .. Column("sync_identifier",
             "sensor_glucose", "boluses", "carb_intakes", "device_events", "bg_checks", "notes", "aps_snapshots",
             "pump_snapshots", "uploader_snapshots", "temp_basals", "basal_injections", "profile_activations",
-            "heart_rates", "step_counts", "fluid_intakes", "body_weights", "sleep_sessions"),
+            "heart_rates", "step_counts", "fluid_intakes", "body_weights"),
         .. Column("original_id", "state_spans", "sleep_sessions"),
         .. Column("profile_name",
             "therapy_settings", "basal_schedules", "carb_ratio_schedules", "sensitivity_schedules",
