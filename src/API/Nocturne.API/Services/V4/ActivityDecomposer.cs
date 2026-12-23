@@ -24,9 +24,6 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
 {
     private const string XDripHeartRateType = "hr-bpm";
 
-    /// <summary>xDrip's own spelling of a record's time.</summary>
-    private const string XDripTimeKey = "timeStamp";
-
     private readonly IActivityRecordRepository _records;
     private readonly IStateSpanRepository _stateSpanRepository;
     private readonly ISleepService _sleepService;
@@ -125,7 +122,7 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
     [
         a.Type, a.CreatedAt, a.Timestamp, a.Mills, a.UtcOffset, a.Description, a.Duration, a.Intensity,
         a.Notes, a.EnteredBy, a.Distance, a.DistanceUnits, a.Energy, a.EnergyUnits, a.Name,
-        a.AdditionalProperties?.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => new[] { p.Key, p.Value }).ToArray(),
+        a.AdditionalProperties?.Where(p => !XDripStepKeys.IsRepeated(a, p.Key)).OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => new[] { p.Key, p.Value }).ToArray(),
     ]);
 
     /// <summary>
@@ -362,8 +359,6 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
 
         if (heartRate.Device != null)
             activity.AdditionalProperties["device"] = heartRate.Device;
-        if (string.Equals(heartRate.Type, XDripHeartRateType, StringComparison.OrdinalIgnoreCase))
-            activity.AdditionalProperties[XDripTimeKey] = heartRate.Mills;
 
         return activity;
     }
@@ -398,8 +393,8 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
             activity.AdditionalProperties["device"] = stepCount.Device;
         if (stepCount.IsPossibleRunningTotal())
         {
-            activity.AdditionalProperties["steps"] = stepCount.Metric;
-            activity.AdditionalProperties[XDripTimeKey] = stepCount.Mills;
+            activity.AdditionalProperties[XDripStepKeys.Steps] = stepCount.Metric;
+            activity.AdditionalProperties[XDripStepKeys.Time] = stepCount.Mills;
         }
 
         return activity;

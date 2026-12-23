@@ -118,7 +118,7 @@ public class EntriesController : ControllerBase
     /// <c>find[...]</c>, with the path type replacing any <c>find[type]</c> condition.
     /// </remarks>
     [HttpGet("{spec}")]
-    [LegacyQuery("entries", Sorts = true)]
+    [LegacyQuery("entries", SortsEntriesList = true)]
     [NightscoutEndpoint("/api/v1/entries/{spec}")]
     [ProducesResponseType(typeof(Entry[]), 200)]
     [ProducesResponseType(304)]
@@ -208,7 +208,7 @@ public class EntriesController : ControllerBase
     /// poll with a 304, so revalidating callers pay no body.
     /// </remarks>
     [HttpGet]
-    [LegacyQuery("entries", Sorts = true)]
+    [LegacyQuery("entries", SortsEntriesList = true)]
     [NightscoutEndpoint("/api/v1/entries")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(Entry[]), 200)]
@@ -287,7 +287,9 @@ public class EntriesController : ControllerBase
 
         // Only sort chooses the order: legacy Nightscout ignores the cache-busting "rr" query
         // parameter, so a nonzero "rr" value must never flip it.
-        var sort = LegacyReadSort.Of(HttpContext?.Request, "entries");
+        var sort = LegacyReadSort.AppliesToEntriesList(HttpContext?.Request)
+            ? LegacyReadSort.Of(HttpContext?.Request, "entries")
+            : LegacyReadSort.Default;
         var entries = await _entryService.QueryEntriesAsync(
             new EntryQuery
             {

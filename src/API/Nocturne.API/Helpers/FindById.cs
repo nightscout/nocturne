@@ -16,11 +16,17 @@ public static class FindById
     private const int MaxLookups = 100;
 
     /// <summary>
+    /// The same for treatments, whose lookup of an id nothing holds ends in a scan of every stored legacy id in
+    /// each of their tables.
+    /// </summary>
+    public const int MaxTreatmentLookups = 20;
+
+    /// <summary>
     /// The ids <paramref name="find"/> names, or <see langword="null"/> when it is not one to resolve by
     /// id: it names none, names too many, or reads deleted records, which a read by id does not serve.
     /// </summary>
-    public static IReadOnlyList<string>? NamedIds(FindQuery find) =>
-        !find.ReadsDeleted && find.GetEqualityValues("_id") is { Count: <= MaxLookups } ids ? ids : null;
+    public static IReadOnlyList<string>? NamedIds(FindQuery find, int maxLookups = MaxLookups) =>
+        !find.ReadsDeleted && find.GetEqualityValues("_id") is { } ids && ids.Count <= maxLookups ? ids : null;
 
     /// <summary>The records <paramref name="ids"/> name that meet the find's other conditions, each once.</summary>
     /// <param name="find">The find.</param>

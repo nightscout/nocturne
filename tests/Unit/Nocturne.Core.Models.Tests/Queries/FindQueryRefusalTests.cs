@@ -62,6 +62,8 @@ public class FindQueryRefusalTests
     [InlineData("find[$and][0][sgv][$gte]=100&find[$or][0][type]=sgv")]
     [InlineData("{\"payload\":{\"$eq\":{\"$where\":\"literal\"}}}")]
     [InlineData("find[created_at][$gte]=2026-12-22T10:00:00 02:00")]
+    [InlineData("find[created_at][$gte]=Tue Dec 22 2026 10:00:00 GMT%2B0100 (CET)")]
+    [InlineData("find[_id][$in][0]=a&find[_id][$in][1]=b")]
     [InlineData("find[created_at][$gte]=1766570400000")]
     [InlineData("find[created_at][$gte]=1766570400000.5")]
     [InlineData("find[created_at][$gte]=")]

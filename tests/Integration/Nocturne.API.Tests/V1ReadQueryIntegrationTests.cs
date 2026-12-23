@@ -54,6 +54,7 @@ public class V1ReadQueryIntegrationTests(ApiIntegrationTestFixture fixture, ITes
     [InlineData("/api/v1/treatments?sort[eventType]=1", "eventType")]
     [InlineData("/api/v1/devicestatus?sort[device]=1", "device")]
     [InlineData("/api/v1/activity?sort[type]=1", "type")]
+    [InlineData("/api/v1/entries?sort[device]=1&find[sgv]=1", "device")]
     public async Task AQueryThatCannotBeAnswered_IsRefusedWithTheReason(string path, string named) =>
         await ShouldBeRefusedAsync(HttpMethod.Get, path, named);
 
@@ -70,14 +71,30 @@ public class V1ReadQueryIntegrationTests(ApiIntegrationTestFixture fixture, ITes
     [Theory]
     [InlineData("/api/v1/entries/current?find[sgv][$foo]=1")]
     [InlineData("/api/v1/entries?pipeline=1")]
+    [InlineData("/api/v1/entries/0123456789abcdef01234567?find[sgv][$foo]=1")]
     [InlineData("/api/v1/count/entries/where?sort[device]=1")]
     public async Task AParameterARouteDoesNotRead_IsNotRefused(string path) =>
         (await GetAsync(path)).ValueKind.Should().Be(JsonValueKind.Array);
 
     [Fact]
-    public async Task ACallerWithoutAGrant_IsNotToldAboutTheQuery()
+    public async Task ActivityLastModified_IsTheNewestOfAnAscendingPage()
     {
-        using var response = await ApiClient.GetAsync("/api/v1/entries?find[sgv][$foo]=1");
+        await SeedFiveAsync();
+
+        using var response = await AuthenticatedClient.GetAsync("/api/v1/activity?count=3&sort[created_at]=1");
+
+        response.Content.Headers.LastModified.Should().Be(At(2));
+    }
+
+    [Theory]
+    [InlineData("/api/v1/entries?find[sgv][$foo]=1")]
+    [InlineData("/api/v1/slice/treatments/created_at?find[sgv][$foo]=1")]
+    [InlineData("/api/v1/count/treatments/where?find[sgv][$foo]=1")]
+    [InlineData("/api/v1/count/activity/where?find[sgv][$foo]=1")]
+    [InlineData("/api/v1/echo/treatments?find[sgv][$foo]=1")]
+    public async Task ACallerWithoutAGrant_IsNotToldAboutTheQuery(string path)
+    {
+        using var response = await ApiClient.GetAsync(path);
 
         response.StatusCode.Should().BeOneOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden);
     }
@@ -93,9 +110,14 @@ public class V1ReadQueryIntegrationTests(ApiIntegrationTestFixture fixture, ITes
     [InlineData("devicestatus", "", "4,3,2")]
     [InlineData("activity", "sort[created_at]=1", "0,1,2")]
     [InlineData("activity", "", "4,3,2")]
-    [InlineData("entries", "sort[date]=1", "2,1,0")]
-    [InlineData("entries", "sort[sgv]=1", "4,3,2")]
-    [InlineData("entries", "sort[sgv]=-1", "2,1,0")]
+    [InlineData("entries", "sort[date]=1", "4,3,2")]
+    [InlineData("entries/sgv", "sort[date]=1", "4,3,2")]
+    [InlineData("entries", "sort[date]=1&find[type]=sgv", "4,3,2")]
+    [InlineData("entries", "sort[device]=1", "4,3,2")]
+    [InlineData("entries", "sort[date]=1&find[sgv][$gte]=1", "2,1,0")]
+    [InlineData("entries/sgv", "sort[sysTime]=1&find[sgv][$gte]=1", "2,1,0")]
+    [InlineData("entries", "sort[sgv]=1&find[sgv][$gte]=1", "4,3,2")]
+    [InlineData("entries", "sort[sgv]=-1&find[sgv][$gte]=1", "2,1,0")]
     [InlineData("entries", "", "4,3,2")]
     [InlineData("times/20", "sort[date]=1", "2,1,0")]
     [InlineData("slice/entries/dateString/sgv/20", "sort[date]=1", "2,1,0")]
@@ -140,6 +162,7 @@ public class V1ReadQueryIntegrationTests(ApiIntegrationTestFixture fixture, ITes
 
         (await GetAsync($"/api/v1/{collection}?find[_id]={id}")).GetArrayLength().Should().Be(1);
         (await GetAsync($"/api/v1/{collection}?find[_id][$in][]={id}&find[_id][$in][]={other}")).GetArrayLength().Should().Be(2);
+        (await GetAsync($"/api/v1/{collection}?find[_id][$in][0]={id}&find[_id][$in][1]={other}")).GetArrayLength().Should().Be(2);
         (await GetAsync($"/api/v1/{collection}?find[_id]=0123456789abcdef01234569")).GetArrayLength().Should().Be(0);
         (await GetAsync($"/api/v1/count/{collection}/where?find[_id]={id}"))[0].GetProperty("count").GetInt32().Should().Be(1);
     }

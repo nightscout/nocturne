@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
+using Nocturne.API.Authorization;
 using Nocturne.API.Helpers;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Queries;
 
 namespace Nocturne.API.Filters;
@@ -12,8 +14,8 @@ namespace Nocturne.API.Filters;
 /// </summary>
 /// <remarks>
 /// Belongs on every v1 action that applies the request's <c>find</c>. An action that ignores it, such as
-/// <c>entries/current</c>, answers a bad one in Nightscout too. Runs after the scope filters, so a caller
-/// without the scope is answered 401 or 403.
+/// <c>entries/current</c>, answers a bad one in Nightscout too, and so does a read or delete of one record by
+/// its ObjectId. A caller without the scope is answered 401 or 403 before the query is judged.
 /// </remarks>
 /// <param name="collection">
 /// The collection the action queries, or <see langword="null"/> when its <c>storage</c> or <c>echo</c> route
@@ -29,27 +31,46 @@ public sealed class LegacyQueryAttribute(string? collection = null) : ActionFilt
     /// <summary>Whether the action lists records, and so orders them.</summary>
     public bool Sorts { get; init; }
 
+    /// <summary>Whether the action lists entries, ordered only when <see cref="LegacyReadSort.AppliesToEntriesList"/>.</summary>
+    public bool SortsEntriesList { get; init; }
+
     /// <summary>Whether the action counts records.</summary>
     public bool Counts { get; init; }
 
     /// <inheritdoc />
     public override void OnActionExecuting(ActionExecutingContext context)
     {
-        if (Refusal(context.HttpContext.Request, context.RouteData.Values) is { } reason)
+        var route = context.RouteData.Values;
+        if (MongoObjectId.IsObjectIdAnyCase((route["id"] ?? route["spec"]) as string))
+            return;
+
+        var queried = (collection ?? route["storage"] as string ?? route["echo"] as string ?? "").ToLowerInvariant();
+        context.Result = ScopeRefusal(context.HttpContext, queried);
+        if (context.Result is null && Refusal(context.HttpContext.Request, queried) is { } reason)
             context.Result = new BadRequestObjectResult(new { status = StatusCodes.Status400BadRequest, message = reason });
     }
 
-    private string? Refusal(HttpRequest request, RouteValueDictionary route)
+    /// <summary>
+    /// The refusal of a scope the action decides for itself, which would otherwise come after the query's. An
+    /// unknown collection is left to the action, whose own answer names those it serves.
+    /// </summary>
+    private ActionResult? ScopeRefusal(HttpContext http, string queried) =>
+        queried == "activity" ? Counts ? ActivityReadScopeGuard.RefuseUnlessEveryCategory(http) : null
+        : collection is null && LegacyStorageReadScopes.RequiredReadScope(queried) is not null
+            ? LegacyStorageReadScopes.RefuseRead(http, queried)
+            : null;
+
+    private string? Refusal(HttpRequest request, string queried)
     {
         if (Counts && request.Query.Keys.Any(key => key == "pipeline" || key.StartsWith("pipeline[", StringComparison.Ordinal)))
             return PipelineRefusal;
 
-        var queried = (collection ?? route["storage"] as string ?? route["echo"] as string ?? "").ToLowerInvariant();
         var find = FindQuery.Parse(
             LegacyFindQueryString.Resolve(request, request.Query["find"]),
             queried == "treatments" ? FindQuery.TreatmentBareRegexFields : null);
 
-        return find.Refusal(DateFieldOf(queried)) ?? (Sorts ? LegacyReadSort.Refusal(request, queried) : null);
+        var sorts = Sorts || (SortsEntriesList && LegacyReadSort.AppliesToEntriesList(request));
+        return find.Refusal(DateFieldOf(queried)) ?? (sorts ? LegacyReadSort.Refusal(request, queried) : null);
     }
 
     /// <summary>The <c>dateField</c> of the collection's <c>queryOpts</c> in Nightscout.</summary>

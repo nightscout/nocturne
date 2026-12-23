@@ -74,9 +74,12 @@ public class V1ReadRoutesIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         input.TryGetProperty("token", out _).Should().BeFalse();
         input.GetProperty("find").GetProperty("sgv").GetProperty("$gte").GetString().Should().Be("100");
         input.GetProperty("find").GetProperty("type").GetString().Should().Be("sgv");
-        var query = echo.GetProperty("query").GetRawText();
-        query.Should().Contain("{\"sgv\":{\"$gte\":\"100\"}}").And.Contain("{\"type\":{\"$eq\":\"sgv\"}}")
-            .And.Contain("{\"date\":{\"$gte\":").And.NotContain("mbg");
+        var query = echo.GetProperty("query");
+        query.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("sgv", "type", "date");
+        query.GetProperty("sgv").GetRawText().Should().Be("{\"$gte\":\"100\"}");
+        query.GetProperty("type").GetString().Should().Be("sgv");
+        query.GetProperty("date").GetProperty("$gte").GetDateTimeOffset()
+            .Should().BeCloseTo(DateTimeOffset.UtcNow.AddDays(-4), TimeSpan.FromMinutes(5));
     }
 
     [Fact]
@@ -85,7 +88,7 @@ public class V1ReadRoutesIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         var echo = await GetAsync("/api/v1/echo/treatments/any/0123456789abcdef01234567?find[eventType]=Note");
 
         echo.GetProperty("input").GetRawText().Should().Be("{\"find\":{\"_id\":\"0123456789abcdef01234567\"}}");
-        echo.GetProperty("query").GetRawText().Should().Be("{\"$and\":[{\"_id\":{\"$eq\":\"0123456789abcdef01234567\"}}]}");
+        echo.GetProperty("query").GetRawText().Should().Be("{\"_id\":\"0123456789abcdef01234567\"}");
     }
 
     [Theory]

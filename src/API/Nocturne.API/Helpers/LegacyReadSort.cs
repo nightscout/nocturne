@@ -10,9 +10,10 @@ namespace Nocturne.API.Helpers;
 /// </summary>
 /// <remarks>
 /// NIGHTSCOUT-COMPAT: Nightscout sorts by any field. The stores here order by a record's time, which every
-/// name in <see cref="FindQuery.TimeFields"/> and a profile's <c>startDate</c> stand for, and entries by
-/// <c>sgv</c> too. Another field is refused, since a page of the wrong records would look like the right ones. Only the first field orders;
-/// a later one would decide between records of the same time.
+/// name in <see cref="FindQuery.TimeFields"/>, an entry's <c>sysTime</c> and a profile's <c>startDate</c>
+/// stand for, and entries by <c>sgv</c> too. Another field is refused, since a page of the wrong records would
+/// look like the right ones. Only the first field orders; a later one would decide between records of the same
+/// time.
 /// </remarks>
 /// <param name="Field">The field a page is cut by.</param>
 /// <param name="Descending">Whether the greatest value comes first.</param>
@@ -20,6 +21,18 @@ public sealed partial record LegacyReadSort(ReadSortField Field, bool Descending
 {
     /// <summary>Newest first, the order of a read that names none.</summary>
     public static readonly LegacyReadSort Default = new(ReadSortField.Time, Descending: true);
+
+    /// <summary>
+    /// Whether <c>/entries</c> reads the request's <c>sort</c>: only beside a find on another field than
+    /// <c>type</c>. Nightscout answers the rest from its newest-first cache without looking at <c>sort</c>, and a
+    /// display that takes the first entry for the current reading must not be served an old one.
+    /// </summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout does sort such a read when it asks for more entries than its cache holds.
+    /// </remarks>
+    public static bool AppliesToEntriesList(HttpRequest? request) =>
+        FindQuery.Parse(LegacyFindQueryString.Resolve(request, request?.Query["find"]))
+            .Fields.Any(field => field != "type");
 
     /// <summary>
     /// The sort <paramref name="request"/> asks of <paramref name="collection"/>, or <see cref="Default"/>
@@ -44,15 +57,15 @@ public sealed partial record LegacyReadSort(ReadSortField Field, bool Descending
             ? (found.Value.ToString(), "1")
             : (SortKey().Match(key).Groups[1].Value, found.Value.ToString());
 
-        var ownField = collection.ToLowerInvariant() switch
+        string[] ownFields = collection.ToLowerInvariant() switch
         {
-            "entries" => "sgv",
-            "profile" => "startDate",
-            _ => null,
+            "entries" => ["sysTime", "sgv"],
+            "profile" => ["startDate"],
+            _ => [],
         };
-        if (!FindQuery.TimeFields.Contains(field) && (ownField is null || field != ownField))
+        if (!FindQuery.TimeFields.Contains(field) && !ownFields.Contains(field))
         {
-            var supported = string.Join(", ", FindQuery.TimeFields.Append(ownField).OfType<string>());
+            var supported = string.Join(", ", FindQuery.TimeFields.Concat(ownFields));
             return (null, $"Sorting by '{field}' is not supported. Supported fields: {supported}.");
         }
 

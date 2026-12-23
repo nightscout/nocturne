@@ -1,10 +1,11 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.WebUtilities;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Filters;
 using Nocturne.API.Helpers;
 using Nocturne.Core.Models;
-using Nocturne.Core.Models.Queries;
 
 namespace Nocturne.API.Controllers.V1;
 
@@ -63,13 +64,23 @@ public class EchoController(TimeProvider timeProvider) : ControllerBase
             : LegacyFindDateWindow.Apply(find, now);
 
         return Ok(new LegacyQueryEcho(
-            FindQuery.Parse(windowed, storage == "treatments" ? FindQuery.TreatmentBareRegexFields : null).ToQueryObject(),
+            FindObject(windowed),
             input,
             new Dictionary<string, string?> { ["echo"] = echo, ["model"] = model, ["spec"] = spec }
                 .Where(p => p.Value is not null)
                 .ToDictionary(),
             storage));
     }
+
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout shows a value in the type it stores the field in. A stored record is matched
+    /// by its own type here, so each value is shown as it was sent.
+    /// </remarks>
+    private static Dictionary<string, object> FindObject(string? find) =>
+        find?.TrimStart().StartsWith('{') == true
+            ? JsonSerializer.Deserialize<Dictionary<string, object>>(find) ?? []
+            : LegacyFindQueryString.ToObject(QueryHelpers.ParseQuery(find)).GetValueOrDefault("find")
+                as Dictionary<string, object> ?? [];
 }
 
 /// <summary>How a v1 query is read.</summary>

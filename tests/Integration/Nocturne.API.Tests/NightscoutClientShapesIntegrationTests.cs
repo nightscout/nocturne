@@ -190,21 +190,18 @@ public class NightscoutClientShapesIntegrationTests(ApiIntegrationTestFixture fi
     }
 
     [Fact]
-    public async Task XDripStepsAndHeartRates_AreServedWithTheFieldsXDripSends()
+    public async Task XDripSteps_AreServedWithTheFieldsXDripSends()
     {
         var mills = Recent.ToUnixTimeMilliseconds();
         await PostAsync("/api/v1/activity", new object[]
         {
             new { type = "steps-total", steps = 1234, timeStamp = mills, created_at = Recent.ToString("O") },
-            new { type = "hr-bpm", bpm = 71, timeStamp = mills, created_at = Recent.ToString("O") },
         });
 
         var served = (await GetAsync("/api/v1/activity")).EnumerateArray().ToDictionary(a => a.GetProperty("type").GetString()!);
 
         served["steps-total"].GetProperty("steps").GetInt32().Should().Be(1234);
         served["steps-total"].GetProperty("timeStamp").GetInt64().Should().Be(mills);
-        served["hr-bpm"].GetProperty("bpm").GetInt32().Should().Be(71);
-        served["hr-bpm"].GetProperty("timeStamp").GetInt64().Should().Be(mills);
     }
 
     [Fact]

@@ -780,6 +780,9 @@ public sealed class FindQuery
         // Trailing [] is an array marker (find[f][$in][])
         if (segments.Count > 1 && segments[^1].Length == 0)
             segments.RemoveAt(segments.Count - 1);
+        // So is an index: find[f][$in][0]
+        else if (segments.Count > 2 && segments[^2] is "$in" or "$nin" && segments[^1].All(char.IsAsciiDigit))
+            segments.RemoveAt(segments.Count - 1);
 
         // Logical group clauses: find[$and][N][field…][$op]
         if (segments[0] is "$and" or "$or")
@@ -1080,7 +1083,8 @@ public sealed class FindQuery
         || (value.LastIndexOf(' ') is var space and > 0
             && DateTimeOffset.TryParse(
                 string.Concat(value.AsSpan(0, space), "+", value.AsSpan(space + 1)),
-                CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out parsed));
+                CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out parsed))
+        || UploaderTimestamp.TryParse(value, out parsed);
 
     private static bool EvaluateGroup(
         Group group, JsonElement document, IReadOnlySet<string> boundFields,

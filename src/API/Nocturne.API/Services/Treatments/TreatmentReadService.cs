@@ -61,7 +61,7 @@ internal class TreatmentReadService : ITreatmentStore
         if (ModifiedSearch.CursorFor(find, query.SortField, descending) is { } after)
             return await QueryModifiedAfterAsync(query, after, descending, ct);
 
-        if (FindById.NamedIds(find) is { } ids)
+        if (FindById.NamedIds(find, FindById.MaxTreatmentLookups) is { } ids)
             return OrderByTime(await FindById.ResolveAsync(find, ids, GetByIdAsync, t => t.RecordId?.ToString() ?? t.Id, ct), descending)
                 .Skip(query.Skip)
                 .Take(query.Count)
@@ -456,7 +456,7 @@ internal class TreatmentReadService : ITreatmentStore
     {
         var findQuery = FindQuery.Parse(find, FindQuery.TreatmentBareRegexFields);
 
-        if (FindById.NamedIds(findQuery) is { } ids)
+        if (FindById.NamedIds(findQuery, FindById.MaxTreatmentLookups) is { } ids)
             return (await FindById.ResolveAsync(findQuery, ids, GetByIdAsync, t => t.RecordId?.ToString() ?? t.Id, ct)).Count;
 
         if (findQuery.HasFieldFilters)

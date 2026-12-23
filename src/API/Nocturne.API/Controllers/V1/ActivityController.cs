@@ -123,7 +123,7 @@ public class ActivityController : ControllerBase
             activities, _activityDecomposer, HttpContext.GetGrantedScopes());
         if (activitiesList.Count > 0)
         {
-            var latestActivity = activitiesList.FirstOrDefault();
+            var latestActivity = activitiesList.MaxBy(a => a.Mills);
             if (latestActivity != null && !string.IsNullOrEmpty(latestActivity.CreatedAt))
             {
                 if (UploaderTimestamp.TryParse(latestActivity.CreatedAt, out var createdDate))
