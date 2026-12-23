@@ -383,13 +383,14 @@ public class StateSpansController : ControllerBase
     /// Update an existing state span
     /// </summary>
     /// <remarks>
-    /// A field left out keeps its stored value. When the span would then end before it starts, nothing is written
-    /// and the request is refused with `400 Bad Request` and the code `state_span_ends_before_start`. An end the
-    /// span has only because a later span started is not a reason to refuse in the categories where a later span
-    /// ends an open one (`Override`, `TemporaryTarget`, `PumpMode`, `Motion` and `LoopSuspension`): the span opens, and
-    /// ends again at the next span that follows it, for a `LoopSuspension` the next one with the state `Running`. In any other category, send an end. Sending such a stored end back counts as
-    /// leaving it out. An edit that would leave a `DataExclusion` span with no end is refused with
-    /// `400 Bad Request` and the code `state_span_data_exclusion_without_end`.
+    /// A field left out keeps its stored value. When the span would then end before it starts, nothing is written and
+    /// the request is refused with `400 Bad Request` and the code `state_span_ends_before_start`. An end the span has
+    /// only because a later span started is not a reason to refuse in the categories where a later span ends an open
+    /// one (`Override`, `TemporaryTarget`, `PumpMode`, `Motion` and `LoopSuspension`): the span opens, and ends again
+    /// at the next span that follows it, for a `LoopSuspension` the next one with the state `Running`. In any other
+    /// category, send an end. Sending such a stored end back counts as leaving it out. An edit that would leave a
+    /// `DataExclusion` span with no end is refused with `400 Bad Request` and the code
+    /// `state_span_data_exclusion_without_end`.
     /// </remarks>
     [HttpPut("{id}")]
     [RemoteCommand]

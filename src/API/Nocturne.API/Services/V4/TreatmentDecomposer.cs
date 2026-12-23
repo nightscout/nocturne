@@ -3411,7 +3411,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <inheritdoc />
     /// <remarks>
     /// A suspension that ends at another's start is not written: the store ends it again where that one now starts. One
-    /// whose own end does not move and falls before its new start keeps its length. The events are written after the
+    /// whose own end does not move and falls before its new start keeps its length. One the fold ended at its own start,
+    /// as it ends one dated ahead (<see cref="PumpModeSpanClock"/>), holds no end to keep, so it takes the first of the
+    /// events after it, or none. The events are written after the
     /// spans, on their own, so a run may find spans an earlier one moved: one that already starts where its suspend is
     /// about to be stays.
     /// </remarks>
@@ -3442,6 +3444,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (starts.Count == 0 && resumes.Count == 0)
             return;
 
+        DateTime? FirstAfter(DateTime start) => sent.Values.Where(at => at > start).Order().Cast<DateTime?>().FirstOrDefault();
+
         var spans = await _stateSpanService.GetStateSpansKeyedOrEndingAsync(
             StateSpanCategory.PumpMode, [.. starts.Keys], [.. resumes.Keys], [], ct);
         var moved = new List<StateSpan>();
@@ -3456,6 +3460,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var end = span.EndTimestamp;
             if (end is { } ended && span.SupersededById is null)
                 end = resumes.TryGetValue(ended, out var to) ? to
+                    : ended == span.StartTimestamp && start != ended ? FirstAfter(start)
                     : ended < start ? ended + (start - span.StartTimestamp)
                     : ended;
             if ((start, end) == (span.StartTimestamp, span.EndTimestamp))

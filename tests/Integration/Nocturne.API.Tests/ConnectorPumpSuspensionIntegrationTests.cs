@@ -245,6 +245,39 @@ public class ConnectorPumpSuspensionIntegrationTests(ApiIntegrationTestFixture f
         (await SuspensionsAsync(tenant)).Should().Equal((-120, -90), (-90, -60), (-30, null));
     }
 
+    /// <summary>
+    /// A connector with no time zone set stores a suspension hours ahead, and the fold ends that one at its own start
+    /// when the resume was synced sooner after it happened. The correction gives it its real length.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_suspension_stored_ahead_has_its_length_once_its_events_are_moved_back(bool redateOnly)
+    {
+        var tenant = await NewTenantAsync();
+        var suspended = (DateTime.UtcNow - _t0).TotalMinutes - 80;
+        await PublishAsync(tenant, Event("s", Suspend, suspended + 600));
+        await using (var conn = await OpenPostgresAsync())
+        {
+            await conn.ExecuteAsync(
+                """
+                UPDATE state_spans SET created_at = @at WHERE tenant_id = @tenant;
+                UPDATE device_events SET sys_created_at = @at WHERE tenant_id = @tenant;
+                """,
+                ("at", At(suspended + 60)), ("tenant", tenant.TenantId));
+        }
+
+        await PublishAsync(tenant, Event("r", Resume, suspended + 670));
+        (await RowsAsync(tenant)).Single().Should().Match<Row>(r => r.End == r.Start, "the resume finds it dated ahead");
+
+        DeviceEvent[] corrected = [Event("s", Suspend, suspended), Event("r", Resume, suspended + 70)];
+        await (redateOnly ? RedateAsync(tenant, corrected) : PublishAsync(tenant, corrected));
+
+        var row = (await RowsAsync(tenant)).Should().ContainSingle().Subject;
+        row.Start.Should().BeApproximately(suspended, 0.001);
+        row.End.Should().BeApproximately(suspended + 70, 0.001);
+    }
+
     /// <summary>The spans move before the events, so a write of the events that fails leaves them to a second move.</summary>
     [Fact]
     public async Task Spans_moved_before_their_events_were_written_move_once()
