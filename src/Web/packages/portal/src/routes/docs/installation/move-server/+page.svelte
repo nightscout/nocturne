@@ -378,7 +378,7 @@
             certificates stay on the old server.
             {#if installScript}
                 For a domain under duckdns.org, do nothing here. The installer changes the record in
-                Step 6 when you give it your DuckDNS token.
+                Step 6 when you give it your DuckDNS token, and then keeps it current.
             {/if}
         {/if}
     </p>

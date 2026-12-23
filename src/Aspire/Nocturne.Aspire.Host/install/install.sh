@@ -222,13 +222,17 @@ duckdns_name() {
   printf '%s' "${name##*.}"
 }
 
-# Returns 0 on OK, 1 on KO, 2 when DuckDNS could not be reached. The token goes in on stdin,
+# Returns 0 on OK, 1 on KO, 2 when DuckDNS did not answer, which an error page of a proxy counts as. The token goes in on stdin,
 # as an argument would show in ps; duckdns_records checked its shape, so it needs no quoting.
 duckdns_update() {
   local out
   out=$(curl -sS --max-time 30 -G "https://www.duckdns.org/update" -K - \
     --data-urlencode "domains=$(duckdns_name)" "$@" <<< "data-urlencode = \"token=$DUCKDNS_TOKEN\"" 2>/dev/null) || return 2
-  [[ "$out" == OK* ]]
+  case "$out" in
+    OK*) return 0 ;;
+    KO*) return 1 ;;
+    *) return 2 ;;
+  esac
 }
 
 is_duckdns_token() { [[ "$1" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; }
@@ -287,7 +291,8 @@ settle_duckdns_token() {
 }
 
 # Moves the record when this server's public address is not the one it last gave DuckDNS, and
-# leaves the detected address in PUBLIC_IP. Does nothing without a remembered token.
+# leaves the detected address in PUBLIC_IP. Does nothing without a remembered token. Returns 1 for
+# the token or the name, 2 when the network is at fault.
 refresh_duckdns() {
   [[ -n "${DUCKDNS_TOKEN:-}" && "$EDGE" == caddy && -n "$(duckdns_name)" ]] || return 0
   local detected status=0
@@ -297,31 +302,44 @@ refresh_duckdns() {
   fi
   if ! detected=$(detect_public_ip); then
     warn "could not find this server's public IP address, so the DuckDNS record stays as it is."
-    return 1
+    return 2
   fi
   PUBLIC_IP="$detected"
   [[ "$(cat "$DUCKDNS_ADDRESS" 2>/dev/null)" != "$PUBLIC_IP" ]] || return 0
   duckdns_update --data-urlencode "ip=$PUBLIC_IP" || status=$?
   case "$status" in
     0) ;;
-    2) warn "could not reach duckdns.org."; return 1 ;;
-    *) duckdns_refused; return 1 ;;
+    2) warn "could not reach duckdns.org."; return 2 ;;
+    *)
+      duckdns_refused
+      # For this process only, so a wait for DNS does not send it again every 30 seconds.
+      DUCKDNS_TOKEN=
+      return 1
+      ;;
   esac
   printf '%s\n' "$PUBLIC_IP" > "$DUCKDNS_ADDRESS"
   info "$(duckdns_name).duckdns.org points at $PUBLIC_IP"
 }
 
-# What the timer runs.
+# What the timer runs. An outage is not a failure of the unit: the next run tries again.
 duckdns_run() {
   [[ -f "$INSTALL_ENV" ]] || return 0
   load_install_env
   normalise_edge
-  refresh_duckdns
+  refresh_duckdns || [[ $? == 2 ]]
+}
+
+# Nothing echoes, and a paste that did not land looks like one that did, so it says what was read.
+read_duckdns_token() {
+  read -rsp "    DuckDNS token: " DUCKDNS_TOKEN < "$1"
+  printf '\n'
+  DUCKDNS_TOKEN="${DUCKDNS_TOKEN//[[:space:]]/}"
+  [[ -z "$DUCKDNS_TOKEN" ]] || info "read a ${#DUCKDNS_TOKEN}-character token"
 }
 
 # Sets the records where it can, and otherwise prints the ones to create by hand.
-# Never fails: the caller waits for DNS afterwards either way. $1 is what else to say before
-# asking for the token.
+# Never fails: the caller waits for DNS afterwards either way. $1 is what to say about
+# keeping the token, or empty when this run keeps none.
 setup_dns() {
   local name source status
   name=$(duckdns_name)
@@ -329,6 +347,13 @@ setup_dns() {
 
   if dns_ready; then
     info "DNS already points at $PUBLIC_IP"
+    if [[ -n "$name" && -n "${1:-}" && -n "$source" && -z "${DUCKDNS_TOKEN:-}" ]]; then
+      printf '\n'
+      info "If the public address of this server can change, paste your DuckDNS token (shown at the top"
+      info "of duckdns.org once signed in). Otherwise press Enter."
+      info "$1"
+      read_duckdns_token "$source"
+    fi
     return 0
   fi
 
@@ -341,19 +366,15 @@ setup_dns() {
       info "Paste your DuckDNS token (shown at the top of duckdns.org once signed in) and the DNS"
       info "record for $name.duckdns.org is set for you. Otherwise press Enter to set it yourself."
       [[ -z "${1:-}" ]] || info "$1"
-      # Nothing echoes, and a paste that did not land looks like one that did, so say what was read.
-      read -rsp "    DuckDNS token: " DUCKDNS_TOKEN < "$source"
-      printf '\n'
-      DUCKDNS_TOKEN="${DUCKDNS_TOKEN//[[:space:]]/}"
+      read_duckdns_token "$source"
       [[ -n "$DUCKDNS_TOKEN" ]] || break
-      info "read a ${#DUCKDNS_TOKEN}-character token"
     fi
     log "DNS record at DuckDNS"
     status=0
     duckdns_records || status=$?
     (( status != 0 )) || return 0
-    # With nobody to ask, a token DuckDNS did not judge stays for the timer to try.
-    [[ -n "$source" || "$status" != 2 ]] || break
+    # DuckDNS did not judge the token, so it stays for the timer to try.
+    (( status != 2 )) || break
     DUCKDNS_TOKEN=
     [[ -n "$source" ]] || break
   done
@@ -849,6 +870,8 @@ run_install() {
   require_public_ip
   normalise_version
   mkdir -p "$INSTALL_DIR"
+  # The converge reads the token from install.env; no other child needs it.
+  export -n DUCKDNS_TOKEN
 
   local requested_version="${NOCTURNE_VERSION:-}" requested_ip="${PUBLIC_IP:-}" source
   load_install_env unset

@@ -406,8 +406,10 @@ No domain? A free one from duckdns.org works." \
 ask_duckdns_token() {
   local edge="$1" domain="$2" otherwise="$3"
   [[ "$edge" == caddy && -z "${DUCKDNS_TOKEN:-}" && "$domain" == *.duckdns.org ]] || return 0
+  local keeps=""
+  [[ -n "${PUBLIC_IP:-}" ]] || keeps=" The container keeps the token, for root only, to move the record when the address changes."
   ask_secret "DuckDNS" \
-    "Paste your DuckDNS token and the record for ${domain} is set to your public address. The container keeps the token, for root only, to move the record when the address changes. It is shown at the top of duckdns.org when you are signed in.
+    "Paste your DuckDNS token and the record for ${domain} is set to your public address.${keeps} It is shown at the top of duckdns.org when you are signed in.
 
 ${otherwise}"
   DUCKDNS_TOKEN="$ANSWER"

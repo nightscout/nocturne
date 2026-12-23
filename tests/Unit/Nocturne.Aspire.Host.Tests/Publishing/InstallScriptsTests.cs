@@ -765,9 +765,9 @@ public class InstallScriptsTests
     public void ADuckDnsUpdateThatFailedIsTriedAgain(string reply)
     {
         var output = ShippedInstaller(
-            DuckDnsServer(reply) + "echo 203.0.113.1 > address\nrefresh_duckdns; echo \"first=$?\"\nrefresh_duckdns\ncat address curl.log");
+            DuckDnsServer(reply) + "echo 203.0.113.1 > address\nsave_install_env\nduckdns_run; echo \"first=$?\"\nduckdns_run\ncat address curl.log");
 
-        output.Should().Contain("first=1\n").And.Contain("\n203.0.113.1\n");
+        output.Should().Contain(reply == "KO" ? "first=1\n" : "first=0\n", "an outage is not a failed unit").And.Contain("\n203.0.113.1\n");
         output.Split("args: ").Should().HaveCount(3);
     }
 
@@ -787,6 +787,7 @@ public class InstallScriptsTests
     [Trait("Category", "Guard")]
     [InlineData("OK", "", "", true)]
     [InlineData("", "", "", true)]
+    [InlineData("'<html>502</html>'", "", "", true)]
     [InlineData("KO", "", "", false)]
     [InlineData("OK", "203.0.113.1", "", false)]
     [InlineData("OK", "", "DUCKDNS_TOKEN=not-a-token", false)]
@@ -809,6 +810,60 @@ public class InstallScriptsTests
             .Should().Contain($"left=[{left}]\n");
     }
 
+    /// <summary>setup_dns with a terminal whose lines are the given answers.</summary>
+    private static string AskedForDns(string reply, string before, string answers)
+        => ShippedInstaller(
+            DuckDnsServer(reply) + $"printf '{answers}' > answers\nexec 8< answers\nask_source() {{ printf /dev/fd/8; }}\n" + before +
+            "\nsetup_dns keeps\necho \"left=[$DUCKDNS_TOKEN]\"");
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AServerWhoseRecordIsRightIsStillAskedForTheTokenOnce()
+    {
+        AskedForDns("OK", "dns_ready() { :; }\nDUCKDNS_TOKEN=", Token + "\\n").Should().Contain($"left=[{Token}]\n");
+        AskedForDns("OK", "dns_ready() { :; }", "other\\n").Should().Contain($"left=[{Token}]\n").And.NotContain("character token");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AnOutageAtATerminalKeepsTheRememberedToken()
+    {
+        AskedForDns("", "dns_ready() { false; }", "\\n").Should().Contain($"left=[{Token}]\n");
+    }
+
+    [Theory]
+    [Trait("Category", "Guard")]
+    [InlineData("", Token)]
+    [InlineData("203.0.113.1", "")]
+    public void AnInstallRunSavesTheTokenUnlessTheAddressIsFixed(string publicIp, string saved)
+    {
+        var output = RunInstall(hadEarlierFile: true, convergeStatus: 0, stubs:
+            $"export DUCKDNS_TOKEN={Token}\nBASE_DOMAIN=yourname.duckdns.org EDGE=caddy PUBLIC_IP={publicIp}\necho 203.0.113.9 > opt/duckdns.address\n" +
+            "detect_public_ip() { printf 203.0.113.9; }\ndns_ready() { :; }\ncurl() { echo OK; }\ninstall_self() { env | grep DUCKDNS_TOKEN || true; }");
+
+        output.Should().Contain($"\nDUCKDNS_TOKEN={saved}\n");
+        output[..output.IndexOf("converge sees:", StringComparison.Ordinal)].Should().NotContain(Token, "no child process needs it");
+        output[output.IndexOf("left:", StringComparison.Ordinal)..].Should().NotContain("duckdns.address", "the next refresh sets the record again");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void TheTimersModeIsKnownToTheScript()
+    {
+        ShippedInstaller($"sed \"s#^INSTALL_DIR=.*#INSTALL_DIR=$PWD#\" '{Installer}' > up\nbash up --duckdns; echo \"mode=$?\"\nbash up --other")
+            .Should().Contain("mode=0\n").And.EndWith("status=1\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AWaitForDnsNoticesAnAddressThatChangesDuringIt()
+    {
+        ShippedInstaller(DuckDnsServer() +
+                "detect_public_ip() { cat now; }\necho 203.0.113.1 > now\nsleep() { echo 203.0.113.9 > now; }\n" +
+                "dns_ready() { [[ $PUBLIC_IP == 203.0.113.9 ]]; }\nNOCTURNE_DNS_TIMEOUT=2\nwait_for_dns; echo \"wait=$?\"")
+            .Should().Contain("wait=0\n");
+    }
+
     [Fact]
     [Trait("Category", "Guard")]
     public void TheWaitForDnsFollowsTheAddressAfterABoot()
@@ -826,7 +881,9 @@ public class InstallScriptsTests
         var parts = output.Split("---\n");
 
         parts[0].Should().Contain("systemctl enable --now nocturne-duckdns.timer")
-            .And.Contain("ExecStart=/usr/local/sbin/nocturne-up --duckdns\n").And.Contain("PartOf=nocturne.service\n");
+            .And.Contain("ExecStart=/usr/local/sbin/nocturne-up --duckdns\n").And.Contain("PartOf=nocturne.service\n")
+            .And.Contain("WantedBy=nocturne.service\n", "a server whose unit is disabled leaves the record alone")
+            .And.Contain("OnCalendar=*:0/5\n");
         parts[1].Should().Contain("systemctl disable --now nocturne-duckdns.timer").And.Contain("files=\n");
     }
 
