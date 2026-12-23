@@ -5,6 +5,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
@@ -52,7 +53,7 @@ public class TreatmentRowDeleteIntegrationTests(ApiIntegrationTestFixture fixtur
         (await AuthenticatedClient.PostAsync($"/api/v4/{route}/{row}/restore", null)).StatusCode.Should().Be(HttpStatusCode.OK);
 
         log.DeletedTreatments.Should().BeEmpty();
-        log.Sent.Should().Contain(body => body.Contains($"\"_id\":\"{held}\""), "a client that dropped the treatment holds it again");
+        log.Sent.Should().Contain(body => body.Contains($"\"_id\":\"{MongoObjectId.Coerce(held)}\""), "a client that dropped the treatment holds it again");
     }
 
     [Theory]
@@ -107,6 +108,40 @@ public class TreatmentRowDeleteIntegrationTests(ApiIntegrationTestFixture fixtur
         await InScopeAsync(s => s.DeleteFromSourceAsync("nightscout-connector", new HashSet<string> { id }));
 
         log.DeletedTreatments.Should().Equal(row.ToString());
+    }
+
+    /// <summary>
+    /// The events go to every client, so the copy served now is sent though the clamp of the member who deleted hides it.
+    /// </summary>
+    [Fact]
+    public async Task A_clamped_members_time_range_sends_the_older_copy_that_is_served_now()
+    {
+        var day = DateTimeOffset.UtcNow.AddHours(-24);
+        await InScopeAsync(s => s.CreateTreatmentsAsync([Bolus(day.AddMinutes(1), "androidaps")]));
+        await InScopeAsync(s => s.CreateTreatmentsAsync([Bolus(day.AddMinutes(-2), "tidepool-connector")]));
+        var held = (await InScopeAsync(s => s.GetTreatmentsAsync(find: null, count: 100))).Should().ContainSingle().Subject;
+        var log = Broadcasts();
+
+        await WithTenantScopeAsync(sp =>
+        {
+            sp.GetRequiredService<ICategoryReadContext>().ClampMemberHistory();
+            return sp.GetRequiredService<ITreatmentService>().DeleteTreatmentsAsync(
+                $"find[created_at][$gte]={day:yyyy-MM-ddTHH:mm:ss.fffZ}&find[created_at][$lte]={day.AddMinutes(30):yyyy-MM-ddTHH:mm:ss.fffZ}");
+        });
+
+        var served = (await InScopeAsync(s => s.GetTreatmentsAsync(find: null, count: 100))).Should().ContainSingle().Subject;
+        served.Id.Should().NotBe(held.Id);
+        log.DeletedTreatments.Should().Equal(held.Id);
+        log.Sent.Should().Contain(body => body.Contains($"\"_id\":\"{MongoObjectId.Coerce(served.Id)}\""));
+
+        static Treatment Bolus(DateTimeOffset at, string source) => new()
+        {
+            Id = Guid.NewGuid().ToString("N")[..24],
+            EventType = "Correction Bolus",
+            Insulin = 2.35,
+            Mills = at.ToUnixTimeMilliseconds(),
+            DataSource = source,
+        };
     }
 
     private async Task<string> UploadAsync(string eventType, string? source = null)
