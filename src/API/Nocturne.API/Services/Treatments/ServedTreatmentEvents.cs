@@ -51,10 +51,10 @@ internal sealed class ServedTreatmentEvents(
             var served = now.Served
                 .Where(t => t.RecordId is not { } record || (!heldElsewhere.Contains(record) && !TookCarbsUntold(t, record)))
                 .ToList();
-            var ids = served.Select(t => t.Id).ToHashSet();
+            var servedIds = served.Select(t => t.Id).ToHashSet();
             // A create of an id another write created again is a second document on a v1 client.
             var gone = sent
-                .Where(change => change.Served.Id is { } id && (ids.Contains(id)
+                .Where(change => change.Served.Id is { } id && (servedIds.Contains(id)
                     ? change.Created && now.Gone.Contains(id)
                     : now.Gone.Contains(id) || IsFolded(change.Served)))
                 .Select(change => change.Served).DistinctBy(t => t.Id).ToList();
@@ -81,7 +81,7 @@ internal sealed class ServedTreatmentEvents(
 
             bool TakesThePlaceOfOneSent(Treatment t) =>
                 t.RecordId is { } record
-                && (leftDocuments.Contains(record) || (now.InPlaceOf.TryGetValue(record, out var id) && goneIds.Contains(id)))
+                && (leftDocuments.Contains(record) || (now.InPlaceOf.TryGetValue(record, out var ids) && goneIds.Overlaps(ids)))
                 && sent.All(change => change.Served.Id != t.Id);
 
             bool TookCarbsUntold(Treatment t, Guid record) =>

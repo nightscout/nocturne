@@ -378,8 +378,8 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         var groups = new List<ShownCopies>();
         var shown = new List<FetchedRecord>();
         var gone = new HashSet<string>();
-        var inPlaceOf = new Dictionary<Guid, string>();
-        var deleted = new List<(FetchedRecord Row, string Id)>();
+        var inPlaceOf = new Dictionary<Guid, IReadOnlySet<string>>();
+        var deleted = new List<(FetchedRecord Row, IReadOnlySet<string> Ids)>();
         foreach (var table in LegacyTreatmentTables.All)
         {
             var copies = await table.CopiesAsync(db, rows, inserted: none, ct);
@@ -389,16 +389,18 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                 db, [.. rows.Except(copies.SelectMany(g => g.Members.Select(m => m.Id)))], ct));
             foreach (var before in await table.BeforeDeleteAsync(db, rows, copies: none, ct))
             {
-                gone.UnionWith(before.Hidden.Append(before.Shown).Select(IdOf));
-                deleted.AddRange(before.Hidden.Append(before.Shown).Select(row => (row, IdOf(before.Shown))));
+                List<FetchedRecord> taken = [before.Shown, .. before.Hidden];
+                // After several deletes in one group, the row that led it when clients were told is not known.
+                var ids = taken.Select(row => table.Project(row.Record, CarbFoodIndex.Empty).Id)
+                    .Append(before.Shown.ServedAs).OfType<string>().ToHashSet();
+                gone.UnionWith(ids);
+                deleted.AddRange(taken.Select(row => (row, (IReadOnlySet<string>)ids)));
                 if (before.Left is { } left)
                 {
                     shown.Add(left);
-                    inPlaceOf[left.Id] = IdOf(before.Shown);
+                    inPlaceOf[left.Id] = ids;
                 }
             }
-
-            string IdOf(FetchedRecord row) => row.ServedAs ?? table.Project(row.Record, CarbFoodIndex.Empty).Id!;
         }
 
         var storedSince = new HashSet<Guid>();
@@ -415,7 +417,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         foreach (var note in shown.Where(row => row.Record is Note { CorrelationId: not null }))
         {
             var beside = deleted.Where(d => d.Row.Record is IV4Record and not Note
-                && ((IV4Record)d.Row.Record).CorrelationId == ((Note)note.Record).CorrelationId).Select(d => d.Id).FirstOrDefault();
+                && ((IV4Record)d.Row.Record).CorrelationId == ((Note)note.Record).CorrelationId).Select(d => d.Ids).FirstOrDefault();
             if (beside is not null)
                 inPlaceOf.TryAdd(note.Id, beside);
         }

@@ -1361,9 +1361,9 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Carbs = 24, DataSource = Pump, CorrelationId = meal,
     };
 
-    /// <summary>The copy left serves the dose under the id it had, and AAPS would invalidate its own dose on a delete.</summary>
+    /// <summary>Two copies stored in one write are served under the id of the pump's, which goes.</summary>
     [Fact]
-    public async Task A_dose_still_served_under_its_id_after_a_copy_is_deleted_is_not_sent_as_deleted()
+    public async Task A_copy_deleted_before_the_event_of_the_write_of_both_leaves_the_other()
     {
         var pumps = Dose("Correction Bolus", Pump);
         var key = pumps.Id!;
@@ -1372,12 +1372,11 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
         await writer.CreateTreatmentsAsync([Dose("Correction Bolus", Relay), pumps]);
 
-        _sent.Should().NotContain(s => s.Action == "delete");
         _v1.Should().ContainSingle();
         await HoldsWhatReadsServeAsync();
     }
 
-    /// <summary>The document is named by the copy stored first and shows the pump's, and both go.</summary>
+    /// <summary>Both copies the document was created for go, and the one left has an id no client holds.</summary>
     [Fact]
     public async Task A_third_copy_left_by_v4_withdrawals_before_a_late_event_is_created()
     {

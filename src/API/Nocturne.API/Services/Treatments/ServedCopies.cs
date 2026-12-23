@@ -58,13 +58,13 @@ internal sealed record ServedCopies(
 /// <param name="Groups">The groups.</param>
 /// <param name="Gone">The ids the deleted ones of the rows were served under, but for those a record shown in their place is served under.</param>
 /// <param name="InPlaceOf">
-/// The rows reads show in place of a deleted one, or a Note that was part of its treatment, with the id that one was
-/// served under.
+/// The rows reads show in place of a deleted one, or a Note that was part of its treatment, with the ids that one
+/// can have been served under.
 /// </param>
 /// <param name="Folded">The carb intakes and Notes among the rows that are served in the treatment of another record.</param>
 internal sealed record ServedRows(
     IReadOnlyList<Treatment> Served, IReadOnlyList<IReadOnlyList<Guid>> Groups, IReadOnlySet<string> Gone,
-    IReadOnlyDictionary<Guid, string> InPlaceOf, IReadOnlySet<Guid> Folded);
+    IReadOnlyDictionary<Guid, IReadOnlySet<string>> InPlaceOf, IReadOnlySet<Guid> Folded);
 
 /// <summary>What a write changed of the treatments stored records are served as (<see cref="IV4ToLegacyProjectionService.GetReshapedAsync"/>).</summary>
 /// <param name="Changes">
