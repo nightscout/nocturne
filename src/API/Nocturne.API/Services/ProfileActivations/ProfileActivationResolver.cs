@@ -141,6 +141,10 @@ internal sealed class ProfileActivationResolver : IProfileActivationResolver
     {
         var name = activation.BaseProfileName;
         var snapshot = activation.Snapshot is { HasSchedules: true } schedules ? schedules : null;
+        // An activation's own DIA outranks the primary insulin, as that of an AID that manages the profile.
+        // A recorded switch's is only a copy of the profile's, which older ones still hold.
+        if (snapshot is not null && ProfileActivationSource.IsNative(activation))
+            snapshot = snapshot with { Dia = null };
         var scaling = CircadianAdjustment.Of(activation);
 
         if (snapshot is { HasEverySchedule: true } && activation.SnapshotIsCustomized)
