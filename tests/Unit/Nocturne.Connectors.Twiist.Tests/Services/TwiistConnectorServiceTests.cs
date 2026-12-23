@@ -249,6 +249,31 @@ public class TwiistConnectorServiceTests
         store.Stored.Keys.Should().BeEquivalentTo(stored);
     }
 
+    [Fact]
+    public async Task SyncDataAsync_TwoMealsWithOneStart_AreBothStored_AndTheStoredOneKeepsItsId()
+    {
+        var at = new DateTime(2026, 6, 16, 22, 35, 0, DateTimeKind.Utc);
+        var first = new TwiistMeal { StartDate = at, AddedDate = at.AddMinutes(1), Grams = 30m };
+        var second = new TwiistMeal { StartDate = at, AddedDate = at.AddMinutes(9), Grams = 15m };
+        var store = new StoringConnectorPublisher();
+
+        async Task<IReadOnlyList<(string Id, double Carbs)>> SyncAsync(params TwiistMeal[] meals)
+        {
+            var package = new TwiistPackage { PwdId = PwdId, Status = new TwiistStatus { MealHistory = [.. meals] } };
+            var fixture = new ServiceFixture(
+                responses: new() { ["/package"] = Json(package) }, patientId: PwdId, publisher: store);
+            await fixture.Service.SyncDataAsync(
+                new SyncRequest { DataTypes = [SyncDataType.CarbIntake] }, fixture.Config, CancellationToken.None);
+            return [.. store.Stored.Select(row => (row.Key.Key, ((CarbIntake)row.Value).Carbs)).OrderBy(row => row.Key)];
+        }
+
+        (await SyncAsync(first)).Should().Equal(("twiist_meal_1781649300000", 30));
+
+        (string, double)[] both = [("twiist_meal_1781649300000", 30), ("twiist_meal_1781649300000_2", 15)];
+        (await SyncAsync(second, first)).Should().Equal(both);
+        (await SyncAsync(first, second)).Should().Equal(both);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
