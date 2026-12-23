@@ -649,16 +649,16 @@ public class CareLinkConnectorServiceTests
 
     private static CareLinkConnectorConfiguration DeviceEventsOnlyConfiguration(
         bool syncDeviceEvents = true, bool syncBoluses = false) => new()
-        {
-            Username = "user@example.com",
-            Server = "EU",
-            SyncGlucose = false,
-            SyncDeviceStatus = false,
-            SyncBoluses = syncBoluses,
-            SyncCarbIntake = false,
-            SyncTempBasals = false,
-            SyncDeviceEvents = syncDeviceEvents,
-        };
+    {
+        Username = "user@example.com",
+        Server = "EU",
+        SyncGlucose = false,
+        SyncDeviceStatus = false,
+        SyncBoluses = syncBoluses,
+        SyncCarbIntake = false,
+        SyncTempBasals = false,
+        SyncDeviceEvents = syncDeviceEvents,
+    };
 
     private static async Task<SyncResult> SyncAsync(
         IConnectorPublisher store, double? units, long uploadedAt,
@@ -1416,8 +1416,19 @@ public class CareLinkConnectorServiceTests
         logger.Warnings.Should().BeEmpty();
     }
 
+    /// <summary>A publish named by the connector would skip the move of the stored rows.</summary>
+    [Fact]
+    public async Task SyncDataAsync_WithNoServerTime_ARecorrectionStillMovesTheStoredTempBasals()
+    {
+        var (fixture, _) = await SyncTempBasalsAsync(
+            null, SyncRequest.Recorrection(new DateTime(2026, 7, 15, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 7, 16, 0, 0, 0, DateTimeKind.Utc)));
+
+        fixture.RedatedTempBasals.Should().HaveCount(2);
+        fixture.TempBasalReconciles.Should().Equal(false);
+    }
+
     private static async Task<(ServiceFixture Fixture, ListLogger<CareLinkConnectorService> Logger)> SyncTempBasalsAsync(
-        string? serverTime)
+        string? serverTime, SyncRequest? request = null)
     {
         var config = GlucoseOnlyConfiguration();
         config.SyncTempBasals = true;
@@ -1428,7 +1439,7 @@ public class CareLinkConnectorServiceTests
             timezoneTimeline: TimelineService(SydneyTimeline()).Object);
 
         var result = await fixture.Service.SyncDataAsync(
-            new SyncRequest { DataTypes = [SyncDataType.TempBasals] }, fixture.Config, CancellationToken.None);
+            request ?? new SyncRequest { DataTypes = [SyncDataType.TempBasals] }, fixture.Config, CancellationToken.None);
 
         result.Success.Should().BeTrue();
         return (fixture, logger);
@@ -1484,6 +1495,7 @@ public class CareLinkConnectorServiceTests
         internal List<Bolus> PublishedBoluses { get; } = [];
         internal List<SystemEvent> PublishedSystemEvents { get; } = [];
         internal List<TempBasal> PublishedTempBasals { get; } = [];
+        internal List<TempBasal> RedatedTempBasals { get; } = [];
 
         /// <summary>Whether each publish of temp basals deletes the stored ones its batch lacks.</summary>
         internal List<bool> TempBasalReconciles { get; } = [];
@@ -1556,6 +1568,12 @@ public class CareLinkConnectorServiceTests
                         It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                     .Callback<IEnumerable<Bolus>, string, WriteOrigin, CancellationToken>(
                         (batch, _, _, _) => PublishedBoluses.AddRange(batch))
+                    .ReturnsAsync(true);
+                treatments
+                    .Setup(p => p.RedateTempBasalsAsync(
+                        It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<DateTime?>()))
+                    .Callback<IEnumerable<TempBasal>, string, CancellationToken, DateTime?>(
+                        (batch, _, _, _) => RedatedTempBasals.AddRange(batch))
                     .ReturnsAsync(true);
                 treatments
                     .Setup(p => p.PublishTempBasalsAsync(
