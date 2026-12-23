@@ -209,7 +209,8 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         }
 
         var selector = RecordSelector.ForSource(source);
-        var openedOverrides = (await OpenedOverrideStartsAsync(db, selector, ct)).Count;
+        var opened = await db.OverridesOpenedByAsync(selector, includingDeleted: false, ct);
+        long openedOverrides = opened.Live.Spans.Count == 0 ? 0 : await _overrides.CountUnheldAsync(opened.Live, selector, ct);
 
         // Only now: the keeper reads on contexts of its own.
         await db.HoldConnectionOpenAsync(ct);
@@ -227,32 +228,17 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         return counts;
     }
 
-    /// <summary>When each override span started that a purge of <paramref name="selector"/> removes with its status.</summary>
-    private async Task<IReadOnlyList<DateTime>> OpenedOverrideStartsAsync(
-        NocturneDbContext db, RecordSelector selector, CancellationToken ct)
-    {
-        var opened = (await db.OverridesOpenedByAsync(selector, includingDeleted: false, ct)).Live;
-        if (opened.Spans.Count == 0)
-            return [];
-
-        var unheld = (await _overrides.FindUnheldAsync(opened, selector, ct)).ToHashSet();
-        return [.. opened.Spans.Where(o => unheld.Contains(o.Id)).Select(o => o.Span.StartTimestamp)];
-    }
-
     /// <inheritdoc/>
     public virtual async Task<IReadOnlyList<SourceTypeStats>> StatsBySourceAsync(
         string source, DateTime last24Hours, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
+        await db.HoldConnectionOpenAsync(ct);
         var stats = new OrderedDictionary<string, SourceTypeStats>();
         void Add(SourceTypeStats more) =>
             stats[more.DataType] = stats.TryGetValue(more.DataType, out var held) ? held.Plus(more) : more;
 
         var selector = RecordSelector.ForSource(source);
-        var openedOverrides = await OpenedOverrideStartsAsync(db, selector, ct);
-
-        // Only now: the keeper reads on contexts of its own.
-        await db.HoldConnectionOpenAsync(ct);
         foreach (var table in V4RecordTables.All.Where(V4RecordTables.IsTallied))
         {
             if (ExtentTables.Contains(table.Entity) && table.Timed is { } timed)
@@ -283,15 +269,40 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
             stats[type] = stats[type] with { Count = total, CountLast24Hours = (int)recent[type] };
         }
 
-        if (openedOverrides.Count > 0)
+        // Not the keeper's count: it reads per span, and the dashboard asks for the stats too.
+        var opened = (await db.OverridesOpenedByAsync(selector, includingDeleted: false, ct)).Live.Spans;
+        if (opened.Count > 0)
             Add(new SourceTypeStats(
-                SourceDataTypes.StateSpans, openedOverrides.Count, openedOverrides.Count(start => start >= last24Hours),
-                openedOverrides.Max(), openedOverrides.Min()));
+                SourceDataTypes.StateSpans, opened.Count, opened.Count(o => o.Span.StartTimestamp >= last24Hours),
+                opened.Max(o => o.Span.StartTimestamp), opened.Min(o => o.Span.StartTimestamp)));
 
-        var food = await ConnectorFoodEntryRepository.DescribeSourceAsync(db, source, since: null, last24Hours, ct);
-        Add(new SourceTypeStats(
-            SourceDataTypes.Food, food?.Count ?? 0, food?.CountLast24Hours ?? 0, food?.Latest, food?.Oldest));
+        Add(await FoodStatsAsync(db, source, last24Hours, ct));
         return [.. stats.Values];
+    }
+
+    /// <summary>
+    /// The source's food log entries. A diary holds meals planned for later, which are in the total alone: one is
+    /// neither from the last 24 hours nor the latest record.
+    /// </summary>
+    private static async Task<SourceTypeStats> FoodStatsAsync(
+        NocturneDbContext db, string source, DateTime last24Hours, CancellationToken ct)
+    {
+        var from = new DateTimeOffset(DateTime.SpecifyKind(last24Hours, DateTimeKind.Utc));
+        var now = from.AddHours(24);
+        var food = await db.ConnectorFoodEntries.AsNoTracking()
+            .Where(e => e.ConnectorSource == source && e.Status != ConnectorFoodEntryStatus.Deleted)
+            .GroupBy(_ => 1)
+            .Select(g => new
+            {
+                Count = g.LongCount(),
+                Last24Hours = g.Count(e => e.ConsumedAt >= from && e.ConsumedAt <= now),
+                Latest = g.Max(e => e.ConsumedAt <= now ? (DateTimeOffset?)e.ConsumedAt : null),
+                Oldest = g.Min(e => (DateTimeOffset?)e.ConsumedAt),
+            })
+            .FirstOrDefaultAsync(ct);
+        return new SourceTypeStats(
+            SourceDataTypes.Food, food?.Count ?? 0, food?.Last24Hours ?? 0,
+            food?.Latest?.UtcDateTime, food?.Oldest?.UtcDateTime);
     }
 
     /// <inheritdoc/>

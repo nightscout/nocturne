@@ -19,7 +19,7 @@ namespace Nocturne.Tests.Shared.Infrastructure;
 /// (the byte order), <c>array_position</c> over the JSON array a parameter array is bound as, and
 /// translators for the Npgsql JSON functions and <see cref="Array.IndexOf{T}(T[], T)"/>, and each
 /// <see cref="DateTimeOffset"/> kept as its UTC instant, as <c>timestamptz</c> keeps it: SQLite's provider
-/// compares and aggregates no <see cref="DateTimeOffset"/>. Every
+/// compares and aggregates no <see cref="DateTimeOffset"/>. A
 /// SQLite harness applies it through <see cref="Apply"/>, and defines it on a connection it opened
 /// itself through <see cref="Define"/>.
 /// </summary>

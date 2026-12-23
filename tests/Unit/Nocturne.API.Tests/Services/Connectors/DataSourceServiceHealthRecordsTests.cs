@@ -280,6 +280,19 @@ public class DataSourceServiceHealthRecordsTests : IDisposable
         stats.HasGlucoseOrTreatment.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task Stats_LeaveAMealPlannedForLaterOutOfTheLast24HoursAndTheLatestTime()
+    {
+        var eaten = DateTime.UtcNow.AddHours(-2);
+        SeedFood(DataSources.MyFitnessPalConnector, eaten, DateTime.UtcNow.AddHours(5));
+
+        await using var ctx = NewContext();
+        var stats = await CreateService(ctx).GetDataSourceStatsAsync(DataSources.MyFitnessPalConnector);
+
+        (stats.TotalItems, stats.ItemsLast24Hours).Should().Be((2, 1));
+        stats.LastItemTime.Should().BeCloseTo(eaten, TimeSpan.FromMilliseconds(1));
+    }
+
     [Theory]
     [MemberData(nameof(HealthTypes))]
     public async Task Stats_CountAConnectorThatStoresOnlyOneHealthReading(string type)

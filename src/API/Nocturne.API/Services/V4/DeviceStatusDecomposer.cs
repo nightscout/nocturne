@@ -608,9 +608,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         UnheldAsync(opened, leaving, WriteOrigin.Backfill, ct);
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<Guid>> FindUnheldAsync(
+    public async Task<int> CountUnheldAsync(
         OpenedStatusOverrides opened, RecordSelector leaving, CancellationToken ct = default) =>
-        UnheldAsync(opened, leaving, origin: null, ct);
+        (await UnheldAsync(opened, leaving, origin: null, ct)).Count;
 
     /// <summary>
     /// The row ids of the spans of <paramref name="opened"/> that no status <paramref name="leaving"/> leaves

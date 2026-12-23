@@ -235,7 +235,7 @@ public class ConfigurationController : ControllerBase
     /// saved configuration is returned with each address in its shown form. An address with anything
     /// after its origin is refused while secret encryption is not configured
     /// (<see cref="IConnectorConfigurationService.SaveConfigurationAsync"/>). A required field may be left
-    /// out when <see cref="GetEffectiveConfiguration"/> gives it a value. A save that would keep
+    /// out when <see cref="GetEffectiveConfiguration"/> gives it a value and none is stored. A save that would keep
     /// an unreadable address without ciphertext, or a required address that does not decrypt, is
     /// refused. An optional address that does not decrypt keeps its ciphertext when omitted, so it
     /// reads again if the earlier key returns; a blank clears it.
@@ -425,8 +425,8 @@ public class ConfigurationController : ControllerBase
 
     /// <summary>
     /// Validates the configuration against the connector's schema, as each refused field and why.
-    /// <paramref name="stored"/> yields the stored configuration a number kept as stored is judged
-    /// against, and is awaited only when a number needs it.
+    /// <paramref name="stored"/> yields the stored configuration that a number kept as stored and a required field
+    /// left out are judged against, and is awaited only when one of them needs it.
     /// </summary>
     private async Task<List<(string Field, string Message)>> ValidateConfigurationAsync(
         string connectorName,
@@ -477,8 +477,9 @@ public class ConfigurationController : ControllerBase
         if (leftOut.Count > 0)
         {
             var effective = await _configService.GetEffectiveConfigurationAsync(connectorName, ct);
+            var kept = await stored.Value;
             errors.AddRange(leftOut
-                .Where(fieldName => !GivesValue(effective, fieldName))
+                .Where(fieldName => !GivesValue(effective, fieldName) || HoldsValue(kept, fieldName))
                 .Select(fieldName => (fieldName, $"Required field '{fieldName}' is missing")));
         }
 
@@ -557,6 +558,16 @@ public class ConfigurationController : ControllerBase
 
         return errors.Distinct().ToList();
     }
+
+    /// <summary>
+    /// Whether <paramref name="stored"/> holds a value of its own for <paramref name="fieldName"/>. A save that
+    /// leaves it out would replace it with the server's: the connector would sign in to another account.
+    /// </summary>
+    private static bool HoldsValue(JsonDocument? stored, string fieldName) =>
+        stored is { RootElement.ValueKind: JsonValueKind.Object }
+        && stored.RootElement.TryGetProperty(fieldName, out var value)
+        && value.ValueKind != JsonValueKind.Null
+        && !(value.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(value.GetString()));
 
     /// <summary>
     /// Whether <paramref name="effective"/>, a connector's effective configuration, holds a value for

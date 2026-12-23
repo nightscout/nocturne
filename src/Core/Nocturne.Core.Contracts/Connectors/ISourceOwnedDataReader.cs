@@ -61,7 +61,8 @@ public interface ISourceOwnedDataReader
     /// <summary>
     /// Every data type a source stores with its latest time, also a type it holds nothing of. The counts are
     /// those of <see cref="CountsBySourceAsync"/> and of the food log entries, which are not a record table and
-    /// no source purge deletes. Sensor glucose and state spans have their oldest time too.
+    /// no source purge deletes. An override span that a status of another source carries too is in these counts
+    /// alone. Sensor glucose, state spans and food have their oldest time too.
     /// </summary>
     Task<IReadOnlyList<SourceTypeStats>> StatsBySourceAsync(
         string source, DateTime last24Hours, CancellationToken ct);

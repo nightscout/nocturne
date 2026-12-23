@@ -87,6 +87,28 @@ public class ConnectorConfigurationRequiredFieldTests : IDisposable
         (await service.GetConfigurationAsync(connector)).Should().BeNull();
     }
 
+    [Fact]
+    public async Task A_save_that_drops_the_stored_account_for_the_servers_is_refused()
+    {
+        var service = Service(new() { ["Connectors:Dexcom:Username"] = Account });
+        await service.SaveConfigurationAsync("Dexcom", JsonDocument.Parse("""{"username":"own-account"}"""));
+
+        var saved = await SaveAsync(service, "Dexcom", """{"enabled":true}""");
+
+        saved.Result.Should().BeAssignableTo<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        (await service.GetConfigurationAsync("Dexcom"))!.Configuration.RootElement
+            .GetProperty("username").GetString().Should().Be("own-account");
+    }
+
+    [Fact]
+    public async Task A_blank_stored_account_does_not_keep_a_save_from_leaving_it_out()
+    {
+        var service = Service(new() { ["Connectors:Dexcom:Username"] = Account });
+        await service.SaveConfigurationAsync("Dexcom", JsonDocument.Parse("""{"username":""}"""));
+
+        (await SaveAsync(service, "Dexcom", """{"enabled":true}""")).Result.Should().BeOfType<OkObjectResult>();
+    }
+
     private ConnectorConfigurationService Service(Dictionary<string, string?> settings) => new(
         new ConnectorConfigurationRepository(_dbContext.AsFactory(), time: TimeProvider.System),
         new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),

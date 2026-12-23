@@ -148,6 +148,7 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
             { "writer buckets", c => Sources(c).WriterBucketsAsync(now.AddDays(-1), now, shownOnly: true, default) },
             { "rows by data source", c => Sources(c).HoldsRowsByDataSourceAsync("nobody", default) },
             { "rows by handle", c => Sources(c).HoldsRowsAsync("nobody", default) },
+            { "stats", c => Sources(c).StatsBySourceAsync(Source, now, default) },
             { "latest treatment", c => Sources(c).LatestTreatmentTimestampAsync(Source, default) },
             { "demo data", c => new DemoDataPurgeRepository(
                 c, TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>()).HoldsDataAsync(default) },
@@ -198,12 +199,11 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
 
         var opens = new OpenCount();
         var atKeeper = (Open: -1, Opened: -1);
-        IReadOnlyList<Guid> unheld = [spans[0], spans[1]];
         var keeper = new Mock<IStatusOverrideKeeper>();
-        keeper.Setup(k => k.FindUnheldAsync(
+        keeper.Setup(k => k.CountUnheldAsync(
                 It.IsAny<OpenedStatusOverrides>(), It.IsAny<RecordSelector>(), It.IsAny<CancellationToken>()))
             .Callback(() => atKeeper = (opens.Open, opens.Opened))
-            .ReturnsAsync(() => unheld);
+            .ReturnsAsync(2);
         SourceOwnedDataRepository Counting() => new(new SuppliedContextFactory(() => Context(tenant, opens)), User(), keeper.Object);
 
         var counts = await Counting().CountsBySourceAsync(Source, CancellationToken.None);
@@ -212,18 +212,23 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         opens.Opened.Should().Be(atKeeper.Opened + 1);
 
         opens = new OpenCount();
-        var stats = await Counting().StatsBySourceAsync(Source, now.AddHours(-24), CancellationToken.None);
+        keeper.Invocations.Clear();
+        var spanStats = (await Counting().StatsBySourceAsync(Source, now.AddHours(-24), CancellationToken.None))
+            .Single(s => s.DataType == SourceDataTypes.StateSpans);
 
-        atKeeper.Open.Should().Be(0);
-        opens.Opened.Should().Be(atKeeper.Opened + 1);
-        var statSpans = stats.Single(s => s.DataType == SourceDataTypes.StateSpans);
-        statSpans.Count.Should().Be(counts[SourceDataTypes.StateSpans], "a held span is not the source's in either count");
+        keeper.Invocations.Should().BeEmpty("the keeper reads per span, and every status read asks for the stats");
+        opens.Opened.Should().Be(1);
+        spanStats.Count.Should().Be(counts[SourceDataTypes.StateSpans] + 1, "the stats count the span another status holds too");
+        spanStats.Latest.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(6));
+        await using (var db = Context(tenant))
+        {
+            await db.StateSpans.Where(s => spans.Contains(s.Id)).ExecuteDeleteAsync();
+        }
 
-        unheld = [];
         var withNoneOpened = (await Counting().StatsBySourceAsync(Source, now.AddHours(-24), CancellationToken.None))
             .Single(s => s.DataType == SourceDataTypes.StateSpans);
-        (statSpans.Count, statSpans.CountLast24Hours)
-            .Should().Be((withNoneOpened.Count + 2, withNoneOpened.CountLast24Hours + 1));
+        (spanStats.Count, spanStats.CountLast24Hours)
+            .Should().Be((withNoneOpened.Count + 3, withNoneOpened.CountLast24Hours + 2));
     }
 
     [Fact]
