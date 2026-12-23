@@ -199,19 +199,24 @@ describe("stat widgets", () => {
       statistics.resolve(stats);
       await expect.element(page.getByText("in range", { exact: true })).toBeVisible();
 
-      const heights = [...container.querySelectorAll("svg")]
-        .filter((svg) => svg.checkVisibility())
-        .map((svg) => svg.getBoundingClientRect().height);
-      expect(heights.length).toBeGreaterThan(0);
-      const tallest = Math.max(...heights);
-      if (wide) expect(tallest).toBeLessThanOrEqual(24);
-      else expect(tallest).toBeGreaterThan(100);
-      expect(
-        page
-          .getByText("1% Very low")
-          .elements()
-          .some((el) => el.checkVisibility())
-      ).toBe(!wide);
+      // The chart hydrates after the text beside it.
+      const tallest = () =>
+        Math.max(
+          0,
+          ...[...container.querySelectorAll("svg")]
+            .filter((svg) => svg.checkVisibility())
+            .map((svg) => svg.getBoundingClientRect().height)
+        );
+      await expect.poll(tallest).toBeGreaterThan(wide ? 0 : 100);
+      if (wide) expect(tallest()).toBeLessThanOrEqual(24);
+      await expect
+        .poll(() =>
+          page
+            .getByText("1% Very low")
+            .elements()
+            .some((el) => el.checkVisibility())
+        )
+        .toBe(!wide);
       unmount();
     }
   });

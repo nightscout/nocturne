@@ -1,5 +1,5 @@
 import { render } from "vitest-browser-svelte";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { illustrations } from "#lib/stores/illustrations.svelte.js";
 import {
   releaseWatercolour,
@@ -15,6 +15,9 @@ vi.mock(
 const wash = (container: HTMLElement) => container.querySelector("canvas");
 
 describe("ReportHeaderWashDeferred", () => {
+  // Loaded here so that a slow first import is not timed by a test's wait.
+  beforeAll(() => import("#lib/watercolour/report-header-wash.js"));
+
   afterEach(() => {
     illustrations.current = "animated";
     resetWatercolour();
