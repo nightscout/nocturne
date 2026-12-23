@@ -115,6 +115,59 @@ describe("chart data engine — realtime merge window", () => {
     expect(sgvs).toEqual([110, 120, 130, 140]);
   });
 
+  describe("whose page gives its read", () => {
+    const dateRange = { from: new Date(7 * MINUTE), to: new Date(HOUR + 1) };
+
+    async function engineReading(query: ReturnType<typeof remoteQuery<typeof served>>) {
+      vi.mocked(getChartData).mockClear();
+      const readChartData = vi.fn(() => query);
+      let engine!: ChartDataView;
+      await render(Harness, {
+        props: {
+          entries,
+          options: { dateRange, enablePredictions: false, readChartData },
+          onengine: (e: ChartDataView) => (engine = e),
+        },
+      });
+      return { engine, readChartData };
+    }
+
+    it("reads its window through it", async () => {
+      const { engine, readChartData } = await engineReading(remoteQuery(() => served));
+
+      await vi.waitFor(() => expect(engine.serverChartData).toEqual(served));
+      expect(readChartData).toHaveBeenCalledExactlyOnceWith({
+        startTime: 5 * MINUTE,
+        endTime: 65 * MINUTE,
+        intervalMinutes: 5,
+      });
+      expect(getChartData).not.toHaveBeenCalled();
+    });
+
+    it("draws what a refresh of it brings", async () => {
+      let answer = served;
+      const query = remoteQuery(() => answer, {
+        refresh: () => {
+          answer = { ...served, maxIob: 7 };
+        },
+      });
+      const { engine } = await engineReading(query);
+      await vi.waitFor(() => expect(engine.serverChartData?.maxIob).toBe(0));
+
+      await query.refresh();
+
+      await vi.waitFor(() => expect(engine.serverChartData?.maxIob).toBe(7));
+    });
+
+    it("says why it could not be read", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const { engine } = await engineReading(remoteQueryError(new Error("down")));
+
+      await vi.waitFor(() => expect(engine.chartDataError).not.toBeNull());
+      expect(engine.serverChartData).toBeNull();
+    });
+  });
+
   it("includes a reading sitting exactly on either bound", async () => {
     // The bounds are the caller's own instants here, so both comparisons can be
     // pinned without depending on where the minute happens to have ticked.

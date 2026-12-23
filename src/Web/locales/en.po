@@ -21180,9 +21180,8 @@ msgstr "Live updates are not permitted for this view"
 msgid "current bg"
 msgstr "current bg"
 
-#: src/lib/test-stubs/GlucoseChartCard.test-stub.svelte
-msgid "glucose chart"
-msgstr "glucose chart"
+#~ msgid "glucose chart"
+#~ msgstr "glucose chart"
 
 #: src/lib/test-stubs/RecentEntriesCard.test-stub.svelte
 msgid "recent entries"
@@ -66830,3 +66829,11 @@ msgstr "We could not find your default profile, so its target range cannot chang
 #: src/lib/components/alerts/receipts.svelte.ts
 msgid "There was no data for more than 30 minutes, and the alert was still active. The acknowledgement ended."
 msgstr "There was no data for more than 30 minutes, and the alert was still active. The acknowledgement ended."
+
+#: src/lib/test-stubs/GlucoseChartCard.test-stub.svelte
+msgid "Next window"
+msgstr "Next window"
+
+#: src/lib/test-stubs/GlucoseChartCard.test-stub.svelte
+msgid "glucose chart <0/>"
+msgstr "glucose chart <0/>"
