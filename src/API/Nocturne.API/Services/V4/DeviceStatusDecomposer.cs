@@ -1179,7 +1179,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// those stored by then, so a snapshot whose every snapshot at the latest date before it was stored no
     /// later and is in its state has a prior in its state, when the upload it is folded in holds the snapshots
     /// it held when stored. For the suspension, the prior is the latest snapshot that says whether the pump is
-    /// suspended, and a snapshot that does not say is left to the folds when it can expire a suspension
+    /// suspended, and a snapshot that does not contradict it is left to the folds when it can expire a suspension
     /// (<see cref="ReportedSuspensions"/>). The rest are left to the folds
     /// (<see cref="IPumpSnapshotRepository.GetStateChangesAsync"/>).
     /// The exception is a delivering snapshot while a snapshot's suspension is open, which can end it
@@ -1611,30 +1611,38 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         var newest = batch.MaxBy(p => p.Timestamp)!;
         V4Models.PumpSnapshot OwnerOf(V4Models.PumpSnapshot pump) =>
             successors.TryGetValue(pump.Id, out var successor) ? successor.Follows : pump;
-        var folds = batch.Concat(successors.Values.Select(s => s.Successor))
-            .Select(pump => new PumpFold(
-                pump, OwnerOf(pump), SuspensionOf(pump, reported.SuspendedBefore(pump.Timestamp), successors.ContainsKey(pump.Id)))
-            {
-                FoldsMode = ids.Contains(pump.Id) || modeSuccessors.ContainsKey(pump.Id),
-            })
-            .Concat(reported.Expiries.Select(expiry => new PumpFold(
+        // The expiries first: the snapshot that ends one can open the next suspension.
+        var folds = reported.Expiries.Select(expiry => new PumpFold(
                 expiry.First,
                 successors.TryGetValue(expiry.Status.Id, out var successor)
                     ? successor.Follows
                     : batch.Where(p => p.Timestamp >= expiry.Status.Timestamp).MinBy(p => p.Timestamp) ?? newest,
-                new PumpTransition.Resume(TransitionOf(expiry)))))
+                new PumpTransition.Resume(TransitionOf(expiry))
+                {
+                    Prior = expiry.Delivering is { } delivering ? SuspendOf(expiry.Status, delivering.Device) : null,
+                }))
+            .Concat(batch.Concat(successors.Values.Select(s => s.Successor)).Select(pump => new PumpFold(
+                pump, OwnerOf(pump), SuspensionOf(pump, reported.SuspendedBefore(pump.Timestamp), successors.ContainsKey(pump.Id)))
+            {
+                FoldsMode = ids.Contains(pump.Id) || modeSuccessors.ContainsKey(pump.Id),
+            }))
             .OrderBy(f => f.Pump.Timestamp)
             .ToList();
 
         await ReadGuardedSpansAsync(folds, spans, ct);
+        await ReadExpiredSpansAsync(reported, spans, ct);
         var openerOf = await OpenersAsync(spans, [.. timeline, .. reported.Snapshots], ct);
-        // A snapshot that ended nothing before the batch arrived is no resume.
-        var replaced = reported.Replaced.Select(TransitionOf).Where(t => spans[StateSpanCategory.PumpMode]
-            .Any(s => PumpModeSpanClock.EndedSuspension(s) && t.Ended(s, openerOf(s))));
+        foreach (var (suspend, from) in Continuations(reported, spans))
+        {
+            folds = [.. folds.Select(f => f.Pump.Id == suspend.Id && f.Suspension is null
+                ? f with { Suspension = SuspendOf(suspend, suspend.Device, continuesFrom: from) }
+                : f)];
+        }
+
         var suspensionFold = await PumpSuspensionFold.OpenAsync(
             spans, [.. folds.Select(f => f.Suspension).OfType<PumpTransition>()],
             new StoredStatuses(
-                _pumpRepo, batch, reported, [.. reported.Expiries.Select(TransitionOf), .. replaced],
+                _pumpRepo, batch, reported,
                 folds.Where(f => f.Suspension is not null).ToDictionary(f => f.Suspension!, f => f.Pump), storedBy),
             openerOf, ct);
         foreach (var fold in folds)
@@ -1779,7 +1787,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             _ => null,
         };
 
-    private static PumpTransition.Suspend SuspendOf(V4Models.PumpSnapshot snapshot, string? source, bool foldedAgain = false) =>
+    private static PumpTransition.Suspend SuspendOf(
+        V4Models.PumpSnapshot snapshot, string? source, bool foldedAgain = false, DateTime? continuesFrom = null) =>
         new(TransitionOf(snapshot))
         {
             Key = PumpSuspensionSpanKeys.OfStatus(snapshot.Id),
@@ -1787,25 +1796,27 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             ArrivedAt = snapshot.CreatedAt,
             RepeatsAState = true,
             FoldedAgain = foldedAgain,
+            ContinuesFrom = continuesFrom,
         };
 
     /// <summary>The stored snapshots around those a fold reads.</summary>
     /// <param name="snapshots">Reads the snapshots.</param>
     /// <param name="batch">The snapshots of the batch, which <paramref name="reported"/> holds.</param>
     /// <param name="reported">The snapshots read around the batch.</param>
-    /// <param name="expiries">The ends of the suspensions that expired, now or before the batch arrived.</param>
     /// <param name="snapshotOf">The snapshot each transition takes its time from.</param>
     /// <param name="storedBy">Given, only the snapshots stored by then are read.</param>
     private sealed class StoredStatuses(
         IPumpSnapshotRepository snapshots, IReadOnlyList<V4Models.PumpSnapshot> batch,
-        ReportedSuspensions reported, IReadOnlyCollection<PumpModeSpanClock.Transition> expiries,
+        ReportedSuspensions reported,
         IReadOnlyDictionary<PumpTransition, V4Models.PumpSnapshot> snapshotOf,
         DateTime? storedBy) : IPumpTransitionRecords
     {
         public IReadOnlyCollection<PumpModeSpanClock.Transition> Resumes { get; } =
-            [.. reported.Snapshots.Where(p => p.Suspended == false).Select(TransitionOf), .. expiries];
+            [.. reported.Snapshots.Where(p => p.Suspended == false).Select(TransitionOf), .. reported.Expiries.Select(TransitionOf)];
 
         public IReadOnlyCollection<DateTime> Suspends { get; } = [.. reported.Suspends().Select(p => TransitionOf(p).At)];
+
+        public bool SuspendsPastExpiry(DateTime end) => reported.BatchSuspendsAt(end);
 
         /// <remarks>
         /// During a suspension a status arrives every few minutes, so the timeline does not reach the resume. It also
@@ -1884,6 +1895,56 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             .Distinct()
             .ToList();
         await PumpSuspensionFold.ReadSpansAsync(_stateSpanService, spans, keys, [.. ends], suspends, ct);
+    }
+
+    /// <summary>
+    /// Adds to <paramref name="spans"/> the suspensions around each snapshot that expired, or that may have before the
+    /// batch arrived, when it holds none there: one that expired can have ended long before the batch, at an end none of
+    /// the batch's transitions gives. A batch with no such snapshot reads nothing.
+    /// </summary>
+    private async Task ReadExpiredSpansAsync(ReportedSuspensions reported, SpanState spans, CancellationToken ct)
+    {
+        var pumpModes = spans[StateSpanCategory.PumpMode];
+        var missing = reported.Expiries.Select(e => e.Status).Concat(reported.Late.Select(l => l.Status))
+            .Select(SaidSuspendedAt)
+            .Where(at => !pumpModes.Any(s => PumpModeLines.IsSuspension(s.State) && Holds(s, at)))
+            .ToList();
+        if (missing.Count == 0)
+            return;
+
+        var held = pumpModes.Select(s => s.Id).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var read = await _stateSpanService.GetStateSpansAroundAsync(
+            StateSpanCategory.PumpMode, missing.Min(), missing.Max(), [], 0, ct);
+        pumpModes.AddRange(read.Where(s => s.Id is not { } id || !held.Contains(id)));
+    }
+
+    private static bool Holds(StateSpan span, DateTime at) => span.StartTimestamp <= at && !(span.EndTimestamp < at);
+
+    /// <summary>
+    /// The snapshots of the batch that show an expired suspension among <paramref name="spans"/> had not expired
+    /// (<see cref="PumpTransition.Suspend.ContinuesFrom"/>), each with the end that one has. None where a stored snapshot
+    /// decides the pump's state at that end, or where the suspension expires again no later.
+    /// </summary>
+    private static List<(V4Models.PumpSnapshot Suspend, DateTime From)> Continuations(ReportedSuspensions reported, SpanState spans)
+    {
+        var continuations = new List<(V4Models.PumpSnapshot Suspend, DateTime From)>();
+        foreach (var late in reported.Late.Where(l => l.Next.Suspended == true))
+        {
+            var at = SaidSuspendedAt(late.Status);
+            if (spans[StateSpanCategory.PumpMode]
+                    .Where(s => PumpModeLines.IsSuspension(s.State) && s.EndedByExpiry() && Holds(s, at))
+                    .MaxBy(s => s.EndTimestamp) is not { EndTimestamp: { } end } expired
+                || (reported.NextRecordOf(late) is { } next && TransitionOf(next).At <= end))
+                continue;
+
+            if (reported.Expiries.FirstOrDefault(e => e.Status.Timestamp >= late.Next.Timestamp) is { } again
+                && TransitionOf(again) is var expiry && expiry.Limit(expired, expiry.At) <= end)
+                continue;
+
+            continuations.Add((late.Next, end));
+        }
+
+        return continuations;
     }
 
     /// <summary>
@@ -2005,14 +2066,18 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     private static PumpModeSpanClock.Transition TransitionOf(V4Models.PumpSnapshot snapshot) =>
         new(ParseTimestampToDateTime(snapshot.Clock) ?? snapshot.Timestamp, snapshot.CreatedAt, snapshot.Timestamp);
 
+    /// <summary>The end of a suspension that expired.</summary>
+    private static PumpModeSpanClock.Transition TransitionOf(ReportedSuspensions.Expiry expiry) =>
+        TransitionOf(expiry.First) with { SuspendedAt = SaidSuspendedAt(expiry.Status) };
+
     /// <summary>
-    /// The end of a suspension that expired. A pump clock that ran ahead when the pump last said suspended does not
-    /// put that status later than it was sent.
+    /// When <paramref name="status"/> said that the pump is suspended. A pump clock that ran ahead does not put it later
+    /// than it was sent.
     /// </summary>
-    private static PumpModeSpanClock.Transition TransitionOf(ReportedSuspensions.Expiry expiry)
+    private static DateTime SaidSuspendedAt(V4Models.PumpSnapshot status)
     {
-        var suspended = TransitionOf(expiry.Status);
-        return TransitionOf(expiry.First) with { SuspendedAt = TimeBounds.Earlier(suspended.At, suspended.SentAt ?? suspended.At) };
+        var suspended = TransitionOf(status);
+        return TimeBounds.Earlier(suspended.At, suspended.SentAt ?? suspended.At);
     }
 
     /// <summary>

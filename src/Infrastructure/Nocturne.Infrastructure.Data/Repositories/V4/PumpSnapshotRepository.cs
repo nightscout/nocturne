@@ -157,7 +157,7 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
             .Where(e => e.Timestamp > expiresAt && e.SysCreatedAt > expiresAt)
             .MinAsync(e => (DateTime?)e.Timestamp, ct);
         if (expired is not { } through
-            || await snapshots.AnyAsync(e => e.Timestamp > reportedAt && e.Timestamp <= through && e.Suspended != null, ct))
+            || await snapshots.AnyAsync(e => e.Timestamp > reportedAt && e.Timestamp < through && e.Suspended != null, ct))
             return null;
 
         var first = await snapshots.Where(e => e.Timestamp > reportedAt)
@@ -266,11 +266,12 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
             || before.Any(p => p.StoredAt > e.StoredAt || (e.PumpMode is not null && p.PumpMode != e.PumpMode))
             || reported.Any(p => p.StoredAt > e.StoredAt)
             || (e.Suspended is { } suspended
-                ? reported.Count == 0 ? suspended : reported.Any(p => p.Suspended != suspended) || (suspended && expired)
+                ? reported.Count == 0 ? suspended : reported.Any(p => p.Suspended != suspended) || (suspended && (expired || StoredPastExpiry(e)))
                 : reported.Any(p => p.Suspended == true) && (before[0].At == reported[0].At || (!expired && Expires(e))));
 
-        bool Expires(SnapshotState e) =>
-            reported.Any(p => p.Suspended == true && e.At > p.At + expiry && e.StoredAt > p.At + expiry);
+        bool Expires(SnapshotState e) => StoredPastExpiry(e) && reported.Any(p => p.Suspended == true && e.At > p.At + expiry);
+
+        bool StoredPastExpiry(SnapshotState e) => reported.Any(p => p.Suspended == true && e.StoredAt > p.At + expiry);
     }
 
     private const int StatesPage = 10_000;

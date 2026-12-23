@@ -69,9 +69,9 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>
 
     /// <summary>
     /// The first snapshot dated after <paramref name="reportedAt"/>, when a snapshot was dated and stored after
-    /// <paramref name="expiresAt"/> and none after <paramref name="reportedAt"/> through that one says whether the
-    /// pump is suspended; null otherwise. Given <paramref name="storedBy"/>, only the snapshots the server stored
-    /// by then are read.
+    /// <paramref name="expiresAt"/> and none between <paramref name="reportedAt"/> and that one says whether the
+    /// pump is suspended; null otherwise. That one may say so itself. Given <paramref name="storedBy"/>, only the
+    /// snapshots the server stored by then are read.
     /// </summary>
     /// <remarks>Stored too, so a snapshot its source dated ahead does not count before that time has passed.</remarks>
     Task<PumpSnapshot?> GetFirstOfSilenceAsync(
@@ -100,7 +100,8 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>
     /// date before theirs that was stored after them or whose pump mode, where theirs is set, is not theirs. For
     /// the suspension each is compared with the snapshots at the latest date before it that say whether the pump
     /// is suspended, whichever device sent them: it is among these when one of those was stored after it, when it
-    /// says something else, and when they say suspended and it says suspended after they expired. One that does
+    /// says something else, and when they say suspended and it says suspended after they expired, or was stored more
+    /// than <paramref name="expiry"/> after them: it can expire them, or undo that they expired. One that does
     /// not say is among these when they say suspended and it is the first after them, or the first dated and
     /// stored more than <paramref name="expiry"/> after them, which expires them.
     /// </summary>

@@ -375,6 +375,32 @@ public class PumpModeSpanClockTests
     }
 
     /// <summary>
+    /// A suspension's expiry is a record's end, whoever wrote the resume that cuts it. What opens inside the cut takes that
+    /// end and expired too, unless the batch says the pump was still suspended then.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASuspensionThatExpired_IsCut_AndItsEndIsKeptUnlessTheBatchSaysOtherwise(bool suspendsPastExpiry)
+    {
+        var expired = Ended(Suspended);
+        expired.MarkExpired();
+        var end = expired.EndTimestamp;
+        var pumpModes = new List<StateSpan> { expired };
+        var ends = new PumpSuspensionEnds(pumpModes, [], [], _ => suspendsPastExpiry);
+        var late = new PumpModeSpanClock.Transition(Arrived.AddMinutes(10), Arrived.AddHours(2));
+
+        ends.EndedByARecord(expired).Should().BeTrue();
+        expired.EndTimestamp = ends.Cut(expired, late);
+        var opened = Span(Arrived.AddMinutes(15), Arrived.AddHours(2));
+        ends.Open(opened, new(opened.StartTimestamp, Arrived.AddHours(2)));
+
+        expired.EndTimestamp.Should().Be(Arrived.AddMinutes(10));
+        opened.EndTimestamp.Should().Be(suspendsPastExpiry ? null : end);
+        opened.EndedByExpiry().Should().Be(!suspendsPastExpiry);
+    }
+
+    /// <summary>
     /// A suspension the fold opens ends where the store ends it, at the first suspension after it that ends
     /// something, ended by hand or by anyone: a resume after that reaches it no more. It takes a carried end only
     /// when no such suspension starts first, and the store ends the open suspensions before it at its start.

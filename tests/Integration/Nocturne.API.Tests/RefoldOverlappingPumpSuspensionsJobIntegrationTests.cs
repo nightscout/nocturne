@@ -158,6 +158,51 @@ public class RefoldOverlappingPumpSuspensionsJobIntegrationTests : PumpModeRefol
     }
 
     /// <summary>
+    /// A suspension that nothing confirmed for more than a day, ended by a status that says delivering or suspended, and
+    /// one that a backlog shows went on after it expired. The rebuild gives the same spans, each with the mark of its
+    /// expired end.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_suspension_that_expired_is_rebuilt_with_its_marked_end(bool backlog)
+    {
+        var tenant = await NewTenantAsync();
+        var start = -4000;
+        var suspend = Status("b", At(start), suspended: true);
+        var silent = Status("c", At(start + 600), suspended: null);
+        var dayLater = Status("d", At(start + 1500), suspended: null);
+        DeviceStatus[] uploads = backlog
+            ? [suspend, silent, dayLater, Status("e", At(start + 300), suspended: true), Status("f", At(start + 1600), suspended: false)]
+            : [suspend, Status("e", At(start + 2400), suspended: true), Status("f", At(start + 2460), suspended: false)];
+        (DateTime Start, DateTime? End)[] expected = backlog
+            ? [(At(start), At(start + 600)), (At(start + 600), At(start + 1600))]
+            : [(At(start), At(start + 1440)), (At(start + 2400), At(start + 2460))];
+        foreach (var status in uploads)
+            await StoreStatusesAsync(tenant, status);
+        var folded = await SuspensionsAsync(tenant);
+        folded.Select(s => (s.Start, s.End)).Should().Equal(expected);
+        (await ExpiredEndsAsync(tenant)).Should().Equal(true, false);
+
+        await RunToDoneAsync(
+            new RefoldOverlappingPumpSuspensionsJob(NullLogger<RefoldOverlappingPumpSuspensionsJob>.Instance), tenant,
+            new JobCursor(Page: PumpModeSpanRefold.WholeMinutes(At(start - 10))));
+
+        var rebuilt = await SuspensionsAsync(tenant);
+        rebuilt.Select(Content).Should().Equal(folded.Select(Content));
+        rebuilt.Select(s => s.Id).Should().NotIntersectWith(folded.Select(s => s.Id));
+        (await ExpiredEndsAsync(tenant)).Should().Equal(true, false);
+    }
+
+    private async Task<List<bool>> ExpiredEndsAsync(TenantContext tenant)
+    {
+        await using var scope = TenantJobScope.Open(Fixture.Services, tenant, "test:read");
+        var spans = await scope.ServiceProvider.GetRequiredService<IStateSpanRepository>()
+            .GetStateSpansAsync(category: StateSpanCategory.PumpMode, descending: false);
+        return [.. spans.Select(s => s.EndedByExpiry())];
+    }
+
+    /// <summary>
     /// Two statuses that say delivering would end the suspension at 70. A person ended it at 30 before they arrived, so
     /// the live fold leaves it, and the rebuild, which opens it again, keeps that end.
     /// </summary>

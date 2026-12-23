@@ -20,7 +20,7 @@ namespace Nocturne.API.Tests.Services.V4;
 /// <summary>
 /// Statuses that do not say whether the pump is suspended, folded through the real store: they open and end no
 /// suspension, until the last status that said suspended is more than <see cref="PumpSuspensionFold.Expiry"/> old
-/// (<see cref="ReportedSuspensions"/>).
+/// (<see cref="ReportedSuspensions"/>). Then any status ends it.
 /// </summary>
 [Trait("Category", "Unit")]
 public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
@@ -34,6 +34,7 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
     private readonly StateSpanRepository _spans;
     private readonly DeviceStatusDecomposer _decomposer;
     private readonly List<(string Name, object?[]? Args)> _pumpCalls = [];
+    private readonly List<(string Name, object?[]? Args)> _spanCalls = [];
 
     public DeviceStatusDecomposerUnsetSuspendedTests()
     {
@@ -44,7 +45,8 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
         _spans = new StateSpanRepository(contexts, Mock.Of<IDuplicateLinker>(), audit, NullLogger<StateSpanRepository>.Instance);
         _decomposer = DeviceStatusDecomposerDoubles.Stored(
             contexts, audit,
-            stateSpans: new StateSpanService(_spans, NullLogger<StateSpanService>.Instance),
+            stateSpans: DeviceStatusDecomposerPumpModeClockTests.RecordingCalls<IStateSpanService>.Over(
+                new StateSpanService(_spans, NullLogger<StateSpanService>.Instance), _spanCalls),
             time: _clock,
             pump: DeviceStatusDecomposerPumpModeClockTests.RecordingCalls<IPumpSnapshotRepository>.Over(
                 new PumpSnapshotRepository(contexts, audit, NullLogger<PumpSnapshotRepository>.Instance), _pumpCalls));
@@ -270,6 +272,184 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
         (await SuspensionsAsync()).Should().Equal((At(0), At(Hour)));
         (await RebuiltAsync()).Should().Equal((At(0), At(Hour)));
     }
+
+    /// <summary>
+    /// Uploads, each as the hour it arrives and its statuses: S says suspended, D delivering, and U does not say, at the
+    /// hour after the letter. Then the suspensions they leave, live and after a rebuild.
+    /// </summary>
+    [Theory]
+    [InlineData("0 S0 | 23 D23", "0-23")]
+    [InlineData("0 S0 | 24 D24", "0-24")]
+    [InlineData("0 S0 | 72 D72", "0-24")]
+    [InlineData("72 S0 D72", "0-24")]
+    [InlineData("0 S0 | 5 U5 | 30 D30", "0-5")]
+    [InlineData("0 S0 | 15 S15 | 30 S30 | 31 D31", "0-31")]
+    [InlineData("0 S0 | 15 S15 | 30 S30 | 60 D60", "0-30")]
+    [InlineData("0 S0 | 20 S20 | 40 S40 | 41 D41", "0-41")]
+    [InlineData("0 S0 | 40 S40", "0-24 40-open")]
+    [InlineData("0 S0 | 40 S40 | 41 D41", "0-24 40-41")]
+    [InlineData("41 S0 S40 D41", "0-24 40-41")]
+    [InlineData("0 S0 | 5 S5 | 40 S40 | 41 S40", "0-24 40-open")]
+    [InlineData("0 S0 | 10 U10 | 40 S40", "0-10 40-open")]
+    [InlineData("0 S0 | 5 S5 | 72 D72 | 73 D72", "0-24")]
+    [InlineData("0 S0 | 72 D72 | 73 S30", "0-24 30-54")]
+    public async Task ASuspensionNoStatusConfirmedForADay_EndsAtItsLimit_WhateverTheNextStatusSays(string uploads, string expected) =>
+        await LeavesAsync(uploads, expected);
+
+    [Theory]
+    [InlineData("0 S0 | 72 D72 | 73 D10", "0-10")]
+    [InlineData("0 S0 | 72 D72 | 73 U10", "0-10")]
+    [InlineData("0 S0 | 72 D72 | 73 D1 | 74 S5", "0-1 5-29")]
+    [InlineData("0 S0 | 3 S3 | 5 U5 | 28 U28 | 29 D10", "0-5 5-10")]
+    public async Task AStatusDatedInTheSilence_ArrivingAfterTheSuspensionExpired_MovesItsEnd(string uploads, string expected) =>
+        await LeavesAsync(uploads, expected);
+
+    /// <summary>The next status that says suspended opens again until the end the suspension had, as in any other cut.</summary>
+    [Fact]
+    public async Task ALateDeliveringStatus_BeforeOtherSuspendedOnes_CutsTheExpiredSuspension() =>
+        await LeavesAsync("0 S0 | 5 S5 | 10 S10 | 15 S15 | 20 S20 | 44:05 U44:05 | 45 D1", "0-1 5-24");
+
+    private const string ExpiredAtTen = "0 S0 | 10 U10 | 25 U25";
+
+    public static TheoryData<string, string> Backlogs() => new()
+    {
+        { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 26)}", "0-10 10-open" },
+        { $"{ExpiredAtTen} | {Each(Said('S', 1, 26))}", "0-10 10-open" },
+        { $"{ExpiredAtTen} | {Each(string.Join(' ', Said('S', 1, 26).Split(' ').AsEnumerable().Reverse()))}", "0-10 10-25 25-26 26-open" },
+        { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 26)} | 27 D27", "0-10 10-27" },
+        { $"{ExpiredAtTen} | 26:30 S5", "0-10 10-open" },
+        { $"{ExpiredAtTen} | 40 U40 | 41 S5", "0-10" },
+        { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 6)} D7 {Said('S', 8, 26)}", "0-7 8-open" },
+        { $"{ExpiredAtTen} | {Each($"{Said('S', 1, 6)} D7 {Said('S', 8, 26)}")}", "0-7 8-open" },
+        { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 26)} | 27 D7", "0-7 8-open" },
+        { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 26)} | 27 D27 | 28 D7", "0-7 8-27" },
+        { $"{ExpiredAtTen} | {Each(Said('D', 7, 26))}", "0-7" },
+    };
+
+    /// <summary>
+    /// The app that says suspended was offline, another app's statuses expired the suspension, and the statuses the first
+    /// one kept then arrive together or one by one.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Backlogs))]
+    public async Task TheStatusesAnOfflineAppKept_CorrectTheSuspensionThatExpired(string uploads, string expected) =>
+        await LeavesAsync(uploads, expected);
+
+    public static TheoryData<string> Orders()
+    {
+        var data = new TheoryData<string>();
+        foreach (var history in new[] { "S0 S5 U10 U40", "S0 U10 S40 D45", "S0 S5 D20 S40", "S0 D7 S8 U40", "S0 S20 S30 D40" })
+        {
+            foreach (var order in Permutations(history.Split(' ')))
+                data.Add(string.Join(" | ", order.Select((status, i) => $"46:0{i} {status}")));
+        }
+
+        return data;
+    }
+
+    /// <summary>The rebuild leaves out the uploads that change nothing, so it must find every one that did.</summary>
+    [Theory]
+    [MemberData(nameof(Orders))]
+    public async Task ARebuild_GivesTheSpansTheUploadsGave_InEveryOrderOfArrival(string uploads)
+    {
+        await FoldAsync(uploads);
+        var live = Text(await SuspensionsAsync());
+
+        Text(await RebuiltAsync()).Should().Be(live);
+    }
+
+    /// <summary>Only an end that no status gave is marked: readers of insulin delivery treat it as an open one.</summary>
+    [Theory]
+    [InlineData("0 S0 | 72 D72", true)]
+    [InlineData("0 S0 | 72 U72", true)]
+    [InlineData("0 S0 | 40 S40", true)]
+    [InlineData("0 S0 | 23 D23", false)]
+    [InlineData("0 S0 | 72 D72 | 73 D10", false)]
+    [InlineData("0 S0 | 72 D72 | 73 U10", true)]
+    public async Task TheEndOfAnExpiredSuspension_IsMarked(string uploads, bool marked)
+    {
+        await FoldAsync(uploads);
+
+        (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode, descending: false))
+            .First().EndedByExpiry().Should().Be(marked);
+    }
+
+    /// <summary>A person set the end, so no status that arrives later moves it.</summary>
+    [Fact]
+    public async Task AnEndAPersonSetOnAnExpiredSuspension_Stays()
+    {
+        await FoldAsync("0 S0 | 72 D72");
+        var span = (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode)).Single();
+        span.EndTimestamp = At(12 * Hour);
+        await _spans.UpdateStateSpanAsync(span.Id!, span, WriteOrigin.Live);
+
+        await FoldAsync("73 D5");
+
+        Text(await SuspensionsAsync()).Should().Be("0-12");
+    }
+
+    /// <summary>
+    /// Two apps, one of which does not say, whose statuses arrive a little out of order while the pump is suspended and
+    /// after it: one read of the spans around each upload. Only the late suspended status, with one stored after it, asks
+    /// whether a day passed since.
+    /// </summary>
+    [Fact]
+    public async Task StatusesOfASuspensionThatDoesNotExpire_CostNoReadOfItsSpanForAnExpiry()
+    {
+        await UploadEachAsync(
+            (0, Said(0, false)), (5, Said(5, true)), (11, Unsaid(11)), (12, Said(10, true)), (15, Said(15, true)),
+            (20, Said(20, false)), (25, Said(25, false)), (26, Unsaid(26)));
+
+        (await SuspensionsAsync()).Should().Equal((At(5), At(20)));
+        _pumpCalls.Should().ContainSingle(c => c.Name == nameof(IPumpSnapshotRepository.GetFirstOfSilenceAsync));
+        _spanCalls.Count(c => c.Name == nameof(IStateSpanService.GetStateSpansAroundAsync)
+            && Equals(c.Args![0], StateSpanCategory.PumpMode)).Should().Be(8, "one for each upload");
+    }
+
+    private async Task LeavesAsync(string uploads, string expected)
+    {
+        await FoldAsync(uploads);
+
+        Text(await SuspensionsAsync()).Should().Be(expected);
+        Text(await RebuiltAsync()).Should().Be(expected);
+    }
+
+    private async Task FoldAsync(string uploads)
+    {
+        foreach (var upload in uploads.Split(" | "))
+        {
+            var parts = upload.Split(' ');
+            await UploadAsync(Minute(parts[0]), [.. parts[1..].Select(Status)]);
+        }
+
+        static DeviceStatus Status(string status) => status[0] switch
+        {
+            'S' => Said(Minute(status[1..]), true),
+            'D' => Said(Minute(status[1..]), false),
+            _ => Unsaid(Minute(status[1..])),
+        };
+
+        static int Minute(string time) =>
+            time.Split(':') is [var hour, var minute] ? int.Parse(hour) * Hour + int.Parse(minute) : int.Parse(time) * Hour;
+    }
+
+    /// <summary>A status an hour that says the same, from one hour through another.</summary>
+    private static string Said(char what, int from, int through) =>
+        string.Join(' ', Enumerable.Range(from, through - from + 1).Select(h => $"{what}{h}"));
+
+    /// <summary>An upload for each of <paramref name="statuses"/>, a minute apart from 26:01 on.</summary>
+    private static string Each(string statuses) =>
+        string.Join(" | ", statuses.Split(' ').Select((status, i) => $"26:{i + 1:00} {status}"));
+
+    private static IEnumerable<string[]> Permutations(string[] items) =>
+        items.Length <= 1
+            ? [items]
+            : items.SelectMany((item, i) => Permutations([.. items[..i], .. items[(i + 1)..]]).Select(rest => (string[])[item, .. rest]));
+
+    /// <summary>The suspensions in hours, without those that end where they start.</summary>
+    private static string Text(IEnumerable<(DateTime Start, DateTime? End)> suspensions) =>
+        string.Join(' ', suspensions.Where(s => s.End != s.Start)
+            .Select(s => $"{(s.Start - T).TotalHours:0.##}-{(s.End is { } end ? $"{(end - T).TotalHours:0.##}" : "open")}"));
 
     [Fact]
     public async Task AStatusWithNoPump_DoesNotExpireTheSuspension()

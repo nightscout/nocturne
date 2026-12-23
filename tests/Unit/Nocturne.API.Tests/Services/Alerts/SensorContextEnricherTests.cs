@@ -1084,6 +1084,47 @@ public partial class SensorContextEnricherTests
         suspended.ConditionMet.Should().BeTrue();
     }
 
+    /// <summary>
+    /// The pump said suspended 40 hours ago and again now, with nothing between. The open suspension reads as ended a day
+    /// after its start, so the condition is false before the new status, and the suspension that status opens is a new one,
+    /// whose minutes count from its own start.
+    /// </summary>
+    [NativeFact]
+    public async Task A_suspension_after_a_day_of_silence_is_a_new_one_and_the_condition_was_false_before_it()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var start = now.AddHours(-40);
+        var expired = Closed(PumpSpan("Suspended", start), start.AddHours(24));
+        expired.MarkExpired();
+
+        var before = await EvaluatedWithSpansAsync(
+            AlertConditionType.PumpSuspended, SuspendedFiveMinutesRule, PumpSpan("Suspended", start));
+        var opened = await EvaluatedWithSpansAsync(
+            AlertConditionType.PumpSuspended, SuspendedFiveMinutesRule, expired, PumpSpan("Suspended", now));
+        var later = await EvaluatedWithSpansAsync(
+            AlertConditionType.PumpSuspended, SuspendedFiveMinutesRule, expired, PumpSpan("Suspended", now.AddMinutes(-6)));
+
+        before.ConditionMet.Should().BeFalse();
+        opened.ConditionMet.Should().BeFalse();
+        later.ConditionMet.Should().BeTrue();
+    }
+
+    /// <summary>A backlog shows that a suspension that expired went on: its second part has run for hours already.</summary>
+    [NativeFact]
+    public async Task A_suspension_that_continues_an_expired_one_meets_the_condition_at_once()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var expired = Closed(PumpSpan("Suspended", now.AddHours(-26)), now.AddHours(-16));
+        expired.MarkExpired();
+
+        var before = await EvaluatedWithSpansAsync(AlertConditionType.PumpSuspended, SuspendedFiveMinutesRule, expired);
+        var after = await EvaluatedWithSpansAsync(
+            AlertConditionType.PumpSuspended, SuspendedFiveMinutesRule, expired, PumpSpan("Suspended", now.AddHours(-16)));
+
+        before.ConditionMet.Should().BeFalse();
+        after.ConditionMet.Should().BeTrue();
+    }
+
     [Fact]
     public async Task The_spans_open_now_and_the_ones_dated_ahead_are_read_apart_so_ahead_rows_cannot_crowd_the_cap()
     {

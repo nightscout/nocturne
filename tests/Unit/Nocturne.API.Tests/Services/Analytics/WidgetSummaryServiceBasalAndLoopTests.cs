@@ -595,6 +595,21 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         basal.EndMills.Should().BeNull();
     }
 
+    /// <summary>The status after three days of silence ended the suspension a day after its start.</summary>
+    [Fact]
+    public async Task ASuspensionThatExpired_LeavesTheScheduledBasal()
+    {
+        Schedule("Default", (0, 0.8));
+        var expired = MockStateSpans.Suspension(NowMills - 72 * Hour, NowMills - 48 * Hour);
+        expired.MarkExpired();
+        _spans = [expired];
+
+        var basal = (await SummaryAsync()).Basal!;
+
+        basal.Rate.Should().Be(0.8);
+        basal.Origin.Should().Be(BasalDeliveryOrigin.Scheduled);
+    }
+
     [Theory]
     [InlineData("Australia/Sydney", 0.9)]
     [InlineData("America/New_York", 1.0)]

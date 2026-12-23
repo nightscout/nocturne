@@ -350,6 +350,9 @@ public class StateSpansController : ControllerBase
         if (missingScope is not null)
             return this.ForbiddenForScope(missingScope);
 
+        var stored = string.IsNullOrEmpty(request.OriginalId)
+            ? null
+            : await _stateSpanService.GetStateSpanByIdAsync(request.OriginalId, cancellationToken);
         var stateSpan = new StateSpan
         {
             Category = request.Category,
@@ -357,7 +360,7 @@ public class StateSpansController : ControllerBase
             StartTimestamp = request.StartMills!.Value.ToUtcDateTime(),
             EndTimestamp = request.EndMills.HasValue ? request.EndMills.Value.ToUtcDateTime() : null,
             Source = request.Source ?? "manual",
-            Metadata = request.Metadata,
+            Metadata = request.Metadata.WithExpiredEndOf(stored?.Metadata),
             OriginalId = request.OriginalId,
         };
 
@@ -415,7 +418,7 @@ public class StateSpansController : ControllerBase
             EndTimestamp = request.EndMills.HasValue
                 ? request.EndMills.Value.ToUtcDateTime()
                 : existing.EndTimestamp,
-            Metadata = request.Metadata ?? existing.Metadata,
+            Metadata = request.Metadata is { } sent ? sent.WithExpiredEndOf(existing.Metadata) : existing.Metadata,
             OriginalId = existing.OriginalId,
         };
 
