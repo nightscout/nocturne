@@ -18,7 +18,7 @@
     insulinCategoryDescriptions,
     insulinRoleLabels,
     insulinRoleDescriptions,
-  } from "./labels";
+  } from "./labels.svelte";
   import UsageDateFields from "./UsageDateFields.svelte";
 
   interface Props {
@@ -82,10 +82,10 @@
 
   // Category items with descriptions
   const insulinCategoryItems = $derived(
-    Object.entries(insulinCategoryLabels).map(([value, label]) => ({
+    Object.entries(insulinCategoryLabels()).map(([value, label]) => ({
       value,
       label,
-      description: labelFor(insulinCategoryDescriptions, value) ?? "",
+      description: labelFor(insulinCategoryDescriptions(), value) ?? "",
     }))
   );
 
@@ -146,7 +146,7 @@
         onValueChange={handleCategoryChange}
       >
         <Select.Trigger id="insulin-category">
-          {category ? (labelFor(insulinCategoryLabels, category) ?? category) : "Select category"}
+          {category ? (labelFor(insulinCategoryLabels(), category) ?? category) : "Select category"}
         </Select.Trigger>
         <Select.Content>
           {#each insulinCategoryItems as cat (cat.value)}
@@ -233,15 +233,15 @@
       <Label for="insulin-role">Role</Label>
       <Select.Root type="single" name={fields.role.as("select").name} bind:value={role}>
         <Select.Trigger id="insulin-role">
-          {labelFor(insulinRoleLabels, role) ?? role}
+          {labelFor(insulinRoleLabels(), role) ?? role}
         </Select.Trigger>
         <Select.Content>
-          {#each Object.entries(insulinRoleLabels) as [value, label] (value)}
+          {#each Object.entries(insulinRoleLabels()) as [value, label] (value)}
             <Select.Item {value} {label}>
               <div>
                 <div>{label}</div>
                 <div class="text-xs text-muted-foreground">
-                  {labelFor(insulinRoleDescriptions, value) ?? ""}
+                  {labelFor(insulinRoleDescriptions(), value) ?? ""}
                 </div>
               </div>
             </Select.Item>
