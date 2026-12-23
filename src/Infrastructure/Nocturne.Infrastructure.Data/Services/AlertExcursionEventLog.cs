@@ -22,6 +22,7 @@ namespace Nocturne.Infrastructure.Data.Services;
 /// or the credential's fingerprint; null for the public link, a Nightscout client and the system.
 /// </param>
 /// <param name="SnoozedUntil">When a snooze or its extension ends; null for any other event.</param>
+/// <param name="EndedAt">When a long gap ended the acknowledgement or mute; null while it stands, and for any other event.</param>
 public sealed record AlertExcursionEvent(
     Guid ExcursionId,
     AlertExcursionEventKind Kind,
@@ -29,7 +30,8 @@ public sealed record AlertExcursionEvent(
     AlertActorKind ActorKind,
     Guid? ActorId,
     string? ActorName,
-    DateTime? SnoozedUntil);
+    DateTime? SnoozedUntil,
+    DateTime? EndedAt = null);
 
 /// <summary>
 /// Thrown when a change to an alarm is made in a scope that names no one to record it as: an
@@ -145,7 +147,7 @@ public static class AlertExcursionEventLog
 
         return events
             .Select(e => new AlertExcursionEvent(
-                e.AlertExcursionId, e.Kind, e.OccurredAt, e.ActorKind, e.ActorId, NameOf(e), e.SnoozedUntil))
+                e.AlertExcursionId, e.Kind, e.OccurredAt, e.ActorKind, e.ActorId, NameOf(e), e.SnoozedUntil, e.EndedAt))
             .ToList();
     }
 

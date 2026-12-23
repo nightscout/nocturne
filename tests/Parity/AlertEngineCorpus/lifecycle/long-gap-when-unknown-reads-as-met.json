@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "name": "long-gap-when-unknown-reads-as-met",
+  "description": "an unknown root read as true keeps the excursion but judges nothing, so the gap runs on through it",
+  "steps": [
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:00:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "on_unknown": "met"
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T12:00:00Z",
+        "last_reading_at": "2026-01-05T12:00:00Z"
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:01:00Z",
+      "action": {
+        "type": "acknowledge"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "on_unknown": "met"
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T12:05:00Z",
+        "last_reading_at": "2026-01-05T12:05:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:30:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "on_unknown": "met"
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T12:05:00Z",
+        "last_reading_at": "2026-01-05T12:05:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T13:00:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "on_unknown": "met"
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T12:05:00Z",
+        "last_reading_at": "2026-01-05T12:05:00Z"
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T13:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "on_unknown": "met"
+      },
+      "context": {
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T13:05:00Z",
+        "last_reading_at": "2026-01-05T13:05:00Z"
+      }
+    }
+  ]
+}

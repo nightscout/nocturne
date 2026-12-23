@@ -9,7 +9,8 @@ namespace Nocturne.API.Services.Alerts;
 
 /// <summary>
 /// Wires <see cref="IAlertEvaluationEngine"/> and the transition handlers
-/// (<see cref="IExcursionOpenedHandler"/>, <see cref="IExcursionResolutionHandler"/>) together
+/// (<see cref="IExcursionOpenedHandler"/>, <see cref="IExcursionResolutionHandler"/>,
+/// <see cref="IAcknowledgementEndedHandler"/>) together
 /// into an alert evaluation pass over a set of the current tenant's enabled rules.
 /// </summary>
 /// <remarks>
@@ -46,6 +47,7 @@ internal sealed class AlertOrchestrator(
     IUnevaluableRuleNotice unevaluableNotice,
     IClockAnomalyNotice clockAnomalyNotice,
     IAlertSupersessionCheck supersessionCheck,
+    IAcknowledgementEndedHandler acknowledgementEndedHandler,
     ILogger<AlertOrchestrator> logger)
     : IAlertOrchestrator
 {
@@ -178,6 +180,9 @@ internal sealed class AlertOrchestrator(
                 // re-notifying after a snooze is AlertSnoozeService.ResumeAsync's.
                 break;
         }
+
+        if (evaluation.Transition is { Renotify: { } owed, ExcursionId: { } unanswered })
+            await acknowledgementEndedHandler.HandleEndedAsync(rule, unanswered, owed, tenantId, ct);
 
         // Auto-resolve close: route through the existing close pathway so
         // resolution_reason is stamped and the alert_resolved broadcast fires.

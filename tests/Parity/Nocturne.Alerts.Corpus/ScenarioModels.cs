@@ -235,7 +235,8 @@ public sealed record ScenarioActiveAlert(
     [property: JsonPropertyName("alert_id")] Guid AlertId,
     [property: JsonPropertyName("state")] string State,
     [property: JsonPropertyName("triggered_at")] DateTime TriggeredAt,
-    [property: JsonPropertyName("acknowledged_at")] DateTime? AcknowledgedAt);
+    [property: JsonPropertyName("acknowledged_at")] DateTime? AcknowledgedAt,
+    [property: JsonPropertyName("unacknowledged_since")] DateTime? UnacknowledgedSince = null);
 
 public sealed record ScenarioTempBasal(
     [property: JsonPropertyName("rate")] decimal Rate,

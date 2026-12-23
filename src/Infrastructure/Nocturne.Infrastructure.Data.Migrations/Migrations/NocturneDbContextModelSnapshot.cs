@@ -340,6 +340,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("unevaluable_condition_version");
 
+                    b.Property<DateTime?>("WatchedUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("watched_until");
+
                     b.HasKey("Id");
 
                     b.HasIndex("TenantId")
@@ -385,6 +389,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("alert_instance_id");
 
+                    b.Property<DateTime?>("EndedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ended_at");
+
                     b.Property<Guid?>("GrantId")
                         .HasColumnType("uuid")
                         .HasColumnName("grant_id");
@@ -411,8 +419,8 @@ namespace Nocturne.Infrastructure.Data.Migrations
 
                     b.HasIndex("AlertExcursionId")
                         .IsUnique()
-                        .HasDatabaseName("ux_alert_excursion_events_acknowledged")
-                        .HasFilter("kind = 'Acknowledged'");
+                        .HasDatabaseName("ux_alert_excursion_events_standing_acknowledgement")
+                        .HasFilter("kind = 'Acknowledged' AND ended_at IS NULL");
 
                     b.HasIndex("AlertInstanceId");
 
