@@ -4,7 +4,7 @@
  * show (a clock face, an alert rule with smart snooze, quiet hours, a guest link, a public link),
  * then signs a browser in and visits every page:
  *
- * NOCTURNE_API_URL=http://localhost:<api-port> node scripts/capture-features.js [feature...]
+ *     NOCTURNE_API_URL=http://localhost:<api-port> node scripts/capture-features.js [feature...]
  *
  * Writes src/fixtures/features/<feature>.json in the shape `capture-fixtures.js` writes for
  * reports, `phases` included: when the feature's film has `do` actions they are performed in the

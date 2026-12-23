@@ -21,8 +21,9 @@
     "clean": "rimraf dist",
     "test": "vitest run",
     "prepublishOnly": "pnpm run build",
-    "lint": "eslint .",
-    "lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error"
+    "lint": "eslint . && oxfmt --check .",
+    "lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error && oxfmt --check .",
+    "format": "oxfmt ."
   },
   "keywords": [
     "nightscout",

@@ -2,7 +2,7 @@
  * Records what each report page's remote functions return on a running stack, so a composition can
  * replay the real page without one. Run against a seeded dev tenant:
  *
- * node scripts/capture-fixtures.js https://<slug>.nocturne.localhost:<gateway-port> [report...]
+ *     node scripts/capture-fixtures.js https://<slug>.nocturne.localhost:<gateway-port> [report...]
  *
  * Dev auto-login signs the browser in. Writes src/fixtures/<report>.json for each named report (all
  * of them when none are named), holding each remote function's devalue-encoded result keyed by name

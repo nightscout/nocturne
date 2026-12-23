@@ -2,8 +2,8 @@
  * Bulk-overwrites the set of global Discord application commands with DISCORD_COMMAND_MANIFEST. Run
  * manually after changing the manifest:
  *
- * DISCORD_APPLICATION_ID=... DISCORD_BOT_TOKEN=...\
- * pnpm --filter @nocturne/bot bot:register-discord-commands
+ *     DISCORD_APPLICATION_ID=... DISCORD_BOT_TOKEN=... \
+ *       pnpm --filter @nocturne/bot bot:register-discord-commands
  *
  * Do NOT call this from app startup — Discord imposes a 200/day/guild rate limit on command
  * creates, and global propagation is handled by Discord via read-repair so instant registration

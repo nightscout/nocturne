@@ -17,8 +17,9 @@
     "render": "pnpm run build && node scripts/hyperframes.js render",
     "publish": "node scripts/publish.js",
     "preview": "hyperframes preview",
-    "lint": "eslint .",
-    "lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error"
+    "lint": "eslint . && oxfmt --check .",
+    "lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error && oxfmt --check .",
+    "format": "oxfmt ."
   },
   "devDependencies": {
     "@nocturne/app": "workspace:*",

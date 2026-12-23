@@ -3,7 +3,7 @@
  * film's composition around it (`composition.js`). With no names on the command line it builds
  * every report that has a film, and the logo:
  *
- * node scripts/build.js [--features] [name...]
+ *     node scripts/build.js [--features] [name...]
  *
  * `--features` builds feature films (`compositions/feature-<name>/`) in place of reports.
  */
