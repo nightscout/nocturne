@@ -14,9 +14,8 @@ using Nocturne.Tests.Shared.Logging;
 namespace Nocturne.API.Tests.Migration;
 
 /// <summary>
-/// A Nightscout site's path and query can each be its credential, so neither the import's client, any
-/// client of the Nightscout connector, nor the compatibility proxy's clients that reach a Nightscout
-/// write a request URI to the log, as registered for the running API.
+/// A Nightscout site's path and query can each be its credential, so neither the import's client nor any
+/// client of the Nightscout connector writes a request URI to the log, as registered for the running API.
 /// </summary>
 public class NightscoutClientRequestLoggingTests
 {
@@ -35,8 +34,6 @@ public class NightscoutClientRequestLoggingTests
         nameof(NightscoutFoodWriteBackSink),
         nameof(NightscoutActivityWriteBackSink),
         NightscoutConnectorInstaller.RealtimeHttpClientName,
-        "NightscoutClient",
-        CompatibilityProxyServiceExtensions.ManualTestHttpClientName,
     };
 
     [Theory]
@@ -62,7 +59,6 @@ public class NightscoutClientRequestLoggingTests
         var services = new ServiceCollection();
         services.AddLogging(logging => logging.SetMinimumLevel(LogLevel.Trace).AddProvider(capture));
         services.AddMigrationServices();
-        services.AddCompatibilityProxyServices(new ConfigurationBuilder().Build());
         new NightscoutConnectorInstaller().Install(
             services,
             new ConfigurationBuilder()

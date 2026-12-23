@@ -205,10 +205,6 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<BodyWeightEntity> BodyWeights { get; set; }
 
-    public DbSet<DiscrepancyAnalysisEntity> DiscrepancyAnalyses { get; set; }
-
-    public DbSet<DiscrepancyDetailEntity> DiscrepancyDetails { get; set; }
-
     // Authentication and Authorization entities
 
     public DbSet<RefreshTokenEntity> RefreshTokens { get; set; }

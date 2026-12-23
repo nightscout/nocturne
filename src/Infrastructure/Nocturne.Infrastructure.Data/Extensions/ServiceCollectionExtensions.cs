@@ -252,19 +252,6 @@ public static class ServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Add discrepancy analysis repository services
-    /// </summary>
-    /// <param name="services">Service collection</param>
-    /// <returns>Service collection for chaining</returns>
-    public static IServiceCollection AddDiscrepancyAnalysisRepository(
-        this IServiceCollection services
-    )
-    {
-        services.AddScoped<IDiscrepancyAnalysisRepository, DiscrepancyAnalysisRepository>();
-        return services;
-    }
-
-    /// <summary>
     /// Add the V4 record repositories: glucose, treatment, device, snapshot, profile, patient record,
     /// lab HbA1c and report spec.
     /// </summary>

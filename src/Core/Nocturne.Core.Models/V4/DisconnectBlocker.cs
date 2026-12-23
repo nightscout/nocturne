@@ -25,7 +25,4 @@ public enum DisconnectBlocker
     /// <see cref="WriteBackHealthInfo.Pause"/>.
     /// </summary>
     WriteBackPaused,
-
-    /// <summary>The compatibility band is below <see cref="CompatibilityBand.Excellent"/>. The score is <see cref="CompatibilityInfo.CompatibilityScore"/>.</summary>
-    CompatibilityBelowThreshold,
 }

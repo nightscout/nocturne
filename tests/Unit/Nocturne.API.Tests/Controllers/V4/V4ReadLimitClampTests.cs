@@ -475,67 +475,6 @@ public class V4ReadLimitClampTests
         service.Verify(s => s.GetStepCountsByDateRangeAsync(
             RangeFrom, RangeTo, count, skip, It.IsAny<CancellationToken>()), Times.Once);
 
-    // ── Compatibility analyses ──────────────────────────────────────
-
-    [Fact]
-    public async Task CompatibilityAnalyses_CountAtCeiling_ReachesRepositoryUnchanged()
-    {
-        var repo = new Mock<IDiscrepancyAnalysisRepository>();
-
-        var result = await CreateCompatibilityController(repo).GetAnalyses(count: Ceiling, skip: 0);
-
-        result.Result.Should().BeOfType<OkObjectResult>();
-        VerifyAnalysesFetched(repo, Ceiling, 0);
-    }
-
-    [Fact]
-    public async Task CompatibilityAnalyses_CountAboveCeiling_IsClamped()
-    {
-        var repo = new Mock<IDiscrepancyAnalysisRepository>();
-
-        var result = await CreateCompatibilityController(repo).GetAnalyses(count: AboveCeiling, skip: -1);
-
-        result.Result.Should().BeOfType<OkObjectResult>();
-        VerifyAnalysesFetched(repo, Ceiling, 0);
-    }
-
-    private static CompatibilityController CreateCompatibilityController(Mock<IDiscrepancyAnalysisRepository> repo) =>
-        new(
-            Mock.Of<IDiscrepancyPersistenceService>(),
-            repo.Object,
-            Mock.Of<IHttpClientFactory>(),
-            Options.Create(new CompatibilityProxyConfiguration()),
-            Mock.Of<ILogger<CompatibilityController>>());
-
-    // ── Discrepancy analyses ────────────────────────────────────────
-
-    [Fact]
-    public async Task DiscrepancyAnalyses_CountAtCeiling_ReachesRepositoryUnchanged()
-    {
-        var repo = new Mock<IDiscrepancyAnalysisRepository>();
-        var controller = new DiscrepancyController(repo.Object, Mock.Of<ILogger<DiscrepancyController>>());
-
-        var result = await controller.GetDiscrepancyAnalyses(count: Ceiling, skip: 0);
-
-        result.Result.Should().BeOfType<OkObjectResult>();
-        VerifyAnalysesFetched(repo, Ceiling, 0);
-    }
-
-    [Fact]
-    public async Task DiscrepancyAnalyses_CountAboveCeiling_IsClamped()
-    {
-        var repo = new Mock<IDiscrepancyAnalysisRepository>();
-        var controller = new DiscrepancyController(repo.Object, Mock.Of<ILogger<DiscrepancyController>>());
-
-        var result = await controller.GetDiscrepancyAnalyses(count: AboveCeiling, skip: 0);
-
-        result.Result.Should().BeOfType<OkObjectResult>();
-        VerifyAnalysesFetched(repo, Ceiling, 0);
-    }
-
-    private static void VerifyAnalysesFetched(Mock<IDiscrepancyAnalysisRepository> repo, int count, int skip) =>
-        repo.Verify(r => r.GetAnalysesAsync(null, null, null, null, count, skip, It.IsAny<CancellationToken>()), Times.Once);
-
     // ── System events ───────────────────────────────────────────────
 
     [Fact]

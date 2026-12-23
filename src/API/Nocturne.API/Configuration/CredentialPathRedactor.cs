@@ -24,8 +24,6 @@ public sealed class CredentialPathRedactor : IRequestPathRedactor
 {
     private static readonly string[] CredentialQueryParameters = ["token", "secret", "access_token"];
 
-    private static readonly Uri ResolutionBase = new("http://localhost/");
-
     private volatile CredentialRoute[] _routes = [];
 
     public void Load(IEnumerable<Endpoint> endpoints)
@@ -59,46 +57,6 @@ public sealed class CredentialPathRedactor : IRequestPathRedactor
         redacted = (redactedPath ?? pathPart) + (redactedQuery ?? query);
         return true;
     }
-
-    /// <summary>
-    /// <paramref name="pathAndQuery"/> without the query parameters that carry the caller's own
-    /// credential, so it can be sent to a host that is not Nocturne. Other parameters keep their
-    /// order and encoding.
-    /// </summary>
-    public static string WithoutCredentialQuery(string pathAndQuery)
-    {
-        var queryStart = pathAndQuery.IndexOf('?');
-        if (queryStart < 0)
-        {
-            return pathAndQuery;
-        }
-
-        var kept = pathAndQuery[(queryStart + 1)..]
-            .Split('&', StringSplitOptions.RemoveEmptyEntries)
-            .Where(pair => CredentialQueryName(pair.AsSpan(0, NameLength(pair))) is null)
-            .ToArray();
-
-        return kept.Length == 0
-            ? pathAndQuery[..queryStart]
-            : string.Concat(pathAndQuery.AsSpan(0, queryStart + 1), string.Join('&', kept));
-    }
-
-    private static int NameLength(string pair)
-    {
-        var equals = pair.IndexOf('=');
-        return equals < 0 ? pair.Length : equals;
-    }
-
-    /// <summary>
-    /// Whether <paramref name="pathAndQuery"/>, resolved as <see cref="Uri"/> resolves a relative
-    /// path (dot segments, backslashes and escapes) and with empty segments dropped, names a route
-    /// with a <see cref="CredentialRouteValueAttribute"/> segment. Nocturne minted that credential,
-    /// so no other host has a use for it and the request is never sent to one. A path that does not
-    /// resolve counts as one, as its target host may resolve it differently.
-    /// </summary>
-    public bool CarriesCredentialRoute(string pathAndQuery) =>
-        !Uri.TryCreate(ResolutionBase, pathAndQuery.TrimStart('/'), out var resolved)
-        || MatchingRoute(Segments(resolved.AbsolutePath)) is not null;
 
     /// <summary>
     /// The segments a route is matched against: a doubled, leading or trailing slash adds none, as

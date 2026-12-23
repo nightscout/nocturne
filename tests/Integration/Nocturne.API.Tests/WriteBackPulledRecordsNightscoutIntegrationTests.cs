@@ -56,7 +56,7 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         _upstream = await RecordingNightscout.StartAsync(Nightscout.BaseUrl);
 
         // Every test writes as the same tenant, and one that had sends refused leaves its breaker open.
-        Fixture.Services.GetRequiredService<NightscoutCircuitBreaker>().RecordSuccess(Fixture.TenantId, NightscoutBreakerTraffic.WriteBack);
+        Fixture.Services.GetRequiredService<NightscoutCircuitBreaker>().RecordSuccess(Fixture.TenantId);
         await using var scope = OpenScope();
         var configuration = scope.ServiceProvider.GetRequiredService<IConnectorConfigurationService>();
         await configuration.SaveConfigurationAsync(

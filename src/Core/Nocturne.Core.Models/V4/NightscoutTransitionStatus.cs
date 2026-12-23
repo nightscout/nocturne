@@ -9,7 +9,6 @@ namespace Nocturne.Core.Models.V4;
 /// </summary>
 /// <seealso cref="MigrationStatusInfo"/>
 /// <seealso cref="WriteBackHealthInfo"/>
-/// <seealso cref="CompatibilityInfo"/>
 /// <seealso cref="DisconnectRecommendation"/>
 public class NightscoutTransitionStatus
 {
@@ -24,40 +23,9 @@ public class NightscoutTransitionStatus
     public WriteBackHealthInfo WriteBack { get; set; } = new();
 
     /// <summary>
-    /// Compatibility comparison results between the legacy and V4 APIs (null if not yet computed).
-    /// </summary>
-    public CompatibilityInfo? Compatibility { get; set; }
-
-    /// <summary>
     /// Operator recommendation for whether it is safe to disable the legacy proxy.
     /// </summary>
     public DisconnectRecommendation Recommendation { get; set; } = new();
-}
-
-/// <summary>
-/// Compatibility score derived by comparing responses from the legacy and V4 APIs.
-/// </summary>
-public class CompatibilityInfo
-{
-    /// <summary>
-    /// Whether the legacy write-back proxy is currently enabled.
-    /// </summary>
-    public bool ProxyEnabled { get; set; }
-
-    /// <summary>
-    /// Percentage (0–100) of API response fields that matched between legacy and V4 (null if not computed).
-    /// </summary>
-    public double? CompatibilityScore { get; set; }
-
-    /// <summary>What <see cref="CompatibilityScore"/> means over <see cref="TotalComparisons"/> comparisons.</summary>
-    public CompatibilityBand Band { get; set; }
-
-    public int TotalComparisons { get; set; }
-
-    /// <summary>
-    /// Number of fields that differed between legacy and V4 responses.
-    /// </summary>
-    public int Discrepancies { get; set; }
 }
 
 /// <summary>

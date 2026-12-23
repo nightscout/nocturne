@@ -10,7 +10,7 @@ namespace Nocturne.Connectors.Core.Utilities;
 /// </summary>
 /// <remarks>
 ///     User info and fragment are dropped. Everything after the origin may be the credential, so only
-///     <see cref="Origin"/>, <see cref="ShownBase"/> and the shown form (<see cref="Shown"/>) are free
+///     <see cref="Origin"/> and the shown form (<see cref="Shown"/>) are free
 ///     of credentials and may be logged, stored or shown. <see cref="Base"/>, <see cref="Path"/>,
 ///     <see cref="Query"/> and <see cref="BaseUri"/> may each carry one: the path, the query, or both.
 /// </remarks>
@@ -50,12 +50,6 @@ public sealed class ConnectorAddress
 
     /// <summary>The URL's query without its <c>?</c>, or null when it has none.</summary>
     public string? Query { get; }
-
-    /// <summary>
-    ///     <see cref="Origin"/>, followed by <c>/…</c> when the address has a path: the span URL of a
-    ///     request to the base itself.
-    /// </summary>
-    public string ShownBase => Base.Length > Origin.Length ? Origin + PathMark : Origin;
 
     /// <summary>The address <paramref name="url"/> names, read as <see cref="ConnectorUrl.ResolveBase"/> reads it.</summary>
     /// <param name="url">The URL as stored in the tenant's connector configuration.</param>
