@@ -34,6 +34,7 @@
   import MiniOverviewChart from "../MiniOverviewChart.svelte";
   import ZoomIndicator from "./ZoomIndicator.svelte";
   import type { ChartRead } from "#lib/utils/chart-read.js";
+  import type { ChartDataEngineOptions } from "./engine/chart-data-engine.svelte";
   import { createChartDataEngine } from "./engine/chart-data-engine.svelte";
   import { createPointInspection, syncInspectionDialogs } from "./engine/point-inspection.svelte";
   import { getPredictionStatus, type PredictionData } from "#lib/api/predictions.remote.js";
@@ -53,6 +54,8 @@
     initialChartData?: ChartRead | null;
     /** Whether `initialChartData` is still on its way behind the page. */
     initialDataPending?: boolean;
+    /** Reads the chart's window, for a page that may hold its answer already. */
+    readChartData?: ChartDataEngineOptions["readChartData"];
     externalPredictionData?: PredictionData | null;
     showPredictions?: boolean;
     /** Whether forecasts can be made, as the server found when it rendered the page. */
@@ -81,6 +84,7 @@
     dateRange,
     initialChartData,
     initialDataPending = false,
+    readChartData,
     externalPredictionData,
     showPredictions = true,
     initialPredictionsAvailable,
@@ -168,6 +172,9 @@
     },
     get initialDataPending() {
       return initialDataPending;
+    },
+    get readChartData() {
+      return readChartData;
     },
     get externalPredictionData() {
       return externalPredictionData;

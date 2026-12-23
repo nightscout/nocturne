@@ -18,6 +18,7 @@ import {
 import { resolveChartThresholds } from "@nocturne/charts/core";
 import type { ChartRead } from "#lib/utils/chart-read.js";
 import { stableBy } from "#lib/utils/stable-by.js";
+import { chartWindow, FIVE_MINUTES_MS } from "./chart-window";
 import { mergeRealtimeGlucose } from "./merge-glucose";
 import {
   createChartDataView,
@@ -25,6 +26,7 @@ import {
   type PredictionAvailability,
 } from "@nocturne/charts";
 import { fresh } from "#lib/api/fresh-query.js";
+import type { Read } from "#lib/hooks/report-range-read.js";
 
 // ===== Options & Interfaces =====
 
@@ -39,6 +41,8 @@ export interface ChartDataEngineOptions {
   focusHours?: number;
   /** The last {@link GLUCOSE_CHART_FETCH_HOURS} hours, read with the page. */
   initialChartData?: ChartRead | null;
+  /** Reads a window in place of `getChartData`, for a page whose document may bring its answer. */
+  readChartData?: (window: ReturnType<typeof chartWindow>) => Read<ChartRead>;
   /** Whether `initialChartData` is still on its way, so the engine waits for it and reads nothing. */
   initialDataPending?: boolean;
   externalPredictionData?: PredictionData | null;
@@ -72,7 +76,6 @@ export interface ChartDataEngineOptions {
   onSettled?: () => void;
 }
 
-const FIVE_MINUTES_MS = 5 * 60 * 1000;
 const MIN_REFRESH_HOURS = 6;
 const RECENT_REFRESH_DEBOUNCE_MS = 2000;
 const RECENT_REFRESH_FALLBACK_MS = FIVE_MINUTES_MS;
@@ -200,10 +203,8 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
   // Primitive deriveds, so the range object below is rebuilt only when a
   // rounded bound moves: `displayDateRange` is a fresh object every minute.
   const fetchRange = $derived(options.dateRange ? fullDataRange : displayDateRange);
-  const fetchStart = $derived(
-    Math.floor(fetchRange.from.getTime() / FIVE_MINUTES_MS) * FIVE_MINUTES_MS
-  );
-  const fetchEnd = $derived(Math.ceil(fetchRange.to.getTime() / FIVE_MINUTES_MS) * FIVE_MINUTES_MS);
+  const fetchStart = $derived(chartWindow(fetchRange).startTime);
+  const fetchEnd = $derived(chartWindow(fetchRange).endTime);
   const stableFetchRange = $derived(
     !isBrowser || isNaN(fetchStart) || isNaN(fetchEnd)
       ? null
@@ -275,6 +276,11 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
   );
   const holdsLiveWindow = $derived(liveWindow && heldHours !== null && heldHours >= lookbackHours);
 
+  // Held here, not made in the effect: a query nothing holds is dropped, and no refresh reaches it.
+  const pageRead = $derived(
+    stableFetchRange ? options.readChartData?.({ ...stableFetchRange, intervalMinutes: 5 }) : null
+  );
+
   // Skipped once the page's data or an own read is held, which the refresh below keeps current.
   // Until a read lands, the moving range retries it every five minutes.
   $effect(() => {
@@ -289,27 +295,30 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
     // Once it lands, this read holds every change up to now, so only a later one asks for a refresh.
     const readState = untrack(storeState);
 
-    getChartData({
-      startTime: range.startTime,
-      endTime: range.endTime,
-      intervalMinutes: 5,
-    })
-      .then((data) => {
-        if (cancelled) return;
-        serverChartData = data;
-        chartDataError = null;
-        heldHours = hours;
-        refreshedAt = Date.now();
-        if (readState !== null) seenFingerprint = heldFingerprint = readState;
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          console.error("Failed to fetch chart data:", err);
-          serverChartData = null;
-          chartDataError = chartReadError(err);
-          heldHours = null;
-        }
-      });
+    const land = (data: ChartRead) => {
+      if (cancelled) return;
+      serverChartData = data;
+      chartDataError = null;
+      heldHours = hours;
+      refreshedAt = Date.now();
+      if (readState !== null) seenFingerprint = heldFingerprint = readState;
+    };
+    const fail = (err: unknown) => {
+      if (cancelled) return;
+      console.error("Failed to fetch chart data:", err);
+      serverChartData = null;
+      chartDataError = chartReadError(err);
+      heldHours = null;
+    };
+
+    if (pageRead) {
+      if (pageRead.error) fail(pageRead.error);
+      else if (!pageRead.loading && pageRead.current) land(pageRead.current);
+    } else {
+      getChartData({ ...range, intervalMinutes: 5 })
+        .then(land)
+        .catch(fail);
+    }
 
     return () => {
       cancelled = true;
@@ -364,16 +373,6 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
     return Math.max(MIN_REFRESH_HOURS, untrack(() => heldHours) ?? 0);
   }
 
-  function refreshWindow(hours: number) {
-    const now = Date.now();
-    const endTime = Math.ceil(now / FIVE_MINUTES_MS) * FIVE_MINUTES_MS;
-    const { from } = hoursEndingAt(now, hours);
-    return {
-      startTime: Math.floor(from.getTime() / FIVE_MINUTES_MS) * FIVE_MINUTES_MS,
-      endTime,
-    };
-  }
-
   function scheduleRefresh() {
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(refreshRecent, RECENT_REFRESH_DEBOUNCE_MS);
@@ -390,11 +389,10 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
     skippedWhileHidden = false;
 
     const hours = refreshHours();
-    const { startTime, endTime } = refreshWindow(hours);
     const pageData = lastPageData;
     const readState = storeState();
     const seq = ++refreshSeq;
-    fresh(getChartData({ startTime, endTime, intervalMinutes: 5 }))
+    fresh(getChartData(chartWindow(hoursEndingAt(Date.now(), hours))))
       .then((recent) => {
         if (seq !== refreshSeq) return;
         refreshedAt = Date.now();
