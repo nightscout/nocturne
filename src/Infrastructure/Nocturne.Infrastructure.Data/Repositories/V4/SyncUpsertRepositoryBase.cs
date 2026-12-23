@@ -67,6 +67,9 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     /// <see cref="SoftDeleteDedupExtensions.WhereBlocksRecreation{TEntity}"/> — the same rule
     /// <see cref="SplitUpsertsAsync"/> applies to a batch.
     /// </exception>
+    /// <exception cref="HistoryClampRefusalException">
+    /// The key is held by a row the writer's history clamp hides, and the write would move it into the window.
+    /// </exception>
     public sealed override async Task<TModel> CreateAsync(TModel model, WriteOrigin origin, CancellationToken ct = default)
         => (await UpsertAsync(model, origin, ct)).Record;
 
@@ -92,15 +95,10 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
                 var hidden = (await HiddenAsync(ctx, [existing], ct)).Count > 0;
                 var before = ToDomain(existing);
                 WriteSyncUpsert(existing, model, hidden);
-                List<Guid> promoted = [];
                 if (hidden)
-                    await ctx.ExecuteInTransactionJudgedByCommitAsync(
-                        token => ctx.WriteWithHistoryClampLiftedAsync(
-                            lifted => SaveWriteAsync(ctx, existing, before.Timestamp, promoted, lifted), token),
-                        standsWithoutCheck: _ => false,
-                        ct: ct);
-                else
-                    await SaveWriteAsync(ctx, existing, before.Timestamp, promoted, ct);
+                    RefuseMoveIntoWindow(ctx, existing);
+                List<Guid> promoted = [];
+                await SaveUpdateAsync(ctx, existing, before.Timestamp, promoted, ct);
                 var upserted = hidden ? AsSent(entity, existing) : ToDomain(existing);
                 // A single explicit upsert always broadcasts (no material-change gate on the single path).
                 await RaiseBroadcastAsync([], [upserted], [], origin, ct, vacated: [before], hidden: HiddenCopies([existing]));
@@ -193,6 +191,27 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
         return [.. rows.Where(r => keys.Contains((r.DataSource!, r.SyncIdentifier!))).Select(r => r.Timestamp)];
     }
 
+    /// <inheritdoc />
+    protected override async Task<List<(TModel Record, TEntity Stored)>> UpsertTargetsAsync(
+        NocturneDbContext ctx, IReadOnlyList<(TModel Record, TEntity Sent)> records, CancellationToken ct)
+    {
+        var targets = await base.UpsertTargetsAsync(ctx, records, ct);
+        var named = targets.Select(t => t.Record).ToHashSet<TModel>(ReferenceEqualityComparer.Instance);
+        var keyed = records.Where(r => !named.Contains(r.Record) && r.Sent.SyncKey() is not null).ToList();
+        if (keyed.Count == 0)
+            return targets;
+
+        var byKey = await ctx.Set<TEntity>().IncludingDeleted().AsNoTracking()
+            .GoverningRowsBySyncKeyAsync([.. keyed.Select(r => r.Sent)], ct);
+        foreach (var (record, sent) in keyed)
+        {
+            if (byKey.TryGetValue(sent.SyncKey()!, out var stored) && stored.DeletedAt is null)
+                targets.Add((record, stored));
+        }
+
+        return targets;
+    }
+
     /// <summary>
     /// The row that decides a write on the sync key, tracked so a matched live row can be updated
     /// in place. Reads past the soft-delete query filter, which would hide the tombstone holding
@@ -248,6 +267,8 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
                 var before = ToDomain(existing);
                 var isHidden = hidden.Contains(existing);
                 WriteSyncUpsert(existing, ToDomain(entity), isHidden);
+                if (isHidden)
+                    RefuseMoveIntoWindow(ctx, existing);
                 split.Classify(ctx, existing, before, isHidden ? entity : null);
             }
             else if (entity.SyncKey() is { } heldKey && blocked.Contains(heldKey))

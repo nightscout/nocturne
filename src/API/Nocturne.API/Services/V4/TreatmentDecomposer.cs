@@ -2241,6 +2241,33 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             };
         var takenOver = new TakenOverRows(planned, stored, result, TreatmentOf, written);
 
+        // Before the first write, so no part of a treatment is stored when another part's sync key names a hidden row.
+        if (stored.Clamped)
+        {
+            await RefuseMovesAsync(_repositories.Boluses, models.Boluses);
+            await RefuseMovesAsync(_repositories.CarbIntakes, models.CarbIntakes);
+            await RefuseMovesAsync(_repositories.BolusCalculations, models.BolusCalculations);
+            await RefuseMovesAsync(_repositories.BGChecks, models.BGChecks);
+            await RefuseMovesAsync(_repositories.Notes, models.Notes);
+            await RefuseMovesAsync(_repositories.DeviceEvents, models.DeviceEvents);
+            await RefuseMovesAsync(_repositories.TempBasals, models.TempBasals);
+        }
+
+        async Task RefuseMovesAsync<TRecord>(IBulkUpsertRepository<TRecord> repository, List<TRecord> records)
+            where TRecord : class, V4Models.IV4Record
+        {
+            if (records.Count == 0)
+                return;
+            foreach (var record in await repository.FindRefusedMovesAsync(records, takenOver.By<TRecord>(records), ct))
+            {
+                if (TreatmentOf(record) is not { } index)
+                    continue;
+                var meal = MealOf(writing.First(w => w.Index == index));
+                foreach (var half in writing.Where(w => w.Index == index || (meal is not null && MealOf(w) == meal)))
+                    result.Reject(half.Index, new HistoryClampRefusalException());
+            }
+        }
+
         // Device events, temp basals and spans are written after the first drop, so a tracker, a temp basal's
         // insulin and the spans' ends are settled without what the batch re-typed.
         static bool WritesAfterFirstDrop(BatchTreatment treatment) =>
@@ -2900,8 +2927,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <summary>
     /// The live rows stored under the batch's legacy ids, one query per table, the span keys among them,
     /// and the rows of the groups they are in, which hold the rows the caller's history clamp hides too
-    /// (<see cref="IDecomposedTreatmentKeys.GetStoredGroupRowsAsync"/>). <c>WindowStart</c> is where that clamp's
-    /// window starts, null when it does not limit the caller; when it does, the rest may leave rows out. A part
+    /// (<see cref="IDecomposedTreatmentKeys.GetStoredGroupRowsAsync"/>). <c>ClampedAt</c> is the time that
+    /// clamp's window ends at, null when it does not limit the caller; when it does, the rest may leave rows out. A part
     /// written before the window takes its sync key from the group rows (<see cref="KeyOf{TRecord}"/>,
     /// <see cref="SyncKeyOfAddedPart"/>), as an unclamped writer's part would: the window only moves forward, so
     /// the writer never reads it. A part the writer can read takes the key of a row the clamp shows only.
@@ -2909,17 +2936,17 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     private sealed record StoredRows(
         IReadOnlyDictionary<Type, IReadOnlyList<V4Models.IV4Record>> Records,
         IReadOnlyList<StoredGroupRow> Group,
-        DateTime? WindowStart,
+        DateTime? ClampedAt,
         IReadOnlyDictionary<string, List<(string Category, string? Source)>> SpanRows)
     {
         /// <summary>Whether the caller's history clamp limits it.</summary>
-        public bool Clamped => WindowStart is not null;
+        public bool Clamped => ClampedAt is not null;
 
         /// <summary>
         /// Whether the caller's history clamp shows a part written with <paramref name="recency"/> in the column the
         /// clamp reads: its time, or for a span or a profile activation its end, null while it runs.
         /// </summary>
-        private bool ClampShows(DateTime? recency) => WindowStart is { } start && !(recency < start);
+        private bool ClampShows(DateTime? recency) => ClampedAt is { } now && HistoryClamp.Shows(recency, now);
 
         /// <summary>
         /// Whether writing <paramref name="written"/> would move a row the caller's history clamp hides into the
@@ -3073,7 +3100,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (ids.Length == 0)
             return new StoredRows(
                 new Dictionary<Type, IReadOnlyList<V4Models.IV4Record>>(), [],
-                WindowStart: null, new Dictionary<string, List<(string Category, string? Source)>>());
+                ClampedAt: null, new Dictionary<string, List<(string Category, string? Source)>>());
 
         Dictionary<string, List<(string Category, string? Source)>> spanRows;
         await using (var db = await _contexts.CreateAsync(ct))
@@ -3098,8 +3125,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 .Select(r => new StoredGroupRow(
                     table.Key, r.LegacyId!, r.CorrelationId, r.DataSource, (r as V4Models.ISyncIdentified)?.SyncIdentifier)))];
 
-        DateTime? windowStart = lifted is null ? null : _time.GetUtcNow().UtcDateTime - HistoryClamp.Window;
-        return new StoredRows(records, group, windowStart, spanRows);
+        DateTime? clampedAt = lifted is null ? null : _time.GetUtcNow().UtcDateTime;
+        return new StoredRows(records, group, clampedAt, spanRows);
     }
 
     /// <summary>

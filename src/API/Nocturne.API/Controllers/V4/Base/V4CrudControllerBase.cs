@@ -8,6 +8,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Controllers.V4.Base;
 
@@ -84,6 +85,9 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     /// A record whose `(dataSource, syncIdentifier)` is held by a record the owner deleted is
     /// refused with `409 Conflict` — deleting a record stops that record's source from
     /// re-uploading it. Restore it from `GET deleted` instead.
+    ///
+    /// A credential limited to the last 24 hours is refused with `409 Conflict` when the pair is held by
+    /// a record from before them and the request would move it into them.
     /// </remarks>
     [HttpPost]
     [RemoteForm]
@@ -125,6 +129,9 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     /// type — calibrations, meter readings and bolus calculations — inserts, as does any item not
     /// carrying both halves of the pair.
     ///
+    /// A credential limited to the last 24 hours cannot move a record from before them into them: such an
+    /// item is left out, and a request that writes nothing because of it is refused with `409 Conflict`.
+    ///
     /// The payload is validated as a whole — an empty body, more than the cap, an item with an unset
     /// `timestamp`, an item supplying `syncIdentifier` without `dataSource`, or an item any registered
     /// validator rejects, all fail the request with `400 Bad Request` before anything is persisted.
@@ -136,6 +143,7 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public virtual async Task<ActionResult<TModel[]>> CreateBulk(
         [FromBody] IReadOnlyList<TCreateRequest> requests, CancellationToken ct = default)
     {
@@ -420,7 +428,8 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     /// </returns>
     protected virtual async Task<TModel[]> WriteBulkAsync(
         IReadOnlyList<TCreateRequest> requests, IReadOnlyList<TModel> models, CancellationToken ct)
-        => (await Repository.BulkCreateAsync(models, WriteOrigin.Live, ct)).ToArray();
+        => [.. await StoreRefusal.LeaveOutClampRefusalsAsync(
+            models, async batch => await Repository.BulkCreateAsync(batch, WriteOrigin.Live, ct))];
 
     /// <summary>
     /// Hook called after a bulk create. Runs <see cref="OnAfterCreateAsync"/> once per written record,
