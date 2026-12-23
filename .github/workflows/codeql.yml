@@ -5,23 +5,28 @@ on:
     branches: [ "main" ]
   pull_request:
     branches: [ "main" ]
+    types: [opened, synchronize, reopened, ready_for_review]
   schedule:
     - cron: '17 13 * * 6'
 
+# A pull request's new push cancels its previous run. On main a run that has started always
+# finishes, since in a burst of merges cancelling would let none finish, and a newer push replaces
+# the one that waits. The weekly run has its own group, so no push replaces it.
 concurrency:
-  group: codeql-${{ github.ref }}
-  cancel-in-progress: true
+  group: codeql-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions: {}
 
 jobs:
-  # A pull request analyses only the languages whose files it touches. Pushes to main and the
+  # A pull request is analysed once it is ready, not while it is a draft, and only for the languages
+  # whose files it touches. Pushes to main and the
   # weekly schedule analyse everything: main pushes also refresh the overlay base database that
   # pull requests' incremental analysis starts from.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    if: github.actor != 'github-actions[bot]'
+    if: github.actor != 'github-actions[bot]' && !github.event.pull_request.draft
     permissions:
       pull-requests: read
     outputs:
@@ -60,10 +65,13 @@ jobs:
             actions:
               - '.github/**'
 
-  # The matrix job always runs so every "Analyze (<language>)" check reports; an unchanged language
-  # skips its steps and the check passes.
+  # Safe to require as `CodeQL (<language>)`. An unchanged language skips its steps and its check
+  # passes. On a draft, or when `changes` fails, this job is skipped before its matrix expands, so
+  # GitHub reports one check with the unexpanded name and the required ones stay pending.
+  # Not named "Analyze (...)": GitHub's own Code Quality scan reports checks of that name, on drafts
+  # too, and one of those would satisfy the requirement.
   analyze:
-    name: Analyze (${{ matrix.language }})
+    name: CodeQL (${{ matrix.language }})
     needs: changes
     runs-on: ubuntu-latest
     permissions:

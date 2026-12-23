@@ -5,7 +5,7 @@
 //   node .github/scripts/coverage-report.mjs \
 //     --reports 'coverage-input/**/*.xml' \
 //     --base <sha> \
-//     [--baseline baseline/coverage-summary.json] \
+//     [--baseline baseline/coverage-summary.json] [--baseline-behind 3] \
 //     [--threshold 60] \
 //     [--unmeasured app] [--incomplete app] \
 //     --out-markdown coverage.md --out-json coverage-summary.json
@@ -15,6 +15,9 @@
 // per-file line map: a line's hits are the most any report saw, its branches the best
 // covered/total any report saw. Paths are made repository-relative from each report's <source>
 // roots.
+//
+// --baseline-behind is how many main commits lie between the baseline's commit and the pull
+// request's base, for the report to say when it is not the base itself.
 //
 // --unmeasured names areas whose coverage this run does not collect (the app's, on a pull
 // request): the patch line counts their changed sources (COVERED_SOURCES) as not measured rather
@@ -248,7 +251,7 @@ function ranges(numbers) {
   return out;
 }
 
-export function renderMarkdown({ areas, baseline, patch, unmeasured, incomplete = [], threshold, meta }) {
+export function renderMarkdown({ areas, baseline, baselineBehind = 0, patch, unmeasured, incomplete = [], threshold, meta }) {
   const out = ["<!-- nocturne-coverage -->", "## Coverage", ""];
   if (patch) {
     const p = pct(patch.covered, patch.coverable);
@@ -282,7 +285,8 @@ export function renderMarkdown({ areas, baseline, patch, unmeasured, incomplete 
   if (incomplete.length > 0) {
     out.push(`**Incomplete:** the ${incomplete.join(" and ")} coverage is left out, since not every report of this run arrived (see the job's warnings).`, "");
   }
-  out.push(baseline ? `Changes in parentheses are percentage points against main at \`${baseline.commit?.slice(0, 7) ?? "?"}\`.` : "No main baseline was available, so no change against main is shown.");
+  const older = baselineBehind > 0 ? `, ${plural(baselineBehind, "commit")} before this pull request's base: the nearest earlier commit with a coverage report` : "";
+  out.push(baseline ? `Changes in parentheses are percentage points against main at \`${baseline.commit?.slice(0, 7) ?? "?"}\`${older}.` : "No main baseline was available, so no change against main is shown.");
   if (patch && patch.perFile.some((f) => f.missed.length > 0)) {
     out.push("", "<details><summary>Changed lines not covered</summary>", "", "| File | Covered | Lines not covered |", "|---|---|---|");
     for (const f of patch.perFile.filter((f) => f.missed.length > 0).slice(0, 40)) {
@@ -328,6 +332,7 @@ function main() {
   const markdown = renderMarkdown({
     areas,
     baseline,
+    baselineBehind: Number(args["baseline-behind"]) || 0,
     patch,
     unmeasured,
     incomplete,
