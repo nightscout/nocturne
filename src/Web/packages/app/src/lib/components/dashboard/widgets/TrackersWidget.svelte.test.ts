@@ -10,7 +10,9 @@ const store = reactiveFields({
   trackerDefinitions: [] as unknown[],
   trackerInstances: [] as unknown[],
   failedLists: [] as string[],
+  awaitedLists: [] as string[],
   readFailed: (...lists: string[]) => lists.some((list) => store.failedLists.includes(list)),
+  awaitsFirstRead: (...lists: string[]) => lists.some((list) => store.awaitedLists.includes(list)),
 });
 
 vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
@@ -77,6 +79,21 @@ describe("TrackersWidget", () => {
     await vi.waitFor(() =>
       expect(page.getByText("Could not load all data.").elements()).toHaveLength(0)
     );
+  });
+
+  it("shows the empty state only once the first read lands with no tracker", async () => {
+    store.trackerDefinitions = [];
+    store.trackerInstances = [];
+    store.awaitedLists = ["trackers"];
+    await renderWidget();
+
+    await expect.element(page.getByRole("status", { name: "Loading" })).toBeVisible();
+    expect(page.getByText("No active trackers").elements()).toHaveLength(0);
+
+    store.awaitedLists = [];
+
+    await expect.element(page.getByText("No active trackers")).toBeVisible();
+    expect(page.getByRole("status", { name: "Loading" }).elements()).toHaveLength(0);
   });
 
   it("shows the empty state when the trackers loaded with none", async () => {
