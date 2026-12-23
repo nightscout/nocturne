@@ -159,6 +159,31 @@ public class ReportSpecRunnerTests
     }
 
     [Fact]
+    public async Task A_basal_gap_is_null_at_each_reading_in_it_and_is_not_audited_as_a_record()
+    {
+        var (runner, context, readLog, chart) = Arrange(Registry, Scope.GlucoseRead, Scope.TreatmentsRead);
+        chart
+            .Setup(c => c.GetDashboardChartDataAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((long from, long to, int _, bool _, CancellationToken _) =>
+            {
+                var data = ChartData(from, to);
+                data.IobSeries.Clear();
+                data.CobSeries.Clear();
+                data.BasalSeries = [new BasalPoint { Timestamp = from, Origin = BasalDeliveryOrigin.Unknown }];
+                return data;
+            });
+        var spec = Spec("""
+            { "version": 1, "range": { "hours": 1 }, "panels": [
+              { "kind": "table", "dataset": { "name": "glucose_series" }, "bindings": { "columns": ["glucose", "basalRate"] } } ] }
+            """);
+
+        var panel = (await runner.RunAsync(spec, context, CancellationToken.None)).Panels.Single();
+
+        panel.Rows.Should().NotBeEmpty().And.OnlyContain(r => r["basalRate"] == null);
+        readLog.Datasets.Should().NotContain("treatments");
+    }
+
+    [Fact]
     public async Task An_unknown_iob_and_cob_are_null_at_each_reading_and_never_zero()
     {
         var (runner, context, _, chart) = Arrange(Registry, Scope.GlucoseRead, Scope.TreatmentsRead);

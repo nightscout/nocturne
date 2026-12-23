@@ -1,8 +1,14 @@
+using System.Data.Common;
+using System.Net;
+using System.Net.Sockets;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Outbound;
+using Polly.CircuitBreaker;
+using Polly.Timeout;
 
 namespace Nocturne.Connectors.Core.Utilities;
 
@@ -58,6 +64,55 @@ public static class ConnectorFaults
     /// </summary>
     public static bool IsStoreFailure(Exception ex, CancellationToken cancellationToken) =>
         ex is ConnectorStoreUnavailableException || CallerCancellation.IsTimeout(ex, cancellationToken);
+
+    /// <summary>
+    ///     The cause <paramref name="ex"/> names, by its kind, its status code or those of an exception
+    ///     inside it, or null when none names one. A caller that catches a failure stores this rather than
+    ///     <see cref="ConnectorSyncReason.Failed"/> or <see cref="ConnectorSyncReason.FetchFailed"/>.
+    /// </summary>
+    /// <remarks>
+    ///     A failure of a store names nothing about the source, although it can hold the same socket
+    ///     failure a request does, so the search ends there. A cancellation names no cause unless it holds
+    ///     the <see cref="TimeoutException"/> an <see cref="HttpClient"/> timeout does: Nocturne stops runs
+    ///     itself, and not always through the token the catch knows.
+    /// </remarks>
+    public static ConnectorSyncReason? ReasonOf(Exception? ex)
+    {
+        for (var cause = ex; cause is not null; cause = cause.InnerException)
+        {
+            if (cause is ConnectorStoreUnavailableException or DbException)
+                return null;
+            if (OwnReasonOf(cause) is { } reason)
+                return reason;
+        }
+
+        return null;
+    }
+
+    private static ConnectorSyncReason? OwnReasonOf(Exception ex) => ex switch
+    {
+        INamesSyncReason named => named.Reason,
+        OutboundRefusedException refusal =>
+            refusal.IsFinal ? ConnectorSyncReason.RequestRefused : ConnectorSyncReason.SourceUnreachable,
+        UnusableConnectorAddressException or UriFormatException => ConnectorSyncReason.RequestRefused,
+        HttpRequestException { StatusCode: { } status } => ReasonOf(status),
+        HttpRequestException { HttpRequestError: not HttpRequestError.Unknown }
+            or HttpIOException or SocketException or TimeoutException or TimeoutRejectedException =>
+            ConnectorSyncReason.SourceUnreachable,
+        BrokenCircuitException => ConnectorSyncReason.SourceUnavailable,
+        JsonException or InvalidDataException => ConnectorSyncReason.AnswerUnreadable,
+        _ => null,
+    };
+
+    /// <summary>The cause a refused request's <paramref name="status"/> names, or null when it names none.</summary>
+    public static ConnectorSyncReason? ReasonOf(HttpStatusCode status) => status switch
+    {
+        HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => ConnectorSyncReason.AccessRefused,
+        HttpStatusCode.TooManyRequests => ConnectorSyncReason.RateLimited,
+        HttpStatusCode.RequestTimeout => ConnectorSyncReason.SourceUnavailable,
+        >= HttpStatusCode.InternalServerError => ConnectorSyncReason.SourceUnavailable,
+        _ => null,
+    };
 
     /// <summary>
     ///     The elements of a vendor array a mapper can map. A <c>null</c> element is a malformed record

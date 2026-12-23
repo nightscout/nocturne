@@ -130,6 +130,19 @@ public class MetadataPublisherTests
     }
 
     [Fact]
+    public async Task FindMissingConnectorFoodEntriesAsync_AStoreFailure_IsNullAndNotAnEmptyAnswer()
+    {
+        _mockConnectorFoodEntryService
+            .Setup(s => s.FindMissingAsync(
+                It.IsAny<string>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(),
+                It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(Mock.Of<System.Data.Common.DbException>());
+
+        (await CreatePublisher().FindMissingConnectorFoodEntriesAsync(
+            [], DateTimeOffset.UtcNow.AddDays(-7), DateTimeOffset.UtcNow, "myfitnesspal-connector")).Should().BeNull();
+    }
+
+    [Fact]
     public async Task PublishConnectorFoodEntriesAsync_StillImportsWhenTheTenantHasNoOwner()
     {
         _mockTenantOwnerResolver

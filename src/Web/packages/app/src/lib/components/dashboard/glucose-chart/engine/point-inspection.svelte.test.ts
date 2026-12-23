@@ -82,6 +82,51 @@ describe("createPointInspection glucose preview", () => {
   });
 });
 
+describe("createPointInspection in a basal gap", () => {
+  const in_gap = (shared: boolean) => {
+    let inspection!: PointInspection;
+    cleanups.push(
+      $effect.root(() => {
+        inspection = createPointInspection(
+          {
+            ...no_context_finders,
+            findBasalValue: <T>() => ({ timestamp: 0, origin: "Unknown" }) as T,
+            findActiveBasalDelivery: () => ({
+              id: "d",
+              startTime: new Date(0),
+              displayStart: new Date(0),
+              displayEnd: new Date(1),
+              endTime: null,
+              rate: 1.5,
+              fillColor: "",
+              strokeColor: "",
+            }),
+          },
+          () => [],
+          series_data,
+          undefined,
+          undefined,
+          () => shared
+        );
+      })
+    );
+    inspection.inspect(new Date("2026-01-01T12:00:00Z"), { sgv: 120, color: "green" });
+    return inspection;
+  };
+
+  it.each([
+    [false, "No basal schedule"],
+    [true, "Basal not known"],
+  ])("offers the delivery with no rate, on a share: %s", (shared, preview) => {
+    const inspection = in_gap(shared);
+
+    expect(untrack(() => inspection.context)?.basalRate).toBeUndefined();
+    expect(untrack(() => inspection.context)?.basalOrigin).toBe("Unknown");
+    const delivery = untrack(() => inspection.pickerOptions).find((o) => o.type === "delivery");
+    expect(delivery?.preview).toBe(preview);
+  });
+});
+
 describe("createPointInspection invalid reading", () => {
   it("previews an invalid reading as a sensor error, with no delta from the reading before it", () => {
     glucoseUnits.current = "mg/dl";
