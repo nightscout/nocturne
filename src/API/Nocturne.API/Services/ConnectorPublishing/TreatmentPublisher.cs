@@ -175,7 +175,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             {
                 if (!elsewhere.Append(own).Any(IsEdited))
                     surplus.AddRange(elsewhere.Select(row => row.LegacyId!));
-                if (own.Carbs != record.Carbs && !((IPersonEditable)own).HoldsEdit(nameof(CarbIntake.Carbs)))
+                if (own.Carbs != record.Carbs)
                     await WriteOntoAsync(own, record);
                 continue;
             }
