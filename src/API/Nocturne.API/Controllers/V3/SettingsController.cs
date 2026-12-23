@@ -284,7 +284,6 @@ public class SettingsController : BaseV3Controller<Settings>
 
         var replaces = stored is not null
             || (await _settings.GetSettingsTombstonesAsync(identifier, cancellationToken)).Count > 0;
-        settings.Id = null;
         settings.Key = stored?.Key ?? identifier;
         settings.SrvCreated = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         settings.CreatedAt = CreatedAtOf(document);
