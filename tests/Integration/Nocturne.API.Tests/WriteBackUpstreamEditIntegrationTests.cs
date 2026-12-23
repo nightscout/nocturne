@@ -976,7 +976,7 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
         var held = Held(upstream).Single();
         ((double)held["insulin"]!).Should().Be(5);
         (await BolusesAsync(legacyId)).Should().ContainSingle()
-            .Which.Should().Be(new StoredRow(5, Uploader, true, FingerprintOf(held)));
+            .Which.Should().Be(new StoredRow(5, Uploader, true, KeptFieldsFingerprint.Without(FingerprintOf(held))));
         var again = await PullAsync(upstream, [held]);
         again.Updated.Should().BeEmpty();
     }

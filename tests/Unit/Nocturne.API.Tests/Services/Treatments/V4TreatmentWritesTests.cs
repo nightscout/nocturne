@@ -25,6 +25,7 @@ public class V4TreatmentWritesTests
     private readonly Mock<IBolusRepository> _boluses = new();
     private readonly Mock<ICarbIntakeRepository> _carbs = new();
     private readonly List<Treatment> _updates = [];
+    private readonly List<string> _absorbed = [];
 
     private readonly Bolus _bolus = new() { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 4, CorrelationId = Guid.CreateVersion7() };
 
@@ -49,7 +50,11 @@ public class V4TreatmentWritesTests
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => ids.ToHashSet());
         _upstream.Setup(u => u.IsReadyAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
         _upstream.Setup(u => u.AbsorbAsync(It.IsAny<Treatment>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .Callback((Treatment sent, IReadOnlyCollection<string> _, CancellationToken _) => _updates.Add(sent));
+            .Callback((Treatment sent, IReadOnlyCollection<string> keys, CancellationToken _) =>
+            {
+                _updates.Add(sent);
+                _absorbed.AddRange(keys);
+            });
 
         await new V4TreatmentWrites(
             _store.Object,
@@ -107,6 +112,47 @@ public class V4TreatmentWritesTests
             true => [(4d, (double?)null)],
             false => new (double?, double?)[] { (4, 25) },
         });
+    }
+
+    /// <summary>The document of a half that stays is one an earlier version sent, and holds both.</summary>
+    [Fact]
+    public async Task AConnectorsHalf_StaysHere_AndADocumentSentWithIt_IsAbsorbed()
+    {
+        var carbs = Carbs("pump-connector");
+
+        await SendAsync(carbs, Edited(4));
+
+        _updates.Select(t => (t.Insulin, t.Carbs)).Should().Equal((4d, (double?)null));
+        _absorbed.Should().Equal(carbs.Id.ToString());
+    }
+
+    [Fact]
+    public async Task AConnectorsHalf_APersonChanged_GoesWithTheMeal()
+    {
+        var carbs = Carbs("pump-connector");
+        carbs.EditedFields = [nameof(CarbIntake.Carbs)];
+        _upstream.Setup(u => u.HoldsAnothersAsync(carbs.Id.ToString(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+
+        await SendAsync(carbs, Edited(4));
+
+        _updates.Select(t => (t.Insulin, t.Carbs)).Should().Equal((4d, 25d));
+    }
+
+    [Fact]
+    public async Task AMealOfWhichNothingButAConnectorsHalfIsLeft_IsNotSent()
+    {
+        _bolus.DataSource = "pump-connector";
+        var carbs = Carbs("pump-connector");
+        var changes = Collecting();
+        var deleted = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 6, CorrelationId = _bolus.CorrelationId };
+        changes.Deleted[deleted.Id] = V4TreatmentChanges.RowOf(deleted)!;
+
+        await SendAsync(carbs, changes);
+
+        _updates.Should().BeEmpty();
+        _upstream.Verify(
+            u => u.DeleteUpstreamAsync(It.IsAny<Treatment>(), It.Is<IReadOnlyCollection<string>>(keys => keys.Contains(deleted.Id.ToString())), It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     [Theory]

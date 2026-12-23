@@ -169,25 +169,40 @@ internal sealed class V4TreatmentWrites(
                 left.Add(part);
             else if (kept.FirstOrDefault(row => row.Model == typeof(Bolus) || row.Model == typeof(CarbIntake)) is { } half)
                 left.Add(new Part(
-                    HalfOf(part.Treatment, half, parts), kept,
+                    HalfOf(part, half, parts), kept,
                     [.. part.Rows.Where(row => stay.Contains(row) && sent.Contains(row.Id) && row.Key != half.Key).Select(row => row.Key)]));
         }
 
         return left;
     }
 
-    /// <summary>One half of <paramref name="meal"/> as it is served alone.</summary>
-    private static Treatment HalfOf(Treatment meal, Row half, IEnumerable<Part> parts)
+    /// <summary>One half of the meal <paramref name="whole"/> as it is served alone.</summary>
+    /// <remarks>
+    /// An edit through v1 or v3 gives both halves the event type of the whole, which need not fit one alone. Up to
+    /// Nightscout 15.0.6 an event type other than its document's gets an edit of another app's carbs refused.
+    /// </remarks>
+    private static Treatment HalfOf(Part whole, Row half, IEnumerable<Part> parts)
     {
-        var treatment = LegacyTreatmentTables.AssembleWritten(
-            [(IV4Record)half.Record, .. parts.SelectMany(p => p.Rows).Select(r => r.Record).OfType<Note>()])[0];
-        treatment.SrvCreated = meal.SrvCreated;
-        treatment.SrvModified = meal.SrvModified;
-        if (half.Model == typeof(CarbIntake))
+        List<IV4Record> notes = [.. parts.SelectMany(p => p.Rows).Select(r => r.Record).OfType<Note>()];
+        Treatment Alone(Row row) => LegacyTreatmentTables.AssembleWritten([(IV4Record)row.Record, .. notes])[0];
+
+        var treatment = Alone(half);
+        treatment.SrvCreated = whole.Treatment.SrvCreated;
+        treatment.SrvModified = whole.Treatment.SrvModified;
+        var ofCarbs = half.Model == typeof(CarbIntake);
+        if (whole.Rows.FirstOrDefault(r => r.Model == (ofCarbs ? typeof(Bolus) : typeof(CarbIntake))) is { } other
+            && Alone(other).EventType == treatment.EventType)
         {
-            treatment.FoodType = meal.FoodType;
-            treatment.Fat = meal.Fat;
-            treatment.Protein = meal.Protein;
+            treatment.EventType = ofCarbs ? TreatmentTypes.CarbCorrection
+                : treatment.EventType == TreatmentTypes.CarbCorrection ? TreatmentTypes.CorrectionBolus
+                : treatment.EventType;
+        }
+
+        if (ofCarbs)
+        {
+            treatment.FoodType = whole.Treatment.FoodType;
+            treatment.Fat = whole.Treatment.Fat;
+            treatment.Protein = whole.Treatment.Protein;
         }
 
         return treatment;
@@ -285,9 +300,9 @@ internal sealed class V4TreatmentWrites(
                 continue;
             }
 
-            result.Add(new Part(HalfOf(part.Treatment, bolus, parts), [.. part.Rows.Where(r => r != carbs)]));
+            result.Add(new Part(HalfOf(part, bolus, parts), [.. part.Rows.Where(r => r != carbs)]));
             if (shared || changes.Written.ContainsKey(carbs.Id))
-                result.Add(new Part(HalfOf(part.Treatment, carbs, parts), [carbs]));
+                result.Add(new Part(HalfOf(part, carbs, parts), [carbs]));
         }
 
         return (result, unsure);

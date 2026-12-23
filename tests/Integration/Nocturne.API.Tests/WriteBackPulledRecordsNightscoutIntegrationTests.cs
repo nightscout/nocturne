@@ -331,10 +331,10 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         var held = (await UpstreamAsync(kind)).Select(d => kind.Collection switch
         {
             "entries" => WriteBackFingerprint.Of(AsPulled<Entry>(d)),
-            "treatments" => WriteBackFingerprint.Of(AsPulled<Treatment>(d)),
+            "treatments" => KeptFieldsFingerprint.Without(WriteBackFingerprint.Of(AsPulled<Treatment>(d))),
             _ => WriteBackFingerprint.Of(AsPulled<Activity>(d)),
         }).ToList();
-        (await KeptAsync()).Select(k => k is null ? null : WriteBackFingerprint.Sends(k).First().Single())
+        (await KeptAsync()).Select(k => k is null ? null : KeptFieldsFingerprint.Without(WriteBackFingerprint.Sends(k).First().Single()))
             .Should().BeEquivalentTo(held);
     }
 

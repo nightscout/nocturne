@@ -76,7 +76,9 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         {
             var held = await TreatmentsUpstreamAsync();
             held.Select(DoseOf).Should().BeEquivalentTo([(insulin, 0d), (0d, carbs)]);
-            held.Single(d => DoseOf(d).Carbs > 0)["_id"]!.ToString().Should().Be(document["_id"]!.ToString());
+            var ofCarbs = held.Single(d => DoseOf(d).Carbs > 0);
+            ofCarbs["_id"]!.ToString().Should().Be(document["_id"]!.ToString());
+            ofCarbs["eventType"]!.ToString().Should().Be("Carb Correction");
         }
     }
 
@@ -131,7 +133,9 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
 
         async Task AssertOnlyAddedAsync(double value)
         {
-            DoseOf(await TreatmentUpstreamAsync()).Should().Be(pumpGaveTheBolus ? (0, value) : (value, 0));
+            var sent = await TreatmentUpstreamAsync();
+            DoseOf(sent).Should().Be(pumpGaveTheBolus ? (0, value) : (value, 0));
+            sent["eventType"]!.ToString().Should().Be(pumpGaveTheBolus ? "Carb Correction" : "Correction Bolus");
             await AssertServedWholeAsync(pumpGaveTheBolus ? 6 : value, pumpGaveTheBolus ? value : 40);
         }
     }

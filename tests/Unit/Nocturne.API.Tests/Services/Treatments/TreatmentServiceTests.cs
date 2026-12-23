@@ -762,6 +762,38 @@ public class TreatmentServiceTests
         _mockStore.Verify(x => x.ReadServedCopiesAsync(It.IsAny<CopyWrite>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    /// <summary>
+    /// A meal of two records is sent half by half, and to no sink whole. What a pull stores is known as the pull's to
+    /// the sink alone, and what a connector publishes is no edit.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "upload", false)]
+    [InlineData(false, "upload", true)]
+    [InlineData(true, "pull", true)]
+    [InlineData(true, "connector", true)]
+    public async Task CreateTreatmentsAsync_OnlyAMealOfTwoRecordsIsKeptFromTheSink(bool joins, string writer, bool toSink)
+    {
+        var meal = new Treatment { Id = "1", RecordId = Guid.CreateVersion7(), Insulin = 2, Carbs = 24, JoinsRecords = joins };
+        StoresAll(meal);
+        var scopes = new Mock<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>();
+        var service = new TreatmentService(
+            _mockStore.Object, _mockDecomposer.Object, _mockCache.Object, _mockEvents.Object,
+            _mockLogger.Object,
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
+            hiddenCopies: new HiddenTreatmentCopies(),
+            meals: new V4TreatmentChanges(
+                scopes.Object, Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(), NullLogger<V4TreatmentChanges>.Instance));
+
+        using (writer == "pull" ? NightscoutPull.Begin() : null)
+        using (writer == "connector" ? Nocturne.Infrastructure.Data.Services.UpstreamFingerprintScope.OpenUnfingerprinted() : null)
+            await service.CreateTreatmentsAsync([new Treatment()]);
+
+        _mockEvents.Verify(
+            x => x.OnCreatedAsync(It.Is<IReadOnlyList<Treatment>>(sent => sent.Single() == meal), It.IsAny<CancellationToken>()),
+            Times.Exactly(toSink ? 1 : 0));
+        scopes.Verify(x => x.CreateScope(), Times.Exactly(toSink ? 0 : 1));
+    }
+
     private TreatmentService OverHiddenCopies(HiddenTreatmentCopies hiddenCopies) =>
         new(
             _mockStore.Object, _mockDecomposer.Object, _mockCache.Object, _mockEvents.Object,
