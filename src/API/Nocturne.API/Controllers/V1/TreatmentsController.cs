@@ -457,8 +457,9 @@ public class TreatmentsController : ControllerBase
     /// matches when it carries no identity, as Nightscout's upsert does.
     /// </summary>
     /// <remarks>
-    /// A run is written at once: documents that all have an identity, or that have none and share no time
+    /// Documents are taken in runs that all have an identity, or that have none and share no time
     /// (<see cref="PreBolusSplit.TimesOf"/>), so no document of a run could match what another stores.
+    /// The new ones of a run are written together, up to one that may replace a stored treatment.
     /// </remarks>
     private async Task<Treatment[]> CreateOrReplaceAsync(
         List<Treatment> treatments,
@@ -502,15 +503,14 @@ public class TreatmentsController : ControllerBase
             var written = false;
             foreach (var treatment in unnamed)
             {
-                if (matches.TryGetValue(treatment, out var storedId))
-                {
-                    // Documents before this one are stored first, since a replace the store refuses fails the
-                    // request. Storing one can move the match to another time: the carbs split off a meal, or a
-                    // treatment whose time was edited and that the document names by its content.
+                // Documents before one that may replace are stored first, since a replace the store refuses
+                // fails the request. Storing one can move the match to another time: the carbs split off a
+                // meal, or a treatment whose time was edited and that the document names by its content.
+                var matched = matches.TryGetValue(treatment, out var storedId);
+                if (matched || PreBolusSplit.Applies(treatment))
                     await CreateUnmatchedAsync();
-                    if (written)
-                        storedId = await _treatmentService.FindSameEventIdAsync(treatment, cancellationToken);
-                }
+                if (matched && written)
+                    storedId = await _treatmentService.FindSameEventIdAsync(treatment, cancellationToken);
 
                 if (await ReplaceSameEventAsync(treatment, storedId, upload: true, cancellationToken) is not { } replaced)
                 {
@@ -518,7 +518,6 @@ public class TreatmentsController : ControllerBase
                     continue;
                 }
 
-                await CreateUnmatchedAsync();
                 results.Add(replaced);
                 written = true;
             }
