@@ -5,6 +5,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
 using Nocturne.API.Helpers;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Services.Legacy;
@@ -57,8 +58,9 @@ public class DeviceStatusController : ControllerBase
     /// <param name="skip">Number of device status entries to skip for pagination (default: 0)</param>
     /// <param name="format">Output format: json (default), csv, tsv, or txt</param>
     /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>Array of device status entries ordered by most recent first</returns>
+    /// <returns>Array of device status entries ordered by most recent first, or as <c>sort</c> asks</returns>
     [HttpGet]
+    [LegacyQuery("devicestatus", Sorts = true)]
     [NightscoutEndpoint("/api/v1/devicestatus")]
     [ProducesResponseType(typeof(DeviceStatus[]), 200)]
     [ProducesResponseType(400)]
@@ -91,7 +93,8 @@ public class DeviceStatusController : ControllerBase
             _timeProvider.GetUtcNow()
         ));
         var deviceStatusEntries = await _deviceStatuses.GetDeviceStatusesAsync(
-            find, LegacyReadLimits.ClampMergedCount(pageSize), skip, cancellationToken
+            find, LegacyReadLimits.ClampMergedCount(pageSize), skip, cancellationToken,
+            descending: LegacyReadSort.Of(HttpContext?.Request, "devicestatus").Descending
         );
         var deviceStatusArray = deviceStatusEntries.ToArray();
 
@@ -247,6 +250,7 @@ public class DeviceStatusController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Number of deleted entries</returns>
     [HttpDelete]
+    [LegacyQuery("devicestatus")]
     [Authorize]
     [RequireScope(Scope.FullAccess)]
     [NightscoutEndpoint("/api/v1/devicestatus")]

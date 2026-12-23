@@ -7,6 +7,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
 using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.V4;
@@ -76,6 +77,7 @@ public class ActivityController : ControllerBase
     /// subset of the categories can receive fewer than <paramref name="count"/> records.
     /// </remarks>
     [HttpGet]
+    [LegacyQuery("activity", Sorts = true)]
     [ProducesResponseType(typeof(IEnumerable<Activity>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status500InternalServerError)]
     [RequireScope(
@@ -108,12 +110,14 @@ public class ActivityController : ControllerBase
             _timeProvider.GetUtcNow(),
             windowUnfiltered: true);
 
-        var activities = await _activityService.GetActivitiesAsync(
-            find: find,
-            count: pageCount,
-            skip: skip,
-            cancellationToken: cancellationToken
-        );
+        var activities = LegacyReadSort.Of(Request, "activity").Descending
+            ? await _activityService.GetActivitiesAsync(
+                find: find,
+                count: pageCount,
+                skip: skip,
+                cancellationToken: cancellationToken
+            )
+            : await _activityService.GetOldestActivitiesAsync(find, pageCount, skip, cancellationToken);
 
         var activitiesList = ActivityReadScopeGuard.Filter(
             activities, _activityDecomposer, HttpContext.GetGrantedScopes());

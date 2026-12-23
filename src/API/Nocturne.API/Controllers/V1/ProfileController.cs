@@ -6,6 +6,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
 using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models.Authorization;
@@ -144,8 +145,9 @@ public class ProfileController : ControllerBase
     /// </summary>
     /// <param name="count">Maximum number of profiles to return (default: 10)</param>
     /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>List of profiles matching the find query, newest first</returns>
+    /// <returns>List of profiles matching the find query, newest first or as <c>sort</c> asks</returns>
     [HttpGet("/api/v1/profiles")]
+    [LegacyQuery("profile", Sorts = true)]
     [NightscoutEndpoint("/api/v1/profiles")]
     [ProducesResponseType(typeof(Profile[]), 200)]
     [RequireScope(Scope.TherapyRead)]
@@ -169,7 +171,9 @@ public class ProfileController : ControllerBase
                 ct: cancellationToken
             );
 
-            return Ok(profiles.Where(find.Matches).Take(pageSize).ToArray());
+            var ordered = LegacyReadSort.Of(HttpContext?.Request, "profile").Descending ? profiles : profiles.Reverse();
+
+            return Ok(ordered.Where(find.Matches).Take(pageSize).ToArray());
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

@@ -7,6 +7,7 @@ using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
 using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
@@ -117,6 +118,7 @@ public class EntriesController : ControllerBase
     /// <c>find[...]</c>, with the path type replacing any <c>find[type]</c> condition.
     /// </remarks>
     [HttpGet("{spec}")]
+    [LegacyQuery("entries", Sorts = true)]
     [NightscoutEndpoint("/api/v1/entries/{spec}")]
     [ProducesResponseType(typeof(Entry[]), 200)]
     [ProducesResponseType(304)]
@@ -206,6 +208,7 @@ public class EntriesController : ControllerBase
     /// poll with a 304, so revalidating callers pay no body.
     /// </remarks>
     [HttpGet]
+    [LegacyQuery("entries", Sorts = true)]
     [NightscoutEndpoint("/api/v1/entries")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(Entry[]), 200)]
@@ -282,8 +285,9 @@ public class EntriesController : ControllerBase
                 findQuery, _timeProvider.GetUtcNow(), "date", windowUnfiltered: true, boundNewest: true);
         }
 
-        // ReverseResults stays false (newest-first): legacy Nightscout ignores the cache-busting
-        // "rr" query parameter, so a nonzero "rr" value must never flip the sort order.
+        // Only sort chooses the order: legacy Nightscout ignores the cache-busting "rr" query
+        // parameter, so a nonzero "rr" value must never flip it.
+        var sort = LegacyReadSort.Of(HttpContext?.Request, "entries");
         var entries = await _entryService.QueryEntriesAsync(
             new EntryQuery
             {
@@ -291,10 +295,12 @@ public class EntriesController : ControllerBase
                 Count = LegacyReadLimits.ClampCount(count ?? 10),
                 Find = findQuery,
                 DateString = dateString,
+                SortField = sort.Field,
+                ReverseResults = !sort.Descending,
             },
             cancellationToken
         );
-        return entries.ToArray();
+        return sort == LegacyReadSort.Default ? entries.ToArray() : entries.NewestFirst();
     }
 
     /// <summary>
@@ -695,6 +701,7 @@ public class EntriesController : ControllerBase
     /// A type spec is the bulk delete with the path type replacing any <c>find[type]</c>.
     /// </remarks>
     [HttpDelete("{id}")]
+    [LegacyQuery("entries")]
     [Authorize]
     [RequireScope(Scope.GlucoseReadWrite)]
     [ScopeDecidedBy(typeof(LegacyDeleteStatus), nameof(LegacyDeleteStatus.AnyId))]
@@ -757,6 +764,7 @@ public class EntriesController : ControllerBase
     /// <param name="cancellationToken">Cancellation token for async operations</param>
     /// <returns>The <see cref="LegacyDeleteStatus"/> body</returns>
     [HttpDelete]
+    [LegacyQuery("entries")]
     [Authorize]
     [RequireScope(Scope.FullAccess)]
     [NightscoutEndpoint("/api/v1/entries")]

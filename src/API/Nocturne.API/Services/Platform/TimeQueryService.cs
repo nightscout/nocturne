@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.WebUtilities;
+using Nocturne.Core.Contracts;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Platform;
@@ -48,6 +49,8 @@ public class TimeQueryService : ITimeQueryService
         string storage = "entries",
         string fieldName = "dateString",
         string? find = null,
+        ReadSortField sortField = ReadSortField.Time,
+        bool oldestFirst = false,
         CancellationToken cancellationToken = default
     )
     {
@@ -62,28 +65,7 @@ public class TimeQueryService : ITimeQueryService
         var timePatterns = _braceExpansionService.PrepareTimePatterns(prefix, regex, fieldName);
         var findQuery = BuildFind(find, fieldName, timePatterns, type: null);
 
-        return storage.ToLowerInvariant() switch
-        {
-            "entries" => await _entries.QueryEntriesAsync(
-                new EntryQuery { Count = 1000, Find = findQuery },
-                cancellationToken
-            ),
-            "treatments" => (
-                await _treatments.QueryTreatmentsAsync(
-                    new TreatmentQuery { Count = 1000, Find = findQuery },
-                    cancellationToken
-                )
-            ).Select(t => ConvertTreatmentToEntry(t)),
-            "devicestatus" => (
-                await _deviceStatuses.GetDeviceStatusesAsync(
-                    FindQuery.ParseDeviceStatus(findQuery),
-                    count: 1000,
-                    skip: 0,
-                    cancellationToken
-                )
-            ).Select(ds => ConvertDeviceStatusToEntry(ds)),
-            _ => throw new ArgumentException($"Unsupported storage type: {storage}"),
-        };
+        return await ReadAsync(storage, findQuery, sortField, oldestFirst, cancellationToken);
     }
 
     /// <summary>
@@ -96,6 +78,8 @@ public class TimeQueryService : ITimeQueryService
         string? prefix,
         string? regex,
         string? find = null,
+        ReadSortField sortField = ReadSortField.Time,
+        bool oldestFirst = false,
         CancellationToken cancellationToken = default
     )
     {
@@ -111,24 +95,34 @@ public class TimeQueryService : ITimeQueryService
         var timePatterns = _braceExpansionService.PrepareTimePatterns(prefix, regex, field);
         var findQuery = BuildFind(find, field, timePatterns, type);
 
+        return await ReadAsync(storage, findQuery, sortField, oldestFirst, cancellationToken);
+    }
+
+    /// <summary>The most records one time or slice query reads.</summary>
+    private const int MaxRead = 1000;
+
+    private async Task<IEnumerable<Entry>> ReadAsync(
+        string storage, string find, ReadSortField sortField, bool oldestFirst, CancellationToken cancellationToken)
+    {
         return storage.ToLowerInvariant() switch
         {
             "entries" => await _entries.QueryEntriesAsync(
-                new EntryQuery { Count = 1000, Find = findQuery },
+                new EntryQuery { Count = MaxRead, Find = find, SortField = sortField, ReverseResults = oldestFirst },
                 cancellationToken
             ),
             "treatments" => (
                 await _treatments.QueryTreatmentsAsync(
-                    new TreatmentQuery { Count = 1000, Find = findQuery },
+                    new TreatmentQuery { Count = MaxRead, Find = find, ReverseResults = oldestFirst },
                     cancellationToken
                 )
             ).Select(t => ConvertTreatmentToEntry(t)),
             "devicestatus" => (
                 await _deviceStatuses.GetDeviceStatusesAsync(
-                    FindQuery.ParseDeviceStatus(findQuery),
-                    count: 1000,
+                    FindQuery.ParseDeviceStatus(find),
+                    count: MaxRead,
                     skip: 0,
-                    cancellationToken
+                    cancellationToken,
+                    descending: !oldestFirst
                 )
             ).Select(ds => ConvertDeviceStatusToEntry(ds)),
             _ => throw new ArgumentException($"Unsupported storage type: {storage}"),

@@ -61,6 +61,12 @@ internal class TreatmentReadService : ITreatmentStore
         if (ModifiedSearch.CursorFor(find, query.SortField, descending) is { } after)
             return await QueryModifiedAfterAsync(query, after, descending, ct);
 
+        if (FindById.NamedIds(find) is { } ids)
+            return OrderByTime(await FindById.ResolveAsync(find, ids, GetByIdAsync, t => t.RecordId?.ToString() ?? t.Id, ct), descending)
+                .Skip(query.Skip)
+                .Take(query.Count)
+                .ToList();
+
         return find.HasFieldFilters
             ? await QueryFilteredAsync(find, query.Count, query.Skip, descending, ct)
             : await QueryByTimeRangeAsync(find, query.Count, query.Skip, descending, ct);
@@ -449,6 +455,9 @@ internal class TreatmentReadService : ITreatmentStore
     public async Task<long> CountAsync(string? find = null, CancellationToken ct = default)
     {
         var findQuery = FindQuery.Parse(find, FindQuery.TreatmentBareRegexFields);
+
+        if (FindById.NamedIds(findQuery) is { } ids)
+            return (await FindById.ResolveAsync(findQuery, ids, GetByIdAsync, t => t.RecordId?.ToString() ?? t.Id, ct)).Count;
 
         if (findQuery.HasFieldFilters)
         {

@@ -1,4 +1,6 @@
 using System.Text.RegularExpressions;
+using Nocturne.API.Filters;
+using Nocturne.API.Helpers;
 using Nocturne.API.Extensions;
 using Nocturne.API.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -83,6 +85,7 @@ public class TimeQueryController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Entries matching the time patterns</returns>
     [HttpGet("times/{prefix}")]
+    [LegacyQuery("entries", Sorts = true)]
     [NightscoutEndpoint("/api/v1/times/{prefix}")]
     [RequireScope(Scope.GlucoseRead)]
     [ProducesResponseType(typeof(Entry[]), 200)]
@@ -108,6 +111,7 @@ public class TimeQueryController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Entries matching the time patterns</returns>
     [HttpGet("times/{prefix}/{regex}")]
+    [LegacyQuery("entries", Sorts = true)]
     [NightscoutEndpoint("/api/v1/times/{prefix}/{regex}")]
     [RequireScope(Scope.GlucoseRead)]
     [ProducesResponseType(typeof(Entry[]), 200)]
@@ -151,10 +155,12 @@ public class TimeQueryController : ControllerBase
                 storage: "entries",
                 fieldName: "dateString",
                 find: FindParameters(),
+                sortField: LegacyReadSort.Of(Request, "entries").Field,
+                oldestFirst: !LegacyReadSort.Of(Request, "entries").Descending,
                 cancellationToken: cancellationToken
             );
 
-            var entriesArray = entries.Take(pageSize).ToArray();
+            var entriesArray = entries.Take(pageSize).NewestFirst();
 
             _logger.LogDebug(
                 "Successfully returned {Count} entries for time query",
@@ -303,6 +309,7 @@ public class TimeQueryController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Entries matching the slice criteria</returns>
     [HttpGet("slice/{storage}/{field}")]
+    [LegacyQuery(Sorts = true)]
     [ScopeDecidedBy(typeof(LegacyStorageReadScopes), nameof(LegacyStorageReadScopes.RefuseRead))]
     [NightscoutEndpoint("/api/v1/slice/{storage}/{field}")]
     [ProducesResponseType(typeof(Entry[]), 200)]
@@ -342,6 +349,7 @@ public class TimeQueryController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Entries matching the slice criteria</returns>
     [HttpGet("slice/{storage}/{field}/{type}")]
+    [LegacyQuery(Sorts = true)]
     [ScopeDecidedBy(typeof(LegacyStorageReadScopes), nameof(LegacyStorageReadScopes.RefuseRead))]
     [NightscoutEndpoint("/api/v1/slice/{storage}/{field}/{type}")]
     [ProducesResponseType(typeof(Entry[]), 200)]
@@ -383,6 +391,7 @@ public class TimeQueryController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Entries matching the slice criteria</returns>
     [HttpGet("slice/{storage}/{field}/{type}/{prefix}")]
+    [LegacyQuery(Sorts = true)]
     [ScopeDecidedBy(typeof(LegacyStorageReadScopes), nameof(LegacyStorageReadScopes.RefuseRead))]
     [NightscoutEndpoint("/api/v1/slice/{storage}/{field}/{type}/{prefix}")]
     [ProducesResponseType(typeof(Entry[]), 200)]
@@ -426,6 +435,7 @@ public class TimeQueryController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Entries matching the slice criteria</returns>
     [HttpGet("slice/{storage}/{field}/{type}/{prefix}/{regex}")]
+    [LegacyQuery(Sorts = true)]
     [ScopeDecidedBy(typeof(LegacyStorageReadScopes), nameof(LegacyStorageReadScopes.RefuseRead))]
     [NightscoutEndpoint("/api/v1/slice/{storage}/{field}/{type}/{prefix}/{regex}")]
     [ProducesResponseType(typeof(Entry[]), 200)]
@@ -504,10 +514,12 @@ public class TimeQueryController : ControllerBase
                 prefix: prefix,
                 regex: regex,
                 find: FindParameters(),
+                sortField: LegacyReadSort.Of(Request, storage).Field,
+                oldestFirst: !LegacyReadSort.Of(Request, storage).Descending,
                 cancellationToken: cancellationToken
             );
 
-            var entriesArray = entries.Take(pageSize).ToArray();
+            var entriesArray = entries.Take(pageSize).NewestFirst();
 
             _logger.LogDebug(
                 "Successfully returned {Count} entries for slice query",

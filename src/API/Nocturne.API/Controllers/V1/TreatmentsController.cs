@@ -6,6 +6,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
 using Nocturne.API.Helpers;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Authorization;
@@ -64,8 +65,9 @@ public class TreatmentsController : ControllerBase
     /// <param name="skip">Number of treatments to skip for pagination (default: 0)</param>
     /// <param name="format">Output format (json, csv, tsv, txt)</param>
     /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>Array of treatments ordered by most recent first</returns>
+    /// <returns>Array of treatments ordered by most recent first, or as <c>sort</c> asks</returns>
     [HttpGet]
+    [LegacyQuery("treatments", Sorts = true)]
     [NightscoutEndpoint("/api/v1/treatments")]
     [ProducesResponseType(typeof(Treatment[]), 200)]
     [ProducesResponseType(400)]
@@ -95,12 +97,19 @@ public class TreatmentsController : ControllerBase
             skip = 0; // Normalize to 0 for Nightscout compatibility
         }
 
-        var treatments = await _treatmentService.GetTreatmentsAsync(
-            find: LegacyFindDateWindow.Apply(findQuery, _timeProvider.GetUtcNow()),
-            count: count is { } requested ? LegacyReadLimits.ClampCount(requested) : null,
-            skip: skip,
-            cancellationToken: cancellationToken
-        );
+        var windowed = LegacyFindDateWindow.Apply(findQuery, _timeProvider.GetUtcNow());
+        int? limit = count is { } requested ? LegacyReadLimits.ClampCount(requested) : null;
+        var treatments = LegacyReadSort.Of(HttpContext?.Request, "treatments").Descending
+            ? await _treatmentService.GetTreatmentsAsync(windowed, limit, skip, cancellationToken)
+            : await _treatmentService.QueryTreatmentsAsync(
+                new TreatmentQuery
+                {
+                    Find = windowed,
+                    Count = limit ?? LegacyReadLimits.DefaultTreatmentCount(windowed),
+                    Skip = skip,
+                    ReverseResults = true,
+                },
+                cancellationToken);
         var treatmentArray = treatments.ToArray();
 
         _logger.LogDebug("Successfully retrieved {Count} treatments", treatmentArray.Length);
@@ -351,6 +360,7 @@ public class TreatmentsController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Number of treatments deleted</returns>
     [HttpDelete]
+    [LegacyQuery("treatments")]
     [Authorize]
     [RequireScope(Scope.FullAccess)]
     [NightscoutEndpoint("/api/v1/treatments")]
