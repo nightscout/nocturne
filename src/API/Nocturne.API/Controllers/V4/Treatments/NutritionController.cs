@@ -14,6 +14,7 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.API.Services.Caching;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Controllers.V4.Treatments;
 
@@ -193,7 +194,8 @@ public class NutritionController : ControllerBase, IWriteScopedController
     /// the idempotent upsert applies and the response returns 200 instead of 201.
     /// Either half being held by a record the owner deleted refuses the whole meal
     /// with 409 before anything is written; see <see cref="GuardRecreationAsync"/>
-    /// for why that check is what makes the pair all-or-nothing.
+    /// for why that check is what makes the pair all-or-nothing. So does either half being held by a
+    /// record older than 24 hours, when a credential limited to the last 24 hours would move that record into them.
     /// </summary>
     [HttpPost("meals")]
     [RequireDeclaredWriteScope]
@@ -237,6 +239,9 @@ public class NutritionController : ControllerBase, IWriteScopedController
 
         if (!string.IsNullOrEmpty(request.DataSource) && !string.IsNullOrEmpty(request.SyncIdentifier))
             await GuardRecreationAsync(request.DataSource, request.SyncIdentifier, ct);
+        if ((await _bolusRepo.FindRefusedMovesAsync([bolusModel], replaced: [], ct)).Any()
+            || (await _carbIntakeRepo.FindRefusedMovesAsync([carbModel], replaced: [], ct)).Any())
+            throw new HistoryClampRefusalException();
 
         // A stored bolus's correlation id is the meal's: the upsert overwrites the bolus in place, and the
         // carbs join its group. A bolus the history clamp hides keeps its id itself, and the caller is
