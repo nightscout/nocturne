@@ -96,7 +96,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         var transitions = snapshots.SelectMany(p => TransitionOf(p).ReadAt.Append(p.Timestamp)).ToList();
         return transitions.Count == 0
             ? []
-            : await stateSpans.GetStateSpansAroundAsync(
+            : await stateSpans.GetStateSpansAroundPastClampAsync(
                 StateSpanCategory.PumpMode, transitions.Min(), transitions.Max(),
                 [.. snapshots.Select(p => p.Device).Distinct()], PumpModeSpanClock.FollowingRead, ct);
     }
@@ -389,7 +389,9 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
     /// (<see cref="PumpSuspensionEnds"/>).
     /// </summary>
     /// <remarks>One read for the whole chain: a read per link would cost one per stored span between the batch
-    /// and the open span.</remarks>
+    /// and the open span. The spans the caller's history clamp hides are read too, here and around the batch: a fold
+    /// that could not see one would open again a suspension that ended, or open a second one for it. An update of one
+    /// writes nothing.</remarks>
     private async Task ReadGuardedSpansAsync(
         IReadOnlyList<PumpFold> folds, SpanState spans, CancellationToken ct)
     {
@@ -416,7 +418,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
             .Select(s => s.At)
             .Distinct()
             .ToList();
-        await PumpSuspensionFold.ReadSpansAsync(stateSpans, spans, keys, [.. ends], suspends, ct);
+        await PumpSuspensionFold.ReadSpansAsync(stateSpans, spans, keys, [.. ends], suspends, ct, pastClamp: true);
     }
 
     /// <summary>
@@ -432,7 +434,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
             .Where(id => !openers.ContainsKey(id)).Distinct().ToList();
         if (missing.Count > 0)
         {
-            foreach (var opener in await pumpSnapshots.GetByIdsAsync(missing, ct))
+            foreach (var opener in await pumpSnapshots.GetByIdsPastClampAsync(missing, ct))
                 openers[opener.Id] = opener;
         }
 
