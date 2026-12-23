@@ -649,16 +649,16 @@ public class CareLinkConnectorServiceTests
 
     private static CareLinkConnectorConfiguration DeviceEventsOnlyConfiguration(
         bool syncDeviceEvents = true, bool syncBoluses = false) => new()
-    {
-        Username = "user@example.com",
-        Server = "EU",
-        SyncGlucose = false,
-        SyncDeviceStatus = false,
-        SyncBoluses = syncBoluses,
-        SyncCarbIntake = false,
-        SyncTempBasals = false,
-        SyncDeviceEvents = syncDeviceEvents,
-    };
+        {
+            Username = "user@example.com",
+            Server = "EU",
+            SyncGlucose = false,
+            SyncDeviceStatus = false,
+            SyncBoluses = syncBoluses,
+            SyncCarbIntake = false,
+            SyncTempBasals = false,
+            SyncDeviceEvents = syncDeviceEvents,
+        };
 
     private static async Task<SyncResult> SyncAsync(
         IConnectorPublisher store, double? units, long uploadedAt,
@@ -1376,6 +1376,64 @@ public class CareLinkConnectorServiceTests
         logger.Warnings.Should().ContainSingle(w => w.Contains("pump time does not read"));
     }
 
+    private static string MonitorDataWithTempBasals(string? serverTime) => $$"""
+        {
+          {{(serverTime is null ? "" : $"\"currentServerTime\": {serverTime},")}}
+          "sMedicalDeviceTime": "2026-07-15T14:30:00",
+          "lastSG": { "sg": 120, "datetime": "2026-07-15T14:30:00", "kind": "SG" },
+          "markers": [
+            { "type": "AUTO_BASAL_DELIVERY", "dateTime": "2026-07-15T14:20:00", "id": 1, "bolusAmount": 0.1 },
+            { "type": "AUTO_BASAL_DELIVERY", "dateTime": "2026-07-15T14:25:00", "id": 2, "bolusAmount": 0.2 }
+          ]
+        }
+        """;
+
+    private static readonly string ServerTimeOfTempBasals =
+        new DateTimeOffset(2026, 7, 15, 4, 30, 0, TimeSpan.Zero).ToUnixTimeMilliseconds()
+            .ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>A zero is how some payloads say that they have no server time.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("0")]
+    public async Task SyncDataAsync_WithNoServerTime_DeletesNoTempBasalAndWarnsOnce(string? serverTime)
+    {
+        var (fixture, logger) = await SyncTempBasalsAsync(serverTime);
+
+        fixture.PublishedTempBasals.Should().HaveCount(2);
+        fixture.TempBasalReconciles.Should().Equal(false);
+        logger.Warnings.Should().ContainSingle().Which.Should().Contain("has no server time")
+            .And.NotContain("Sydney").And.NotContain("2026-07-15");
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WithServerTime_ReconcilesTempBasalsAndWarnsOfNothing()
+    {
+        var (fixture, logger) = await SyncTempBasalsAsync(ServerTimeOfTempBasals);
+
+        fixture.PublishedTempBasals.Should().HaveCount(2);
+        fixture.TempBasalReconciles.Should().Equal(true);
+        logger.Warnings.Should().BeEmpty();
+    }
+
+    private static async Task<(ServiceFixture Fixture, ListLogger<CareLinkConnectorService> Logger)> SyncTempBasalsAsync(
+        string? serverTime)
+    {
+        var config = GlucoseOnlyConfiguration();
+        config.SyncTempBasals = true;
+        var logger = new ListLogger<CareLinkConnectorService>();
+        var fixture = new ServiceFixture(
+            new CareLinkFakeHandler { MonitorDataJson = MonitorDataWithTempBasals(serverTime) },
+            config, withPublisher: true, logger: logger,
+            timezoneTimeline: TimelineService(SydneyTimeline()).Object);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.TempBasals] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        return (fixture, logger);
+    }
+
     private static void AssertNothingStored(ServiceFixture fixture)
     {
         fixture.PublishedGlucose.Should().BeEmpty();
@@ -1425,6 +1483,10 @@ public class CareLinkConnectorServiceTests
         internal List<Nocturne.Core.Models.DeviceStatus> PublishedDeviceStatuses { get; } = [];
         internal List<Bolus> PublishedBoluses { get; } = [];
         internal List<SystemEvent> PublishedSystemEvents { get; } = [];
+        internal List<TempBasal> PublishedTempBasals { get; } = [];
+
+        /// <summary>Whether each publish of temp basals deletes the stored ones its batch lacks.</summary>
+        internal List<bool> TempBasalReconciles { get; } = [];
 
         internal ServiceFixture(
             CareLinkFakeHandler handler,
@@ -1494,6 +1556,19 @@ public class CareLinkConnectorServiceTests
                         It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                     .Callback<IEnumerable<Bolus>, string, WriteOrigin, CancellationToken>(
                         (batch, _, _, _) => PublishedBoluses.AddRange(batch))
+                    .ReturnsAsync(true);
+                treatments
+                    .Setup(p => p.PublishTempBasalsAsync(
+                        It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(),
+                        It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(),
+                        It.IsAny<IReadOnlySet<string>?>(), It.IsAny<bool>(), It.IsAny<Func<string, SourcePosition?>?>()))
+                    .Callback<IEnumerable<TempBasal>, string, WriteOrigin, CancellationToken,
+                        IReadOnlySet<string>?, bool, Func<string, SourcePosition?>?>(
+                        (batch, _, _, _, _, reconcile, _) =>
+                        {
+                            PublishedTempBasals.AddRange(batch);
+                            TempBasalReconciles.Add(reconcile);
+                        })
                     .ReturnsAsync(true);
 
                 var metadata = new Mock<IMetadataPublisher>();
