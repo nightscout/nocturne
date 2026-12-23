@@ -9,6 +9,7 @@ import {
   type GoalRecordEntry,
   type GoalView,
 } from "@nocturne/api-client";
+import type { PinHead } from "@nocturne/charts/core";
 import { formatCalendarDate } from "#lib/components/calendar/calendar-date.js";
 import { scopeLabels } from "#lib/constants/scope-labels.svelte.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -358,6 +359,12 @@ export function isJudged(goal: Pick<PinnedGoal, "state" | "progress">): boolean 
     goal.state === GoalState.Active &&
     (outcome === GoalOutcome.Met || outcome === GoalOutcome.NotMet)
   );
+}
+
+/** A goal's pin head: filled when met, hollow when not met, dashed where the page states neither. */
+export function pinHead(goal: Pick<PinnedGoal, "state" | "progress">): PinHead {
+  if (!isJudged(goal)) return "dashed";
+  return goal.progress?.met ? "filled" : "hollow";
 }
 
 /** A member as a line names them: the reader as "You". */
