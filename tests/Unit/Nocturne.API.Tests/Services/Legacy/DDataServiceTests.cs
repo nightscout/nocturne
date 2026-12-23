@@ -585,6 +585,16 @@ public class DDataServiceTests
     }
 
     [Fact]
+    public void ATempBasalCancelledInItsLastPartOfAMinute_EndsThere()
+    {
+        var temp = new Treatment { EventType = "Temp Basal", Mills = 1_780_000_000_000, Duration = 4, DurationInMilliseconds = 271_500 };
+
+        _ddataService.ProcessDurations([temp, new Treatment { Mills = temp.Mills + 250_000, Duration = 0 }], false);
+
+        Assert.Equal(250_000, temp.LengthInMilliseconds);
+    }
+
+    [Fact]
     public void ProcessDurations_CutsTemporaryTargetsAsTheStoredSpansAreRead()
     {
         const long start = 1_780_000_000_000;
