@@ -1321,8 +1321,8 @@ describe("EntryEditDialog saves", () => {
 
         await close();
 
+        await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
         await vi.waitFor(() => expect(refreshAll).toHaveBeenCalledOnce());
-        expect(onClose).toHaveBeenCalledOnce();
       });
 
       it("runs once when the parent closes the dialog", async () => {

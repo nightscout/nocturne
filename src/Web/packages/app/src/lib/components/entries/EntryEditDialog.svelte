@@ -166,7 +166,7 @@
   let saveError = $state<string | null>(null);
   let isSaving = $state(false);
   let isDeleting = $state(false);
-  const busy = $derived(isSaving || isDeleting);
+  const busy = () => isSaving || isDeleting;
 
   let isEditing = $derived(entry != null);
   let sourceDisplayName = $derived(
@@ -658,7 +658,7 @@
   // refresh that cannot reach the server makes SvelteKit reload the page or show its error page,
   // which in an open dialog would lose the sections not saved yet.
   $effect(() => {
-    if (open || busy || !wroteRecord) return;
+    if (open || busy() || !wroteRecord) return;
     wroteRecord = false;
     void refreshPage();
   });
@@ -684,7 +684,7 @@
    * one.
    */
   function setOpen(next: boolean) {
-    if (busy) return;
+    if (busy()) return;
     open = next;
     if (next) return;
     onClose();
@@ -744,7 +744,7 @@
   }
 
   async function handleDelete() {
-    if (busy) return;
+    if (busy()) return;
     isDeleting = true;
     let error: string | null;
     try {
@@ -989,7 +989,7 @@
 
   <div class="space-y-4">
     <!-- A change made during a save would not be in it. The forms that are sent are outside. -->
-    <div class="space-y-4" inert={busy}>
+    <div class="space-y-4" inert={busy()}>
       <!-- Shared Timestamp -->
       <div class="space-y-1.5">
         <Label for="entry-timestamp">Date & time</Label>
@@ -1127,7 +1127,7 @@
           type="button"
           variant="destructive"
           onclick={handleDelete}
-          disabled={busy}
+          disabled={busy()}
           class="mr-auto"
         >
           {#if isDeleting}
@@ -1139,13 +1139,13 @@
           {/if}
         </Button>
       {/if}
-      <Button type="button" variant="outline" onclick={() => setOpen(false)} disabled={busy}>
+      <Button type="button" variant="outline" onclick={() => setOpen(false)} disabled={busy()}>
         Cancel
       </Button>
       <Button
         type="button"
         onclick={handleSave}
-        disabled={busy || formsPending || nothingToSave || saveHeld}
+        disabled={busy() || formsPending || nothingToSave || saveHeld}
       >
         {#if isSaving || formsPending}
           <Loader2 class="mr-2 h-4 w-4 animate-spin" />
