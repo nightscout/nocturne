@@ -158,10 +158,11 @@ describe("MealBolusDialog", () => {
     await save.click();
 
     await vi.waitFor(() => expect(createBolus).toHaveBeenCalledTimes(3));
-    const [lost, again, next] = createBolus.mock.calls.map(([body]) => body.id);
+    const [lost, again, next] = createBolus.mock.calls.map(([body]) => body.recordId);
     expect(lost).toMatch(/^[0-9a-f-]{36}$/);
     expect(again).toBe(lost);
     expect(next).not.toBe(lost);
+    expect(createBolus.mock.calls.map(([body]) => body.isRepeat)).toEqual([false, true, false]);
   });
 
   it("posts an edited bolus under request, as the update schema takes it", async () => {

@@ -165,7 +165,14 @@ describe("EntryEditDialog saves", () => {
     const added = ["BG checks", "Notes", "Device events", "Long-acting injection"];
     const save = () => page.getByRole("button", { name: "Save", exact: true });
     const sentIds = (kind: string) =>
-      handlers[`${kind}.create`].mock.calls.map(([body]) => (body as { id: string }).id);
+      handlers[`${kind}.create`].mock.calls.map(
+        ([body]) => (body as { recordId: string }).recordId
+      );
+
+    const repeats = (kind: string) =>
+      handlers[`${kind}.create`].mock.calls.map(
+        ([body]) => (body as { isRepeat: boolean }).isRepeat
+      );
 
     async function fillEverySection() {
       for (const name of added) {
@@ -198,6 +205,7 @@ describe("EntryEditDialog saves", () => {
 
       const first = kinds.map((kind) => sentIds(kind)[0]);
       expect(kinds.map((kind) => sentIds(kind)[1])).toEqual(first);
+      for (const kind of kinds) expect(repeats(kind), kind).toEqual([false, true]);
       expect(new Set(first).size).toBe(kinds.length);
       for (const sent of first) expect(sent).toMatch(/^[0-9a-f-]{36}$/);
 
@@ -210,6 +218,7 @@ describe("EntryEditDialog saves", () => {
       await vi.waitFor(() => expect(sentIds("carbs")).toHaveLength(3));
       expect(sentIds("bolus")[2]).not.toBe(first[0]);
       expect(sentIds("carbs")[2]).not.toBe(first[1]);
+      expect(repeats("carbs")[2]).toBe(false);
     });
 
     it("keeps the id of a section that is removed and added again", async () => {
@@ -254,7 +263,9 @@ describe("EntryEditDialog saves", () => {
     await expect.element(page.getByLabelText("Carbs (g)")).not.toBeInTheDocument();
     await addCarbs(2);
 
-    const sent = handlers["carbs.create"].mock.calls.map(([body]) => (body as { id: string }).id);
+    const sent = handlers["carbs.create"].mock.calls.map(
+      ([body]) => (body as { recordId: string }).recordId
+    );
     handlers["carbs.create"].mockResolvedValue({ id: "saved" });
     expect(sent).toHaveLength(2);
     expect(sent[1]).not.toBe(sent[0]);

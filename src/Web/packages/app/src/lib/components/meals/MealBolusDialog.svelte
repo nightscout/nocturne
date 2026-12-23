@@ -34,6 +34,7 @@
   let editingBolus = $state<Bolus | null>(null);
   /** The id of the bolus being added, kept so that a save after a lost answer adds no second bolus. */
   let newBolusId = $state(randomUUID());
+  let newBolusAttempted = $state(false);
   let isSaving = $state(false);
   let deletingBolusId = $state<string | null>(null);
   const deletion = useToastSubmission("Failed to delete bolus");
@@ -112,6 +113,7 @@
       };
     } else {
       newBolusId = randomUUID();
+      newBolusAttempted = false;
       editForm = {
         insulin: null,
         bolusType: undefined,
@@ -164,6 +166,7 @@
     class="hidden"
     {...activeForm.enhance(async ({ submit }) => {
       const submitted = await saving.run(submit);
+      newBolusAttempted = true;
       if (submitted && activeForm.result) {
         realtimeStore?.noteTreatmentWrite();
         toast.success(editingBolus ? "Bolus updated" : "Bolus added");
@@ -203,7 +206,8 @@
         />
       {/if}
     {:else}
-      <input {...createBolusForm.fields.id.as("hidden", newBolusId)} />
+      <input {...createBolusForm.fields.recordId.as("hidden", newBolusId)} />
+      <input {...createBolusForm.fields.isRepeat.as("hidden", newBolusAttempted)} />
       <input
         {...createBolusForm.fields.timestamp.as(
           "hidden",

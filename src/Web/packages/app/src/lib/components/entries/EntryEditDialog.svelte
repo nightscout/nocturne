@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { isRecord } from "#lib/utils/type-guards.js";
   import { useSubmission, type Submission } from "#lib/forms/index.js";
   import type {
@@ -151,10 +152,21 @@
    * that one, not a second one.
    */
   let newRecordIds = $state(freshIds());
+  /** The sections a save was tried for, whose next create is a repeat. */
+  let attempted = $state<EntryCategoryId[]>([]);
   const entryId = $derived(entry?.data.id);
   $effect.pre(() => {
     void [open, entryId];
     newRecordIds = freshIds();
+    attempted = [];
+  });
+  // Marked when a save ends and not when it starts: its forms are read in between.
+  $effect(() => {
+    if (!isSaving) return;
+    const saving = untrack(() => activeSectionKeys);
+    return () => {
+      attempted = [...untrack(() => attempted), ...saving];
+    };
   });
 
   let mills = $state<number>(Date.now());
@@ -600,7 +612,8 @@
       <input {...bolusPayload.unabsorbed.as("hidden", sections.bolus.unabsorbed)} />
     {/if}
     {#if activeBolusForm === createBolusForm}
-      <input {...createBolusForm.fields.id.as("hidden", newRecordIds.bolus)} />
+      <input {...createBolusForm.fields.recordId.as("hidden", newRecordIds.bolus)} />
+      <input {...createBolusForm.fields.isRepeat.as("hidden", attempted.includes("bolus"))} />
     {/if}
   </form>
 {/if}
@@ -647,7 +660,8 @@
       <input {...carbsPayload.absorptionTime.as("hidden", sections.carbs.absorptionTime)} />
     {/if}
     {#if activeCarbsForm === createCarbIntakeForm}
-      <input {...createCarbIntakeForm.fields.id.as("hidden", newRecordIds.carbs)} />
+      <input {...createCarbIntakeForm.fields.recordId.as("hidden", newRecordIds.carbs)} />
+      <input {...createCarbIntakeForm.fields.isRepeat.as("hidden", attempted.includes("carbs"))} />
     {/if}
   </form>
 {/if}
@@ -680,7 +694,8 @@
     />
     <input {...bgCheckPayload.units.as("hidden", sections.bgCheck?.units ?? GlucoseUnit.MgDl)} />
     {#if activeBGCheckForm === createBGCheckForm}
-      <input {...createBGCheckForm.fields.id.as("hidden", newRecordIds.bgCheck)} />
+      <input {...createBGCheckForm.fields.recordId.as("hidden", newRecordIds.bgCheck)} />
+      <input {...createBGCheckForm.fields.isRepeat.as("hidden", attempted.includes("bgCheck"))} />
     {/if}
   </form>
 {/if}
@@ -707,7 +722,8 @@
     <input {...notePayload.text.as("hidden", sections.note?.text ?? "")} />
     <input {...notePayload.isAnnouncement.as("hidden", sections.note?.isAnnouncement ?? false)} />
     {#if activeNoteForm === createNoteForm}
-      <input {...createNoteForm.fields.id.as("hidden", newRecordIds.note)} />
+      <input {...createNoteForm.fields.recordId.as("hidden", newRecordIds.note)} />
+      <input {...createNoteForm.fields.isRepeat.as("hidden", attempted.includes("note"))} />
     {/if}
   </form>
 {/if}
@@ -741,7 +757,10 @@
       <input {...deviceEventPayload.notes.as("hidden", sections.deviceEvent.notes)} />
     {/if}
     {#if activeDeviceEventForm === createDeviceEventForm}
-      <input {...createDeviceEventForm.fields.id.as("hidden", newRecordIds.deviceEvent)} />
+      <input {...createDeviceEventForm.fields.recordId.as("hidden", newRecordIds.deviceEvent)} />
+      <input
+        {...createDeviceEventForm.fields.isRepeat.as("hidden", attempted.includes("deviceEvent"))}
+      />
     {/if}
   </form>
 {/if}
@@ -784,7 +803,15 @@
       <input {...basalInjectionPayload.notes.as("hidden", sections.basalInjection.notes)} />
     {/if}
     {#if activeBasalInjectionForm === createBasalInjectionForm}
-      <input {...createBasalInjectionForm.fields.id.as("hidden", newRecordIds.basalInjection)} />
+      <input
+        {...createBasalInjectionForm.fields.recordId.as("hidden", newRecordIds.basalInjection)}
+      />
+      <input
+        {...createBasalInjectionForm.fields.isRepeat.as(
+          "hidden",
+          attempted.includes("basalInjection")
+        )}
+      />
     {/if}
   </form>
 {/if}

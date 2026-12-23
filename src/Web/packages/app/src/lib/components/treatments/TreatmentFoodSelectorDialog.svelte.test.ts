@@ -84,10 +84,11 @@ describe("TreatmentFoodSelectorDialog", () => {
     await rerender({ open: true });
     await add();
 
-    const [first, second, reopened] = onSubmit.mock.calls.map(([request]) => request.id);
+    const [first, second, reopened] = onSubmit.mock.calls.map(([request]) => request.recordId);
     expect(first).toMatch(/^[0-9a-f-]{36}$/);
     expect(second).toBe(first);
     expect(reopened).not.toBe(first);
+    expect(onSubmit.mock.calls.map(([request]) => request.isRepeat)).toEqual([false, true, false]);
   });
 
   it("logs carbs without saving a food, with the search text as the note", async () => {
@@ -106,7 +107,7 @@ describe("TreatmentFoodSelectorDialog", () => {
 
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onSubmit.mock.calls[0][0]).toMatchObject({
-      id: expect.any(String),
+      recordId: expect.any(String),
       foodId: undefined,
       carbs: 40,
       note: "Birthday cake",

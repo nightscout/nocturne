@@ -176,6 +176,12 @@
   let isSubmitting = $state(false);
   /** The id of the entry being added, kept so that an add after a lost answer makes no second entry. */
   let entryId = randomUUID();
+  let attempted = false;
+  function nextAttempt() {
+    const attempt = { recordId: entryId, isRepeat: attempted };
+    attempted = true;
+    return attempt;
+  }
 
   // Derived: check if any field has been edited
   const hasEdits = $derived.by(() => {
@@ -199,6 +205,7 @@
   $effect(() => {
     if (!open) {
       entryId = randomUUID();
+      attempted = false;
       resetForm();
       return;
     }
@@ -322,7 +329,7 @@
 
   function buildFoodRequest(): CarbIntakeFoodRequest {
     const request: CarbIntakeFoodRequest = {
-      id: entryId,
+      ...nextAttempt(),
       timeOffsetMinutes,
       note: note.trim() || undefined,
       inputMode:
@@ -359,7 +366,7 @@
     }
 
     const request: CarbIntakeFoodRequest = {
-      id: entryId,
+      ...nextAttempt(),
       foodId: undefined,
       carbs: entryCarbs,
       timeOffsetMinutes,
