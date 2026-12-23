@@ -156,27 +156,34 @@ describe("timezone history page", () => {
     {
       outcome: RecorrectOutcomeKind.Resynced,
       unreadable: 1,
-      note: /Nocturne could not read 1 record\. If/,
+      text: "MyFitnessPal: re-imported. Nocturne could not read 1 record. If Nocturne already has a copy of it, the time of that copy did not change.",
     },
     {
       outcome: RecorrectOutcomeKind.CutShort,
       unreadable: 3,
-      note: /Nocturne could not read 3 records\. If/,
+      text: "MyFitnessPal: the re-import did not reach all the stored entries. It corrected only the entries changed most recently. Nocturne could not read 3 records. If Nocturne already has a copy of a record, the time of that copy did not change.",
     },
-    { outcome: RecorrectOutcomeKind.Resynced, unreadable: 0, note: undefined },
-    { outcome: RecorrectOutcomeKind.Failed, unreadable: 3, note: undefined },
+    {
+      outcome: RecorrectOutcomeKind.Resynced,
+      unreadable: 0,
+      text: "MyFitnessPal: re-imported.",
+    },
+    {
+      outcome: RecorrectOutcomeKind.Failed,
+      unreadable: 3,
+      text: "MyFitnessPal: re-import failed.",
+    },
   ])(
-    "says when $unreadable records could not be read ($outcome)",
-    async ({ outcome, unreadable, note }) => {
+    "says how many records could not be read ($outcome, $unreadable)",
+    async ({ outcome, unreadable, text }) => {
       state.connectors = [{ connectorId: "myfitnesspal", displayName: "MyFitnessPal" }];
       state.outcomes = [{ connectorId: "myfitnesspal", outcome, unreadable }];
       await render(Page);
       await page.getByRole("button", { name: "Re-import data" }).click();
       await page.getByRole("button", { name: "Re-import", exact: true }).click();
-      const line = page.getByRole("listitem").filter({ hasText: "MyFitnessPal:" });
-      await expect.element(line).toBeInTheDocument();
-      if (note) await expect.element(line).toHaveTextContent(note);
-      else await expect.element(line).not.toHaveTextContent(/could not read/);
+      await expect
+        .element(page.getByRole("listitem").filter({ hasText: "MyFitnessPal:" }))
+        .toHaveTextContent(text);
     }
   );
 

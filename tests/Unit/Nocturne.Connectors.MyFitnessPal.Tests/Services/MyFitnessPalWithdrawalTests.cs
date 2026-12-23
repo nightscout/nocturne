@@ -120,6 +120,16 @@ public class MyFitnessPalWithdrawalTests
         _withdrawn.Should().Equal("gone");
     }
 
+    [Fact]
+    public async Task An_entry_in_a_state_other_than_active_is_withdrawn_though_no_operation_says_it_was_deleted()
+    {
+        _pending.Add("gone");
+
+        await SyncAsync(MyFitnessPalDiary.Of(Entry("kept"), Entry("gone", deleted: true) with { SyncInfo = false }));
+
+        _withdrawn.Should().Equal("gone");
+    }
+
     /// <summary>The entry sat on the second page when the first was read, and was on the first by the time the second was.</summary>
     [Fact]
     public async Task An_entry_edited_while_the_diary_was_read_is_kept_and_one_that_is_gone_is_not()
