@@ -362,8 +362,7 @@
             {/if}
             {#if opt?.platform && lacksLink(ch, opt)}
               <div class="text-xs text-status-warning mt-0.5">
-                {platformName(opt.platform)} not linked. Nothing is delivered until it is
-                connected.
+                {platformName(opt.platform)} not linked. Nothing is delivered until it is connected.
               </div>
             {/if}
             {#if lacksMailService(ch.channelType)}
