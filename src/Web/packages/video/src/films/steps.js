@@ -14,7 +14,7 @@ export default {
       beats: [
         {
           chart: 10,
-          at: [0.292, 0.3],
+          at: [0.2931, 0.3],
           note: "Each row is one day. On Dec 13 you took 14,438 steps. The line is your glucose: it peaks at 204 mg/dL at 2 PM.",
         },
         { chart: 10, at: [0.3651, 0.85], note: "By 5:30 PM it falls to 66 mg/dL, below range." },

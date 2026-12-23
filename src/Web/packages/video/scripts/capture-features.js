@@ -149,12 +149,11 @@ for (const [name, { pages }] of Object.entries(features)) {
   for (const { route } of pages) {
     const path = route.replace(/\{(\w+)\}/g, (_, key) => params[key]);
     await recording.open(seeded.url, path, 180_000);
-    await scrollThrough(page, 20, 180_000);
+    await scrollThrough(page, 20);
   }
   // Back to the top, where the film starts, before acting.
   await page.mouse.wheel(0, -100_000);
   const acted = await performFilmActions(page, live(film), recording.setPhase);
-  await page.waitForTimeout(1000);
   await recording.stop();
   const { phases } = recording;
 

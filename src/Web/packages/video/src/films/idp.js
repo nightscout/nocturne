@@ -17,7 +17,7 @@ export default {
       focus: [1, 2],
       heading: "Your boluses",
       beats: [
-        { chart: 2, at: [0.27, 0.5], note: "Under your glucose pattern and basal rate, this chart shows how many boluses you give in each hour. Most come at 6am and at 1pm: about 0.6 a day in each of these hours." },
+        { chart: 2, at: [0.27, 0.5], note: "Under your glucose pattern and basal rate, this chart shows how many boluses you give in each hour. Most come at 6am, 10am and 1pm: about 0.6 a day in each of these hours." },
       ],
     },
     {

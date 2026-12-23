@@ -30,7 +30,7 @@ export default {
       beats: [
         { at: [0.5638, 0.82], note: "On Tuesday at 5:15pm you ate 84g of carbs for dinner." },
         { at: [0.5648, 0.76], note: "Then you gave a bolus of 8.5U." },
-        { at: [0.588, 0.54], note: "Your glucose went up to 200 mg/dL, at 7:10pm." },
+        { at: [0.587, 0.54], note: "Your glucose went up to 201 mg/dL, at 7:05pm." },
       ],
     },
   ],

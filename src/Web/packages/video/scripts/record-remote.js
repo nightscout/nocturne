@@ -4,11 +4,10 @@
  */
 import { parse, stringify } from "devalue";
 import { argKey } from "../src/replay/arg-key.js";
+import { isRemote, watchRemoteCalls } from "./remote-calls.js";
 
 /** Where a capture opens the app: no film shows it, and it asks for little. */
 const START = "/settings/appearance";
-
-const isRemote = (url) => url.pathname.startsWith("/_app/remote/");
 
 /**
  * Starts recording on `page`. `transform` rewrites each devalue-encoded result before it is kept.
@@ -58,6 +57,7 @@ export async function recordRemote(page, { label, transform = (encoded) => encod
     answers[fn][payload] = transform(stringify(data._));
     for (const [key, entry] of Object.entries(data.q ?? {})) keep(phases[current], key, entry);
   };
+  const calls = watchRemoteCalls(page);
   await page.route(isRemote, record);
   // From December to January the app announces the year in review over any page, once. No film shows it.
   const announcement = page.getByTestId("wrapped-announcement");
@@ -85,25 +85,31 @@ export async function recordRemote(page, { label, transform = (encoded) => encod
         link.remove();
       }, path);
       await page.waitForURL((url) => url.pathname === new URL(path, base).pathname, { timeout });
-      await page.waitForLoadState("networkidle", { timeout });
+      await calls.quiet();
     },
     setPhase(k) {
       phases[k] = { asked: {}, answers: {} };
       current = k;
     },
-    stop: () => page.unroute(isRemote, record),
+    /** Ends the recording once every call has been answered. */
+    async stop() {
+      await calls.quiet();
+      calls.stop();
+      await page.unroute(isRemote, record);
+    },
   };
 }
 
 /** Scrolls the app's own scroll container, as some cards load their data only once in view. */
-export async function scrollThrough(page, steps, timeout) {
+export async function scrollThrough(page, steps) {
   await page.mouse.move(900, 500);
   for (let step = 0; step < steps; step++) {
     await page.mouse.wheel(0, 700);
     await page.waitForTimeout(150);
   }
-  await page.waitForLoadState("networkidle", { timeout });
-  await page.waitForTimeout(1000);
+  const calls = watchRemoteCalls(page);
+  await calls.quiet();
+  calls.stop();
 }
 
 /**

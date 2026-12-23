@@ -17,7 +17,7 @@ export default {
       fill: 0.98,
       heading: "Wednesday's glucose",
       beats: [
-        { at: [0.311, 0.18], note: "Your glucose rises early in the morning. At 7:15am it is highest: 189 mg/dL." },
+        { at: [0.311, 0.18], note: "Your glucose rises early in the morning. At 7:15am it is 187 mg/dL, near the highest point of the day." },
       ],
     },
     {

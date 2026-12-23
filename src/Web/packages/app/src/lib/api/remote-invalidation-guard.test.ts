@@ -25,10 +25,10 @@ import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
  * `[RemoteCommand(Invalidates = ...)]`; this reads the refreshes the generator wrote from those
  * names and asks whether the app calls each query it refreshes.
  *
- * A generated query, command or form is also an endpoint of the web server, so one the app never calls
- * is surface that nobody uses. Its controller action drops `[RemoteQuery]`, `[RemoteCommand]` or
- * `[RemoteForm]`, which leaves the API endpoint and its client method in place, or `UNCALLED` names it
- * with the reason it stays.
+ * A generated query, command or form is also an endpoint of the web server, so one the app never
+ * calls is surface that nobody uses. Its controller action drops `[RemoteQuery]`, `[RemoteCommand]`
+ * or `[RemoteForm]`, which leaves the API endpoint and its client method in place, or `UNCALLED`
+ * names it with the reason it stays.
  *
  * - A call is a named or renamed import of the query from its generated module or from the generated
  *   barrel (`#lib/api/generated/index.js`, resolved by the barrel's own exports), a namespace
@@ -74,10 +74,8 @@ const UNCALLED: { reason: string; functions: string[] }[] = [
       "clockFaceAlerts.generated.remote#snoozeClockAlert",
       "clockFaceDatas.generated.remote#getClockFaceChart",
       "clockFaces.generated.remote#getGlucose",
-      "configurations.generated.remote#verifyCredentials",
       "connectedApps.generated.remote#list",
       "directGrants.generated.remote#list",
-      "googleHealths.generated.remote#completeGoogleHealth",
       "memberInvites.generated.remote#getEffectivePermissions",
       "membershipRequests.generated.remote#createRequest",
       "membershipRequests.generated.remote#getMyRequest",
@@ -115,6 +113,14 @@ const UNCALLED: { reason: string; functions: string[] }[] = [
       "tenants.generated.remote#removeMember",
       "tenants.generated.remote#removeOidcIdentity",
       "tenants.generated.remote#removePasskeyCredential",
+    ],
+  },
+  {
+    reason:
+      "the action handles the credentials of a data source, so its attribute edit waits for the same review",
+    functions: [
+      "configurations.generated.remote#verifyCredentials",
+      "googleHealths.generated.remote#completeGoogleHealth",
     ],
   },
   {
@@ -177,7 +183,9 @@ let cached: ReturnType<typeof readSources> | undefined;
 const sources = () => (cached ??= readSources());
 
 /** Each query a generated module refreshes after a write, with the commands that refresh it. */
-function refreshedQueries(generated: Source[]): Map<string, { query: RemoteFunction; by: string[] }> {
+function refreshedQueries(
+  generated: Source[]
+): Map<string, { query: RemoteFunction; by: string[] }> {
   const refreshed = new Map<string, { query: RemoteFunction; by: string[] }>();
 
   for (const { file, source } of generated) {
@@ -206,7 +214,8 @@ function refreshedQueries(generated: Source[]): Map<string, { query: RemoteFunct
       }
     }
 
-    const resolve = (local: string): RemoteFunction => imported.get(local) ?? { module, name: local };
+    const resolve = (local: string): RemoteFunction =>
+      imported.get(local) ?? { module, name: local };
 
     const visit = (node: ts.Node, command: string | undefined): void => {
       let current = command;
@@ -300,8 +309,8 @@ function generatedFunctions(generated: Source[]): RemoteFunction[] {
 }
 
 /**
- * The uncalled functions that `allowed` does not name, and the names in `allowed` that are stale: the
- * app calls the function, or no module generates it.
+ * The uncalled functions that `allowed` does not name, and the names in `allowed` that are stale:
+ * the app calls the function, or no module generates it.
  */
 function uncalledFunctions(
   input: { generated: Source[]; app: Source[] },
@@ -566,7 +575,10 @@ describe("functions the generator writes", () => {
   });
 
   it("pass uncalled when an entry names them", () => {
-    expect(uncalledFunctions({ generated, app: [] }, [LIST, CREATE])).toEqual({ unlisted: [], stale: [] });
+    expect(uncalledFunctions({ generated, app: [] }, [LIST, CREATE])).toEqual({
+      unlisted: [],
+      stale: [],
+    });
   });
 
   it("fail on an entry whose function gained a caller or is no longer generated", () => {
