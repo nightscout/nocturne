@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261223164344_AddSleepAndDeviceStatusUpstreamFingerprints")]
-    partial class AddSleepAndDeviceStatusUpstreamFingerprints
+    [Migration("20261223152400_AddOidcProviderSecretUnreadable")]
+    partial class AddOidcProviderSecretUnreadable
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -289,11 +289,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<string>("AcknowledgedApp")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)")
-                        .HasColumnName("acknowledged_app");
-
                     b.Property<DateTime?>("AcknowledgedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("acknowledged_at");
@@ -302,10 +297,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
                         .HasColumnName("acknowledged_by");
-
-                    b.Property<DateTime?>("AcknowledgementGivenAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("acknowledgement_given_at");
 
                     b.Property<Guid>("AlertRuleId")
                         .HasColumnType("uuid")
@@ -546,10 +537,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<bool>("IsTest")
                         .HasColumnType("boolean")
                         .HasColumnName("is_test");
-
-                    b.Property<string>("MetBy")
-                        .HasColumnType("jsonb")
-                        .HasColumnName("met_by");
 
                     b.Property<DateTime?>("ReceiptConfirmedAt")
                         .HasColumnType("timestamp with time zone")
@@ -4470,10 +4457,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("revoked_at");
 
-                    b.Property<Guid?>("RotatedFromId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("rotated_from_id");
-
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
@@ -4539,6 +4522,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<byte[]>("ClientSecretEncrypted")
                         .HasColumnType("bytea")
                         .HasColumnName("client_secret_encrypted");
+
+                    b.Property<bool>("ClientSecretUnreadable")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("client_secret_unreadable");
 
                     b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()
@@ -6254,11 +6243,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
-                    b.Property<string>("DataSource")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)")
-                        .HasColumnName("data_source");
-
                     b.Property<long?>("DeepSleepMs")
                         .HasColumnType("bigint")
                         .HasColumnName("deep_sleep_ms");
@@ -6370,10 +6354,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
-
-                    b.Property<string>("UpstreamFingerprint")
-                        .HasColumnType("text")
-                        .HasColumnName("upstream_fingerprint");
 
                     b.Property<string>("WriteBackSentFingerprint")
                         .HasColumnType("text")
@@ -9277,10 +9257,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("timestamp");
 
-                    b.Property<string>("UpstreamFingerprint")
-                        .HasColumnType("text")
-                        .HasColumnName("upstream_fingerprint");
-
                     b.Property<int?>("UtcOffset")
                         .HasColumnType("integer")
                         .HasColumnName("utc_offset");
@@ -9396,11 +9372,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
                         .HasColumnName("device");
-
-                    b.Property<string>("EditedFields")
-                        .IsConcurrencyToken()
-                        .HasColumnType("text")
-                        .HasColumnName("edited_fields");
 
                     b.Property<double>("Glucose")
                         .HasColumnType("double precision")
@@ -10048,11 +10019,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("double precision")
                         .HasColumnName("duration");
 
-                    b.Property<string>("EditedFields")
-                        .IsConcurrencyToken()
-                        .HasColumnType("text")
-                        .HasColumnName("edited_fields");
-
                     b.Property<double?>("ImmediateInsulin")
                         .HasColumnType("double precision")
                         .HasColumnName("immediate_insulin");
@@ -10400,11 +10366,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(256)")
                         .HasColumnName("device");
 
-                    b.Property<string>("EditedFields")
-                        .IsConcurrencyToken()
-                        .HasColumnType("text")
-                        .HasColumnName("edited_fields");
-
                     b.Property<double?>("FatGrams")
                         .HasColumnType("double precision")
                         .HasColumnName("fat_grams");
@@ -10747,11 +10708,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<Guid?>("DeviceId")
                         .HasColumnType("uuid")
                         .HasColumnName("device_id");
-
-                    b.Property<string>("EditedFields")
-                        .IsConcurrencyToken()
-                        .HasColumnType("text")
-                        .HasColumnName("edited_fields");
 
                     b.Property<string>("EventType")
                         .IsRequired()
@@ -11902,10 +11858,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("timestamp");
 
-                    b.Property<string>("UpstreamFingerprint")
-                        .HasColumnType("text")
-                        .HasColumnName("upstream_fingerprint");
-
                     b.Property<int?>("UtcOffset")
                         .HasColumnType("integer")
                         .HasColumnName("utc_offset");
@@ -12315,11 +12267,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<int?>("Noise")
                         .HasColumnType("integer")
                         .HasColumnName("noise");
-
-                    b.Property<string>("OutsideSensorRange")
-                        .HasMaxLength(16)
-                        .HasColumnType("character varying(16)")
-                        .HasColumnName("outside_sensor_range");
 
                     b.Property<Guid?>("PatientDeviceId")
                         .HasColumnType("uuid")
@@ -13422,10 +13369,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)")
                         .HasColumnName("type");
-
-                    b.Property<string>("UpstreamFingerprint")
-                        .HasColumnType("text")
-                        .HasColumnName("upstream_fingerprint");
 
                     b.Property<int?>("UtcOffset")
                         .HasColumnType("integer")

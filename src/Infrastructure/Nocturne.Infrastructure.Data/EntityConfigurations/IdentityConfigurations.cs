@@ -114,6 +114,7 @@ internal sealed class OidcProviderEntityConfiguration : IEntityTypeConfiguration
             .HasDatabaseName("ix_oidc_providers_is_enabled");
 
         entity.Property(e => e.ClaimMappingsJson).HasDefaultValue("{}");
+        entity.Property(e => e.ClientSecretUnreadable).HasDefaultValue(false);
         entity.Property(e => e.IsEnabled).HasDefaultValue(true);
         entity.Property(e => e.DisplayOrder).HasDefaultValue(0);
     }
