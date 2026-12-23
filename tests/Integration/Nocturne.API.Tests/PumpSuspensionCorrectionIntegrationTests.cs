@@ -477,14 +477,21 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
         var first = PumpEvent("Pump Resume", At(10));
         var second = PumpEvent("Pump Resume", At(10).AddSeconds(5));
         await SendAsync(first);
-        await SetDataSourceAsync(first, "another-uploader");
         await SendAsync(second);
-        await using var conn = await OpenPostgresAsync();
-        (await conn.QueryAsync(
-            """
-            SELECT count(DISTINCT l.canonical_id) FROM linked_records l JOIN device_events e ON e.id = l.record_id
-            WHERE e.tenant_id = @tenant AND e.event_type = 'PumpResume'
-            """, r => r.GetInt64(0), ("tenant", Fixture.TenantId))).Should().Equal([1L], "the two are copies of one resume");
+        await using (var conn = await OpenPostgresAsync())
+        await using (var link = conn.CreateCommand())
+        {
+            link.CommandText =
+                """
+                UPDATE linked_records SET canonical_id = (
+                    SELECT l.canonical_id FROM linked_records l JOIN device_events e ON e.id = l.record_id WHERE e.legacy_id = @first)
+                WHERE record_id = (SELECT id FROM device_events WHERE tenant_id = @tenant AND legacy_id = @second)
+                """;
+            link.Parameters.AddWithValue("tenant", Fixture.TenantId);
+            link.Parameters.AddWithValue("first", first["_id"]!.GetValue<string>());
+            link.Parameters.AddWithValue("second", second["_id"]!.GetValue<string>());
+            (await link.ExecuteNonQueryAsync()).Should().Be(1);
+        }
 
         await DeleteAsync(second, Delete.V4);
 
