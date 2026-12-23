@@ -617,7 +617,7 @@
             type="number"
             step={a1cUnits.current === "percent" ? "0.01" : "0.1"}
             bind:value={newLabValue}
-            placeholder={a1cUnits.current === "percent" ? "e.g. 6.54" : "e.g. 50.3"}
+            placeholder={a1cUnits.current === "percent" ? "For example, 6.54" : "For example, 50.3"}
           />
         </div>
         <div class="space-y-1.5">
@@ -627,7 +627,7 @@
             type="text"
             maxlength={500}
             bind:value={newLabNote}
-            placeholder="e.g. GP lab"
+            placeholder="For example, GP lab"
           />
         </div>
       </div>

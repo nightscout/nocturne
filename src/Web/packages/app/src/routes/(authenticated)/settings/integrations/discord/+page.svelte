@@ -216,7 +216,7 @@
                     id="label-{link.id}"
                     bind:value={editLabel}
                     pattern="[a-z0-9][a-z0-9\-]{'{ 0,62}'}[a-z0-9]?"
-                    placeholder="e.g. lily"
+                    placeholder="For example, lily"
                     required
                   />
                 </div>
@@ -225,7 +225,7 @@
                   <Input
                     id="displayName-{link.id}"
                     bind:value={editDisplayName}
-                    placeholder="e.g. Lily"
+                    placeholder="For example, Lily"
                     required
                   />
                 </div>

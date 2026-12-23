@@ -128,7 +128,7 @@
           bind:value={slug}
           required
           pattern={"[a-z0-9][a-z0-9\\-]{0,61}[a-z0-9]?"}
-          placeholder="e.g. myfamily"
+          placeholder="For example, myfamily"
         />
       </label>
       <Button type="submit" disabled={isSubmittingSlug}>

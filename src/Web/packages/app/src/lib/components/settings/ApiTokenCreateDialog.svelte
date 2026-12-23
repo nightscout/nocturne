@@ -169,7 +169,7 @@
           <Input
             id="token-label"
             type="text"
-            placeholder="e.g. xDrip uploader, Home Assistant"
+            placeholder="For example, xDrip uploader, Home Assistant"
             bind:value={label}
           />
         </div>

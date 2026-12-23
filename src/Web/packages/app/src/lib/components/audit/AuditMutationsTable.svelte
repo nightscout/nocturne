@@ -200,11 +200,12 @@
     },
     {
       id: "changedBy",
-      accessorFn: (row) => row.actorName ?? row.actorSubjectId ?? "system",
+      accessorFn: (row) => row.actorName ?? row.actorSubjectId ?? /* @wc-include */ "system",
       header: ({ column }) => renderSnippet(sortableHeaderSnippet, { column, label: "Changed by" }),
       cell: ({ row }) => {
         const r = row.original;
-        return r.actorName ?? truncateId(r.actorSubjectId ?? "system");
+        if (r.actorName != null) return r.actorName;
+        return r.actorSubjectId != null ? truncateId(r.actorSubjectId) : /* @wc-include */ "system";
       },
     },
     // Action column

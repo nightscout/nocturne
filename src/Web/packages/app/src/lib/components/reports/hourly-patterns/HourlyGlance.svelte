@@ -110,7 +110,7 @@
                 {@render hourRow(
                   hour,
                   percent(hour.inRange, 1),
-                  "in range",
+                  /* @wc-include */ "in range",
                   `${percent(hour.belowRange, 1)} below, ${percent(hour.aboveRange, 1)} above range`
                 )}
               {/each}
@@ -131,7 +131,7 @@
                 {@render hourRow(
                   hour,
                   percent(hour.inRange, 1),
-                  "in range",
+                  /* @wc-include */ "in range",
                   `${excursionText(hour)}: ${percent(hour.belowRange, 1)} below, ${percent(hour.aboveRange, 1)} above`
                 )}
               {/each}
@@ -154,7 +154,7 @@
                 {@render hourRow(
                   hour,
                   percent(hour.belowRange, 1),
-                  "below range",
+                  /* @wc-include */ "below range",
                   veryLow != null
                     ? `${percent(hour.timeInRange?.veryLow, 1)} under ${bgText(veryLow)} ${bgLabel()}`
                     : `${percent(hour.timeInRange?.veryLow, 1)} very low`

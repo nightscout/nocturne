@@ -608,7 +608,9 @@
           compared.value = parseNumber(e.currentTarget.value, compared.value ?? 0);
         }}
       />
-      <span class="text-xs text-muted-foreground">{tally === "percent" ? "%" : "readings"}</span>
+      <span class="text-xs text-muted-foreground"
+        >{tally === "percent" ? "%" : /* @wc-include */ "readings"}</span
+      >
     {/if}
     {@render windowNote()}
   {:else if node.type === "trend" && node.trend}
@@ -861,7 +863,9 @@
         if (!checked) payload.for_minutes = undefined;
       }}
     />
-    <span class="text-xs text-muted-foreground">{payload.is_active ? "active" : "inactive"}</span>
+    <span class="text-xs text-muted-foreground"
+      >{/* @wc-include */ payload.is_active ? "active" : "inactive"}</span
+    >
     {#if payload.is_active}
       <span class="text-xs text-muted-foreground">for at least</span>
       <Input
@@ -870,7 +874,7 @@
         min="1"
         size="sm"
         class="w-16 text-right tabular-nums"
-        placeholder="any"
+        placeholder={/* @wc-include */ "any"}
         value={payload.for_minutes ?? ""}
         oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
           const v = e.currentTarget.value;
@@ -921,7 +925,7 @@
       min="1"
       size="sm"
       class="w-16 text-right tabular-nums"
-      placeholder="any"
+      placeholder={/* @wc-include */ "any"}
       value={node.alert_state.for_minutes ?? ""}
       oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
         const v = e.currentTarget.value;
@@ -1029,7 +1033,7 @@
       min="1"
       size="sm"
       class="w-16 text-right tabular-nums"
-      placeholder="any"
+      placeholder={/* @wc-include */ "any"}
       disabled={!timed}
       value={node.sensor_state.for_minutes ?? ""}
       oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
@@ -1072,7 +1076,7 @@
       }}
     />
     <span class="text-xs text-muted-foreground"
-      >{node.pump_state.is_active ? "active" : "inactive"}</span
+      >{/* @wc-include */ node.pump_state.is_active ? "active" : "inactive"}</span
     >
     {#if node.pump_state.is_active}
       <span class="text-xs text-muted-foreground">for at least</span>
@@ -1082,7 +1086,7 @@
         min="1"
         size="sm"
         class="w-16 text-right tabular-nums"
-        placeholder="any"
+        placeholder={/* @wc-include */ "any"}
         value={node.pump_state.for_minutes ?? ""}
         oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
           if (!node.pump_state) return;
@@ -1115,7 +1119,7 @@
       aria-label="State"
       size="sm"
       class="w-28"
-      placeholder="any state"
+      placeholder={/* @wc-include */ "any state"}
       value={node.state_span_active.state ?? ""}
       oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
         if (!node.state_span_active) return;
@@ -1134,7 +1138,7 @@
       }}
     />
     <span class="text-xs text-muted-foreground"
-      >{node.state_span_active.is_active ? "active" : "inactive"}</span
+      >{/* @wc-include */ node.state_span_active.is_active ? "active" : "inactive"}</span
     >
     {#if node.state_span_active.is_active}
       <span class="text-xs text-muted-foreground">for at least</span>
@@ -1144,7 +1148,7 @@
         min="1"
         size="sm"
         class="w-16 text-right tabular-nums"
-        placeholder="any"
+        placeholder={/* @wc-include */ "any"}
         value={node.state_span_active.for_minutes ?? ""}
         oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
           if (!node.state_span_active) return;
@@ -1164,7 +1168,7 @@
       }}
     />
     <span class="text-xs text-muted-foreground"
-      >{node.sleep_session_active.is_active ? "active" : "inactive"}</span
+      >{/* @wc-include */ node.sleep_session_active.is_active ? "active" : "inactive"}</span
     >
   {:else if node.type === "tracker_age" && node.tracker_age}
     {@const selectedDef = trackerDefinitions.find(

@@ -64,14 +64,15 @@
   const invalid = $derived(wholeMinutes(shown.amount, shown.unit) === null);
 
   function unitLabel(unit: DurationUnit): string {
-    switch (unit) {
-      case "minutes":
-        return "minutes";
-      case "hours":
-        return "hours";
-      case "days":
-        return "days";
-    }
+    const labels: Record<DurationUnit, string> = {
+      // @wc-include
+      minutes: "minutes",
+      // @wc-include
+      hours: "hours",
+      // @wc-include
+      days: "days",
+    };
+    return labels[unit];
   }
 
   function enter(amount: string, unit: DurationUnit): void {
