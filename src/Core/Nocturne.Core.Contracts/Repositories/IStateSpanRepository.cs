@@ -104,11 +104,11 @@ public interface IStateSpanRepository
     /// <summary>
     /// Upserts <paramref name="stateSpans"/> by original id with one save, leaving the rows a save per span in
     /// input order would. A fold of a v1 or v3 upload writes over the row its original id names, whatever its
-    /// source or category, as Nightscout does, and so does a Nightscout pull,
-    /// except that a span a person moved to another category keeps it with its metadata. Any other connector's publish is weighed as
-    /// <see cref="UpsertStateSpanAsync"/> weighs it, a span held by another source answering
-    /// <see cref="StateSpanUpsert.HeldByAnotherSource"/>. A stored data exclusion is left as it is, and answers
-    /// <see cref="V4.Repositories.UpsertOutcome.Unchanged"/>, where the write would leave it with no end.
+    /// source or category, as Nightscout does, and so does a Nightscout pull, except that a span a person moved
+    /// to another category keeps it with its metadata. Any other connector's publish is weighed as <see
+    /// cref="UpsertStateSpanAsync"/> weighs it, a span held by another source answering <see
+    /// cref="StateSpanUpsert.HeldByAnotherSource"/>. A stored data exclusion is left as it is, and answers <see
+    /// cref="V4.Repositories.UpsertOutcome.Unchanged"/>, where the write would leave it with no end.
     /// </summary>
     /// <returns>Per input span, what the upsert did with it.</returns>
     Task<IReadOnlyList<StateSpanUpsert>> BulkUpsertAsync(
