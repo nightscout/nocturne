@@ -1,7 +1,8 @@
 name: Films
 
-# Bundles the report films and the feature films (src/Web/packages/video). A render needs a browser
-# and a running stack, so this only bundles, which is where an alias or an import breaks.
+# Bundles the report films and the feature films (src/Web/packages/video), where an alias or an import
+# breaks, and plays them in a browser from their recordings, where a page that changed breaks them.
+# It renders none.
 #
 # A workflow of its own, not a job of tests.yml, so that main builds the films only for a push that
 # touches them.
@@ -126,8 +127,10 @@ jobs:
         include:
           - films: report
             script: build
+            play: play
           - films: feature
             script: build:features
+            play: play:features
     steps:
       - uses: actions/checkout@v5
         if: needs.changes.outputs.video == 'true'
@@ -144,3 +147,11 @@ jobs:
         if: needs.changes.outputs.video == 'true'
         working-directory: src/Web
         run: pnpm --filter @nocturne/video run ${{ matrix.script }}
+      - uses: ./.github/actions/setup-playwright
+        if: needs.changes.outputs.video == 'true'
+        with:
+          working-directory: src/Web/packages/video
+      - name: Play the films
+        if: needs.changes.outputs.video == 'true'
+        working-directory: src/Web
+        run: pnpm --filter @nocturne/video run ${{ matrix.play }}

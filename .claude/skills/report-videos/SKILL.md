@@ -34,7 +34,7 @@ this skill decides everything specific to these films.
    shows the cursor on the thing its note names, the tooltip (if the chart has one) agrees with the
    note's figure, and no tooltip covers the card's own text. Adjust points and repeat until all beats
    pass; a single miss means another loop.
-4. **Check passes.** `pnpm run check` (or `node scripts/hyperframes.js check <report>`).
+4. **Check passes.** `pnpm run play <report>` (seconds; CI runs it), then `pnpm run check` (or `node scripts/hyperframes.js check <report>`).
 5. **Render verified.** `pnpm run render -- <report>`, then pull frames from the MP4 at the beat times
    with ffmpeg and look. Snapshots run one page in order; renders run parallel workers, and only the
    MP4 proves the film is deterministic.
@@ -56,7 +56,8 @@ Fixtures pin the data and the clock; re-capturing changes every report's figures
 
 1. Start the stack: `aspire start --isolated` in a worktree (ports are dynamic: read them with
    `aspire describe`).
-2. Seed a tenant with `sampleDataDays: 30` (see `/dev-tenant-api`; insulin delivery reads 30 days).
+2. Seed a tenant with `sampleDataDays: 120` (see `/dev-tenant-api`; site change impact reads 90 days,
+   and a comparison reads 30 days before the last 30).
 3. `pnpm run capture https://<slug>.nocturne.localhost:<gateway-port> [report...]`. Name the reports
    to capture; each fixture keeps its own capture time, so the others are untouched.
 4. Re-read the notes of every film whose fixture changed (steps 2–3 above), then re-render those.
@@ -71,6 +72,8 @@ Fixtures pin the data and the clock; re-capturing changes every report's figures
 | Chart shape eases in, highlight dots trail the tooltip, or a frame differs between workers | A `motion` tween or spring; turn it off in `Still.svelte`'s props or with a shim wrapper like `Highlight.svelte`. A sequential snapshot run can hide it: snapshot a beat on its own as well. |
 | Two periods or series show identical figures, or a chart shows another day's data after an action | The page calls one remote function with different arguments. Re-capture: the fixture then keeps every answer under `calls` with its argument under `args`, and replay answers by argument. A fixture with `calls` but no `args` predates that and answers by order. |
 | An action's result is missing, or the capture warns "not recorded" | The capture reads answers through a route once remote calls have been quiet for 800ms. A warning names a function that failed in the live app; fix that, then re-capture. |
+| "... is not a constructor", or empty charts | A module ran before the one it needs: `strictExecutionOrder` in `vite.base.js` prevents it. |
+| A click works in the capture and does nothing in the film | A `text` in the film is matched with its case, and the capture's is not. Copy the label as the app shows it. |
 | Element has zero height / unstyled | Tailwind never saw the class: `src/tour/report.css` `@source`s must cover the file using it. |
 | Page renders blank or "Error loading" | A remote function the page calls is missing from the fixture (`preview` names it): re-capture. A function only an unopened dialog or an unused overlay calls stays pending harmlessly. |
 | "… store not found" / missing context | The authenticated app shell normally provides it: give `src/tour/Host.svelte` an inert one, as it does the realtime store. |
