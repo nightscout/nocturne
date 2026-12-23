@@ -51,7 +51,7 @@ describe("CreateInviteCard", () => {
   });
 
   it("says what the built-in Follower role can see and do, beside its box", async () => {
-    render(CreateInviteCard, {
+    await render(CreateInviteCard, {
       roles: [
         ...administratorRoles,
         {

@@ -185,7 +185,7 @@ describe("sharing guided page", () => {
           permissions,
         },
       ];
-      render(SharingPage);
+      await render(SharingPage);
       await card("family").click();
 
       const invite = flow("family");
