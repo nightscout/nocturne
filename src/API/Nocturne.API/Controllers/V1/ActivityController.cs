@@ -7,6 +7,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
 using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.V4;
@@ -179,6 +180,7 @@ public class ActivityController : ControllerBase
     /// storage, so a batch needs every scope its records need. The PUT actions follow the same rule.
     /// </remarks>
     [HttpPost]
+    [AcceptsFormBody]
     [Authorize]
     [RequireScope(
         Scope.TreatmentsReadWrite,
@@ -200,10 +202,13 @@ public class ActivityController : ControllerBase
                 return BadRequest(new { error = "Activity data is required" });
 
             var activityList = activities is JsonElement body
-                ? NightscoutJsonBody.ReadObjects<Activity>(body)
+                ? NightscoutUploadBody.ReadObjects<Activity>(body)
                 : null;
             if (activityList is null)
                 return BadRequest(new { error = "Invalid activity data format" });
+
+            if (LegacyDocumentId.RefusalOf((JsonElement)activities) is { } malformedId)
+                return malformedId;
 
             if (activityList.Count == 0)
                 return activities is JsonElement sent && NightscoutJsonBody.IsEmptyUpload(sent)
@@ -238,6 +243,7 @@ public class ActivityController : ControllerBase
     /// </summary>
     /// <remarks>Nightscout's save takes one document, so an array is refused.</remarks>
     [HttpPut]
+    [AcceptsFormBody]
     [Authorize]
     [RequireScope(
         Scope.TreatmentsReadWrite,
@@ -259,7 +265,7 @@ public class ActivityController : ControllerBase
         Activity toSave;
         try
         {
-            toSave = NightscoutJsonBody.ReadObject<Activity>(activity)!;
+            toSave = NightscoutUploadBody.ReadObject<Activity>(activity)!;
         }
         catch (JsonException ex)
         {
@@ -274,6 +280,7 @@ public class ActivityController : ControllerBase
     /// Save an activity by ID, inserting it when the ID is not already stored
     /// </summary>
     [HttpPut("{id}")]
+    [AcceptsFormBody]
     [Authorize]
     [RequireScope(
         Scope.TreatmentsReadWrite,
@@ -334,7 +341,13 @@ public class ActivityController : ControllerBase
         var hasId = !string.IsNullOrWhiteSpace(activity.Id);
         var toCheck = new List<Activity> { activity };
         if (hasId)
+        {
             toCheck.AddRange(await _activityService.GetStoredActivitiesAsync(activity.Id!, cancellationToken));
+            // One stored under an id of another shape, as a connector gives, stays editable.
+            if (toCheck.Count == 1 && !LegacyDocumentId.IsValid(activity.Id))
+                return LegacyDocumentId.Refusal(activity.Id!);
+        }
+
         var missingScope = ActivityWriteScopeGuard.FindMissingScope(
             toCheck, _activityDecomposer, HttpContext.GetGrantedScopes());
         if (missingScope is not null)

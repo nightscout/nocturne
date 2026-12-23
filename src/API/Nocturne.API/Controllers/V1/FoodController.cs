@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
 using Nocturne.API.Helpers;
 using Nocturne.API.Authorization;
 using Nocturne.Core.Contracts.Legacy;
@@ -206,6 +207,7 @@ public class FoodController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Created food records with assigned IDs</returns>
     [HttpPost]
+    [AcceptsFormBody]
     [Authorize]
     [RequireScope(Scope.FoodReadWrite)]
     [NightscoutEndpoint("/api/v1/food")]
@@ -286,6 +288,7 @@ public class FoodController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Updated food record</returns>
     [HttpPut("{id}")]
+    [AcceptsFormBody]
     [Authorize]
     [RequireScope(Scope.FoodReadWrite)]
     [NightscoutEndpoint("/api/v1/food/:id")]
@@ -356,6 +359,7 @@ public class FoodController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Updated food record</returns>
     [HttpPut]
+    [AcceptsFormBody]
     [Authorize]
     [RequireScope(Scope.FoodReadWrite)]
     [NightscoutEndpoint("/api/v1/food")]

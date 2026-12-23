@@ -5,6 +5,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
 using Nocturne.API.Helpers;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Services.Legacy;
@@ -131,6 +132,7 @@ public class DeviceStatusController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Created device status entries with assigned IDs</returns>
     [HttpPost]
+    [AcceptsFormBody]
     [Authorize]
     [RequireScope(Scope.DevicesReadWrite)]
     [NightscoutEndpoint("/api/v1/devicestatus")]
@@ -144,12 +146,15 @@ public class DeviceStatusController : ControllerBase
     {
         try
         {
-            var deviceStatusEntries = NightscoutJsonBody.ReadObjects<DeviceStatus>(body);
+            var deviceStatusEntries = NightscoutUploadBody.ReadObjects<DeviceStatus>(body);
             if (deviceStatusEntries is null)
             {
                 _logger.LogWarning("Invalid JSON format for device status");
                 return BadRequest("Invalid JSON format. Expected object or array of device status entries.");
             }
+
+            if (LegacyDocumentId.RefusalOf(body) is { } malformedId)
+                return malformedId;
 
             if (deviceStatusEntries.Count == 0)
             {
