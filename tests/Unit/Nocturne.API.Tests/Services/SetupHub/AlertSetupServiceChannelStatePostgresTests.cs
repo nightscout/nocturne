@@ -106,7 +106,8 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
             PlatformUserId = telegramId,
             TenantId = tenant,
             NocturneUserId = member,
-            Label = "site",
+            // Unique for each account across tenants, and the tests share one database.
+            Label = tenant.ToString("N"),
         });
         await db.SaveChangesAsync();
     }
