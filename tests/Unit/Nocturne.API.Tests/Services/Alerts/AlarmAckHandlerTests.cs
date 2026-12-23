@@ -143,6 +143,17 @@ public class AlarmAckHandlerTests
     }
 
     [Fact]
+    public async Task An_ack_refused_for_an_alarm_someone_acknowledged_reports_nothing_sounding()
+    {
+        var quiet = await _tenant.SeedAsync(snoozeCount: 3, acknowledged: true);
+
+        var result = await CreateHandler().AckAsync(2, quiet.ExcursionId.ToString(), 60_000, actingFor: null, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.StillSounds.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task An_ack_for_an_excursion_of_another_tenant_finds_nothing()
     {
         var foreign = await _tenant.SeedAsync(tenantId: Guid.Parse("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"));

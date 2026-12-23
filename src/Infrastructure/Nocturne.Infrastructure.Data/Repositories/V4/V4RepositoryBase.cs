@@ -148,8 +148,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// <c>promoted</c> holds the copies a delete promoted in place of <c>deleted</c>
     /// (<see cref="RaiseLiveDeleteAsync"/>).
     /// <c>reannounced</c> says <c>created</c> and <c>updated</c> are rows reads show again or under another
-    /// identity, whose values no one changed (<see cref="RecordTypeChange.Reannounced"/>): the upstream a <see cref="NightscoutPull"/> took one from still
-    /// holds it, so its entry is announced as that pull.
+    /// identity, whose values no one changed (<see cref="RecordTypeChange.Reannounced"/>): the upstream a
+    /// <see cref="NightscoutPull"/> took one from still holds it, so its entry is announced as that pull.
     /// <c>hidden</c> holds <see cref="RecordTypeChange.Hidden"/>, <c>joined</c> <see cref="RecordTypeChange.Joined"/>,
     /// <c>deletedCopies</c> <see cref="RecordTypeChange.DeletedCopies"/>.
     /// </summary>

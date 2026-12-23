@@ -298,6 +298,22 @@ describe('SocketIOServer re-admission of a socket admitted on its own credential
     expect(socket.disconnect).toHaveBeenCalledWith(true);
   });
 
+  it('takes an /alarm socket off the announcements once its credential reads no treatments', async () => {
+    const holding = (categories: string[]) => admission({ tenantRelay: true, historyClamped: false, categories });
+    const fetchMock = vi.fn().mockResolvedValue(holding(['treatments']));
+    vi.stubGlobal('fetch', fetchMock);
+    const server = makeServer();
+    const socket = admittedSocket();
+    await server.handleAlarmSubscribe(socket as never, { accessToken: 'aaps' });
+    expect(socket.join).toHaveBeenLastCalledWith('alarm:rhys:treatments');
+
+    fetchMock.mockResolvedValue(holding([]));
+    await server.readmit(socket as never);
+
+    expect(socket.leave).toHaveBeenLastCalledWith('alarm:rhys:treatments');
+    expect(socket.disconnect).not.toHaveBeenCalled();
+  });
+
   it('follows the right to silence alarms across re-checks of an /alarm socket', async () => {
     const fetchMock = vi.fn().mockResolvedValue(admission({ tenantRelay: true, mayAck: false }));
     vi.stubGlobal('fetch', fetchMock);

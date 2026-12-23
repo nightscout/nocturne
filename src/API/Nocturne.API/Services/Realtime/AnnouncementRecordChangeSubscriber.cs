@@ -7,7 +7,7 @@ using Nocturne.Core.Models.V4;
 namespace Nocturne.API.Services.Realtime;
 
 /// <summary>
-/// Sends an announcement note as the Nightscout <c>announcement</c> alarm clients show, once, when a
+/// Sends an announcement note to alarm clients as Nightscout's <c>announcement</c>, once, when a
 /// <see cref="WriteOrigin.Live"/> write first stores it and it is recent. An edit, a restore, or a copy of a
 /// note already stored sends nothing.
 /// </summary>
@@ -44,7 +44,7 @@ internal sealed class AnnouncementRecordChangeSubscriber(ISignalRBroadcastServic
                              && note.Timestamp <= DeviceClockSkew.LatestCredible(now)
                              && !EnteredByLoop(note))
                          .OrderBy(note => note.Timestamp))
-                await broadcast.BroadcastAnnouncementAsync(ToNotify(note));
+                await broadcast.BroadcastTreatmentAnnouncementAsync(ToNotify(note));
         }
     }
 

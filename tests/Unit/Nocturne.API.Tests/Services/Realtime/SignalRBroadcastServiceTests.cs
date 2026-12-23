@@ -410,6 +410,19 @@ public class SignalRBroadcastServiceTests
     }
 
     [Fact]
+    public async Task A_treatment_announcement_goes_only_to_the_subscribers_that_may_read_treatments()
+    {
+        var announcement = new NotificationBase { Title = "Announcement", IsAnnouncement = true };
+
+        await _service.BroadcastTreatmentAnnouncementAsync(announcement);
+
+        _mockAlarmClients.Verify(x => x.Group("00000000-0000-0000-0000-000000000001:treatment-announcements"), Times.Once);
+        _mockAlarmClients.VerifyNoOtherCalls();
+        _mockAlarmGroupProxy.Verify(
+            x => x.SendCoreAsync("treatment_announcement", It.Is<object[]>(args => args[0] == announcement), default), Times.Once);
+    }
+
+    [Fact]
     [Parity]
     public async Task BroadcastAnnouncementAsync_ShouldSendToAlarmSubscribers()
     {

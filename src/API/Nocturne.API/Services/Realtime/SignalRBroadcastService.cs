@@ -43,6 +43,13 @@ public interface ISignalRBroadcastService
     Task BroadcastAnnouncementAsync(NotificationBase announcement);
 
     /// <summary>
+    /// Broadcast an announcement someone wrote as a treatment, to the alarm subscribers of
+    /// <see cref="RealtimeGroups.TreatmentAnnouncements"/>. Its own event, so the bridge can apply the same
+    /// limit to its Socket.IO <c>/alarm</c> clients, which hear it as Nightscout's <c>announcement</c>.
+    /// </summary>
+    Task BroadcastTreatmentAnnouncementAsync(NotificationBase announcement);
+
+    /// <summary>
     /// Broadcast alarm to alarm subscribers (replaces socket.io 'alarm' event)
     /// </summary>
     Task BroadcastAlarmAsync(NotificationBase alarm);
@@ -330,6 +337,14 @@ public class SignalRBroadcastService : ISignalRBroadcastService
                 .Clients.Group(TenantGroup("alarm-subscribers"))
                 .SendCoreAsync("announcement", new[] { announcement });
         }, "Error broadcasting announcement");
+
+    /// <inheritdoc />
+    public Task BroadcastTreatmentAnnouncementAsync(NotificationBase announcement) =>
+        IsolatedAsync(
+            () => _alarmHubContext
+                .Clients.Group(TenantGroup(RealtimeGroups.TreatmentAnnouncements))
+                .SendCoreAsync("treatment_announcement", new[] { announcement }),
+            "Error broadcasting treatment announcement");
 
     /// <inheritdoc />
     public Task BroadcastAlarmAsync(NotificationBase alarm) =>

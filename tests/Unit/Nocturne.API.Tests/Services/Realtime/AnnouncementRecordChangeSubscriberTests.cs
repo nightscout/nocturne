@@ -26,7 +26,7 @@ public sealed class AnnouncementRecordChangeSubscriberTests : IDisposable
 
     public AnnouncementRecordChangeSubscriberTests()
     {
-        _broadcast.Setup(b => b.BroadcastAnnouncementAsync(It.IsAny<NotificationBase>()))
+        _broadcast.Setup(b => b.BroadcastTreatmentAnnouncementAsync(It.IsAny<NotificationBase>()))
             .Callback<NotificationBase>(_sent.Add).Returns(Task.CompletedTask);
         var contexts = _db.CreateContext(TenantId).AsFactory();
         _notes = new NoteRepository(

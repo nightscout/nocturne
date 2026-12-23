@@ -83,7 +83,7 @@ internal sealed class AlarmAckHandler(
         return refused.Count == 0
             ? legacy
             : Response(success: false, stillSounds: true,
-                $"Still sounding: {string.Join("; ", refused.Select(r => Refusal(r.ExcursionId, r.Result)))}");
+                $"Still sounding: {string.Join("; ", refused.Select(id => Refusal(id, SnoozeResult.LimitReached)))}");
     }
 
     private async Task<NotificationAckResponse> AckExcursionAsync(
@@ -103,22 +103,22 @@ internal sealed class AlarmAckHandler(
         return result == SnoozeResult.Snoozed
             ? Response(success: true, stillSounds: false,
                 $"Snoozed excursion {excursionId} for {SilenceMinutes(silenceTimeMs)} minutes")
-            : Response(success: false, stillSounds: result == SnoozeResult.LimitReached, Refusal(excursionId, result));
+            : Response(success: false, stillSounds: sounding is not null && result == SnoozeResult.LimitReached,
+                Refusal(excursionId, result));
     }
 
     /// <summary>
     /// Snoozes every sounding engine alarm of <paramref name="level"/> or lower, and returns those that
     /// refused it and still sound. One that ended meanwhile is not among them.
     /// </summary>
-    private async Task<List<(Guid ExcursionId, SnoozeResult Result)>> SnoozeSoundingAsync(
+    private async Task<List<Guid>> SnoozeSoundingAsync(
         int level, int silenceTimeMs, AlertActor? actingFor, CancellationToken ct)
     {
-        var refused = new List<(Guid, SnoozeResult)>();
+        var refused = new List<Guid>();
         foreach (var alarm in (await engineAlarms.SoundingAsync(ct)).Where(s => s.Level <= level))
         {
-            var result = await SnoozeAsync(alarm.ExcursionId, silenceTimeMs, actingFor, ct);
-            if (result == SnoozeResult.LimitReached)
-                refused.Add((alarm.ExcursionId, result));
+            if (await SnoozeAsync(alarm.ExcursionId, silenceTimeMs, actingFor, ct) == SnoozeResult.LimitReached)
+                refused.Add(alarm.ExcursionId);
         }
         return refused;
     }
