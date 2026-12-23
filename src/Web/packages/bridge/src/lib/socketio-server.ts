@@ -110,8 +110,18 @@ type Readmission =
   | { kind: 'ticket' }
   | { kind: 'overview' }
   | { kind: 'credential'; apiSecret?: string; token?: string }
-  | { kind: 'storage'; accessToken: string; collections: string[]; unanswered: string[] }
-  | { kind: 'alarm'; accessToken: string };
+  | { kind: 'storage'; collections: Map<string, StorageSubscription> }
+  | { kind: 'alarm'; credential: ClientCredential };
+
+/**
+ * One collection a `/storage` socket subscribed to, with the token that subscribed it: a socket may
+ * subscribe again, for more collections or with a fresh token. `joined` is false while the API has not
+ * yet answered for the collection.
+ */
+interface StorageSubscription {
+  readonly accessToken: string;
+  readonly joined: boolean;
+}
 
 /**
  * How often a socket admitted on its own credential is re-checked, matching the
@@ -341,6 +351,40 @@ export interface AlarmAckSubscriber {
 
 function ackSubscriberOf(grant: RealtimeGrant): AlarmAckSubscriber {
   return { subjectId: grant.subjectId, grantId: grant.grantId };
+}
+
+/** How soon a `/storage` socket is re-checked: sooner while the API owes an answer for a collection. */
+function storageRecheckDelay(collections: Map<string, StorageSubscription>): number {
+  return [...collections.values()].every((subscription) => subscription.joined)
+    ? ADMISSION_RECHECK_INTERVAL_MS
+    : UNANSWERED_COLLECTION_RETRY_MS;
+}
+
+/** The tenant a v3-namespace socket subscribes to, on its first subscribe or a later one. */
+function subscribingTenant(socket: BridgeSocket): string | undefined {
+  return socket.data.tenantSlug ?? socket.data.pendingTenantSlug;
+}
+
+/** What a v3 socket is told when it presents no credential, or one the API does not know. */
+const BAD_ACCESS_TOKEN = 'Missing or bad accessToken';
+
+/**
+ * The credentials an `/alarm` subscribe presents, in the order Nightscout tries them: a native client's
+ * `accessToken` alone, else a web client's API secret, its JWT, and its secret as an access token.
+ */
+function alarmCredentials(payload: unknown): ClientCredential[] {
+  const accessToken = stringField(payload, 'accessToken');
+  if (accessToken) return [{ accessToken }];
+
+  const secret = stringField(payload, 'secret');
+  const jwtToken = stringField(payload, 'jwtToken');
+  // NIGHTSCOUT-COMPAT: a client without a stored secret may send the text `null`.
+  const apiSecret = secret === 'null' ? undefined : secret;
+  return [
+    ...(apiSecret ? [{ apiSecret }] : []),
+    ...(jwtToken ? [{ accessToken: jwtToken }] : []),
+    ...(apiSecret ? [{ token: apiSecret }] : []),
+  ];
 }
 
 /** Room a `/alarm` socket joins for a tenant. */
@@ -783,28 +827,37 @@ class SocketIOServer {
         return ADMISSION_RECHECK_INTERVAL_MS;
       }
       case 'storage': {
-        const [joined, waiting] = await Promise.all([
-          this.probeCollections(readmission.accessToken, tenantSlug, readmission.collections),
-          this.probeCollections(readmission.accessToken, tenantSlug, readmission.unanswered),
-        ]);
-        for (const collection of joined.refused) socket.leave(storageRoom(tenantSlug, collection));
-        for (const collection of waiting.granted) socket.join(storageRoom(tenantSlug, collection));
-        if (waiting.granted.length > 0) this.onTenantAdmitted(tenantSlug);
+        const { collections } = readmission;
+        const checked = [...collections];
+        const answers = await Promise.all(checked.map(([collection, { accessToken }]) =>
+          this.probeAccessToken(accessToken, tenantSlug, COLLECTION_READ_ENDPOINT[collection])));
+        let joined = false;
+        checked.forEach(([collection, subscription], i) => {
+          // A subscribe that landed meanwhile holds this collection on its own answer.
+          if (collections.get(collection) !== subscription) return;
+          const answer = answers[i];
+          if (answer === 'granted' && !subscription.joined) {
+            socket.join(storageRoom(tenantSlug, collection));
+            collections.set(collection, { ...subscription, joined: true });
+            joined = true;
+          } else if (answer !== 'granted' && answer !== UNANSWERED) {
+            if (subscription.joined) socket.leave(storageRoom(tenantSlug, collection));
+            collections.delete(collection);
+          }
+        });
+        if (joined) this.onTenantAdmitted(tenantSlug);
 
-        const collections = readmission.collections.filter((c) => !joined.refused.includes(c))
-          .concat(waiting.granted);
-        const unanswered = waiting.unanswered;
-        if (collections.length === 0 && unanswered.length === 0) {
+        if (collections.size === 0) {
           logger.warn(`/storage client ${socket.id} lost every collection for tenant ${tenantSlug}; disconnecting`);
           socket.disconnect(true);
           return null;
         }
-        socket.data.readmission = { ...readmission, collections, unanswered };
-        return unanswered.length > 0 ? UNANSWERED_COLLECTION_RETRY_MS : ADMISSION_RECHECK_INTERVAL_MS;
+        return storageRecheckDelay(collections);
       }
       case 'alarm': {
-        const admission = await this.probeRealtimeAdmission(tenantSlug, readmission);
-        if (admission === UNANSWERED) return ADMISSION_RECHECK_INTERVAL_MS;
+        const admission = await this.probeRealtimeAdmission(tenantSlug, readmission.credential);
+        // A subscribe that landed meanwhile holds the socket on its own admission.
+        if (admission === UNANSWERED || socket.data.readmission !== readmission) return ADMISSION_RECHECK_INTERVAL_MS;
         if (admission?.tenantRelay !== true) {
           logger.warn(`/alarm client ${socket.id} lost its admission for tenant ${tenantSlug}; disconnecting`);
           socket.disconnect(true);
@@ -914,13 +967,12 @@ class SocketIOServer {
     if (!this.apiBaseUrl) return deny('bridge has no API base URL configured');
 
     const secret = stringField(payload, 'secret');
-    let credential = { apiSecret: secret, token: stringField(payload, 'token') ?? socket.data.handshakeToken };
-    let admission = await this.probeRealtimeAdmission(tenantSlug, credential);
-    if (admission === null && secret) {
-      credential = { apiSecret: undefined, token: secret };
-      admission = await this.probeRealtimeAdmission(tenantSlug, credential);
-    }
-    if (admission === null || admission === UNANSWERED) return deny('API denied the credential');
+    const admitted = await this.admitFirst(tenantSlug, [
+      { apiSecret: secret, token: stringField(payload, 'token') ?? socket.data.handshakeToken },
+      ...(secret ? [{ token: secret }] : []),
+    ]);
+    if (!admitted) return deny('API denied the credential');
+    const { credential, admission } = admitted;
 
     this.setGrant(socket, tenantSlug, admission);
     socket.data.legacy = true;
@@ -1143,6 +1195,20 @@ class SocketIOServer {
     return admission === null || admission === UNANSWERED
       ? admission
       : { ...readRealtimeGrant(admission), classic: classicPermissions(admission) };
+  }
+
+  /** The first of `credentials` the API admits, with its admission. None is tried after one the API
+   *  gave no answer for, since a refusal of the next would say nothing about it. */
+  private async admitFirst(
+    tenantSlug: string,
+    credentials: ClientCredential[],
+  ): Promise<{ credential: ClientCredential; admission: Admission } | null> {
+    for (const credential of credentials) {
+      const admission = await this.probeRealtimeAdmission(tenantSlug, credential);
+      if (admission === UNANSWERED) return null;
+      if (admission !== null) return { credential, admission };
+    }
+    return null;
   }
 
   /** Return the Socket.IO emit target for a tenant room.
@@ -1411,44 +1477,31 @@ class SocketIOServer {
    * the client's credential and nothing else — never the bridge's instance key,
    * which would authenticate any anonymous caller as a service.
    *
-   * Returns true when the API accepts the token for that tenant + endpoint,
-   * false when it refuses it, and `unanswered` when it gave no answer.
+   * Returns `granted` when the API accepts the token for that tenant + endpoint,
+   * `unknown` when it does not know the token, `refused` when the token may not
+   * read there, and `unanswered` when it gave no answer.
    */
   async probeAccessToken(
     accessToken: string,
     tenantSlug: string,
     endpointPath: string,
-  ): Promise<boolean | Unanswered> {
+  ): Promise<'granted' | 'unknown' | 'refused' | Unanswered> {
     if (!this.apiBaseUrl) {
       logger.warn('v3 namespace auth probe has no API base URL configured');
-      return false;
+      return 'refused';
     }
     try {
       // v3 reads any parameter but its own (`limit`, `sort`, ...) as a field filter, which the
       // API matches over up to the tenant's whole history.
       const probe = await this.fetchAsClient(tenantSlug, { accessToken }, endpointPath, { limit: '1' });
-      return probe.ok || (isAnswer(probe.status) ? false : UNANSWERED);
+      if (probe.ok) return 'granted';
+      if (!isAnswer(probe.status)) return UNANSWERED;
+      return probe.status === 401 ? 'unknown' : 'refused';
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       logger.warn(`v3 namespace auth probe failed: ${reason}`);
       return UNANSWERED;
     }
-  }
-
-  /** Probes a token's read access to each collection at once, each against its own v3 read
-   *  endpoint, so access is per collection as the API's per-endpoint scopes are. */
-  private async probeCollections(
-    accessToken: string,
-    tenantSlug: string,
-    collections: readonly string[],
-  ): Promise<{ granted: string[]; refused: string[]; unanswered: string[] }> {
-    const answers = await Promise.all(collections.map((collection) =>
-      this.probeAccessToken(accessToken, tenantSlug, COLLECTION_READ_ENDPOINT[collection])));
-    return {
-      granted: collections.filter((_, i) => answers[i] === true),
-      refused: collections.filter((_, i) => answers[i] === false),
-      unanswered: collections.filter((_, i) => answers[i] === UNANSWERED),
-    };
   }
 
   /**
@@ -1505,60 +1558,67 @@ class SocketIOServer {
    * A collection the API gave no answer for (timeout, 5xx, unreachable) is
    * neither joined nor refused: re-admission probes it again and joins it once
    * the API grants it, so an outage never reads as a refusal.
+   *
+   * A socket may subscribe again: the collections add up, and one it already
+   * holds is held on the later token from then on.
    */
   async handleStorageSubscribe(
     socket: BridgeSocket,
     payload: unknown,
     ack?: (result: unknown) => void,
   ): Promise<void> {
-    const tenantSlug = socket.data.pendingTenantSlug;
-    if (!tenantSlug) {
-      ack?.({ success: false, message: 'no resolvable tenant' });
+    const refuse = (message: string) => {
+      logger.warn(`/storage subscribe denied for ${socket.id} (tenant ${tenantSlug}): ${message}`);
+      ack?.({ success: false, message });
       socket.disconnect(true);
-      return;
-    }
+    };
+
+    const tenantSlug = subscribingTenant(socket);
+    if (!tenantSlug) return refuse('no resolvable tenant');
 
     const accessToken = stringField(payload, 'accessToken');
-    if (!accessToken) {
-      ack?.({ success: false, message: 'Missing or bad accessToken' });
-      socket.disconnect(true);
-      return;
-    }
+    if (!accessToken) return refuse(BAD_ACCESS_TOKEN);
 
     // Normalize the requested collections to the known v3 set, preserving order,
     // dropping anything unrecognized and keeping the first spelling of a
     // collection requested under two.
-    const collections = isRecord(payload) ? payload.collections : undefined;
-    const requested = Array.isArray(collections)
-      ? collections.filter((c): c is string => typeof c === 'string')
-      : [];
-    const candidateCollections: StorageCollection[] = requested.length > 0
+    const requested = isRecord(payload) ? payload.collections : undefined;
+    const candidates: StorageCollection[] = Array.isArray(requested)
       ? requested
+          .filter((c): c is string => typeof c === 'string')
           .filter(isStorageCollection)
           .filter((name, i, all) => all.findIndex((other) => collectionIdentity(other) === collectionIdentity(name)) === i)
       : DEFAULT_STORAGE_COLLECTIONS;
 
-    const { granted: authorized, unanswered } = await this.probeCollections(
-      accessToken, tenantSlug, candidateCollections);
+    const answers = await Promise.all(candidates.map((collection) =>
+      this.probeAccessToken(accessToken, tenantSlug, COLLECTION_READ_ENDPOINT[collection])));
+    const authorized = candidates.filter((_, i) => answers[i] === 'granted');
+    const unanswered = candidates.filter((_, i) => answers[i] === UNANSWERED);
 
     if (authorized.length === 0 && unanswered.length === 0) {
-      logger.warn(
-        `/storage subscribe denied for ${socket.id} (tenant ${tenantSlug}): token not authorized for any collection`,
-      );
-      ack?.({ success: false, message: 'Unauthorized to receive any collection' });
-      socket.disconnect(true);
-      return;
+      return refuse(answers.length > 0 && answers.every((answer) => answer === 'unknown')
+        ? BAD_ACCESS_TOKEN
+        : 'Unauthorized to receive any collection');
     }
 
-    for (const collection of authorized) {
-      socket.join(storageRoom(tenantSlug, collection));
+    const { readmission } = socket.data;
+    const collections = readmission?.kind === 'storage' ? readmission.collections : new Map<string, StorageSubscription>();
+    for (const collection of [...authorized, ...unanswered]) {
+      const held = [...collections.keys()].find((other) => collectionIdentity(other) === collectionIdentity(collection));
+      // Until the API answers for the later token, a collection the socket receives stays joined.
+      const joined = authorized.includes(collection) || (held !== undefined && collections.get(held)?.joined === true);
+      if (held !== undefined && held !== collection) {
+        socket.leave(storageRoom(tenantSlug, held));
+        collections.delete(held);
+      }
+      if (joined) socket.join(storageRoom(tenantSlug, collection));
+      collections.set(collection, { accessToken, joined });
     }
     socket.data.tenantSlug = tenantSlug;
     socket.data.pendingTenantSlug = undefined;
     if (authorized.length > 0) this.onTenantAdmitted(tenantSlug);
-    socket.data.readmission = { kind: 'storage', accessToken, collections: authorized, unanswered };
-    this.scheduleReadmission(
-      socket, unanswered.length > 0 ? UNANSWERED_COLLECTION_RETRY_MS : ADMISSION_RECHECK_INTERVAL_MS);
+    socket.data.readmission = { kind: 'storage', collections };
+    this.scheduleReadmission(socket, storageRecheckDelay(collections));
     logger.info(
       `/storage client ${socket.id} subscribed for tenant ${tenantSlug}: ${authorized.join(', ')}`
         + (unanswered.length > 0 ? ` (awaiting the API for ${unanswered.join(', ')})` : ''),
@@ -1568,7 +1628,7 @@ class SocketIOServer {
 
   /**
    * Nightscout v3 `/alarm` namespace. AAPS connects to `<url>/alarm` and emits
-   * `subscribe` with its access token; thereafter it receives `alarm`,
+   * `subscribe` with its access token, a web client with its API secret or JWT; thereafter it receives `alarm`,
    * `urgent_alarm`, `announcement`, and `clear_alarm` events. It may also emit a
    * positional `ack` (level, group, silenceTime) to silence an alarm.
    *
@@ -1667,42 +1727,38 @@ class SocketIOServer {
     payload: unknown,
     ack?: (result: unknown) => void,
   ): Promise<void> {
-    const tenantSlug = socket.data.pendingTenantSlug;
-    if (!tenantSlug) {
-      ack?.({ success: false, message: 'no resolvable tenant' });
+    const refuse = (message: string) => {
+      logger.warn(`/alarm subscribe denied for ${socket.id} (tenant ${tenantSlug})`);
+      ack?.({ success: false, message });
       socket.disconnect(true);
-      return;
-    }
+    };
 
-    const accessToken = stringField(payload, 'accessToken');
-    if (!accessToken) {
-      ack?.({ success: false, message: 'Missing or bad accessToken' });
-      socket.disconnect(true);
-      return;
-    }
+    const tenantSlug = subscribingTenant(socket);
+    if (!tenantSlug) return refuse('no resolvable tenant');
 
     // The alarm room carries every category and every member's alert state, so
     // the subscriber must be a credential the API admits to the tenant relay,
     // not merely one that can read entries.
-    const admitted = await this.probeRealtimeAdmission(tenantSlug, { accessToken });
-    if (admitted === UNANSWERED || admitted?.tenantRelay !== true) {
-      logger.warn(`/alarm subscribe denied for ${socket.id} (tenant ${tenantSlug})`);
-      ack?.({ success: false, message: 'Missing or bad accessToken' });
-      socket.disconnect(true);
-      return;
-    }
+    const admitted = await this.admitFirst(tenantSlug, alarmCredentials(payload));
+    if (admitted?.admission.tenantRelay !== true) return refuse(BAD_ACCESS_TOKEN);
+    const { credential, admission } = admitted;
 
+    const subscribedBefore = socket.data.tenantSlug !== undefined;
     socket.join(alarmRoom(tenantSlug));
     socket.data.tenantSlug = tenantSlug;
     socket.data.pendingTenantSlug = undefined;
-    socket.data.mayAck = admitted.mayAck;
-    socket.data.ackSubscriber = ackSubscriberOf(admitted);
+    socket.data.mayAck = admission.mayAck;
+    socket.data.ackSubscriber = ackSubscriberOf(admission);
     this.onTenantAdmitted(tenantSlug);
-    socket.data.readmission = { kind: 'alarm', accessToken };
+    socket.data.readmission = { kind: 'alarm', credential };
     this.scheduleReadmission(socket, ADMISSION_RECHECK_INTERVAL_MS);
     logger.info(`/alarm client ${socket.id} subscribed for tenant ${tenantSlug}`);
-    ack?.({ success: true, message: 'Subscribed for alarms' });
-    await this.replayCurrentAlarm(socket, tenantSlug);
+    ack?.({
+      success: true,
+      message: 'Subscribed for alarms',
+      ...(stringField(payload, 'accessToken') ? {} : { read: true, ack: admission.mayAck === true }),
+    });
+    if (!subscribedBefore) await this.replayCurrentAlarm(socket, tenantSlug);
   }
 
   /** The API raises an alarm once, so a socket that subscribes after it was

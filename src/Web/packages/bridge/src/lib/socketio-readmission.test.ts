@@ -279,6 +279,65 @@ describe('SocketIOServer re-admission of a socket admitted on its own credential
     expect(socket.disconnect).toHaveBeenCalledWith(true);
   });
 
+  /** Answers a probe by the token it carries. */
+  const byToken = (answers: Record<string, unknown>) => (_url: URL, init: { headers: Record<string, string> }) =>
+    Promise.resolve(answers[init.headers.Authorization.slice('Bearer '.length)]);
+
+  it('re-checks each /storage collection on the token that last subscribed to it', async () => {
+    const ok = { ok: true, status: 200 };
+    const fetchMock = vi.fn().mockResolvedValue(ok);
+    vi.stubGlobal('fetch', fetchMock);
+    const server = makeServer();
+    const socket = admittedSocket();
+    await server.handleStorageSubscribe(socket as never, { accessToken: 'old', collections: ['entries', 'treatments'] });
+    await server.handleStorageSubscribe(socket as never, { accessToken: 'new', collections: ['entries'] });
+
+    fetchMock.mockImplementation(byToken({ old: refused, new: ok }));
+    await server.readmit(socket as never);
+
+    expect(socket.leave.mock.calls).toEqual([['storage:rhys:treatments']]);
+    expect(socket.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('keeps a /storage collection whose new token the API could not answer for yet, then follows that token', async () => {
+    const ok = { ok: true, status: 200 };
+    const fetchMock = vi.fn().mockResolvedValue(ok);
+    vi.stubGlobal('fetch', fetchMock);
+    const server = makeServer();
+    const socket = admittedSocket();
+    await server.handleStorageSubscribe(socket as never, { accessToken: 'old', collections: ['entries'] });
+    fetchMock.mockResolvedValue(failing);
+    await server.handleStorageSubscribe(socket as never, { accessToken: 'new', collections: ['entries'] });
+    expect(socket.leave).not.toHaveBeenCalled();
+
+    fetchMock.mockImplementation(byToken({ old: ok, new: refused }));
+    await server.readmit(socket as never);
+
+    expect(socket.leave.mock.calls).toEqual([['storage:rhys:entries']]);
+    expect(socket.disconnect).toHaveBeenCalledWith(true);
+  });
+
+  it.each([
+    ['/storage', 'handleStorageSubscribe', { ok: true, status: 200 }],
+    ['/alarm', 'handleAlarmSubscribe', admission({ tenantRelay: true })],
+  ] as const)('keeps a %s socket whose old token is refused while it subscribes with a new one', async (_nsp, subscribe, ok) => {
+    const fetchMock = vi.fn().mockResolvedValue(ok);
+    vi.stubGlobal('fetch', fetchMock);
+    const server = makeServer();
+    const socket = admittedSocket();
+    await server[subscribe](socket as never, { accessToken: 'old', collections: ['entries'] });
+
+    let refuseOld: (answer: unknown) => void = () => {};
+    fetchMock.mockImplementationOnce(() => new Promise((resolve) => { refuseOld = resolve; }));
+    const recheck = server.readmit(socket as never);
+    await server[subscribe](socket as never, { accessToken: 'new', collections: ['entries'] });
+    refuseOld(refused);
+    await recheck;
+
+    expect(socket.leave).not.toHaveBeenCalled();
+    expect(socket.disconnect).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['refuses the token', refused],
     ['no longer admits it to the tenant relay', admission({ tenantRelay: false })],
