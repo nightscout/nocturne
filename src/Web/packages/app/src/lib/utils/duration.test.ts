@@ -1,9 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import {
-  formatCountdown,
-  formatElapsedDuration,
-  formatMinutesDuration,
-} from "./duration.svelte";
+import { formatCountdown, formatElapsedDuration, formatMinutesDuration } from "./duration.svelte";
 
 describe("formatMinutesDuration", () => {
   it("renders zero and negatives as 0m", () => {
