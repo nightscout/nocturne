@@ -103,7 +103,7 @@ internal sealed partial class LoopAnalysisService
     private async Task<StepTimeline<double>> LoopMaximumBasalRateAsync(
         IReadOnlyList<ProfileSpan> profiles, long to, CancellationToken ct)
     {
-        var versions = await VersionsByProfileAsync(profiles, therapySettingsRepository, ct);
+        var versions = await profileVersions.GetVersionsByProfileAsync(therapySettingsRepository, profiles, ct);
         return LoopMaximumBasalRate.Steps(profiles, versions, to);
     }
 }

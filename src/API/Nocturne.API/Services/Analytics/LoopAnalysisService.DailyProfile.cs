@@ -124,8 +124,8 @@ internal sealed partial class LoopAnalysisService
         long to,
         CancellationToken ct)
     {
-        var versions = await VersionsByProfileAsync(profiles, targetRangeScheduleRepository, ct);
-        var settings = await VersionsByProfileAsync(profiles, therapySettingsRepository, ct);
+        var versions = await profileVersions.GetVersionsByProfileAsync(targetRangeScheduleRepository, profiles, ct);
+        var settings = await profileVersions.GetVersionsByProfileAsync(therapySettingsRepository, profiles, ct);
         var patientTimezone = await profileVersions.GetPatientTimezoneAsync(patientRecordRepository, ct);
         var zones = new ZoneCache();
 

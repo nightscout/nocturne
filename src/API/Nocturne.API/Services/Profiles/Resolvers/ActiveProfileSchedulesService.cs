@@ -128,19 +128,8 @@ internal sealed class ActiveProfileSchedulesService : IActiveProfileSchedulesSer
         var slices = new List<Slice<TEntry>>();
         foreach (var span in profileSpans)
         {
-            var end = span.EndMills ?? toMs;
-            if (span.Schedules is { } snapshot)
-            {
-                if (snapshotEntries(snapshot) is { } fromSnapshot)
-                    slices.Add(new Slice<TEntry>(span.StartMills, end, fromSnapshot, Key(fromSnapshot)));
-                continue;
-            }
-
-            foreach (var slice in ProfileVersionCache.Slice(versions, span.StartMills, end))
-            {
-                var stored = storedEntries(slice.Version);
-                slices.Add(new Slice<TEntry>(slice.StartMills, slice.EndMills, stored, Key(stored)));
-            }
+            slices.AddRange(ActiveSchedule.EntriesOver(span, toMs, versions, storedEntries, snapshotEntries)
+                .Select(slice => new Slice<TEntry>(slice.StartMills, slice.EndMills, slice.Entries, Key(slice.Entries))));
         }
 
         var longest = slices

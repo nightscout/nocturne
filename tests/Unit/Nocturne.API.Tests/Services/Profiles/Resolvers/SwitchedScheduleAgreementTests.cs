@@ -7,6 +7,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Tests.Services.Profiles.Resolvers;
@@ -27,6 +28,7 @@ public sealed class SwitchedScheduleAgreementTests : IDisposable
     private readonly Mock<IBasalScheduleRepository> _basal = new();
     private readonly Mock<ISensitivityScheduleRepository> _sensitivity = new();
     private readonly Mock<ICarbRatioScheduleRepository> _carbRatio = new();
+    private readonly Mock<ITargetRangeScheduleRepository> _targets = new();
     private readonly Mock<ITherapySettingsRepository> _settings = new();
     private readonly IPatientRecordRepository _patient = Mock.Of<IPatientRecordRepository>();
     private readonly MemoryCache _cache = new(new MemoryCacheOptions());
@@ -41,6 +43,8 @@ public sealed class SwitchedScheduleAgreementTests : IDisposable
             .ReturnsAsync([new SensitivitySchedule { ProfileName = "Default", Entries = Schedule(40, 60) }]);
         _carbRatio.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
             .ReturnsAsync([new CarbRatioSchedule { ProfileName = "Default", Entries = Schedule(8, 12) }]);
+        _targets.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new TargetRangeSchedule { ProfileName = "Default", Entries = Ranges(80, 100) }]);
         _settings.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
             .ReturnsAsync([new TherapySettings { ProfileName = "Default", Timezone = "Europe/Berlin", Dia = 5 }]);
     }
@@ -91,6 +95,60 @@ public sealed class SwitchedScheduleAgreementTests : IDisposable
         rates.Should().NotEqual(await UnshiftedAsync(point, ownSchedules ? OwnSchedules() : null), "the timeshift moves the schedule");
     }
 
+    /// <summary>
+    /// The profile history draws each schedule in real time and lists it by the time of day; both give what a lookup
+    /// gives, also across an edit of the schedules and a change of the timezone they are read in.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(false, 2)]
+    [InlineData(true, 2)]
+    [InlineData(true, 0)]
+    [InlineData(false, -12)]
+    public async Task TheHistory_GivesWhatALookupAtOneTimeGives_AcrossAnEditAndAChangeOfTimezone(
+        bool ownSchedules, int timeshiftHours)
+    {
+        SwitchTo(new CircadianAdjustment(150, timeshiftHours * Hour), ownSchedules ? OwnSchedules(timezone: null) : null);
+        _basal.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>())).ReturnsAsync(
+        [
+            new BasalSchedule { ProfileName = "Default", Timestamp = Utc(From + 21 * Hour), Entries = Schedule(1.2, 0.8) },
+            new BasalSchedule { ProfileName = "Default", Timestamp = Utc(From - Hour), Entries = Schedule(1.0, 0.5) },
+        ]);
+        _settings.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>())).ReturnsAsync(
+        [
+            new TherapySettings { ProfileName = "Default", Timestamp = Utc(From + 30 * Hour), Timezone = "Asia/Tokyo" },
+            new TherapySettings { ProfileName = "Default", Timestamp = Utc(From - Hour), Timezone = "Europe/Berlin" },
+        ]);
+        var basal = new BasalRateResolver(
+            _basal.Object, _settings.Object, _patient, _active.Object, _versions, NullLogger<BasalRateResolver>.Instance);
+        var targets = new TargetRangeResolver(
+            _targets.Object, _settings.Object, _patient, _active.Object, _versions, NullLogger<TargetRangeResolver>.Instance);
+
+        var lanes = await History().GetLanesAsync(From, To, loop: false, temporaryTargets: false);
+        var versions = (await History().GetHistoryAsync(From, To)).Versions;
+        var segments = await new BasalSegmentService(_active.Object, _basal.Object, _settings.Object, _patient, _versions)
+            .GetSegmentsAsync(From, To).ToListAsync();
+
+        for (var t = From; t < To; t += Hour)
+        {
+            var rate = (await basal.GetBasalRateAsync(t))!.Value;
+            var range = await targets.FindBGTargetRangeAsync(t);
+            segments.Single(s => s.StartMills <= t && t < s.EndMills).UnitsPerHour.Should().BeApproximately(rate, 1e-9);
+            lanes.Basal.Single(s => s.StartMills <= t && t < s.EndMills).Value.Should().BeApproximately(rate, 1e-4);
+            var lane = lanes.Targets.Single(s => s.StartMills <= t && t < s.EndMills);
+            (lane.Value, lane.High!.Value).Should().Be(range!.Value);
+
+            var version = versions.Single(v => v.StartMills <= t && t < v.EndMills);
+            var second = ScheduleEntryTime.SecondsOfDay(t, TimeZoneHelper.GetTimeZoneInfoFromId(version.Timezone));
+            version.Basal.Last(e => e.TimeAsSeconds <= second).Value.Should().BeApproximately(rate, 1e-4);
+            var target = version.Targets.Last(e => e.TimeAsSeconds <= second);
+            (target.Value, target.High!.Value).Should().Be(range.Value);
+        }
+
+        versions.Select(v => v.Timezone).Distinct().Should().Equal("Europe/Berlin", "Asia/Tokyo");
+        versions.Should().HaveCount(ownSchedules ? 2 : 3);
+    }
+
     /// <param name="dataSource">Where the versions come from: a hand-entered profile reads its first version there, any other its newest.</param>
     [Theory]
     [InlineData(null, 2.0, 70)]
@@ -130,8 +188,6 @@ public sealed class SwitchedScheduleAgreementTests : IDisposable
         reported.Basal[0].Value.Should().Be(basal);
         reported.Sensitivity[0].Value.Should().Be(sensitivity);
         history.Versions[^1].Basal[0].Value.Should().Be(1.0, "the first version is in force from its start");
-
-        static DateTime Utc(long mills) => DateTimeOffset.FromUnixTimeMilliseconds(mills).UtcDateTime;
     }
 
     [Fact]
@@ -161,13 +217,15 @@ public sealed class SwitchedScheduleAgreementTests : IDisposable
         return rates;
     }
 
+    private static DateTime Utc(long mills) => DateTimeOffset.FromUnixTimeMilliseconds(mills).UtcDateTime;
+
     private ProfileHistoryService History()
     {
         var activations = new Mock<IProfileActivationResolver>();
         activations.Setup(a => a.GetRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         return new ProfileHistoryService(
             _active.Object, activations.Object, _basal.Object, _carbRatio.Object, _sensitivity.Object,
-            Mock.Of<ITargetRangeScheduleRepository>(), _settings.Object, _patient, _versions,
+            _targets.Object, _settings.Object, _patient, _versions,
             Mock.Of<IApsSnapshotRepository>(), Mock.Of<IStateSpanRepository>());
     }
 
@@ -184,14 +242,19 @@ public sealed class SwitchedScheduleAgreementTests : IDisposable
             .ReturnsAsync([new ProfileSpan("Default", From, To, adjustment, schedules)]);
     }
 
-    private static ProfileActivationSnapshot OwnSchedules() => new()
+    private static ProfileActivationSnapshot OwnSchedules(string? timezone = "America/New_York") => new()
     {
         Basal = Schedule(2.0, 1.5),
         Sensitivity = Schedule(20, 30),
         CarbRatio = Schedule(4, 6),
-        Timezone = "America/New_York",
+        Targets = Ranges(90, 110),
+        Timezone = timezone,
     };
 
     private static List<ScheduleEntry> Schedule(double fromMidnight, double fromEvening) =>
         [new ScheduleEntry { TimeAsSeconds = 0, Value = fromMidnight }, new ScheduleEntry { TimeAsSeconds = 18 * 3600, Value = fromEvening }];
+
+    private static List<TargetRangeEntry> Ranges(double fromMidnight, double fromEvening) =>
+        [new TargetRangeEntry { TimeAsSeconds = 0, Low = fromMidnight, High = fromMidnight + 20 },
+         new TargetRangeEntry { TimeAsSeconds = 18 * 3600, Low = fromEvening, High = fromEvening + 20 }];
 }

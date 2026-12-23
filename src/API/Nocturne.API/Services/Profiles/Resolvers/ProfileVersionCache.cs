@@ -1,5 +1,6 @@
 using Nocturne.API.Services.Caching;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -52,6 +53,23 @@ internal sealed class ProfileVersionCache
         CancellationToken ct)
         where TRecord : class, IV4Record, IProfileScoped =>
         ReadAsync(Key<TRecord>(profileName), () => LoadAsync(repo, profileName, ct), ct);
+
+    /// <summary>
+    /// <see cref="GetVersionsAsync{TRecord}"/> of each profile <paramref name="spans"/> read, by name: each profile is
+    /// read once, also for a reader without a cache partition.
+    /// </summary>
+    public async Task<Dictionary<string, TRecord[]>> GetVersionsByProfileAsync<TRecord>(
+        IProfileScopedRepository<TRecord> repo,
+        IEnumerable<ProfileSpan> spans,
+        CancellationToken ct)
+        where TRecord : class, IV4Record, IProfileScoped
+    {
+        // Sequential: see INocturneDbContextFactory.
+        var versions = new Dictionary<string, TRecord[]>(StringComparer.Ordinal);
+        foreach (var name in spans.Select(s => s.ProfileName).Distinct(StringComparer.Ordinal))
+            versions[name] = await GetVersionsAsync(repo, name, ct);
+        return versions;
+    }
 
     /// <summary>
     /// The patient's own timezone, which takes precedence over every profile's; null when the record holds

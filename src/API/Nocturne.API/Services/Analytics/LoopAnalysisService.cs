@@ -256,19 +256,6 @@ internal sealed partial class LoopAnalysisService(
     private static List<ProfileInterval> ProfileIntervals(IEnumerable<ProfileSpan> profiles, long to) =>
         [.. profiles.Select(p => new ProfileInterval(p.ProfileName, p.StartMills, p.EndMills ?? to))];
 
-    /// <summary>
-    /// Each profile's stored versions, newest first, for <see cref="ProfileVersionCache.ActiveAt"/>.
-    /// </summary>
-    private async Task<Dictionary<string, T[]>> VersionsByProfileAsync<T>(
-        IEnumerable<ProfileSpan> profiles, IProfileScopedRepository<T> repository, CancellationToken ct)
-        where T : class, IV4Record, IProfileScoped
-    {
-        var versions = new Dictionary<string, T[]>(StringComparer.Ordinal);
-        foreach (var name in profiles.Select(p => p.ProfileName).Distinct(StringComparer.Ordinal))
-            versions[name] = await profileVersions.GetVersionsAsync(repository, name, ct);
-        return versions;
-    }
-
     private async Task<List<BasalSegment>> ScheduleAsync(long from, long to, CancellationToken ct)
     {
         var segments = new List<BasalSegment>();
