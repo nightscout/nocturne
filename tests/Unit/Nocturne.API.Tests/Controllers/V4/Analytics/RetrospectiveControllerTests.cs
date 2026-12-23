@@ -704,4 +704,30 @@ public partial class RetrospectiveControllerTests
             It.IsAny<DateTime?>(), dayEnd, null, null, It.IsAny<int>(), 0, false,
             It.IsAny<BolusKind?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), cts.Token), Times.Once);
     }
+
+    /// <summary>A change from or to a stand-in is not known, so none is given.</summary>
+    [Theory]
+    [InlineData(null, "Above", null)]
+    [InlineData("Above", null, null)]
+    [InlineData(null, null, 1)]
+    public async Task GetRetrospectiveData_SaysWhenTheReadingWasPastTheSensorsRange(string? before, string? at, int? delta)
+    {
+        const long time = 1_800_000_000_000;
+        SetupTimelineDependencies();
+        _entryServiceMock
+            .Setup(s => s.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<Entry>
+            {
+                new() { Mills = time - 300_000, Mgdl = 400, OutsideSensorRange = before },
+                new() { Mills = time, Mgdl = 401, OutsideSensorRange = at },
+            });
+
+        var result = await CreateController().GetRetrospectiveData(time);
+
+        var glucose = result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<RetrospectiveDataResponse>().Subject.Glucose!;
+        glucose.Value.Should().Be(401);
+        glucose.OutsideSensorRange.Should().Be(at is null ? null : SensorRangeSide.Above);
+        glucose.Delta.Should().Be(delta);
+    }
 }

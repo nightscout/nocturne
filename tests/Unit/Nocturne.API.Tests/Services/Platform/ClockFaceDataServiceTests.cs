@@ -219,6 +219,7 @@ public class ClockFaceDataServiceTests
             {
                 Timestamp = _time.GetUtcNow().AddMinutes(-curveAgeMinutes),
                 IntervalMinutes = 5,
+                IsEstimate = true,
                 Predictions = new PredictionCurves { Default = [.. Enumerable.Range(0, 48).Select(i => 100.0 + i)] },
             });
 
@@ -226,7 +227,7 @@ public class ClockFaceDataServiceTests
             Face(new ClockElement { Type = "forecast", MinutesAhead = minutesAhead }),
             AllScopes, CancellationToken.None);
 
-        data.Forecasts.Should().ContainSingle().Which.Mgdl.Should().Be(100 + index);
+        data.Forecasts.Should().ContainSingle().Which.Should().BeEquivalentTo(new { Mgdl = 100.0 + index, IsEstimate = true });
     }
 
     [Theory]

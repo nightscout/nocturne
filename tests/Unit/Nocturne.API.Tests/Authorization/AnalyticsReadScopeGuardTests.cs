@@ -538,6 +538,7 @@ public partial class AnalyticsReadScopeGuardTests
         Iob = 2,
         Cob = 20,
         CarbsNotCounted = true,
+        IsEstimate = true,
         SensitivityRatio = 1.1,
         Predictions = new PredictionCurves { Default = [120, 125] },
     };
@@ -550,6 +551,7 @@ public partial class AnalyticsReadScopeGuardTests
         data.CurrentBg.Should().Be(120);
         data.Delta.Should().Be(3);
         data.EventualBg.Should().Be(140);
+        data.IsEstimate.Should().BeTrue();
         data.Predictions.Default.Should().HaveCount(2);
         data.Iob.Should().BeNull();
         data.Cob.Should().BeNull();
@@ -565,6 +567,7 @@ public partial class AnalyticsReadScopeGuardTests
         data.CurrentBg.Should().BeNull();
         data.Delta.Should().BeNull();
         data.EventualBg.Should().BeNull();
+        data.IsEstimate.Should().BeFalse("it says what the glucose was");
         data.Predictions.Default.Should().BeNull();
         data.Iob.Should().Be(2);
         data.CarbsNotCounted.Should().BeTrue();

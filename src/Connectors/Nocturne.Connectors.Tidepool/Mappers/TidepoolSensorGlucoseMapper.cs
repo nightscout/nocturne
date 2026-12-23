@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Tidepool.Configurations;
 using Nocturne.Connectors.Tidepool.Models;
@@ -41,6 +42,7 @@ public class TidepoolSensorGlucoseMapper(ILogger logger, string connectorSource)
                 LegacyId = LegacyIds.Of(bgValue.Id),
                 Device = _connectorSource,
                 Mgdl = mgdl,
+                OutsideSensorRange = OutsideOf(bgValue.Annotations),
             };
         }
         catch (Exception ex) when (ConnectorFaults.IsMalformedRecord(ex))
@@ -49,6 +51,16 @@ public class TidepoolSensorGlucoseMapper(ILogger logger, string connectorSource)
             return null;
         }
     }
+
+    private static SensorRangeSide? OutsideOf(TidepoolAnnotation?[]? annotations) =>
+        annotations?.FirstOrDefault(a => a?.Code == TidepoolAnnotation.OutOfRange)?.Value is { ValueKind: JsonValueKind.String } side
+            ? side.GetString() switch
+            {
+                "low" => SensorRangeSide.Below,
+                "high" => SensorRangeSide.Above,
+                _ => null,
+            }
+            : null;
 
     internal static double ConvertToMgdl(double value, string? units) =>
         GlucoseUnits.ToMgdl(value, GlucoseUnits.Parse(units) ?? GlucoseUnit.MgDl);

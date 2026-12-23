@@ -26,8 +26,8 @@ describe("glucoseReadingText", () => {
   });
 
   it.each([
-    [SensorRangeSide.Below, "Below the range of the sensor, trend stable, Very low"],
-    [SensorRangeSide.Above, "Above the range of the sensor, trend stable, Very low"],
+    [SensorRangeSide.Below, "Below the range of the sensor, Very low"],
+    [SensorRangeSide.Above, "Above the range of the sensor, Very low"],
   ])("speaks the side of the sensor's range, not the stand-in value: %s", (side, spoken) => {
     expect(
       glucoseReadingText(
@@ -36,6 +36,16 @@ describe("glucoseReadingText", () => {
         true
       ).announcement
     ).toBe(spoken);
+  });
+
+  it("speaks a trend that is not flat beside the side of the sensor's range", () => {
+    expect(
+      glucoseReadingText(
+        { ...reading(GlucoseStatus.UrgentHigh, "SingleUp"), outsideSensorRange: SensorRangeSide.Above },
+        "mg/dl",
+        true
+      ).announcement
+    ).toBe("Above the range of the sensor, trend rising, Very high");
   });
 
   it("takes the range from the status, never from the value", () => {

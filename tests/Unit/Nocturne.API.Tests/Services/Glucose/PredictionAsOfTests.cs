@@ -45,6 +45,23 @@ public class PredictionAsOfTests
         run.Service.Readings.Select(r => r.Sgv).Should().Equal(150, 140);
     }
 
+    /// <summary>The stand-in stays in what oref is given, so an alert that reads the forecast still has one.</summary>
+    [Theory]
+    [InlineData(0, "Above", true)]
+    [InlineData(40, "Below", true)]
+    [InlineData(60, "Above", false)]
+    [InlineData(0, null, false)]
+    public async Task AForecastFromAStandIn_IsMadeFromItAndMarked(int minutesAgo, string? side, bool estimate)
+    {
+        var standIn = new Entry { Mgdl = 401, Mills = AsOfMills - minutesAgo * Minute, OutsideSensorRange = side };
+        var run = new Run(minutesAgo == 0 ? [standIn] : [new Entry { Mgdl = 150, Mills = AsOfMills }, standIn]);
+
+        var forecast = await run.Service.GetPredictionsAsync(asOf: AsOf);
+
+        forecast.IsEstimate.Should().Be(estimate);
+        run.Service.Readings.Select(r => r.Sgv).Should().Contain(401);
+    }
+
     private sealed class Run
     {
         public Run(params Entry[] readings)

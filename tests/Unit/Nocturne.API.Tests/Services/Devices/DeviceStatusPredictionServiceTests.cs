@@ -1,3 +1,4 @@
+using Nocturne.Core.Models;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -109,5 +110,63 @@ public class DeviceStatusPredictionServiceTests
         var refusal = await Assert.ThrowsAsync<NoForecastToGiveException>(() => service.GetPredictionsAsync());
 
         refusal.Message.Should().Be("No device status data available for predictions");
+    }
+
+    private static (DeviceStatusPredictionService Service, Mock<IEntryService> Entries) ReadingBack(AidAlgorithm algorithm)
+    {
+        var repository = new Mock<IApsSnapshotRepository>();
+        repository
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Snapshot(algorithm, 1, 2, 400, 400)]);
+        var entries = new Mock<IEntryService>();
+        return (new DeviceStatusPredictionService(
+            repository.Object, entries.Object, new FakeTimeProvider(new DateTimeOffset(Now)),
+            NullLogger<DeviceStatusPredictionService>.Instance), entries);
+    }
+
+    [Theory]
+    [InlineData(AidAlgorithm.OpenAps)]
+    [InlineData(AidAlgorithm.Loop)]
+    public async Task ALoopsForecastFromAStandIn_IsKeptAndMarked(AidAlgorithm algorithm)
+    {
+        var (service, entries) = ReadingBack(algorithm);
+        EntryQuery? asked = null;
+        var at = new DateTimeOffset(Now).ToUnixTimeMilliseconds();
+        entries.Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()))
+            .Callback((EntryQuery query, CancellationToken _) => asked = query)
+            .ReturnsAsync([new Entry { Mills = at, Mgdl = 401, OutsideSensorRange = "Above" }]);
+
+        var forecast = await service.GetPredictionsAsync();
+
+        forecast.IsEstimate.Should().BeTrue();
+        forecast.Predictions.Default.Should().Equal(100, 105, 110);
+        asked!.Type.Should().Be("sgv");
+        asked.ToMills.Should().Be(at, "a reading after the loop ran is not behind its forecast");
+        asked.FromMills.Should().BeLessThan(at);
+    }
+
+    [Fact]
+    public async Task AStoreThatCannotGiveTheReadings_DoesNotTakeTheForecast()
+    {
+        var (service, entries) = ReadingBack(AidAlgorithm.OpenAps);
+        entries.Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new Npgsql.NpgsqlException("down"));
+
+        var forecast = await service.GetPredictionsAsync();
+
+        forecast.IsEstimate.Should().BeFalse();
+        forecast.Predictions.Default.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task AReplay_ReadsNoGlucoseForTheMark()
+    {
+        var (service, entries) = ReadingBack(AidAlgorithm.OpenAps);
+
+        await service.GetPredictionsAsync(asOf: new DateTimeOffset(Now));
+
+        entries.VerifyNoOtherCalls();
     }
 }
