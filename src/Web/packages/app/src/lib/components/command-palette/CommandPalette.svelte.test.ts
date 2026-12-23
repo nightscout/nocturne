@@ -47,6 +47,14 @@ const item = (name: string) => page.getByRole("option", { name, exact: true });
 // A report option's name carries its description after the title.
 const report = (title: string) => page.getByRole("option", { name: new RegExp(`^${title}`) });
 
+/**
+ * The dialog moves focus to its search box one frame after it opens, by which time an item can already be
+ * highlighted. A key pressed before then reaches neither.
+ */
+async function opened() {
+  await expect.element(page.getByPlaceholder("Search commands...")).toHaveFocus();
+}
+
 describe("CommandPalette", () => {
   beforeEach(() => {
     goto.mockClear();
@@ -280,6 +288,7 @@ describe("CommandPalette", () => {
     await expect
       .element(page.getByRole("option", { name: /^IOB/ }))
       .toHaveAttribute("aria-selected", "true");
+    await opened();
     await userEvent.keyboard("{ArrowDown}");
     await expect.element(lookback).toHaveAttribute("aria-selected", "true");
 
@@ -301,6 +310,7 @@ describe("CommandPalette", () => {
     await expect
       .element(page.getByRole("option", { name: /^COB/ }))
       .toHaveAttribute("aria-selected", "true");
+    await opened();
     await userEvent.keyboard("{ArrowDown}");
     await expect.element(iob).toHaveAttribute("aria-selected", "true");
 
@@ -339,6 +349,7 @@ describe("CommandPalette", () => {
     await expect
       .element(page.getByRole("option", { name: /^IOB/ }))
       .toHaveAttribute("aria-selected", "true");
+    await opened();
     await userEvent.keyboard("{ArrowDown}");
     await expect.element(lookback).toHaveAttribute("aria-selected", "true");
 
@@ -362,6 +373,7 @@ describe("CommandPalette", () => {
     await expect
       .element(page.getByRole("option", { name: /^IOB/ }))
       .toHaveAttribute("aria-selected", "true");
+    await opened();
     await userEvent.keyboard("{ArrowDown}");
     await userEvent.keyboard("{Enter}");
     await expect.element(lookback).toMatchTextContent(/^Chart lookback: 24h/);

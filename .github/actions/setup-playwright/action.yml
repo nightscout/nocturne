@@ -22,4 +22,6 @@ runs:
     # The system libraries the shell needs are not cached, so --with-deps installs them each run.
     - shell: bash
       working-directory: ${{ inputs.working-directory }}
-      run: pnpm exec playwright install --with-deps --only-shell chromium
+      run: |
+        "$GITHUB_WORKSPACE/.github/scripts/ubuntu-apt-sources-only.sh"
+        pnpm exec playwright install --with-deps --only-shell chromium
