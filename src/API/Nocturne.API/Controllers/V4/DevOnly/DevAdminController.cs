@@ -7,6 +7,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Helpers;
 using Nocturne.API.Models.DevOnly;
 using Nocturne.API.Multitenancy;
@@ -1041,14 +1042,7 @@ public class DevAdminController : ControllerBase
             slug, request.DisplayName, ct: ct);
 
         // 2. Owner subject
-        var subjectResult = await subjectService.CreateSubjectAsync(new Subject
-        {
-            Id = Guid.CreateVersion7(),
-            Name = request.OwnerUsername,
-            Type = SubjectType.User,
-            IsActive = true,
-            CreatedAt = DateTime.UtcNow,
-        });
+        var subjectResult = await CreateUserAsync(subjectService, request.OwnerUsername);
 
         // 3. Synthetic passkey credential. TenantSetupMiddleware returns 503 until a
         // member holds a passkey or OIDC identity, so without this the session issued
@@ -1129,8 +1123,62 @@ public class DevAdminController : ControllerBase
             seeded));
     }
 
-    internal static string? LoginLink(string? tenantOrigin) =>
-        tenantOrigin is null ? null : $"{tenantOrigin}/api/v4/dev-only/auth/login?redirect=%2F";
+    /// <param name="username">The member the link signs in as; the tenant's first owner when null.</param>
+    internal static string? LoginLink(string? tenantOrigin, string? username = null)
+    {
+        if (tenantOrigin is null)
+            return null;
+        var member = username is null ? "" : $"&username={Uri.EscapeDataString(username)}";
+        return $"{tenantOrigin}/api/v4/dev-only/auth/login?redirect=%2F{member}";
+    }
+
+    // ── Members ─────────────────────────────────────────────────────────────
+
+    private const int MaxUsernameLength = 100;
+
+    /// <summary>
+    /// Add a new user to a tenant with one of its roles, by the role's slug, to test what a second member sees and may
+    /// do. The user has no credential: sign in as them with the login link, or with <c>POST dev-only/auth/login</c> and
+    /// the username. 409 when a member of the tenant has the username, which that login picks a member by.
+    /// </summary>
+    [HttpPost("tenants/{id:guid}/members")]
+    [ErrorEnvelope]
+    public async Task<ActionResult<DevAddMemberResponse>> AddMember(
+        Guid id,
+        [FromBody] DevAddMemberRequest request,
+        [FromServices] ISubjectService subjectService,
+        [FromServices] ITenantRoleService roleService,
+        [FromServices] IOptions<BaseDomainOptions> baseDomainOptions,
+        CancellationToken ct)
+    {
+        var username = request.Username?.Trim();
+        if (string.IsNullOrEmpty(username) || username.Length > MaxUsernameLength)
+            return this.BadRequestProblem($"Send a username of 1 to {MaxUsernameLength} characters.");
+
+        await using var db = await _contexts.CreateAsync(ct);
+        var tenant = await db.Tenants.AsNoTracking().FirstOrDefaultAsync(t => t.Id == id, ct);
+        if (tenant is null)
+            return Problem(detail: $"Tenant {id} not found.", statusCode: StatusCodes.Status404NotFound);
+
+        var roles = await roleService.GetRolesAsync(tenant.Id, [Scope.FullAccess], ct);
+        var role = roles.FirstOrDefault(r => string.Equals(r.Slug, request.Role, StringComparison.OrdinalIgnoreCase));
+        if (role is null)
+            return this.BadRequestProblem(
+                $"No role '{request.Role}' on tenant '{tenant.Slug}'. Its roles: {string.Join(", ", roles.Select(r => r.Slug))}.");
+
+        var candidates = DevTenantMemberSelection.Candidates(await _members.ListMembersAsync(tenant.Id, ct));
+        if (DevTenantMemberSelection.FindByUsername(candidates, username) is not null)
+            return Problem(
+                detail: $"Tenant '{tenant.Slug}' already has a member '{username}'.",
+                statusCode: StatusCodes.Status409Conflict);
+
+        var subject = (await CreateUserAsync(subjectService, username)).Subject;
+        await EnsureMemberAsync(tenant.Id, subject.Id, [role.Id], label: null, ct);
+
+        return Ok(new DevAddMemberResponse(
+            tenant.Id, subject.Id, username, role.Slug,
+            LoginLink(baseDomainOptions.Value.TenantOrigin(tenant.Slug), username)));
+    }
 
     // ── Sample data ─────────────────────────────────────────────────────────
 
@@ -1229,14 +1277,7 @@ public class DevAdminController : ControllerBase
         Guid? keeperSubjectId = null;
         if (!hasCredentialedMember)
         {
-            var keeper = await subjectService.CreateSubjectAsync(new Subject
-            {
-                Id = Guid.CreateVersion7(),
-                Name = "recovery-keeper",
-                Type = SubjectType.User,
-                IsActive = true,
-                CreatedAt = DateTime.UtcNow,
-            });
+            var keeper = await CreateUserAsync(subjectService, "recovery-keeper");
             keeperSubjectId = keeper.Subject.Id;
 
             db.PasskeyCredentials.Add(new()
@@ -1268,6 +1309,16 @@ public class DevAdminController : ControllerBase
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────
+
+    private static Task<SubjectCreationResult> CreateUserAsync(ISubjectService subjects, string name) =>
+        subjects.CreateSubjectAsync(new Subject
+        {
+            Id = Guid.CreateVersion7(),
+            Name = name,
+            Type = SubjectType.User,
+            IsActive = true,
+            CreatedAt = DateTime.UtcNow,
+        });
 
     /// <summary>
     /// Seeding wants the subject to be a member, so one that already is counts as done and the
@@ -1329,6 +1380,12 @@ public record DevSeedTenantResponse(
     SampleDataSeedResult? Seeded = null);
 
 public record DevSeedSampleDataRequest(int Days = 7);
+
+/// <param name="Role">The slug of one of the tenant's roles.</param>
+public record DevAddMemberRequest(string Username, string Role = RoleSeeds.Caretaker);
+
+/// <param name="LoginLink">Signs a browser in as the member; null when the API has no base domain.</param>
+public record DevAddMemberResponse(Guid TenantId, Guid SubjectId, string Username, string Role, string? LoginLink);
 
 public record DevRecoveryModeRequest(Guid? SubjectId);
 

@@ -62,6 +62,12 @@ internal interface ITreatmentDecomposer
     Task<IReadOnlyList<StoredArrival>> GetPumpSuspensionInputsAsync(
         DateTime from, DateTime? storedAfter, int count, CancellationToken ct = default);
 
+    /// <inheritdoc cref="ITreatmentService.SettleDeletedPumpEventsAsync"/>
+    Task SettleDeletedPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds);
+
+    /// <inheritdoc cref="ITreatmentService.FoldRestoredPumpEventsAsync"/>
+    Task FoldRestoredPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds);
+
     /// <inheritdoc cref="ITreatmentService.ReplayPumpSuspensionsAsync"/>
     Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(
         IReadOnlyCollection<Guid> deviceEventIds, WriteOrigin origin,
