@@ -52,7 +52,10 @@ public class EHbA1cDailySumsPostgresTests(EHbA1cDailySumsPostgresTests.Database 
         }
         var expected = DataOverviewService.BuildEHbA1cPoints(sums, counts, start, WindowDays, Year, end);
 
-        var timeline = await ServiceOn(zone).GetEHbA1cTimelineAsync(Year);
+        var statements = new StatementRecorder();
+        var timeline = await ServiceOn(zone, statements).GetEHbA1cTimelineAsync(Year);
+
+        statements.All.Count(sql => sql.Contains("GROUP BY")).Should().Be(summedInTheDatabase ? 2 : 0);
 
         expected.Should().HaveCountGreaterThan(300);
         timeline.Points.Should().BeEquivalentTo(expected, o => o.WithStrictOrdering()
@@ -60,11 +63,11 @@ public class EHbA1cDailySumsPostgresTests(EHbA1cDailySumsPostgresTests.Database 
         (timeline.SensorReadingCount + timeline.MeterReadingCount).Should().Be(counts.Sum());
     }
 
-    private DataOverviewService ServiceOn(TimeZoneInfo zone)
+    private DataOverviewService ServiceOn(TimeZoneInfo zone, StatementRecorder statements)
     {
         var factory = new Mock<INocturneDbContextFactory>();
         factory.Setup(f => f.CreateAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => new NocturneDbContext(database.Options) { TenantId = database.Tenant });
+            .ReturnsAsync(() => new NocturneDbContext(TestContexts.Options(database.AppConnectionString, [statements])) { TenantId = database.Tenant });
         return new DataOverviewService(
             factory.Object,
             ReportSignalAvailabilityPostgresTests.Clock(zone),

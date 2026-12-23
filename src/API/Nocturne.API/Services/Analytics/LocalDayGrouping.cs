@@ -22,6 +22,11 @@ internal static class LocalDayGrouping
             if (boundaries.Count > 0 && utc <= boundaries[^1].Utc)
                 return null;
 
+            // A Windows zone can change its rules at New Year with no invalid or ambiguous time to show for it.
+            if (TimeZoneInfo.ConvertTimeFromUtc(utc, timezone).Date != day
+                || TimeZoneInfo.ConvertTimeFromUtc(utc.AddTicks(-1), timezone).Date != day.AddDays(-1))
+                return null;
+
             boundaries.Add((utc, DateTime.SpecifyKind(day, DateTimeKind.Utc)));
         }
 
