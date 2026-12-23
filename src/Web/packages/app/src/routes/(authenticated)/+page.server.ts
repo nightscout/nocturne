@@ -2,6 +2,7 @@ import { redirect, type Cookies } from "@sveltejs/kit";
 import type { PageServerLoad } from "./$types";
 import { getOriginalProto } from "#lib/server/request-host.js";
 import { resolveSingleTenantLanding } from "#lib/utils/tenant-host.js";
+import { withinLimit } from "#lib/server/document-limit.js";
 import { classifyRequestHost } from "#lib/server/tenantless-host.js";
 import { transformChartData, type TransformedChartData } from "@nocturne/charts/core";
 import { hasPlotSize, renderPlotSnapshot } from "#lib/server/plot-snapshot.js";
@@ -24,8 +25,6 @@ import { ApiException, type V4SummaryResponse } from "#lib/api/index.js";
 const TOTAL_HOURS = 48;
 // The live chart's window when the tenant sets none (focusHours in +page.svelte).
 const DEFAULT_LOOKBACK_HOURS = 12;
-// How long one read may hold the document back.
-const DOCUMENT_LIMIT_MS = 1500;
 
 export const load: PageServerLoad = async ({ locals, request, parent, cookies, isDataRequest }) => {
   const { apiClient } = locals;
@@ -151,17 +150,6 @@ async function loadChartSettings(apiClient: App.Locals["apiClient"]) {
     ),
   ]);
   return { uiSettings, predictionsAvailable };
-}
-
-/** The promise's value, or null when it takes longer than {@link DOCUMENT_LIMIT_MS}. */
-function withinLimit<T>(promise: Promise<T>): Promise<T | null> {
-  let limit: ReturnType<typeof setTimeout> | undefined;
-  return Promise.race([
-    promise,
-    new Promise<null>((resolve) => {
-      limit = setTimeout(resolve, DOCUMENT_LIMIT_MS, null);
-    }),
-  ]).finally(() => clearTimeout(limit));
 }
 
 /**
