@@ -1142,9 +1142,9 @@ public class PropertiesService : IPropertiesService
             result.ComboBolusTreatment = comboBolusTreatment;
 
             // Add combo bolus basal component - exact legacy logic
-            if (comboBolusTreatment.Relative != null)
+            if (comboBolusTreatment.SetRelative is { } relative)
             {
-                result.ComboBolusBasal = comboBolusTreatment.Relative.Value;
+                result.ComboBolusBasal = relative;
                 result.TotalBasal += result.ComboBolusBasal;
             }
         }

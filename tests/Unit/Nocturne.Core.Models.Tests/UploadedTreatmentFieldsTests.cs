@@ -42,6 +42,23 @@ public class UploadedTreatmentFieldsTests
         treatment.DurationOnWire.Should().Be(served);
     }
 
+    [Fact]
+    public void A_bolus_that_disowns_its_duration_serves_it_whole()
+    {
+        var bolus = new Bolus
+        {
+            Insulin = 1,
+            Duration = 0.7,
+            AdditionalProperties = BolusUploadedFields.Keep(null, new Treatment { Insulin = 1, DurationOnWire = 0.7 }),
+        };
+        var treatment = new Treatment { Insulin = 1 };
+
+        BolusUploadedFields.DisownDuration(bolus);
+        BolusUploadedFields.Restore(treatment, bolus);
+
+        treatment.DurationOnWire.Should().Be(1);
+    }
+
     [Theory]
     [InlineData("Correction Bolus", null)]
     [InlineData("Temp Basal", 3.0)]

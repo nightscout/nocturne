@@ -31,6 +31,10 @@ public static class BolusUploadedFields
         return KeptField.Add(record, IsBasalInsulin, treatment.IsBasalInsulin);
     }
 
+    /// <summary>Has a bolus copied from another server serve its duration whole, as Nocturne's own.</summary>
+    public static void DisownDuration(Bolus bolus) =>
+        bolus.AdditionalProperties?.Remove(StateSpanMetadataExtensions.UploadedDurationKey);
+
     public static void Restore(Treatment treatment, Bolus bolus)
     {
         UploadedPumpFields.Restore(treatment, bolus.AdditionalProperties, bolus.PumpRecordId);

@@ -861,11 +861,11 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         var calculations = await CalculationsBesideAsync(db, rows, ct);
         if (calculations.Stored.Count > 0)
         {
-            foreach (var calculation in rows.Where(calculations.Holds))
-                folded[RecordId(calculation).ToString()] = TreatmentTypes.BolusWizard;
             rows = historyCursor is null
                 ? rows.Where(r => !calculations.Holds(r)).ToList()
                 : await WithCalculationsMovedAsync(db, rows, calculations, ct);
+            foreach (var calculation in rows.Where(calculations.Holds))
+                folded[RecordId(calculation).ToString()] = TreatmentTypes.BolusWizard;
         }
 
         var keys = rows
@@ -994,9 +994,9 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
 
     /// <summary>
     /// A history page with what a change of a calculation or of its dose alone changes of the treatments reads serve.
-    /// A calculation a dose holds is a tombstone under its own id, which a client that synced it before it was served
-    /// with its dose still holds, and its dose is on the page, since editing the calculation moves the calculation's row
-    /// alone. A calculation whose dose was deleted on the page is served apart from then on, stamped with that delete.
+    /// A calculation a dose holds is a tombstone under its own id, which a client that synced it while it was served apart
+    /// still holds, and comes with its dose whichever of the two rows moved: restoring the dose moves the dose's row
+    /// alone, and editing the calculation the calculation's. A calculation whose dose was deleted on the page is served apart from then on, stamped with that delete.
     /// </summary>
     private async Task<IReadOnlyList<FetchedRecord>> WithCalculationsMovedAsync(
         NocturneDbContext db, IReadOnlyList<FetchedRecord> rows, PageCalculations calculations, CancellationToken ct)
@@ -1011,6 +1011,13 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             foreach (var table in LegacyTreatmentTables.MealTables)
                 page.AddRange((await FetchSafe(table, t => t.LiveByCorrelationAsync(db, moved, ct))).Where(r => seen.Add(RecordId(r))));
         }
+
+        var doses = page.Where(r => !r.Deleted && r.Record is (Bolus or CarbIntake) and IV4Record { CorrelationId: not null })
+            .GroupBy(CorrelationOf)
+            .ToDictionary(g => g.Key, g => g.Max(r => r.Modified));
+        page.AddRange(calculations.Stored
+            .Where(c => !c.Deleted && doses.ContainsKey(CorrelationOf(c)) && seen.Add(RecordId(c)))
+            .Select(c => c with { Deleted = true, Modified = doses[CorrelationOf(c)] }));
 
         var deletes = rows.Where(r => r.Deleted && r.Record is (Bolus or CarbIntake) and IV4Record { CorrelationId: not null })
             .GroupBy(CorrelationOf)

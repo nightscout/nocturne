@@ -1661,7 +1661,10 @@ internal static class LegacyTreatmentTables
     private static bool IsSameUpload(BolusCalculation calculation, IV4Record dose) =>
         calculation.LegacyId is { Length: > 0 } id && dose.LegacyId == id;
 
-    /// <summary>The calculation served with each dose of <paramref name="rows"/>, a deleted one with a deleted dose.</summary>
+    /// <summary>
+    /// The calculation served with each dose of <paramref name="rows"/>, a deleted one with a deleted dose. A dose of
+    /// several serves the first, by id: a treatment has the inputs of one.
+    /// </summary>
     private static Dictionary<Guid, BolusCalculation> ByDose(
         IReadOnlyList<FetchedRecord> rows, IReadOnlyCollection<FetchedRecord> calculations)
     {
@@ -1681,7 +1684,7 @@ internal static class LegacyTreatmentTables
 
     /// <summary>
     /// Serves on <paramref name="treatment"/>, projected from <paramref name="dose"/>, the calculation made for it. One
-    /// uploaded in the same treatment gives it its event type; a pump connector's, stored beside the dose, does not.
+    /// uploaded as a treatment gives it the event type it was uploaded with; a pump connector's has none.
     /// </summary>
     private static void WithCalculation(
         Treatment treatment, IV4Record dose, IReadOnlyDictionary<Guid, BolusCalculation> calculated)
@@ -1689,8 +1692,7 @@ internal static class LegacyTreatmentTables
         if (!calculated.TryGetValue(dose.Id, out var calculation))
             return;
 
-        if (IsSameUpload(calculation, dose))
-            treatment.EventType = TreatmentTypes.BolusWizard;
+        treatment.EventType = TreatmentUploadedEventType.Of(calculation.AdditionalProperties) ?? treatment.EventType;
         treatment.BolusCalc = UploadedBolusCalc.Of(calculation.AdditionalProperties) ?? treatment.BolusCalc;
         ServeCalculation(treatment, calculation);
     }

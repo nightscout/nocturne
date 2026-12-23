@@ -212,18 +212,64 @@ public class BolusWizardIntegrationTests(ApiIntegrationTestFixture fixture, ITes
     }
 
     [Fact]
-    public async Task A_pump_connectors_calculation_is_served_with_its_meal_under_the_meals_own_type()
+    public async Task A_client_that_follows_history_holds_the_carbs_once_after_the_doses_are_deleted_and_restored()
+    {
+        await UploadAsync(Wizard);
+        var held = new Dictionary<string, double>();
+        long cursor = 0;
+        await SyncAsync();
+        var bolus = await V4IdAsync("insulin/boluses");
+        var carbs = await V4IdAsync("nutrition/carbs");
+
+        await DeleteV4Async("insulin/boluses");
+        await DeleteV4Async("nutrition/carbs");
+        await SyncAsync();
+        (await AuthenticatedClient.PostAsync($"/api/v4/insulin/boluses/{bolus}/restore", null)).IsSuccessStatusCode.Should().BeTrue();
+        (await AuthenticatedClient.PostAsync($"/api/v4/nutrition/carbs/{carbs}/restore", null)).IsSuccessStatusCode.Should().BeTrue();
+        await SyncAsync();
+
+        held.Values.Should().Equal(10);
+
+        async Task SyncAsync()
+        {
+            await SettleHistoryAsync();
+            foreach (var treatment in await ReadAsync($"/api/v3/treatments/history/{cursor + 1}"))
+            {
+                cursor = Math.Max(cursor, treatment["srvModified"]!.GetValue<long>());
+                var id = treatment["identifier"]!.GetValue<string>();
+                if (treatment["isValid"]?.GetValue<bool>() == false)
+                    held.Remove(id);
+                else
+                    held[id] = treatment["carbs"]?.GetValue<double>() ?? 0;
+            }
+        }
+    }
+
+    [Fact]
+    public async Task A_boluscalc_on_a_bg_check_is_not_kept_where_a_glucose_reader_sees_it()
+    {
+        await UploadAsync(new { eventType = "BG Check", glucose = 100, created_at = Iso(At), boluscalc = new { insulin = 3 } });
+
+        (await AuthenticatedClient.GetStringAsync("/api/v4/observations/bg-checks")).Should().Contain("100").And.NotContain("boluscalc");
+    }
+
+    /// <summary>Tandem keys each record apart, MyLife all of them by the one event.</summary>
+    [Theory]
+    [InlineData("pump_bolus_1", "pump_carbs_1", "pump_calc_1")]
+    [InlineData("pump_1", "pump_1", "pump_1")]
+    public async Task A_pump_connectors_calculation_is_served_with_its_meal_under_the_meals_own_type(
+        string bolusId, string carbsId, string calculationId)
     {
         var correlation = Guid.CreateVersion7();
         var at = At.UtcDateTime;
         await WithTenantScopeAsync(async services =>
         {
             await services.GetRequiredService<IBolusRepository>().CreateAsync(
-                new Bolus { Timestamp = at, Insulin = 2, CorrelationId = correlation, LegacyId = "pump_bolus_1", DataSource = "tandem" }, WriteOrigin.Backfill);
+                new Bolus { Timestamp = at, Insulin = 2, CorrelationId = correlation, LegacyId = bolusId, DataSource = "tandem" }, WriteOrigin.Backfill);
             await services.GetRequiredService<ICarbIntakeRepository>().CreateAsync(
-                new CarbIntake { Timestamp = at, Carbs = 30, CorrelationId = correlation, LegacyId = "pump_carbs_1", DataSource = "tandem" }, WriteOrigin.Backfill);
+                new CarbIntake { Timestamp = at, Carbs = 30, CorrelationId = correlation, LegacyId = carbsId, DataSource = "tandem" }, WriteOrigin.Backfill);
             return await services.GetRequiredService<IBolusCalculationRepository>().CreateAsync(
-                new BolusCalculation { Timestamp = at, CarbInput = 30, CarbRatio = 12, CorrelationId = correlation, LegacyId = "pump_calc_1", DataSource = "tandem" }, WriteOrigin.Backfill);
+                new BolusCalculation { Timestamp = at, CarbInput = 30, CarbRatio = 12, CorrelationId = correlation, LegacyId = calculationId, DataSource = "tandem" }, WriteOrigin.Backfill);
         });
 
         var served = (await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Subject;
