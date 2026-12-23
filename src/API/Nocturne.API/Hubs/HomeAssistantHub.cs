@@ -31,6 +31,11 @@ public class HomeAssistantHub(HomeAssistantConnections connections) : TenantAwar
     private const string InstanceItemKey = "ha_instance_id";
 
     /// <summary>
+    /// The app an acknowledgement over this hub is recorded with, which only Home Assistant connects to.
+    /// </summary>
+    private static readonly AcknowledgementOrigin Origin = new("home_assistant", GivenAt: null);
+
+    /// <summary>
     /// Subscribe the calling connection to its instance's alert dispatches, the tenant's resolved
     /// and acknowledged alert events and, when it may read glucose, the glucose relay. Replays to
     /// it the latest failed delivery of each alert that nobody has answered.
@@ -117,7 +122,8 @@ public class HomeAssistantHub(HomeAssistantConnections connections) : TenantAwar
             (Context.User ?? new ClaimsPrincipal()).ResolveAcknowledger(acknowledgedBy),
             new AlertAcknowledgementAuthority(authorization.OwnSubjectId, authorization.Scopes),
             broadcast: true,
-            Context.ConnectionAborted);
+            Context.ConnectionAborted,
+            Origin);
     }
 
     private async Task CatchUpFailedDeliveriesAsync(Guid tenantId, string instanceId, CancellationToken ct)

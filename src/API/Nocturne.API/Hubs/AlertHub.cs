@@ -2,7 +2,10 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using Nocturne.API.Extensions;
+using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Validators.Alerts;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Hubs;
@@ -41,17 +44,36 @@ public class AlertHub : TenantAwareHub
     /// <see cref="AcknowledgerExtensions.ResolveAcknowledger"/>.
     /// </param>
     [HubScope(Scope.AlertsReadWrite)]
-    public async Task Acknowledge(string acknowledgedBy)
+    public Task Acknowledge(string acknowledgedBy) => AnswerAllAsync(acknowledgedBy, origin: null);
+
+    /// <summary>
+    /// As <see cref="Acknowledge"/>, for a client that also says which app sent it and when the person gave
+    /// it. It takes the body of the HTTP endpoint and refuses what that endpoint refuses.
+    /// </summary>
+    // Its own method, because a hub method has one signature: an argument more on Acknowledge refuses the
+    // clients that call it with a name alone.
+    [HubScope(Scope.AlertsReadWrite)]
+    public Task AcknowledgeAll(AcknowledgeRequest request)
+    {
+        var validation = new AcknowledgeRequestValidator().Validate(request);
+        if (!validation.IsValid)
+            throw new HubException(validation.ToString(" "));
+
+        return AnswerAllAsync(request.AcknowledgedBy, request.Origin());
+    }
+
+    private async Task AnswerAllAsync(string? acknowledgedBy, AcknowledgementOrigin? origin)
     {
         var ackService = Context.GetHttpContext()!.RequestServices
             .GetRequiredService<IAlertAcknowledgementService>();
 
         var tenantId = TenantContext?.TenantId
-            ?? throw new Microsoft.AspNetCore.SignalR.HubException("No tenant context resolved.");
+            ?? throw new HubException("No tenant context resolved.");
 
         await ackService.AcknowledgeAllAsync(
             tenantId,
             (Context.User ?? new ClaimsPrincipal()).ResolveAcknowledger(acknowledgedBy),
-            CancellationToken.None);
+            CancellationToken.None,
+            origin);
     }
 }

@@ -1,4 +1,5 @@
 using Nocturne.API.Models.Relay;
+using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Relay;
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
@@ -111,13 +112,12 @@ public class AlertsController : ControllerBase
             .ToListAsync(ct);
 
         var subjectId = HttpContext.GetSubjectId();
-        var mutedByCaller = subjectId is { } id
+        var mutesOfCaller = subjectId is { } id
             ? await db.AlertExcursionMutes
                 .AsNoTracking()
                 .Where(m => m.SubjectId == id)
-                .Select(m => m.AlertExcursionId)
-                .ToHashSetAsync(ct)
-            : new HashSet<Guid>();
+                .ToDictionaryAsync(m => m.AlertExcursionId, ct)
+            : [];
 
         var caller = HttpContext.GetAlertAcknowledgementAuthority();
         var acknowledgesForEveryone = excursions.Count > 0
@@ -148,7 +148,10 @@ public class AlertsController : ControllerBase
             AcknowledgedBy = namesAcknowledger ? e.AcknowledgedBy : null,
             AcknowledgedApp = namesAcknowledger ? e.AcknowledgedApp : null,
             AcknowledgementGivenAt = namesAcknowledger ? e.AcknowledgementGivenAt : null,
-            MutedByCaller = mutedByCaller.Contains(e.Id),
+            MutedByCaller = mutesOfCaller.ContainsKey(e.Id),
+            MutedAt = mutesOfCaller.GetValueOrDefault(e.Id)?.CreatedAt,
+            MutedApp = mutesOfCaller.GetValueOrDefault(e.Id)?.App,
+            MuteGivenAt = mutesOfCaller.GetValueOrDefault(e.Id)?.GivenAt,
             AcknowledgesForEveryone = acknowledgesForEveryone,
             MetBy = AlertMetByReadScopeGuard.Redact(
                 AlertMetPoints.Read(e.Instances.Where(i => i.MetBy != null).MinBy(i => i.TriggeredAt)?.MetBy), scopes),
@@ -386,28 +389,16 @@ public class AlertsController : ControllerBase
         [FromBody] AcknowledgeRequest request,
         [FromServices] AlertReceiptService receipts, CancellationToken ct)
     {
-        var tenantId = _tenantAccessor.TenantId;
-
-        List<Guid> open;
-        await using (var db = await _contextFactory.CreateAsync(ct))
-        {
-            open = await db.AlertExcursions.AsNoTracking()
-                .OfCondition(includeTest: true)
-                .Where(e => e.EndedAt == null)
-                .Select(e => e.Id)
-                .ToListAsync(ct);
-        }
-
-        await _acknowledgementService.AcknowledgeAllAsync(
-            tenantId,
+        var answered = await _acknowledgementService.AcknowledgeAllAsync(
+            _tenantAccessor.TenantId,
             User.ResolveAcknowledger(request.AcknowledgedBy),
             ct,
             request.Origin());
 
-        // As for one excursion: acknowledging every alarm is also seeing each of them.
+        // As for one excursion: acknowledging an alarm is also seeing it.
         if (AlertRequestActor.Of(HttpContext) is { Kind: AlertActorKind.Member } member)
         {
-            foreach (var excursionId in open)
+            foreach (var excursionId in answered)
                 await receipts.RecordAsync(excursionId, member, ct);
         }
 
@@ -632,6 +623,21 @@ public class ActiveExcursionResponse
     /// </summary>
     public bool MutedByCaller { get; set; }
 
+    /// <summary>When the server received the caller's mute. Null when the caller did not mute it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? MutedAt { get; set; }
+
+    /// <summary>The app that sent the caller's mute. Null when it did not name itself.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MutedApp { get; set; }
+
+    /// <summary>
+    /// When the caller gave the mute, which is before <see cref="MutedAt"/> when it was given offline. Null
+    /// under the same conditions as <see cref="AcknowledgementGivenAt"/>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? MuteGivenAt { get; set; }
+
     /// <summary>
     /// Whether the caller's acknowledgement acknowledges it for everyone rather than muting it for the
     /// caller (<see cref="IAlertAcknowledgementService.AcknowledgesForEveryoneAsync"/>). False for a share
@@ -829,29 +835,6 @@ public class AlertTimelineEntryResponse
             SnoozedUntil = e.SnoozedUntil,
             SupersededBy = e.SupersededBy,
         }).ToList();
-}
-
-public class AcknowledgeRequest
-{
-    /// <summary>
-    /// Who acknowledged. Used only when the credential names no person: the server otherwise records the
-    /// signed-in member.
-    /// </summary>
-    public string? AcknowledgedBy { get; set; }
-
-    /// <summary>
-    /// The name of the app that sends the acknowledgement. It is kept beside the person, so that another
-    /// app can tell an answer it must follow from one it must not.
-    /// </summary>
-    public string? App { get; set; }
-
-    /// <summary>
-    /// When the person gave the acknowledgement, if it is sent later, for example after a time offline. A
-    /// time in the future, or before the alert opened, is not kept. The acknowledgement still applies.
-    /// </summary>
-    public DateTimeOffset? GivenAt { get; set; }
-
-    internal AcknowledgementOrigin Origin() => new(App, GivenAt?.UtcDateTime);
 }
 
 public class AcknowledgeExcursionResponse
