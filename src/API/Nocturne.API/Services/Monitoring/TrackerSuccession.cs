@@ -32,6 +32,8 @@ public static class TrackerSuccession
     /// <see cref="TrackerRealtimeAction.Complete"/>, then the new run as
     /// <see cref="TrackerRealtimeAction.Create"/>; with no <paramref name="broadcast"/> nothing is,
     /// for a caller inside a transaction it has yet to commit, which broadcasts after.
+    /// The reason of each run it completes is inferred (<see cref="ReasonFor"/>) unless
+    /// <paramref name="replaced"/> gives the reason of that very run.
     /// <paramref name="afterCommit"/> runs with the started run once the repository's work returns and
     /// before any broadcast, for a caller that owns no outer transaction, as the broadcasts are (see
     /// <see cref="TrackerDeviceEventWriter"/>).
@@ -62,7 +64,8 @@ public static class TrackerSuccession
         CancellationToken ct,
         Func<IReadOnlyList<TrackerInstance>, DateTime, bool>? alreadyStarted = null,
         bool replay = false,
-        Func<TrackerInstance, Task>? afterCommit = null)
+        Func<TrackerInstance, Task>? afterCommit = null,
+        ReplacedRunReason? replaced = null)
     {
         startedAt = NocturneDbContext.AtStoredPrecision(startedAt);
         TrackerSuccessionResult? attempted = null;
@@ -81,14 +84,14 @@ public static class TrackerSuccession
                     if (replay && running.Count == 0
                         && await tx.HasRunEndedAfterAsync(definition.Id, startedAt, token))
                         return new TrackerSuccessionResult(TrackerSuccessionOutcome.EndedSince, null, completed);
-                    if (running.Any(i => i.StartedAt >= startedAt))
+                    if (AnyStartedSince(running, startedAt))
                         return new TrackerSuccessionResult(TrackerSuccessionOutcome.NewerRunning, null, completed);
 
                     foreach (var instance in running)
                     {
                         var won = await tx.CompleteInstanceAsync(
                             instance.Id,
-                            TrackerSchedule.ReasonForReplacement(definition.LifespanHours, instance.StartedAt, startedAt),
+                            replaced?.InstanceId == instance.Id ? replaced.Reason : ReasonFor(definition, instance, startedAt),
                             completionNotes,
                             completeTreatmentId,
                             startedAt,
@@ -133,7 +136,36 @@ public static class TrackerSuccession
 
         return result;
     }
+
+    /// <summary>
+    /// The newest run a start of <paramref name="definition"/> at <paramref name="startedAt"/> would
+    /// complete among those <paramref name="running"/>, newest first, with the reason
+    /// <see cref="StartAsync"/> infers for it. Null when it would complete none.
+    /// </summary>
+    public static ReplacedRun? Replaces(
+        TrackerDefinition definition, IReadOnlyList<TrackerInstance> running, DateTime startedAt)
+    {
+        startedAt = NocturneDbContext.AtStoredPrecision(startedAt);
+        return definition.Mode == TrackerMode.Duration && running.Count > 0 && !AnyStartedSince(running, startedAt)
+            ? new ReplacedRun(running[0], ReasonFor(definition, running[0], startedAt))
+            : null;
+    }
+
+    private static bool AnyStartedSince(IReadOnlyList<TrackerInstance> running, DateTime startedAt) =>
+        running.Any(i => i.StartedAt >= startedAt);
+
+    private static CompletionReason ReasonFor(TrackerDefinition definition, TrackerInstance run, DateTime startedAt) =>
+        TrackerSchedule.ReasonForReplacement(definition.LifespanHours, run.StartedAt, startedAt);
 }
+
+/// <summary>The run a start completes, and the reason inferred for it.</summary>
+public sealed record ReplacedRun(TrackerInstance Run, CompletionReason Reason);
+
+/// <summary>
+/// The reason a person gave for the end of run <paramref name="InstanceId"/>. It names the run they were
+/// asked about, so it is not stored on another that took its place before the start arrived.
+/// </summary>
+public sealed record ReplacedRunReason(Guid InstanceId, CompletionReason Reason);
 
 /// <summary>How a <see cref="TrackerSuccession.StartAsync"/> call ended.</summary>
 public enum TrackerSuccessionOutcome

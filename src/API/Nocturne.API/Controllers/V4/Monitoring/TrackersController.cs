@@ -337,6 +337,33 @@ public class TrackersController : ControllerBase, IWriteScopedController
     }
 
     /// <summary>
+    /// The run that a start of this definition would complete, and the reason it would store for it.
+    /// The run is null for an Event definition, when nothing runs, and when the running run started
+    /// at or after the start time, which refuses the start.
+    /// </summary>
+    /// <param name="id">The definition to start.</param>
+    /// <param name="startedAt">When the start would be. Defaults to now if not provided.</param>
+    [HttpGet("definitions/{id:guid}/replacement")]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(TrackerReplacementDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<TrackerReplacementDto>> GetReplacement(
+        Guid id, [FromQuery] DateTime? startedAt = null)
+    {
+        if (ReadsNoTrackers)
+            return NotFound();
+
+        var preview = await _trackers.PreviewReplacementAsync(id, startedAt, HttpContext.RequestAborted);
+        if (preview.Definition is null)
+            return NotFound();
+
+        return Ok(new TrackerReplacementDto
+        {
+            Run = preview.Replaced is { } replaced ? TrackerInstanceDto.From(replaced.Run, UtcNow) : null,
+            Reason = preview.Replaced?.Reason,
+        });
+    }
+
+    /// <summary>
     /// Start a new tracker instance
     /// </summary>
     [HttpPost("instances")]
@@ -356,6 +383,7 @@ public class TrackersController : ControllerBase, IWriteScopedController
             request.StartTreatmentId,
             request.StartedAt,
             request.ScheduledAt,
+            request.ReplacedRun?.ToReason(),
             HttpContext.RequestAborted
         );
         if (result.Definition is not { } definition)
@@ -498,6 +526,7 @@ public class TrackersController : ControllerBase, IWriteScopedController
             id,
             HttpContext.GetSubjectIdString()!,
             request?.OverrideNotes,
+            request?.ReplacedRun?.ToReason(),
             HttpContext.RequestAborted
         );
         if (result?.Definition is not { } definition)
@@ -713,6 +742,13 @@ public class TrackerTemplateDto
     public TrackerDefinitionDto Definition { get; set; } = new();
 }
 
+/// <summary>The run a start would complete, and the reason inferred for it; both null when it completes none.</summary>
+public class TrackerReplacementDto
+{
+    public TrackerInstanceDto? Run { get; set; }
+    public CompletionReason? Reason { get; set; }
+}
+
 public class TrackerPresetDto
 {
     public Guid Id { get; set; }
@@ -886,6 +922,24 @@ public class StartTrackerInstanceRequest
     /// For Event mode: the scheduled datetime of the event
     /// </summary>
     public DateTime? ScheduledAt { get; set; }
+
+    /// <summary>Why the run this start replaces ended. Null stores the inferred reason.</summary>
+    public ReplacedRunRequest? ReplacedRun { get; set; }
+}
+
+/// <summary>
+/// The reason a person gives for the end of the run a start replaces, as
+/// <see cref="TrackersController.GetReplacement"/> names that run.
+/// </summary>
+public class ReplacedRunRequest
+{
+    [Required]
+    public Guid InstanceId { get; set; }
+
+    [Required]
+    public CompletionReason Reason { get; set; }
+
+    public ReplacedRunReason ToReason() => new(InstanceId, Reason);
 }
 
 public class CompleteTrackerInstanceRequest
@@ -919,6 +973,9 @@ public class CreateTrackerPresetRequest
 public class ApplyPresetRequest
 {
     public string? OverrideNotes { get; set; }
+
+    /// <summary>Why the run this start replaces ended. Null stores the inferred reason.</summary>
+    public ReplacedRunRequest? ReplacedRun { get; set; }
 }
 
 #endregion

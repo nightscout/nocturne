@@ -60,7 +60,8 @@ public interface ITrackerService
     /// <summary>
     /// Starts a run of <paramref name="definitionId"/> at <paramref name="startedAt"/>, or now, which
     /// replaces the running one (<see cref="TrackerSuccession"/>), then records the definition's
-    /// start event.
+    /// start event. <paramref name="replaced"/> is the reason a person gave for the end of the
+    /// running one, null for the inferred reason.
     /// </summary>
     Task<TrackerStartResult> StartInstanceAsync(
         Guid definitionId,
@@ -69,11 +70,19 @@ public interface ITrackerService
         string? startTreatmentId,
         DateTime? startedAt,
         DateTime? scheduledAt,
+        ReplacedRunReason? replaced,
         CancellationToken ct);
+
+    /// <summary>
+    /// The run a start of <paramref name="definitionId"/> at <paramref name="startedAt"/>, or now, would
+    /// complete (<see cref="TrackerSuccession.Replaces"/>).
+    /// </summary>
+    Task<TrackerReplacementPreview> PreviewReplacementAsync(Guid definitionId, DateTime? startedAt, CancellationToken ct);
 
     /// <summary>Starts a run now with the preset's definition and notes, as <see cref="StartInstanceAsync"/> does.</summary>
     /// <returns>Null when there is no such preset.</returns>
-    Task<TrackerStartResult?> ApplyPresetAsync(Guid presetId, string userId, string? overrideNotes, CancellationToken ct);
+    Task<TrackerStartResult?> ApplyPresetAsync(
+        Guid presetId, string userId, string? overrideNotes, ReplacedRunReason? replaced, CancellationToken ct);
 
     /// <summary>Completes a running instance, then records the definition's completion event and broadcasts the run.</summary>
     Task<TrackerCompletion> CompleteInstanceAsync(
@@ -120,6 +129,10 @@ public sealed record TrackerStartResult(
 {
     public TrackerInstance? Started => Succession?.Started;
 }
+
+/// <param name="Definition">The definition asked about; null when there is none.</param>
+/// <param name="Replaced">Null when a start would complete no run.</param>
+public sealed record TrackerReplacementPreview(TrackerDefinition? Definition, ReplacedRun? Replaced = null);
 
 /// <summary>How a completion ended.</summary>
 public enum TrackerCompletionOutcome
@@ -239,6 +252,7 @@ public sealed class TrackerService(
         string? startTreatmentId,
         DateTime? startedAt,
         DateTime? scheduledAt,
+        ReplacedRunReason? replaced,
         CancellationToken ct)
     {
         if (await repository.GetDefinitionByIdAsync(definitionId, ct) is not { } definition)
@@ -248,7 +262,7 @@ public sealed class TrackerService(
             return new TrackerStartResult(definition, invalid);
 
         var succession = await StartSuccessorAsync(
-            definition, userId, startNotes, startTreatmentId, startedAt ?? UtcNow, scheduledAt, ct);
+            definition, userId, startNotes, startTreatmentId, startedAt ?? UtcNow, scheduledAt, replaced, ct);
         if (succession.Started is { } instance)
             logger.LogInformation(
                 "Started tracker instance {Id} for definition {DefinitionId}", instance.Id, definitionId);
@@ -256,14 +270,26 @@ public sealed class TrackerService(
     }
 
     /// <inheritdoc />
+    public async Task<TrackerReplacementPreview> PreviewReplacementAsync(
+        Guid definitionId, DateTime? startedAt, CancellationToken ct)
+    {
+        if (await repository.GetDefinitionByIdAsync(definitionId, ct) is not { } definition)
+            return new TrackerReplacementPreview(null);
+
+        var running = await repository.GetActiveInstancesForDefinitionAsync(definitionId, ct);
+        return new TrackerReplacementPreview(
+            definition, TrackerSuccession.Replaces(definition, running, startedAt ?? UtcNow));
+    }
+
+    /// <inheritdoc />
     public async Task<TrackerStartResult?> ApplyPresetAsync(
-        Guid presetId, string userId, string? overrideNotes, CancellationToken ct)
+        Guid presetId, string userId, string? overrideNotes, ReplacedRunReason? replaced, CancellationToken ct)
     {
         if (await repository.GetPresetByIdAsync(presetId, ct) is not { Definition: { } definition } preset)
             return null;
 
         var succession = await StartSuccessorAsync(
-            definition, userId, overrideNotes ?? preset.DefaultStartNotes, startTreatmentId: null, UtcNow, scheduledAt: null, ct);
+            definition, userId, overrideNotes ?? preset.DefaultStartNotes, startTreatmentId: null, UtcNow, scheduledAt: null, replaced, ct);
         if (succession.Started is { } instance)
             logger.LogInformation(
                 "Applied preset {PresetId}, created instance {InstanceId}", presetId, instance.Id);
@@ -297,6 +323,7 @@ public sealed class TrackerService(
         string? startTreatmentId,
         DateTime startedAt,
         DateTime? scheduledAt,
+        ReplacedRunReason? replaced,
         CancellationToken ct)
     {
         return await TrackerSuccession.StartAsync(
@@ -324,7 +351,8 @@ public sealed class TrackerService(
                 started.StartedAt,
                 startNotes,
                 $"{started.Id}:start",
-                CancellationToken.None)
+                CancellationToken.None),
+            replaced: replaced
         );
     }
 
