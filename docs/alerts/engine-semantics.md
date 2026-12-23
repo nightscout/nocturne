@@ -927,8 +927,9 @@ in §3 plus:
   `default` key there is not read: `default` is `predictions`, so a context can never carry two
   defaults. A host that sends only `predictions`, and every stored replay input, reads as before.
   The backend sends every curve its prediction source returns, each under its name, with the
-  offsets it has always given `default` (the `i`-th value at `(i + 1) * interval` minutes), and
-  `default` unchanged to the byte. Its device-status source, for an OpenAPS, AAPS or Trio upload,
+  offsets of `default`: the `i`-th value, counted from 0, is at `i * interval` minutes. The first
+  value of a curve is the glucose that the forecast starts from, so its offset is 0, and a rule is
+  true as well when the forecast starts past the limit. Its device-status source, for an OpenAPS, AAPS or Trio upload,
   stores oref's `predBGs` `IOB`, `COB`, `UAM` and `ZT` curves, and its `default` is the `IOB` curve
   (or, without one, the first of `COB`, `ZT`, `UAM` uploaded), so a rule that selects `iob` there
   reads what an unnamed one reads. A Loop upload has one forecast, `default`, and no named curve.
@@ -2047,7 +2048,9 @@ held release may be due: after an opening of a rule that declares `supersedes`, 
 pass that closed an excursion or resumed one from hysteresis, after a rule is retired, and in every
 sweep after every pass that can close or resume an excursion, so a check a run did not finish and a relation an edit changed are acted on. `silenced`
 and `silence_ended` are written only while the excursion still holds the silence the decision read,
-so of two runs one acts. A release's `renotify` is owed work as a lapse's is (§6.5.5): the write that
+so of two runs one acts. A release that sends is written only while the excursion is open and
+not acknowledged, and its alert not snoozed, as the decision read them: one that an acknowledgement or a snooze
+overtook sends nothing and leaves the silence for the next check to end quietly. A release's `renotify` is owed work as a lapse's is (§6.5.5): the write that
 clears `silenced_since` records the re-notification and holds the opening owed, and the same gates
 stop the send. A lapse's `renotify` likewise ends the snooze only while the excursion still holds the
 `silenced_since` the lapse read, absent included: a lapse that a silence overtook sends nothing and

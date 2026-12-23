@@ -651,11 +651,17 @@ public class AlertRepository : IAlertRepository
 
         return await context.ExecuteInTransactionJudgedByCommitAsync(async token =>
         {
-            var ended = await context.AlertExcursions.OfCondition()
+            var silent = context.AlertExcursions.OfCondition()
                 .Where(e => e.Id == excursionId && e.EndedAt == null && e.SilencedAt == silencedSince
-                            && (at == null || e.HysteresisStartedAt == hysteresisStartedAt))
-                .ExecuteUpdateAsync(s => s.SetProperty(e => e.SilencedAt, (DateTime?)null), token);
-            if (ended == 0)
+                            && (at == null || (e.HysteresisStartedAt == hysteresisStartedAt && e.AcknowledgedAt == null)));
+            // Rewriting the silence it read holds the excursion's row, as a snooze does before it is
+            // recorded, so no snooze lands between the check of the instance and the clear below.
+            if (at is not null
+                && (await silent.ExecuteUpdateAsync(s => s.SetProperty(e => e.SilencedAt, e => e.SilencedAt), token) == 0
+                    || await context.AlertInstances.OfCondition().AnyAsync(
+                        i => i.AlertExcursionId == excursionId && i.ResolvedAt == null && i.SnoozedUntil > at, token)))
+                return QuietEnd.Lost;
+            if (await silent.ExecuteUpdateAsync(s => s.SetProperty(e => e.SilencedAt, (DateTime?)null), token) == 0)
                 return QuietEnd.Lost;
             AlertExcursionEventLog.AddSupersessionEnded(context, excursionId, NocturneDbContext.AtStoredPrecision(endedAt));
             await context.SaveChangesAsync(token);

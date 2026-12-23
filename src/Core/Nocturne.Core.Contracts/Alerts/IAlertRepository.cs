@@ -193,7 +193,8 @@ public interface IAlertRepository
     /// latest send of the excursion's unresolved instances (<c>renotified_at</c>) and holds its
     /// opening owed, as <see cref="EndLapsedSnoozeAsync"/> does, and only while the excursion still
     /// holds <paramref name="hysteresisStartedAt"/>, the hysteresis state the engine read: a release
-    /// that an entry into hysteresis overtook keeps the silence for the resume to release
+    /// that an entry into hysteresis overtook keeps the silence for the resume to release, and one that an
+    /// acknowledgement or a snooze overtook keeps it for the next check to end quietly
     /// (docs/alerts/engine-semantics.md §6.5.6). The re-notification is recorded at
     /// <paramref name="level"/> with the repeat clock <paramref name="renotifyFrom"/>, as
     /// <see cref="EndLapsedSnoozeAsync"/> records them, as it does <paramref name="mutedBy"/>.
