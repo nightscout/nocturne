@@ -834,38 +834,38 @@ public class AlertRulesController : ControllerBase
         IReadOnlySet<Guid> lowCoveringRuleIds,
         IReadOnlySet<Guid> tenantRuleIds,
         IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> relation) => new()
-        {
-            CoversLow = lowCoveringRuleIds.Contains(record.Rule.Id),
-            IsLastLowCover = lowCoveringRuleIds.Count == 1 && lowCoveringRuleIds.Contains(record.Rule.Id),
-            Id = record.Rule.Id,
-            Name = record.Rule.Name,
-            Description = record.Description,
-            ConditionType = record.Rule.ConditionType,
-            ConditionParams = AlertRuleResponses.Json(record.Rule.ConditionParams),
-            IsEnabled = record.IsEnabled,
-            EnabledAt = record.Rule.EnabledAt,
-            SortOrder = record.Rule.SortOrder,
-            Severity = record.Rule.Severity,
-            AllowThroughDnd = record.Rule.AllowThroughDnd,
-            ScopeClass = record.Rule.ScopeClass,
-            ManagedBy = record.ManagedBy,
-            ReviewReason = record.ShownReviewReason,
-            ConditionIssues = [.. conditionIssues ?? []],
-            AutoResolveEnabled = record.Rule.AutoResolveEnabled,
-            AutoResolveParams = record.Rule.AutoResolveParams is null
+    {
+        CoversLow = lowCoveringRuleIds.Contains(record.Rule.Id),
+        IsLastLowCover = lowCoveringRuleIds.Count == 1 && lowCoveringRuleIds.Contains(record.Rule.Id),
+        Id = record.Rule.Id,
+        Name = record.Rule.Name,
+        Description = record.Description,
+        ConditionType = record.Rule.ConditionType,
+        ConditionParams = AlertRuleResponses.Json(record.Rule.ConditionParams),
+        IsEnabled = record.IsEnabled,
+        EnabledAt = record.Rule.EnabledAt,
+        SortOrder = record.Rule.SortOrder,
+        Severity = record.Rule.Severity,
+        AllowThroughDnd = record.Rule.AllowThroughDnd,
+        ScopeClass = record.Rule.ScopeClass,
+        ManagedBy = record.ManagedBy,
+        ReviewReason = record.ShownReviewReason,
+        ConditionIssues = [.. conditionIssues ?? []],
+        AutoResolveEnabled = record.Rule.AutoResolveEnabled,
+        AutoResolveParams = record.Rule.AutoResolveParams is null
             ? null
             : AlertRuleResponses.Json(record.Rule.AutoResolveParams),
-            OnUnknown = record.Rule.OnUnknown,
-            GlucoseFreshnessMinutes = record.Rule.GlucoseFreshnessMinutes,
-            Renotify = record.Rule.Renotify,
-            ClientConfiguration = AlertRuleResponses.Json(record.Rule.ClientConfiguration),
-            Channels = record.Channels
+        OnUnknown = record.Rule.OnUnknown,
+        GlucoseFreshnessMinutes = record.Rule.GlucoseFreshnessMinutes,
+        Renotify = record.Rule.Renotify,
+        ClientConfiguration = AlertRuleResponses.Json(record.Rule.ClientConfiguration),
+        Channels = record.Channels
             .Select(AlertRuleResponses.Channel)
             .ToList(),
-            Supersedes = [.. (record.Rule.Supersedes ?? []).Where(tenantRuleIds.Contains)],
-            CannotSupersede = [.. tenantRuleIds.Where(id =>
+        Supersedes = [.. (record.Rule.Supersedes ?? []).Where(tenantRuleIds.Contains)],
+        CannotSupersede = [.. tenantRuleIds.Where(id =>
             RuleGraph.Reaches([id], record.Rule.Id, next => relation.GetValueOrDefault(next) ?? []))],
-        };
+    };
 
     /// <summary>
     /// Returns a <c>400 BadRequest</c> when the rule contains a <c>tracker_age</c> leaf whose
