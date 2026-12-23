@@ -28225,6 +28225,7 @@ msgstr "Needs access to devices"
 msgid "Needs access to therapy settings"
 msgstr "Needs access to therapy settings"
 
+#: src/lib/components/dashboard/widgets/StatisticsReadFailed.svelte
 #: src/lib/components/reports/loop-analysis/filter-labels.svelte.ts
 msgid "Not available with your access"
 msgstr "Not available with your access"
@@ -66821,3 +66822,7 @@ msgstr "In this strip, the glucose line breaks at each gap of {0} or more. It ca
 #: src/lib/components/therapy-timeline/GapNote.svelte
 msgid "In the Glucose lane, the glucose line breaks at each gap of {0} or more. It can hide shorter gaps."
 msgstr "In the Glucose lane, the glucose line breaks at each gap of {0} or more. It can hide shorter gaps."
+
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "We could not find your default profile, so its target range cannot change here."
+msgstr "We could not find your default profile, so its target range cannot change here."
