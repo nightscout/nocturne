@@ -52,7 +52,7 @@ public class PublishSkippedDeletedTests : IDisposable
     }
 
     [Fact]
-    public async Task Entries_the_user_deleted_are_counted_through_the_entry_service_and_treatments()
+    public async Task Entries_the_user_deleted_are_counted_through_the_entry_service_and_decomposer()
     {
         var publisher = RealGlucosePublisher();
         var entry = new Entry { Id = "sgv-deleted", Type = "sgv", Mills = 1700000000000, Sgv = 120 };

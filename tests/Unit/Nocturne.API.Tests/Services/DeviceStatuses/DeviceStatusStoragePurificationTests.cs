@@ -1,4 +1,3 @@
-using Nocturne.Core.Contracts.Treatments;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -6,6 +5,7 @@ using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.DeviceStatuses;
 using Nocturne.API.Services.Legacy;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Events;
@@ -40,25 +40,25 @@ public class DeviceStatusStoragePurificationTests
     private static (DeviceStatusService Service, List<DeviceStatus> Written) DeviceStatuses()
     {
         var written = new List<DeviceStatus>();
-        var treatments = new Mock<IDeviceStatusDecomposer>();
-        treatments
+        var decomposer = new Mock<IDeviceStatusDecomposer>();
+        decomposer
             .Setup(d => d.DecomposeBatchAsync(
                 It.IsAny<IReadOnlyList<DeviceStatus>>(), It.IsAny<string?>(), It.IsAny<WriteOrigin>(),
                 It.IsAny<CancellationToken>(), It.IsAny<DeviceStatusDecomposition?>()))
             .Callback((IReadOnlyList<DeviceStatus> batch, string? _, WriteOrigin _, CancellationToken _, DeviceStatusDecomposition? _) =>
                 written.AddRange(batch))
             .ReturnsAsync(new DeviceStatusDecomposition());
-        treatments
+        decomposer
             .Setup(d => d.ImportSeededAsync(It.IsAny<IReadOnlyList<DeviceStatus>>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .Callback((IReadOnlyList<DeviceStatus> batch, string? _, CancellationToken _) => written.AddRange(batch))
             .ReturnsAsync([]);
         var service = new DeviceStatusService(
-            Mock.Of<IDeviceStatusStore>(), treatments.Object, Mock.Of<IRecordChangePublisher>(),
+            Mock.Of<IDeviceStatusStore>(), decomposer.Object, Mock.Of<IRecordChangePublisher>(),
             Mock.Of<IDataEventSink<DeviceStatus>>(), Processing, NullLogger<DeviceStatusService>.Instance);
         return (service, written);
     }
 
-    /// <summary>The real service over a treatments that records what it is given, for a controller test to drive.</summary>
+    /// <summary>The real service over a decomposer that records what it is given, for a controller test to drive.</summary>
     public static (IDeviceStatusService Service, List<DeviceStatus> Written) Real() => DeviceStatuses();
 
     [Theory]

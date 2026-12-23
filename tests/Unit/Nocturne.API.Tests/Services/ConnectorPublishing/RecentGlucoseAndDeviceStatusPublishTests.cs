@@ -358,7 +358,7 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         var aps = new Mock<IApsSnapshotRepository>();
         var pump = new Mock<IPumpSnapshotRepository>();
         var uploader = new Mock<IUploaderSnapshotRepository>();
-        var treatments = DeviceStatusDecomposerDoubles.Build(
+        var decomposer = DeviceStatusDecomposerDoubles.Build(
             aps.Object, pump.Object, uploader.Object, extras.Object);
         var publisher = DevicePublisher(WritingDeviceStatusService.Over(decomposer), aps.Object, pump.Object, uploader.Object);
 
