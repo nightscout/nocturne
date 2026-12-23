@@ -174,8 +174,8 @@ public sealed class ClockFaceDataService(
     /// <summary>
     /// Only what the forecast track draws, as <see cref="Drawn"/> does for the chart: each curve a
     /// chart's display mode draws, cut at the widest <see cref="ClockChartConfig.PredictionMinutes"/>
-    /// among the charts that draw it, counted from the minute the chart is drawn at, and the time they
-    /// start at. A point is kept when it falls at or before that moment, as the track keeps it. The
+    /// among the charts that draw it, counted from the minute the chart is drawn at, the time they
+    /// start at and whether they are an estimate. A point is kept when it falls at or before that moment, as the track keeps it. The
     /// loop's state behind the curves (IOB, COB, sensitivity, algorithm, the reading it started from)
     /// is not drawn and stays at its default.
     /// </summary>

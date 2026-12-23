@@ -313,7 +313,7 @@ public class ClockFaceDataServiceTests
     }
 
     [Fact]
-    public async Task AChartForecast_CarriesOnlyTheCurvesAndTheTimeTheyStartAt()
+    public async Task AChartForecast_CarriesOnlyTheCurvesTheTimeTheyStartAtAndTheEstimateMark()
     {
         _charts.Setup(c => c.GetDashboardChartDataAsync(
                 It.IsAny<long>(), It.IsAny<long>(), 5, false, It.IsAny<CancellationToken>()))
@@ -349,6 +349,7 @@ public class ClockFaceDataServiceTests
         {
             Timestamp = startedAt,
             IntervalMinutes = 10,
+            IsEstimate = true,
             Predictions = new PredictionCurves
             {
                 Default = [100, 101],
