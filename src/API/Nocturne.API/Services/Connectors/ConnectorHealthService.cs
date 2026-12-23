@@ -56,11 +56,15 @@ public class ConnectorHealthService(
             s => s.ConnectorName,
             StringComparer.OrdinalIgnoreCase);
 
+        var withRecentRecords = await dataSourceService.ConnectorsWithRecordsSinceAsync(
+            timeProvider.GetUtcNow().UtcDateTime.AddHours(-24), cancellationToken);
+
         var results = new List<ConnectorStatusDto>();
         foreach (var connector in connectors)
         {
             configStatusByName.TryGetValue(connector.Id, out var configStatus);
-            var status = await GetConnectorStatusWithDbStatsAsync(connector, configStatus, cancellationToken);
+            var status = await GetConnectorStatusWithDbStatsAsync(
+                connector, configStatus, withRecentRecords.Contains(connector.DataSourceId), cancellationToken);
             if (status is not null)
                 results.Add(status);
         }
@@ -72,6 +76,7 @@ public class ConnectorHealthService(
     private async Task<ConnectorStatusDto?> GetConnectorStatusWithDbStatsAsync(
         ConnectorDefinition connector,
         ConnectorStatusInfo? configStatus,
+        bool hasRecentRecord,
         CancellationToken cancellationToken
     )
     {
@@ -149,7 +154,7 @@ public class ConnectorHealthService(
             status = ConnectionStatus.Error;
         else if (hasEverSynced && isStalled)
             status = ConnectionStatus.Stopped;
-        else if (dbStats.ItemsLast24Hours == 0)
+        else if (!hasRecentRecord)
             status = ConnectionStatus.Quiet;
         else
             status = ConnectionStatus.Active;

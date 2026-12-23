@@ -22,8 +22,8 @@ public class ConnectorStatusDto
     public required string Name { get; set; }
 
     /// <summary>
-    /// The one status of the connector, the same on every surface that names it. It is never
-    /// <see cref="ConnectionStatus.Active"/> while <see cref="EntriesLast24Hours"/> is zero.
+    /// The one status of the connector, the same on every surface that names it. A connector with no
+    /// record of any type from the last 24 hours is never <see cref="ConnectionStatus.Active"/>.
     /// </summary>
     public required ConnectionStatus Status { get; set; }
 

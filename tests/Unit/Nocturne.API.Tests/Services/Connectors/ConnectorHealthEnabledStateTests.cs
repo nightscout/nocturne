@@ -79,6 +79,10 @@ public class ConnectorHealthEnabledStateTests
             .ReturnsAsync((string dataSource, CancellationToken _) => new DataSourceStats(
                 dataSource, 0, 0, null, null, 0, 0, null, null, 0, 0, null, null, [], []));
 
+        dataSources
+            .Setup(s => s.ConnectorsWithRecordsSinceAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<string>());
+
         var connectorConfig = new Mock<IConnectorConfigurationService>();
         connectorConfig
             .Setup(s => s.GetAllConnectorStatusAsync(It.IsAny<CancellationToken>()))

@@ -78,6 +78,16 @@ public class ConnectorDataStallTests
         status.Status.Should().Be(ConnectionStatus.Active);
     }
 
+    /// <summary>The per-type counts leave heart rate, steps, sleep and food entries out, which some connectors only have.</summary>
+    [Fact]
+    public async Task AConnectorWhoseRecentRecordsTheCountsLeaveOut_IsActive()
+    {
+        var status = await StatusOf("myfitnesspal", lastReading: null, lastOtherRecord: Now.AddHours(-2));
+
+        status.EntriesLast24Hours.Should().Be(0);
+        status.Status.Should().Be(ConnectionStatus.Active);
+    }
+
     [Fact]
     public async Task ANewlyAddedConnectorThatHasNotSyncedYet_IsQuietNotStopped()
     {
@@ -184,8 +194,10 @@ public class ConnectorDataStallTests
         DateTimeOffset? configuredAt = null,
         DateTime? lastSuccessfulSync = null,
         bool hasSynced = true,
+        DateTime? lastOtherRecord = null,
         Action<ConnectorConfigurationResponse>? health = null)
     {
+        var lastRecord = lastOtherRecord ?? lastReading;
         var syncedAt = hasSynced ? lastSuccessfulSync ?? Now.AddMinutes(-2) : (DateTime?)null;
 
         var dataSources = new Mock<IDataSourceService>();
@@ -195,6 +207,12 @@ public class ConnectorDataStallTests
                 dataSource, lastReading is null ? 0 : 57_000, lastReading > Now.AddHours(-24) ? 40 : 0,
                 lastReading, lastReading?.AddDays(-200),
                 0, 0, null, null, 0, 0, null, null, [], []));
+
+        dataSources
+            .Setup(s => s.ConnectorsWithRecordsSinceAsync(Now.AddHours(-24), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(lastRecord > Now.AddHours(-24)
+                ? new HashSet<string> { ConnectorMetadataService.GetByConnectorId(connectorId)!.DataSourceId }
+                : new HashSet<string>());
 
         var connectorConfig = new Mock<IConnectorConfigurationService>();
         connectorConfig

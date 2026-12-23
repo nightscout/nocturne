@@ -321,7 +321,7 @@
           connection.status === ConnectionStatus.Quiet
         }
           <p class="text-sm text-muted-foreground">
-            This connector brought no record in the last 24 hours.
+            This connector has no records from the last 24 hours.
           </p>
         {:else if
           connection.direction === ConnectionDirection.Sends &&

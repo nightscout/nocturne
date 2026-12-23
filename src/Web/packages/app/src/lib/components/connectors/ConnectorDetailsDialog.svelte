@@ -56,8 +56,7 @@
   }: Props = $props();
 
   const status = $derived(selectedConnector?.status);
-  /** The source answers: the last sync did not fail. */
-  const reads = $derived(
+  const syncs = $derived(
     status === ConnectionStatus.Active ||
       status === ConnectionStatus.Quiet ||
       status === ConnectionStatus.Stopped
@@ -141,7 +140,7 @@
           <p class="text-sm text-destructive">{syncReasonText(selectedConnector.stateReason)}</p>
         {:else if status === ConnectionStatus.Quiet}
           <p class="text-sm text-muted-foreground">
-            This connector brought no record in the last 24 hours.
+            This connector has no records from the last 24 hours.
           </p>
         {/if}
 
@@ -200,7 +199,7 @@
             </div>
             <p class="text-sm text-muted-foreground mt-1">
               {writeBackPauseReason(selectedConnector.writeBackPause)}
-              {#if reads}
+              {#if syncs && selectedConnector.lastSuccessfulSync}
                 Reading from the source still works.
               {/if}
               Nocturne does not send the records it saves while write-back is paused.
@@ -305,7 +304,10 @@
               </span>
             </div>
           {/if}
-          {#if !reads && selectedConnector.lastSyncAttempt}
+          {#if
+              selectedConnector.lastSyncAttempt &&
+              (!syncs || !selectedConnector.lastSuccessfulSync)
+            }
             <div class="flex items-center justify-between">
               <span class="text-sm text-muted-foreground">Last sync attempt</span>
               <span class="font-medium text-destructive">
@@ -315,7 +317,7 @@
           {/if}
         </div>
 
-        {#if canSync && reads && (selectedConnectorCapabilities?.supportsManualSync ?? true)}
+        {#if canSync && syncs && (selectedConnectorCapabilities?.supportsManualSync ?? true)}
           <Separator />
 
           {#if syncBlocked}

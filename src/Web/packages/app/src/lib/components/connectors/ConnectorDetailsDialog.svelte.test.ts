@@ -450,7 +450,8 @@ describe("ConnectorDetailsDialog", () => {
   describe("a paused write-back", () => {
     async function renderPaused(
       writeBackPause: ConnectorWriteBackPause | undefined,
-      status = ConnectionStatus.Active
+      status = ConnectionStatus.Active,
+      lastSuccessfulSync: string | undefined = "2026-12-01T00:00:00Z"
     ) {
       await renderIn({
         props: {
@@ -459,6 +460,8 @@ describe("ConnectorDetailsDialog", () => {
             id: "nightscout",
             name: "Nightscout",
             status,
+            lastSuccessfulSync,
+            lastSyncAttempt: "2026-12-01T00:00:00Z",
             writeBackPause,
           },
           selectedConnectorCapabilities: {
@@ -484,6 +487,14 @@ describe("ConnectorDetailsDialog", () => {
         )
         .toBeVisible();
       await expect.element(page.getByText("Active", { exact: true })).toBeVisible();
+    });
+
+    it("does not say reading works before the first sync, and shows the attempt", async () => {
+      await renderPaused(ConnectorWriteBackPause.NeedsApiSecret, ConnectionStatus.Quiet, "");
+
+      await expect.element(page.getByText("Write-back is paused", { exact: true })).toBeVisible();
+      expect(page.getByText("Reading from the source still works.").elements()).toHaveLength(0);
+      await expect.element(page.getByText("Last sync attempt")).toBeVisible();
     });
 
     it("does not say reading works when the connector is in error", async () => {

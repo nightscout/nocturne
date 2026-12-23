@@ -14,6 +14,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -242,5 +243,53 @@ public class DataSourceServiceHealthRecordsTests : IDisposable
         var summary = await CreateService(ctx).GetConnectorDataSummaryAsync("Glooko");
 
         summary.RecordCounts.Should().BeEquivalentTo(new Dictionary<string, long> { ["TempBasals"] = 1 });
+    }
+
+    [Theory]
+    [MemberData(nameof(HealthTypes))]
+    public async Task AConnectorHasARecentRecord_WhenItIsAHealthReading(string type)
+    {
+        var now = DateTime.UtcNow;
+        SeedFor(type)(this, GoogleHealthDataSourceId, now.AddHours(-2));
+        SeedFor(type)(this, GlookoDataSourceId, now.AddHours(-30));
+
+        await using var ctx = NewContext();
+        var recent = await CreateService(ctx).ConnectorsWithRecordsSinceAsync(now.AddHours(-24));
+
+        recent.Should().BeEquivalentTo([GoogleHealthDataSourceId]);
+    }
+
+    [Theory]
+    [InlineData(ConnectorFoodEntryStatus.Pending, true)]
+    [InlineData(ConnectorFoodEntryStatus.Deleted, false)]
+    public async Task AConnectorHasARecentRecord_WhenItIsAFoodEntryNotWithdrawn(ConnectorFoodEntryStatus entryStatus, bool expected)
+    {
+        var now = DateTime.UtcNow;
+        await using (var db = NewContext())
+        {
+            db.ConnectorFoodEntries.Add(new ConnectorFoodEntryEntity
+            {
+                Id = Guid.NewGuid(), TenantId = TenantId, ConnectorSource = GlookoDataSourceId,
+                ExternalEntryId = "entry-1", ConsumedAt = now.AddHours(-2), Status = entryStatus,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await using var ctx = NewContext();
+        var recent = await CreateService(ctx).ConnectorsWithRecordsSinceAsync(now.AddHours(-24));
+
+        recent.Contains(GlookoDataSourceId).Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task AConnectorHasARecentRecord_WhenItsOwnReaderDescribesOne()
+    {
+        var now = DateTime.UtcNow;
+
+        await using var ctx = NewContext();
+        var recent = await CreateService(ctx, GoogleHealthSleep(now.AddHours(-8)).Object)
+            .ConnectorsWithRecordsSinceAsync(now.AddHours(-24));
+
+        recent.Should().BeEquivalentTo([GoogleHealthDataSourceId]);
     }
 }
