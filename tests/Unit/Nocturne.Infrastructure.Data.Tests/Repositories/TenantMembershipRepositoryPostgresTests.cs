@@ -112,7 +112,10 @@ public class TenantMembershipRepositoryPostgresTests(TenantMembershipRepositoryP
             await db.PasskeyCredentials.Where(c => c.SubjectId == a.Owner).ExecuteDeleteAsync();
             db.PasskeyCredentials.Add(new PasskeyCredentialEntity
             {
-                Id = Guid.CreateVersion7(), SubjectId = a.Orphan, CredentialId = Guid.NewGuid().ToByteArray(), PublicKey = [1],
+                Id = Guid.CreateVersion7(),
+                SubjectId = a.Orphan,
+                CredentialId = Guid.NewGuid().ToByteArray(),
+                PublicKey = [1],
             });
             await db.SaveChangesAsync();
         }
@@ -641,7 +644,10 @@ public class TenantMembershipRepositoryPostgresTests(TenantMembershipRepositoryP
             await db.PasskeyCredentials.Where(c => c.SubjectId == ending.Seeded.Owner).ExecuteDeleteAsync();
             db.PasskeyCredentials.Add(new PasskeyCredentialEntity
             {
-                Id = Guid.CreateVersion7(), SubjectId = ending.Guest, CredentialId = Guid.NewGuid().ToByteArray(), PublicKey = [1],
+                Id = Guid.CreateVersion7(),
+                SubjectId = ending.Guest,
+                CredentialId = Guid.NewGuid().ToByteArray(),
+                PublicKey = [1],
             });
             await db.SaveChangesAsync();
         }

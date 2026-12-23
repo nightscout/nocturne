@@ -54,7 +54,10 @@ public sealed class OidcClientSecretsTests : IDisposable
     private async Task<Guid> CreateAsync(string? secret = Secret) =>
         (await Service(_ring).CreateProviderAsync(new OidcProvider
         {
-            Name = "Keycloak", IssuerUrl = "https://issuer.example", ClientId = "nocturne", ClientSecret = secret,
+            Name = "Keycloak",
+            IssuerUrl = "https://issuer.example",
+            ClientId = "nocturne",
+            ClientSecret = secret,
         })).Id;
 
     private async Task<OidcProviderRecord> RowAsync(Guid id) => (await _providers.GetAsync(id, CancellationToken.None))!;

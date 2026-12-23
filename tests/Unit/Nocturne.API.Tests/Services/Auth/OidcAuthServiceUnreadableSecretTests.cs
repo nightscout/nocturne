@@ -64,7 +64,11 @@ public class OidcAuthServiceUnreadableSecretTests
 
     private static OidcProvider Provider(string name) => new()
     {
-        Id = Guid.CreateVersion7(), Name = name, IssuerUrl = "https://issuer.example", ClientId = "nocturne", IsEnabled = true,
+        Id = Guid.CreateVersion7(),
+        Name = name,
+        IssuerUrl = "https://issuer.example",
+        ClientId = "nocturne",
+        IsEnabled = true,
     };
 
     [Theory]

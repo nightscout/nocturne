@@ -468,7 +468,7 @@ public class OidcProviderService : IOidcProviderService
     private static List<string> EnsureOpenIdScope(List<string> scopes)
     {
         if (scopes.Contains("openid")) return scopes;
-        return ["openid", ..scopes];
+        return ["openid", .. scopes];
     }
 
     /// <summary>
