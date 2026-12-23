@@ -391,8 +391,11 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
         answer.Result.Should().BeOfType<NotFoundResult>();
     }
 
-    [Fact]
-    public async Task Keeping_a_channel_waits_for_a_save_in_progress_and_finds_the_channel_it_replaced_gone()
+    [Theory]
+    [InlineData(DiscordChannelId, true)]
+    [InlineData("9876543210987654321", false)]
+    public async Task Keeping_a_channel_waits_for_a_save_in_progress_and_finds_the_channel_only_if_the_save_left_its_destination(
+        string savedDestination, bool found)
     {
         var setup = await CreateAsync();
         await SaveStoppedAsync(setup, setup.Owner);
@@ -407,7 +410,7 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
             foreach (var rule in (await writer.GetStarterRulesAsync(CancellationToken.None)).Values)
                 await writer.ReplaceChannelsAsync(
                     rule.Rule.Id,
-                    [new AlertRuleChannelWrite(ChannelType.DiscordChannel, DiscordChannelId, setup.Owner, Yesterday, null)],
+                    [new AlertRuleChannelWrite(ChannelType.DiscordChannel, savedDestination, setup.Owner, Yesterday, null)],
                     kept: null, CancellationToken.None);
             await unit.Context.SaveChangesAsync();
 
@@ -416,7 +419,10 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
             await saving.CommitAsync();
         }
 
-        await ((Func<Task>)(() => keep)).Should().ThrowAsync<KeyNotFoundException>();
-        (await ShownAsync(setup)).State.Should().Be(AlertChannelState.Stopped);
+        if (found)
+            await keep;
+        else
+            await ((Func<Task>)(() => keep)).Should().ThrowAsync<KeyNotFoundException>();
+        (await ShownAsync(setup)).State.Should().Be(found ? AlertChannelState.Active : AlertChannelState.Stopped);
     }
 }

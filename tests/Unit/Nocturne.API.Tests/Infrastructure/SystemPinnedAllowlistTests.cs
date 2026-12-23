@@ -1,3 +1,5 @@
+using Microsoft.CodeAnalysis;
+using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data.Services;
@@ -29,10 +31,6 @@ public class SystemPinnedAllowlistTests
         nameof(ITenantMembershipRepository.ListOrphanedMembersAsync),
     ];
 
-    private const string Parsed = "src/Parsed.cs";
-
-    private static readonly string[] ScannedTrees = ["src"];
-
     private static readonly string[] Allowed =
     [
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/SubjectRepository.cs: SubjectRepository.AnyPendingAccessRequestNamedAsync",
@@ -50,9 +48,8 @@ public class SystemPinnedAllowlistTests
     /// status a share host's login page asks, the setup state asked on public-share requests, the
     /// setup gate every API request passes through, and the dev-only recovery-mode trigger reporting
     /// what that gate reads, and the anonymous access-request step that asks whether a name is
-    /// already pending on the host's tenant. The scan is by name, so
-    /// <c>IInstanceSetupState.TenantHasCredentialedMemberAsync</c>, the facade over the same pinned
-    /// read, pins its callers too.
+    /// already pending on the host's tenant. <c>IInstanceSetupState.TenantHasCredentialedMemberAsync</c>
+    /// is the facade over the same pinned read, so it pins its callers too.
     /// </summary>
     private static readonly string[] AllowedReadCallers =
     [
@@ -65,40 +62,35 @@ public class SystemPinnedAllowlistTests
         "src/API/Nocturne.API/Controllers/V4/DevOnly/DevAdminController.cs: DevAdminController.EnterRecoveryMode",
     ];
 
-    private static readonly IReadOnlyList<string> Callers = Scan(ScannedTrees, [Method]);
+    private static readonly AllowlistFence Callers = new(
+        $"{Method} bypasses share and history narrowing", Allowed, AllowlistFence.Using(typeof(INocturneDbContextFactory), Method));
 
     /// <summary>Where the pinned reads live; every other tree is a caller.</summary>
     private const string Module = "src/Infrastructure/Nocturne.Infrastructure.Data/";
 
-    private static readonly IReadOnlyList<string> ReadCallers = Scan(ScannedTrees, SystemPinnedReads)
-        .Where(caller => !caller.StartsWith(Module, StringComparison.Ordinal))
-        .ToList();
+    private static readonly AllowlistFence ReadCallers = new(
+        "the repository's system-pinned reads bypass share narrowing",
+        AllowedReadCallers,
+        (compilation, source) => source.Path.StartsWith(Module, StringComparison.Ordinal)
+            ? MemberUses.None
+            : compilation.MembersUsing(source, SystemPinnedReads, IsPinnedRead));
+
+    private static bool IsPinnedRead(ISymbol symbol) =>
+        SystemPinnedReads.Any(read => symbol.IsMemberOrImplementation(typeof(ISubjectRepository), read)
+            || symbol.IsMemberOrImplementation(typeof(ITenantMembershipRepository), read))
+        || symbol.IsMemberOrImplementation(typeof(IInstanceSetupState), nameof(IInstanceSetupState.TenantHasCredentialedMemberAsync));
 
     [Fact]
-    public void OnlyTheAllowlistCallsTheSystemPin()
-    {
-        Callers.Except(Allowed).Should().BeEmpty(
-            $"{Method} bypasses share and history narrowing; allowlist a new caller here deliberately");
-    }
+    public void OnlyTheAllowlistCallsTheSystemPin() => Callers.ShouldAdmitOnlyTheListed();
 
     [Fact]
-    public void EveryAllowlistEntryStillCallsIt()
-    {
-        Allowed.Except(Callers).Should().BeEmpty("a stale entry would silently cover a future call in that member");
-    }
+    public void EveryAllowlistEntryStillCallsIt() => Callers.ShouldHaveNoStaleEntry();
 
     [Fact]
-    public void OnlyTheAllowlistedHostMembersCallTheSystemPinnedReads()
-    {
-        ReadCallers.Except(AllowedReadCallers).Should().BeEmpty(
-            "the repository's system-pinned reads bypass share narrowing; allowlist a new host caller here deliberately");
-    }
+    public void OnlyTheAllowlistedHostMembersCallTheSystemPinnedReads() => ReadCallers.ShouldAdmitOnlyTheListed();
 
     [Fact]
-    public void EveryAllowlistedHostMemberStillCallsAPinnedRead()
-    {
-        AllowedReadCallers.Except(ReadCallers).Should().BeEmpty("a stale entry would silently cover a future call in that member");
-    }
+    public void EveryAllowlistedHostMemberStillCallsAPinnedRead() => ReadCallers.ShouldHaveNoStaleEntry();
 
     [Fact]
     public void AnUnlistedCallerOfAPinnedReadIsReported()
@@ -107,48 +99,42 @@ public class SystemPinnedAllowlistTests
             "src/API/Nocturne.API/Controllers/V4/Elsewhere.cs",
             "class Elsewhere { async Task<bool> M(ISubjectRepository s, Guid t) => await s.TenantHasCredentialedMemberAsync(t, default); }");
 
-        SourceMentions.Calling(unlisted, SystemPinnedReads)
-            .Except(AllowedReadCallers)
-            .Should()
-            .Equal("src/API/Nocturne.API/Controllers/V4/Elsewhere.cs: Elsewhere.M");
+        ReadCallers.Unlisted(unlisted, Support).Should().Equal("src/API/Nocturne.API/Controllers/V4/Elsewhere.cs: Elsewhere.M");
     }
 
     [Theory]
-    [InlineData("class C { async Task M(INocturneDbContextFactory f) => await f.CreateSystemPinnedAsync(id); }", "C.M")]
-    [InlineData("class C { async Task M(INocturneDbContextFactory? f) => await f?.CreateSystemPinnedAsync(id); }", "C.M")]
+    [InlineData("class C { async Task M(INocturneDbContextFactory f) => await f.CreateSystemPinnedAsync(default); }", "C.M")]
+    [InlineData("class C { object? M(INocturneDbContextFactory? f) => f?.CreateSystemPinnedAsync(default); }", "C.M")]
     [InlineData("class C { Func<Guid, CancellationToken, ValueTask<NocturneDbContext>> M(INocturneDbContextFactory f) => f.CreateSystemPinnedAsync; }", "C.M")]
-    [InlineData("class C { void M() => Use(CreateSystemPinnedAsync); }", "C.M")]
-    [InlineData("class C { void M() { async Task Local() => await f.CreateSystemPinnedAsync(id); } }", "C.M")]
-    [InlineData("class C { C(INocturneDbContextFactory f) => f.CreateSystemPinnedAsync(id); }", "C.C")]
-    [InlineData("class C { Task P => f.CreateSystemPinnedAsync(id).AsTask(); }", "C.P")]
-    [InlineData("class C { Func<Task> F = () => f.CreateSystemPinnedAsync(id).AsTask(); }", "C.F")]
-    [InlineData("class O { class C { void M() => f.CreateSystemPinnedAsync(id); } }", "O.C.M")]
-    [InlineData("class C { async Task M(INocturneDbContextFactory f) => await f.CreateForTenantAsync(id); }", null)]
-    public void FindsTheCallingMember(string source, string? expected)
-    {
-        var members = SourceMentions.Calling(new SourceFile(Parsed, source), [Method]);
-
-        if (expected is null)
-            members.Should().BeEmpty();
-        else
-            members.Should().Equal($"{Parsed}: {expected}");
-    }
+    [InlineData("class C { void M(NocturneDbContextFactory f) { async Task Local() => await f.CreateSystemPinnedAsync(default); } }", "C.M")]
+    [InlineData("class C { C(INocturneDbContextFactory f) => f.CreateSystemPinnedAsync(default); }", "C.C")]
+    [InlineData("class C { INocturneDbContextFactory f = null!; Task P => f.CreateSystemPinnedAsync(default).AsTask(); }", "C.P")]
+    [InlineData("class C { static INocturneDbContextFactory f = null!; Func<Task> F = () => f.CreateSystemPinnedAsync(default).AsTask(); }", "C.F")]
+    [InlineData("class O { class C { void M(INocturneDbContextFactory f) => f.CreateSystemPinnedAsync(default); } }", "O.C.M")]
+    [InlineData("using F = Nocturne.Infrastructure.Data.Services.INocturneDbContextFactory;\nclass C { void M(F f) => f.CreateSystemPinnedAsync(default); }", "C.M")]
+    [InlineData("class C { async Task M(INocturneDbContextFactory f) => await f.CreateForTenantAsync(default); }", null)]
+    [InlineData("class Other { public void CreateSystemPinnedAsync() { } } class C { void M(Other o) => o.CreateSystemPinnedAsync(); }", null)]
+    public void FindsTheCallingMember(string source, string? expected) => Finds(Callers, source, expected);
 
     [Theory]
-    [InlineData("class C { Task<SetupGate?> M(ITenantMembershipRepository m) => m.ReadSetupGateAsync(t, r, ct); }", "C.M")]
-    [InlineData("class C { Task<bool> M(ISubjectRepository? s) => s?.TenantHasCredentialedMemberAsync(t, ct); }", "C.M")]
-    [InlineData("class C { void M(ISubjectRepository s) => Use(s.TenantHasCredentialedMemberAsync); }", "C.M")]
-    [InlineData("class C { Task<bool> M(ISubjectRepository s) => s.IsPlatformAdminAsync(id, ct); }", null)]
-    public void FindsTheMemberCallingAPinnedRead(string source, string? expected)
+    [InlineData("class C { object M(ITenantMembershipRepository m) => m.ReadSetupGateAsync(default); }", "C.M")]
+    [InlineData("class C { object? M(ISubjectRepository? s) => s?.TenantHasCredentialedMemberAsync(default, default); }", "C.M")]
+    [InlineData("class C { Func<Guid, CancellationToken, Task<bool>> M(ISubjectRepository s) => s.TenantHasCredentialedMemberAsync; }", "C.M")]
+    [InlineData("class C { object M(Nocturne.Infrastructure.Data.Repositories.SubjectRepository s) => s.TenantHasCredentialedMemberAsync(default, default); }", "C.M")]
+    [InlineData("class C { object M(Nocturne.API.Services.Identity.IInstanceSetupState s) => s.TenantHasCredentialedMemberAsync(default, default); }", "C.M")]
+    [InlineData("class C { object M(ISubjectRepository s) => s.IsPlatformAdminAsync(default, default); }", null)]
+    [InlineData("class Other { public int CountMembersAsync() => 0; } class C { int M(Other o) => o.CountMembersAsync(); }", null)]
+    public void FindsTheMemberCallingAPinnedRead(string source, string? expected) => Finds(ReadCallers, source, expected);
+
+    private const string Support =
+        "global using Nocturne.Core.Contracts.Auth; global using Nocturne.Core.Contracts.Multitenancy; "
+        + "global using Nocturne.Infrastructure.Data; global using Nocturne.Infrastructure.Data.Services;";
+
+    private static void Finds(AllowlistFence fence, string source, string? expected)
     {
-        var members = SourceMentions.Calling(new SourceFile(Parsed, source), SystemPinnedReads);
+        var found = fence.FoundIn(new SourceFile("src/X.cs", source), Support);
 
-        if (expected is null)
-            members.Should().BeEmpty();
-        else
-            members.Should().Equal($"{Parsed}: {expected}");
+        found.Unbound.Should().BeEmpty();
+        found.Members.Should().Equal(expected is null ? [] : [$"src/X.cs: {expected}"]);
     }
-
-    private static List<string> Scan(IEnumerable<string> trees, IReadOnlyCollection<string> methods) =>
-        trees.SelectMany(RepoSources.Under).SelectMany(source => SourceMentions.Calling(source, methods)).ToList();
 }

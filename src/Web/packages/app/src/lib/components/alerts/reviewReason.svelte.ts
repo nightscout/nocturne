@@ -42,14 +42,19 @@ function reviewText(reason: string): ReviewText {
 }
 
 /**
- * What to tell the reader about a rule an update changed or turned off (the rule's `reviewReason`),
- * or `null` when none did. What to do about it is only for a reader who can change the rule.
+ * What to tell the reader about a rule an update changed or turned off (the rule's
+ * `reviewReasons`), or `null` when none did. What to do about it is only for a reader who can
+ * change the rule.
  */
-export function reviewReasonMessage(
-  reason: string | null | undefined,
+export function reviewReasonsMessage(
+  reasons: string[] | undefined,
   canChange: boolean
 ): string | null {
-  if (!reason) return null;
-  const { wrong, fix } = reviewText(reason);
-  return canChange ? [wrong, fix].join(" ") : wrong;
+  if (!reasons?.length) return null;
+  return reasons
+    .map((reason) => {
+      const { wrong, fix } = reviewText(reason);
+      return canChange ? [wrong, fix].join(" ") : wrong;
+    })
+    .join(" ");
 }
