@@ -62,7 +62,8 @@
 
   // Auth check is handled server-side in +page.server.ts:
   // - setupRequired=true → show two-step setup (tenant identity → account creation)
-  // - Subjects exist but not authenticated → redirect to /auth/login
+  // - Subjects exist but not authenticated → redirect to /auth/login, or SetupClosed on the way
+  //   back from a refused provider sign-in
   // - Authenticated → show onboarding wizard
 
   // ── HTTPS guard ─────────────────────────────────────────────────────
@@ -89,11 +90,17 @@
   let furthestSetupStep = $state(page.data?.tenantExists === true ? 1 : 0);
 
   // Why a provider sign-in came back without a session, until the owner tries again.
-  let refusal = $state(setupRefusalMessage(page.url));
+  let refusal = $state(setupRefusalMessage(page.url, { closed: false }));
 
   function handleTenantCreated(_slug: string) {
     setupStepIndex = 1;
     furthestSetupStep = 1;
+  }
+
+  /** Another account's setup starts, so what an earlier one left behind does not apply. */
+  function handleAccountAttempt() {
+    refusal = null;
+    clearSetupProgress();
   }
 
   function handleAccountCreated() {
@@ -276,8 +283,8 @@
 
   // After hydration, since the server cannot read what the browser stored.
   onMount(() => {
-    if (setupRequired) clearSetupProgress();
-    else void restoreProgress();
+    // A signed-out load can be an API that did not answer, so it leaves the stored progress alone.
+    if (!setupRequired) void restoreProgress();
     progressRestored = true;
   });
 
@@ -611,10 +618,7 @@
             {#if activeStep?.id === "tenant"}
               <TenantIdentity onComplete={handleTenantCreated} />
             {:else if activeStep?.id === "account"}
-              <AccountCreation
-                onComplete={handleAccountCreated}
-                onAttempt={() => (refusal = null)}
-              />
+              <AccountCreation onComplete={handleAccountCreated} onAttempt={handleAccountAttempt} />
             {:else if activeStep?.id === "who"}
               <WhoFor
                 bind:relationship={() => relationship, (value) => (chosenRelationship = value)}

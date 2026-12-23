@@ -12,4 +12,6 @@
 </script>
 
 <Button onclick={() => onSelectConnector?.("dexcom")}>Stub: choose dexcom</Button>
-<Button onclick={() => onSelectUploader?.({ id: "xdrip", name: "xDrip" })}>Stub: choose xdrip</Button>
+<Button onclick={() => onSelectUploader?.({ id: "xdrip", name: "xDrip" })}>
+  Stub: choose xdrip
+</Button>

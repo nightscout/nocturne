@@ -1125,6 +1125,17 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
       expect(signIn.goToReturnUrl).not.toHaveBeenCalled();
     }
 
+    it("asks for each set of codes that waits to be saved", async () => {
+      await lateSignIn.land(["AAAAA-BBBBB"]);
+      await lateSignIn.land(["CCCCC-DDDDD"]);
+      await render(LateSignInDialog);
+      await page.getByRole("checkbox").click();
+      await page.getByRole("button", { name: "Continue" }).click();
+
+      await expect.element(page.getByText("CCCCC-DDDDD")).toBeVisible();
+      await expect.element(page.getByRole("button", { name: "Continue" })).toBeDisabled();
+    });
+
     it("shows the first recovery codes in the shell's dialog until they are saved", async () => {
       const request = hold<Record<string, unknown>>();
       signIn.loginComplete.mockImplementation(() => request.promise);

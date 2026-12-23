@@ -13,7 +13,7 @@
 
 <SetupChrome>
   <div class="mx-auto w-full max-w-md space-y-4 py-16">
-    <FormError issues={setupRefusalMessage(page.url)} focusOnShow />
+    <FormError issues={setupRefusalMessage(page.url, { closed: true })} focusOnShow />
     <Button class="w-full" size="lg" href={signInAddress("/setup")}>Go to sign in</Button>
   </div>
 </SetupChrome>

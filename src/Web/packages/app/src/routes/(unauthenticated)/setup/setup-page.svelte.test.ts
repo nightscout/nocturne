@@ -86,7 +86,7 @@ import { MigrationJobState } from "#lib/api/index.js";
 import { page as appPage } from "$app/state";
 import { registerCodesOnScreen } from "#lib/components/auth/unsaved-sign-in.js";
 import SetupPage from "./SetupWizard.svelte";
-import SetupClosed from "./SetupClosed.svelte";
+import SetupRoute from "./+page@.svelte";
 
 const freshCard = () => page.getByRole("radio", { name: /Start with a blank slate/ });
 const migrationCard = () => page.getByRole("radio", { name: /Migrate .*Nightscout data/ });
@@ -697,7 +697,7 @@ describe("setup after a refused provider sign-in", () => {
     ["remote_account", tryAgain],
     ["Call this number", tryAgain],
     ["not_a_member", "This account is not a member."],
-    ["setup_already_complete", "Setup is already complete. Sign in instead."],
+    ["setup_already_complete", tryAgain],
   ])(
     "says why on the account step, and never the text of the address (%s)",
     async (reason, says) => {
@@ -733,8 +733,9 @@ describe("setup after a refused provider sign-in", () => {
     ["setup_already_complete", "Setup is already complete. Sign in instead."],
     ["sign_in_failed", tryAgain],
   ])("offers the sign-in page once setup is closed (%s)", async (reason, says) => {
-    signedOut(`?reason=${reason}`);
-    await render(SetupClosed);
+    appPage.url = new URL(`http://localhost/setup?reason=${reason}`);
+    appPage.data = { setupRequired: false, tenantExists: true, closed: true };
+    await render(SetupRoute);
 
     await expect.element(page.getByRole("alert")).toMatchTextContent(says);
     await expect
@@ -949,6 +950,9 @@ describe("setup after a reload", () => {
     appPage.data = { setupRequired: true, tenantExists: true };
     await render(SetupPage);
 
+    expect(stored()).toMatchObject({ step: "cgm" });
+    await page.getByRole("button", { name: "Stub: attempt" }).click();
+    expect(stored()).toBeNull();
     await page.getByRole("button", { name: "Stub: account made" }).click();
 
     await expect.element(page.getByText("Step 1 of 6")).toBeVisible();

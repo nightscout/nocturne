@@ -1,7 +1,8 @@
 <!--
   Asks before the page leaves unsaved changes, or something else that `message` names. A navigation
-  in the app waits for the member's answer in a dialog. A reload, a closed tab or another site gets the browser's own question:
-  SvelteKit cancels its "leave" navigation from the page's beforeunload event.
+  in the app waits for the member's answer in a dialog. A reload, a closed tab or another site gets
+  the browser's own question: SvelteKit cancels its "leave" navigation from the page's beforeunload
+  event.
 -->
 <script lang="ts">
   import { beforeNavigate, goto } from "$app/navigation";
