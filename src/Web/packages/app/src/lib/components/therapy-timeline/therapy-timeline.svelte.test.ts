@@ -150,7 +150,7 @@ function stageProps(overrides: Record<string, unknown> = {}) {
 
 describe("therapy timeline stage", () => {
   it("titles and draws each device marker by what the event renews, a pod start as a site change", async () => {
-    const screen = render(
+    const screen = await render(
       TimelineStage,
       stageProps({
         deviceEvents: [
@@ -178,8 +178,8 @@ describe("therapy timeline stage", () => {
       })
     );
 
-    const shapeOf = (icon: Component<IconProps>) =>
-      render(icon).container.querySelector("svg")?.innerHTML;
+    const shapeOf = async (icon: Component<IconProps>) =>
+      (await render(icon)).container.querySelector("svg")?.innerHTML;
     for (const [title, icon] of [
       ["Site change", SiteChangeIcon],
       ["Pump battery change", BatteryIcon],
@@ -188,14 +188,14 @@ describe("therapy timeline stage", () => {
     ] as const) {
       const marker = screen.getByTitle(new RegExp(`^${title},`));
       await expect.element(marker).toBeInTheDocument();
-      expect(marker.element().querySelector("svg")?.innerHTML).toBe(shapeOf(icon));
+      expect(marker.element().querySelector("svg")?.innerHTML).toBe(await shapeOf(icon));
     }
-    expect(shapeOf(SiteChangeIcon)).not.toBe(shapeOf(SensorIcon));
+    expect(await shapeOf(SiteChangeIcon)).not.toBe(await shapeOf(SensorIcon));
   });
 
   it("draws a lane for each schedule, the glucose and the context data, and a mark for the change", async () => {
     const onSelectChange = vi.fn();
-    const screen = render(TimelineStage, stageProps({ onSelectChange }));
+    const screen = await render(TimelineStage, stageProps({ onSelectChange }));
 
     for (const lane of [
       "Basal",
@@ -216,7 +216,7 @@ describe("therapy timeline stage", () => {
   });
 
   it("reads the values of every lane at the pointer", async () => {
-    const screen = render(TimelineStage, stageProps());
+    const screen = await render(TimelineStage, stageProps());
     const group = screen.getByRole("group", { name: "Therapy timeline lanes" });
     await expect.element(group).toBeInTheDocument();
 
@@ -243,7 +243,7 @@ describe("therapy timeline stage", () => {
   });
 
   it("keeps each value in its slot and the readout one height as the pointer moves", async () => {
-    const screen = render(TimelineStage, stageProps());
+    const screen = await render(TimelineStage, stageProps());
     const group = screen.getByRole("group", { name: "Therapy timeline lanes" });
     await expect.element(group).toBeInTheDocument();
 
@@ -296,7 +296,7 @@ describe("therapy timeline stage", () => {
   });
 
   it("leaves out a group that is hidden and says when no profile is recorded", async () => {
-    const screen = render(
+    const screen = await render(
       TimelineStage,
       stageProps({
         hidden: new Set(["glucose", "pump", "life", "devices"]),
@@ -315,7 +315,7 @@ describe("therapy timeline stage", () => {
 describe("version ribbon", () => {
   it("draws a block per version and selects a change from its mark", async () => {
     const onSelectChange = vi.fn();
-    const screen = render(VersionRibbon, {
+    const screen = await render(VersionRibbon, {
       range: [from, to],
       versions,
       changes: [profileSwitch],
@@ -335,7 +335,7 @@ describe("version ribbon", () => {
 
   it("moves the window to where the track is pressed, inside the range", async () => {
     const onWindowMove = vi.fn();
-    const screen = render(VersionRibbon, {
+    const screen = await render(VersionRibbon, {
       range: [from, to],
       versions,
       changes: [],
@@ -367,7 +367,7 @@ describe("version ribbon", () => {
 describe("version list", () => {
   it("lists versions newest first and opens the change that started one", async () => {
     const onSelectChange = vi.fn();
-    const screen = render(VersionList, {
+    const screen = await render(VersionList, {
       versions,
       changeTimes: new Set([changeAt]),
       selectedChange: null,
@@ -386,7 +386,7 @@ describe("version list", () => {
 
 describe("change detail", () => {
   it("shows the values before and after an edit and the glucose either side", async () => {
-    const screen = render(ChangeDetail, {
+    const screen = await render(ChangeDetail, {
       change: edit,
       glucose: {
         before: {
@@ -407,7 +407,7 @@ describe("change detail", () => {
   });
 
   it("names a switch, its source and its note, and leaves glucose out for a viewer who cannot read it", async () => {
-    const screen = render(ChangeDetail, { change: profileSwitch, glucose: null });
+    const screen = await render(ChangeDetail, { change: profileSwitch, glucose: null });
 
     await expect
       .element(screen.getByRole("heading", { name: "Profile switch" }))
@@ -421,7 +421,7 @@ describe("change detail", () => {
   });
 
   it("says the glucose is loading until it arrives", async () => {
-    const screen = render(ChangeDetail, { change: edit, glucose: undefined });
+    const screen = await render(ChangeDetail, { change: edit, glucose: undefined });
 
     await expect.element(screen.getByText("Loading…")).toBeInTheDocument();
   });

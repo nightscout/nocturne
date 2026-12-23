@@ -14,7 +14,7 @@ const day = (dateMs: number, readings: number[]): DayBucket => ({
 
 describe("NoiseClusterStrips", () => {
   it("draws every day against one ceiling, with no therapy state in the store", async () => {
-    const { container } = render(NoiseClusterStrips, {
+    const { container } = await render(NoiseClusterStrips, {
       buckets: [day(1, [100, 150]), day(2, [100, 380])],
     });
 
@@ -27,7 +27,7 @@ describe("NoiseClusterStrips", () => {
   });
 
   it("draws nothing for days with no readings", async () => {
-    const { container } = render(NoiseClusterStrips, { buckets: [day(1, [])] });
+    const { container } = await render(NoiseClusterStrips, { buckets: [day(1, [])] });
 
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(container.querySelector("svg path.fill-none")).toBeNull();

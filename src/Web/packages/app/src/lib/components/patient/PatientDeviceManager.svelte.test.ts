@@ -62,7 +62,7 @@ describe("PatientDeviceManager", () => {
         lastSeen: new Date().toISOString(),
       },
     ];
-    render(PatientDeviceManager, { variant: "dialog" });
+    await render(PatientDeviceManager, { variant: "dialog" });
 
     await expect.element(page.getByText("Discovered sources")).toBeVisible();
     await expect.element(page.getByText("G7-ABC")).toBeVisible();
@@ -78,7 +78,7 @@ describe("PatientDeviceManager", () => {
         model: "Omnipod",
       }),
     ];
-    render(PatientDeviceManager, { variant: "dialog" });
+    await render(PatientDeviceManager, { variant: "dialog" });
 
     const link = page.getByRole("link", { name: "Sensor change detection" });
     await expect.element(link).toHaveAttribute("href", "/settings/data-quality");
@@ -90,7 +90,7 @@ describe("PatientDeviceManager", () => {
     const a = "11111111-1111-1111-1111-111111111111";
     const b = "22222222-2222-2222-2222-222222222222";
     devicesCurrent = [makeDevice(a, { rank: 0 }), makeDevice(b, { rank: 1 })];
-    render(PatientDeviceManager, { variant: "dialog" });
+    await render(PatientDeviceManager, { variant: "dialog" });
 
     // Move the first device down: [a, b] -> [b, a] -> rank b=0, a=1.
     await page.getByRole("button", { name: "Move device down in priority" }).first().click();
@@ -120,7 +120,7 @@ describe("PatientDeviceManager", () => {
         cgm: { hasSeparateTransmitter: false },
       },
     ];
-    render(PatientDeviceManager, { variant: "dialog" });
+    await render(PatientDeviceManager, { variant: "dialog" });
 
     await page.getByRole("button", { name: "Add device" }).click();
     await page.getByRole("combobox", { name: "Device" }).click();
@@ -145,7 +145,7 @@ describe("PatientDeviceManager", () => {
     catalogCurrent = [
       { id: "custom-pump", name: "Custom Pump", manufacturer: "Custom", category: "InsulinPump" },
     ];
-    render(PatientDeviceManager, { variant: "dialog" });
+    await render(PatientDeviceManager, { variant: "dialog" });
 
     await page.getByRole("button", { name: "Add device" }).click();
     await page.getByRole("combobox", { name: "Device" }).click();
@@ -165,14 +165,14 @@ describe("PatientDeviceManager", () => {
         makeDevice("11111111-1111-1111-1111-111111111111"),
         makeDevice("22222222-2222-2222-2222-222222222222", { manufacturer: null, model: null }),
       ];
-      render(PatientDeviceManager, { variant: "inline" });
+      await render(PatientDeviceManager, { variant: "inline" });
 
       await expect.element(page.getByText("Dexcom G7")).toBeVisible();
       await expect.element(page.getByText("Unknown device")).toBeVisible();
     });
 
     it("opens the add form with the add button disabled until it is complete", async () => {
-      render(PatientDeviceManager, { variant: "inline" });
+      await render(PatientDeviceManager, { variant: "inline" });
 
       await page.getByRole("button", { name: "Add device" }).click();
 
@@ -183,7 +183,7 @@ describe("PatientDeviceManager", () => {
     });
 
     it("asks for the AID algorithm once the category is an insulin pump", async () => {
-      render(PatientDeviceManager, { variant: "inline" });
+      await render(PatientDeviceManager, { variant: "inline" });
 
       await page.getByRole("button", { name: "Add device" }).click();
       await page.getByText("Select category").click();
@@ -203,7 +203,7 @@ describe("PatientDeviceManager", () => {
           cgm: { hasSeparateTransmitter: false },
         },
       ];
-      render(PatientDeviceManager, { variant: "inline" });
+      await render(PatientDeviceManager, { variant: "inline" });
 
       await page.getByRole("button", { name: "Add device" }).click();
       await page.getByRole("combobox", { name: "Device" }).click();
@@ -227,14 +227,16 @@ describe("PatientDeviceManager", () => {
           cgm: { hasSeparateTransmitter: false },
         },
       ];
-      render(PatientDeviceManager, { variant: "inline" });
+      await render(PatientDeviceManager, { variant: "inline" });
 
       await page.getByRole("button", { name: "Add device" }).click();
       await page.getByRole("combobox", { name: "Device" }).click();
       await page.getByRole("option", { name: /Dexcom G7/ }).click();
       await page.getByRole("button", { name: "Add device" }).click();
 
-      await expect.element(page.getByRole("alert")).toHaveTextContent("That device already exists");
+      await expect
+        .element(page.getByRole("alert"))
+        .toMatchTextContent("That device already exists");
       await expect.element(page.getByLabelText("Manufacturer")).toHaveValue("Dexcom");
     });
   });

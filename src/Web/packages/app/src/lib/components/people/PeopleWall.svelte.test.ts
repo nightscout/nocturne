@@ -231,7 +231,7 @@ afterEach(() => {
 describe("People wall display", () => {
   it("reads the overview with its teams' rules and without the viewer's own, since the room sees it", async () => {
     overview.data = { tenants: [named(1)] };
-    render(PeopleWall);
+    await render(PeopleWall);
     await expect.element(page.getByText("Person 001")).toBeVisible();
 
     expect(refreshes.reads.length).toBeGreaterThan(0);
@@ -240,20 +240,20 @@ describe("People wall display", () => {
 
   it("states the fixed rules alone when no team's rules applied", async () => {
     overview.data = { tenants: [named(1)], ruleTeams: [] };
-    render(PeopleWall);
+    await render(PeopleWall);
 
     await expect
       .element(page.getByTestId("wall-rules"))
-      .toHaveTextContent("Flagged by Nocturne's fixed rules.");
+      .toMatchTextContent("Flagged by Nocturne's fixed rules.");
   });
 
   it("names the one team whose rules applied", async () => {
     overview.data = { tenants: [named(1)], ruleTeams: [{ id: birch.id, name: "Ward 4" }] };
-    render(PeopleWall);
+    await render(PeopleWall);
 
     await expect
       .element(page.getByTestId("wall-rules"))
-      .toHaveTextContent("Flagged by Nocturne's fixed rules and Ward 4's rules.");
+      .toMatchTextContent("Flagged by Nocturne's fixed rules and Ward 4's rules.");
   });
 
   it("counts and names every team whose rules applied, in the order the API gives", async () => {
@@ -265,11 +265,11 @@ describe("People wall display", () => {
         { id: "0193b6a0-0000-7000-8000-0000000000c3", name: "Clinic" },
       ],
     };
-    render(PeopleWall);
+    await render(PeopleWall);
 
     await expect
       .element(page.getByTestId("wall-rules"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Flagged by Nocturne's fixed rules and the rules of 3 teams: Ward 4, Ward 5, and Clinic."
       );
   });
@@ -277,7 +277,7 @@ describe("People wall display", () => {
   describe("leaving", () => {
     it("goes back to the People page on Escape", async () => {
       overview.data = { tenants: [named(1)] };
-      render(PeopleWall);
+      await render(PeopleWall);
       await expect.element(page.getByText("Person 001")).toBeVisible();
 
       await userEvent.keyboard("{Escape}");
@@ -288,7 +288,7 @@ describe("People wall display", () => {
     it("goes back in history, adding no entry, when the wall was opened from the People page", async () => {
       const back = vi.spyOn(history, "back").mockImplementation(() => {});
       overview.data = { tenants: [named(1)] };
-      render(PeopleWall);
+      await render(PeopleWall);
       await expect.element(page.getByText("Person 001")).toBeVisible();
       navigation.arrived({ from: { route: { id: "/(authenticated)/people" } } });
 
@@ -301,7 +301,7 @@ describe("People wall display", () => {
 
     it("reveals Back when the pointer moves, hides it again, and goes back on a press", async () => {
       overview.data = { tenants: [named(1)] };
-      render(PeopleWall);
+      await render(PeopleWall);
       const nav = page.getByTestId("wall-nav");
       await expect.element(nav).toHaveAttribute("data-revealed", "false");
 
@@ -323,7 +323,7 @@ describe("People wall display", () => {
       overview.data = {
         tenants: [named(1), flagged(2), named(3), flagged(4), named(5)],
       };
-      render(PeopleWall);
+      await render(PeopleWall);
       await expect.element(page.getByText("Person 005")).toBeVisible();
 
       expect(namesIn("wall-band")).toEqual(["Person 002", "Person 004"]);
@@ -332,20 +332,20 @@ describe("People wall display", () => {
 
     it("gives a flagged person the reading with its unit, the reasons in words and the age", async () => {
       overview.data = { tenants: [flagged(1)] };
-      render(PeopleWall);
+      await render(PeopleWall);
 
       const card = page.getByTestId("wall-flagged");
       await expect.element(card).toBeVisible();
-      await expect.element(card.getByTestId("bg-unit")).toHaveTextContent(bgLabel());
+      await expect.element(card.getByTestId("bg-unit")).toMatchTextContent(bgLabel());
       await expect.element(card.getByText("Low")).toBeVisible();
       await expect.element(card.getByText("1 active alert")).toBeVisible();
-      await expect.element(card.getByTestId("reading-age")).toHaveTextContent("5m ago");
+      await expect.element(card.getByTestId("reading-age")).toMatchTextContent("5m ago");
     });
 
     it("spreads a short list over every column, still in the API's order", async () => {
       await page.viewport(1280, 720);
       overview.data = { tenants: Array.from({ length: 8 }, (_, i) => named(i + 1)) };
-      render(PeopleWall);
+      await render(PeopleWall);
       await expect.element(page.getByText("Person 008")).toBeVisible();
 
       const lists = () =>
@@ -358,7 +358,7 @@ describe("People wall display", () => {
 
     it("leaves out the top band when nobody is flagged", async () => {
       overview.data = { tenants: [named(1), named(2)] };
-      render(PeopleWall);
+      await render(PeopleWall);
       await expect.element(page.getByText("Person 002")).toBeVisible();
 
       expect(page.getByTestId("wall-band").elements()).toHaveLength(0);
@@ -366,7 +366,7 @@ describe("People wall display", () => {
 
     it("says so when the viewer follows nobody", async () => {
       overview.data = { tenants: [] };
-      render(PeopleWall);
+      await render(PeopleWall);
 
       await expect.element(page.getByText("You do not follow anyone.")).toBeVisible();
     });
@@ -381,7 +381,7 @@ describe("People wall display", () => {
           }),
         ],
       };
-      render(PeopleWall);
+      await render(PeopleWall);
       await expect.element(page.getByText("Person 002")).toBeVisible();
 
       const [current, stale] = page.getByTestId("wall-line").elements();
@@ -398,7 +398,7 @@ describe("People wall display", () => {
           named(1, { latest: undefined, lastReadingAt: undefined, status: GlucoseStatus.Unknown }),
         ],
       };
-      render(PeopleWall);
+      await render(PeopleWall);
 
       await expect.element(page.getByTestId("wall-line").getByText("No reading")).toBeVisible();
     });
@@ -407,7 +407,7 @@ describe("People wall display", () => {
   describe("legend", () => {
     it("names each range and gives its bounds in the user's unit when everyone shares thresholds", async () => {
       overview.data = { tenants: [named(1), named(2)] };
-      render(PeopleWall);
+      await render(PeopleWall);
 
       const legend = page.getByTestId("wall-legend");
       await expect.element(legend).toBeVisible();
@@ -435,7 +435,7 @@ describe("People wall display", () => {
           named(2, { thresholds: { urgentLow: 50, low: 65, high: 160, urgentHigh: 250 } }),
         ],
       };
-      render(PeopleWall);
+      await render(PeopleWall);
 
       const legend = page.getByTestId("wall-legend");
       await expect.element(legend.getByText("Ranges are each person's own.")).toBeVisible();
@@ -451,14 +451,14 @@ describe("People wall display", () => {
     it("says readings update as they arrive while the feed is connected", async () => {
       overview.data = { tenants: [named(1)] };
       feed.connected = true;
-      render(PeopleWall);
+      await render(PeopleWall);
 
       await expect.element(page.getByText("Readings update as they arrive.")).toBeVisible();
     });
 
     it("says readings refresh every minute while the feed is not connected", async () => {
       overview.data = { tenants: [named(1)] };
-      render(PeopleWall);
+      await render(PeopleWall);
 
       await expect.element(page.getByText("Readings refresh every minute.")).toBeVisible();
     });
@@ -468,7 +468,7 @@ describe("People wall display", () => {
       const readAt = new Date("2026-03-04T10:15:00");
       vi.setSystemTime(readAt);
       overview.data = { tenants: [named(1), flagged(2)] };
-      render(PeopleWall);
+      await render(PeopleWall);
       await expect.element(page.getByText("Person 001")).toBeVisible();
 
       vi.setSystemTime(new Date("2026-03-04T10:40:00"));
@@ -483,7 +483,7 @@ describe("People wall display", () => {
 
     it("keeps the last people on screen when the failed refresh also dropped the value", async () => {
       overview.data = { tenants: [named(1)] };
-      render(PeopleWall);
+      await render(PeopleWall);
       await expect.element(page.getByText("Person 001")).toBeVisible();
 
       overview.data = undefined;
@@ -495,7 +495,7 @@ describe("People wall display", () => {
 
     it("offers a retry when the first read failed and there is nothing to show", async () => {
       overview.error = new Error("The read failed.");
-      render(PeopleWall);
+      await render(PeopleWall);
 
       await expect.element(page.getByText("The list of people did not load.")).toBeVisible();
       await page.getByRole("button", { name: "Try again" }).click();
@@ -507,11 +507,11 @@ describe("People wall display", () => {
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(new Date("2026-03-04T21:07:09"));
       overview.data = { tenants: [named(1)] };
-      render(PeopleWall);
+      await render(PeopleWall);
 
       await expect
         .element(page.getByTestId("wall-clock"))
-        .toHaveTextContent(time(new Date("2026-03-04T21:07:09"), { seconds: true }));
+        .toMatchTextContent(time(new Date("2026-03-04T21:07:09"), { seconds: true }));
     });
   });
 
@@ -526,13 +526,13 @@ describe("People wall display", () => {
           ],
         };
       };
-      render(PeopleWall);
-      await expect.element(page.getByTestId("wall-line")).toHaveTextContent(bg(120));
+      await render(PeopleWall);
+      await expect.element(page.getByTestId("wall-line")).toMatchTextContent(bg(120));
 
       clients[0].handlers.overviewUpdate?.();
       await vi.advanceTimersByTimeAsync(OVERVIEW_PING_DEBOUNCE_MS);
 
-      await expect.element(page.getByTestId("wall-line")).toHaveTextContent(bg(95));
+      await expect.element(page.getByTestId("wall-line")).toMatchTextContent(bg(95));
       expect(refreshes.count).toBe(1);
     });
   });
@@ -541,7 +541,7 @@ describe("People wall display", () => {
     it("works out again only the tile of the person whose data changed, in the band or the columns", async () => {
       const people = clinic(24);
       overview.data = answerOf(people);
-      render(PeopleWall);
+      await render(PeopleWall);
       await expect.poll(() => allNameElements().length).toBe(people.length);
       await laidOut();
       const inBand = new Set(namesIn("wall-band"));
@@ -553,7 +553,7 @@ describe("People wall display", () => {
       overview.data = answerOf(nextPoll(people, [changed.slug!], ""));
       await expect
         .element(page.getByTestId("wall-columns"))
-        .toHaveTextContent(bg((changed.latest?.mgdl ?? 0) + 7));
+        .toMatchTextContent(bg((changed.latest?.mgdl ?? 0) + 7));
 
       expect(new Set(namedFor)).toEqual(new Set([changed.slug]));
     });
@@ -562,7 +562,7 @@ describe("People wall display", () => {
   describe("honest readings", () => {
     it("draws kept readings as disconnected and not current after a failed refresh, with their age", async () => {
       overview.data = { tenants: [named(1), flagged(2)] };
-      render(PeopleWall);
+      await render(PeopleWall);
       await expect.element(page.getByText("Person 001")).toBeVisible();
       const line = page.getByTestId("wall-line").element();
       expect(line.innerHTML).toContain("bg-glucose-in-range");
@@ -586,11 +586,11 @@ describe("People wall display", () => {
 
     it("shows the age on a column line with a current reading", async () => {
       overview.data = { tenants: [named(1)] };
-      render(PeopleWall);
+      await render(PeopleWall);
 
       await expect
         .element(page.getByTestId("wall-line").getByTestId("reading-age"))
-        .toHaveTextContent("5m ago");
+        .toMatchTextContent("5m ago");
     });
 
     it("advances an age with the clock, with no new read", async () => {
@@ -599,18 +599,18 @@ describe("People wall display", () => {
       overview.data = {
         tenants: [named(1, { lastReadingAt: new Date("2026-03-04T09:55:00").toISOString() })],
       };
-      render(PeopleWall);
+      await render(PeopleWall);
       const age = page.getByTestId("wall-line").getByTestId("reading-age");
-      await expect.element(age).toHaveTextContent("5m ago");
+      await expect.element(age).toMatchTextContent("5m ago");
 
       await vi.advanceTimersByTimeAsync(10 * 60_000);
 
-      await expect.element(age).toHaveTextContent("15m ago");
+      await expect.element(age).toMatchTextContent("15m ago");
       expect(refreshes.count).toBe(0);
     });
 
     it("says it is loading, and claims no poll, until the first read answers", async () => {
-      render(PeopleWall);
+      await render(PeopleWall);
 
       await expect.element(page.getByText("Loading the list of people.")).toBeVisible();
       expect(page.getByText("Readings refresh every minute.").elements()).toHaveLength(0);
@@ -618,7 +618,7 @@ describe("People wall display", () => {
 
     it("names the wall as the main landmark and dates the clock", async () => {
       overview.data = { tenants: [named(1)] };
-      render(PeopleWall);
+      await render(PeopleWall);
 
       await expect.element(page.getByRole("main", { name: "People wall display" })).toBeVisible();
       expect(page.getByTestId("wall-clock").element().getAttribute("datetime")).toMatch(
@@ -630,7 +630,7 @@ describe("People wall display", () => {
   describe("flagged people past the band", () => {
     it("marks a flagged person in the columns with an icon and the first reason", async () => {
       overview.data = { tenants: crowd(8, 8) };
-      render(PeopleWall);
+      await render(PeopleWall);
       await expect.element(page.getByText("Person 007")).toBeVisible();
 
       const last = page.getByTestId("wall-line").last().element();
@@ -641,7 +641,7 @@ describe("People wall display", () => {
 
     it("counts the flagged among the people not shown", async () => {
       overview.data = { tenants: crowd(120, 60) };
-      render(PeopleWall);
+      await render(PeopleWall);
       await expect.element(page.getByTestId("wall-not-shown")).toBeVisible();
 
       const shownFlagged = document.querySelectorAll(
@@ -650,7 +650,7 @@ describe("People wall display", () => {
       const shown = allNameElements().length;
       await expect
         .element(page.getByTestId("wall-not-shown"))
-        .toHaveTextContent(
+        .toMatchTextContent(
           `${120 - shown} more people are not shown. ${60 - shownFlagged} of them are flagged.`
         );
     });
@@ -664,7 +664,7 @@ describe("People wall display", () => {
       it(`keeps the footer on screen and counts every person at ${width} by ${height}`, async () => {
         await page.viewport(width, height);
         overview.data = { tenants: crowd(48, 6) };
-        render(PeopleWall);
+        await render(PeopleWall);
         await expect.element(page.getByTestId("wall-clock")).toBeVisible();
         await expect.element(page.getByTestId("wall-not-shown")).toBeVisible();
 
@@ -702,7 +702,7 @@ describe("People wall display", () => {
             ...Array.from({ length: 42 }, (_, i) => named(i + 6)),
           ],
         };
-        render(PeopleWall);
+        await render(PeopleWall);
         await expect.element(page.getByTestId("wall-clock")).toBeVisible();
 
         for (const id of ["wall-connection", "wall-clock"]) {
@@ -729,7 +729,7 @@ describe("People wall display", () => {
       it(`holds all 6 flagged people from the first render, and after each refresh, at ${width} by ${height}`, async () => {
         await page.viewport(width, height);
         overview.data = { tenants: crowd(48, 6) };
-        render(PeopleWall);
+        await render(PeopleWall);
         await expect.element(page.getByTestId("wall-clock")).toBeVisible();
         await expect.poll(() => page.getByTestId("wall-flagged").elements().length).toBe(6);
 
@@ -746,7 +746,7 @@ describe("People wall display", () => {
       overview.data = {
         tenants: [...Array.from({ length: 6 }, (_, i) => flaggedMany(i)), named(7)],
       };
-      render(PeopleWall);
+      await render(PeopleWall);
       await expect.element(page.getByTestId("wall-clock")).toBeVisible();
       await new Promise((done) => setTimeout(done, 150));
       const first = namesIn("wall-band");
@@ -763,7 +763,7 @@ describe("People wall display", () => {
   describe("a card that grows after the band was measured", () => {
     async function drawnFull() {
       overview.data = { tenants: crowd(48, 6) };
-      render(PeopleWall);
+      await render(PeopleWall);
       await expect.element(page.getByTestId("wall-clock")).toBeVisible();
       await expect.poll(() => page.getByTestId("wall-flagged").elements().length).toBe(6);
       await new Promise((done) => setTimeout(done, 300));
@@ -811,7 +811,7 @@ describe("People wall display", () => {
       let count = 6;
       for (; count < 60; count++) {
         overview.data = { tenants: crowd(count, count) };
-        const view = render(PeopleWall);
+        const view = await render(PeopleWall);
         await expect.element(page.getByTestId("wall-clock")).toBeVisible();
         const text = page.getByTestId("wall-not-shown").elements()[0]?.textContent ?? "";
         view.unmount();
@@ -847,7 +847,7 @@ describe("People wall display", () => {
       ]) {
         await page.viewport(width, height);
         overview.data = { tenants: crowd(48, 6) };
-        const view = render(PeopleWall);
+        const view = await render(PeopleWall);
         await expect.element(page.getByText("Person 047")).toBeVisible();
 
         const measured = sizes();
@@ -869,7 +869,7 @@ describe("People wall display", () => {
   describe("capacity", () => {
     it("fits 48 people, 6 of them flagged, at 1280 by 720 with no scrolling", async () => {
       overview.data = { tenants: crowd(48, 6) };
-      render(PeopleWall);
+      await render(PeopleWall);
       await expect.element(page.getByText("Person 047")).toBeVisible();
 
       const root = wall().element();
@@ -892,7 +892,7 @@ describe("People wall display", () => {
       overview.data = {
         tenants: [named(1, { displayName: "A very long name ".repeat(12) }), named(2)],
       };
-      render(PeopleWall);
+      await render(PeopleWall);
       await expect.element(page.getByText("Person 002")).toBeVisible();
 
       const long = page.getByTestId("wall-line").first().element().querySelector("p")!;
@@ -902,21 +902,21 @@ describe("People wall display", () => {
 
     it("states how many people are not shown, and the number is true", async () => {
       overview.data = { tenants: crowd(120, 6) };
-      render(PeopleWall);
+      await render(PeopleWall);
       await expect.element(page.getByTestId("wall-not-shown")).toBeVisible();
 
       const shown = allNameElements().length;
       expect(shown).toBeLessThan(120);
       await expect
         .element(page.getByTestId("wall-not-shown"))
-        .toHaveTextContent(`${120 - shown} more people are not shown.`);
+        .toMatchTextContent(`${120 - shown} more people are not shown.`);
       const root = wall().element();
       expect(root.scrollHeight).toBeLessThanOrEqual(root.clientHeight);
     });
 
     it("lists the people in API order up to the cut", async () => {
       overview.data = { tenants: crowd(120, 6) };
-      render(PeopleWall);
+      await render(PeopleWall);
       await expect.element(page.getByTestId("wall-not-shown")).toBeVisible();
 
       const shown = [...namesIn("wall-band"), ...namesIn("wall-columns")];
@@ -974,7 +974,7 @@ describe("a group's wall", () => {
     overview.groups = [birch, oak];
     overview.data = { tenants: [named(9)] };
     overview.groupReads[birch.id!] = { tenants: [flagged(1), named(2), named(3)], hiddenCount: 2 };
-    render(PeopleWall);
+    await render(PeopleWall);
     await expect.element(page.getByText("Person 003")).toBeVisible();
 
     expect(refreshes.reads).toContainEqual({ group: birch.id, rules: OverviewRuleSet.Team });
@@ -987,13 +987,13 @@ describe("a group's wall", () => {
     expect(namesIn("wall-band")).toEqual(["Person 001"]);
     expect(columnRows()).toEqual([["Person 002"], ["Person 003"]]);
     expect(page.getByText("Person 009").elements()).toHaveLength(0);
-    await expect.element(page.getByTestId("wall-group")).toHaveTextContent("Birch cabin");
+    await expect.element(page.getByTestId("wall-group")).toMatchTextContent("Birch cabin");
     await expect
       .element(page.getByTestId("wall-hidden-in-group"))
-      .toHaveTextContent("You cannot see 2 people in this group.");
+      .toMatchTextContent("You cannot see 2 people in this group.");
     await expect
       .element(page.getByTestId("wall-rules"))
-      .toHaveTextContent("Flagged by Nocturne's fixed rules.");
+      .toMatchTextContent("Flagged by Nocturne's fixed rules.");
     expect(navigation.address.searchParams.get("group")).toBe(birch.id);
   });
 
@@ -1001,7 +1001,7 @@ describe("a group's wall", () => {
     openAt(`?group=${birch.id}`);
     overview.groups = [birch];
     overview.groupReads[birch.id!] = { tenants: [named(2)], hiddenCount: 0 };
-    render(PeopleWall);
+    await render(PeopleWall);
     await expect.element(page.getByText("Person 002")).toBeVisible();
 
     expect(refreshes.reads.length).toBeGreaterThan(0);
@@ -1014,7 +1014,7 @@ describe("a group's wall", () => {
     openAt(`?group=${birch.id}&lens=review&days=30&person=p003`);
     overview.groups = [birch];
     overview.groupReads[birch.id!] = { tenants: [named(2), named(3)], hiddenCount: 0 };
-    render(PeopleWall);
+    await render(PeopleWall);
     await expect.element(page.getByText("Person 003")).toBeVisible();
 
     expect(refreshes.reads).toContainEqual({ group: birch.id, rules: OverviewRuleSet.Team });
@@ -1032,24 +1032,24 @@ describe("a group's wall", () => {
     openAt(`?group=${birch.id}`);
     overview.groups = [birch];
     overview.groupReads[birch.id!] = { tenants: [], hiddenCount: 1 };
-    render(PeopleWall);
+    await render(PeopleWall);
 
     await expect.element(page.getByText("You cannot see anyone in this group.")).toBeVisible();
     await expect
       .element(page.getByTestId("wall-hidden-in-group"))
-      .toHaveTextContent("You cannot see 1 person in this group.");
+      .toMatchTextContent("You cannot see 1 person in this group.");
   });
 
   it("shows everyone, says why, and drops the group from the address for a group the viewer is not in", async () => {
     openAt("?group=0193b6a0-0000-7000-8000-0000000000ff&other=1");
     overview.groups = [birch];
     overview.data = { tenants: [named(1)] };
-    render(PeopleWall);
+    await render(PeopleWall);
 
     await expect.element(page.getByText("Person 001")).toBeVisible();
     await expect
       .element(page.getByTestId("wall-fallback"))
-      .toHaveTextContent("You are not in that group. The list shows everyone you follow.");
+      .toMatchTextContent("You are not in that group. The list shows everyone you follow.");
     expect(navigation.address.search).toBe("?other=1");
     expect(page.getByTestId("wall-group").elements()).toHaveLength(0);
   });
@@ -1059,12 +1059,12 @@ describe("a group's wall", () => {
     overview.groups = [birch];
     overview.groupErrors[birch.id!] = notFound();
     overview.data = { tenants: [named(1)] };
-    render(PeopleWall);
+    await render(PeopleWall);
 
     await expect.element(page.getByText("Person 001")).toBeVisible();
     await expect
       .element(page.getByTestId("wall-fallback"))
-      .toHaveTextContent(/^You are not in that group\./);
+      .toMatchTextContent(/^You are not in that group\./);
     expect(page.getByText("The list of people did not load.").elements()).toHaveLength(0);
     expect(navigation.address.searchParams.has("group")).toBe(false);
   });
@@ -1075,12 +1075,12 @@ describe("a group's wall", () => {
     overview.groupsError = new Error("The read failed.");
     overview.groupReads[birch.id!] = { tenants: [named(2)], hiddenCount: 0 };
     overview.data = { tenants: [named(1)] };
-    render(PeopleWall);
+    await render(PeopleWall);
 
     await expect.element(page.getByText("Person 001")).toBeVisible();
     await expect
       .element(page.getByTestId("wall-fallback"))
-      .toHaveTextContent("Your groups did not load. The list shows everyone you follow.");
+      .toMatchTextContent("Your groups did not load. The list shows everyone you follow.");
     expect(navigation.address.searchParams.has("group")).toBe(false);
   });
 
@@ -1092,18 +1092,18 @@ describe("a group's wall", () => {
     overview.groups = [birch];
     overview.groupReads[birch.id!] = { tenants: [named(2)], hiddenCount: 0 };
     overview.data = { tenants: [named(1)] };
-    render(PeopleWall);
+    await render(PeopleWall);
 
     await expect.element(page.getByText("Person 002")).toBeVisible();
     expect(page.getByText("Person 001").elements()).toHaveLength(0);
-    await expect.element(page.getByTestId("wall-group")).toHaveTextContent("Birch cabin");
+    await expect.element(page.getByTestId("wall-group")).toMatchTextContent("Birch cabin");
   });
 
   it("goes back to the group's tab on Escape", async () => {
     openAt(`?group=${birch.id}`);
     overview.groups = [birch];
     overview.groupReads[birch.id!] = { tenants: [named(2)], hiddenCount: 0 };
-    render(PeopleWall);
+    await render(PeopleWall);
     await expect.element(page.getByText("Person 002")).toBeVisible();
 
     await userEvent.keyboard("{Escape}");
@@ -1137,7 +1137,7 @@ describe("a view's wall", () => {
     overview.groups = [birch];
     views.list = [lows];
     overview.data = { tenants: [named(3, { firstGroupId: birch.id }), named(1)] };
-    render(PeopleWall);
+    await render(PeopleWall);
     await expect.element(page.getByText("Person 003")).toBeVisible();
 
     expect(refreshes.reads).toContainEqual(viewRead);
@@ -1145,11 +1145,11 @@ describe("a view's wall", () => {
       refreshes.reads.filter((read) => JSON.stringify(read) !== JSON.stringify(viewRead))
     ).toEqual([]);
     expect(PeopleOverviewRequestSchema.safeParse(viewRead).success).toBe(true);
-    await expect.element(page.getByTestId("wall-view")).toHaveTextContent("Lows");
+    await expect.element(page.getByTestId("wall-view")).toMatchTextContent("Lows");
     expect(page.getByTestId("wall-group").elements()).toHaveLength(0);
     await expect
       .element(page.getByTestId("wall-rules"))
-      .toHaveTextContent("Flagged by Nocturne's fixed rules.");
+      .toMatchTextContent("Flagged by Nocturne's fixed rules.");
   });
 
   it("lists the view's people flat, in the API's order, under no group heading", async () => {
@@ -1164,7 +1164,7 @@ describe("a view's wall", () => {
         named(1, { firstGroupId: oak.id }),
       ],
     };
-    render(PeopleWall);
+    await render(PeopleWall);
     await expect.element(page.getByText("Person 001")).toBeVisible();
 
     expect(columnRows().flat()).toEqual(["Person 005", "Person 002", "Person 004", "Person 001"]);
@@ -1174,7 +1174,7 @@ describe("a view's wall", () => {
     openAt(`?view=${LOWS}&q=ann&sort=none`);
     views.list = [lows];
     overview.data = { tenants: [named(1)] };
-    render(PeopleWall);
+    await render(PeopleWall);
     await expect.element(page.getByText("Person 001")).toBeVisible();
 
     expect(refreshes.reads).toContainEqual({
@@ -1188,12 +1188,12 @@ describe("a view's wall", () => {
     overview.groups = undefined;
     views.list = [lows];
     overview.data = { tenants: [named(1)] };
-    render(PeopleWall);
+    await render(PeopleWall);
 
     await expect.element(page.getByText("Person 001")).toBeVisible();
     await expect
       .element(page.getByTestId("wall-fallback"))
-      .toHaveTextContent("You have no view with that link. The list shows everyone you follow.");
+      .toMatchTextContent("You have no view with that link. The list shows everyone you follow.");
     expect(navigation.address.searchParams.has("view")).toBe(false);
     expect(page.getByTestId("wall-view").elements()).toHaveLength(0);
   });
@@ -1202,7 +1202,7 @@ describe("a view's wall", () => {
     openAt(`?view=${LOWS}&q=ann`);
     views.list = [lows];
     overview.data = { tenants: [named(1)] };
-    render(PeopleWall);
+    await render(PeopleWall);
     await expect.element(page.getByText("Person 001")).toBeVisible();
 
     await userEvent.keyboard("{Escape}");
@@ -1218,7 +1218,7 @@ describe("a view's wall", () => {
     overview.data = {
       tenants: [named(2, { firstGroupId: oak.id }), named(1, { firstGroupId: birch.id }), named(3)],
     };
-    render(PeopleWall);
+    await render(PeopleWall);
     await expect.element(page.getByText("Person 003")).toBeVisible();
 
     expect(refreshes.reads).toContainEqual({
@@ -1244,7 +1244,7 @@ describe("headings on the wall of everyone", () => {
         named(6, { firstGroupId: oak.id }),
       ],
     };
-    render(PeopleWall);
+    await render(PeopleWall);
     await expect.element(page.getByText("Person 006")).toBeVisible();
 
     expect(namesIn("wall-band")).toEqual(["Person 001"]);
@@ -1260,7 +1260,7 @@ describe("headings on the wall of everyone", () => {
     ]);
     await expect
       .element(page.getByTestId("wall-rules"))
-      .toHaveTextContent("Flagged by Nocturne's fixed rules.");
+      .toMatchTextContent("Flagged by Nocturne's fixed rules.");
   });
 
   it("shows no headings when only one heading would have people under it", async () => {
@@ -1273,7 +1273,7 @@ describe("headings on the wall of everyone", () => {
           named(3, { firstGroupId }),
         ],
       };
-      const view = render(PeopleWall);
+      const view = await render(PeopleWall);
       await expect.element(page.getByText("Person 003")).toBeVisible();
 
       expect(page.getByTestId("wall-heading").elements()).toHaveLength(0);
@@ -1291,7 +1291,7 @@ describe("headings on the wall of everyone", () => {
         named(9),
       ],
     };
-    render(PeopleWall);
+    await render(PeopleWall);
     await expect.element(page.getByText("Person 009")).toBeVisible();
     await expect.poll(() => page.getByTestId("wall-flagged").elements().length).toBe(6);
 
@@ -1313,7 +1313,7 @@ describe("headings on the wall of everyone", () => {
         ...Array.from({ length: 10 }, (_, i) => named(30 + i, { firstGroupId: oak.id })),
       ],
     };
-    render(PeopleWall);
+    await render(PeopleWall);
     await expect.element(page.getByText("Person 000")).toBeVisible();
 
     const columns = columnRows();
@@ -1330,7 +1330,7 @@ describe("headings on the wall of everyone", () => {
         ...Array.from({ length: 10 }, (_, i) => named(30 + i, { firstGroupId: oak.id })),
       ],
     };
-    render(PeopleWall);
+    await render(PeopleWall);
     await expect.element(page.getByText("Person 000")).toBeVisible();
 
     const headings = page.getByTestId("wall-heading").elements();
@@ -1355,7 +1355,7 @@ describe("headings on the wall of everyone", () => {
         named(i, { firstGroupId: [birch.id, oak.id, undefined][i % 3] })
       ),
     };
-    render(PeopleWall);
+    await render(PeopleWall);
     await expect.element(page.getByTestId("wall-columns")).toBeVisible();
 
     const columnsBox = page.getByTestId("wall-columns").element().getBoundingClientRect();
@@ -1381,7 +1381,7 @@ describe("headings on the wall of everyone", () => {
           i < 6 ? flagged(i) : named(i, { firstGroupId: homes[i % 3] })
         ),
       };
-      render(PeopleWall);
+      await render(PeopleWall);
       await expect.element(page.getByTestId("wall-not-shown")).toBeVisible();
 
       const columns = columnRows();
@@ -1414,11 +1414,11 @@ describe("the overview through its generated schema", () => {
     ]);
 
     overview.data = response;
-    render(PeopleWall);
+    await render(PeopleWall);
 
     await expect
       .element(page.getByTestId("wall-rules"))
-      .toHaveTextContent("Flagged by Nocturne's fixed rules and Ward 4's rules.");
+      .toMatchTextContent("Flagged by Nocturne's fixed rules and Ward 4's rules.");
   });
 
   it("reads a person in none of the viewer's groups as under the last heading", async () => {
@@ -1437,7 +1437,7 @@ describe("the overview through its generated schema", () => {
 
     overview.groups = [birch];
     overview.data = response;
-    render(PeopleWall);
+    await render(PeopleWall);
     await expect.element(page.getByText("Person 002")).toBeVisible();
 
     expect(columnRows().flat()).toEqual([

@@ -6,7 +6,7 @@ import Harness from "./MealsWidgetHarness.test.svelte";
 
 describe("MealsWidget", () => {
   it("shows an error, not the empty state, when the first read of the carbs failed", async () => {
-    render(Harness, { failed: true });
+    await render(Harness, { failed: true });
 
     await expect
       .element(page.getByText("Could not load the recent meals. Reload the page to try again."))
@@ -15,7 +15,7 @@ describe("MealsWidget", () => {
   });
 
   it("totals every meal in the window and shows three badges", async () => {
-    render(Harness, { grams: [10, 10, 10, 10, 10] });
+    await render(Harness, { grams: [10, 10, 10, 10, 10] });
 
     await expect.element(page.getByText("50g", { exact: true })).toBeVisible();
     await expect.element(page.getByText("5 meals")).toBeVisible();
@@ -23,13 +23,13 @@ describe("MealsWidget", () => {
   });
 
   it("keeps a tenth of a gram in the total, as the badges do", async () => {
-    render(Harness, { grams: [7.5, 0.1, 0.2] });
+    await render(Harness, { grams: [7.5, 0.1, 0.2] });
 
     await expect.element(page.getByText("7.8g", { exact: true })).toBeVisible();
   });
 
   it("shows the empty state when the carbs loaded with none", async () => {
-    render(Harness, {});
+    await render(Harness, {});
 
     await expect.element(page.getByText("No recent meals")).toBeVisible();
     expect(

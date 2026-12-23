@@ -49,7 +49,7 @@ describe("XdripQuickConnect", () => {
   });
 
   it("checks for data again as soon as the device is approved", async () => {
-    render(XdripQuickConnect, { props: { instanceUrl: "https://demo.example/" } });
+    await render(XdripQuickConnect, { props: { instanceUrl: "https://demo.example/" } });
     await expect.poll(() => mocks.refresh.mock.calls.length).toBe(1);
 
     await page.getByPlaceholder("XXXX-YYYY").fill("ABCD-EF");
@@ -73,7 +73,9 @@ describe("XdripQuickConnect", () => {
     });
 
     async function renderWaiting() {
-      const screen = render(XdripQuickConnect, { props: { instanceUrl: "https://demo.example/" } });
+      const screen = await render(XdripQuickConnect, {
+        props: { instanceUrl: "https://demo.example/" },
+      });
       await expect.poll(checks).toBe(1);
       return screen;
     }

@@ -182,7 +182,7 @@ describe("App builds page", () => {
 
   it("says the server has no GitHub app and links the operator docs, and nothing else", async () => {
     showStatus({ configured: false, targets: [AAPS], links: [] });
-    render(AppBuildsPage);
+    await render(AppBuildsPage);
 
     await expect
       .element(browserPage.getByText("This Nocturne server has no GitHub app for app builds."))
@@ -203,7 +203,7 @@ describe("App builds page", () => {
       createRepositoryUrl: "https://github.com/new?template_owner=nightscout",
       installUrl: "https://github.com/apps/nocturne/installations/new?state=s",
     });
-    render(AppBuildsPage);
+    await render(AppBuildsPage);
 
     await expect
       .element(
@@ -226,7 +226,7 @@ describe("App builds page", () => {
     appBuildsMocks.repositories.mockReturnValue(
       remoteQuery(() => [{ fullName: "octo/my-aaps", isPrivate: true }])
     );
-    render(AppBuildsPage);
+    await render(AppBuildsPage);
 
     await expect.element(button("Use this repository")).toBeDisabled();
     await expect.element(browserPage.getByText("Select a repository").first()).toBeVisible();
@@ -241,7 +241,7 @@ describe("App builds page", () => {
         },
       })
     );
-    render(AppBuildsPage);
+    await render(AppBuildsPage);
 
     await expect
       .element(browserPage.getByText("The repository is public. Make it private on GitHub."))
@@ -254,7 +254,7 @@ describe("App builds page", () => {
 
   it("says why GitHub could not be read, and offers to connect again", async () => {
     linked(link(AppBuildLinkState.Unreachable, { error: "installation_gone" }));
-    render(AppBuildsPage);
+    await render(AppBuildsPage);
 
     await expect
       .element(
@@ -268,7 +268,7 @@ describe("App builds page", () => {
 
   it("says the linker lost the admin role, and offers to connect again", async () => {
     linked(link(AppBuildLinkState.LinkerNotAdmin));
-    render(AppBuildsPage);
+    await render(AppBuildsPage);
 
     await expect.element(browserPage.getByText("is not an admin of it now")).toBeVisible();
     await expect.element(button("Connect again")).toBeVisible();
@@ -276,7 +276,7 @@ describe("App builds page", () => {
 
   it("asks the linker for the signing key while it is missing", async () => {
     linked(link(AppBuildLinkState.SecretsMissing));
-    render(AppBuildsPage);
+    await render(AppBuildsPage);
 
     await expect.element(button("Import my key")).toBeVisible();
     await expect.element(button("Make a new key")).toBeVisible();
@@ -291,7 +291,7 @@ describe("App builds page", () => {
     appBuildsMocks.dispatch.mockResolvedValue({
       runsUrl: "https://github.com/octo/my-aaps/actions",
     });
-    render(AppBuildsPage);
+    await render(AppBuildsPage);
 
     await expect.element(browserPage.getByLabelText("AAPS version")).toHaveValue("latest");
     await expect.element(browserPage.getByText("AAPS 3.3.2 fullRelease")).toBeVisible();
@@ -320,7 +320,7 @@ describe("App builds page", () => {
     ]) {
       linked(link(state, { linkedByCaller: false }));
       appBuildsMocks.runs.mockReturnValue(remoteQuery(() => [run(3, AppBuildRunState.Failed)]));
-      const screen = render(AppBuildsPage);
+      const screen = await render(AppBuildsPage);
 
       await expect
         .element(
@@ -349,7 +349,7 @@ describe("App builds page", () => {
     appBuildsMocks.unlink.mockResolvedValue({
       uninstallUrl: "https://github.com/settings/installations/42",
     });
-    render(AppBuildsPage);
+    await render(AppBuildsPage);
 
     await button("Disconnect the repository").click();
     await button("Disconnect").click();
@@ -367,7 +367,7 @@ describe("App builds page", () => {
     });
     page.url = new URL("http://localhost/settings/app-builds?target=aaps&linked=success");
     afterNavigateCallbacks.length = 0;
-    render(AppBuildsPage, { linked: "success" });
+    await render(AppBuildsPage, { linked: "success" });
 
     await expect
       .element(browserPage.getByText("The repository is connected to Nocturne."))
@@ -390,7 +390,7 @@ describe("App builds page", () => {
   it("lets the linker replace the signing key of a ready repository", async () => {
     linked(link(AppBuildLinkState.Ready));
     appBuildsMocks.runs.mockReturnValue(remoteQuery(() => []));
-    render(AppBuildsPage);
+    await render(AppBuildsPage);
 
     await expect.element(button("Make a new key")).not.toBeInTheDocument();
     await button("Replace the signing key").click();
@@ -420,7 +420,7 @@ describe("App builds page", () => {
       })
     );
     appBuildsMocks.put.mockResolvedValue({});
-    render(AppBuildsPage);
+    await render(AppBuildsPage);
 
     await button("Replace the signing key").click();
     await button("Make a new key").click();
@@ -440,7 +440,7 @@ describe("App builds page", () => {
   it("words a bare 403 as a permission refusal", async () => {
     linked(link(AppBuildLinkState.Ready));
     appBuildsMocks.dispatch.mockRejectedValue(refused(403, "Forbidden"));
-    render(AppBuildsPage);
+    await render(AppBuildsPage);
 
     await button("Start build").click();
 
@@ -455,7 +455,7 @@ describe("App builds page", () => {
 
   it("does not offer a person who did not link it to replace the key", async () => {
     linked(link(AppBuildLinkState.Ready, { linkedByCaller: false }));
-    render(AppBuildsPage);
+    await render(AppBuildsPage);
 
     await expect.element(browserPage.getByText("Recent builds").first()).toBeVisible();
     await expect.element(button("Replace the signing key")).not.toBeInTheDocument();
@@ -464,7 +464,7 @@ describe("App builds page", () => {
   it("says when no repository can be chosen, and offers to connect again", async () => {
     linked(link(AppBuildLinkState.RepositoryNotChosen));
     appBuildsMocks.repositories.mockReturnValue(remoteQuery(() => []));
-    render(AppBuildsPage);
+    await render(AppBuildsPage);
 
     await expect
       .element(browserPage.getByText("cannot get access to a repository that you are an admin of"))
@@ -483,7 +483,7 @@ describe("App builds page", () => {
         },
       ])
     );
-    render(AppBuildsPage);
+    await render(AppBuildsPage);
 
     await expect.element(browserPage.getByText("octo/my-aaps")).toBeVisible();
     await expect
@@ -500,7 +500,7 @@ describe("App builds page", () => {
       createRepositoryUrl: "https://github.com/new",
       installUrl: "javascript:alert(1)",
     });
-    render(AppBuildsPage);
+    await render(AppBuildsPage);
 
     await button("Connect a repository").click();
 
@@ -521,7 +521,7 @@ describe("App builds page", () => {
       targets: [other],
       links: [link(AppBuildLinkState.SecretsMissing, { targetId: "other" })],
     });
-    render(AppBuildsPage);
+    await render(AppBuildsPage);
 
     await expect
       .element(browserPage.getByText("This page cannot save the signing key for this app."))
@@ -532,13 +532,13 @@ describe("App builds page", () => {
 
   it("shows the callback outcome", async () => {
     showStatus({ configured: true, targets: [AAPS], links: [] });
-    const success = render(AppBuildsPage, { linked: "success" });
+    const success = await render(AppBuildsPage, { linked: "success" });
     await expect
       .element(browserPage.getByText("The repository is connected to Nocturne."))
       .toBeVisible();
     success.unmount();
 
-    const failed = render(AppBuildsPage, { error: "authorization_denied" });
+    const failed = await render(AppBuildsPage, { error: "authorization_denied" });
     await expect
       .element(
         browserPage.getByText(
@@ -548,7 +548,7 @@ describe("App builds page", () => {
       .toBeVisible();
     failed.unmount();
 
-    render(AppBuildsPage, { error: "something_new" });
+    await render(AppBuildsPage, { error: "something_new" });
     await expect
       .element(browserPage.getByText("Nocturne could not connect the repository. Try again."))
       .toBeVisible();
@@ -557,7 +557,7 @@ describe("App builds page", () => {
   it("words a refused command from its code", async () => {
     linked(link(AppBuildLinkState.Ready));
     appBuildsMocks.dispatch.mockRejectedValue(refused(403, "linker_not_admin"));
-    render(AppBuildsPage);
+    await render(AppBuildsPage);
 
     await button("Start build").click();
 
@@ -566,7 +566,7 @@ describe("App builds page", () => {
 
   it("words a status read that failed", async () => {
     appBuildsMocks.status.mockReturnValue(remoteQueryError(refused(500, "github_unavailable")));
-    render(AppBuildsPage);
+    await render(AppBuildsPage);
 
     await expect
       .element(browserPage.getByText("GitHub did not respond. Try again later."))
@@ -575,7 +575,7 @@ describe("App builds page", () => {
 
   it("does not read the status for a member without the site settings permission", async () => {
     page.data.effectivePermissions = ["glucose.read"];
-    render(AppBuildsPage);
+    await render(AppBuildsPage);
 
     await expect
       .element(browserPage.getByText("You must have permission to change the site settings"))
@@ -606,7 +606,7 @@ describe("Signing key step", () => {
       links: [],
     });
     const password = "Secret#Pass1";
-    render(AppBuildsPage);
+    await render(AppBuildsPage);
 
     await button("Make a new key").click();
     await browserPage.getByLabelText("Password for the new key").fill(password);
@@ -676,7 +676,7 @@ describe("Signing key step", () => {
   });
 
   it("checks an imported keystore before it can be saved", async () => {
-    render(AppBuildsPage);
+    await render(AppBuildsPage);
 
     await button("Import my key").click();
     await browserPage.getByLabelText(/Keystore file/).upload(
@@ -692,7 +692,7 @@ describe("Signing key step", () => {
   it("accepts an existing keystore with its password, and drops the check when a field changes", async () => {
     const { createKeystore } = await import("#lib/app-builds/keystore.js");
     const existing = await createKeystore("Existing#1");
-    render(AppBuildsPage);
+    await render(AppBuildsPage);
 
     await button("Import my key").click();
     await browserPage
@@ -779,7 +779,7 @@ describe("Recent builds", () => {
       run(9, AppBuildRunState.Succeeded, "AAPS 4.0.1 fullRelease"),
       run(8, AppBuildRunState.Failed, "AAPS 4.0.0 fullRelease"),
     ]);
-    render(BuildRuns, { targetId: "aaps" });
+    await render(BuildRuns, { targetId: "aaps" });
 
     await expect.element(toggle("AAPS 4.0.1 fullRelease")).toHaveAttribute("aria-expanded", "true");
     await expect
@@ -797,7 +797,7 @@ describe("Recent builds", () => {
     await expect.poll(() => steps.getByRole("listitem").elements().length).toBe(3);
     await expect.element(steps.getByText("Build APKs")).toBeVisible();
     const skipped = steps.getByRole("listitem").filter({ hasText: "Upload APKs to Google Drive" });
-    await expect.element(skipped).toHaveTextContent("Skipped");
+    await expect.element(skipped).toMatchTextContent("Skipped");
     await expect.element(skipped).toHaveClass(/text-muted-foreground/);
     await expect
       .element(steps.getByRole("listitem").filter({ hasText: "Build APKs" }))
@@ -829,7 +829,7 @@ describe("Recent builds", () => {
       run(9, AppBuildRunState.Succeeded, "AAPS 4.0.1 fullRelease"),
       run(8, AppBuildRunState.Failed, "AAPS 4.0.0 fullRelease"),
     ]);
-    render(BuildRuns, { targetId: "aaps" });
+    await render(BuildRuns, { targetId: "aaps" });
     await expect.element(filesList()).toBeVisible();
 
     await toggle("AAPS 4.0.1 fullRelease").click();
@@ -848,18 +848,18 @@ describe("Recent builds", () => {
 
   it("lists the files of a run with a GitHub download for each one GitHub still has", async () => {
     showRuns([run(9, AppBuildRunState.Succeeded)]);
-    render(BuildRuns, { targetId: "aaps" });
+    await render(BuildRuns, { targetId: "aaps" });
 
     await expect.poll(() => filesList().getByRole("listitem").elements().length).toBe(2);
     const phone = filesList().getByRole("listitem").filter({ hasText: "aaps-4.0.1.apk" });
-    await expect.element(phone).toHaveTextContent(/147[.,]5 MB/);
-    await expect.element(phone).toHaveTextContent("GitHub keeps this file until");
+    await expect.element(phone).toMatchTextContent(/147[.,]5 MB/);
+    await expect.element(phone).toMatchTextContent("GitHub keeps this file until");
     await expect
       .element(browserPage.getByRole("link", { name: "Download aaps-4.0.1.apk" }))
       .toHaveAttribute("href", "https://github.com/octo/my-aaps/actions/runs/9/artifacts/9001");
 
     const watch = filesList().getByRole("listitem").filter({ hasText: "aaps-wear-4.0.1.apk" });
-    await expect.element(watch).toHaveTextContent("GitHub deleted this file.");
+    await expect.element(watch).toMatchTextContent("GitHub deleted this file.");
     expect(browserPage.getByRole("link", { name: /^Download/ }).elements()).toHaveLength(1);
 
     await expect
@@ -893,7 +893,7 @@ describe("Recent builds", () => {
         { id: 3, name: "script.apk", sizeInBytes: 10, expired: false, downloadUrl: "javascript:1" },
       ],
     }));
-    render(BuildRuns, { targetId: "aaps" });
+    await render(BuildRuns, { targetId: "aaps" });
 
     await expect.poll(() => filesList().getByRole("listitem").elements().length).toBe(3);
     await expect
@@ -907,7 +907,7 @@ describe("Recent builds", () => {
   it("says a running build has no files yet, and a finished one made none", async () => {
     const running = run(9, AppBuildRunState.Running);
     showRuns([running], (of) => ({ run: of, jobs: [], artifacts: [] }));
-    const screen = render(BuildRuns, { targetId: "aaps", pollMs: 60_000 });
+    const screen = await render(BuildRuns, { targetId: "aaps", pollMs: 60_000 });
 
     await expect.element(browserPage.getByText("The build did not start yet.")).toBeVisible();
     await expect
@@ -921,7 +921,7 @@ describe("Recent builds", () => {
     screen.unmount();
 
     showRuns([run(9, AppBuildRunState.Succeeded)], (of) => ({ ...details(of), artifacts: [] }));
-    render(BuildRuns, { targetId: "aaps" });
+    await render(BuildRuns, { targetId: "aaps" });
 
     await expect.element(browserPage.getByText("This build made no files.")).toBeVisible();
   });
@@ -931,11 +931,11 @@ describe("Recent builds", () => {
       remoteQuery(() => [run(9, AppBuildRunState.Succeeded, "AAPS 4.0.1 fullRelease")])
     );
     appBuildsMocks.run.mockReturnValue(remoteQueryError(coded(404, "run_not_found")));
-    const missing = render(BuildRuns, { targetId: "aaps" });
+    const missing = await render(BuildRuns, { targetId: "aaps" });
 
     await expect
       .element(browserPage.getByRole("alert"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         /^\s*Nocturne could not find this build on GitHub\. Reload the page\.\s*$/
       );
     await expect.element(toggle("AAPS 4.0.1 fullRelease")).toBeVisible();
@@ -946,27 +946,27 @@ describe("Recent builds", () => {
     missing.unmount();
 
     appBuildsMocks.run.mockReturnValue(remoteQueryError(refused(502, "github_unavailable")));
-    const unavailable = render(BuildRuns, { targetId: "aaps" });
+    const unavailable = await render(BuildRuns, { targetId: "aaps" });
 
     await expect
       .element(browserPage.getByRole("alert"))
-      .toHaveTextContent("GitHub did not respond. Try again later.");
+      .toMatchTextContent("GitHub did not respond. Try again later.");
     unavailable.unmount();
 
     appBuildsMocks.run.mockReturnValue(remoteQueryError(coded(404, "not_linked")));
-    const unlinked = render(BuildRuns, { targetId: "aaps" });
+    const unlinked = await render(BuildRuns, { targetId: "aaps" });
 
     await expect
       .element(browserPage.getByRole("alert"))
-      .toHaveTextContent(/^\s*The app build connection changed\. Reload the page\.\s*$/);
+      .toMatchTextContent(/^\s*The app build connection changed\. Reload the page\.\s*$/);
     unlinked.unmount();
 
     appBuildsMocks.run.mockReturnValue(remoteQueryError(refused(404, "Not found")));
-    render(BuildRuns, { targetId: "aaps" });
+    await render(BuildRuns, { targetId: "aaps" });
 
     await expect
       .element(browserPage.getByRole("alert"))
-      .toHaveTextContent("Nocturne could not get the details of this build. Reload the page.");
+      .toMatchTextContent("Nocturne could not get the details of this build. Reload the page.");
   });
 
   it("keeps the steps and the files it has when a later read of the details fails", async () => {
@@ -975,14 +975,14 @@ describe("Recent builds", () => {
     appBuildsMocks.run.mockReturnValue(
       remoteQuery(() => details(run(9, AppBuildRunState.Running)), { error: () => source.error })
     );
-    render(BuildRuns, { targetId: "aaps", pollMs: 60_000 });
+    await render(BuildRuns, { targetId: "aaps", pollMs: 60_000 });
     await expect.element(filesList()).toBeVisible();
 
     source.error = refused(502, "github_unavailable");
 
     await expect
       .element(browserPage.getByRole("alert"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "GitHub did not respond. Try again later. These are the last details that Nocturne got from GitHub."
       );
     await expect.element(stepsList().getByText("AAPS / Check", { exact: true })).toBeVisible();
@@ -1004,14 +1004,14 @@ describe("Recent builds", () => {
       })
     );
     showRunDetails();
-    render(BuildRuns, { targetId: "aaps" });
+    await render(BuildRuns, { targetId: "aaps" });
     await expect.element(filesList()).toBeVisible();
 
     source.error = { status: 429, body: { message: "Too many requests" } };
 
     await expect
       .element(browserPage.getByRole("alert"))
-      .toHaveTextContent("This is the last list that Nocturne got from GitHub.");
+      .toMatchTextContent("This is the last list that Nocturne got from GitHub.");
     await expect.element(toggle("AAPS 4.0.1 fullRelease")).toBeVisible();
     await expect.element(filesList()).toBeVisible();
     await expect.element(browserPage.getByText("No builds yet.")).not.toBeInTheDocument();
@@ -1019,17 +1019,17 @@ describe("Recent builds", () => {
 
   it("says only what failed when the first read of the list fails", async () => {
     appBuildsMocks.runs.mockReturnValue(remoteQueryError(refused(502, "github_unavailable")));
-    render(BuildRuns, { targetId: "aaps" });
+    await render(BuildRuns, { targetId: "aaps" });
 
     await expect
       .element(browserPage.getByRole("alert"))
-      .toHaveTextContent(/^\s*GitHub did not respond\. Try again later\.\s*$/);
+      .toMatchTextContent(/^\s*GitHub did not respond\. Try again later\.\s*$/);
     await expect.element(browserPage.getByText("No builds yet.")).not.toBeInTheDocument();
   });
 
   it("says the details are on their way while GitHub has not answered", async () => {
     appBuildsMocks.runs.mockReturnValue(remoteQuery(() => [run(9, AppBuildRunState.Succeeded)]));
-    render(BuildRuns, { targetId: "aaps" });
+    await render(BuildRuns, { targetId: "aaps" });
 
     await expect
       .element(browserPage.getByText("Nocturne is getting the build details from GitHub."))
@@ -1047,7 +1047,7 @@ describe("Recent builds", () => {
     appBuildsMocks.run.mockReturnValue(resource);
 
     await onFakeTimers(async () => {
-      render(BuildRuns, { targetId: "aaps", pollMs: 20 });
+      await render(BuildRuns, { targetId: "aaps", pollMs: 20 });
       flushSync();
       expect(filesList().elements()).toHaveLength(1);
 
@@ -1073,7 +1073,7 @@ describe("Recent builds", () => {
     appBuildsMocks.run.mockReturnValue(resource);
 
     await onFakeTimers(async () => {
-      render(BuildRuns, { targetId: "aaps", pollMs: 20 });
+      await render(BuildRuns, { targetId: "aaps", pollMs: 20 });
       flushSync();
       expect(filesList().elements()).toHaveLength(1);
 
@@ -1094,7 +1094,7 @@ describe("Recent builds", () => {
     appBuildsMocks.run.mockReturnValue(resource);
 
     await onFakeTimers(async () => {
-      render(BuildRuns, { targetId: "aaps", pollMs: 20 });
+      await render(BuildRuns, { targetId: "aaps", pollMs: 20 });
       flushSync();
       expect(browserPage.getByText("Unknown", { exact: true }).elements()).toHaveLength(1);
       expect(browserPage.getByText("GitHub has no files for this build.").elements()).toHaveLength(
@@ -1132,7 +1132,7 @@ describe("Recent builds", () => {
 
     await onFakeTimers(async () => {
       try {
-        render(BuildRuns, { targetId: "aaps", pollMs: 20 });
+        await render(BuildRuns, { targetId: "aaps", pollMs: 20 });
         flushSync();
         await pass(20);
         expect(refresh).toHaveBeenCalledTimes(1);
@@ -1160,7 +1160,7 @@ describe("Recent builds", () => {
 
     await onFakeTimers(async () => {
       try {
-        render(BuildRuns, { targetId: "aaps", pollMs: 20 });
+        await render(BuildRuns, { targetId: "aaps", pollMs: 20 });
         flushSync();
         source.error = refused(502, "github_unavailable");
         flushSync();
@@ -1189,7 +1189,7 @@ describe("Recent builds", () => {
     });
 
     await onFakeTimers(async () => {
-      render(BuildRuns, { targetId: "aaps", pollMs: 20 });
+      await render(BuildRuns, { targetId: "aaps", pollMs: 20 });
       flushSync();
 
       await pass(20);
@@ -1210,7 +1210,7 @@ describe("Recent builds", () => {
     refresh.mockImplementation(() => new Promise<void>((resolve) => (answer = resolve)));
 
     await onFakeTimers(async () => {
-      const screen = render(BuildRuns, { targetId: "aaps", pollMs: 20 });
+      const screen = await render(BuildRuns, { targetId: "aaps", pollMs: 20 });
       flushSync();
       await pass(20);
       expect(refresh).toHaveBeenCalledTimes(1);
@@ -1243,7 +1243,7 @@ describe("Recent builds", () => {
     const { listRefresh, detailsRefresh } = watchOne(source);
 
     await onFakeTimers(async () => {
-      render(BuildRuns, { targetId: "aaps", pollMs: 20 });
+      await render(BuildRuns, { targetId: "aaps", pollMs: 20 });
       flushSync();
       expect(browserPage.getByText("The build did not start yet.").elements()).toHaveLength(1);
 
@@ -1275,7 +1275,7 @@ describe("Recent builds", () => {
         listed: { ...run(9, AppBuildRunState.Queued), createdAt: now, updatedAt: now },
       });
       const { listRefresh, detailsRefresh } = watchOne(source);
-      render(BuildRuns, { targetId: "aaps", pollMs: 60_000 });
+      await render(BuildRuns, { targetId: "aaps", pollMs: 60_000 });
       flushSync();
 
       await pass(59_999);
@@ -1307,7 +1307,7 @@ describe("Recent builds", () => {
     appBuildsMocks.run.mockReturnValue(resource);
 
     await onFakeTimers(async () => {
-      render(BuildRuns, { targetId: "aaps", pollMs: 20 });
+      await render(BuildRuns, { targetId: "aaps", pollMs: 20 });
       flushSync();
       source.error = refused(502, "github_unavailable");
       flushSync();
@@ -1339,12 +1339,12 @@ describe("Recent builds", () => {
         ],
       };
     });
-    render(BuildRuns, { targetId: "aaps" });
+    await render(BuildRuns, { targetId: "aaps" });
 
     const earlier = filesList().getByRole("listitem").filter({ hasText: "aaps-4.0.1.apk" });
     await expect
       .element(earlier)
-      .toHaveTextContent("This file was made before the build was run again on GitHub.");
+      .toMatchTextContent("This file was made before the build was run again on GitHub.");
     await expect
       .element(browserPage.getByRole("link", { name: "Download aaps-4.0.1.apk" }))
       .toBeVisible();
@@ -1357,7 +1357,7 @@ describe("Recent builds", () => {
     const resource = remoteQuery(() => source.runs);
     const refresh = vi.spyOn(resource, "refresh");
     appBuildsMocks.runs.mockReturnValue(resource);
-    render(BuildRuns, { targetId: "aaps", pollMs: 20 });
+    await render(BuildRuns, { targetId: "aaps", pollMs: 20 });
 
     await expect.poll(() => refresh.mock.calls.length).toBeGreaterThanOrEqual(3);
 
@@ -1373,7 +1373,7 @@ describe("Recent builds", () => {
     const resource = remoteQuery(() => [run(2, AppBuildRunState.Failed)]);
     const refresh = vi.spyOn(resource, "refresh");
     appBuildsMocks.runs.mockReturnValue(resource);
-    render(BuildRuns, { targetId: "aaps", pollMs: 20 });
+    await render(BuildRuns, { targetId: "aaps", pollMs: 20 });
 
     await expect.element(browserPage.getByText("Failed")).toBeVisible();
     await new Promise((resolve) => setTimeout(resolve, 150));
@@ -1385,7 +1385,7 @@ describe("Recent builds", () => {
     const resource = remoteQuery(() => [run(2, AppBuildRunState.Failed)]);
     const refresh = vi.spyOn(resource, "refresh");
     appBuildsMocks.runs.mockReturnValue(resource);
-    const screen = render(BuildRuns, {
+    const screen = await render(BuildRuns, {
       targetId: "aaps",
       pollMs: 20,
       expectingRun: true,
@@ -1413,7 +1413,7 @@ describe("Recent builds", () => {
     appBuildsMocks.dispatch.mockResolvedValue({
       runsUrl: "https://github.com/octo/my-aaps/actions",
     });
-    render(AppBuildsPage);
+    await render(AppBuildsPage);
     await expect.element(button("Start build")).toBeVisible();
 
     const refreshArmed = () =>

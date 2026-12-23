@@ -8,13 +8,13 @@ const startedAt = "2026-12-14T14:00:00Z";
 
 describe("AlertFallbacks", () => {
   it("shows nothing for an alert that did not fall back", async () => {
-    render(AlertFallbacks, { fallbacks: [], startedAt, endedAt: null });
+    await render(AlertFallbacks, { fallbacks: [], startedAt, endedAt: null });
 
     await expect.element(page.getByTestId("alert-fallbacks")).not.toBeInTheDocument();
   });
 
   it("names the channel that got the alert, the relay channel it replaced and why", async () => {
-    render(AlertFallbacks, {
+    await render(AlertFallbacks, {
       fallbacks: [
         {
           at: "2026-12-14T14:01:00Z",

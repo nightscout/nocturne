@@ -20,11 +20,13 @@ const applied: EventResponseDefinition = {
 describe("EventCohortBuilder", () => {
   it("shows the cohorts the API applied while the URL names none, and writes them out on a change", async () => {
     const onchange = vi.fn<(next: EventResponseState) => void>();
-    render(EventCohortBuilder, { props: { value: { cohorts: [] }, onchange, applied, limits } });
+    await render(EventCohortBuilder, {
+      props: { value: { cohorts: [] }, onchange, applied, limits },
+    });
 
     await expect
       .element(page.getByLabelText("Cohort 1", { exact: true }))
-      .toHaveTextContent("Meals");
+      .toMatchTextContent("Meals");
     await expect.element(page.getByLabelText("At least (g)")).toBeVisible();
 
     await page.getByRole("button", { name: "Add cohort" }).click();
@@ -39,7 +41,7 @@ describe("EventCohortBuilder", () => {
   });
 
   it("offers a cohort's grams only for meals", async () => {
-    render(EventCohortBuilder, {
+    await render(EventCohortBuilder, {
       props: {
         value: { cohorts: [{ cohort: 1, anchor: EventAnchorKind.SensorStart }] },
         onchange: () => {},
@@ -53,7 +55,7 @@ describe("EventCohortBuilder", () => {
   });
 
   it("offers corroboration only for unannounced rises, and disables what the viewer cannot use", async () => {
-    render(EventCohortBuilder, {
+    await render(EventCohortBuilder, {
       props: {
         value: { cohorts: [{ cohort: 1, anchor: EventAnchorKind.UnannouncedRise }] },
         onchange: () => {},
@@ -69,7 +71,7 @@ describe("EventCohortBuilder", () => {
 
   it("never writes a definition the API would refuse", async () => {
     const onchange = vi.fn<(next: EventResponseState) => void>();
-    render(EventCohortBuilder, {
+    await render(EventCohortBuilder, {
       props: {
         value: {
           cohorts: [{ cohort: 1, anchor: EventAnchorKind.Meal, fromMinute: 300, minGrams: 80 }],
@@ -102,7 +104,7 @@ describe("EventCohortBuilder", () => {
   });
 
   it("says so when the viewer can align on nothing", async () => {
-    render(EventCohortBuilder, {
+    await render(EventCohortBuilder, {
       props: {
         value: { cohorts: [] },
         onchange: () => {},
@@ -122,7 +124,7 @@ describe("EventCohortBuilder", () => {
   });
 
   it("offers the windows and the number of cohorts that the API serves", async () => {
-    render(EventCohortBuilder, {
+    await render(EventCohortBuilder, {
       props: {
         value: { cohorts: [{ cohort: 1, anchor: EventAnchorKind.Meal }] },
         onchange: () => {},
@@ -145,7 +147,7 @@ describe("EventCohortBuilder", () => {
 
   it("filters a meal cohort by food and category, and any cohort by weekday", async () => {
     const onchange = vi.fn<(next: EventResponseState) => void>();
-    render(EventCohortBuilder, {
+    await render(EventCohortBuilder, {
       props: {
         value: { cohorts: [{ cohort: 1, anchor: EventAnchorKind.Meal }] },
         onchange,
@@ -171,7 +173,7 @@ describe("EventCohortBuilder", () => {
   });
 
   it("offers no food filter on a cohort that is not meals, and disables it without access to food", async () => {
-    const { rerender } = render(EventCohortBuilder, {
+    const { rerender } = await render(EventCohortBuilder, {
       props: {
         value: { cohorts: [{ cohort: 1, anchor: EventAnchorKind.CorrectionBolus }] },
         onchange: () => {},

@@ -44,7 +44,7 @@ describe("timezone history page", () => {
       { connectorId: "glooko", displayName: "Glooko" },
       { connectorId: "tandem", displayName: "Tandem Source" },
     ];
-    render(Page);
+    await render(Page);
     await expect
       .element(
         page.getByText("These sources record times in local clock time: Glooko and Tandem Source.")
@@ -59,7 +59,7 @@ describe("timezone history page", () => {
   });
 
   it("hides the re-import button and says why when no connector is listed", async () => {
-    render(Page);
+    await render(Page);
     await expect
       .element(
         page.getByText(
@@ -79,7 +79,7 @@ describe("timezone history page", () => {
       { connectorId: "glooko", outcome: RecorrectOutcomeKind.Resynced },
       { connectorId: "tandem", outcome: RecorrectOutcomeKind.AlreadyRunning },
     ];
-    render(Page);
+    await render(Page);
     await page.getByRole("button", { name: "Re-import recent data" }).click();
     await page.getByRole("button", { name: "Re-import", exact: true }).click();
     await expect.element(page.getByText("Glooko: re-imported.")).toBeInTheDocument();
@@ -92,7 +92,7 @@ describe("timezone history page", () => {
   it("shows a failed outcome", async () => {
     state.connectors = [{ connectorId: "glooko", displayName: "Glooko" }];
     state.outcomes = [{ connectorId: "glooko", outcome: RecorrectOutcomeKind.Failed }];
-    render(Page);
+    await render(Page);
     await page.getByRole("button", { name: "Re-import recent data" }).click();
     await page.getByRole("button", { name: "Re-import", exact: true }).click();
     await expect.element(page.getByText("Glooko: re-import failed.")).toBeInTheDocument();
@@ -100,7 +100,7 @@ describe("timezone history page", () => {
 
   it("names a single connector with a sentence that does not depend on the count", async () => {
     state.connectors = [{ connectorId: "glooko", displayName: "Glooko" }];
-    render(Page);
+    await render(Page);
     await expect
       .element(page.getByText("These sources record times in local clock time: Glooko."))
       .toBeInTheDocument();
@@ -109,7 +109,7 @@ describe("timezone history page", () => {
   it("tells the person to finish setup for a connection that is not set up", async () => {
     state.connectors = [{ connectorId: "glooko", displayName: "Glooko" }];
     state.outcomes = [{ connectorId: "glooko", outcome: RecorrectOutcomeKind.NotSetUp }];
-    render(Page);
+    await render(Page);
     await page.getByRole("button", { name: "Re-import recent data" }).click();
     await page.getByRole("button", { name: "Re-import", exact: true }).click();
     await expect
@@ -120,7 +120,7 @@ describe("timezone history page", () => {
   it("shows neither the no-source text nor the button while the sources load", async () => {
     const { pendingQuery } = await import("#lib/test-stubs/remote-resource.js");
     state.query = () => pendingQuery();
-    render(Page);
+    await render(Page);
     await expect.element(page.getByText("Loading the connected sources.")).toBeInTheDocument();
     expect(page.getByText(/No connected source can re-import/).elements()).toHaveLength(0);
     expect(page.getByRole("button", { name: "Re-import recent data" }).elements()).toHaveLength(0);
@@ -129,7 +129,7 @@ describe("timezone history page", () => {
   it("shows the failure and a retry when the sources fail to load", async () => {
     const { remoteQueryError } = await import("#lib/test-stubs/remote-resource.js");
     state.query = () => remoteQueryError(new Error("boom"));
-    render(Page);
+    await render(Page);
     await expect.element(page.getByRole("button", { name: "Try again" })).toBeInTheDocument();
     expect(page.getByText(/No connected source can re-import/).elements()).toHaveLength(0);
     expect(page.getByRole("button", { name: "Re-import recent data" }).elements()).toHaveLength(0);

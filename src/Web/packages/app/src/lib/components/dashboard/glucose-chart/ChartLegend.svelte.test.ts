@@ -54,13 +54,13 @@ function createDefaultProps(
 
 describe("ChartLegend", () => {
   it("always shows 'In range' indicator", async () => {
-    render(ChartLegend, createDefaultProps());
+    await render(ChartLegend, createDefaultProps());
 
     await expect.element(page.getByText("In range")).toBeVisible();
   });
 
   it("shows 'Very high' when glucose data has values above veryHighThreshold", async () => {
-    render(
+    await render(
       ChartLegend,
       createDefaultProps({
         glucoseData: [{ sgv: 300 }, { sgv: 120 }],
@@ -71,7 +71,7 @@ describe("ChartLegend", () => {
   });
 
   it("does not show 'Very high' when no values exceed veryHighThreshold", async () => {
-    render(
+    await render(
       ChartLegend,
       createDefaultProps({
         glucoseData: [{ sgv: 200 }, { sgv: 120 }],
@@ -82,7 +82,7 @@ describe("ChartLegend", () => {
   });
 
   it("shows core toggle labels: Basal, IOB, COB, Bolus, Carbs", async () => {
-    render(ChartLegend, createDefaultProps());
+    await render(ChartLegend, createDefaultProps());
 
     await expect.element(page.getByText("Basal")).toBeVisible();
     await expect.element(page.getByText("IOB")).toBeVisible();
@@ -92,7 +92,7 @@ describe("ChartLegend", () => {
   });
 
   it("shows Overrides, Profile, Activity toggles", async () => {
-    render(ChartLegend, createDefaultProps());
+    await render(ChartLegend, createDefaultProps());
 
     await expect.element(page.getByText("Overrides")).toBeVisible();
     await expect.element(page.getByText("Profile")).toBeVisible();
@@ -100,7 +100,7 @@ describe("ChartLegend", () => {
   });
 
   it("shows each renewal's entry for any marker that renews it", async () => {
-    render(
+    await render(
       ChartLegend,
       createDefaultProps({
         deviceEventMarkers: [
@@ -119,7 +119,7 @@ describe("ChartLegend", () => {
   });
 
   it("shows only the entry of what the markers renew", async () => {
-    render(
+    await render(
       ChartLegend,
       createDefaultProps({
         deviceEventMarkers: [
@@ -136,7 +136,7 @@ describe("ChartLegend", () => {
   });
 
   it("draws a renewal's entry in the colour served with its markers", async () => {
-    const { container } = render(
+    const { container } = await render(
       ChartLegend,
       createDefaultProps({
         deviceEventMarkers: [{ renewal: LegacyConsumableKind.Site, color: "var(--glucose-high)" }],
@@ -153,7 +153,7 @@ describe("ChartLegend", () => {
   });
 
   it("does not show device event legends when no relevant markers", async () => {
-    render(
+    await render(
       ChartLegend,
       createDefaultProps({
         deviceEventMarkers: [],
@@ -167,7 +167,7 @@ describe("ChartLegend", () => {
   });
 
   it("shows alarm count when system events are present", async () => {
-    render(
+    await render(
       ChartLegend,
       createDefaultProps({
         systemEvents: [
@@ -182,7 +182,7 @@ describe("ChartLegend", () => {
 
   it("names each range's printed bounds in the units it is given, not the viewer's", async () => {
     glucoseUnits.current = "mg/dl";
-    render(
+    await render(
       ChartLegend,
       createDefaultProps({
         glucoseUnits: "mmol",
@@ -204,7 +204,7 @@ describe("ChartLegend", () => {
   });
 
   it("writes the range and target edges with the decimal mark of the regional format", async () => {
-    render(
+    await render(
       ChartLegend,
       createDefaultProps({
         glucoseUnits: "mmol",
@@ -219,7 +219,7 @@ describe("ChartLegend", () => {
   });
 
   it("writes a single bound with the trailing zero and the decimal mark of the regional format", async () => {
-    render(
+    await render(
       ChartLegend,
       createDefaultProps({
         glucoseUnits: "mmol",

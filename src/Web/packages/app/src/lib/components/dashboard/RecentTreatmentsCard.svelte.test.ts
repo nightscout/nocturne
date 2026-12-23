@@ -8,7 +8,7 @@ const FAILED = "Could not load the recent entries. Reload the page to try again.
 
 describe("RecentTreatmentsCard", () => {
   it("loads the entry dialog when a treatment row is first clicked", async () => {
-    render(Harness, {
+    await render(Harness, {
       entries: [{ kind: "carbs", data: { id: "carb-1", mills: Date.now() - 60_000, carbs: 30 } }],
     });
 
@@ -23,7 +23,7 @@ describe("RecentTreatmentsCard", () => {
   it.each(["boluses", "carbIntakes", "bgChecks", "notes", "deviceEvents"] as const)(
     "shows an error, not the empty state, when the first read of the %s failed",
     async (failed) => {
-      render(Harness, { failed });
+      await render(Harness, { failed });
 
       await expect.element(page.getByText(FAILED)).toBeVisible();
       expect(page.getByText("No recent entries").elements()).toHaveLength(0);
@@ -31,14 +31,14 @@ describe("RecentTreatmentsCard", () => {
   );
 
   it("shows the empty state when the records loaded with none", async () => {
-    render(Harness, {});
+    await render(Harness, {});
 
     await expect.element(page.getByText("No recent entries")).toBeVisible();
     expect(page.getByText(FAILED).elements()).toHaveLength(0);
   });
 
   it("lists the entries it is given even when the store's read failed", async () => {
-    render(Harness, {
+    await render(Harness, {
       failed: "carbIntakes",
       entries: [{ kind: "carbs", data: { id: "carb-1", mills: Date.now() - 60_000, carbs: 30 } }],
     });

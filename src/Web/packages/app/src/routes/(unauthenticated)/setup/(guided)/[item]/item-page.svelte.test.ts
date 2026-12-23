@@ -52,7 +52,7 @@ beforeEach(() => {
 describe("the guided page of a lasting item", () => {
   it("offers no way to set it aside or mark it done", async () => {
     pageState.data.item = "TherapySettingsIncomplete";
-    render(GuidedLayout, { children });
+    await render(GuidedLayout, { children });
 
     await expect.element(page.getByText("step")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Not for me" })).not.toBeInTheDocument();
@@ -61,13 +61,13 @@ describe("the guided page of a lasting item", () => {
 
   it("still offers it on an item that can be set aside", async () => {
     pageState.data.item = "Sharing";
-    render(GuidedLayout, { children });
+    await render(GuidedLayout, { children });
 
     await expect.element(page.getByRole("button", { name: "Not for me" })).toBeVisible();
   });
 
   it("links each missing setting to the page where it is set, and says it goes away on its own", async () => {
-    render(ItemPage, { data: { item: "TherapySettingsIncomplete" } as never });
+    await render(ItemPage, { data: { item: "TherapySettingsIncomplete" } as never });
 
     const gaps = page.getByTestId("therapy-setting-gaps");
     await expect
@@ -78,7 +78,7 @@ describe("the guided page of a lasting item", () => {
       .toHaveAttribute("href", expect.stringContaining("/setup/devices"));
     await expect
       .element(gaps)
-      .toHaveTextContent(
+      .toMatchTextContent(
         "No carb ratio. Not known without it: Carbs on board on the chart, Carbs on board in the retrospective."
       );
     await expect
@@ -91,12 +91,12 @@ describe("the guided page of a lasting item", () => {
   it("says no setting is missing once the server no longer lists it", async () => {
     state.items = [{ key: "Sharing", state: "Open", canSetAside: true }];
     pageState.data.item = "TherapySettingsIncomplete";
-    render(GuidedLayout, { children });
-    render(ItemPage, { data: { item: "TherapySettingsIncomplete" } as never });
+    await render(GuidedLayout, { children });
+    await render(ItemPage, { data: { item: "TherapySettingsIncomplete" } as never });
 
     await expect
       .element(page.getByTestId("no-therapy-setting-missing"))
-      .toHaveTextContent("No therapy setting is missing.");
+      .toMatchTextContent("No therapy setting is missing.");
     await expect.element(page.getByTestId("therapy-setting-gaps")).not.toBeInTheDocument();
     await expect.element(page.getByText(/marked\s+done/)).not.toBeInTheDocument();
     await expect.element(page.getByRole("link", { name: /Open settings/ })).not.toBeInTheDocument();

@@ -29,7 +29,7 @@ const schemaWithSecretProp = {
 
 describe("ConnectorConfigForm", () => {
   it("renders string fields with labels", async () => {
-    render(ConnectorConfigForm, {
+    await render(ConnectorConfigForm, {
       props: {
         storedConfiguration: {},
         schema: schemaWithSecretProp,
@@ -53,7 +53,7 @@ describe("ConnectorConfigForm", () => {
       secrets: [],
     };
 
-    render(ConnectorConfigForm, {
+    await render(ConnectorConfigForm, {
       props: {
         storedConfiguration: {},
         schema: boolSchema,
@@ -68,7 +68,7 @@ describe("ConnectorConfigForm", () => {
   });
 
   it("disables a switch the API locks and says why", async () => {
-    render(ConnectorConfigForm, {
+    await render(ConnectorConfigForm, {
       props: {
         storedConfiguration: {},
         schema: {
@@ -85,11 +85,11 @@ describe("ConnectorConfigForm", () => {
     await expect.element(page.getByRole("switch")).toBeDisabled();
     await expect
       .element(page.getByTestId("locked-syncGlucose"))
-      .toHaveTextContent("Only members who can manage this site's settings can turn this on.");
+      .toMatchTextContent("Only members who can manage this site's settings can turn this on.");
   });
 
   it("leaves a switch the API does not lock enabled, with no reason", async () => {
-    render(ConnectorConfigForm, {
+    await render(ConnectorConfigForm, {
       props: {
         storedConfiguration: {},
         schema: {
@@ -108,7 +108,7 @@ describe("ConnectorConfigForm", () => {
   });
 
   it("renders number fields with constraints info", async () => {
-    render(ConnectorConfigForm, {
+    await render(ConnectorConfigForm, {
       props: {
         storedConfiguration: {},
         schema: schemaWithSecretProp,
@@ -125,7 +125,7 @@ describe("ConnectorConfigForm", () => {
   });
 
   it("shows Credentials card when schema has secrets", async () => {
-    render(ConnectorConfigForm, {
+    await render(ConnectorConfigForm, {
       props: {
         storedConfiguration: {},
         schema: schemaWithSecretProp,
@@ -139,7 +139,7 @@ describe("ConnectorConfigForm", () => {
   });
 
   it("shows Configured badge when hasSecrets is true", async () => {
-    render(ConnectorConfigForm, {
+    await render(ConnectorConfigForm, {
       props: {
         storedConfiguration: {},
         schema: schemaWithSecretProp,
@@ -153,7 +153,7 @@ describe("ConnectorConfigForm", () => {
   });
 
   it("shows Not configured badge when hasSecrets is false", async () => {
-    render(ConnectorConfigForm, {
+    await render(ConnectorConfigForm, {
       props: {
         storedConfiguration: {},
         schema: schemaWithSecretProp,
@@ -167,7 +167,7 @@ describe("ConnectorConfigForm", () => {
   });
 
   it("does not show save bar initially when there are no unsaved changes", async () => {
-    render(ConnectorConfigForm, {
+    await render(ConnectorConfigForm, {
       props: {
         storedConfiguration: {},
         schema: schemaWithSecretProp,
@@ -180,7 +180,7 @@ describe("ConnectorConfigForm", () => {
   });
 
   it("has show/hide toggle button for secret fields", async () => {
-    render(ConnectorConfigForm, {
+    await render(ConnectorConfigForm, {
       props: {
         storedConfiguration: {},
         schema: schemaWithSecretProp,
@@ -211,7 +211,7 @@ describe("ConnectorConfigForm", () => {
       secrets: [],
     };
 
-    render(ConnectorConfigForm, {
+    await render(ConnectorConfigForm, {
       props: {
         storedConfiguration: {},
         schema: envSchema,
@@ -232,7 +232,7 @@ describe("ConnectorConfigForm", () => {
   });
 
   it("does not mark a field whose environment value matches the default", async () => {
-    render(ConnectorConfigForm, {
+    await render(ConnectorConfigForm, {
       props: {
         storedConfiguration: {},
         schema: {
@@ -252,7 +252,7 @@ describe("ConnectorConfigForm", () => {
 
   it("offers a numeric choice by name and saves the number", async () => {
     const onSave = vi.fn().mockResolvedValue(true);
-    render(ConnectorConfigForm, {
+    await render(ConnectorConfigForm, {
       props: {
         storedConfiguration: {},
         schema: {
@@ -281,7 +281,7 @@ describe("ConnectorConfigForm", () => {
 
   it("names the save and makes it the one large action when a label is given", async () => {
     const onSave = vi.fn().mockResolvedValue(true);
-    render(ConnectorConfigForm, {
+    await render(ConnectorConfigForm, {
       props: {
         storedConfiguration: {},
         schema: testSchema,
@@ -307,7 +307,7 @@ describe("ConnectorConfigForm", () => {
     async function saveAnswering(answer: boolean, edit: () => Promise<void>) {
       let settle: (saved: boolean) => void = () => {};
       const onSave = vi.fn(() => new Promise<boolean>((resolve) => (settle = resolve)));
-      render(ConnectorConfigForm, {
+      await render(ConnectorConfigForm, {
         props: {
           storedConfiguration: { serverUrl: "", pollingInterval: 300 },
           schema: schemaWithSecretProp,
@@ -367,7 +367,7 @@ describe("ConnectorConfigForm", () => {
 
     it("counts the first edit as unsaved and saves it", async () => {
       const onSave = vi.fn().mockResolvedValue(true);
-      render(ConnectorConfigForm, {
+      await render(ConnectorConfigForm, {
         props: { storedConfiguration: {}, schema: noDefaults, configuration: {}, onSave },
       });
 
@@ -381,7 +381,7 @@ describe("ConnectorConfigForm", () => {
     });
 
     it("clears the first edit on cancel", async () => {
-      render(ConnectorConfigForm, {
+      await render(ConnectorConfigForm, {
         props: { storedConfiguration: {}, schema: noDefaults, configuration: {}, onSave: vi.fn() },
       });
 
@@ -407,7 +407,7 @@ describe("ConnectorConfigForm", () => {
     const unreadableMessage =
       "Nocturne cannot read the stored address. Enter it again or clear it.";
 
-    function renderUnreadable(
+    async function renderUnreadable(
       unreadableAddresses: string[],
       onSave = vi.fn().mockResolvedValue(true),
       lockedKeys: string[] = []
@@ -417,7 +417,7 @@ describe("ConnectorConfigForm", () => {
         backupUrl: unreadableAddresses.includes("backupUrl") ? "" : "backup.example/…",
         pollingInterval: 300,
       };
-      render(ConnectorConfigForm, {
+      await render(ConnectorConfigForm, {
         props: {
           storedConfiguration: stored,
           schema: addressSchema,
@@ -431,19 +431,19 @@ describe("ConnectorConfigForm", () => {
     }
 
     it("starts the field blank and says what to do", async () => {
-      renderUnreadable(["backupUrl"]);
+      await renderUnreadable(["backupUrl"]);
 
       const input = page.getByLabelText("Backup Url");
       await expect.element(input).toHaveValue("");
       await expect.element(input).toHaveAccessibleDescription(unreadableMessage);
       await expect
         .element(page.getByTestId("unreadable-backupUrl"))
-        .toHaveTextContent(unreadableMessage);
+        .toMatchTextContent(unreadableMessage);
       expect(page.getByTestId("unreadable-url").elements()).toHaveLength(0);
     });
 
     it("leaves an unread optional address out of a save of another field", async () => {
-      const onSave = renderUnreadable(["backupUrl"]);
+      const onSave = await renderUnreadable(["backupUrl"]);
 
       await page.getByRole("spinbutton").fill("500");
       await page.getByRole("button", { name: "Save" }).click();
@@ -453,7 +453,7 @@ describe("ConnectorConfigForm", () => {
     });
 
     it("sends the address the viewer types", async () => {
-      const onSave = renderUnreadable(["backupUrl"]);
+      const onSave = await renderUnreadable(["backupUrl"]);
 
       await page.getByLabelText("Backup Url").fill("https://backup.example/new");
       await expect.element(page.getByTestId("unreadable-backupUrl")).not.toBeInTheDocument();
@@ -467,7 +467,7 @@ describe("ConnectorConfigForm", () => {
     });
 
     it("sends a blank once the viewer clears it, and counts that as a change", async () => {
-      const onSave = renderUnreadable(["backupUrl"]);
+      const onSave = await renderUnreadable(["backupUrl"]);
 
       await expect.element(page.getByText("You have unsaved changes")).not.toBeInTheDocument();
       await page.getByRole("button", { name: "Clear address" }).click();
@@ -487,13 +487,13 @@ describe("ConnectorConfigForm", () => {
     });
 
     it("leaves the address out again when the viewer cancels a clear", async () => {
-      const onSave = renderUnreadable(["backupUrl"]);
+      const onSave = await renderUnreadable(["backupUrl"]);
 
       await page.getByRole("button", { name: "Clear address" }).click();
       await page.getByRole("button", { name: "Cancel" }).click();
       await expect
         .element(page.getByTestId("unreadable-backupUrl"))
-        .toHaveTextContent(unreadableMessage);
+        .toMatchTextContent(unreadableMessage);
       await page.getByRole("spinbutton").fill("500");
       await page.getByRole("button", { name: "Save" }).click();
 
@@ -502,10 +502,12 @@ describe("ConnectorConfigForm", () => {
     });
 
     it("shows the message on a required address, offers no clear and leaves it out", async () => {
-      const onSave = renderUnreadable(["url"]);
+      const onSave = await renderUnreadable(["url"]);
 
       await expect.element(page.getByLabelText("URL", { exact: true })).toHaveValue("");
-      await expect.element(page.getByTestId("unreadable-url")).toHaveTextContent(unreadableMessage);
+      await expect
+        .element(page.getByTestId("unreadable-url"))
+        .toMatchTextContent(unreadableMessage);
       expect(page.getByRole("button", { name: "Clear address" }).elements()).toHaveLength(0);
       await page.getByRole("spinbutton").fill("500");
       await page.getByRole("button", { name: "Save" }).click();
@@ -515,7 +517,7 @@ describe("ConnectorConfigForm", () => {
     });
 
     it("leaves the address out again when the viewer types and then empties it", async () => {
-      const onSave = renderUnreadable(["backupUrl"]);
+      const onSave = await renderUnreadable(["backupUrl"]);
       const input = page.getByLabelText("Backup Url");
 
       await input.fill("h");
@@ -523,7 +525,7 @@ describe("ConnectorConfigForm", () => {
       await input.fill("");
       await expect
         .element(page.getByTestId("unreadable-backupUrl"))
-        .toHaveTextContent(unreadableMessage);
+        .toMatchTextContent(unreadableMessage);
       await expect.element(page.getByRole("button", { name: "Clear address" })).toBeVisible();
       await page.getByRole("spinbutton").fill("500");
       await page.getByRole("button", { name: "Save" }).click();
@@ -535,7 +537,7 @@ describe("ConnectorConfigForm", () => {
     it("keeps an address being changed when nothing was saved", async () => {
       let settle: (saved: boolean) => void = () => {};
       const onSave = vi.fn(() => new Promise<boolean>((resolve) => (settle = resolve)));
-      renderUnreadable(["url"], onSave);
+      await renderUnreadable(["url"], onSave);
 
       await page.getByRole("button", { name: "Change address" }).click();
       await page.getByLabelText("Backup Url").fill("https://typed.example");
@@ -549,7 +551,7 @@ describe("ConnectorConfigForm", () => {
     });
 
     it("sends a blank when the viewer empties a readable address they are changing", async () => {
-      const onSave = renderUnreadable(["url"]);
+      const onSave = await renderUnreadable(["url"]);
 
       await page.getByRole("button", { name: "Change address" }).click();
       const input = page.getByLabelText("Backup Url");
@@ -566,11 +568,11 @@ describe("ConnectorConfigForm", () => {
     });
 
     it("shows only the locked reason on an address the viewer cannot change", async () => {
-      renderUnreadable(["backupUrl"], vi.fn(), ["backupUrl"]);
+      await renderUnreadable(["backupUrl"], vi.fn(), ["backupUrl"]);
 
       await expect
         .element(page.getByTestId("address-backupUrl"))
-        .toHaveTextContent("Nocturne cannot read the stored address.");
+        .toMatchTextContent("Nocturne cannot read the stored address.");
       await expect.element(page.getByTestId("locked-backupUrl")).toBeVisible();
       expect(page.getByTestId("unreadable-backupUrl").elements()).toHaveLength(0);
       expect(page.getByText("No address").elements()).toHaveLength(0);
@@ -579,9 +581,9 @@ describe("ConnectorConfigForm", () => {
     });
 
     it("still leaves out a readable address the viewer did not change", async () => {
-      const onSave = renderUnreadable(["backupUrl"]);
+      const onSave = await renderUnreadable(["backupUrl"]);
 
-      await expect.element(page.getByTestId("address-url")).toHaveTextContent("mine.example/…");
+      await expect.element(page.getByTestId("address-url")).toMatchTextContent("mine.example/…");
       await page.getByLabelText("Backup Url").fill("https://backup.example/new");
       await page.getByRole("button", { name: "Save" }).click();
 
@@ -614,7 +616,7 @@ describe("ConnectorConfigForm", () => {
     };
 
     it("shows only what connecting needs, with no environment names", async () => {
-      render(ConnectorConfigForm, {
+      await render(ConnectorConfigForm, {
         props: {
           storedConfiguration: {},
           schema: setupSchema,
@@ -636,7 +638,7 @@ describe("ConnectorConfigForm", () => {
     });
 
     it("does not call a required secret optional", async () => {
-      render(ConnectorConfigForm, {
+      await render(ConnectorConfigForm, {
         props: {
           storedConfiguration: {},
           schema: { ...setupSchema, required: ["apiSecret"] },
@@ -651,7 +653,7 @@ describe("ConnectorConfigForm", () => {
     });
 
     it("shows a required field of any category", async () => {
-      render(ConnectorConfigForm, {
+      await render(ConnectorConfigForm, {
         props: {
           storedConfiguration: {},
           schema: { ...setupSchema, required: ["maxCount"] },
@@ -666,7 +668,7 @@ describe("ConnectorConfigForm", () => {
 
     it("offers the save before anything changes", async () => {
       const onSave = vi.fn().mockResolvedValue(true);
-      render(ConnectorConfigForm, {
+      await render(ConnectorConfigForm, {
         props: {
           storedConfiguration: {},
           schema: setupSchema,
@@ -701,7 +703,7 @@ describe("ConnectorConfigForm", () => {
       writeBackEnabled: boolean,
       extra: { secrets?: Record<string, string>; storedSecrets?: string[] } = {}
     ) {
-      render(ConnectorConfigForm, {
+      await render(ConnectorConfigForm, {
         props: {
           storedConfiguration: {},
           schema: writeBackSchema,

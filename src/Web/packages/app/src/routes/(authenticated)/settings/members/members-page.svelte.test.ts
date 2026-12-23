@@ -134,7 +134,7 @@ const member: TenantMemberDto = {
 };
 
 async function expandMember() {
-  render(MembersPage);
+  await render(MembersPage);
   await browserPage.getByRole("button", { name: "Edit" }).click();
   await expect.element(browserPage.getByText("Only last 24 hours")).toBeVisible();
 }
@@ -156,7 +156,7 @@ describe("members page saving a member", () => {
     ["sharing.manage", 0],
   ])("offers the removal of a member to a caller who holds %s: %i", async (held, shown) => {
     page.data.effectivePermissions = [held];
-    render(MembersPage);
+    await render(MembersPage);
 
     await expect.element(browserPage.getByRole("group", { name: "Alex" })).toBeVisible();
     expect(browserPage.getByRole("button", { name: "Remove member" }).elements()).toHaveLength(
@@ -196,7 +196,7 @@ describe("members page saving a member", () => {
   });
 
   it("sets the end through the access end command and nothing else when only the end changed", async () => {
-    render(MembersPage);
+    await render(MembersPage);
     await browserPage.getByRole("button", { name: "Edit" }).click();
     await browserPage.getByLabelText("Access ends (optional)").fill("2099-07-14");
     await browserPage.getByRole("button", { name: "Save" }).click();
@@ -212,7 +212,7 @@ describe("members page saving a member", () => {
 
   it("removes the end by sending null", async () => {
     members = [{ ...member, accessEndsAt: accessEndInstant("2099-07-14") }];
-    render(MembersPage);
+    await render(MembersPage);
     await browserPage.getByRole("button", { name: "Edit" }).click();
     await browserPage.getByRole("button", { name: "Remove the end date" }).click();
     await browserPage.getByRole("button", { name: "Save" }).click();
@@ -232,7 +232,7 @@ describe("members page saving a member", () => {
       )
     );
 
-    render(MembersPage);
+    await render(MembersPage);
     await browserPage.getByRole("button", { name: "Edit" }).click();
     await browserPage.getByLabelText("Access ends (optional)").fill("2099-07-14");
     await browserPage.getByRole("button", { name: "Save" }).click();
@@ -252,7 +252,7 @@ describe("members page saving a member", () => {
 
     await expect
       .element(browserPage.getByRole("alert"))
-      .toHaveTextContent("The limit could not be applied.");
+      .toMatchTextContent("The limit could not be applied.");
     expect(browserPage.getByText("Member updated successfully.").elements()).toHaveLength(0);
     await expect.element(browserPage.getByRole("button", { name: "Save" })).toBeVisible();
   });
@@ -268,7 +268,7 @@ describe("members page saving a member", () => {
 
     await expect
       .element(browserPage.getByRole("alert"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "You have access to this site only through a team, so you cannot give access to anyone."
       );
     expect(
@@ -287,7 +287,7 @@ describe("members page saving a member", () => {
 
     await expect
       .element(browserPage.getByRole("alert"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "This member has access only through a team. To change it, stop the team's access to this site."
       );
     expect(
@@ -301,7 +301,7 @@ describe("members page saving a member", () => {
     await expandMember();
     await browserPage.getByText("Viewer", { exact: true }).last().click();
     await browserPage.getByRole("button", { name: "Save" }).click();
-    await expect.element(browserPage.getByRole("alert")).toHaveTextContent("Refused.");
+    await expect.element(browserPage.getByRole("alert")).toMatchTextContent("Refused.");
 
     await browserPage.getByRole("button", { name: "Close" }).click();
     await browserPage.getByRole("button", { name: "Edit" }).click();
@@ -330,7 +330,7 @@ describe("members page ordering the commands of a save", () => {
 
   it("removes the end before it makes the member an owner", async () => {
     members = [{ ...member, accessEndsAt: accessEndInstant("2099-07-14") }];
-    render(MembersPage);
+    await render(MembersPage);
     await browserPage.getByRole("button", { name: "Edit" }).click();
     await browserPage.getByRole("button", { name: "Remove the end date" }).click();
     await browserPage.getByRole("checkbox", { name: "Owner" }).click();
@@ -353,7 +353,7 @@ describe("members page ordering the commands of a save", () => {
         roles: [{ roleId: owner.id, slug: owner.slug, name: owner.name }],
       },
     ];
-    render(MembersPage);
+    await render(MembersPage);
     await browserPage.getByRole("button", { name: "Edit" }).click();
     await browserPage.getByRole("checkbox", { name: "Owner" }).click();
     await browserPage.getByLabelText("Access ends (optional)").fill("2099-07-14");
@@ -385,7 +385,7 @@ describe("members page approving a request", () => {
   });
 
   it("sends the instant the picked day ends with the approval", async () => {
-    render(MembersPage);
+    await render(MembersPage);
     await browserPage.getByRole("checkbox", { name: "Viewer" }).click();
     await browserPage.getByLabelText("Access ends (optional)").fill("2099-07-14");
     await browserPage.getByRole("button", { name: "Approve" }).click();
@@ -419,7 +419,7 @@ describe("members page when the caller's own access ends", () => {
   });
 
   it("limits another member's end to the caller's own last day", async () => {
-    render(MembersPage);
+    await render(MembersPage);
     await expect.element(browserPage.getByText("Casey")).toBeVisible();
     await browserPage.getByRole("button", { name: "Edit" }).first().click();
 
@@ -433,7 +433,7 @@ describe("members page when the caller's own access ends", () => {
       { ...member, accessEndsAt: accessEndInstant("2098-01-01") },
       { ...members[1], accessEndsAt: undefined },
     ];
-    render(MembersPage);
+    await render(MembersPage);
     await expect.element(browserPage.getByText("Casey")).toBeVisible();
     await browserPage.getByRole("button", { name: "Edit" }).first().click();
 
@@ -446,7 +446,7 @@ describe("members page when the caller's own access ends", () => {
   });
 
   it("limits a new invite to the caller's own last day", async () => {
-    render(MembersPage);
+    await render(MembersPage);
     await expect.element(browserPage.getByText("Casey")).toBeVisible();
     await browserPage.getByRole("button", { name: "Create invite link" }).click();
 
@@ -465,7 +465,7 @@ describe("members page listing members", () => {
 
   it("does not request or count members for a caller without a members or sharing scope", async () => {
     page.data.effectivePermissions = ["sharing.guest"];
-    render(MembersPage);
+    await render(MembersPage);
 
     await expect
       .element(browserPage.getByRole("heading", { name: "Sharing & privacy" }))
@@ -476,7 +476,7 @@ describe("members page listing members", () => {
 
   it("requests and counts members for a caller with members.manage", async () => {
     page.data.effectivePermissions = ["members.manage"];
-    render(MembersPage);
+    await render(MembersPage);
 
     await expect.element(browserPage.getByText("1 member", { exact: true })).toBeVisible();
     expect(mocks.getMembers).toHaveBeenCalled();
@@ -492,7 +492,7 @@ describe("members page loading roles and pending requests", () => {
 
   it("requests roles for a caller with members.invite and no roles.manage", async () => {
     page.data.effectivePermissions = ["members.invite"];
-    render(MembersPage);
+    await render(MembersPage);
 
     await expect.element(browserPage.getByText("1 member", { exact: true })).toBeVisible();
     await browserPage.getByRole("button", { name: "Create invite link" }).click();
@@ -504,7 +504,7 @@ describe("members page loading roles and pending requests", () => {
 
   it("requests neither roles nor pending requests for a caller with only sharing.manage", async () => {
     page.data.effectivePermissions = ["sharing.manage"];
-    render(MembersPage);
+    await render(MembersPage);
 
     await expect
       .element(browserPage.getByRole("heading", { name: "Sharing & privacy" }))
@@ -515,7 +515,7 @@ describe("members page loading roles and pending requests", () => {
 
   it("requests pending requests for a caller with members.manage", async () => {
     page.data.effectivePermissions = ["members.manage"];
-    render(MembersPage);
+    await render(MembersPage);
 
     await expect.element(browserPage.getByText("1 member", { exact: true })).toBeVisible();
     expect(mocks.getPendingRequests).toHaveBeenCalled();
@@ -542,7 +542,7 @@ describe("members page listing members who cannot sign in", () => {
   it("lists them on a handed-off session and offers a sign-in in place of the recovery link", async () => {
     page.data.effectivePermissions = ["members.manage"];
     page.data.isHandedOffSession = true;
-    render(MembersPage);
+    await render(MembersPage);
 
     await expect.element(browserPage.getByText("Sam", { exact: true })).toBeVisible();
     await expect
@@ -554,7 +554,7 @@ describe("members page listing members who cannot sign in", () => {
 
   it("shows them to a caller with members.manage", async () => {
     page.data.effectivePermissions = ["members.manage"];
-    render(MembersPage);
+    await render(MembersPage);
 
     await expect.element(browserPage.getByText("Members who cannot sign in")).toBeVisible();
     await expect.element(browserPage.getByText("Sam", { exact: true })).toBeVisible();
@@ -563,7 +563,7 @@ describe("members page listing members who cannot sign in", () => {
   it("shows nothing to a caller with members.manage when nobody is stuck", async () => {
     page.data.effectivePermissions = ["members.manage"];
     lockedOut = [];
-    render(MembersPage);
+    await render(MembersPage);
 
     await expect.element(browserPage.getByText("1 member", { exact: true })).toBeVisible();
     expect(mocks.getLockedOutMembers).toHaveBeenCalled();
@@ -572,7 +572,7 @@ describe("members page listing members who cannot sign in", () => {
 
   it("neither requests nor shows them for a caller who can only invite", async () => {
     page.data.effectivePermissions = ["members.invite"];
-    render(MembersPage);
+    await render(MembersPage);
 
     await expect.element(browserPage.getByText("1 member", { exact: true })).toBeVisible();
     expect(mocks.getLockedOutMembers).not.toHaveBeenCalled();
@@ -590,7 +590,7 @@ describe("members page linking to the member history", () => {
 
   it("links the page and each member to the history for a caller with members.manage", async () => {
     page.data.effectivePermissions = ["members.manage"];
-    render(MembersPage);
+    await render(MembersPage);
 
     await expect.element(browserPage.getByText("1 member", { exact: true })).toBeVisible();
     const historyLink = browserPage.getByRole("link", { name: /Member history/ });
@@ -605,7 +605,7 @@ describe("members page linking to the member history", () => {
 
   it("offers neither link without members.manage", async () => {
     page.data.effectivePermissions = ["members.invite"];
-    render(MembersPage);
+    await render(MembersPage);
 
     await expect.element(browserPage.getByText("1 member", { exact: true })).toBeVisible();
     expect(browserPage.getByRole("link", { name: /Member history/ }).elements()).toHaveLength(0);
@@ -625,14 +625,14 @@ describe("members page recovery email badge", () => {
 
   it("marks a member with no confirmed recovery email for a caller with members.manage", async () => {
     page.data.effectivePermissions = ["members.manage"];
-    render(MembersPage);
+    await render(MembersPage);
 
     await expect.element(browserPage.getByText("No recovery email")).toBeVisible();
   });
 
   it("shows nothing for a caller who can only share, even if the list carried the flag", async () => {
     page.data.effectivePermissions = ["sharing.manage"];
-    render(MembersPage);
+    await render(MembersPage);
 
     await expect.element(browserPage.getByText("Alex", { exact: true })).toBeVisible();
     expect(browserPage.getByText("No recovery email").elements()).toHaveLength(0);
@@ -641,7 +641,7 @@ describe("members page recovery email badge", () => {
   it("shows nothing for a member the list does not report on", async () => {
     page.data.effectivePermissions = ["members.manage"];
     members = [{ ...member, hasConfirmedRecoveryEmail: undefined }];
-    render(MembersPage);
+    await render(MembersPage);
 
     await expect.element(browserPage.getByText("Alex", { exact: true })).toBeVisible();
     expect(browserPage.getByText("No recovery email").elements()).toHaveLength(0);
@@ -679,7 +679,7 @@ describe("members page listing the teams with access", () => {
 
   it("lists a team as one row in its own section, apart from the people", async () => {
     page.data.effectivePermissions = ["members.manage"];
-    render(MembersPage);
+    await render(MembersPage);
 
     await expect.element(browserPage.getByRole("heading", { name: "Teams" })).toBeVisible();
     await expect.element(browserPage.getByText("Clinic", { exact: true })).toBeVisible();
@@ -696,7 +696,7 @@ describe("members page listing the teams with access", () => {
   it("says a team's access has ended when the API says so", async () => {
     teamAccess = [{ ...clinic, hasEnded: true }];
     page.data.effectivePermissions = ["members.manage"];
-    render(MembersPage);
+    await render(MembersPage);
 
     await expect.element(browserPage.getByText("Access ended", { exact: false })).toBeVisible();
     expect(browserPage.getByText("Access ends", { exact: false }).elements()).toHaveLength(0);
@@ -705,7 +705,7 @@ describe("members page listing the teams with access", () => {
   it("shows no Teams section when no team has access", async () => {
     teamAccess = [];
     page.data.effectivePermissions = ["members.manage"];
-    render(MembersPage);
+    await render(MembersPage);
 
     await expect.element(browserPage.getByText("Alex", { exact: true })).toBeVisible();
     expect(browserPage.getByRole("heading", { name: "Teams" }).elements()).toHaveLength(0);
@@ -713,14 +713,14 @@ describe("members page listing the teams with access", () => {
 
   it("stops the access only after a confirmation that names the team and states what follows", async () => {
     page.data.effectivePermissions = ["members.manage"];
-    render(MembersPage);
+    await render(MembersPage);
 
     await browserPage.getByRole("button", { name: "Stop the access of Clinic" }).click();
 
     const dialog = browserPage.getByRole("alertdialog");
-    await expect.element(dialog).toHaveTextContent("Stop the access of Clinic?");
-    await expect.element(dialog).toHaveTextContent("The staff of the team lose access at once.");
-    await expect.element(dialog).toHaveTextContent("A manager of the team must ask again.");
+    await expect.element(dialog).toMatchTextContent("Stop the access of Clinic?");
+    await expect.element(dialog).toMatchTextContent("The staff of the team lose access at once.");
+    await expect.element(dialog).toMatchTextContent("A manager of the team must ask again.");
     expect(mocks.stopTeamAccess).not.toHaveBeenCalled();
 
     await dialog.getByRole("button", { name: "Stop access" }).click();
@@ -730,7 +730,7 @@ describe("members page listing the teams with access", () => {
 
   it("does not stop the access when the confirmation is cancelled", async () => {
     page.data.effectivePermissions = ["members.manage"];
-    render(MembersPage);
+    await render(MembersPage);
 
     await browserPage.getByRole("button", { name: "Stop the access of Clinic" }).click();
     await browserPage.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
@@ -741,7 +741,7 @@ describe("members page listing the teams with access", () => {
 
   it("shows the team but no Stop access to a caller who may only invite", async () => {
     page.data.effectivePermissions = ["members.invite"];
-    render(MembersPage);
+    await render(MembersPage);
 
     await expect.element(browserPage.getByText("Clinic", { exact: true })).toBeVisible();
     expect(browserPage.getByRole("button", { name: /Stop the access of/ }).elements()).toHaveLength(
@@ -751,7 +751,7 @@ describe("members page listing the teams with access", () => {
 
   it("shows the team but no Stop access to a caller who may only manage sharing", async () => {
     page.data.effectivePermissions = ["sharing.manage"];
-    render(MembersPage);
+    await render(MembersPage);
 
     await expect.element(browserPage.getByText("Clinic", { exact: true })).toBeVisible();
     expect(browserPage.getByRole("button", { name: /Stop the access of/ }).elements()).toHaveLength(
@@ -762,7 +762,7 @@ describe("members page listing the teams with access", () => {
   it("reports a refused stop on the page", async () => {
     mocks.stopTeamAccess.mockRejectedValue(new Error("down"));
     page.data.effectivePermissions = ["members.manage"];
-    render(MembersPage);
+    await render(MembersPage);
 
     await browserPage.getByRole("button", { name: "Stop the access of Clinic" }).click();
     await browserPage.getByRole("alertdialog").getByRole("button", { name: "Stop access" }).click();
@@ -777,7 +777,7 @@ describe("members page listing the teams with access", () => {
   it("says the team no longer has access, and reads the list again, when the stop finds it gone", async () => {
     mocks.stopTeamAccess.mockRejectedValue({ status: 404, body: { message: "Not found" } });
     page.data.effectivePermissions = ["members.manage"];
-    render(MembersPage);
+    await render(MembersPage);
 
     await browserPage.getByRole("button", { name: "Stop the access of Clinic" }).click();
     await browserPage.getByRole("alertdialog").getByRole("button", { name: "Stop access" }).click();
@@ -792,7 +792,7 @@ describe("members page listing the teams with access", () => {
       body: { message: "English detail", code: "missing_scope" },
     });
     page.data.effectivePermissions = ["members.manage"];
-    render(MembersPage);
+    await render(MembersPage);
 
     await browserPage.getByRole("button", { name: "Stop the access of Clinic" }).click();
     await browserPage.getByRole("alertdialog").getByRole("button", { name: "Stop access" }).click();
@@ -806,7 +806,7 @@ describe("members page listing the teams with access", () => {
 
   it("keeps the Teams section outside the Members & invites block", async () => {
     page.data.effectivePermissions = ["members.manage"];
-    render(MembersPage);
+    await render(MembersPage);
 
     const teams = browserPage.getByRole("heading", { name: "Teams" });
     await expect.element(teams).toBeVisible();
@@ -866,7 +866,7 @@ describe("members page listing the people an owner stopped", () => {
   });
 
   it("lists each person stopped, with who stopped them and when", async () => {
-    render(MembersPage);
+    await render(MembersPage);
 
     await expect
       .element(browserPage.getByRole("heading", { name: "People you stopped" }))
@@ -878,27 +878,27 @@ describe("members page listing the people an owner stopped", () => {
         )
       )
       .toBeVisible();
-    await expect.element(section()).toHaveTextContent("Wren");
-    await expect.element(section()).toHaveTextContent("Stopped by Casey");
-    await expect.element(section()).toHaveTextContent("2026");
+    await expect.element(section()).toMatchTextContent("Wren");
+    await expect.element(section()).toMatchTextContent("Stopped by Casey");
+    await expect.element(section()).toMatchTextContent("2026");
   });
 
   it("names a deleted member who stopped a person", async () => {
     staffBlocks = [{ ...wren, blockedBySubjectId: undefined, blockedByName: undefined }];
-    render(MembersPage);
+    await render(MembersPage);
 
-    await expect.element(section()).toHaveTextContent("Stopped by a deleted member");
+    await expect.element(section()).toMatchTextContent("Stopped by a deleted member");
   });
 
   it("lets an owner let a person back in after a confirmation", async () => {
-    render(MembersPage);
+    await render(MembersPage);
 
     await browserPage.getByRole("button", { name: "Let Wren back in" }).click();
     const dialog = browserPage.getByRole("alertdialog");
-    await expect.element(dialog).toHaveTextContent("Let Wren back in?");
+    await expect.element(dialog).toMatchTextContent("Let Wren back in?");
     await expect
       .element(dialog)
-      .toHaveTextContent("Wren gets back what each team gives them at this site.");
+      .toMatchTextContent("Wren gets back what each team gives them at this site.");
     expect(mocks.unblockTeamStaff).not.toHaveBeenCalled();
 
     await dialog.getByRole("button", { name: "Let back in" }).click();
@@ -918,14 +918,14 @@ describe("members page listing the people an owner stopped", () => {
       status: 409,
       body: { message: "English detail", code: "caller_access_from_team" },
     });
-    render(MembersPage);
+    await render(MembersPage);
 
     await browserPage.getByRole("button", { name: "Let Wren back in" }).click();
     await browserPage.getByRole("alertdialog").getByRole("button", { name: "Let back in" }).click();
 
     await expect
       .element(browserPage.getByRole("alert"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "You have access to this site only through a team, so you cannot stop a person's access through teams or let them back in."
       );
   });
@@ -935,13 +935,13 @@ describe("members page listing the people an owner stopped", () => {
       member,
       caller([{ kind: MemberReasonKind.Direct, roles: [viewerRole], hasEnded: false }]),
     ];
-    render(MembersPage);
+    await render(MembersPage);
 
     await expect
       .element(browserPage.getByRole("heading", { name: "People this site stopped" }))
       .toBeVisible();
     const list = browserPage.getByRole("list", { name: "People this site stopped" });
-    await expect.element(list).toHaveTextContent("Wren");
+    await expect.element(list).toMatchTextContent("Wren");
     await expect
       .element(
         browserPage.getByText(
@@ -962,7 +962,7 @@ describe("members page listing the people an owner stopped", () => {
 
   it("does not show the section when no one is stopped", async () => {
     staffBlocks = [];
-    render(MembersPage);
+    await render(MembersPage);
 
     await expect.element(browserPage.getByText("Alex", { exact: true })).toBeVisible();
     expect(
@@ -1025,7 +1025,7 @@ describe("members page deciding about a team and its staff", () => {
 
   it("defines staff and lists a team's staff to every reader of the member list", async () => {
     page.data.effectivePermissions = ["members.invite"];
-    render(MembersPage);
+    await render(MembersPage);
 
     await expect
       .element(
@@ -1039,7 +1039,7 @@ describe("members page deciding about a team and its staff", () => {
   });
 
   it("gives an owner by a direct reason the controls for the team and its staff", async () => {
-    render(MembersPage);
+    await render(MembersPage);
 
     await expect.element(browserPage.getByRole("button", { name: "Approve Wren" })).toBeVisible();
     await expect
@@ -1058,7 +1058,7 @@ describe("members page deciding about a team and its staff", () => {
       member,
       caller([{ kind: MemberReasonKind.Direct, roles: [viewerRole], hasEnded: false }]),
     ];
-    render(MembersPage);
+    await render(MembersPage);
 
     await expect.element(browserPage.getByText("Wren", { exact: true })).toBeVisible();
     expect(browserPage.getByRole("button", { name: "Approve Wren" }).elements()).toHaveLength(0);
@@ -1070,7 +1070,7 @@ describe("members page deciding about a team and its staff", () => {
 
   it("gives no control to an owner whose direct reason has ended", async () => {
     members = [member, caller([{ ...directOwner, hasEnded: true }])];
-    render(MembersPage);
+    await render(MembersPage);
 
     await expect.element(browserPage.getByText("Wren", { exact: true })).toBeVisible();
     expect(browserPage.getByRole("button", { name: "Approve Wren" }).elements()).toHaveLength(0);
@@ -1083,7 +1083,7 @@ describe("members page deciding about a team and its staff", () => {
         { kind: MemberReasonKind.Team, teamId: clinicId, roles: [ownerRole], hasEnded: false },
       ]),
     ];
-    render(MembersPage);
+    await render(MembersPage);
 
     await expect.element(browserPage.getByText("Wren", { exact: true })).toBeVisible();
     expect(browserPage.getByRole("button", { name: "Approve Wren" }).elements()).toHaveLength(0);
@@ -1091,7 +1091,7 @@ describe("members page deciding about a team and its staff", () => {
 
   it("gives no control to an owner without members.manage", async () => {
     page.data.effectivePermissions = ["members.invite"];
-    render(MembersPage);
+    await render(MembersPage);
 
     await expect.element(browserPage.getByText("Wren", { exact: true })).toBeVisible();
     expect(browserPage.getByRole("button", { name: "Approve Wren" }).elements()).toHaveLength(0);
@@ -1102,7 +1102,7 @@ describe("members page deciding about a team and its staff", () => {
       { ...viewer, canGiveToTeam: true },
       { ...owner, canGiveToTeam: false },
     ];
-    render(MembersPage);
+    await render(MembersPage);
 
     await browserPage.getByRole("button", { name: "Change the access of Clinic" }).click();
 
@@ -1114,7 +1114,7 @@ describe("members page deciding about a team and its staff", () => {
   it("keeps the edit's 24-hour limit on for a caller who reads only the last 24 hours", async () => {
     roles = [{ ...viewer, canGiveToTeam: true }];
     page.data.limitTo24Hours = true;
-    render(MembersPage);
+    await render(MembersPage);
 
     await browserPage.getByRole("button", { name: "Change the access of Clinic" }).click();
 
@@ -1127,7 +1127,7 @@ describe("members page deciding about a team and its staff", () => {
     const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
     teamAccess = [team(clinicId, "Clinic"), team(nightsId, "Nights")];
     page.url = new URL(`http://localhost/settings/members?team=${nightsId}`);
-    render(MembersPage);
+    await render(MembersPage);
 
     const linked = browserPage.getByRole("group", { name: "Nights" });
     await expect.element(linked).toHaveFocus();
@@ -1138,7 +1138,7 @@ describe("members page deciding about a team and its staff", () => {
   it("scrolls to and focuses a second team when a new link opens the same page", async () => {
     teamAccess = [team(clinicId, "Clinic"), team(nightsId, "Nights")];
     page.url = new URL(`http://localhost/settings/members?team=${clinicId}`);
-    render(MembersPage);
+    await render(MembersPage);
     await expect.element(browserPage.getByRole("group", { name: "Clinic" })).toHaveFocus();
     const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
 
@@ -1162,7 +1162,7 @@ describe("members page deciding about a team and its staff", () => {
         accessEndsAt: undefined,
       },
     ];
-    render(MembersPage);
+    await render(MembersPage);
 
     await browserPage.getByRole("button", { name: "Change the access of Clinic" }).click();
 
@@ -1178,7 +1178,7 @@ describe("members page deciding about a team and its staff", () => {
     page.url = new URL(
       "http://localhost/settings/members?team=00000000-0000-0000-0000-000000000000"
     );
-    render(MembersPage);
+    await render(MembersPage);
 
     const listed = browserPage.getByRole("group", { name: "Clinic" });
     await expect.element(listed).toBeVisible();
@@ -1189,7 +1189,7 @@ describe("members page deciding about a team and its staff", () => {
 
   it("approves through the page with the team and the staff member", async () => {
     mocks.approveTeamStaff.mockResolvedValue(undefined);
-    render(MembersPage);
+    await render(MembersPage);
 
     await browserPage.getByRole("button", { name: "Approve Wren" }).click();
 

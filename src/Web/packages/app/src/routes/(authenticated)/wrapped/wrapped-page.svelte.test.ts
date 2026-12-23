@@ -148,7 +148,7 @@ beforeEach(() => {
 describe("wrapped page", () => {
   it("opens the story on the cover, then plays the first slides", async () => {
     requests.story.mockResolvedValue(story(WrappedUnit.Mmol));
-    render(Page);
+    await render(Page);
 
     await expect.element(page.getByText("Your story plays by itself.")).toBeVisible();
     expect(requests.story).toHaveBeenCalledWith({ year: 2026 });
@@ -162,7 +162,7 @@ describe("wrapped page", () => {
 
   it("keeps the announcement that the review is ready as seen, once", async () => {
     requests.story.mockResolvedValue(story(WrappedUnit.Mmol));
-    render(Page);
+    await render(Page);
     await expect.element(page.getByText("Your story plays by itself.")).toBeVisible();
 
     await userEvent.keyboard("{ArrowRight}");
@@ -175,7 +175,7 @@ describe("wrapped page", () => {
 
   it("writes glucose in mmol/L for an mmol/L story", async () => {
     requests.story.mockResolvedValue(story(WrappedUnit.Mmol));
-    render(Page);
+    await render(Page);
     await expect.element(page.getByText("Your story plays by itself.")).toBeVisible();
 
     await userEvent.keyboard("{ArrowRight}");
@@ -189,7 +189,7 @@ describe("wrapped page", () => {
 
   it("writes glucose in mg/dL for an mg/dL story", async () => {
     requests.story.mockResolvedValue(story(WrappedUnit.Mgdl));
-    render(Page);
+    await render(Page);
     await expect.element(page.getByText("Your story plays by itself.")).toBeVisible();
 
     await userEvent.keyboard("{ArrowRight}");
@@ -203,7 +203,7 @@ describe("wrapped page", () => {
 
   it("ends on the card with the headline numbers", async () => {
     requests.story.mockResolvedValue(story(WrappedUnit.Mmol));
-    render(Page);
+    await render(Page);
     await expect.element(page.getByText("Your story plays by itself.")).toBeVisible();
 
     await toFavourite();
@@ -255,7 +255,7 @@ describe("wrapped page", () => {
           },
         ];
         requests.story.mockResolvedValue(full);
-        render(Page);
+        await render(Page);
         await expect.element(page.getByText("Your story plays by itself.")).toBeVisible();
 
         const card = page.getByRole("article", { name: "Your 2026 card" });
@@ -294,7 +294,7 @@ describe("wrapped page", () => {
       available: false,
       reason: WrappedUnavailableReason.NotInWindow,
     });
-    render(Page);
+    await render(Page);
 
     await expect
       .element(page.getByRole("heading", { name: "Your year in review is not open" }))
@@ -313,7 +313,7 @@ describe("wrapped page", () => {
       available: false,
       reason: WrappedUnavailableReason.NotEnoughData,
     });
-    render(Page);
+    await render(Page);
 
     await expect
       .element(page.getByRole("heading", { name: "Not enough data for a year in review" }))
@@ -326,7 +326,7 @@ describe("wrapped page", () => {
       available: false,
       reason: WrappedUnavailableReason.HistoryLimited,
     });
-    render(Page);
+    await render(Page);
 
     await expect
       .element(page.getByRole("heading", { name: "Your access shows only the last 24 hours" }))
@@ -338,7 +338,7 @@ describe("wrapped page", () => {
       year: 2026,
       reason: WrappedUnavailableReason.NotEnoughData,
     });
-    render(Page);
+    await render(Page);
 
     await expect
       .element(page.getByRole("heading", { name: "Not enough data for a year in review" }))
@@ -348,7 +348,7 @@ describe("wrapped page", () => {
   it("asks again when Try again is pressed after a failed load", async () => {
     requests.availability.mockRejectedValueOnce(new Error("offline"));
     requests.story.mockResolvedValue(story(WrappedUnit.Mmol));
-    render(Page);
+    await render(Page);
 
     await expect
       .element(page.getByRole("heading", { name: "Could not load your year in review" }))
@@ -366,7 +366,7 @@ describe("wrapped page", () => {
       available: false,
       reason: WrappedUnavailableReason.NotEnoughData,
     });
-    render(Page);
+    await render(Page);
 
     const from = dayMonthYearText(parseIsoDate("2025-12-01"));
     const to = dayMonthYearText(parseIsoDate("2026-11-30"));
@@ -377,7 +377,7 @@ describe("wrapped page", () => {
 
   it("names each slide for a screen reader by what it shows", async () => {
     requests.story.mockResolvedValue(story(WrappedUnit.Mmol));
-    render(Page);
+    await render(Page);
     await expect.element(page.getByText("Your story plays by itself.")).toBeVisible();
 
     await userEvent.keyboard("{ArrowRight}");

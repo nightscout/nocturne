@@ -10,7 +10,7 @@ const stored = (): GlucoseProcessingSourceDefault[] => [
 
 describe("GlucoseSourceDefaultsDialog", () => {
   it("keeps the rules being edited when the stored rules are read again", async () => {
-    const view = render(GlucoseSourceDefaultsDialog, {
+    const view = await render(GlucoseSourceDefaultsDialog, {
       open: true,
       rules: stored(),
       onSave: vi.fn(),

@@ -39,7 +39,7 @@ describe("readings report", () => {
   });
 
   it("asks for the picked days and draws the instants the server read them as", async () => {
-    render(ReadingsPage);
+    await render(ReadingsPage);
 
     await expect
       .element(page.getByTestId("glucose-chart"))
@@ -51,7 +51,7 @@ describe("readings report", () => {
   });
 
   it("asks for no forecast over a range the server says ends before today", async () => {
-    render(ReadingsPage);
+    await render(ReadingsPage);
 
     await expect
       .element(page.getByTestId("glucose-chart"))
@@ -60,7 +60,7 @@ describe("readings report", () => {
 
   it("asks for a forecast over a range the server says reaches today, whatever its end instant", async () => {
     hoisted.served = { ...hoisted.served, reachesToday: true };
-    render(ReadingsPage);
+    await render(ReadingsPage);
 
     await expect
       .element(page.getByTestId("glucose-chart"))

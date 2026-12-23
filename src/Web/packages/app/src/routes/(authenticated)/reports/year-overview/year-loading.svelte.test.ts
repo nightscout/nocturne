@@ -70,9 +70,9 @@ describe("year overview page loading", () => {
       availableDataSources: [],
       thresholds: { veryLow: 50, low: 63, high: 140, veryHigh: 260 },
     });
-    render(Harness);
+    await render(Harness);
 
-    await expect.element(page.getByTestId("bands-2025")).toHaveTextContent("50,63,140,260");
+    await expect.element(page.getByTestId("bands-2025")).toMatchTextContent("50,63,140,260");
   });
 
   it("waits for metadata when Print is clicked before discovery finishes", async () => {
@@ -85,12 +85,12 @@ describe("year overview page loading", () => {
     );
     requests.daily.mockResolvedValue({ days: [] });
     requests.gri.mockResolvedValue({ periods: [] });
-    render(Harness);
+    await render(Harness);
     await vi.waitFor(() => expect(requests.metadata).toHaveBeenCalledOnce());
     await page.getByRole("button", { name: "Prepare print" }).click();
     expect(requests.metadata).toHaveBeenCalledOnce();
     discover({ years: [2025], availableDataSources: [] });
-    await expect.element(page.getByTestId("print-ready")).toHaveTextContent("true");
+    await expect.element(page.getByTestId("print-ready")).toMatchTextContent("true");
     expect(requests.daily).toHaveBeenCalledOnce();
   });
 
@@ -98,7 +98,7 @@ describe("year overview page loading", () => {
     let settle!: () => void;
     requests.daily.mockResolvedValue({ days: [] });
     requests.gri.mockResolvedValue({ periods: [] });
-    render(Harness, {
+    await render(Harness, {
       props: {
         settle: () =>
           new Promise<void>((resolve) => {
@@ -112,7 +112,7 @@ describe("year overview page loading", () => {
     await vi.waitFor(() => expect(settle).toBeDefined());
     await expect.element(sources).toBeDisabled();
     settle();
-    await expect.element(page.getByTestId("print-ready")).toHaveTextContent("true");
+    await expect.element(page.getByTestId("print-ready")).toMatchTextContent("true");
     await expect.element(sources).not.toBeDisabled();
   });
   it("finishes the newest year before loading another visible year", async () => {
@@ -130,7 +130,7 @@ describe("year overview page loading", () => {
           finishGri = resolve;
         })
     );
-    render(Harness);
+    await render(Harness);
     await vi.waitFor(() => expect(requests.daily).toHaveBeenCalledOnce());
     expect(requests.gri).toHaveBeenCalledOnce();
     enter(2023, 2024, 2025);
@@ -148,7 +148,7 @@ describe("year overview page loading", () => {
     enter(2024, 2023);
     expect(requests.daily).toHaveBeenCalledOnce();
     finishGri({ periods: [] });
-    await expect.element(page.getByTestId("year-2025")).toHaveTextContent('"totalCarbs":45');
+    await expect.element(page.getByTestId("year-2025")).toMatchTextContent('"totalCarbs":45');
     await vi.waitFor(() => expect(document.querySelector("[data-year='2024']")).not.toBeNull());
     await new Promise((resolve) => setTimeout(resolve, 0));
     enter(2023, 2024);
@@ -163,12 +163,12 @@ describe("year overview page loading", () => {
       days: [{ date: `${year}-01-01`, totalCarbs: 45 }],
     }));
     requests.gri.mockResolvedValue({ periods: [] });
-    render(Harness);
-    await expect.element(page.getByTestId("year-2025")).toHaveTextContent("2025-01-01");
+    await render(Harness);
+    await expect.element(page.getByTestId("year-2025")).toMatchTextContent("2025-01-01");
     expect(requests.daily).toHaveBeenCalledOnce();
     await page.getByRole("button", { name: "Prepare print" }).click();
-    await expect.element(page.getByTestId("print-ready")).toHaveTextContent("true");
+    await expect.element(page.getByTestId("print-ready")).toMatchTextContent("true");
     expect(requests.daily.mock.calls.map((call) => call[0].year)).toEqual([2025, 2024, 2023]);
-    await expect.element(page.getByTestId("year-2023")).toHaveTextContent('"totalCarbs":45');
+    await expect.element(page.getByTestId("year-2023")).toMatchTextContent('"totalCarbs":45');
   });
 });

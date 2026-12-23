@@ -107,7 +107,7 @@ describe("stat widgets", () => {
         [375, false],
       ] as const) {
         await page.viewport(width, 900);
-        const { container, unmount } = render(WidgetContainerHarness, {
+        const { container, unmount } = await render(WidgetContainerHarness, {
           props: { component: Widget, wide },
         });
         const skeletonHeight = cellHeight(container);
@@ -127,7 +127,7 @@ describe("stat widgets", () => {
       [375, false],
     ] as const) {
       await page.viewport(width, 900);
-      const { container, unmount } = render(WidgetContainerHarness, {
+      const { container, unmount } = await render(WidgetContainerHarness, {
         props: { component: TirChartWidget, wide },
       });
       statistics.resolve(stats);
@@ -152,7 +152,7 @@ describe("stat widgets", () => {
 
   it("Total Daily Dose shows an Auto row only for accounts with automatic boluses", async () => {
     await page.viewport(1440, 900);
-    const { unmount } = render(TddWidget);
+    const { unmount } = await render(TddWidget);
     statistics.resolve(stats);
     await expect.element(page.getByText("Basal", { exact: true })).toBeVisible();
     expect(
@@ -163,7 +163,7 @@ describe("stat widgets", () => {
     ).toHaveLength(0);
     unmount();
 
-    render(TddWidget);
+    await render(TddWidget);
     statistics.resolve(withMicroboluses);
     await expect.element(page.getByText("Auto", { exact: true })).toBeVisible();
   });
@@ -175,7 +175,7 @@ describe("stat widgets", () => {
     "%s says days are UTC days only for the period whose data has no time zone",
     async (_name, Widget) => {
       await page.viewport(1440, 900);
-      render(WithTooltipProvider, { props: { component: Widget } });
+      await render(WithTooltipProvider, { props: { component: Widget } });
       statistics.resolve(withoutZone);
 
       await expect.element(page.getByRole("button", { name: "Counted on UTC days" })).toBeVisible();
@@ -194,7 +194,7 @@ describe("stat widgets", () => {
 
   it("Total Daily Dose labels its 24-hour view Last 24h", async () => {
     await page.viewport(1440, 900);
-    render(TddWidget);
+    await render(TddWidget);
     statistics.resolve(stats);
 
     await expect.element(page.getByRole("button", { name: "Last 24h" })).toBeVisible();
@@ -203,7 +203,7 @@ describe("stat widgets", () => {
 
   it("Total Daily Dose shows the backend's per-day figures as given, without dividing them", async () => {
     await page.viewport(1440, 900);
-    render(TddWidget);
+    await render(TddWidget);
     statistics.resolve(stats);
 
     await expect.element(page.getByText("18.0 U", { exact: true })).toBeVisible();
@@ -221,7 +221,7 @@ describe("stat widgets", () => {
   it("Last 24h summary keeps its height when its statistics arrive, in three columns and in one", async () => {
     for (const width of [1440, 375]) {
       await page.viewport(width, 900);
-      const { container, unmount } = render(DailySummaryWidget);
+      const { container, unmount } = await render(DailySummaryWidget);
       const skeletonHeight = cellHeight(container);
 
       statistics.resolve(stats);
@@ -234,7 +234,7 @@ describe("stat widgets", () => {
 
   it("Last 24h summary shows the backend's figures as given, with no figure of its own", async () => {
     await page.viewport(1440, 900);
-    render(DailySummaryWidget);
+    await render(DailySummaryWidget);
     statistics.resolve(stats);
 
     await expect.element(page.getByText("144", { exact: true })).toBeVisible();
@@ -251,7 +251,7 @@ describe("stat widgets", () => {
     [GlycemicVariabilityStatus.Variable, 55, "Variable (55% CV)"],
   ])("Last 24h summary renders the served %s variability status", async (status, cv, text) => {
     await page.viewport(1440, 900);
-    render(DailySummaryWidget);
+    await render(DailySummaryWidget);
     statistics.resolve({
       lastDay: {
         ...stats.lastDay,
@@ -267,7 +267,7 @@ describe("stat widgets", () => {
 
   it("Last 24h summary shows the served status even when it disagrees with the figure", async () => {
     await page.viewport(1440, 900);
-    render(DailySummaryWidget);
+    await render(DailySummaryWidget);
     statistics.resolve({
       lastDay: {
         ...stats.lastDay,
@@ -286,7 +286,7 @@ describe("stat widgets", () => {
 
   it("Last 24h summary says so when the last 24 hours hold no readings", async () => {
     await page.viewport(1440, 900);
-    render(DailySummaryWidget);
+    await render(DailySummaryWidget);
     statistics.resolve({ lastDay: { entryCount: 0, analytics: { basicStats: { count: 0 } } } });
 
     await expect.element(page.getByText("No data in the last 24h")).toBeVisible();
@@ -298,11 +298,11 @@ describe("stat widgets", () => {
     ["Last 24h summary", DailySummaryWidget, "Could not load the daily summary."],
   ])("%s says what did not load when its statistics failed", async (_name, Widget, message) => {
     statistics.failing = true;
-    render(Widget);
+    await render(Widget);
 
     await expect
       .element(page.getByRole("status"))
-      .toHaveTextContent(`${message} Reload the page to try again.`);
+      .toMatchTextContent(`${message} Reload the page to try again.`);
   });
 
   it.each([
@@ -312,7 +312,7 @@ describe("stat widgets", () => {
   ])(
     "%s shows its empty state, not an error, when the statistics hold nothing",
     async (_name, Widget, empty) => {
-      render(Widget);
+      await render(Widget);
       statistics.resolve({ lastDay: { entryCount: 0 } });
 
       await expect.element(page.getByText(empty)).toBeVisible();

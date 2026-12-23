@@ -127,7 +127,7 @@ describe("alert rule editor", () => {
   it("asks the user to try again when deleting the rule fails", async () => {
     openRule(RULE_ID);
 
-    render(RuleEditorPage, {});
+    await render(RuleEditorPage, {});
 
     await expect.element(page.getByRole("heading", { name: "Nighttime low" })).toBeVisible();
     await page.getByRole("button", { name: "Delete" }).click();
@@ -141,7 +141,7 @@ describe("alert rule editor", () => {
   it("asks the user to try again when the test alert cannot be sent", async () => {
     openRule(RULE_ID);
 
-    render(RuleEditorPage, {});
+    await render(RuleEditorPage, {});
 
     const fire = page.getByRole("button", { name: "Send a test alert" });
     await expect.element(fire).toBeEnabled();
@@ -153,7 +153,7 @@ describe("alert rule editor", () => {
   it("does not show one rule's error on another rule", async () => {
     openRule(RULE_ID);
 
-    render(RuleEditorPage, {});
+    await render(RuleEditorPage, {});
 
     const fire = page.getByRole("button", { name: "Send a test alert" });
     await expect.element(fire).toBeEnabled();
@@ -172,7 +172,7 @@ describe("alert rule editor", () => {
     refusal.testSends = true;
     openRule(RULE_ID);
 
-    render(RuleEditorPage, {});
+    await render(RuleEditorPage, {});
 
     await page.getByRole("button", { name: "Send a test alert" }).click();
 
@@ -208,7 +208,7 @@ describe("alert rule editor", () => {
     } as unknown as AlertRuleResponse;
     openRule(RULE_ID);
 
-    render(RuleEditorPage, {});
+    await render(RuleEditorPage, {});
 
     await page.getByRole("button", { name: "Send a test alert" }).click();
 
@@ -237,11 +237,11 @@ describe("alert rule editor", () => {
     };
     openRule(RULE_ID);
 
-    render(RuleEditorPage, {});
+    await render(RuleEditorPage, {});
 
     await expect
       .element(page.getByTestId("alert-history-count"))
-      .toHaveTextContent("This alert would have started 2 times in the last 14 days.");
+      .toMatchTextContent("This alert would have started 2 times in the last 14 days.");
   });
 
   // A seeded condition replaced the engine's own rule (extend only while glucose moves back
@@ -249,7 +249,7 @@ describe("alert rule editor", () => {
   it("switches smart snooze on with no condition of its own", async () => {
     openRule(RULE_ID);
 
-    render(RuleEditorPage, {});
+    await render(RuleEditorPage, {});
 
     await page.getByRole("switch", { name: "Enable smart snooze" }).click();
 
@@ -261,12 +261,12 @@ describe("alert rule editor", () => {
   it("names the comparison of a condition in words", async () => {
     openRule(RULE_ID);
 
-    render(RuleEditorPage, {});
+    await render(RuleEditorPage, {});
 
     const row = page.getByTestId("alert-condition-card").getByTestId("alert-condition-row");
     await expect
       .element(row.getByRole("button", { name: "Comparison" }))
-      .toHaveTextContent("less than");
+      .toMatchTextContent("less than");
   });
 
   describe("a save refused over the repeat interval", () => {
@@ -295,7 +295,7 @@ describe("alert rule editor", () => {
         });
       openRule(RULE_ID);
 
-      render(RuleEditorPage, {});
+      await render(RuleEditorPage, {});
 
       const interval = page.getByLabelText("Minutes between alerts");
       await expect.element(interval).toBeVisible();
@@ -335,7 +335,7 @@ describe("alert rule editor", () => {
         });
       openRule(RULE_ID);
 
-      render(RuleEditorPage, {});
+      await render(RuleEditorPage, {});
 
       const interval = page.getByLabelText("Minutes between alerts");
       await expect.element(interval).toBeVisible();
@@ -359,7 +359,7 @@ describe("alert rule editor", () => {
       refusal.remove = removed;
       openRule(RULE_ID);
 
-      render(RuleEditorPage, {});
+      await render(RuleEditorPage, {});
 
       await expect.element(page.getByRole("heading", { name: "Nighttime low" })).toBeVisible();
       await page.getByRole("button", { name: "Delete" }).click();
@@ -377,7 +377,7 @@ describe("alert rule editor", () => {
       refusal.update = saved;
       openRule(RULE_ID);
 
-      render(RuleEditorPage, {});
+      await render(RuleEditorPage, {});
 
       const enabled = page.getByTestId("alert-enabled");
       await expect.element(enabled).toBeVisible();
@@ -397,7 +397,7 @@ describe("alert rule editor", () => {
       refusal.update = saved;
       openRule(RULE_ID);
 
-      render(RuleEditorPage, {});
+      await render(RuleEditorPage, {});
 
       const name = page.getByLabelText("Name");
       await expect.element(name).toBeVisible();
@@ -413,7 +413,7 @@ describe("alert rule editor", () => {
       refusal.update = saved;
       openRule(RULE_ID);
 
-      render(RuleEditorPage, {});
+      await render(RuleEditorPage, {});
 
       const enabled = page.getByTestId("alert-enabled");
       await expect.element(enabled).toBeVisible();

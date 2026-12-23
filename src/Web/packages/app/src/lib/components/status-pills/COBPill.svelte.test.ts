@@ -23,7 +23,7 @@ const SETTINGS = [
 
 describe("COBPill with an unknown COB", () => {
   it("shows no number and names every missing setting and where to set it", async () => {
-    const { container } = render(COBPill, {
+    const { container } = await render(COBPill, {
       data: null,
       cobMissingSettings: SETTINGS.map(([setting]) => setting),
     });
@@ -38,14 +38,14 @@ describe("COBPill with an unknown COB", () => {
   });
 
   it("gives no reason when there is simply no data", async () => {
-    render(COBPill, { data: null });
+    await render(COBPill, { data: null });
 
     await expect.element(page.getByText("---g")).toBeVisible();
     expect(page.getByRole("button", { name: /COB/ }).elements()).toHaveLength(0);
   });
 
   it("shows the COB it has, not a reason", async () => {
-    render(COBPill, {
+    await render(COBPill, {
       data: withCarbs(),
       cobMissingSettings: [MissingTherapySetting.CarbRatio],
     });

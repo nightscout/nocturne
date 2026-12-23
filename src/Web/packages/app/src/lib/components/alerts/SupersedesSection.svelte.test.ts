@@ -19,22 +19,22 @@ const inApp: ChannelDef = { channelType: ChannelType.InApp, destination: "member
 
 describe("SupersedesSection", () => {
   it("lists the other alerts and checks the ones this alert replaces", async () => {
-    render(SupersedesSection, { supersedes: ["low"], rules: [low, high], channels: [inApp] });
+    await render(SupersedesSection, { supersedes: ["low"], rules: [low, high], channels: [inApp] });
 
     await expect.element(page.getByRole("checkbox", { name: "Low" })).toBeChecked();
     await expect.element(page.getByRole("checkbox", { name: "High" })).not.toBeChecked();
   });
 
   it("warns when a replaced alert uses a channel this alert does not", async () => {
-    render(SupersedesSection, { supersedes: ["low"], rules: [low, high], channels: [inApp] });
+    await render(SupersedesSection, { supersedes: ["low"], rules: [low, high], channels: [inApp] });
 
     await expect
       .element(page.getByTestId("alert-supersedes-channels"))
-      .toHaveTextContent("Telegram DM");
+      .toMatchTextContent("Telegram DM");
   });
 
   it("gives no warning when this alert uses every channel of the alerts it replaces", async () => {
-    render(SupersedesSection, {
+    await render(SupersedesSection, {
       supersedes: ["low"],
       rules: [low],
       channels: [inApp, { channelType: ChannelType.TelegramDm, destination: "chat" } as ChannelDef],
@@ -45,7 +45,7 @@ describe("SupersedesSection", () => {
   });
 
   it("disables an alert this alert cannot replace and says why", async () => {
-    render(SupersedesSection, {
+    await render(SupersedesSection, {
       supersedes: [],
       rules: [low, high],
       channels: [inApp],
@@ -62,7 +62,7 @@ describe("SupersedesSection", () => {
   });
 
   it("adds an alert when it is checked", async () => {
-    render(SupersedesSection, { supersedes: [], rules: [low, high], channels: [inApp] });
+    await render(SupersedesSection, { supersedes: [], rules: [low, high], channels: [inApp] });
 
     await page.getByRole("checkbox", { name: "High" }).click();
 

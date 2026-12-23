@@ -133,7 +133,7 @@ const glucoseChart = () => page.getByTestId("glucose-chart");
 const recentEntries = () => page.getByTestId("recent-entries");
 const recentTreatments = () => page.getByTestId("recent-treatments");
 
-function renderDashboard(
+async function renderDashboard(
   settings: FeatureSettings,
   {
     data = pageData,
@@ -148,7 +148,7 @@ function renderDashboard(
   } = {}
 ) {
   uiSettings.features = settings;
-  render(DashboardPageHarness, {
+  await render(DashboardPageHarness, {
     props: { data, withRealtimeStore, currentReadingLoaded, glucoseFailed },
   });
 }
@@ -160,16 +160,16 @@ describe("dashboard page", () => {
   });
 
   it("keeps the user's top widgets when the tenant turns the Statistics section off", async () => {
-    renderDashboard(features(mainSection(WidgetId.Statistics, false)));
+    await renderDashboard(features(mainSection(WidgetId.Statistics, false)));
 
     await expect.element(grid()).toBeVisible();
-    await expect.element(grid()).toHaveTextContent(PINNED.join(","));
+    await expect.element(grid()).toMatchTextContent(PINNED.join(","));
   });
 
   it("renders the top grid from the per-user list, not from tenant settings", async () => {
     dashboardTopWidgets.hydrate([WidgetId.Clock]);
 
-    renderDashboard(
+    await renderDashboard(
       features(
         mainSection(WidgetId.Statistics, false),
         mainSection(WidgetId.DailyStats, false),
@@ -177,11 +177,11 @@ describe("dashboard page", () => {
       )
     );
 
-    await expect.element(grid()).toHaveTextContent(WidgetId.Clock);
+    await expect.element(grid()).toMatchTextContent(WidgetId.Clock);
   });
 
   it("renders every main section the tenant leaves on", async () => {
-    renderDashboard(features());
+    await renderDashboard(features());
 
     await expect.element(glucoseChart()).toBeVisible();
     await expect.element(recentEntries()).toBeVisible();
@@ -191,7 +191,7 @@ describe("dashboard page", () => {
   // The counterpart to the two above: the gates that own a section still hide
   // it, so moving the grid out of one of them did not loosen the rest.
   it("still hides each main section its own row disables", async () => {
-    renderDashboard(
+    await renderDashboard(
       features(
         mainSection(WidgetId.GlucoseChart, false),
         mainSection(WidgetId.DailyStats, false),
@@ -206,7 +206,7 @@ describe("dashboard page", () => {
   });
 
   it("holds the chart's plot while a realtime viewer's starting data loads", async () => {
-    renderDashboard(features(), {
+    await renderDashboard(features(), {
       data: { ...pageData, canViewRealtimeData: true },
       withRealtimeStore: true,
     });
@@ -215,7 +215,7 @@ describe("dashboard page", () => {
   });
 
   it("draws the chart's plot once the current reading has landed, ahead of the rest of the starting data", async () => {
-    renderDashboard(features(), {
+    await renderDashboard(features(), {
       data: { ...pageData, canViewRealtimeData: true },
       withRealtimeStore: true,
       currentReadingLoaded: true,
@@ -225,7 +225,7 @@ describe("dashboard page", () => {
   });
 
   it("shows the first-reading empty state when the readings loaded with none", async () => {
-    renderDashboard(features(), {
+    await renderDashboard(features(), {
       data: noGlucose,
       withRealtimeStore: true,
       currentReadingLoaded: true,
@@ -237,7 +237,7 @@ describe("dashboard page", () => {
   it("keeps the chart, and claims no first reading, when the readings failed to load", async () => {
     // Loaded ahead, so the empty state would mount within the wait below if the check resolved.
     await import("#lib/components/dashboard/first-reading/FirstReadingEmptyState.svelte");
-    renderDashboard(features(), {
+    await renderDashboard(features(), {
       data: noGlucose,
       withRealtimeStore: true,
       currentReadingLoaded: true,
@@ -252,20 +252,20 @@ describe("dashboard page", () => {
   });
 
   it("draws the chart's plot straight away for a viewer without realtime data", async () => {
-    renderDashboard(features(), { withRealtimeStore: true });
+    await renderDashboard(features(), { withRealtimeStore: true });
 
     await expect.element(glucoseChart()).toHaveAttribute("data-defer-drawing", "false");
   });
 
   it("shows predictions on the chart by default", async () => {
-    renderDashboard(features());
+    await renderDashboard(features());
 
     await expect.element(glucoseChart()).toHaveAttribute("data-show-predictions", "true");
   });
 
   it("hides predictions on the chart when the algorithm settings turn them off", async () => {
     uiSettings.predictionEnabled = false;
-    renderDashboard(features());
+    await renderDashboard(features());
 
     await expect.element(glucoseChart()).toHaveAttribute("data-show-predictions", "false");
   });

@@ -27,7 +27,7 @@ function rejection(status: number, message: string) {
 }
 
 async function attemptDeleteConfiguration() {
-  render(ConnectorDangerZone, {
+  await render(ConnectorDangerZone, {
     props: {
       connectorId: "dexcom",
       displayName: "Dexcom",
@@ -43,7 +43,7 @@ async function attemptDeleteConfiguration() {
 }
 
 async function attemptDeleteData() {
-  render(ConnectorDangerZone, {
+  await render(ConnectorDangerZone, {
     props: {
       connectorId: "dexcom",
       displayName: "Dexcom",
@@ -73,7 +73,7 @@ describe("ConnectorDangerZone", () => {
   });
 
   it("allows re-import of synced data when the option is checked", async () => {
-    render(ConnectorDangerZone, {
+    await render(ConnectorDangerZone, {
       props: {
         connectorId: "dexcom",
         displayName: "Dexcom",
@@ -94,7 +94,7 @@ describe("ConnectorDangerZone", () => {
   it("hides every destructive control from a viewer", async () => {
     pageState.data = { effectivePermissions: ["glucose.read"] };
 
-    render(ConnectorDangerZone, {
+    await render(ConnectorDangerZone, {
       props: {
         connectorId: "dexcom",
         displayName: "Dexcom",
@@ -117,7 +117,7 @@ describe("ConnectorDangerZone", () => {
       effectivePermissions: ["glucose.read", "treatments.readwrite", "connectors.readwrite"],
     };
 
-    render(ConnectorDangerZone, {
+    await render(ConnectorDangerZone, {
       props: {
         connectorId: "dexcom",
         displayName: "Dexcom",
@@ -135,13 +135,13 @@ describe("ConnectorDangerZone", () => {
       .toBeDisabled();
     await expect
       .element(page.getByTestId("connector-delete-data-reason"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Only members who can manage this site's settings can delete synced data."
       );
   });
 
   it("gives a settings holder the data delete with no reason", async () => {
-    render(ConnectorDangerZone, {
+    await render(ConnectorDangerZone, {
       props: {
         connectorId: "dexcom",
         displayName: "Dexcom",
@@ -163,7 +163,7 @@ describe("ConnectorDangerZone", () => {
       refusedAsDemoSubject: true,
     };
 
-    render(ConnectorDangerZone, {
+    await render(ConnectorDangerZone, {
       props: {
         connectorId: "dexcom",
         displayName: "Dexcom",
@@ -182,7 +182,7 @@ describe("ConnectorDangerZone", () => {
   });
 
   it("offers the controls to a member holding tenant.settings", async () => {
-    render(ConnectorDangerZone, {
+    await render(ConnectorDangerZone, {
       props: {
         connectorId: "dexcom",
         displayName: "Dexcom",
@@ -203,7 +203,7 @@ describe("ConnectorDangerZone", () => {
   it("offers the controls to an owner holding the wildcard scope", async () => {
     pageState.data = { effectivePermissions: ["*"] };
 
-    render(ConnectorDangerZone, {
+    await render(ConnectorDangerZone, {
       props: {
         connectorId: "dexcom",
         displayName: "Dexcom",

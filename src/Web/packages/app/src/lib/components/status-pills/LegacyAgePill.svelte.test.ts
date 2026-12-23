@@ -56,28 +56,28 @@ describe("LegacyAgePill", () => {
   });
 
   it("names the kind and shows its age in the tone of the step reached", async () => {
-    render(LegacyAgePill, { fallback: SITE, now });
+    await render(LegacyAgePill, { fallback: SITE, now });
 
-    await expect.element(pill()).toHaveTextContent("2d 2h");
+    await expect.element(pill()).toMatchTextContent("2d 2h");
     await expect.element(pill().getByText("Warning:")).toBeInTheDocument();
   });
 
   it("ages on the clock it is given, as its tone does", async () => {
-    const screen = render(LegacyAgePill, { fallback: SITE, now });
+    const screen = await render(LegacyAgePill, { fallback: SITE, now });
 
     await screen.rerender({ fallback: SITE, now: now + 3 * HOUR });
 
-    await expect.element(pill()).toHaveTextContent("2d 5h");
+    await expect.element(pill()).toMatchTextContent("2d 5h");
   });
 
   it("announces a hazard as a hazard", async () => {
-    render(LegacyAgePill, { fallback: SENSOR, now });
+    await render(LegacyAgePill, { fallback: SENSOR, now });
 
     await expect.element(pill(/Sensor/).getByText("Hazard:")).toBeInTheDocument();
   });
 
   it("shows the age and the last change in its popover", async () => {
-    render(LegacyAgePill, { fallback: SITE, now });
+    await render(LegacyAgePill, { fallback: SITE, now });
 
     await pill().click();
 
@@ -88,7 +88,7 @@ describe("LegacyAgePill", () => {
 
   it("offers a member with alerts.readwrite to create a tracker for this kind", async () => {
     const onCreateTracker = vi.fn();
-    render(LegacyAgePill, { fallback: SITE, now, onCreateTracker });
+    await render(LegacyAgePill, { fallback: SITE, now, onCreateTracker });
 
     await pill().click();
     await createButton().click();
@@ -98,7 +98,7 @@ describe("LegacyAgePill", () => {
 
   it("hides the kind for this user", async () => {
     hiddenLegacyFallbacks.hydrate([LegacyConsumableKind.Sensor]);
-    render(LegacyAgePill, { fallback: SITE, now });
+    await render(LegacyAgePill, { fallback: SITE, now });
 
     await pill().click();
     await hideButton().click();
@@ -111,7 +111,7 @@ describe("LegacyAgePill", () => {
 
   it("lets a reader without alerts.readwrite hide the age but not create a tracker", async () => {
     pageState.data = { effectivePermissions: ["alerts.read", "devices.read"] };
-    render(LegacyAgePill, { fallback: SITE, now });
+    await render(LegacyAgePill, { fallback: SITE, now });
 
     await pill().click();
 
@@ -120,7 +120,7 @@ describe("LegacyAgePill", () => {
   });
 
   it("moves focus to the next pill once one is hidden", async () => {
-    render(LegacyAgePillRail, { fallbacks: [SITE, SENSOR], now });
+    await render(LegacyAgePillRail, { fallbacks: [SITE, SENSOR], now });
 
     await pill().click();
     await hideButton().click();
@@ -130,7 +130,7 @@ describe("LegacyAgePill", () => {
   });
 
   it("moves focus to the rail once the last pill is hidden", async () => {
-    render(LegacyAgePillRail, { fallbacks: [SITE], now });
+    await render(LegacyAgePillRail, { fallbacks: [SITE], now });
 
     await pill().click();
     await hideButton().click();
@@ -139,7 +139,7 @@ describe("LegacyAgePill", () => {
   });
 
   it("gives the rail focus only for the hide, not for a later click on it", async () => {
-    render(LegacyAgePillRail, { fallbacks: [SITE], now });
+    await render(LegacyAgePillRail, { fallbacks: [SITE], now });
 
     await pill().click();
     await hideButton().click();

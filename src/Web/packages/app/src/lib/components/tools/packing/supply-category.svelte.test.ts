@@ -8,7 +8,7 @@ import { categories } from "./packing-config";
 describe("SupplyCategory", () => {
   it("names the category and each supply in it", async () => {
     const insulin = categories.find((c) => c.id === "insulin")!;
-    render(SupplyCategory, {
+    await render(SupplyCategory, {
       config: insulin,
       icon: Syringe,
       tripDays: 7,

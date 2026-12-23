@@ -34,12 +34,12 @@ describe("GlucoseChartCard with no forecast", () => {
 
   it("says which setting turns the forecast off, with a link to where it is set", async () => {
     predictionStatus.value = { available: true, source: "OrefWasm", missingSetting: "sensitivity" };
-    render(Harness, {
+    await render(Harness, {
       props: { initiallyDeferred: false, showPredictions: true, onready: () => {} },
     });
 
     const note = controls().getByTestId("forecast-off");
-    await expect.element(note).toHaveTextContent("Forecast off: no insulin sensitivity set.");
+    await expect.element(note).toMatchTextContent("Forecast off: no insulin sensitivity set.");
     await expect
       .element(
         note.getByRole("link", { name: "Set the insulin sensitivity in the therapy profile." })
@@ -53,12 +53,12 @@ describe("GlucoseChartCard with no forecast", () => {
       source: "OrefWasm",
       missingSetting: "insulin_action_time",
     };
-    render(Harness, {
+    await render(Harness, {
       props: { initiallyDeferred: false, showPredictions: true, onready: () => {} },
     });
 
     const note = controls().getByTestId("forecast-off");
-    await expect.element(note).toHaveTextContent("Forecast off: no insulin action time set.");
+    await expect.element(note).toMatchTextContent("Forecast off: no insulin action time set.");
     await expect
       .element(note.getByRole("link"))
       .toHaveAttribute("href", expect.stringMatching(/\/setup\/devices$/));
@@ -67,7 +67,7 @@ describe("GlucoseChartCard with no forecast", () => {
   it("keeps the forecast controls when the card draws a forecast it was given", async () => {
     predictionStatus.value = { available: true, source: "OrefWasm", missingSetting: "sensitivity" };
     const at = Date.now();
-    render(Harness, {
+    await render(Harness, {
       props: {
         initiallyDeferred: false,
         showPredictions: true,
@@ -98,7 +98,7 @@ describe("GlucoseChartCard with no forecast", () => {
 
   it("shows no note when prediction is not set up", async () => {
     predictionStatus.value = { available: false, source: "None", missingSetting: null };
-    render(Harness, {
+    await render(Harness, {
       props: { initiallyDeferred: false, showPredictions: true, onready: () => {} },
     });
 
@@ -109,7 +109,7 @@ describe("GlucoseChartCard with no forecast", () => {
 
   it("shows the forecast controls, not the note, when no setting is missing", async () => {
     predictionStatus.value = { available: true, source: "OrefWasm", missingSetting: null };
-    render(Harness, {
+    await render(Harness, {
       props: { initiallyDeferred: false, showPredictions: true, onready: () => {} },
     });
 

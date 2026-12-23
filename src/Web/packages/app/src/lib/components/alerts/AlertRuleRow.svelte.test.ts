@@ -31,7 +31,7 @@ function rule(channels: AlertRuleChannelResponse[]): AlertRuleResponse {
   } as AlertRuleResponse;
 }
 
-function show(
+async function show(
   channels: AlertRuleChannelResponse[],
   extra: {
     conditionIssues?: AlertRuleResponse["conditionIssues"];
@@ -55,7 +55,7 @@ function show(
 describe("AlertRuleRow channel state", () => {
   it("marks a channel that does not send and counts one in words", async () => {
     await page.viewport(1280, 900);
-    show([
+    await show([
       channel("a", ChannelType.InApp, AlertChannelState.Active),
       channel("c", ChannelType.ResendEmail, AlertChannelState.Active),
       channel("d", ChannelType.SlackChannel, AlertChannelState.Active),
@@ -69,7 +69,7 @@ describe("AlertRuleRow channel state", () => {
 
   it("counts several channels that do not send", async () => {
     await page.viewport(1280, 900);
-    show([
+    await show([
       channel("a", ChannelType.InApp, AlertChannelState.NoRecipient),
       channel("b", ChannelType.Webhook, AlertChannelState.Stopped),
       channel("c", ChannelType.ResendEmail, AlertChannelState.Active),
@@ -81,7 +81,7 @@ describe("AlertRuleRow channel state", () => {
 
   it("states nothing when every channel sends", async () => {
     await page.viewport(1280, 900);
-    show([channel("a", ChannelType.InApp, AlertChannelState.Active)]);
+    await show([channel("a", ChannelType.InApp, AlertChannelState.Active)]);
 
     await expect.element(page.getByText("Low", { exact: true })).toBeVisible();
     expect(page.getByText(/not sending/).elements()).toHaveLength(0);
@@ -90,7 +90,7 @@ describe("AlertRuleRow channel state", () => {
 
   it("states nothing for channels the API gave no state", async () => {
     await page.viewport(1280, 900);
-    show([channel("a", ChannelType.InApp), channel("b", ChannelType.Webhook)]);
+    await show([channel("a", ChannelType.InApp), channel("b", ChannelType.Webhook)]);
 
     await expect.element(page.getByText("Low", { exact: true })).toBeVisible();
     expect(page.getByText(/not sending/).elements()).toHaveLength(0);
@@ -99,7 +99,7 @@ describe("AlertRuleRow channel state", () => {
 
   it("does not raise the review badge for a channel that does not send", async () => {
     await page.viewport(1280, 900);
-    show([channel("b", ChannelType.Webhook, AlertChannelState.Stopped)]);
+    await show([channel("b", ChannelType.Webhook, AlertChannelState.Stopped)]);
 
     await expect.element(page.getByText("1 channel is not sending.")).toBeVisible();
     expect(page.getByText("Needs review").elements()).toHaveLength(0);
@@ -109,7 +109,7 @@ describe("AlertRuleRow channel state", () => {
 describe("AlertRuleRow hold", () => {
   it("states that the rule waits, since when, and each fact it waits for", async () => {
     await page.viewport(1280, 900);
-    render(AlertRuleRow, {
+    await render(AlertRuleRow, {
       rule: {
         ...rule([]),
         hold: {
@@ -138,7 +138,7 @@ describe("AlertRuleRow hold", () => {
 
   it("states no hold for a rule that is not held", async () => {
     await page.viewport(1280, 900);
-    show([]);
+    await show([]);
 
     await expect.element(page.getByRole("button", { name: "Low", exact: true })).toBeVisible();
     expect(page.getByTestId("rule-hold").elements()).toHaveLength(0);
@@ -159,7 +159,7 @@ describe("AlertRuleRow stored repeat issue", () => {
 
   it("names the limits the engine serves", async () => {
     await page.viewport(1280, 900);
-    show(channels, {
+    await show(channels, {
       conditionIssues: issues,
       options: {
         minRenotifyIntervalMinutes: 3,
@@ -172,7 +172,7 @@ describe("AlertRuleRow stored repeat issue", () => {
 
   it("names no limit before the engine serves them, and does not call the value malformed", async () => {
     await page.viewport(1280, 900);
-    show(channels, { conditionIssues: issues });
+    await show(channels, { conditionIssues: issues });
 
     await expect
       .element(page.getByText(/The minutes between alerts are out of range\./))

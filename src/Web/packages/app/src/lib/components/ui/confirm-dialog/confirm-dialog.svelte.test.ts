@@ -9,7 +9,7 @@ const base = { open: true, title: "Delete this entry?", confirmLabel: "Delete" }
 describe("ConfirmDialog", () => {
   it("runs the confirm action", async () => {
     const onConfirm = vi.fn();
-    render(ConfirmDialog, { ...base, onConfirm });
+    await render(ConfirmDialog, { ...base, onConfirm });
 
     await page.getByRole("button", { name: "Delete" }).click();
 
@@ -18,7 +18,7 @@ describe("ConfirmDialog", () => {
 
   it("tells the owner the dialog closed when cancelled", async () => {
     const onOpenChange = vi.fn();
-    render(ConfirmDialog, { ...base, onOpenChange });
+    await render(ConfirmDialog, { ...base, onOpenChange });
 
     await page.getByRole("button", { name: "Cancel" }).click();
 
@@ -29,7 +29,7 @@ describe("ConfirmDialog", () => {
 
   it("leaves the dialog open when the action is confirmed", async () => {
     const onOpenChange = vi.fn();
-    render(ConfirmDialog, { ...base, onOpenChange, onConfirm: () => {} });
+    await render(ConfirmDialog, { ...base, onOpenChange, onConfirm: () => {} });
 
     await page.getByRole("button", { name: "Delete" }).click();
 
@@ -39,14 +39,14 @@ describe("ConfirmDialog", () => {
   });
 
   it("blocks the confirm button while the action is in flight", async () => {
-    render(ConfirmDialog, { ...base, busy: true });
+    await render(ConfirmDialog, { ...base, busy: true });
 
     await expect.element(page.getByRole("button", { name: "Delete" })).toBeDisabled();
   });
 
   it("still cancels while the action is in flight", async () => {
     const onOpenChange = vi.fn();
-    render(ConfirmDialog, { ...base, busy: true, onOpenChange });
+    await render(ConfirmDialog, { ...base, busy: true, onOpenChange });
 
     await page.getByRole("button", { name: "Cancel" }).click();
 
@@ -57,7 +57,7 @@ describe("ConfirmDialog", () => {
   });
 
   it("dresses a destructive confirm in the destructive button variant", async () => {
-    render(ConfirmDialog, { ...base, destructive: true });
+    await render(ConfirmDialog, { ...base, destructive: true });
 
     const classes = page.getByRole("button", { name: "Delete" }).element().className.split(/\s+/);
 
@@ -69,7 +69,7 @@ describe("ConfirmDialog", () => {
   });
 
   it("leaves a non-destructive confirm on the default variant", async () => {
-    render(ConfirmDialog, base);
+    await render(ConfirmDialog, base);
 
     const classes = page.getByRole("button", { name: "Delete" }).element().className;
 

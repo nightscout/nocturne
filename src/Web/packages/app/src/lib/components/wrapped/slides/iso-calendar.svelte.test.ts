@@ -54,7 +54,7 @@ describe("the calendar skyline", () => {
     window.addEventListener("error", onError);
     window.addEventListener("unhandledrejection", onRejection);
     const phases: number[] = [];
-    render(IsoCalendarBox, {
+    await render(IsoCalendarBox, {
       days,
       onphase: (phase: number) => phases.push(phase),
     });
@@ -74,7 +74,7 @@ describe("the calendar skyline", () => {
   it("stands at full height at once when motion is reduced", async () => {
     motion.reduced = true;
     const phases: number[] = [];
-    render(IsoCalendarBox, {
+    await render(IsoCalendarBox, {
       days,
       onphase: (phase: number) => phases.push(phase),
     });

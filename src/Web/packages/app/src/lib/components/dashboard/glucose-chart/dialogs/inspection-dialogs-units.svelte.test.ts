@@ -47,7 +47,7 @@ beforeEach(() => {
 
 describe("inspection dialogs in the chart's units", () => {
   it("shows a glucose reading and its delta in the units given, not the viewer's", async () => {
-    render(GlucoseInspectionDialog, {
+    await render(GlucoseInspectionDialog, {
       ...shared,
       glucoseUnits: "mmol",
       glucoseValue: 120,
@@ -64,7 +64,7 @@ describe("inspection dialogs in the chart's units", () => {
   });
 
   it("shows the loop decision's glucose in the units given, not the viewer's", async () => {
-    render(DeliveryInspectionDialog, {
+    await render(DeliveryInspectionDialog, {
       ...shared,
       glucoseUnits: "mmol",
       basalRate: 0.8,
@@ -81,7 +81,7 @@ describe("inspection dialogs in the chart's units", () => {
   });
 
   it("shows the treatment's glucose and the bolus calculator's input in the units given", async () => {
-    render(TreatmentInspectionDialog, {
+    await render(TreatmentInspectionDialog, {
       ...shared,
       glucoseUnits: "mmol",
       bolusInsulin: 2,
@@ -97,7 +97,7 @@ describe("inspection dialogs in the chart's units", () => {
   });
 
   it("falls back to the viewer's units when given none", async () => {
-    render(TreatmentInspectionDialog, {
+    await render(TreatmentInspectionDialog, {
       ...shared,
       bolusInsulin: 2,
       glucoseValue: 150,
@@ -111,7 +111,7 @@ describe("inspection dialogs in the chart's units", () => {
 
 describe("treatment inspection dialog meal period", () => {
   it("words a meal period in sentence case when no food name was logged", async () => {
-    render(TreatmentInspectionDialog, {
+    await render(TreatmentInspectionDialog, {
       ...shared,
       carbGrams: 40,
       carbMealPeriod: MealPeriod.LateNight,
@@ -125,7 +125,7 @@ describe("treatment inspection dialog meal period", () => {
   });
 
   it("shows the food name in place of the meal period", async () => {
-    render(TreatmentInspectionDialog, {
+    await render(TreatmentInspectionDialog, {
       ...shared,
       carbGrams: 40,
       carbLabel: "Porridge",

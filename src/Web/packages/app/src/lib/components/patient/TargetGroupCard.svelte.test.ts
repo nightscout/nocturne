@@ -58,7 +58,7 @@ vi.mock("#lib/api/generated/profiles.generated.remote.js", async () => {
 
 import TargetGroupCard from "./TargetGroupCard.svelte";
 
-function renderCard() {
+async function renderCard() {
   return render(TargetGroupCard);
 }
 
@@ -74,7 +74,7 @@ describe("TargetGroupCard", () => {
   });
 
   it("offers the groups the API gives, marks the one in force and states each group's goals", async () => {
-    renderCard();
+    await renderCard();
 
     for (const name of [
       "Type 1 or type 2, adult",
@@ -88,29 +88,29 @@ describe("TargetGroupCard", () => {
       .toBeChecked();
     await expect
       .element(page.getByTestId(`target-group-${DiabetesPopulation.Elderly}`))
-      .toHaveTextContent(/more than 50% of the time in range, less than 1% below it/);
+      .toMatchTextContent(/more than 50% of the time in range, less than 1% below it/);
     await expect
       .element(page.getByTestId(`target-group-${DiabetesPopulation.Pregnancy}`))
-      .toHaveTextContent(/No goal for the time in range/);
+      .toMatchTextContent(/No goal for the time in range/);
   });
 
   it("makes no offer on load, whatever group is in force", async () => {
     group = DiabetesPopulation.PregnancyType1;
-    renderCard();
+    await renderCard();
 
     await expect.element(page.getByRole("radio", { name: /Pregnancy, type 1/ })).toBeChecked();
     expect(suggestion().elements()).toHaveLength(0);
   });
 
   it("after a pick offers the group's consensus range and writes it to the default profile only on the click", async () => {
-    renderCard();
+    await renderCard();
 
     await page.getByRole("radio", { name: /Pregnancy, type 1/ }).click();
 
     await expect.poll(() => set_args).toEqual([{ group: DiabetesPopulation.PregnancyType1 }]);
     await expect.element(suggestion()).toBeVisible();
-    await expect.element(suggestion()).toHaveTextContent(/63/);
-    await expect.element(suggestion()).toHaveTextContent(/default profile, “Weekend”/);
+    await expect.element(suggestion()).toMatchTextContent(/63/);
+    await expect.element(suggestion()).toMatchTextContent(/default profile, “Weekend”/);
     expect(range_writes).toEqual([]);
 
     await page.getByRole("button", { name: "Use the consensus range" }).click();
@@ -129,7 +129,7 @@ describe("TargetGroupCard", () => {
 
   it("says why the range cannot change when another app manages the default profile", async () => {
     therapy_settings = [{ profileName: "Weekend", isDefault: true, isExternallyManaged: true }];
-    renderCard();
+    await renderCard();
 
     await page.getByRole("radio", { name: /Pregnancy, type 1/ }).click();
 
@@ -141,11 +141,11 @@ describe("TargetGroupCard", () => {
 
   it("offers no write when there is no profile to write to", async () => {
     therapy_settings = [];
-    renderCard();
+    await renderCard();
 
     await page.getByRole("radio", { name: /Pregnancy, type 1/ }).click();
 
-    await expect.element(suggestion()).toHaveTextContent(/63/);
+    await expect.element(suggestion()).toMatchTextContent(/63/);
     await expect.element(page.getByText(/You have no profile/)).toBeVisible();
     expect(page.getByRole("button", { name: "Use the consensus range" }).elements()).toHaveLength(
       0
@@ -154,7 +154,7 @@ describe("TargetGroupCard", () => {
 
   it("states a failed save and makes no offer", async () => {
     set_impl = () => Promise.reject(new Error("no"));
-    renderCard();
+    await renderCard();
 
     await page.getByRole("radio", { name: /Older or high risk/ }).click();
 

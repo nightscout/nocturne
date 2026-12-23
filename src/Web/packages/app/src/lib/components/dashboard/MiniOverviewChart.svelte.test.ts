@@ -36,25 +36,34 @@ const draw = (data: ReturnType<typeof reading>[], areaMode: "off" | "full") =>
 
 describe("MiniOverviewChart line and area", () => {
   it("splits the line at a reading that starts a run", async () => {
-    const { container } = draw([reading(0), reading(5), reading(60, true), reading(65)], "off");
+    const { container } = await draw(
+      [reading(0), reading(5), reading(60, true), reading(65)],
+      "off"
+    );
 
     await expect.poll(() => moveCommands(container)).toEqual([2]);
   });
 
   it("splits the area and its line at the same reading", async () => {
-    const { container } = draw([reading(0), reading(5), reading(60, true), reading(65)], "full");
+    const { container } = await draw(
+      [reading(0), reading(5), reading(60, true), reading(65)],
+      "full"
+    );
 
     await expect.poll(() => moveCommands(container)).toEqual([2, 2]);
   });
 
   it("draws a run of one reading as a point, and no point for a run the line draws", async () => {
-    const { container } = draw([reading(0), reading(5), reading(60, true)], "off");
+    const { container } = await draw([reading(0), reading(5), reading(60, true)], "off");
 
     await expect.poll(() => container.querySelectorAll("circle").length).toBe(1);
   });
 
   it("draws no point when every run has a line", async () => {
-    const { container } = draw([reading(0), reading(5), reading(60, true), reading(65)], "off");
+    const { container } = await draw(
+      [reading(0), reading(5), reading(60, true), reading(65)],
+      "off"
+    );
 
     await expect.poll(() => moveCommands(container)).toEqual([2]);
     expect(container.querySelectorAll("circle")).toHaveLength(0);

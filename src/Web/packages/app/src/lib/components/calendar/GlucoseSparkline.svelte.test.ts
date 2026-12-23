@@ -29,7 +29,7 @@ async function veryLowBoundaryOffset(
   thresholds?: ChartThresholdsDto,
   ceiling?: number | null
 ): Promise<number> {
-  const { container } = render(Harness, { entries, thresholds, ceiling });
+  const { container } = await render(Harness, { entries, thresholds, ceiling });
   await expect.poll(() => container.querySelectorAll("linearGradient").length).toBeGreaterThan(0);
   const stops = container.querySelector("linearGradient")!.querySelectorAll("stop");
   const veryLowStop = [...stops].find(
@@ -54,7 +54,7 @@ describe("GlucoseSparkline day domain", () => {
     readings: Array<{ mills: number; mgdl: number }>,
     day: { startMills: number; endMills: number }
   ) {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       entries: readings,
       day,
     });
@@ -98,7 +98,7 @@ describe("GlucoseSparkline thresholds", () => {
   });
 
   it("draws a trace with no therapy state in the store", async () => {
-    const { container } = render(Harness, { entries });
+    const { container } = await render(Harness, { entries });
 
     await expect.poll(() => container.querySelector("svg path.lc-area-line")).not.toBeNull();
   });
@@ -113,7 +113,7 @@ describe("GlucoseSparkline thresholds", () => {
   });
 
   it("rises above the very-high cut for a reading above it", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       entries: [...entries, { mills: dayStartMills + 5 * 3_600_000, mgdl: 400 }],
     });
     await expect.poll(() => container.querySelectorAll("linearGradient").length).toBeGreaterThan(0);
@@ -148,7 +148,7 @@ describe("GlucoseSparkline thresholds", () => {
   });
 
   it("draws no curve when its parent shares no ceiling", async () => {
-    const { container } = render(Harness, { entries, ceiling: null });
+    const { container } = await render(Harness, { entries, ceiling: null });
 
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(container.querySelector("path.lc-area-line")).toBeNull();
@@ -165,7 +165,7 @@ describe("GlucoseSparkline thresholds", () => {
 
 describe("GlucoseSparkline range band", () => {
   it("shades the range from the low to the high threshold behind the trace", async () => {
-    const { container } = render(Harness, {
+    const { container } = await render(Harness, {
       entries,
       thresholds: {
         veryLow: 54,
@@ -189,7 +189,7 @@ describe("GlucoseSparkline range band", () => {
   });
 
   it("shades nothing unless asked", async () => {
-    const { container } = render(Harness, { entries });
+    const { container } = await render(Harness, { entries });
 
     await expect.poll(() => container.querySelectorAll("linearGradient").length).toBeGreaterThan(0);
     expect(container.querySelector('[data-testid="sparkline-range-band"]')).toBeNull();

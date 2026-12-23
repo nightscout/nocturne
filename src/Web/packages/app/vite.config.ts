@@ -8,7 +8,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { setupBridge } from "@nocturne/bridge";
 import { createRequire } from "node:module";
 import { dirname } from "node:path";
-import { KIT_CSP } from "./src/lib/server/content-security-policy";
+import { KIT_CSP } from "./src/lib/server/content-security-policy.ts";
 import manifest from "./package.json" with { type: "json" };
 
 // @resend/chat-sdk-adapter (via @nocturne/bot) renders email cards with React

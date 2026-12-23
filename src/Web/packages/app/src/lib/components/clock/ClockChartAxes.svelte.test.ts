@@ -54,7 +54,7 @@ function chartWindow(withTracker = false) {
   });
 }
 
-function renderChart(chartConfig: ClockChartConfig, withTracker = false) {
+async function renderChart(chartConfig: ClockChartConfig, withTracker = false) {
   const source = {
     data: null,
     chart: chartWindow(withTracker),
@@ -95,14 +95,14 @@ function timeAxisTexts(): string[] {
 
 describe("ClockChart axis labels", () => {
   it("prints no axis, tick or track text when it is the background, and still draws the readings", async () => {
-    renderChart({ asBackground: true });
+    await renderChart({ asBackground: true });
 
     await plotted();
     expect(labelTexts()).toEqual([]);
   });
 
   it("prints the glucose axis, the time axis and the track names when it has its own row", async () => {
-    renderChart({ asBackground: false });
+    await renderChart({ asBackground: false });
 
     await plotted();
     const texts = labelTexts();
@@ -125,7 +125,7 @@ describe("ClockChart axis labels", () => {
     }
 
     it("draws the tracker mark but prints no expiry time when it is the background", async () => {
-      renderChart({ ...withTrackers, asBackground: true }, true);
+      await renderChart({ ...withTrackers, asBackground: true }, true);
 
       await plotted();
       await markDrawn();
@@ -133,7 +133,7 @@ describe("ClockChart axis labels", () => {
     });
 
     it("prints the expiry time beside the tracker mark when it has its own row", async () => {
-      renderChart({ ...withTrackers, asBackground: false }, true);
+      await renderChart({ ...withTrackers, asBackground: false }, true);
 
       await plotted();
       await markDrawn();

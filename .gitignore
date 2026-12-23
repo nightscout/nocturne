@@ -22,6 +22,8 @@ coveragereport/
 TestResults/
 # vitest --coverage output (src/Web/packages/*/coverage)
 src/Web/packages/*/coverage/
+# vitest failure attachments
+.vitest/
 .claude/settings.local.json
 .cursor
 .data

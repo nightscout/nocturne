@@ -64,7 +64,7 @@ describe("TeamStaffSection", () => {
   });
 
   it("offers an invite from the empty state", async () => {
-    render(TeamStaffSection, props({ staff: [] }));
+    await render(TeamStaffSection, props({ staff: [] }));
 
     await expect
       .element(page.getByRole("heading", { name: "This team has no staff" }))
@@ -74,7 +74,7 @@ describe("TeamStaffSection", () => {
   });
 
   it("shows each staff member's narrowing, reach and groups", async () => {
-    render(
+    await render(
       TeamStaffSection,
       props({
         staff: [staffMember({ narrowing: { roleCeilingSlug: "viewer", limitTo24Hours: true } })],
@@ -87,11 +87,11 @@ describe("TeamStaffSection", () => {
     await expect.element(page.getByText(/Waits for approval at 1 site\./)).toBeVisible();
     await expect
       .element(page.getByRole("list", { name: "Groups of Jo" }))
-      .toHaveTextContent("Cabin 4");
+      .toMatchTextContent("Cabin 4");
   });
 
   it("says a staff member in no group sees no one when the team narrows to groups", async () => {
-    render(
+    await render(
       TeamStaffSection,
       props({ narrowsToGroups: true, staff: [staffMember({ inNoGroup: true })] })
     );
@@ -102,14 +102,14 @@ describe("TeamStaffSection", () => {
   });
 
   it("marks a staff member whose access ended", async () => {
-    render(TeamStaffSection, props({ staff: [staffMember({ hasEnded: true })] }));
+    await render(TeamStaffSection, props({ staff: [staffMember({ hasEnded: true })] }));
 
     await expect.element(page.getByText("Access ended", { exact: true })).toBeVisible();
     expect(page.getByText(/Approved at/).elements()).toHaveLength(0);
   });
 
   it("edits a staff member in place and saves the narrowing", async () => {
-    render(TeamStaffSection, props());
+    await render(TeamStaffSection, props());
 
     await page.getByRole("button", { name: "Edit Jo" }).click();
     const form = page.getByRole("form", { name: "Change the access of Jo" });
@@ -130,22 +130,22 @@ describe("TeamStaffSection", () => {
 
   it("keeps the form open with the reason when saving fails", async () => {
     mocks.updateStaff.mockRejectedValue({ status: 500, body: {} });
-    render(TeamStaffSection, props());
+    await render(TeamStaffSection, props());
 
     await page.getByRole("button", { name: "Edit Jo" }).click();
     await page.getByRole("button", { name: "Save" }).click();
 
     await expect
       .element(page.getByRole("alert"))
-      .toHaveTextContent("Could not save the change. Try again.");
+      .toMatchTextContent("Could not save the change. Try again.");
     await expect.element(page.getByRole("form", { name: "Change the access of Jo" })).toBeVisible();
   });
 
   it("removes a staff member only after the confirmation", async () => {
-    render(TeamStaffSection, props());
+    await render(TeamStaffSection, props());
 
     await page.getByRole("button", { name: "Remove Jo" }).click();
-    await expect.element(dialog()).toHaveTextContent("Remove Jo from Clinic?");
+    await expect.element(dialog()).toMatchTextContent("Remove Jo from Clinic?");
     expect(mocks.removeStaff).not.toHaveBeenCalled();
     await dialog().getByRole("button", { name: "Remove staff member" }).click();
 
@@ -158,7 +158,7 @@ describe("TeamStaffSection", () => {
     const many = Array.from({ length: 11 }, (_, i) =>
       staffMember({ subjectId: `s${i}`, displayName: i === 0 ? "Robin" : `Member ${i}` })
     );
-    render(TeamStaffSection, props({ staff: many }));
+    await render(TeamStaffSection, props({ staff: many }));
 
     await page.getByLabelText("Search staff").fill("rob");
 
@@ -173,7 +173,7 @@ describe("TeamManagersSection", () => {
   });
 
   it("marks the caller and offers to remove only the others", async () => {
-    render(TeamManagersSection, {
+    await render(TeamManagersSection, {
       teamId,
       teamName: "Clinic",
       managers: [
@@ -195,7 +195,7 @@ describe("TeamManagersSection", () => {
   });
 
   it("lists only names, with no actions, for a member who is not a manager", async () => {
-    render(TeamManagersSection, {
+    await render(TeamManagersSection, {
       teamId,
       teamName: "Clinic",
       managerNames: ["Alex", "Kim"],
@@ -213,11 +213,11 @@ describe("StaffReachLine", () => {
   });
 
   it("states the reach and changes it after saying what is lost", async () => {
-    render(StaffReachLine, { teamId, staffReach: "every_person", accessesOutsideGroups: 3 });
+    await render(StaffReachLine, { teamId, staffReach: "every_person", accessesOutsideGroups: 3 });
 
     await expect
       .element(page.getByTestId("staff-reach"))
-      .toHaveTextContent("Staff see every person the team follows.");
+      .toMatchTextContent("Staff see every person the team follows.");
     await page.getByRole("button", { name: "Change" }).click();
 
     const save = page.getByRole("button", { name: "Change setting" });
@@ -242,7 +242,7 @@ describe("StaffReachLine", () => {
   });
 
   it("says no one loses access when nothing is outside the groups", async () => {
-    render(StaffReachLine, { teamId, staffReach: "every_person", accessesOutsideGroups: 0 });
+    await render(StaffReachLine, { teamId, staffReach: "every_person", accessesOutsideGroups: 0 });
 
     await page.getByRole("button", { name: "Change" }).click();
     await page.getByText("Staff see only the people in their groups", { exact: true }).click();
@@ -254,7 +254,7 @@ describe("StaffReachLine", () => {
 
   it("keeps the dialog open with the reason when the change fails", async () => {
     mocks.setStaffReach.mockRejectedValue({ status: 500, body: {} });
-    render(StaffReachLine, { teamId, staffReach: "their_groups", accessesOutsideGroups: 0 });
+    await render(StaffReachLine, { teamId, staffReach: "their_groups", accessesOutsideGroups: 0 });
 
     await page.getByRole("button", { name: "Change" }).click();
     await page.getByText("Staff see every person the team follows", { exact: true }).click();
@@ -262,6 +262,6 @@ describe("StaffReachLine", () => {
 
     await expect
       .element(page.getByRole("alert"))
-      .toHaveTextContent("Could not change the setting. Try again.");
+      .toMatchTextContent("Could not change the setting. Try again.");
   });
 });

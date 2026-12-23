@@ -40,7 +40,9 @@ const plotArea = () => page.getByTestId("glucose-plot").element();
 describe("GlucoseChartCard deferred drawing", () => {
   it("leaves the plot undrawn while drawing is deferred, and draws it once that ends", async () => {
     let setDeferred!: (deferred: boolean) => void;
-    render(Harness, { props: { initiallyDeferred: true, onready: (set) => (setDeferred = set) } });
+    await render(Harness, {
+      props: { initiallyDeferred: true, onready: (set) => (setDeferred = set) },
+    });
 
     await expect.element(page.getByTestId("glucose-plot")).toBeInTheDocument();
     // Long enough for a frame and a task, which is all a release would wait.
@@ -53,7 +55,7 @@ describe("GlucoseChartCard deferred drawing", () => {
   });
 
   it("draws the plot straight away when nothing defers it", async () => {
-    render(Harness, { props: { initiallyDeferred: false, onready: () => {} } });
+    await render(Harness, { props: { initiallyDeferred: false, onready: () => {} } });
 
     await expect.element(page.getByTestId("glucose-plot")).toBeInTheDocument();
     expect(plotArea().childElementCount).toBeGreaterThan(0);
@@ -72,7 +74,7 @@ describe("GlucoseChartCard deferred drawing", () => {
       await page.viewport(width, 900);
       const reportStatus = holdStatus();
       let setDeferred!: (deferred: boolean) => void;
-      render(Harness, {
+      await render(Harness, {
         props: {
           initiallyDeferred: true,
           showPredictions: true,
@@ -98,23 +100,23 @@ describe("GlucoseChartCard deferred drawing", () => {
   describe("the prediction controls' line on a narrow card", () => {
     const controlsSlot = () => page.getByTestId("prediction-controls").element();
 
-    function renderNarrow() {
+    async function renderNarrow() {
       const reportStatus = holdStatus();
-      render(Harness, {
+      await render(Harness, {
         props: { initiallyDeferred: false, showPredictions: true, narrow: true, onready: () => {} },
       });
       return reportStatus;
     }
 
     it("is reserved while the prediction status is pending", async () => {
-      renderNarrow();
+      await renderNarrow();
 
       await expect.element(page.getByText("Blood glucose")).toBeVisible();
       expect(controlsSlot().getBoundingClientRect().height).toBe(32);
     });
 
     it("collapses once the status says predictions are unavailable", async () => {
-      const reportStatus = renderNarrow();
+      const reportStatus = await renderNarrow();
       await expect.element(page.getByText("Blood glucose")).toBeVisible();
 
       reportStatus({ available: false });
@@ -123,7 +125,7 @@ describe("GlucoseChartCard deferred drawing", () => {
     });
 
     it("stays reserved once the status says predictions are available", async () => {
-      const reportStatus = renderNarrow();
+      const reportStatus = await renderNarrow();
       await expect.element(page.getByText("Blood glucose")).toBeVisible();
 
       reportStatus({ available: true });

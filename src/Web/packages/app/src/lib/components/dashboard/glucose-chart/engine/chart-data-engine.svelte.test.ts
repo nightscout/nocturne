@@ -79,7 +79,7 @@ const entries = [reading(10, 110), reading(120, 120), reading(6 * 60, 130), read
 
 async function glucoseOf(options: ChartDataEngineOptions) {
   let engine!: ChartDataView;
-  render(Harness, {
+  await render(Harness, {
     props: {
       entries,
       options,
@@ -121,7 +121,7 @@ describe("chart data engine — realtime merge window", () => {
     const to = Date.now() - 1 * HOUR;
 
     let engine!: ChartDataView;
-    render(Harness, {
+    await render(Harness, {
       props: {
         entries: [
           { _id: "before", type: "sgv", mills: from - 1, sgv: 60 },
@@ -150,13 +150,13 @@ describe("chart data engine — realtime glucose source", () => {
     glucoseSource: "realtime",
   };
 
-  function mountSidebar(
+  async function mountSidebar(
     options: ChartDataEngineOptions = sidebar,
     onstore?: (store: RealtimeStore) => void
   ) {
     let engine!: ChartDataView;
     vi.mocked(getChartData).mockClear();
-    render(Harness, {
+    await render(Harness, {
       props: {
         entries,
         options,
@@ -168,7 +168,7 @@ describe("chart data engine — realtime glucose source", () => {
   }
 
   it("draws the display window from the store's readings without asking the server", async () => {
-    const engine = mountSidebar();
+    const engine = await mountSidebar();
     await new Promise((r) => setTimeout(r, 50));
 
     expect(getChartData).not.toHaveBeenCalled();
@@ -176,8 +176,8 @@ describe("chart data engine — realtime glucose source", () => {
     expect(engine.glucoseData.map((p) => p.sgv).sort((a, b) => a - b)).toEqual([110, 120]);
   });
 
-  it("uses the fixed band with no target until the store has the therapy state's thresholds", () => {
-    const engine = mountSidebar();
+  it("uses the fixed band with no target until the store has the therapy state's thresholds", async () => {
+    const engine = await mountSidebar();
 
     expect(engine.thresholds).toMatchObject({
       veryLow: 54,
@@ -189,8 +189,8 @@ describe("chart data engine — realtime glucose source", () => {
     });
   });
 
-  it("takes the thresholds the store holds, colouring points by them", () => {
-    const engine = mountSidebar(sidebar, (s) => {
+  it("takes the thresholds the store holds, colouring points by them", async () => {
+    const engine = await mountSidebar(sidebar, (s) => {
       s.chartThresholds = {
         veryLow: 54,
         low: 70,
@@ -207,9 +207,9 @@ describe("chart data engine — realtime glucose source", () => {
     expect(colourOf(120)).toBe("var(--glucose-high)");
   });
 
-  it("sizes the axis to the readings in its window with no therapy state, rising and falling with them", () => {
+  it("sizes the axis to the readings in its window with no therapy state, rising and falling with them", async () => {
     let store!: RealtimeStore;
-    const engine = mountSidebar(sidebar, (s) => {
+    const engine = await mountSidebar(sidebar, (s) => {
       store = s;
     });
 
@@ -228,7 +228,7 @@ describe("chart data engine — realtime glucose source", () => {
 
   it("makes no remote call at all", async () => {
     vi.mocked(getPredictionStatus).mockClear();
-    mountSidebar();
+    await mountSidebar();
     await new Promise((r) => setTimeout(r, 50));
 
     expect(getChartData).not.toHaveBeenCalled();
@@ -237,7 +237,7 @@ describe("chart data engine — realtime glucose source", () => {
 
   it("checks prediction status when predictions are enabled", async () => {
     vi.mocked(getPredictionStatus).mockClear();
-    mountSidebar({ focusHours: 3 });
+    await mountSidebar({ focusHours: 3 });
 
     await vi.waitFor(() => expect(getPredictionStatus).toHaveBeenCalledTimes(1));
   });
@@ -246,7 +246,7 @@ describe("chart data engine — realtime glucose source", () => {
     vi.useFakeTimers();
     try {
       let store!: RealtimeStore;
-      mountSidebar(
+      await mountSidebar(
         {
           ...sidebar,
           initialChartData: transformChartData({
@@ -272,7 +272,7 @@ describe("chart data engine — realtime glucose source", () => {
   });
 
   it("still asks the server by default", async () => {
-    mountSidebar({ focusHours: 3, enablePredictions: false });
+    await mountSidebar({ focusHours: 3, enablePredictions: false });
 
     await vi.waitFor(() => expect(getChartData).toHaveBeenCalledTimes(1));
   });
@@ -288,7 +288,7 @@ describe("chart data engine — predictions", () => {
     vi.mocked(getPredictionStatus).mockImplementation((() => pendingQuery()) as never);
     vi.mocked(getPredictions).mockClear();
 
-    render(Harness, {
+    await render(Harness, {
       props: {
         entries: [],
         options: {
@@ -318,7 +318,7 @@ describe("chart data engine — predictions", () => {
 
       let engine!: ChartDataView;
       let store!: RealtimeStore;
-      render(Harness, {
+      await render(Harness, {
         props: {
           entries: [],
           options: { focusHours: 3, initialChartData: withReading(6) },
@@ -363,7 +363,7 @@ describe("chart data engine — refused fetch", () => {
     vi.mocked(getChartData).mockReturnValueOnce(remoteQueryError(refused) as never);
 
     let engine!: ChartDataView;
-    render(Harness, {
+    await render(Harness, {
       props: {
         entries: [],
         options: { focusHours: 3, enablePredictions: false },
@@ -386,7 +386,7 @@ describe("chart data engine — refused fetch", () => {
     vi.mocked(getChartData).mockReturnValueOnce(remoteQueryError(refused) as never);
 
     let engine!: ChartDataView;
-    render(Harness, {
+    await render(Harness, {
       props: {
         entries: [],
         options: { focusHours: 3, enablePredictions: false },
@@ -401,10 +401,10 @@ describe("chart data engine — refused fetch", () => {
 });
 
 describe("chart data engine: whether its data is loaded", () => {
-  it("is not until the store has read its readings, for a chart drawn from the store", () => {
+  it("is not until the store has read its readings, for a chart drawn from the store", async () => {
     let engine!: ChartDataView;
     let store!: RealtimeStore;
-    render(Harness, {
+    await render(Harness, {
       props: {
         entries: [],
         options: { enablePredictions: false, dataWindow: "display", glucoseSource: "realtime" },
@@ -422,7 +422,7 @@ describe("chart data engine: whether its data is loaded", () => {
     vi.mocked(getChartData).mockReturnValueOnce(pendingQuery() as never);
     let engine!: ChartDataView;
     let store!: RealtimeStore;
-    render(Harness, {
+    await render(Harness, {
       props: {
         entries,
         options: { focusHours: 3, enablePredictions: false },
@@ -472,7 +472,7 @@ describe("chart data engine — SSR data refresh", () => {
     vi.mocked(getChartData).mockImplementation((() => remoteQuery(() => boluslike(1))) as never);
     let engine!: ChartDataView;
     let store!: Store;
-    render(Harness, {
+    await render(Harness, {
       props: {
         entries: [],
         options,
@@ -789,7 +789,7 @@ describe("chart data engine — fetch range", () => {
     let store!: { now: number };
     const bucket = Math.floor(Date.now() / (5 * MINUTE)) * 5 * MINUTE;
     vi.mocked(getChartData).mockClear();
-    render(Harness, {
+    await render(Harness, {
       props: {
         entries: [],
         options: { enablePredictions: false, focusHours: 3 },

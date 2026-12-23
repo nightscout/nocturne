@@ -106,7 +106,7 @@ describe("CriticalAlertTakeover", () => {
   it("covers the app for a critical alert and plays the urgent sound", async () => {
     activeAlerts = [excursion("a")];
 
-    render(CriticalAlertTakeover);
+    await render(CriticalAlertTakeover);
 
     await expect.element(page.getByRole("alertdialog")).toBeVisible();
     await expect.element(page.getByRole("heading", { name: "Rule a" })).toBeVisible();
@@ -118,7 +118,7 @@ describe("CriticalAlertTakeover", () => {
 
   it("plays its sound again from the beginning when it comes back after the in-app alarm that silenced it is dismissed", async () => {
     activeAlerts = [excursion("a")];
-    render(CriticalAlertTakeover);
+    await render(CriticalAlertTakeover);
     await expect.element(page.getByRole("alertdialog")).toBeVisible();
 
     takeoverAlarm().comeBack();
@@ -131,7 +131,7 @@ describe("CriticalAlertTakeover", () => {
 
   it("lowers its alarm when it goes, so an in-app alarm it silenced can come back", async () => {
     activeAlerts = [excursion("a")];
-    render(CriticalAlertTakeover);
+    await render(CriticalAlertTakeover);
     await expect.element(page.getByRole("alertdialog")).toBeVisible();
 
     activeAlerts = [];
@@ -142,14 +142,14 @@ describe("CriticalAlertTakeover", () => {
 
   it("shows a less urgent in-app alarm as a banner in its dialog, with no sound", async () => {
     activeAlerts = [excursion("a")];
-    render(CriticalAlertTakeover);
+    await render(CriticalAlertTakeover);
     await expect.element(page.getByRole("alertdialog")).toBeVisible();
 
     await alarmState.trigger({ level: "warn", title: "High" });
 
     await expect
       .element(page.getByRole("alertdialog").getByRole("status"))
-      .toHaveTextContent("Other alarm: High");
+      .toMatchTextContent("Other alarm: High");
     await expect.element(page.getByRole("button", { name: "Acknowledge" })).toBeVisible();
     expect(alarmState.getActiveAlarm()).toBeNull();
     expect(calls.sounds).toEqual([null]);
@@ -166,7 +166,7 @@ describe("CriticalAlertTakeover", () => {
       excursion("i", { severity: AlertRuleSeverity.Info }),
     ];
 
-    render(CriticalAlertTakeover);
+    await render(CriticalAlertTakeover);
 
     await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
     expect(calls.sounds).toEqual([]);
@@ -180,7 +180,7 @@ describe("CriticalAlertTakeover", () => {
       excursion("silent", { silencedAt: new Date().toISOString() }),
     ];
 
-    render(CriticalAlertTakeover);
+    await render(CriticalAlertTakeover);
 
     await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
   });
@@ -188,7 +188,7 @@ describe("CriticalAlertTakeover", () => {
   it("acknowledges the alert shown", async () => {
     activeAlerts = [excursion("a")];
 
-    render(CriticalAlertTakeover);
+    await render(CriticalAlertTakeover);
     await page.getByRole("button", { name: "Acknowledge" }).click();
 
     expect(calls.acks).toEqual([{ excursionId: "a", request: {} }]);
@@ -197,7 +197,7 @@ describe("CriticalAlertTakeover", () => {
   it("labels the press Mute for me when the server says it mutes for the caller only", async () => {
     activeAlerts = [excursion("a", { acknowledgesForEveryone: false })];
 
-    render(CriticalAlertTakeover);
+    await render(CriticalAlertTakeover);
 
     await expect.element(page.getByRole("button", { name: "Mute for me" })).toBeVisible();
     expect(page.getByRole("button", { name: "Acknowledge" }).elements()).toHaveLength(0);
@@ -207,7 +207,7 @@ describe("CriticalAlertTakeover", () => {
     pageState.data = { hasAccount: true, effectivePermissions: ["alerts.read"] };
     activeAlerts = [excursion("a", { acknowledgesForEveryone: true })];
 
-    render(CriticalAlertTakeover);
+    await render(CriticalAlertTakeover);
 
     await expect.element(page.getByRole("button", { name: "Acknowledge" })).toBeVisible();
   });
@@ -215,7 +215,7 @@ describe("CriticalAlertTakeover", () => {
   it("snoozes the excursion's instance", async () => {
     activeAlerts = [excursion("a")];
 
-    render(CriticalAlertTakeover);
+    await render(CriticalAlertTakeover);
     await page.getByRole("button", { name: "Snooze for 30 minutes" }).click();
 
     expect(calls.snoozes).toEqual([{ instanceId: "inst-a", request: { minutes: 30 } }]);
@@ -225,7 +225,7 @@ describe("CriticalAlertTakeover", () => {
     pageState.data = { hasAccount: false, effectivePermissions: ["alerts.read"] };
     activeAlerts = [excursion("g")];
 
-    render(CriticalAlertTakeover);
+    await render(CriticalAlertTakeover);
     await page.getByRole("button", { name: "Seen" }).click();
 
     expect(calls.seen).toEqual(["g"]);
@@ -236,7 +236,7 @@ describe("CriticalAlertTakeover", () => {
   it("goes, and stops the sound, when the server closes the alert", async () => {
     activeAlerts = [excursion("a")];
 
-    render(CriticalAlertTakeover);
+    await render(CriticalAlertTakeover);
     await expect.element(page.getByRole("alertdialog")).toBeVisible();
 
     activeAlerts = [];
@@ -250,7 +250,7 @@ describe("CriticalAlertTakeover", () => {
     calls.dropped = true;
     activeAlerts = [excursion("a")];
 
-    render(CriticalAlertTakeover);
+    await render(CriticalAlertTakeover);
     await expect.element(page.getByRole("alertdialog")).toBeVisible();
 
     activeAlerts = [];
@@ -263,7 +263,7 @@ describe("CriticalAlertTakeover", () => {
   it("plays the sound once for each alert, not on each poll", async () => {
     activeAlerts = [excursion("a")];
 
-    render(CriticalAlertTakeover);
+    await render(CriticalAlertTakeover);
     await expect.element(page.getByRole("alertdialog")).toBeVisible();
 
     activeAlerts = [excursion("a")];
@@ -275,7 +275,7 @@ describe("CriticalAlertTakeover", () => {
   it("names how many other critical alerts wait behind the one shown", async () => {
     activeAlerts = [excursion("a"), excursion("b"), excursion("c")];
 
-    render(CriticalAlertTakeover);
+    await render(CriticalAlertTakeover);
 
     await expect.element(page.getByText("2 more critical alerts")).toBeVisible();
   });
@@ -286,7 +286,7 @@ describe("CriticalAlertTakeover", () => {
     document.body.append(behind);
     activeAlerts = [excursion("a")];
 
-    render(CriticalAlertTakeover);
+    await render(CriticalAlertTakeover);
 
     await expect.element(page.getByRole("heading", { name: "Rule a" })).toHaveFocus();
     await userEvent.keyboard("{Enter}");
@@ -307,7 +307,7 @@ describe("CriticalAlertTakeover", () => {
   it("moves focus back to the heading when a new alert replaces the one shown", async () => {
     activeAlerts = [excursion("a")];
 
-    render(CriticalAlertTakeover);
+    await render(CriticalAlertTakeover);
     await userEvent.tab();
     await expect.element(page.getByRole("button", { name: "Acknowledge" })).toHaveFocus();
 
@@ -320,7 +320,7 @@ describe("CriticalAlertTakeover", () => {
   it("stays up when Escape is pressed", async () => {
     activeAlerts = [excursion("a")];
 
-    render(CriticalAlertTakeover);
+    await render(CriticalAlertTakeover);
     await expect.element(page.getByRole("alertdialog")).toBeVisible();
 
     await userEvent.keyboard("{Escape}");

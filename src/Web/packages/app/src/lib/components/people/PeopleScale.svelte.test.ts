@@ -546,7 +546,7 @@ describe.each(RATES)("a 300-person roster at %ix CPU", (rate) => {
         [NO_SORT]: answerOf(people),
         [JSON.stringify([null, found.slug])]: answerOf([found]),
       };
-      render(PeoplePage);
+      await render(PeoplePage);
       await expect.poll(() => rows().length, { timeout: 60_000 }).toBe(PEOPLE);
       typeSearch(found.slug!);
       await expect.poll(() => slugsShown(), { timeout: 30_000 }).toEqual([found.slug]);
@@ -575,7 +575,7 @@ describe.each(RATES)("a 300-person roster at %ix CPU", (rate) => {
         [NO_SORT]: answerOf(before),
         [JSON.stringify([null, "other"])]: answerOf(after),
       };
-      render(PeoplePage);
+      await render(PeoplePage);
       await expect.poll(() => rows().length, { timeout: 60_000 }).toBe(before.length);
       await cdp().send("Emulation.setCPUThrottlingRate", { rate });
 
@@ -597,7 +597,7 @@ describe("a poll answer for a 300-person roster", () => {
   it("changes only the rows of the people whose data changed", { timeout: 120_000 }, async () => {
     const people = crowd(PEOPLE);
     overviews = { [NO_SORT]: answerOf(people) };
-    render(PeoplePage);
+    await render(PeoplePage);
     await expect.poll(() => rows().length, { timeout: 60_000 }).toBe(PEOPLE);
     await pointerOffTheRoster();
     await rosterQuiet();

@@ -26,13 +26,13 @@ const draw = (glucoseData: ReturnType<typeof reading>[]) =>
 
 describe("GlucoseResponseChart line", () => {
   it("draws one segment through readings with no run start", async () => {
-    const { container } = draw([reading(0), reading(5), reading(10), reading(15)]);
+    const { container } = await draw([reading(0), reading(5), reading(10), reading(15)]);
 
     await expect.poll(() => moveCommands(container)).toEqual([1]);
   });
 
   it("splits the line at a reading that starts a run", async () => {
-    const { container } = draw([reading(0), reading(5), reading(60, true), reading(65)]);
+    const { container } = await draw([reading(0), reading(5), reading(60, true), reading(65)]);
 
     await expect.poll(() => moveCommands(container)).toEqual([2]);
   });
@@ -70,13 +70,13 @@ describe("GlucoseResponseChart axis", () => {
     });
 
   it("holds a forecast above the readings, on the axis every glucose chart shares", async () => {
-    const { container } = drawWith(forecastTo(480));
+    const { container } = await drawWith(forecastTo(480));
 
     await expect.poll(() => Math.max(...ticks(container))).toBe(500);
   });
 
   it("ends at the shared floor when the readings and forecast stay below it", async () => {
-    const { container } = drawWith(forecastTo(150));
+    const { container } = await drawWith(forecastTo(150));
 
     await expect.poll(() => Math.max(...ticks(container))).toBe(250);
   });

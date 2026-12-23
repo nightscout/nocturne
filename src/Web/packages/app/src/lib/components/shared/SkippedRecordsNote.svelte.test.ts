@@ -5,7 +5,7 @@ import SkippedRecordsNote from "./SkippedRecordsNote.svelte";
 
 describe("SkippedRecordsNote", () => {
   it("writes one deleted, unsupported and refused record in the singular", async () => {
-    render(SkippedRecordsNote, { deleted: 1, unsupported: 1, refused: 1 });
+    await render(SkippedRecordsNote, { deleted: 1, unsupported: 1, refused: 1 });
 
     await expect
       .element(page.getByText("1 record was not added again because you had deleted it."))
@@ -23,7 +23,7 @@ describe("SkippedRecordsNote", () => {
   });
 
   it("writes several records in the plural", async () => {
-    render(SkippedRecordsNote, { deleted: 2, unsupported: 3, refused: 12 });
+    await render(SkippedRecordsNote, { deleted: 2, unsupported: 3, refused: 12 });
 
     await expect
       .element(page.getByText("2 records were not added again because you had deleted them."))
@@ -41,7 +41,7 @@ describe("SkippedRecordsNote", () => {
   });
 
   it("writes one dose with no insulin and no carbs in the singular, and several in the plural", async () => {
-    const { rerender } = render(SkippedRecordsNote, { emptyDoses: 1 });
+    const { rerender } = await render(SkippedRecordsNote, { emptyDoses: 1 });
 
     await expect
       .element(page.getByText("1 dose was not added because it has no insulin and no carbs."))
@@ -54,7 +54,7 @@ describe("SkippedRecordsNote", () => {
   });
 
   it("writes one dose whose insulin was not taken in the singular, and several in the plural", async () => {
-    const { rerender } = render(SkippedRecordsNote, { dosesNotTaken: 1 });
+    const { rerender } = await render(SkippedRecordsNote, { dosesNotTaken: 1 });
 
     await expect
       .element(
@@ -75,7 +75,7 @@ describe("SkippedRecordsNote", () => {
   });
 
   it("writes one record held by another source in the singular", async () => {
-    render(SkippedRecordsNote, { heldByAnotherSource: 1 });
+    await render(SkippedRecordsNote, { heldByAnotherSource: 1 });
 
     await expect
       .element(
@@ -87,7 +87,7 @@ describe("SkippedRecordsNote", () => {
   });
 
   it("writes several records held by another source in the plural", async () => {
-    render(SkippedRecordsNote, { heldByAnotherSource: 2 });
+    await render(SkippedRecordsNote, { heldByAnotherSource: 2 });
 
     await expect
       .element(
@@ -99,7 +99,7 @@ describe("SkippedRecordsNote", () => {
   });
 
   it("writes nothing about another source when no record is held", async () => {
-    render(SkippedRecordsNote, { deleted: 1, heldByAnotherSource: 0 });
+    await render(SkippedRecordsNote, { deleted: 1, heldByAnotherSource: 0 });
 
     await expect.element(page.getByText(/had deleted it/)).toBeVisible();
     await expect.element(page.getByText(/another source/)).not.toBeInTheDocument();

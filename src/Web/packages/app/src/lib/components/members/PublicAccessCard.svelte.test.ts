@@ -122,7 +122,7 @@ describe("PublicAccessCard", () => {
   });
 
   it("settles on the off state after turning public access off", async () => {
-    render(PublicAccessCard);
+    await render(PublicAccessCard);
 
     await expect.element(browser.getByTestId("public-access-window")).toBeVisible();
 
@@ -138,7 +138,7 @@ describe("PublicAccessCard", () => {
   });
 
   it("names each category the link can share, with what it holds", async () => {
-    render(PublicAccessCard);
+    await render(PublicAccessCard);
 
     await expect.element(browser.getByLabelText("Blood glucose")).toBeVisible();
     await expect.element(browser.getByText("CGM readings and current value")).toBeVisible();
@@ -148,7 +148,7 @@ describe("PublicAccessCard", () => {
 
   it("lists the shared and the hidden categories with each name in its own casing", async () => {
     share = { ...enabledShare, scopes: ["glucose.read", "heartrate.read"] };
-    render(PublicAccessCard);
+    await render(PublicAccessCard);
 
     await expect
       .element(browser.getByText(/the last 24 hours: Blood glucose and Heart rate\./))
@@ -159,24 +159,24 @@ describe("PublicAccessCard", () => {
   });
 
   it("shows the link redacted until asked, and does not fetch it before then", async () => {
-    render(PublicAccessCard);
+    await render(PublicAccessCard);
 
     await expect
       .element(browser.getByTestId("public-access-url-redacted"))
-      .toHaveTextContent(REDACTED_URL);
+      .toMatchTextContent(REDACTED_URL);
     // The secret must not ride along on the read that renders the card.
     expect(revealShareLink).not.toHaveBeenCalled();
 
     await browser.getByTestId("public-access-reveal").click();
 
-    await expect.element(browser.getByTestId("public-access-url")).toHaveTextContent(PLAIN_URL);
+    await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(PLAIN_URL);
     expect(revealShareLink).toHaveBeenCalledTimes(1);
 
     await browser.getByTestId("public-access-reveal").click();
 
     await expect
       .element(browser.getByTestId("public-access-url-redacted"))
-      .toHaveTextContent(REDACTED_URL);
+      .toMatchTextContent(REDACTED_URL);
     // Hiding and showing again reuses what this visit already fetched.
     await browser.getByTestId("public-access-reveal").click();
     expect(revealShareLink).toHaveBeenCalledTimes(1);
@@ -194,7 +194,7 @@ describe("PublicAccessCard", () => {
       },
     });
 
-    render(PublicAccessCard);
+    await render(PublicAccessCard);
     await expect.element(browser.getByTestId("public-access-url-redacted")).toBeVisible();
 
     await browser.getByRole("button", { name: "Copy" }).click();
@@ -210,7 +210,7 @@ describe("PublicAccessCard", () => {
     // A changed instance key: the columns still show a ciphertext, so the card renders
     // the controls, and only the attempt can discover the copy no longer decrypts.
     revealResult = { ...enabledShare, url: null, canReveal: false };
-    render(PublicAccessCard);
+    await render(PublicAccessCard);
 
     await browser.getByTestId("public-access-reveal").click();
 
@@ -224,11 +224,11 @@ describe("PublicAccessCard", () => {
 
   it("offers no way to see a link the server cannot reproduce", async () => {
     share = { ...enabledShare, canReveal: false };
-    render(PublicAccessCard);
+    await render(PublicAccessCard);
 
     await expect
       .element(browser.getByTestId("public-access-url-redacted"))
-      .toHaveTextContent(REDACTED_URL);
+      .toMatchTextContent(REDACTED_URL);
     expect(document.querySelector('[data-testid="public-access-reveal"]')).toBeNull();
     // Normalised: the copy wraps across source lines, so the rendered text carries
     // the template's own newlines and indentation mid-sentence.
@@ -243,10 +243,10 @@ describe("PublicAccessCard", () => {
 
     it("disables every control that changes sharing, and says why with the date", async () => {
       share = { ...enabledShare, callerAccessEndsAt: accessEndInstant(lastDay) };
-      render(PublicAccessCard);
+      await render(PublicAccessCard);
 
       const line = browser.getByTestId("public-access-locked");
-      await expect.element(line).toHaveTextContent(reason());
+      await expect.element(line).toMatchTextContent(reason());
 
       await expect.element(browser.getByTestId("public-access-toggle")).toBeDisabled();
       await expect.element(browser.getByRole("button", { name: "Regenerate" })).toBeDisabled();
@@ -273,18 +273,18 @@ describe("PublicAccessCard", () => {
 
     it("still shows the link", async () => {
       share = { ...enabledShare, callerAccessEndsAt: accessEndInstant(lastDay) };
-      render(PublicAccessCard);
+      await render(PublicAccessCard);
 
       await expect.element(browser.getByTestId("public-access-locked")).toBeVisible();
       await browser.getByTestId("public-access-reveal").click();
 
-      await expect.element(browser.getByTestId("public-access-url")).toHaveTextContent(PLAIN_URL);
+      await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(PLAIN_URL);
       expect(revealShareLink).toHaveBeenCalledTimes(1);
     });
 
     it("disables the switch that turns sharing on when it is off", async () => {
       share = { ...disabledShare, callerAccessEndsAt: accessEndInstant(lastDay) };
-      render(PublicAccessCard);
+      await render(PublicAccessCard);
 
       await expect.element(browser.getByTestId("public-access-locked")).toBeVisible();
       await expect.element(browser.getByTestId("public-access-toggle")).toBeDisabled();
@@ -292,7 +292,7 @@ describe("PublicAccessCard", () => {
   });
 
   it("disables nothing and shows no reason for a caller whose access does not end", async () => {
-    render(PublicAccessCard);
+    await render(PublicAccessCard);
 
     await expect.element(browser.getByTestId("public-access-window")).toBeVisible();
 
@@ -307,7 +307,7 @@ describe("PublicAccessCard", () => {
 
   it("lets a caller who may not add a category only turn one off, and says why", async () => {
     share = { ...enabledShare, fullHistory: true, callerMayNotAddScopes: true };
-    render(PublicAccessCard);
+    await render(PublicAccessCard);
 
     await expect.element(browser.getByRole("switch", { name: "Blood glucose" })).toBeEnabled();
     await expect.element(browser.getByTestId("public-access-toggle")).toBeEnabled();
@@ -339,7 +339,7 @@ describe("PublicAccessCard", () => {
     it("keeps the main switch disabled while the read loads, and says nothing is off", async () => {
       share = answer;
       readState = "loading";
-      render(PublicAccessCard);
+      await render(PublicAccessCard);
 
       await expect.element(browser.getByText("Public access", { exact: true })).toBeVisible();
       await expect.element(browser.getByTestId("public-access-toggle")).toBeDisabled();
@@ -350,7 +350,7 @@ describe("PublicAccessCard", () => {
     it("states that the read failed, offers to try again, and keeps the switch disabled", async () => {
       share = answer;
       readState = "failed";
-      render(PublicAccessCard);
+      await render(PublicAccessCard);
 
       await expect
         .element(browser.getByText("The public access settings did not load."))

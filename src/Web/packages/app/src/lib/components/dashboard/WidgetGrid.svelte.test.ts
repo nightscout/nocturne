@@ -57,9 +57,11 @@ describe("WidgetGrid", () => {
     async (_name, widgets) => {
       for (const width of [1440, 375]) {
         await page.viewport(width, 900);
-        const { container, unmount } = render(WidgetGrid, { widgets });
+        // render() mounts before its first await, by which time the components may have loaded.
+        const rendering = render(WidgetGrid, { widgets });
         expect(page.getByText("Loading").elements()).toHaveLength(widgets.length);
-        const placeholderHeights = cellHeights(container);
+        const placeholderHeights = cellHeights(document.body);
+        const { container, unmount } = await rendering;
 
         // The first test in a cold run also waits on the widgets' first dynamic imports,
         // which outlast waitFor's 1 s default.
@@ -68,7 +70,7 @@ describe("WidgetGrid", () => {
         });
 
         expect(cellHeights(container)).toEqual(placeholderHeights);
-        unmount();
+        await unmount();
       }
     }
   );

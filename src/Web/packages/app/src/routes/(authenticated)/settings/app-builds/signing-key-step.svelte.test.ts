@@ -77,7 +77,7 @@ describe("SigningKeyStep", () => {
       })
       .mockResolvedValueOnce({});
     const onSaved = vi.fn();
-    render(SigningKeyStep, { ...PROPS, onSaved });
+    await render(SigningKeyStep, { ...PROPS, onSaved });
 
     await makeKeyAndDownload();
     await button("Save the key to GitHub").click();
@@ -99,7 +99,7 @@ describe("SigningKeyStep", () => {
       status: 400,
       body: { message: "input_invalid" },
     });
-    render(SigningKeyStep, PROPS);
+    await render(SigningKeyStep, PROPS);
 
     await makeKeyAndDownload();
     await button("Save the key to GitHub").click();
@@ -119,7 +119,7 @@ describe("SigningKeyStep", () => {
       await hold.opened;
       return actual(...args);
     });
-    render(SigningKeyStep, PROPS);
+    await render(SigningKeyStep, PROPS);
 
     await button("Import my key").click();
     await page
@@ -143,7 +143,7 @@ describe("SigningKeyStep", () => {
 
   it("prefills the alias of a PKCS12 file with one friendly name", async () => {
     const existing = await keystore.createKeystore("Existing#1");
-    render(SigningKeyStep, PROPS);
+    await render(SigningKeyStep, PROPS);
 
     await button("Import my key").click();
     await page
@@ -154,7 +154,7 @@ describe("SigningKeyStep", () => {
   });
 
   it("names the alias key0 in the caution for a new key", async () => {
-    render(SigningKeyStep, PROPS);
+    await render(SigningKeyStep, PROPS);
 
     await button("Make a new key").click();
     await page.getByLabelText("Password for the new key").fill(PASSWORD);
@@ -173,7 +173,7 @@ describe("SigningKeyStep", () => {
       if (result.ok) results.push(result.keystore);
       return result;
     });
-    const screen = render(SigningKeyStep, PROPS);
+    const screen = await render(SigningKeyStep, PROPS);
 
     async function check() {
       await button("Import my key").click();
@@ -205,7 +205,7 @@ describe("SigningKeyStep", () => {
       await hold.opened;
       return late;
     });
-    const screen = render(SigningKeyStep, PROPS);
+    const screen = await render(SigningKeyStep, PROPS);
 
     await button("Make a new key").click();
     await page.getByLabelText("Password for the new key").fill(PASSWORD);
@@ -221,7 +221,7 @@ describe("SigningKeyStep", () => {
 
   it("clears the alias for each new file before it reads the file's names", async () => {
     const existing = await keystore.createKeystore("Existing#1");
-    render(SigningKeyStep, PROPS);
+    await render(SigningKeyStep, PROPS);
 
     await button("Import my key").click();
     await page
@@ -237,7 +237,7 @@ describe("SigningKeyStep", () => {
   });
 
   it("refuses a file over the size limit before it reads it", async () => {
-    render(SigningKeyStep, PROPS);
+    await render(SigningKeyStep, PROPS);
     const large = new Uint8Array(keystore.MAX_KEYSTORE_BYTES + 1);
     large[0] = 0x30;
     const file = new File([large], "large.p12");
@@ -267,7 +267,7 @@ describe("SigningKeyStep", () => {
       return actual(value, key);
     });
     const onSaved = vi.fn();
-    const screen = render(SigningKeyStep, { ...PROPS, onSaved });
+    const screen = await render(SigningKeyStep, { ...PROPS, onSaved });
 
     await makeKeyAndDownload();
     await button("Save the key to GitHub").click();
