@@ -171,6 +171,17 @@ public class UnevaluableRuleNoticePartsTests
     }
 
     [Fact]
+    public void A_notice_for_the_snooze_and_the_repeat_names_both_and_holds_once_only_the_snooze_is_broken()
+    {
+        var rule = BothParts() with { Renotify = RefusedPolicy };
+        var snoozeAndRepeat = UnevaluableRuleNotice.PartsVersionOf(rule, [SnoozeIssue, RepeatIssue]);
+
+        UnevaluableRuleNotice.PartsKindOf(snoozeAndRepeat).Should().Be(AlertPayloadKind.PartlyUnevaluable);
+        UnevaluableRuleNotice.PartsVersionCovers(snoozeAndRepeat, UnevaluableRuleNotice.PartsVersionOf(rule, [SnoozeIssue]))
+            .Should().BeTrue("the same snooze conditions, hashed to fewer digits, are still broken");
+    }
+
+    [Fact]
     public void The_partly_notice_of_an_urgent_rule_that_pierces_do_not_disturb_is_info_and_does_not()
     {
         var urgent = Rule() with { Severity = AlertRuleSeverity.Critical, AllowThroughDnd = true, ScopeClass = RuleScopeClass.Low };

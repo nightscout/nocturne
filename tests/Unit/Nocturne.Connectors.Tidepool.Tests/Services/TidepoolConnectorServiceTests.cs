@@ -50,6 +50,7 @@ public class TidepoolConnectorServiceTests
     [Theory]
     [InlineData(HttpStatusCode.Forbidden, ConnectorSyncReason.AccessRefused)]
     [InlineData(HttpStatusCode.NotFound, ConnectorSyncReason.FetchFailed)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, ConnectorSyncReason.SourceUnavailable)]
     public async Task SyncDataAsync_WhenOneOfTwoFetchesFails_NamesItsCause(
         HttpStatusCode status, ConnectorSyncReason expected)
     {
@@ -180,6 +181,113 @@ public class TidepoolConnectorServiceTests
         fixture.PublishedBoluses.Should().HaveCount(3);
         fixture.PublishedCarbIntakes.Should().ContainSingle()
             .Which.Carbs.Should().Be(40);
+    }
+
+    /// <summary>
+    /// The time is the UTC <c>time</c>, never the sensor's own wall clock in <c>deviceTime</c>,
+    /// and Tidepool sends no trend.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_StoresASensorReadingAtItsUtcTime()
+    {
+        var store = new StoringConnectorPublisher();
+        var handler = new TidepoolFakeHandler
+        {
+            BgJson = """
+                [{ "id": "g1", "type": "cbg", "time": "2026-03-01T08:00:00Z", "deviceTime": "2026-03-01T03:00:00",
+                   "units": "mg/dL", "value": 120 }]
+                """,
+        };
+        var fixture = new ServiceFixture(handler, publisher: store);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        store.Stored.Values.OfType<SensorGlucose>().Should().ContainSingle().Which.Should().Match<SensorGlucose>(sg =>
+            sg.Mgdl == 120 && sg.Direction == null && sg.Timestamp == new DateTime(2026, 3, 1, 8, 0, 0, DateTimeKind.Utc));
+        handler.DataQueries.Should().ContainSingle().Which.Should().Contain("type=cbg,smbg");
+    }
+
+    /// <summary>The dose is what was delivered, both parts of it, and never the amount that was programmed.</summary>
+    [Theory]
+    [InlineData("""{ "subType": "normal", "normal": 1.5 }""", 1.5, BolusType.Normal, null)]
+    [InlineData("""{ "subType": "square", "extended": 3, "duration": 5400000 }""", 3, BolusType.Square, 90)]
+    [InlineData("""{ "subType": "dual/square", "normal": 2, "extended": 3, "duration": 5400000 }""", 5, BolusType.Dual, 90)]
+    [InlineData(
+        """{ "subType": "dual/square", "normal": 2, "extended": 0, "expectedExtended": 3, "duration": 0, "expectedDuration": 5400000 }""",
+        2, BolusType.Dual, 0)]
+    public async Task SyncDataAsync_ReadsADeliveredBolus(string dose, double insulin, BolusType type, int? minutes)
+    {
+        var handler = new TidepoolFakeHandler
+        {
+            BolusJson = $$"""[{ "id": "b1", "time": "2026-03-01T08:00:00Z", {{dose.TrimStart('{')}}]""",
+        };
+        var fixture = new ServiceFixture(handler, withPublisher: true);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Boluses] }, fixture.Config, CancellationToken.None);
+
+        var bolus = fixture.PublishedBoluses.Should().ContainSingle().Subject;
+        bolus.Insulin.Should().Be(insulin);
+        bolus.BolusType.Should().Be(type);
+        bolus.Duration.Should().Be(minutes);
+        bolus.Timestamp.Should().Be(new DateTime(2026, 3, 1, 8, 0, 0, DateTimeKind.Utc));
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_ADoseOrFoodWithNoAmount_IsNotStored()
+    {
+        var handler = new TidepoolFakeHandler
+        {
+            BolusJson = """[{ "id": "b1", "time": "2026-03-01T08:00:00Z", "subType": "normal", "normal": 0, "expectedNormal": 2 }]""",
+            FoodJson = """
+                [
+                  { "id": "f1", "time": "2026-03-01T08:00:00Z", "nutrition": { "carbohydrate": { "net": 0, "units": "grams" } } },
+                  { "id": "f2", "time": "2026-03-01T08:30:00Z" },
+                  { "id": "f3", "time": "2026-03-01T09:00:00Z", "nutrition": { "carbohydrate": { "net": 40, "units": "grams" } } }
+                ]
+                """,
+        };
+        var fixture = new ServiceFixture(handler, withPublisher: true);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Boluses, SyncDataType.CarbIntake] },
+            fixture.Config, CancellationToken.None);
+
+        fixture.PublishedBoluses.Should().BeEmpty();
+        fixture.PublishedCarbIntakes.Should().ContainSingle().Which.Should().Match<CarbIntake>(c =>
+            c.Carbs == 40 && c.Timestamp == new DateTime(2026, 3, 1, 9, 0, 0, DateTimeKind.Utc));
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_ARange_AsksForEveryTypeBetweenItsTwoEnds()
+    {
+        var handler = new TidepoolFakeHandler();
+        var fixture = new ServiceFixture(handler, withPublisher: true);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest
+            {
+                From = new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc),
+                To = new DateTime(2026, 2, 3, 0, 0, 0, DateTimeKind.Utc),
+            },
+            fixture.Config, CancellationToken.None);
+
+        handler.DataQueries.Should().HaveCount(3).And.OnlyContain(q =>
+            q.Contains("startDate=2026-02-01T00:00:00.0000000Z") && q.Contains("endDate=2026-02-03T00:00:00.0000000Z"));
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_GlucoseStaysUnavailable_FailsTheRunAfterEveryAttempt()
+    {
+        var handler = new TidepoolFakeHandler { DataStatus = HttpStatusCode.ServiceUnavailable };
+        var fixture = new ServiceFixture(handler);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        handler.DataCalls.Should().Be(3);
     }
 
     [Fact]
@@ -768,7 +876,8 @@ public class TidepoolConnectorServiceTests
             TidepoolConnectorConfiguration? config = null,
             TimeProvider? clock = null,
             IRetryDelayStrategy? retryDelayStrategy = null,
-            InMemoryConnectorStateStore? state = null)
+            InMemoryConnectorStateStore? state = null,
+            IConnectorPublisher? publisher = null)
         {
             Config = config ?? new TidepoolConnectorConfiguration
             {
@@ -790,7 +899,6 @@ public class TidepoolConnectorServiceTests
                 Mock.Of<IRetryDelayStrategy>(),
                 clock ?? TimeProvider.System);
 
-            IConnectorPublisher? publisher = null;
             if (withPublisher)
             {
                 Treatments
@@ -860,6 +968,7 @@ public class TidepoolConnectorServiceTests
         /// <summary>The queries answered 404 whatever their type.</summary>
         internal Func<string, bool> Refuses { get; init; } = _ => false;
 
+        internal string BgJson { get; init; } = "[]";
         internal string BolusJson { get; init; } = "[]";
         internal string FoodJson { get; init; } = "[]";
 
@@ -905,7 +1014,7 @@ public class TidepoolConnectorServiceTests
                 if (isFood)
                     return Task.FromResult(Json(FoodJson));
 
-                return Task.FromResult(Json("[]"));
+                return Task.FromResult(Json(BgJson));
             }
 
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));

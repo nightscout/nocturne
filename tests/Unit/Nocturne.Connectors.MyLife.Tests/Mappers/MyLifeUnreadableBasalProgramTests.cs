@@ -91,6 +91,24 @@ public class MyLifeUnreadableBasalProgramTests
         Rates(Map([Readout(1, "Day", Program("Day", "x"))], Stored(0, "Day", 0.8)).Last, "Day").Should().Equal(0.8);
 
     [Fact]
+    public void AStoredVersionWithASegmentOfZeroStaysInUse() =>
+        Rates(Map([Readout(1, "Day", Program("Day", "x"))], Stored(0, "Day", 0, 0.8)).Last, "Day").Should().Equal(0, 0.8);
+
+    [Fact]
+    public void AStoredVersionWithANegativeRateIsNotTakenUpAgain()
+    {
+        var (last, unreadable) = Map([Readout(1, "Day", Program("Day", "x"))], Stored(0, "Day", 0.8, -0.5));
+
+        Rates(last, "Day").Should().BeEmpty();
+        unreadable.Should().Equal(new UnreadableBasalProgram("Day", false));
+    }
+
+    [Fact]
+    public void TheNewestReadoutIsFoundByItsTimeAndNotByItsPlace() =>
+        Map([Readout(1, "Day", Program("Day", "x")), Readout(0, "Day", Program("Day", "0.8"))])
+            .Unreadable.Should().Equal(new UnreadableBasalProgram("Day", true));
+
+    [Fact]
     public void AVersionStoredUnderTheSameReadoutStaysInUse() =>
         Rates(Map([Readout(1, "Day", Program("Day", "0.5", "x"))], Stored(1, "Day", 0.8, 0.9)).Last, "Day")
             .Should().Equal(0.8, 0.9);
