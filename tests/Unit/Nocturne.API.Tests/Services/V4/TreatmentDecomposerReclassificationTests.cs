@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Nocturne.API.Tests.TestDoubles;
 using Castle.DynamicProxy;
 using Microsoft.EntityFrameworkCore;
@@ -1413,6 +1414,138 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
 
         (await StoredCarbsAsync()).Should().Equal(("new-carbs", 45));
         (await _context.Notes.AsNoTracking().SingleAsync()).LegacyId.Should().Be("retyped");
+    }
+
+    /// <summary>
+    /// The pages of one import, each stored by a decomposer of its own with what the pages before it noted, in the
+    /// form a checkpoint keeps it.
+    /// </summary>
+    private async Task ImportPagesAsync(params Treatment[][] pages)
+    {
+        var stored = "[]";
+        foreach (var page in pages)
+        {
+            var rows = new ImportedRows(JsonSerializer.Deserialize<List<ImportedRow>>(stored));
+            using (NightscoutImport.Begin(rows))
+                await Decomposer().DecomposeBatchAsync(page, WriteOrigin.Backfill);
+            stored = JsonSerializer.Serialize(rows.Notes);
+        }
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task A_pull_of_the_retyped_treatment_alone_leaves_the_record_another_page_of_the_import_wrote_onto_its_row(
+        bool retypedFirst, bool pageBetween)
+    {
+        await ImportAsync(Carbs("retyped", "aaps", "sync-1"));
+        var row = await _context.CarbIntakes.AsNoTracking().Select(c => c.Id).SingleAsync();
+        Treatment[] retyped = [RetypedNote("retyped")];
+        Treatment[] other = [Carbs("new-carbs", "aaps", "sync-1", grams: 45)];
+        Treatment[][] between = pageBetween ? [[Carbs("unrelated", "aaps", "sync-2", grams: 5)]] : [];
+        await ImportPagesAsync(retypedFirst ? [retyped, .. between, other] : [other, .. between, retyped]);
+
+        (await DeletedRowsAsync()).Should().Be(0);
+        using (NightscoutPull.Begin())
+            await Decomposer().DecomposeBatchAsync([RetypedNote("retyped")], WriteOrigin.Live);
+
+        (await StoredCarbsAsync()).Should().Contain(("new-carbs", 45)).And.NotContain(c => c.LegacyId == "retyped");
+        (await _context.CarbIntakes.AsNoTracking().SingleAsync(c => c.LegacyId == "new-carbs")).Id.Should().Be(row);
+        var note = await _context.Notes.AsNoTracking().SingleAsync();
+        note.LegacyId.Should().Be("retyped");
+        (await _context.CarbIntakes.AsNoTracking().AnyAsync(c => c.CorrelationId == note.CorrelationId))
+            .Should().BeFalse("the two are different records");
+    }
+
+    [Fact]
+    public async Task Two_imports_share_nothing_they_noted()
+    {
+        await ImportAsync(Carbs("retyped", "aaps", "sync-1"));
+
+        await ImportAsync(Carbs("new-carbs", "aaps", "sync-1", grams: 45));
+        await ImportAsync(RetypedNote("retyped"));
+
+        (await StoredCarbsAsync()).Should().Equal(("retyped", 45));
+    }
+
+    [Fact]
+    public async Task An_import_keeps_the_row_of_a_treatment_it_reads_with_its_part_again()
+    {
+        await ImportAsync(Carbs("retyped", "aaps", "sync-1"));
+
+        await ImportPagesAsync(
+            [RetypedNote("retyped")],
+            [Carbs("retyped", "aaps", "sync-1", grams: 40)],
+            [Carbs("new-carbs", "aaps", "sync-1", grams: 45)]);
+
+        (await StoredCarbsAsync()).Should().Equal(("retyped", 45));
+    }
+
+    [Fact]
+    public async Task An_import_keeps_the_row_a_retyped_treatment_wrote_again_after_another_record_did()
+    {
+        await ImportAsync(Carbs("retyped", "aaps", "sync-1"));
+
+        await ImportPagesAsync(
+            [Carbs("new-carbs", "aaps", "sync-1", grams: 45)],
+            [Carbs("retyped", "aaps", "sync-1", grams: 40)],
+            [RetypedNote("retyped")]);
+
+        (await StoredCarbsAsync()).Should().Equal(("retyped", 40));
+    }
+
+    /// <summary>The two halves of a meal share a group, and each writes its own row.</summary>
+    [Fact]
+    public async Task An_import_does_not_hand_the_bolus_of_a_retyped_meal_to_the_treatment_of_its_carbs()
+    {
+        await SeedKeyedApartMealAsync("meal-keyed", "meal-keyed-carbs");
+
+        await ImportPagesAsync(
+            [InsulinAlone("meal-keyed"), Carbs("meal-keyed-carbs", "loop")],
+            [RetypedNote("meal-keyed")]);
+
+        _context.ChangeTracker.Clear();
+        (await _context.Boluses.AsNoTracking().SingleAsync()).LegacyId.Should().Be("meal-keyed");
+        (await _context.CarbIntakes.AsNoTracking().SingleAsync()).LegacyId.Should().Be("meal-keyed-carbs");
+    }
+
+    /// <summary>The re-typed treatment's note must not take the sync key of its row, which the other record's note holds.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_record_with_a_note_keeps_both_when_another_page_of_the_import_retypes_the_treatment_of_its_row(
+        bool retypedFirst)
+    {
+        await ImportAsync(Carbs("retyped", "aaps", "sync-1"));
+        var withNote = Carbs("new-carbs", "aaps", "sync-1", grams: 45);
+        withNote.Notes = "lunch";
+        Treatment[] retyped = [RetypedNote("retyped")];
+        Treatment[] other = [withNote];
+
+        await ImportPagesAsync(retypedFirst ? [retyped, other] : [other, retyped]);
+
+        (await StoredCarbsAsync()).Should().Equal(("new-carbs", 45));
+        if (!retypedFirst)
+        {
+            (await _context.Notes.AsNoTracking().Select(n => n.LegacyId + ":" + n.Text).ToListAsync())
+                .Should().BeEquivalentTo(["retyped:re-typed", "new-carbs:lunch"]);
+        }
+    }
+
+    /// <summary>The last record written onto the row is the one it holds.</summary>
+    [Fact]
+    public async Task A_row_two_pages_wrote_with_other_records_goes_to_the_later_one()
+    {
+        await ImportAsync(Carbs("retyped", "aaps", "sync-1"));
+
+        await ImportPagesAsync(
+            [Carbs("first", "aaps", "sync-1", grams: 45)],
+            [Carbs("second", "aaps", "sync-1", grams: 50)],
+            [RetypedNote("retyped")]);
+
+        (await StoredCarbsAsync()).Should().Equal(("second", 50));
     }
 
     [Fact]

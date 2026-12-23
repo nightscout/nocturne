@@ -329,7 +329,7 @@ public class IobCalculator(
             return FromTempBasalsCore([], time, cutoff, null, null, (_, _) => 0);
         }
 
-        var scheduled = await ScheduledAsync(pieces[0].StartMills, cutoff, ct);
+        var scheduled = await ScheduledAsync(ScheduledBasal.ReadStart(pieces, pieces[0].StartMills), cutoff, ct);
         var dia = await therapySettings.GetDIAAsync(time, null, ct);
         var sens = await sensitivity.FindSensitivityAsync(time, null, ct);
 

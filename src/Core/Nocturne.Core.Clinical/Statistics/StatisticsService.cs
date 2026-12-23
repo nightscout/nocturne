@@ -2370,11 +2370,14 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         return local.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     }
 
+    /// <summary>What tells the stream of one temp basal record from another's; see <see cref="ClipOverlappingTempBasals"/>.</summary>
+    internal static string TempBasalStreamKey(TempBasal temp) => temp.DeviceId?.ToString() ?? temp.Device ?? string.Empty;
+
     /// <summary>
     /// How far after an open temp basal another stream may stamp its copy of that same temp: two
     /// loop cycles. See <see cref="ClipOverlappingTempBasals"/>.
     /// </summary>
-    private static readonly TimeSpan MirrorSkewTolerance = TimeSpan.FromMinutes(10);
+    internal static readonly TimeSpan MirrorSkewTolerance = TimeSpan.FromMinutes(10);
 
     /// <summary>
     /// Where to start reading temp basals for a window starting at <paramref name="windowStart"/>:
@@ -2589,7 +2592,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         IEnumerable<TempBasal> tempBasals, PumpSuspensions suspensions, long untilMills)
     {
         var streams = tempBasals
-            .GroupBy(tb => tb.DeviceId?.ToString() ?? tb.Device ?? string.Empty)
+            .GroupBy(TempBasalStreamKey)
             .Select(g => (g.Key, Temps: g.OrderBy(tb => tb.StartMills).ThenBy(tb => tb.EndMills != tb.StartMills).ToList()))
             .OrderByDescending(s => s.Temps.Any(IsLoopTemp))
             .ThenByDescending(s => s.Temps.Any(IsAidUploaderTemp))
