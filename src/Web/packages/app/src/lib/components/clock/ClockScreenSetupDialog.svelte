@@ -151,7 +151,7 @@
               The screen shows this clock with live data.
             {/if}
             {#if showsAlerts}
-              It also shows the alerts that fire.
+              It also shows each active alert.
             {:else}
               It does not show alerts.
             {/if}

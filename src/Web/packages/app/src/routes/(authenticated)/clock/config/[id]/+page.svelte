@@ -251,6 +251,7 @@
     }
     selectedElementId = internalElement._id;
     addMenuOpen = null;
+    void focusElement(internalElement._id);
   }
 
   const ARROW_MOVES: Partial<Record<string, MoveDirection>> = {

@@ -68,6 +68,10 @@ if (dev) {
   process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
 }
 
+/** Shown for an error thrown before the request has a language. */
+// @wc-ignore
+const UNEXPECTED_ERROR = "Nocturne could not do this. Try again.";
+
 /** Auth handler - extracts session from cookies and validates with API */
 const authHandle: Handle = async ({ event, resolve }) => {
   // Initialize auth state as unauthenticated
@@ -526,7 +530,7 @@ export const handleError: HandleServerError = async ({ kind, error, event }) => 
   if (kind === "framework") return { message: error.message, errorId };
 
   // Extract meaningful error message
-  let message = unexpectedError();
+  let message: string | undefined;
   let details: string | undefined;
 
   if (error instanceof Error) {
@@ -548,8 +552,9 @@ export const handleError: HandleServerError = async ({ kind, error, event }) => 
     message = error;
   }
 
+  // Outside the `locale` handle there is no catalogue, and every text is then empty.
   return {
-    message,
+    message: message ?? (unexpectedError() || UNEXPECTED_ERROR),
     details,
     errorId,
   };

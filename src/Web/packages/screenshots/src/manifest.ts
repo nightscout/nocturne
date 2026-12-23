@@ -990,7 +990,7 @@ export const definitions: ScreenshotDefinition[] = [
 		route: '/clock',
 		scenario: 'patient',
 		arrange: aSecondClockFace,
-		alt: 'The Clock page, listing the clocks saved on this instance: one called Bedside Clock and one called Kitchen display. Each is a card with a small live copy of the face on top, then the date it was last changed and buttons to edit it or open it full screen. A New Clock button sits in the page header.',
+		alt: 'The Clock page, listing the clocks saved on this instance: one called Bedside Clock and one called Kitchen display. Each is a card with a small live copy of the face on top, then the date it was last changed and buttons to edit it or open it full screen. A New clock button sits in the page header.',
 	},
 	{
 		id: 'clock-example',

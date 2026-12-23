@@ -41,17 +41,19 @@ public sealed record ClockScreenHeartbeat(
 public class ClockScreenStatus
 {
     /// <summary>
-    /// The least time between two heartbeats one screen writes in the same state, so an open screen
-    /// writes about once a minute rather than on every poll.
+    /// The least time between two heartbeats one screen writes in the same state. Under
+    /// <see cref="WriteFloor"/> only the first of several screens that poll together is written, so it
+    /// must then stay quiet long enough for the next polls to record the others. Just under two
+    /// minutes, so a page that polls each 30 or 60 seconds writes at two.
     /// </summary>
-    public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromMinutes(1);
+    public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(110);
 
     /// <summary>
     /// How old a heartbeat may be for its screen to count as present. A hidden tab's timers are
-    /// throttled to about once a minute, and <see cref="HeartbeatInterval"/> can skip one more poll, so
-    /// an open screen's heartbeat can be close to two minutes old.
+    /// throttled to about once a minute, so its heartbeat can be close to three minutes old when
+    /// <see cref="HeartbeatInterval"/> just skipped one, or more when another screen wrote first.
     /// </summary>
-    public static readonly TimeSpan PresenceWindow = TimeSpan.FromMinutes(3);
+    public static readonly TimeSpan PresenceWindow = TimeSpan.FromMinutes(4);
 
     /// <summary>
     /// The least time between two writes to a face, whichever screens they are from. Anyone holding the
@@ -61,10 +63,10 @@ public class ClockScreenStatus
     public static readonly TimeSpan WriteFloor = TimeSpan.FromSeconds(10);
 
     /// <summary>
-    /// The most screens a face keeps, so a link holder cannot grow the row. Under
-    /// <see cref="WriteFloor"/> this many screens can each still write well within <see cref="PresenceWindow"/>.
+    /// The most screens a face keeps, so a link holder cannot grow the row. With more, too few of them
+    /// would get a write within <see cref="PresenceWindow"/> under <see cref="WriteFloor"/>.
     /// </summary>
-    public const int MaxScreens = 8;
+    public const int MaxScreens = 6;
 
     public ClockScreenState State { get; set; }
 

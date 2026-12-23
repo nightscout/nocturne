@@ -124,6 +124,9 @@ describe("clockBackgroundStyle", () => {
 describe("backgroundImageUrl", () => {
   it.each([
     "http://images.example/face.png",
+    "https:/images.example/face.png",
+    "https:images.example/face.png",
+    "https:///images.example/face.png",
     "https://name:word@images.example/face.png",
     "/face.png",
     "data:image/png;base64,AAAA",

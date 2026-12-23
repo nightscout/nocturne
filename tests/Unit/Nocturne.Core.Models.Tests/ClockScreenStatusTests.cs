@@ -77,10 +77,10 @@ public class ClockScreenStatusTests
 
     [Theory]
     [InlineData(30, true, true, false)]
-    [InlineData(60, true, true, false)]
-    [InlineData(61, true, true, true)]
+    [InlineData(110, true, true, false)]
+    [InlineData(111, true, true, true)]
     [InlineData(30, false, false, false)]
-    [InlineData(61, false, false, true)]
+    [InlineData(111, false, false, true)]
     [InlineData(9, true, false, false)]
     [InlineData(10, true, false, true)]
     [InlineData(9, false, true, false)]
@@ -153,6 +153,38 @@ public class ClockScreenStatusTests
     {
         ClockScreenStatus.Record(Ago(20), Full(visible: true), new ClockScreenHeartbeat(Phone, Now, false))
             .Should().BeNull();
+    }
+
+    /// <summary>
+    /// Screens that load together, as after a power cut, stay in step, so each round of polls falls
+    /// within one write floor and the same screen is always first.
+    /// </summary>
+    [Theory]
+    [InlineData(4, 0)]
+    [InlineData(1, 3)]
+    public void Screens_that_poll_in_step_are_all_counted_once_each_had_a_turn(int showing, int hidden)
+    {
+        var ids = Enumerable.Range(0, showing + hidden).Select(_ => Guid.NewGuid()).ToArray();
+        DateTime? seen = null;
+        IReadOnlyList<ClockScreenHeartbeat> screens = [];
+
+        for (var round = 0; round < 60; round++)
+        {
+            var start = Now + TimeSpan.FromSeconds(30 * round);
+            for (var i = 0; i < ids.Length; i++)
+            {
+                // The hidden ones come first, and poll each minute.
+                if (i < hidden && round % 2 == 1)
+                    continue;
+                var beat = new ClockScreenHeartbeat(ids[i], start + TimeSpan.FromSeconds(i), i >= hidden);
+                if (ClockScreenStatus.Record(seen, screens, beat) is { } kept)
+                    (seen, screens) = (beat.At, kept);
+            }
+
+            if (round >= 6)
+                ClockScreenStatus.At(seen, screens, start + TimeSpan.FromSeconds(29)).ScreensOn
+                    .Should().Be(showing, "round {0}", round);
+        }
     }
 
     [Fact]

@@ -364,6 +364,9 @@ public class ClockFaceConfigTests
     [InlineData("http://images.example/face.png", false)]
     [InlineData("https://name:word@images.example/face.png", false)]
     [InlineData("/face.png", false)]
+    [InlineData("https:/images.example/face.png", false)]
+    [InlineData("https:images.example/face.png", false)]
+    [InlineData("https:///images.example/face.png", false)]
     [InlineData("data:image/png;base64,AAAA", false)]
     [InlineData("javascript:alert(1)", false)]
     public void ForSave_ABackgroundImageIsAtAnHttpsAddress(string? address, bool saves)
