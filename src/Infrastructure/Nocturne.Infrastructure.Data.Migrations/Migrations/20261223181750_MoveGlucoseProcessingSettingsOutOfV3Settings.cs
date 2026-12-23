@@ -15,8 +15,9 @@ namespace Nocturne.Infrastructure.Data.Migrations
         /// </summary>
         /// <remarks>
         /// A value is stored as JSON, as a JSON string that holds it, or as bare text. The rules move as the list they
-        /// are, unchecked, since the reader leaves out one it cannot read. A preference that names no processing and
-        /// rules that are no list were read as unset and are not moved. FORCE ROW LEVEL SECURITY binds the migrator
+        /// are, unchecked, since the reader leaves out one it cannot read. A preference stored as the number of a
+        /// processing counted, so it moves as the name. One that names no processing and rules that are no list were
+        /// read as unset and are not moved, with a warning in the migration log. FORCE ROW LEVEL SECURITY binds the migrator
         /// too, hence the per-tenant GUC. The moved rows no longer match, so a second run moves only rows written since.
         /// </remarks>
         internal const string UpSql = $$"""
@@ -46,15 +47,21 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         END;
 
                         IF r.key = 'preferredGlucoseProcessing' THEN
-                            named := CASE lower(btrim(held, '"'))
+                            named := CASE lower(btrim(btrim(held, '"')))
                                 WHEN 'smoothed' THEN 'Smoothed'
+                                WHEN '0' THEN 'Smoothed'
                                 WHEN 'unsmoothed' THEN 'Unsmoothed'
+                                WHEN '1' THEN 'Unsmoothed'
                             END;
+                            IF named IS NULL AND held IS NOT NULL THEN
+                                RAISE WARNING 'The preferred glucose processing of tenant % names none and is not moved', t.id;
+                            END IF;
                         ELSE
                             BEGIN
                                 rules := held::jsonb;
                                 IF jsonb_typeof(rules) <> 'array' THEN
                                     rules := NULL;
+                                    RAISE WARNING 'The glucose processing rules of tenant % are no list and are not moved', t.id;
                                 END IF;
                             EXCEPTION
                                 WHEN data_exception THEN

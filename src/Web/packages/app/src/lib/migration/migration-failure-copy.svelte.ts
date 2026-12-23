@@ -103,6 +103,7 @@ type RunOutcome = {
   state?: MigrationJobState;
   hasFailures?: boolean;
   hasUnimportedCollections?: boolean;
+  collectionProgress?: Record<string, { failureCause?: MigrationFailureCause | undefined }>;
 };
 
 /**
@@ -112,6 +113,12 @@ type RunOutcome = {
 export function migrationRunNote(run: RunOutcome): string | null {
   switch (run.state) {
     case MigrationJobState.Failed:
+      if (
+        Object.values(run.collectionProgress ?? {}).some(
+          (c) => c.failureCause === MigrationFailureCause.StarterRemoved
+        )
+      )
+        return failureMessages[MigrationFailureCause.StarterRemoved];
       return "The import failed. Check the source details, then start it again.";
     case MigrationJobState.Interrupted:
       return "The import stopped because the server restarted. Start it again.";

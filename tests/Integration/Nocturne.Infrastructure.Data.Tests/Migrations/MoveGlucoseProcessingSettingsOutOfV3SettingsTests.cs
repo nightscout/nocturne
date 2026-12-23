@@ -27,6 +27,9 @@ public class MoveGlucoseProcessingSettingsOutOfV3SettingsFixture : IAsyncLifetim
             ["strings"] = ("\"Unsmoothed\"", JsonSerializer.Serialize(List)),
             ["list"] = (null, List),
             ["bare"] = ("smoothed", null),
+            ["number"] = ("1", null),
+            ["number-text"] = ("\"0\"", null),
+            ["padded"] = ("\" unsmoothed \"", null),
             ["unreadable"] = ("\"5\"", "\"not a list\""),
             ["not-json"] = ("{", "[{"),
             ["object"] = ("{}", "{\"match\":\"xDrip\"}"),
@@ -127,6 +130,9 @@ public class MoveGlucoseProcessingSettingsOutOfV3SettingsTests(MoveGlucoseProces
     [InlineData("strings", "Unsmoothed", true)]
     [InlineData("list", null, true)]
     [InlineData("bare", "Smoothed", false)]
+    [InlineData("number", "Unsmoothed", false)]
+    [InlineData("number-text", "Smoothed", false)]
+    [InlineData("padded", "Unsmoothed", false)]
     public void Each_form_a_setting_was_stored_in_is_moved(string tenant, string? preference, bool rules)
     {
         var moved = fixture.Moved[tenant];

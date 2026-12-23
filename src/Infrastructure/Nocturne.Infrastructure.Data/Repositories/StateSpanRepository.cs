@@ -898,9 +898,20 @@ public class StateSpanRepository : IStateSpanRepository
                 governingByOriginalId[stateSpan.OriginalId!] = entity;
         }
 
-        async Task<int> SaveAsync(CancellationToken token) => hidden.Count == 0
-            ? await db.SaveChangesAsync(token)
-            : await db.WriteWithHistoryClampLiftedAsync(db.SaveChangesAsync, token);
+        async Task<int> SaveAsync(CancellationToken token)
+        {
+            if (hidden.Count > 0)
+                return await db.WriteWithHistoryClampLiftedAsync(WriteAsync, token);
+            return writable is null ? await WriteAsync(token) : await db.ExecuteInTransactionAsync(WriteAsync, ct: token);
+        }
+
+        async Task<int> WriteAsync(CancellationToken token)
+        {
+            var rows = await db.SaveChangesAsync(token);
+            if (writable is not null)
+                await RequireStillWritableAsync(db, notDeleted, writable, token);
+            return rows;
+        }
 
         void RefuseMovedIntoWindow()
         {
@@ -1028,6 +1039,29 @@ public class StateSpanRepository : IStateSpanRepository
         }
 
         return governing;
+    }
+
+    /// <summary>
+    /// Refuses, inside the transaction that wrote <paramref name="rows"/>, when one is stored in a category outside
+    /// <paramref name="writable"/>. The write holds the row's lock by now, so this sees a move to another category that
+    /// committed after the rows were read, and none can follow before the commit.
+    /// </summary>
+    private static async Task RequireStillWritableAsync(
+        NocturneDbContext db, IReadOnlyCollection<StateSpanEntity> rows, IReadOnlySet<StateSpanCategory> writable,
+        CancellationToken ct)
+    {
+        if (rows.Count == 0)
+            return;
+
+        Guid[] ids = [.. rows.Select(r => r.Id)];
+        // The write may have moved a row to before a clamped writer's window, where a read under the clamp misses it.
+        var stored = await db.WriteWithHistoryClampLiftedAsync(
+            token => db.StateSpans.AsNoTracking().Where(s => ids.Contains(s.Id)).ToListAsync(token), ct);
+        foreach (var category in stored.Select(CategoryOf))
+        {
+            if (!writable.Contains(category))
+                throw new StateSpanCategoryRefusedException(category);
+        }
     }
 
     /// <summary>

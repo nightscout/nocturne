@@ -17,12 +17,15 @@ public class GlucoseProcessingSettingsEntity : ITenantScoped, ISystemTimestamped
     [Column("tenant_id")]
     public Guid TenantId { get; set; }
 
+    // Redacted from the mutation audit, as the value was while it was a row of settings.
     /// <summary>The name of a <see cref="Nocturne.Core.Models.V4.GlucoseProcessing"/>, or null for no preference.</summary>
+    [AuditRedacted]
     [Column("preferred_processing")]
     [MaxLength(20)]
     public string? PreferredProcessing { get; set; }
 
     /// <summary>The <see cref="Nocturne.Core.Models.V4.GlucoseProcessingSourceDefault"/> list.</summary>
+    [AuditRedacted]
     [Column("source_defaults", TypeName = "jsonb")]
     public string SourceDefaults { get; set; } = "[]";
 

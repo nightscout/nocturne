@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Helpers;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
@@ -1255,6 +1256,34 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         (await ColumnAsync<DateTime>("SELECT \"timestamp\" FROM carb_intakes WHERE legacy_id = @key AND deleted_at IS NULL", carbsKey))
             .Should().ContainSingle().Which.Should().BeCloseTo(at, TimeSpan.FromMilliseconds(1));
         await ReadsNoneAsync(clamped, written: null, carbsKey);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_state_span_write_over_a_hidden_span_needs_the_scope_of_that_spans_category(bool deleted)
+    {
+        var (id, source) = (NewLegacyId(), $"stored-{NewLegacyId()}");
+        var at = ThreeDaysAgo();
+        object Span(string category, DateTimeOffset start) => new
+        {
+            category, state = category == "Exercise" ? "Active" : "SensorError", source, originalId = id,
+            startMills = start.ToUnixTimeMilliseconds(), endMills = start.AddMinutes(30).ToUnixTimeMilliseconds(),
+        };
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v4/state-spans", Span("DataExclusion", at))).EnsureSuccessStatusCode();
+        if (deleted)
+            (await AuthenticatedClient.DeleteAsync($"/api/v4/state-spans/{id}")).EnsureSuccessStatusCode();
+        const string rows = "SELECT category || start_timestamp::text || state FROM state_spans WHERE original_id = @key";
+        var stored = await ColumnAsync<string>(rows, id);
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        await ExecuteAsync(
+            "UPDATE oauth_grants SET scopes = ARRAY[@key] WHERE tenant_id = @tenant AND limit_to_24_hours", Scope.TreatmentsReadWrite);
+
+        var refused = await clamped.PostAsJsonAsync("/api/v4/state-spans", Span("Exercise", at.AddMinutes(5)));
+
+        refused.StatusCode.Should().Be(HttpStatusCode.Forbidden, await refused.Content.ReadAsStringAsync());
+        (await refused.Content.ReadAsStringAsync()).Should().Contain(Scope.GlucoseReadWrite).And.NotContain("SensorError");
+        (await ColumnAsync<string>(rows, id)).Should().Equal(stored);
     }
 
     [Fact]

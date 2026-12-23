@@ -1,8 +1,10 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
@@ -103,5 +105,52 @@ public sealed class StateSpanRepositoryWriteScopePostgresTests(StateSpanReposito
         var change = changes.Changes.Should().ContainSingle().Subject;
         change.Updated.Cast<StateSpan>().Should().ContainSingle().Which.RecordId.Should().Be(id);
         change.Hidden.Should().Equal(id);
+    }
+
+    /// <summary>Moves the span to another category on another connection once, just before the write is saved.</summary>
+    private sealed class MoveBeforeSave(Func<Task> move) : SaveChangesInterceptor
+    {
+        private bool _moved;
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (!_moved)
+            {
+                _moved = true;
+                await move();
+            }
+
+            return result;
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_span_moved_to_a_category_its_writer_may_not_write_while_the_write_ran_is_left_alone(bool moves)
+    {
+        var (tenant, id) = await SeedCutOverrideAsync();
+        await using var moving = Context(tenant);
+        var move = new MoveBeforeSave(() => moving.StateSpans.Where(s => s.Id == id)
+            .ExecuteUpdateAsync(set => set.SetProperty(s => s.Category, nameof(StateSpanCategory.DataExclusion))));
+        var repository = new StateSpanRepository(
+            new SuppliedContextFactory(() => TestContexts.Context(database.AppConnectionString, tenant, [move])),
+            Mock.Of<IDuplicateLinker>(), new TestAuditActor(), NullLogger<StateSpanRepository>.Instance);
+        var start = moves ? Start.AddMinutes(-5) : Start;
+
+        var write = () => repository.UpsertStateSpanAsync(
+            new StateSpan
+            {
+                OriginalId = "jogging", Source = "connector", Category = StateSpanCategory.Override, State = "Other",
+                StartTimestamp = start, EndTimestamp = Start.AddSeconds(1),
+            },
+            new HashSet<StateSpanCategory> { StateSpanCategory.Override }, WriteOrigin.Live);
+
+        (await write.Should().ThrowAsync<StateSpanCategoryRefusedException>())
+            .Which.Category.Should().Be(StateSpanCategory.DataExclusion);
+        await using var db = Context(tenant);
+        var row = await db.StateSpans.AsNoTracking().SingleAsync(s => s.Id == id);
+        (row.Category, row.State, row.StartTimestamp).Should().Be((nameof(StateSpanCategory.DataExclusion), "Custom", Start));
     }
 }
