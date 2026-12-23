@@ -265,8 +265,7 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     /// last (<see cref="MongoObjectId.IsOlder"/>), since a document says nothing more of when it was written. The row
     /// takes its legacy id, so a later read of either document is judged the same. In an upload the later write counts.
     /// </summary>
-    private bool NewestDocumentCounts =>
-        !KeepsRowsMatchedByLegacyId && (NightscoutPull.IsUnderWay || NightscoutImport.IsUnderWay);
+    private bool NewestDocumentCounts => !KeepsRowsMatchedByLegacyId && NightscoutRead.IsUnderWay;
 
     /// <summary>
     /// The legacy ids of <paramref name="entities"/> that rows they are written onto take. A row keeps its own when

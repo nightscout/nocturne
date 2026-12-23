@@ -324,11 +324,8 @@ public abstract class DecomposerBase
         public bool SendAccepted => Governing.Any(WriteBackFingerprint.SendAccepted);
     }
 
-    /// <summary>
-    /// Whether the documents under way were read from a Nightscout site, by the connector's pull or by an
-    /// import, rather than uploaded: any of them may be the copy of a record write-back sent there.
-    /// </summary>
-    protected static bool ReadFromNightscout => NightscoutPull.IsUnderWay || NightscoutImport.IsUnderWay;
+    /// <inheritdoc cref="NightscoutRead"/>
+    protected static bool ReadFromNightscout => NightscoutRead.IsUnderWay;
 
     /// <summary>
     /// Whether the write under way removes no stored row, as an import does not, whatever its documents leave

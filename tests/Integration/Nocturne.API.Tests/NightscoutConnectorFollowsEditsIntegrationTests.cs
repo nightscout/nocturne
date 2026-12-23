@@ -284,7 +284,12 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         {
             var stored = new Treatment
             {
-                Id = HashedKey, EventType = eventType, Insulin = 2, Carbs = carbs, CreatedAt = at.ToString("O"), DataSource = source,
+                Id = HashedKey,
+                EventType = eventType,
+                Insulin = 2,
+                Carbs = carbs,
+                CreatedAt = at.ToString("O"),
+                DataSource = source,
                 SyncIdentifier = syncIdentifier,
             };
             (await scope.ServiceProvider.GetRequiredService<IConnectorPublisher>().Treatments
