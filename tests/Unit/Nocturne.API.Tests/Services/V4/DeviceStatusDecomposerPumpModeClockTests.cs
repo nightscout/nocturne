@@ -1072,7 +1072,7 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
             await FoldAsync(T.AddHours(31), Mode("switch-1", T.AddHours(1), PumpModeState.Manual));
         }
 
-        _spanCalls.Count(c => c.Name == nameof(IStateSpanService.GetStateSpansKeyedOrEndingAsync)).Should().Be(1);
+        _spanCalls.Count(c => c.Name == nameof(IStateSpanService.GetStateSpansKeyedOrEndingPastClampAsync)).Should().Be(1);
         (await ModeSpansAsync()).Should().BeEquivalentTo(before);
     }
 
@@ -2576,7 +2576,7 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
             Suspension("suspend", T.AddMinutes(10), suspended: true),
             Suspension("still", T.AddMinutes(20), suspended: true));
 
-        _spanCalls.Where(c => c.Name == nameof(IStateSpanService.GetStateSpansKeyedOrEndingAsync))
+        _spanCalls.Where(c => c.Name == nameof(IStateSpanService.GetStateSpansKeyedOrEndingPastClampAsync))
             .Select(c => c.Args![3]).Should().ContainSingle()
             .Which.Should().BeEquivalentTo(new[] { T.AddMinutes(10) });
     }
@@ -3042,7 +3042,7 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
             var result = base.Invoke(targetMethod, args);
-            return targetMethod!.Name == nameof(IStateSpanService.GetStateSpansAroundAsync)
+            return targetMethod!.Name == nameof(IStateSpanService.GetStateSpansAroundPastClampAsync)
                 && args![0] is StateSpanCategory.PumpMode
                     ? RecordAsync((Task<IReadOnlyList<StateSpan>>)result!, (int)args[4]!)
                     : result;
