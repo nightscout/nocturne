@@ -7,6 +7,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Helpers;
 using Nocturne.API.Models.DevOnly;
 using Nocturne.API.Multitenancy;
@@ -1152,7 +1153,7 @@ public class DevAdminController : ControllerBase
     {
         var username = request.Username?.Trim();
         if (string.IsNullOrEmpty(username) || username.Length > MaxUsernameLength)
-            return Problem(detail: $"Send a username of 1 to {MaxUsernameLength} characters.", statusCode: StatusCodes.Status400BadRequest);
+            return this.BadRequestProblem($"Send a username of 1 to {MaxUsernameLength} characters.");
 
         await using var db = await _contexts.CreateAsync(ct);
         var tenant = await db.Tenants.AsNoTracking().FirstOrDefaultAsync(t => t.Id == id, ct);
@@ -1162,9 +1163,8 @@ public class DevAdminController : ControllerBase
         var roles = await roleService.GetRolesAsync(tenant.Id, [Scope.FullAccess], ct);
         var role = roles.FirstOrDefault(r => string.Equals(r.Slug, request.Role, StringComparison.OrdinalIgnoreCase));
         if (role is null)
-            return Problem(
-                detail: $"No role '{request.Role}' on tenant '{tenant.Slug}'. Its roles: {string.Join(", ", roles.Select(r => r.Slug))}.",
-                statusCode: StatusCodes.Status400BadRequest);
+            return this.BadRequestProblem(
+                $"No role '{request.Role}' on tenant '{tenant.Slug}'. Its roles: {string.Join(", ", roles.Select(r => r.Slug))}.");
 
         var candidates = DevTenantMemberSelection.Candidates(await _members.ListMembersAsync(tenant.Id, ct));
         if (DevTenantMemberSelection.FindByUsername(candidates, username) is not null)
