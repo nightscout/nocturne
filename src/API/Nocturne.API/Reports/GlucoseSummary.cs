@@ -118,7 +118,7 @@ internal static class GlucoseSummary
         return (facts, EstimateNote(tir) is { } note ? $"{sentence} {note}" : sentence, context);
 
         Reports.ReportFact Extreme(string label, double mgdl, SensorRangeSide? side) =>
-            side is { } past ? new(label, past.ToShownText()) : Reports.ReportFacts.Glucose(label, mgdl, useMmol);
+            side is { } past ? new(label, ReportText.Words(past.ToShownText())) : Reports.ReportFacts.Glucose(label, mgdl, useMmol);
     }
 
     /// <summary>A reading's value, or LOW or HIGH for one past the sensor's range.</summary>
