@@ -8,7 +8,9 @@ and how to write a comment.
 
 ```bash
 aspire start                       # the whole stack; in a worktree: aspire run --isolated
-aspire describe                    # URLs; aspire logs nocturne-api; aspire resource nocturne-api restart
+aspire describe                    # URLs; also: aspire logs nocturne-api
+aspire resource nocturne-api restart   # after a new migration; other API edits hot-reload
+                                   # a change under src/Aspire needs an Aspire restart
 dotnet build                       # also generates the web API client, which a fresh clone lacks
 dotnet build src/API/Nocturne.API/Nocturne.API.csproj -p:GenerateNSwagClient=true  # force that client
 (cd crates && cargo build --release -p nocturne-alerts-ffi)                        # after a change in crates/
@@ -60,7 +62,8 @@ A rule stands once, in the comment on the code it is about. When you add one, wr
 - Caching tenant data: `src/API/Nocturne.API/Services/Caching/ITenantCache.cs` (`ITenantCache`); HTTP caching: `tests/Unit/Nocturne.API.Tests/Controllers/ResponseCachePolicyTests.cs` (`ResponseCachePolicyTests`)
 - Database work at startup: `src/API/Nocturne.API/Services/Database/DatabaseStartup.cs` (`DatabaseStartup`)
 - A new record table: `src/Infrastructure/Nocturne.Infrastructure.Data/Entities/IWriterStamped.cs` (`IWriterStamped`)
-- A migration: `src/Infrastructure/Nocturne.Infrastructure.Data/MigrationOverlapAttributes.cs` (`OverlapSafeAttribute`), `src/Infrastructure/Nocturne.Infrastructure.Data/WriteBackEffectAttribute.cs` (`WriteBackEffectAttribute`)
+- A migration: `src/Infrastructure/Nocturne.Infrastructure.Data/MigrationOverlapAttributes.cs` (`OverlapSafeAttribute`)
+- A migration, scheduled job or startup pass that writes records: `src/Infrastructure/Nocturne.Infrastructure.Data/WriteBackEffectAttribute.cs` (`WriteBackEffectAttribute`)
 - An index or key on an existing table: `src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/Migrations/ConcurrentIndexBuilder.cs` (`ConcurrentIndexBuilder`), `tests/Unit/Nocturne.Infrastructure.Data.Tests/Migrations/UniqueIndexDeduplicationGuardTests.cs` (`UniqueIndexDeduplicationGuardTests`)
 - A migration that reads or writes tenant rows: `tests/Unit/Nocturne.Infrastructure.Data.Tests/Migrations/DataMigrationTenantContextGuardTests.cs` (`DataMigrationTenantContextGuardTests`)
 - The migration baseline: `scripts/squash-migrations.cs`

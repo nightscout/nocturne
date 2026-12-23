@@ -192,6 +192,8 @@ jobs:
               - 'deploy/**'
               - 'docs/diagrams/**'
               - 'docs/postgres/container-init/**'
+              # The Home Assistant app takes the web image's environment and versions from it.
+              - 'Dockerfile.web'
 
   # Compiles every test project once and runs the API client codegen (NSwag, then the
   # Zod schemas and remote functions through pnpm) as the API build's post-build step. The test jobs

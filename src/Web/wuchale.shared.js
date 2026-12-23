@@ -1,15 +1,16 @@
 // @ts-check
-import { adapter as svelte, svelteKitDefaultHeuristic } from "@wuchale/svelte"
-import { adapter as js } from 'wuchale/adapter-vanilla'
-import { defineConfig, gemini, pofile } from "wuchale"
-import supportedLocales from "./packages/locales/supportedLocales.json" with { type: 'json' };
-import { DEV_LOCALES_DIR_ENV } from "./packages/app/wuchale.dev.js"
 
 // locales/ is tracked so the catalogues can be read on GitHub: CI syncs the .po files, a build
 // rewrites the compiled ones. `pnpm install` hides both from `git status` with --skip-worktree
 // (`hide-generated`), so a worktree stays clean enough to remove. If git clears the bits on a branch
 // switch, run it again. Commit a translation change with `pnpm run translations:stage`.
 // locales/package.json is written by hand and never hidden.
+
+import { adapter as svelte, svelteKitDefaultHeuristic } from "@wuchale/svelte"
+import { adapter as js } from 'wuchale/adapter-vanilla'
+import { defineConfig, gemini, pofile } from "wuchale"
+import supportedLocales from "./packages/locales/supportedLocales.json" with { type: 'json' };
+import { DEV_LOCALES_DIR_ENV } from "./packages/app/wuchale.dev.js"
 
 // The monorepo's one wuchale config. It is loaded only as packages/app/wuchale.config.js:
 // `pnpm run translations:sync` runs there, and the portal's vite plugin loads that file by

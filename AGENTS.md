@@ -85,8 +85,8 @@ scripts/test-gate.sh web-unit src/lib/utils/foo.test.ts           # the app's no
 scripts/test-gate.sh slots                                        # who holds the slots
 ```
 
-Run `scripts/test-gate.sh guards` before every push, or let the pre-push hook run it: enable it
-once per clone with `git config core.hooksPath .githooks` (`git push --no-verify` skips it). It runs
+The pre-push hook runs the gate's `guards` mode: enable it once per clone with
+`git config core.hooksPath .githooks` (`git push --no-verify` skips it). The mode runs
 every .NET test tagged `Guard` and the app's node tests that scan its sources, builds only the test
 projects holding guards, and skips the build when nothing under `src` or `tests` changed since its
 last one. A guard fails on CI about twelve minutes into a run; here the run takes about a minute
@@ -97,7 +97,7 @@ it is made ready (`gh pr ready`), and again on every push after that, so keep it
 still change it. On a shared machine leave the full suites to CI: make the pull request ready when
 the hostile review starts, so that both run at the same time. Never run an unfiltered `dotnet test`
 on a whole solution there. A cloud session has a machine of its own, and runs `full-dotnet` and
-`full-web` there while the pull request is a draft. `scripts/test-gate.sh --help` lists every mode.
+`full-web` there while the pull request is a draft.
 
 `tests/README.md` describes the end-to-end suite and the shared test database.
 

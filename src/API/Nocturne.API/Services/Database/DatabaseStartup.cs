@@ -36,8 +36,8 @@ internal static class DatabaseStartup
     /// </summary>
     /// <remarks>
     /// New work that changes the database for a build is a step here, and in the start, which calls the
-    /// steps itself. A part that can leave work undone returns it: only that makes <c>migrate</c> fail,
-    /// and a data pass's make a <see cref="StartupMigrations.Verify"/> start refuse to serve.
+    /// steps itself. A part that can leave work undone returns it: work it only logs does not
+    /// fail <c>migrate</c>, nor stop a <see cref="StartupMigrations.Verify"/> start from serving.
     /// <para>
     /// Run once per update, by the newest build, before it serves. The data passes must finish before
     /// it reads: <see cref="CredentialAtRestStartupTask"/> and <see cref="ConditionSchemaMigration"/>

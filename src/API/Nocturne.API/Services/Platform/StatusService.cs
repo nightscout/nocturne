@@ -65,7 +65,8 @@ public class StatusService : IStatusService
 
     /// <summary>
     /// Whether the caller may see thresholds derived from the tenant's alert rules. A share,
-    /// whatever its scopes, and an anonymous caller resolve the configured defaults. Also the cache's one caller-dependent dimension.
+    /// whatever its scopes, and an anonymous caller resolve the configured defaults. Also the
+    /// cache's one caller-dependent dimension.
     /// </summary>
     private bool ReadsAlertRules =>
         !_categoryReadContext.IsShare && _httpContextAccessor.HttpContext?.IsAuthenticated() == true;
