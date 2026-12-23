@@ -507,7 +507,8 @@ public class NightscoutBackfillReconcileTests
 
         harness.DeletedStatuses.Should().ContainSingle().Which.Should().BeEquivalentTo([GoneId]);
         harness.DeletedFrom.Should().Equal("nightscout-connector");
-        harness.Lookups.Should().Equal(NewId, GoneId);
+        harness.Lookups.Should().Equal([NewId, GoneId, KeptId],
+            "the last is a served id, looked up to show that the source hides none from a find by id");
         harness.LowerBounds("devicestatus").First().Should().Be($"{From.AddHours(-14):o}", "following deletes reads no further back");
     }
 
