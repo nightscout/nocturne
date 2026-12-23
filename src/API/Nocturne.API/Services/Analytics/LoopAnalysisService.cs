@@ -222,13 +222,8 @@ internal sealed partial class LoopAnalysisService(
         var series = await basalSeriesBuilder.BuildAsync(clipped, tickStart, to, common.Overrides, ct);
         var delivered = NetInsulinAboveSchedule.DeliveredFromSeries(series, to, evidence);
 
-        var doses = common.Boluses
-            .Where(b => b.Mills >= from && b.Mills < to)
-            .Select(b => new InsulinDose(b.Mills, b.Insulin, b.Kind == BolusKind.Algorithm, b.CorrelationId));
-        var given = GivenInsulin(common.Boluses, from, to, now);
-
         return new Delivery(
-            new NetInsulinAboveSchedule(delivered, scheduled.Segments(clipped), doses, given),
+            NetInsulinOf(delivered, scheduled.Segments(clipped), common.Boluses, from, to, now),
             evidence,
             [.. clipped.OrderBy(t => t.StartMills)],
             timeline,
@@ -236,13 +231,25 @@ internal sealed partial class LoopAnalysisService(
     }
 
     /// <summary>
-    /// The bolus insulin given in <c>[from, to)</c> and by <paramref name="now"/>, at the times it was given, as insulin
-    /// on board counts it (<see cref="BolusDelivery"/>), also of an extended bolus that started before the window.
+    /// The basal and the boluses of <c>[from, to)</c>. Each bolus that starts in it is one dose, and its insulin counts
+    /// when it was given, by <paramref name="now"/>, as insulin on board counts it (<see cref="BolusDelivery"/>): an
+    /// extended bolus that started before the window gives the part that falls in it.
     /// </summary>
-    internal static IEnumerable<InsulinDose> GivenInsulin(IEnumerable<Bolus> boluses, long from, long to, long now) =>
-        boluses.SelectMany(b => BolusDelivery.Of(b).Steps(Math.Min(to, now))
-            .Where(step => step.Mills >= from && step.Mills < to)
-            .Select(step => new InsulinDose(step.Mills, step.Units, b.Kind == BolusKind.Algorithm, b.CorrelationId)));
+    internal static NetInsulinAboveSchedule NetInsulinOf(
+        IEnumerable<DeliveredBasalSegment> delivered, IEnumerable<RateSegment> scheduled, IReadOnlyList<Bolus> boluses,
+        long from, long to, long now)
+    {
+        InsulinDose Dose(Bolus bolus, long mills, double units) =>
+            new(mills, units, bolus.Kind == BolusKind.Algorithm, bolus.CorrelationId);
+
+        return new NetInsulinAboveSchedule(
+            delivered,
+            scheduled,
+            boluses.Where(b => b.Mills >= from && b.Mills < to).Select(b => Dose(b, b.Mills, b.Insulin)),
+            boluses.SelectMany(b => BolusDelivery.Of(b).Steps(Math.Min(to, now))
+                .Where(step => step.Mills >= from && step.Mills < to)
+                .Select(step => Dose(b, step.Mills, step.Units))));
+    }
 
     private static List<ProfileInterval> ProfileIntervals(IEnumerable<ProfileSpan> profiles, long to) =>
         [.. profiles.Select(p => new ProfileInterval(p.ProfileName, p.StartMills, p.EndMills ?? to))];

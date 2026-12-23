@@ -276,9 +276,11 @@ public class IobCalculator(
         foreach (var bolus in boluses.Where(b => b.Mills <= currentTime && b.Insulin > 0))
         {
             var delivery = BolusDelivery.Of(bolus);
-            var contribution = CalcDelivery(
-                delivery, bolus.InsulinContext, profileDia(bolus.InsulinContext), sens(), currentTime, deliveredUntil);
-            shapeUnknown |= delivery.ShapeUnknown && contribution is { IobContrib: > 0 };
+            var dia = profileDia(bolus.InsulinContext);
+            var contribution = CalcDelivery(delivery, bolus.InsulinContext, dia, sens(), currentTime, deliveredUntil);
+            // Said for as long as it can act, which is past the point where the sum has none of it left.
+            shapeUnknown |= delivery.ShapeUnknown
+                && currentTime < BolusDelivery.LatestEnd(bolus) + CurveDia(bolus.InsulinContext, dia) * 3_600_000.0;
 
             totalIob += contribution?.IobContrib;
             totalActivity += contribution?.ActivityContrib;

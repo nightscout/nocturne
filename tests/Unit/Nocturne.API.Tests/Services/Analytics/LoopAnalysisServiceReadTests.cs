@@ -282,11 +282,13 @@ public class LoopAnalysisServiceReadTests
         ];
 
         double Units(long to, long now) =>
-            new NetInsulinAboveSchedule([], [], [], LoopAnalysisService.GivenInsulin(boluses, from, to, now)).Over(from, to).ManualBolus;
+            LoopAnalysisService.NetInsulinOf([], [], boluses, from, to, now).Over(from, to).ManualBolus;
 
         Units(from + 6 * hour, from + 6 * hour).Should().BeApproximately(4, 1e-9);
         Units(from + hour, from + 6 * hour).Should().BeApproximately(1.5, 1e-9);
         Units(from + 6 * hour, from + hour / 2).Should().BeApproximately(0.75, 1e-9);
+        LoopAnalysisService.NetInsulinOf([], [], boluses, from - 3 * hour, from + 6 * hour, from + 6 * hour)
+            .Doses.Select(d => d.Units).Should().Equal(6, 9, 1);
     }
 
     [Fact]

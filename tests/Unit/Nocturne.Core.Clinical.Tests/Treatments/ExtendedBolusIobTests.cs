@@ -116,8 +116,12 @@ public class ExtendedBolusIobTests
         var acting = _calculator.FromBoluses([bolus], Start + 30 * Minute);
         acting.Iob.Should().BeApproximately(5.533, 0.0005);
         acting.ExtendedBolusCountedWhole.Should().BeTrue();
-        _calculator.FromBoluses([bolus], Start + 240 * Minute).ExtendedBolusCountedWhole
-            .Should().BeFalse("none of it is left in the sum");
+        // Its last insulin can come at its end, or 12 hours after its start when that is not known, and acts 3 hours.
+        var lastActs = (minutes is > 0 and <= 720 ? minutes.Value : 720) + 180;
+        bool SaidAt(double at) => _calculator.FromBoluses([bolus], Start + (long)(at * Minute)).ExtendedBolusCountedWhole;
+        SaidAt(240).Should().BeTrue("the sum has none of it left, and it can still act");
+        SaidAt(lastActs - 1).Should().BeTrue();
+        SaidAt(lastActs).Should().BeFalse();
     }
 
     [Fact]

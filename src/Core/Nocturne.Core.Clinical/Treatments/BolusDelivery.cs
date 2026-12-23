@@ -20,6 +20,20 @@ public readonly record struct BolusDelivery(
     public long EndMills => StartMills + ExtendedMs;
 
     /// <summary>
+    /// When the last insulin of <paramref name="bolus"/> was given at the latest, which for one whose length is not
+    /// known is <see cref="Bolus.MaxExtendedDuration"/> after its start.
+    /// </summary>
+    public static long LatestEnd(Bolus bolus)
+    {
+        var delivery = Of(bolus);
+        if (!delivery.ShapeUnknown)
+            return delivery.EndMills;
+        var longest = Bolus.MaxExtendedDuration.TotalMinutes;
+        var minutes = bolus.Duration is > 0 and var known && known <= longest ? known : longest;
+        return delivery.StartMills + (long)(minutes * 60_000);
+    }
+
+    /// <summary>
     /// <paramref name="bolus"/> with only what it had given by <paramref name="until"/>, when its extended part still
     /// ran then; else the bolus itself.
     /// </summary>

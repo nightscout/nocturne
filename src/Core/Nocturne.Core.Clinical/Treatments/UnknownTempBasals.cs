@@ -32,7 +32,7 @@ public sealed class UnknownTempBasals(IEnumerable<Treatment> temps)
         var record = RecordOf(known, rate: 0);
         var end = record.EndMills!.Value;
         var ranTo = StatisticsService.ClipOverlappingTempBasals([.. unknown, record], PumpSuspensions.None, end)
-            .Where(piece => piece.DeliveredRate() is not null)
+            .Where(piece => piece.Rate is not null)
             .Select(piece => piece.EndMills!.Value)
             .FirstOrDefault(end);
         return ranTo == end ? minutes : (ranTo - record.StartMills) / 60_000.0;

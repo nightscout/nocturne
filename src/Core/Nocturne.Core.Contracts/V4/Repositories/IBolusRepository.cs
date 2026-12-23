@@ -51,7 +51,7 @@ public interface IBolusRepository
 
     /// <summary>
     /// Each <see cref="BolusType.Square"/> or <see cref="BolusType.Dual"/> bolus that started before
-    /// <paramref name="at"/> and was programmed to run past it, oldest first.
+    /// <paramref name="at"/> and still ran then, oldest first.
     /// </summary>
     Task<IEnumerable<Bolus>> GetExtendedRunningAtAsync(DateTime at, CancellationToken ct = default);
 

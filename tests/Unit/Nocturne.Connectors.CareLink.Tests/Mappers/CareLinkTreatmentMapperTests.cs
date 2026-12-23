@@ -100,17 +100,18 @@ public class CareLinkTreatmentMapperTests
     }
 
     [Theory]
-    [InlineData("DUAL", 1.0, 1.0)]
-    [InlineData("DUAL", null, null)]
-    [InlineData("SQUARE", 1.0, null)]
-    [InlineData("NORMAL", 1.0, null)]
+    [InlineData("DUAL", 1.0, 2.0, 1.0)]
+    [InlineData("DUAL", null, 2.0, null)]
+    [InlineData("DUAL", 1.0, null, null)]
+    [InlineData("SQUARE", 1.0, 2.0, null)]
+    [InlineData("NORMAL", 1.0, 2.0, null)]
     public void MapBoluses_KeepsThePartGivenAtOnce_OnlyOfADualBolusThatReportsIt(
-        string bolusType, double? fast, double? expected)
+        string bolusType, double? fast, double? extended, double? expected)
     {
         var data = Data(new CareLinkMarker
         {
             Type = "INSULIN", DateTime = "2026-06-10T11:59:25", Id = 5, BolusType = bolusType,
-            DeliveredFastAmount = fast, DeliveredExtendedAmount = 2.0, ProgrammedDuration = 120,
+            DeliveredFastAmount = fast, DeliveredExtendedAmount = extended, ProgrammedDuration = 120,
         });
 
         CareLinkTreatmentMapper.MapBoluses(data, NoOffset).Single().ImmediateInsulin.Should().Be(expected);
