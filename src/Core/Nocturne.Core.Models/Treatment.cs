@@ -245,6 +245,7 @@ public class Treatment : ProcessableDocumentBase
     /// Created at timestamp as ISO string
     /// </summary>
     [JsonPropertyName("created_at")]
+    [JsonConverter(typeof(CreatedAtJsonConverter))]
     public string? Created_at
     {
         get

@@ -228,8 +228,7 @@ public class FoodController : ControllerBase
 
             if (foodsToCreate.Count == 0)
             {
-                _logger.LogWarning("No food records provided for creation");
-                return BadRequest("No food records provided");
+                return Ok(Array.Empty<Food>());
             }
 
             // Validate and prepare food records

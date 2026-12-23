@@ -153,8 +153,7 @@ public class DeviceStatusController : ControllerBase
 
             if (deviceStatusEntries.Count == 0)
             {
-                _logger.LogWarning("Device status creation requested with no entries");
-                return BadRequest("At least one device status entry is required");
+                return Ok(Array.Empty<DeviceStatus>());
             }
 
             // Validate entries - device name is required (Relaxed for parity with Nightscout V1)

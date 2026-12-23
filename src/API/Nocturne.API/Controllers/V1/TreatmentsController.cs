@@ -197,8 +197,7 @@ public class TreatmentsController : ControllerBase
             }
             if (treatmentsToCreate.Count == 0)
             {
-                _logger.LogWarning("No treatments provided for creation");
-                return BadRequest("No treatments provided");
+                return Ok(Array.Empty<Treatment>());
             }
 
             var resultArray = await CreateOrReplaceAsync(

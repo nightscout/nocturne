@@ -206,7 +206,7 @@ public class ActivityController : ControllerBase
                 return BadRequest(new { error = "Invalid activity data format" });
 
             if (activityList.Count == 0)
-                return BadRequest(new { error = "At least one activity is required" });
+                return Ok(Array.Empty<Activity>());
 
             var missingScope = ActivityWriteScopeGuard.FindMissingScope(
                 activityList, _activityDecomposer, HttpContext.GetGrantedScopes());

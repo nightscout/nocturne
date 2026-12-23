@@ -58,6 +58,7 @@ public class DeviceStatus : ProcessableDocumentBase
     /// ISO 8601 formatted creation timestamp
     /// </summary>
     [JsonPropertyName("created_at")]
+    [JsonConverter(typeof(CreatedAtJsonConverter))]
     public override string? CreatedAt { get; set; }
 
     /// <summary>
@@ -842,6 +843,9 @@ public class XDripJsStatus
 
     [JsonPropertyName("voltageb")]
     public double? VoltageB { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 public class RadioAdapterStatus
@@ -851,6 +855,9 @@ public class RadioAdapterStatus
 
     [JsonPropertyName("RSSI")]
     public int? Rssi { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 public class OverrideStatus
