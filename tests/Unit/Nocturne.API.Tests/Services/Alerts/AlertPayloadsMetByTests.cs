@@ -28,7 +28,7 @@ public class AlertPayloadsMetByTests
     };
 
     private static AlertPayload Build(IReadOnlyList<AlertMetPoint>? metBy) =>
-        AlertPayloads.Build(Rule, Sensor, Tenant, Guid.NewGuid(), Guid.NewGuid(), null, 1, Now, metBy);
+        AlertPayloads.Build(Rule, Sensor, Tenant, Guid.NewGuid(), Guid.NewGuid(), null, 1, Now) with { MetBy = metBy };
 
     [Fact]
     public void The_payload_names_the_curve_and_point_that_met_the_rule()
@@ -62,9 +62,33 @@ public class AlertPayloadsMetByTests
     [Fact]
     public void Nothing_met_leaves_the_member_out()
     {
-        JsonSerializer.SerializeToElement(Build([])).TryGetProperty("MetBy", out _).Should().BeFalse();
         JsonSerializer.SerializeToElement(Build(null)).TryGetProperty("MetBy", out _).Should().BeFalse();
     }
+
+    /// <summary>What is stored with the alert reads back as it was, and is what the web app reads in a notification.</summary>
+    [Fact]
+    public void Stored_points_read_back()
+    {
+        AlertMetPoint[] points =
+        [
+            new(0, AlertConditionType.Predicted, ForecastCurve.Cob, 20, 65m),
+            new(4, AlertConditionType.Threshold, null, null, 66m, 70m, AlertLimitFact.TargetLow, -10m),
+        ];
+
+        var stored = AlertMetPoints.ToJson(points)!.Value.GetRawText();
+
+        stored.Should().Contain("\"leafId\":0").And.Contain("\"curve\":\"cob\"").And.Contain("\"limitFact\":\"target_low\"");
+        AlertMetPoints.Read(stored).Should().Equal(points);
+        AlertMetPoints.ToJson([]).Should().BeNull();
+        AlertMetPoints.ToJson(null).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("""[{"leafId":0,"kind":"a_newer_kind","value":65}]""")]
+    [InlineData("{}")]
+    public void Stored_points_this_build_cannot_read_are_none(string? stored) =>
+        AlertMetPoints.Read(stored).Should().BeEmpty();
 
     /// <summary>
     /// The engine's wire names map to the host's members; an entry of a kind, curve or limit fact this

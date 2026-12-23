@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.Core.Contracts.Auth;
 
@@ -38,7 +39,8 @@ public interface ITotpService
     /// that resolves no tenant. The token is redeemable only on the same host.</param>
     /// <param name="admittedByInvite">Whether the primary factor admitted a non-member of
     /// <paramref name="tenantId"/> because the sign-in carried a valid invite.</param>
-    Task<string> CreateStepUpTokenAsync(Guid subjectId, Guid? tenantId, bool admittedByInvite);
+    /// <param name="primary">The primary factor just verified, which the session after the code needs too.</param>
+    Task<string> CreateStepUpTokenAsync(Guid subjectId, Guid? tenantId, bool admittedByInvite, SignInFactor primary);
 
     /// <summary>
     /// Verifies a TOTP code for the subject a step-up token was minted for and returns that subject,
@@ -104,8 +106,11 @@ public record TotpCredentialResult(Guid CredentialId, Guid SubjectId);
 /// <param name="TenantId">The tenant the step-up token was bound to when minted, or null for a host
 /// that resolves no tenant.</param>
 /// <param name="AdmittedByInvite">Whether the primary factor admitted a non-member on an invite.</param>
+/// <param name="Primary">The primary factor the step-up token was minted for.</param>
+/// <param name="AuthenticatorId">The authenticator whose code was accepted.</param>
 public record TotpLoginResult(
-    Guid SubjectId, string Username, string DisplayName, Guid? TenantId, bool AdmittedByInvite);
+    Guid SubjectId, string Username, string DisplayName, Guid? TenantId, bool AdmittedByInvite,
+    SignInFactor Primary, Guid AuthenticatorId);
 
 /// <summary>Summary information about a registered TOTP credential.</summary>
 /// <param name="Id">The credential's ID.</param>

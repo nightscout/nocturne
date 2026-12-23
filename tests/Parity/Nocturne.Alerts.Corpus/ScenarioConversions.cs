@@ -116,6 +116,7 @@ public static class ScenarioConversions
             GlucoseBucket = ParseWireEnum<GlucoseBucket>(ctx.GlucoseBucket),
             TargetLow = ctx.TargetLow,
             TargetHigh = ctx.TargetHigh,
+            TargetRangeHoldsUntil = ctx.TargetRangeHoldsUntil,
             LastCarbAt = Utc(ctx.LastCarbAt),
             LastFluidAt = Utc(ctx.LastFluidAt),
             LastBolusAt = Utc(ctx.LastBolusAt),

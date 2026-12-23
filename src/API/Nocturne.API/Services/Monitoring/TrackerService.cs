@@ -1,6 +1,7 @@
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
@@ -319,13 +320,65 @@ public sealed class TrackerService(
             ),
             ct,
             alreadyStarted: definition.Mode == TrackerMode.Event ? IsSameEventStart(startTreatmentId, scheduledAt) : null,
-            afterCommit: started => deviceEvents.WriteAsync(
-                definition.StartEventType,
-                started.StartedAt,
-                startNotes,
-                $"{started.Id}:start",
-                CancellationToken.None)
+            afterCommit: async succession =>
+            {
+                var started = succession.Started!;
+                var written = await deviceEvents.WriteAsync(
+                    definition.StartEventType,
+                    started.StartedAt,
+                    startNotes,
+                    TrackerDeviceEventWriter.StartKey(started.Id),
+                    CancellationToken.None);
+                return written is { } id ? await WithdrawCopiesRunsAsync(definition, succession, id) : succession;
+            }
         );
+    }
+
+    /// <summary>
+    /// Takes back the runs <paramref name="succession"/> completed that a copy of the same change had started: a
+    /// change advances a tracker once, and the start's own event <paramref name="startEventId"/> outranks the copy
+    /// (<see cref="TrackerTriggerService"/>). The run the copy had replaced then ends at the start instead.
+    /// </summary>
+    /// <remarks>
+    /// It comes after the start, since which events describe the same change is known only once the start's event is
+    /// stored. A failure leaves the copy's run in the history, and the start stands.
+    /// </remarks>
+    /// <returns><paramref name="succession"/> with the runs that end at the start.</returns>
+    private async Task<TrackerSuccessionResult> WithdrawCopiesRunsAsync(
+        TrackerDefinition definition, TrackerSuccessionResult succession, Guid startEventId)
+    {
+        if (definition.Mode != TrackerMode.Duration || succession.Completed.All(run => run.StartTreatmentId is null))
+            return succession;
+
+        try
+        {
+            var copies = (await repository.GetDeviceEventCopiesAsync(startEventId, CancellationToken.None) ?? [])
+                .Select(id => id.ToString()).ToHashSet();
+            var completed = new List<TrackerInstance>();
+            foreach (var run in succession.Completed)
+            {
+                if (run.StartTreatmentId is not { } startedBy || !copies.Contains(startedBy)
+                    || await TrackerSuccession.WithdrawAsync(repository, run, CancellationToken.None) is not { } endedInstead)
+                {
+                    completed.Add(run);
+                    continue;
+                }
+
+                logger.LogInformation(
+                    "Withdrew tracker instance {Id} of definition {DefinitionId}: a manual start stands for its change",
+                    run.Id, definition.Id);
+                await broadcast.BroadcastTrackerUpdateAsync(
+                    TrackerRealtimeAction.Delete, TrackerInstanceDto.From(run, UtcNow));
+                completed.AddRange(endedInstead);
+            }
+
+            return succession with { Completed = completed };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "The runs a copy of start event {StartEventId} began were not withdrawn", startEventId);
+            return succession;
+        }
     }
 
     /// <inheritdoc />
