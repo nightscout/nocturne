@@ -161,7 +161,7 @@ describe("new tracker wizard", () => {
     await page.getByTestId("tracker-type-sensor").click();
     expect(tryToLeave("/")).toBe(true);
     await page.getByRole("alertdialog").getByRole("button", { name: "Stay" }).click();
-    expect(tryToLeave("/trackers/new", { shallow: true })).toBe(false);
+    expect(tryToLeave("/trackers/new", { type: "goto", shallow: true })).toBe(false);
 
     await next().click();
     await create().click();

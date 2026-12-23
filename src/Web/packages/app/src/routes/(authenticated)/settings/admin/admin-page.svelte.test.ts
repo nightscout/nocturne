@@ -210,13 +210,34 @@ describe("administration page: an identity provider action that does not go thro
     await expectProviderStillListed();
   });
 
+  it("keeps the question about a deletion when the refusal of another change arrives", async () => {
+    let refuse!: (err: unknown) => void;
+    mocks.disable.mockReturnValueOnce(new Promise((_, reject) => (refuse = reject)));
+    mocks.remove.mockResolvedValue(undefined);
+    await render(AdminPage);
+
+    await page.getByRole("button", { name: "Disable" }).click();
+    await page.getByRole("button", { name: "Delete" }).click();
+    await expect.element(page.getByText('Delete provider "Google"?')).toBeVisible();
+    refuse(lockedOut);
+    await expect.element(page.getByText("Continue anyway?")).toBeVisible();
+    await page.getByRole("button", { name: "Cancel" }).last().click();
+
+    await answer("Delete");
+    await vi.waitFor(() => expect(mocks.remove).toHaveBeenCalledOnce());
+    expect(mocks.disable).toHaveBeenCalledOnce();
+  });
+
   it("says Nocturne did not change the provider when the override on Delete is declined", async () => {
     mocks.remove.mockRejectedValueOnce(lockedOut);
     await render(AdminPage);
 
     await page.getByRole("button", { name: "Delete" }).click();
     await answer("Delete");
-    await answer("Cancel");
+    await page
+      .getByRole("alertdialog", { name: "Continue anyway?" })
+      .getByRole("button", { name: "Cancel" })
+      .click();
 
     await expect.element(page.getByText("Nocturne did not change the provider.")).toBeVisible();
     expect(mocks.remove).toHaveBeenCalledTimes(1);

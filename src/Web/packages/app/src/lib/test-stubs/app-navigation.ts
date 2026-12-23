@@ -31,14 +31,17 @@ export function beforeNavigate(callback: (navigation: BeforeNavigate) => void) {
  * Navigates as far as the page's guards let it, and returns whether one of them cancelled. `to` is
  * null for a reload or a closed tab, which SvelteKit reports as `leave`.
  */
-export function tryToLeave(to: string | null, { shallow = false } = {}): boolean {
+export function tryToLeave(
+  to: string | null,
+  { type = to === null ? "leave" : "link", shallow = false, willUnload = to === null } = {}
+): boolean {
   let cancelled = false;
   const navigation = {
-    type: to === null ? "leave" : "link",
+    type,
     from: null,
     to: to === null ? null : { url: new URL(to, window.location.href) },
     shallow,
-    willUnload: to === null,
+    willUnload,
     complete: Promise.resolve(),
     cancel: () => (cancelled = true),
   } as unknown as BeforeNavigate;

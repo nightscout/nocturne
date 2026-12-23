@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
   import { beforeNavigate, goto } from "$app/navigation";
+  import { hardNavigate } from "#lib/navigation/hard-navigate.js";
   import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
 
   interface Props {
@@ -22,12 +23,14 @@
   let { dirty, kept, keeps = true }: Props = $props();
 
   /** Where the cancelled navigation went, while the dialog asks. */
-  let pending = $state<URL | null>(null);
+  let pending = $state<{ url: URL; unloads: boolean } | null>(null);
   /** Set while the navigation the member confirmed runs, so it is not asked about again. */
   let leaving = false;
 
   beforeNavigate((navigation) => {
-    if (!dirty || leaving || navigation.shallow) return;
+    if (!dirty || leaving) return;
+    // A shallow change keeps the page. Going back is shallow by how its target entry was made, and leaves.
+    if (navigation.shallow && navigation.type !== "popstate") return;
     if (navigation.type === "leave") {
       navigation.cancel();
       return;
@@ -35,7 +38,10 @@
     const to = navigation.to?.url;
     if (!to) return;
     navigation.cancel();
-    pending = to;
+    pending = {
+      url: to,
+      unloads: navigation.willUnload || to.origin !== window.location.origin,
+    };
   });
 
   async function leave() {
@@ -43,10 +49,14 @@
     pending = null;
     if (!to) return;
     leaving = true;
+    if (to.unloads) {
+      // `leaving` stays set: the page's beforeunload event can come after this returns.
+      hardNavigate(to.url.href);
+      return;
+    }
     try {
       // eslint-disable-next-line svelte/no-navigation-without-resolve -- the URL of a navigation SvelteKit already resolved
-      if (to.origin === window.location.origin) await goto(to);
-      else window.location.assign(to);
+      await goto(to.url);
     } finally {
       leaving = false;
     }

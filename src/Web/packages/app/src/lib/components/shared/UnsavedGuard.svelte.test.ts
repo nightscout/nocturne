@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 
-const { goto } = vi.hoisted(() => ({ goto: vi.fn(async (_url: URL) => {}) }));
+const { goto, hardNavigate } = vi.hoisted(() => ({
+  goto: vi.fn(async (_url: URL) => {}),
+  hardNavigate: vi.fn((_url: string) => {}),
+}));
+vi.mock("#lib/navigation/hard-navigate.js", () => ({ hardNavigate }));
 vi.mock("$app/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("$app/navigation")>()),
   goto,
@@ -14,7 +18,10 @@ import UnsavedGuard from "./UnsavedGuard.svelte";
 const question = () => page.getByRole("alertdialog");
 
 describe("UnsavedGuard", () => {
-  beforeEach(() => goto.mockClear());
+  beforeEach(() => {
+    goto.mockClear();
+    hardNavigate.mockClear();
+  });
 
   it("lets a person leave a page with nothing to lose", async () => {
     await render(UnsavedGuard, { dirty: false });
@@ -46,8 +53,27 @@ describe("UnsavedGuard", () => {
   it("does not ask when only the state of the page changes", async () => {
     await render(UnsavedGuard, { dirty: true });
 
-    expect(tryToLeave("/alerts/new?step=2", { shallow: true })).toBe(false);
+    expect(tryToLeave("/alerts/new?step=2", { type: "goto", shallow: true })).toBe(false);
     expect(question().query()).toBeNull();
+  });
+
+  it("asks on going back to an entry that shallow routing made", async () => {
+    await render(UnsavedGuard, { dirty: true });
+
+    expect(tryToLeave("/reports/treatments", { type: "popstate", shallow: true })).toBe(true);
+    await expect.element(question()).toBeVisible();
+  });
+
+  it("opens an address outside the app as the browser does, without a second question", async () => {
+    await render(UnsavedGuard, { dirty: true });
+
+    expect(tryToLeave("/docs", { willUnload: true })).toBe(true);
+    await question().getByRole("button", { name: "Leave" }).click();
+
+    await vi.waitFor(() => expect(hardNavigate).toHaveBeenCalledOnce());
+    expect(new URL(hardNavigate.mock.calls[0][0]).pathname).toBe("/docs");
+    expect(goto).not.toHaveBeenCalled();
+    expect(tryToLeave(null)).toBe(false);
   });
 
   it("leaves a reload to the browser's own question", async () => {

@@ -64,8 +64,10 @@
   let isProviderDialogOpen = $state(false);
   let editingProvider = $state<OidcProviderResponse | null>(null);
 
-  const request = new ConfirmRequest();
-  const ask = (question: ConfirmQuestion) => request.ask(question);
+  const deletion = new ConfirmRequest();
+  // Apart from the deletion: a refusal can arrive while the person answers about another provider.
+  const lockout = new ConfirmRequest();
+  const askLockout = (question: ConfirmQuestion) => lockout.ask(question);
 
   function openCreateProviderDialog() {
     editingProvider = null;
@@ -107,7 +109,7 @@
         const saved = await withLockoutOverride(
           editingProvider?.name,
           (force) => oidcRemote.update({ id, request: providerData, force }),
-          ask
+          askLockout
         );
         if (!saved) return false;
       } else {
@@ -124,14 +126,14 @@
   async function deleteProvider(p: OidcProviderResponse) {
     const id = p.id;
     if (!id) return;
-    const confirmed = await ask({
+    const confirmed = await deletion.ask({
       title: `Delete provider "${p.name}"?`,
       confirmLabel: "Delete",
       destructive: true,
     });
     if (!confirmed) return;
     await providerAction(
-      () => withLockoutOverride(p.name, (force) => oidcRemote.remove({ id, force }), ask),
+      () => withLockoutOverride(p.name, (force) => oidcRemote.remove({ id, force }), askLockout),
       "Failed to delete provider."
     );
   }
@@ -144,7 +146,7 @@
         await oidcRemote.enable(id);
         return true;
       }
-      return withLockoutOverride(p.name, (force) => oidcRemote.disable({ id, force }), ask);
+      return withLockoutOverride(p.name, (force) => oidcRemote.disable({ id, force }), askLockout);
     }, "Failed to change whether this provider is enabled.");
   }
 
@@ -358,4 +360,5 @@
   />
 </div>
 
-<ConfirmRequestDialog {request} />
+<ConfirmRequestDialog request={deletion} />
+<ConfirmRequestDialog request={lockout} />
