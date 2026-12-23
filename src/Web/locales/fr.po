@@ -66256,3 +66256,11 @@ msgstr ""
 #: src/lib/components/dashboard/widgets/MealsWidget.svelte
 msgid "Could not load the recent meals."
 msgstr ""
+
+#: src/lib/components/reports/SiteChangeImpactChart.svelte
+msgid "Site changes hidden"
+msgstr ""
+
+#: src/lib/components/reports/SiteChangeImpactChart.svelte
+msgid "Your access does not include pump and device data, so this report cannot show site changes."
+msgstr ""

@@ -88,6 +88,7 @@ async function setWindow(min: number, max: number, metric = "TDD") {
 describe("year overview page color focus integration", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 5, 1) });
     window.localStorage.clear();
     applyPreferences({ yearOverviewColors: {} });
     glucoseUnits.current = "mg/dl";
@@ -132,6 +133,7 @@ describe("year overview page color focus integration", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });

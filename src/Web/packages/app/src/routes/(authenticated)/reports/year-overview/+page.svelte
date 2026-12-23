@@ -537,6 +537,8 @@
   // =========================================================================
 
   onMount(() => {
+    // Nearly always the newest year with data, so it need not wait for the list of years.
+    void loadYearData(new Date().getFullYear());
     void (async () => {
       await loadMetadata();
       if (disposed) return;
