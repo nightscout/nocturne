@@ -240,7 +240,7 @@ public class AlertRuleRepositoryTests
         var repo = Repository(db);
 
         (await repo.UpdateAsync(Guid.NewGuid(), Low(), CancellationToken.None)).Should().BeFalse();
-        (await repo.ToggleEnabledAsync(Guid.NewGuid(), CancellationToken.None)).Should().BeNull();
+        (await repo.SetEnabledAsync(Guid.NewGuid(), true, CancellationToken.None)).Should().BeNull();
         (await repo.DeleteAsync(Guid.NewGuid(), CancellationToken.None)).Should().BeFalse();
         (await repo.ReplaceChannelsAsync(Guid.NewGuid(), [], null, CancellationToken.None)).Should().BeFalse();
     }
@@ -299,17 +299,35 @@ public class AlertRuleRepositoryTests
     }
 
     [Fact]
-    public async Task ToggleFlipsEnablementAndReportsWhatItWas()
+    public async Task SettingEnablementReportsWhatItWas()
     {
         await using var db = Db();
         var repo = Repository(db);
         var id = await repo.CreateAsync(new NewAlertRule(Low(), []), CancellationToken.None);
 
-        (await repo.ToggleEnabledAsync(id, CancellationToken.None)).Should().BeTrue();
-        (await repo.ToggleEnabledAsync(id, CancellationToken.None)).Should().BeFalse();
+        (await repo.SetEnabledAsync(id, false, CancellationToken.None)).Should().BeTrue();
+        (await repo.SetEnabledAsync(id, true, CancellationToken.None)).Should().BeFalse();
 
         await using var check = Db();
         (await check.AlertRules.SingleAsync(r => r.Id == id)).IsEnabled.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SettingTheEnablementARuleHasStampsNothing(bool enabled)
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+        var id = await repo.CreateAsync(new NewAlertRule(Low() with { IsEnabled = enabled }, []), CancellationToken.None);
+
+        _clock.Advance(TimeSpan.FromHours(1));
+        (await repo.SetEnabledAsync(id, enabled, CancellationToken.None)).Should().Be(enabled);
+
+        await using var check = Db();
+        var stored = await check.AlertRules.SingleAsync(r => r.Id == id);
+        stored.IsEnabled.Should().Be(enabled);
+        stored.UpdatedAt.Should().Be(Now.UtcDateTime);
     }
 
     private async Task<DateTime?> EnabledAtAsync(Guid id)
@@ -336,22 +354,22 @@ public class AlertRuleRepositoryTests
     }
 
     [Fact]
-    public async Task TogglingOnStampsTheInstantAndTogglingOffKeepsIt()
+    public async Task TurningOnStampsTheInstantAndTurningOffKeepsIt()
     {
         await using var db = Db();
         var repo = Repository(db);
         var id = await repo.CreateAsync(new NewAlertRule(Low() with { IsEnabled = false }, []), CancellationToken.None);
 
         _clock.Advance(TimeSpan.FromHours(1));
-        await repo.ToggleEnabledAsync(id, CancellationToken.None);
+        await repo.SetEnabledAsync(id, true, CancellationToken.None);
         (await EnabledAtAsync(id)).Should().Be(Now.UtcDateTime.AddHours(1));
 
         _clock.Advance(TimeSpan.FromHours(1));
-        await repo.ToggleEnabledAsync(id, CancellationToken.None);
+        await repo.SetEnabledAsync(id, false, CancellationToken.None);
         (await EnabledAtAsync(id)).Should().Be(Now.UtcDateTime.AddHours(1));
 
         _clock.Advance(TimeSpan.FromHours(1));
-        await repo.ToggleEnabledAsync(id, CancellationToken.None);
+        await repo.SetEnabledAsync(id, true, CancellationToken.None);
         (await EnabledAtAsync(id)).Should().Be(Now.UtcDateTime.AddHours(3));
     }
 
