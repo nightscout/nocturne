@@ -1591,7 +1591,8 @@ jobs:
   # was skipped for want of relevant changes. The film builds are in video.yml.
   # The one check of this workflow to require. GitHub counts a skipped required job as passed, unless
   # it is skipped before its matrix expands: then the check has the unexpanded name, and the required
-  # one stays pending. That is what the matrix of one is for, on a draft.
+  # one stays pending. That is what the matrix of one is for, on a draft. A return to draft runs it to
+  # fail, or a green check of the same commit would stay and count again before the next run has ended.
   tests-passed:
     name: ${{ matrix.check }}
     strategy:
@@ -1624,10 +1625,15 @@ jobs:
       - sdk-rust
       - slots
       - coverage
-    if: ${{ always() && !github.event.pull_request.draft }}
+    if: ${{ always() && (!github.event.pull_request.draft || github.event.action == 'converted_to_draft') }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
+      - name: Not a draft
+        if: github.event.pull_request.draft
+        run: |
+          echo "::error::This pull request went back to draft. The tests run again when it is ready."
+          exit 1
       - name: Every needed job passed or was skipped
         env:
           RESULTS: ${{ toJSON(needs.*.result) }}

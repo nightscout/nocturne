@@ -342,11 +342,11 @@ the nearest earlier main commit that has a report, and the report names it.
 
 Nothing runs on a draft. `gh pr ready` starts `tests.yml`, `video.yml`, which bundles the films, and
 `codeql.yml`, which scans the code, and from then on every push starts them again. Going back to
-draft cancels them, and the next `gh pr ready` starts new runs. Before a merge, wait for six checks
-by name: `tests-passed`, `video-build (report)`, `video-build (feature)`, `CodeQL (actions)`,
-`CodeQL (csharp)` and `CodeQL (javascript-typescript)`. `tests-passed` does not include the other
-five. A commit pushed to a draft has none of the six, only skipped checks with other names, so "no
-check failed" does not mean that it was tested.
+draft cancels them and turns `tests-passed` red, and the next `gh pr ready` starts new runs. Before
+a merge, wait for six checks by name: `tests-passed`, `video-build (report)`, `video-build
+(feature)`, `CodeQL (actions)`, `CodeQL (csharp)` and `CodeQL (javascript-typescript)`.
+`tests-passed` does not include the other five. A commit pushed to a draft has none of the six, only
+skipped checks with other names, so "no check failed" does not mean that it was tested.
 
 `build` compiles every test project once and runs the API client codegen; `unit`, `integration-db`,
 `integration-api`, `alert-corpus-check` and `alerts-ffi-parity` run its assemblies with
