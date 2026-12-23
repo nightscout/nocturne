@@ -71,7 +71,7 @@ describe("the chat accounts page", () => {
     await render(ChatAccountsPage, {});
 
     const account = row(platform);
-    await expect.element(account).toHaveTextContent(`· ${name} ${platform}-user`);
+    await expect.element(account).toMatchTextContent(`· ${name} ${platform}-user`);
     expect(account.element().querySelector("img")?.getAttribute("src")).toBe(
       `/logos/${platform}.png`
     );
@@ -92,7 +92,7 @@ describe("the chat accounts page", () => {
     held.links = [link("slack", { isOwnedByCaller: false, platformUserId: undefined })];
     await render(ChatAccountsPage, {});
 
-    await expect.element(row("slack")).toHaveTextContent("· Slack");
+    await expect.element(row("slack")).toMatchTextContent("· Slack");
     await expect.element(row("slack").getByRole("button")).not.toBeInTheDocument();
   });
 
@@ -104,8 +104,8 @@ describe("the chat accounts page", () => {
     held.config.relay = relay({ unheldUserIds: ["1100"] });
     await render(ChatAccountsPage, {});
 
-    await expect.element(row("discord")).toHaveTextContent("Nocturne Relay has no link");
-    await expect.element(row("telegram")).not.toHaveTextContent("Nocturne Relay has no link");
+    await expect.element(row("discord")).toMatchTextContent("Nocturne Relay has no link");
+    await expect.element(row("telegram")).not.toMatchTextContent("Nocturne Relay has no link");
   });
 });
 
@@ -117,7 +117,7 @@ describe("the Discord section", () => {
 
     await page.getByRole("button", { name: "Link my Discord account" }).click();
 
-    await expect.element(page.getByRole("alert")).toHaveTextContent("Not configured here.");
+    await expect.element(page.getByRole("alert")).toMatchTextContent("Not configured here.");
     expect(held.initiateRelayDiscord).not.toHaveBeenCalled();
   });
 
@@ -131,7 +131,7 @@ describe("the Discord section", () => {
 
     await page.getByRole("button", { name }).click();
 
-    await expect.element(page.getByRole("alert")).toHaveTextContent("Nocturne Relay is busy.");
+    await expect.element(page.getByRole("alert")).toMatchTextContent("Nocturne Relay is busy.");
     expect(held.initiateRelayDiscord).toHaveBeenCalledExactlyOnceWith(purpose);
   });
 

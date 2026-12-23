@@ -7,10 +7,9 @@ export const PLATFORM_DISPLAY_NAMES = {
   resend: "Resend",
 } as const;
 
+const BY_NAME = new Map<string, string>(Object.entries(PLATFORM_DISPLAY_NAMES));
+
 /** The name a user knows the chat platform by, from its adapter name. */
 export function platformName(name: string): string {
-  const known: string | undefined = Object.hasOwn(PLATFORM_DISPLAY_NAMES, name)
-    ? PLATFORM_DISPLAY_NAMES[name as keyof typeof PLATFORM_DISPLAY_NAMES]
-    : undefined;
-  return known ?? name.charAt(0).toUpperCase() + name.slice(1);
+  return BY_NAME.get(name) ?? name.charAt(0).toUpperCase() + name.slice(1);
 }

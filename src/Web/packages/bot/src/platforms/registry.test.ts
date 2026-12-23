@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { PLATFORMS, channelTarget, defaultLinkSetting, platformName, resolvePlatforms } from "./registry.js";
+import { platformName } from "./display-names.js";
+import { PLATFORMS, channelTarget, defaultLinkSetting, resolvePlatforms } from "./registry.js";
 
 describe("the platform registry", () => {
   it("delivers each alert channel type on one platform", () => {

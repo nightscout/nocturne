@@ -2,7 +2,8 @@ import type { ActionEvent, SlashCommandEvent } from "chat";
 import { getUnscopedApi, runWithResolvedLink, type ResolvedLink } from "./request-context.js";
 import { decodeActionValue, encodeTenantKey } from "./action-value.js";
 import type { DirectoryCandidate } from "../types.js";
-import { defaultLinkSetting, platformName } from "../platforms/registry.js";
+import { platformName } from "../platforms/display-names.js";
+import { defaultLinkSetting } from "../platforms/registry.js";
 
 interface LinkResolutionInput {
   platform: string;

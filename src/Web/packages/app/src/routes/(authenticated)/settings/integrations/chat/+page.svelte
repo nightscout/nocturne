@@ -134,9 +134,7 @@
             {#if editingId === link.id}
               <div class="space-y-2">
                 <div class="space-y-1">
-                  <Label for="label-{link.id}">
-                    Label (used in <code>/bg label</code>)
-                  </Label>
+                  <Label for="label-{link.id}">Label (used in <code>/bg label</code>)</Label>
                   <Input
                     id="label-{link.id}"
                     bind:value={editLabel}

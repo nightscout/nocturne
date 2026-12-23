@@ -97,82 +97,82 @@
     {#if actionError}
       <p class="text-sm text-destructive" role="alert">{actionError}</p>
     {/if}
-      {#if config?.isOauthConfigured}
-        <Button class="w-full" disabled={isLinking} onclick={handleLinkDiscord}>
-          {#if isLinking}
-            <Loader2 class="size-4 mr-2 animate-spin" />
-          {:else}
-            <Plus class="size-4 mr-2" />
-          {/if}
-          Link my Discord account
-        </Button>
-      {:else if config?.relay?.withdrawn}
-        <p class="text-xs text-muted-foreground">
-          Nocturne Relay does not send Discord messages for this server now. Discord alerts go to
-          the fallback channels until the relay sends them again or an admin sets up a Discord bot.
-        </p>
-      {:else if config?.relay}
-        <Button class="w-full" disabled={isLinking} onclick={() => handleRelayDiscord("link")}>
-          {#if isLinking}
-            <Loader2 class="size-4 mr-2 animate-spin" />
-          {:else}
-            <Plus class="size-4 mr-2" />
-          {/if}
-          Link my Discord account
-        </Button>
-        {#if config.relay.connectCode}
-          <p class="text-xs text-muted-foreground">
-            Discord goes through Nocturne Relay on this server. You can also run
-            <code>/connect {config.relay.connectCode}</code> in Discord.
-          </p>
+    {#if config?.isOauthConfigured}
+      <Button class="w-full" disabled={isLinking} onclick={handleLinkDiscord}>
+        {#if isLinking}
+          <Loader2 class="size-4 mr-2 animate-spin" />
+        {:else}
+          <Plus class="size-4 mr-2" />
         {/if}
-      {:else}
+        Link my Discord account
+      </Button>
+    {:else if config?.relay?.withdrawn}
+      <p class="text-xs text-muted-foreground">
+        Nocturne Relay does not send Discord messages for this server now. Discord alerts go to the
+        fallback channels until the relay sends them again or an admin sets up a Discord bot.
+      </p>
+    {:else if config?.relay}
+      <Button class="w-full" disabled={isLinking} onclick={() => handleRelayDiscord("link")}>
+        {#if isLinking}
+          <Loader2 class="size-4 mr-2 animate-spin" />
+        {:else}
+          <Plus class="size-4 mr-2" />
+        {/if}
+        Link my Discord account
+      </Button>
+      {#if config.relay.connectCode}
         <p class="text-xs text-muted-foreground">
-          Discord OAuth2 is not configured on this instance. Ask the administrator to add the
-          Application ID and Client Secret under Platform &gt; Administration &gt; Integrations. The
-          administrator can also set <code>DISCORD_APPLICATION_ID</code> and
-          <code>DISCORD_CLIENT_SECRET</code>. Or run <code>/connect</code> directly from Discord.
+          Discord goes through Nocturne Relay on this server. You can also run
+          <code>/connect {config.relay.connectCode}</code> in Discord.
         </p>
       {/if}
+    {:else}
+      <p class="text-xs text-muted-foreground">
+        Discord OAuth2 is not configured on this instance. Ask the administrator to add the
+        Application ID and Client Secret under Platform &gt; Administration &gt; Integrations. The
+        administrator can also set <code>DISCORD_APPLICATION_ID</code> and
+        <code>DISCORD_CLIENT_SECRET</code>. Or run <code>/connect</code> directly from Discord.
+      </p>
+    {/if}
   </Card.Content>
 </Card.Root>
 
-  {#if config?.relay?.canAddBot}
-    <Card.Root>
-      <Card.Header>
-        <Card.Title>Add the bot to a Discord server</Card.Title>
-        <Card.Description>
-          Add the Nocturne bot to a Discord server you manage so you can use
-          <code>/bg</code> there. Nocturne Relay sends the commands from that server to this
-          Nocturne server.
-        </Card.Description>
-      </Card.Header>
-      <Card.Content>
-        <Button
-          variant="outline"
-          disabled={isAddingBot}
-          onclick={() => handleRelayDiscord("install")}
-        >
-          {#if isAddingBot}
-            <Loader2 class="size-4 mr-2 animate-spin" />
-          {/if}
-          Add to a Discord server
-        </Button>
-      </Card.Content>
-    </Card.Root>
-  {:else if botInviteUrl}
-    <Card.Root>
-      <Card.Header>
-        <Card.Title>Add the bot to a Discord server</Card.Title>
-        <Card.Description>
-          Invite the Nocturne bot to a Discord server you manage so you can use
-          <code>/bg</code> there.
-        </Card.Description>
-      </Card.Header>
-      <Card.Content>
-        <Button href={botInviteUrl} target="_blank" rel="noopener noreferrer" variant="outline">
-          Open Discord invite
-        </Button>
-      </Card.Content>
-    </Card.Root>
-  {/if}
+{#if config?.relay?.canAddBot}
+  <Card.Root>
+    <Card.Header>
+      <Card.Title>Add the bot to a Discord server</Card.Title>
+      <Card.Description>
+        Add the Nocturne bot to a Discord server you manage so you can use
+        <code>/bg</code> there. Nocturne Relay sends the commands from that server to this Nocturne
+        server.
+      </Card.Description>
+    </Card.Header>
+    <Card.Content>
+      <Button
+        variant="outline"
+        disabled={isAddingBot}
+        onclick={() => handleRelayDiscord("install")}
+      >
+        {#if isAddingBot}
+          <Loader2 class="size-4 mr-2 animate-spin" />
+        {/if}
+        Add to a Discord server
+      </Button>
+    </Card.Content>
+  </Card.Root>
+{:else if botInviteUrl}
+  <Card.Root>
+    <Card.Header>
+      <Card.Title>Add the bot to a Discord server</Card.Title>
+      <Card.Description>
+        Invite the Nocturne bot to a Discord server you manage so you can use
+        <code>/bg</code> there.
+      </Card.Description>
+    </Card.Header>
+    <Card.Content>
+      <Button href={botInviteUrl} target="_blank" rel="noopener noreferrer" variant="outline">
+        Open Discord invite
+      </Button>
+    </Card.Content>
+  </Card.Root>
+{/if}
