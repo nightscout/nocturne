@@ -66807,3 +66807,7 @@ msgstr "{0}: the re-import starts at about {1}. Data from before then is not cha
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "Nocturne reads your {0} data again and corrects the times with your timezone history. Stored data is corrected in place and is not duplicated. <0/>"
 msgstr "Nocturne reads your {0} data again and corrects the times with your timezone history. Stored data is corrected in place and is not duplicated. <0/>"
+
+#: src/lib/reports/DocumentAnswersHarness.test.svelte
+msgid "Refresh"
+msgstr "Refresh"
