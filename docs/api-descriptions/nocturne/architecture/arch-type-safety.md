@@ -11,9 +11,9 @@ How a type defined once in .NET reaches the web app, so the frontend never decla
 The pipeline runs as part of the API build, in four stages. The last three each read what NSwag writes, and none reads another's output:
 
 1. **NSwag** reads the controllers and writes an OpenAPI document and a typed TypeScript client.
-2. **The Zod generator** reads that OpenAPI document and writes a validator for each schema.
-3. **The known clients generator** reads the same document and writes the list of known OAuth clients.
-4. **Remote function codegen** reads that document and the NSwag client, and writes a SvelteKit remote function for each controller action marked `[RemoteQuery]`, `[RemoteCommand]` or `[RemoteFormData]`.
+2. **The Zod generator** reads that OpenAPI document and the enums of the client, and writes a validator for each schema.
+3. **The known clients generator** reads the OpenAPI document and writes the list of known OAuth clients.
+4. **Remote function codegen** reads the OpenAPI document and the client, and writes a SvelteKit remote function for each controller action marked `[RemoteQuery]`, `[RemoteCommand]` or `[RemoteFormData]`.
 
 The NSwag client, its OpenAPI document, the Zod schemas and the known OAuth clients go to `src/Web/packages/api-client/src/`, the `@nocturne/api-client` package that the app and the bot both import. The remote functions go to `src/Web/packages/app/src/lib/api/generated/`. Neither is committed: the build regenerates them.
 

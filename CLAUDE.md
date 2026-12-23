@@ -186,13 +186,14 @@ src/
 
 ### API Client Generation Pipeline
 
-Three-stage pipeline runs as MSBuild post-build targets on the API project:
+Four-stage pipeline runs as MSBuild post-build targets on the API project. The last three read only what NSwag writes:
 
 1. **NSwag** generates OpenAPI spec → TypeScript client interfaces (`nswag.json`)
-2. **Zod schema generator** creates validators from the OpenAPI spec
-3. **openapi-remote-codegen** generates SvelteKit server remote functions from controller endpoints marked with [RemoteQuery], [RemoteCommand], or [RemoteFormData] attributes
+2. **Zod schema generator** creates validators from the OpenAPI spec and the client's enums
+3. **Known OAuth clients generator** writes the list of known clients from the OpenAPI spec
+4. **openapi-remote-codegen** generates SvelteKit server remote functions from controller endpoints marked with [RemoteQuery], [RemoteCommand], or [RemoteFormData] attributes
 
-The NSwag client, OpenAPI document and Zod schemas land in `src/Web/packages/api-client/src/`; the remote functions land in `src/Web/packages/app/src/lib/api/generated/`. The MetadataController exists solely to expose types to NSwag that aren't otherwise reachable through endpoints.
+The NSwag client, OpenAPI document, Zod schemas and known OAuth clients land in `src/Web/packages/api-client/src/`; the remote functions land in `src/Web/packages/app/src/lib/api/generated/`. The MetadataController exists solely to expose types to NSwag that aren't otherwise reachable through endpoints.
 
 ### Timestamp Handling
 
