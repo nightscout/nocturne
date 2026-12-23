@@ -11,11 +11,12 @@ namespace Nocturne.API.Helpers;
 /// <remarks>
 /// NIGHTSCOUT-COMPAT: Nightscout takes 24 hex digits alone. A uuid is taken too, since Nocturne serves its own
 /// records under one and an editor writes the document back. Treatments and entries take any id: AAPS and Trio name
-/// theirs by uuids and texts, which Nightscout moves to <c>identifier</c>.
+/// theirs by uuids and texts, which Nightscout moves to <c>identifier</c>. Blank text, which Nightscout refuses, names
+/// no record and is read as no id, as it is in every collection here.
 /// </remarks>
 internal static class LegacyDocumentId
 {
-    internal static bool IsValid(string? id) => MongoObjectId.IsObjectIdAnyCase(id) || LegacyIdCase.IsUuidShaped(id);
+    internal static bool IsValid(string? id) => string.IsNullOrWhiteSpace(id) || MongoObjectId.IsObjectIdAnyCase(id) || LegacyIdCase.IsUuidShaped(id);
 
     /// <summary>The 400 for the first document of an object or array body whose <c>_id</c> is no id, or null when there is none.</summary>
     internal static BadRequestObjectResult? RefusalOf(JsonElement body)

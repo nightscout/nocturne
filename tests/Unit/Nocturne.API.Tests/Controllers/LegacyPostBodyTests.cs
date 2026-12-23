@@ -144,7 +144,6 @@ public class LegacyPostBodyTests
     [InlineData("v1 activity", "\"bad\"")]
     [InlineData("v1 activity", "\"65a1b2c3d4e5f60718293a4\"")]
     [InlineData("v1 activity", "\"65a1b2c3d4e5f60718293a4g\"")]
-    [InlineData("v1 activity", "\"\"")]
     [InlineData("v1 activity", "\"\\ud800\"")]
     [InlineData("v1 activity", "5")]
     [InlineData("v1 activity", "{\"a\":1}")]
@@ -163,6 +162,7 @@ public class LegacyPostBodyTests
     [InlineData("v1 food", "\"65A1b2c3d4e5f60718293a4c\"")]
     [InlineData("v1 food", "\"0191f3a2-7b1c-7def-8a90-123456789abc\"")]
     [InlineData("v1 food", "null")]
+    [InlineData("v1 activity", "\"\"")]
     [InlineData("v1 profile", "\"65a1b2c3d4e5f60718293a4c\"")]
     [InlineData("v1 devicestatus", "\"65a1b2c3d4e5f60718293a4c\"")]
     [InlineData("v1 activity", "\"0191f3a2-7b1c-7def-8a90-123456789abc\"")]
@@ -367,7 +367,7 @@ public class LegacyPostBodyTests
             NullLogger<LegacyV1.EntriesController>.Instance));
         return new Handler(
             $$"""{"Type":"sgv","Sgv":"120","Mills":{{Millis}}}""",
-            """{"meta":[]}""",
+            $$"""{"Type":"sgv","Sgv":"120","Mills":{{Millis}},"meta":[]}""",
             async body => Unwrap(await controller.CreateEntries(Json(body))),
             () => entries.Count,
             () => entries.All(e => e.Sgv == 120));

@@ -388,7 +388,7 @@ public class FoodController : ControllerBase
     /// </remarks>
     private async Task<Food> SaveAsync(Food food, CancellationToken cancellationToken)
     {
-        if (food is { Id: { } id, IsValid: not false })
+        if (food is { Id: { Length: > 0 } id, IsValid: not false })
         {
             _documentProcessingService.PurifyDocument(food);
             if (await _foodService.UpdateFoodAsync(id, food, FoodWriteMode.Legacy, cancellationToken) is { } updated)

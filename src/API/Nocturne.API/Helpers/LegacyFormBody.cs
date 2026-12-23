@@ -21,20 +21,20 @@ internal static class LegacyFormBody
         return text.StartsWith("{") || (text.StartsWith("[") && text[1..].TrimStart().StartsWith("{"));
     }
 
-    /// <exception cref="InvalidDataException">The body holds too many fields, or one too long or too deep.</exception>
+    /// <exception cref="InvalidDataException">The body holds too many fields, or one too deep.</exception>
     internal static byte[] ToJson(string body)
     {
         var root = new Node();
-        using var fields = new FormReader(body);
-        for (var count = 1; fields.ReadNextPair() is { } field; count++)
+        var count = 0;
+        foreach (var field in new QueryStringEnumerable(body))
         {
-            if (count > MaxFields)
+            if (++count > MaxFields)
                 throw new InvalidDataException($"A form holds at most {MaxFields} fields.");
 
             var node = root;
-            foreach (var segment in Path(field.Key))
+            foreach (var segment in Path(field.DecodeName().ToString()))
                 node = node.Child(segment);
-            node.Values.Add(field.Value);
+            node.Values.Add(field.DecodeValue().ToString());
         }
 
         using var stream = new MemoryStream();

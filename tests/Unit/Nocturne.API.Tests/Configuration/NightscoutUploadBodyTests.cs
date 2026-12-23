@@ -14,7 +14,7 @@ namespace Nocturne.API.Tests.Configuration;
 public class NightscoutUploadBodyTests
 {
     private const long At = 1_798_027_440_000;
-    private const string AtText = "2026-12-23T10:04:00.000Z";
+    private const string AtText = "2026-12-23T12:04:00.000Z";
 
     private static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement.Clone();
 
@@ -99,7 +99,7 @@ public class NightscoutUploadBodyTests
     [InlineData("1798027440000.7", AtText)]
     [InlineData("1798027440", "1970-01-21T19:27:07.440Z")]
     [InlineData("0", null)]
-    [InlineData("\"2026-12-23T12:04:00+02:00\"", "2026-12-23T12:04:00+02:00")]
+    [InlineData("\"2026-12-23T14:04:00+02:00\"", "2026-12-23T14:04:00+02:00")]
     [InlineData("1e300", "1E+300")]
     public void A_number_as_created_at_is_milliseconds_whatever_its_size(string sent, string? read)
     {
@@ -124,7 +124,7 @@ public class NightscoutUploadBodyTests
     [Theory]
     [InlineData("1798027440000", At)]
     [InlineData("\"1798027440000\"", At)]
-    [InlineData("\"2026-12-23T10:04:00.000Z\"", At)]
+    [InlineData("\"2026-12-23T12:04:00.000Z\"", At)]
     [InlineData("\"later\"", null)]
     public void An_activity_timestamp_is_read_as_a_number_or_as_a_time(string sent, long? read) =>
         Read<Activity>($$"""{"timestamp":{{sent}},"heartrate":70}""").Timestamp.Should().Be(read);
