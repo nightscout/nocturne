@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getLocalTimeZone } from "@internationalized/date";
 import { page } from "$app/state";
-import { reportInstants, reportTimeZone, reportToday, reportYear } from "./report-day";
+import { reportDay, reportInstants, reportTimeZone, reportToday, reportYear } from "./report-day";
 
 vi.mock("$app/state", () => ({ page: { data: {} } }));
 
@@ -33,6 +33,11 @@ describe("the days of a report", () => {
       from: new Date("2026-03-27T23:00:00Z"),
       to: new Date("2026-03-29T22:00:00Z"),
     });
+  });
+
+  it("place an instant on the patient's day", () => {
+    page.data = { reportTimeZone: "Pacific/Kiritimati" };
+    expect(reportDay(new Date("2026-03-15T10:30:00Z"))).toBe("2026-03-16");
   });
 
   it("make a whole year", () => {

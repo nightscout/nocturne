@@ -312,6 +312,7 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
                 + (treatments ? "" : " Insulin and carb figures need the treatments.read scope, which this token does not hold."),
             Context = context,
             Window = window,
+            Periods = [WindowOf(a, a, zone), WindowOf(b, b, zone)],
             FieldLabels = labels,
             LinkQuery = LinkQueryOf(parameters, a, b),
         };
@@ -426,8 +427,10 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
             .Where(r => r["a"] is not null || r["b"] is not null)
             .Select(r =>
             {
-                static ReportNumber F(object? v) => new(v is double d ? d : double.NaN, "0.##");
                 var unit = (string?)r["unit"] is { Length: > 0 } u ? u : null;
+                // A glucose value has the places every other glucose value of the report has.
+                var format = unit == ReportFacts.GlucoseUnit(true) ? ReportFacts.GlucoseFormat(true) : "0.##";
+                ReportNumber F(object? v) => new(v is double d ? d : double.NaN, format);
                 var note = r["delta"] is double delta
                     ? ReportText.Of($"{F(delta) with { Signed = true }}{(unit == "%" ? " points" : unit is null ? "" : " " + unit)}{(r["verdict"] is string v ? ", " + v : "")}")
                     : null;

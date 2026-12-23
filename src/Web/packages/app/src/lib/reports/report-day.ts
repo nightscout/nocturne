@@ -3,7 +3,7 @@
  * zone (`resolveReportRange`), which can be on another date than the viewer's, so the page takes
  * its "today" and its day bounds from here.
  */
-import { getLocalTimeZone, parseDate } from "@internationalized/date";
+import { fromDate, getLocalTimeZone, parseDate, toCalendarDate } from "@internationalized/date";
 import { page } from "$app/state";
 import {
   isTimeZone,
@@ -21,6 +21,11 @@ export function reportTimeZone(): string {
 /** The patient's current calendar day, `YYYY-MM-DD`. */
 export function reportToday(): string {
   return resolveDayRange(null, 1, reportTimeZone()).to;
+}
+
+/** The patient's calendar day an instant is in, `YYYY-MM-DD`. */
+export function reportDay(at: Date): string {
+  return toCalendarDate(fromDate(at, reportTimeZone())).toString();
 }
 
 /** The instants an inclusive range of the patient's days spans; `to` is the first one after it. */

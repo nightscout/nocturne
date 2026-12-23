@@ -344,12 +344,13 @@
               "absolute inset-0 flex flex-col items-center justify-center gap-1 pt-4 text-muted-foreground",
               dayTrackerEvents.length > 0 && "@max-md:pb-5"
             )}
-            aria-label={`${dateLabel}: ${excludedText}`}
             data-testid="excluded-day"
             onclick={() => handleDayClick(stats.source)}
           >
             <EyeOff class="size-4 @md:size-5" aria-hidden="true" />
-            <span class="hidden text-xs @md:inline">Not used</span>
+            <span class="sr-only">{dateLabel}</span>
+            <span class="sr-only text-xs @md:not-sr-only">Not used</span>
+            <span class="sr-only">{excludedText}</span>
           </button>
         {/snippet}
       </Tooltip.Trigger>

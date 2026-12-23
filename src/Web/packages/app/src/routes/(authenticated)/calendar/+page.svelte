@@ -30,8 +30,8 @@
   import { coachmark } from "@nocturne/coach";
   import { coachFor } from "#lib/coach-marks/copy.svelte.js";
   import { groupBy, indexBy } from "#lib/utils/collections.js";
-  import { startOfDay, toDayString } from "#lib/utils/date-range.js";
-  import { reportInstants, reportToday } from "#lib/reports/report-day.js";
+  import { startOfDay } from "#lib/utils/date-range.js";
+  import { reportDay, reportInstants, reportToday } from "#lib/reports/report-day.js";
 
   // Infer DayStats type from the query result
   type PunchCardMonth = NonNullable<
@@ -253,7 +253,7 @@
       instance: TrackerInstanceDto,
       eventType: TrackerEventType,
       at: string | undefined
-    ): TrackerEvent[] => (at ? [{ instance, eventType, date: toDayString(new Date(at)) }] : []);
+    ): TrackerEvent[] => (at ? [{ instance, eventType, date: reportDay(new Date(at)) }] : []);
     return groupBy(
       [
         ...active.flatMap((i) => [

@@ -256,7 +256,7 @@ describe("CalendarDayCell without kept readings", () => {
     );
 
     const cell = page.getByRole("button", {
-      name: /10: Statistics do not use the readings of this day\./,
+      name: /10 Not used Statistics do not use the readings of this day\./,
     });
     await expect.element(cell).toBeVisible();
     await cell.click();

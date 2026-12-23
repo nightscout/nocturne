@@ -122,8 +122,18 @@ public sealed class PunchCardReader(
         var spans = await stateSpans.GetDataExclusionsAsync(
             empty.Min(d => d.Timestamp).ToUtcDateTime(), empty.Max(d => d.EndTimestamp).ToUtcDateTime(), ct);
         var excluded = IntervalSet.Of(spans.Select(s => new MillsInterval(s.StartMills, s.EndMills ?? long.MaxValue)));
-        foreach (var day in empty.Where(d => excluded.Overlaps(d.Timestamp, d.EndTimestamp)))
-            day.HasOnlyExcludedReadings = await sensorGlucoseRepository.CountTrustedAsync(
-                day.Timestamp.ToUtcDateTime(), (day.EndTimestamp - 1).ToUtcDateTime(), ct) > 0;
+        var candidates = empty.Where(d => excluded.Overlaps(d.Timestamp, d.EndTimestamp)).ToList();
+        if (candidates.Count == 0)
+            return;
+
+        var readings = await sensorGlucoseRepository.GetTrustedTimesAsync(
+            candidates.Min(d => d.Timestamp).ToUtcDateTime(), (candidates.Max(d => d.EndTimestamp) - 1).ToUtcDateTime(), ct);
+        var times = readings.Select(r => r.ToMills()).Order().ToList();
+        foreach (var day in candidates)
+        {
+            var at = times.BinarySearch(day.Timestamp);
+            var next = at < 0 ? ~at : at;
+            day.HasOnlyExcludedReadings = next < times.Count && times[next] < day.EndTimestamp;
+        }
     }
 }

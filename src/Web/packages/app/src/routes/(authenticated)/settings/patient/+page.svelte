@@ -40,10 +40,8 @@
     clinicalState = state;
   }
 
-  // The shell holds the patient's time zone for the report pages.
-  $effect(() => {
-    if (clinicalState?.guard.saved) void invalidate(SHELL_DATA_KEY);
-  });
+  /** The shell holds the patient's time zone for the report pages. */
+  const rereadShell = () => void invalidate(SHELL_DATA_KEY);
 </script>
 
 <svelte:head>
@@ -71,7 +69,7 @@
       <Card.Description>Basic information about your diabetes management</Card.Description>
     </Card.Header>
     <Card.Content class="space-y-4">
-      <PatientClinicalForm onstate={handleState} />
+      <PatientClinicalForm onstate={handleState} onsaved={rereadShell} />
     </Card.Content>
     <Card.Footer class="border-t pt-6">
       <FormActions

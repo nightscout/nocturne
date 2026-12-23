@@ -12,8 +12,8 @@
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
-  import type { CustomReportRunResponse } from "@nocturne/api-client";
   import { readReport } from "@nocturne/charts/core";
+  import { runPeriods } from "#lib/components/reports/custom/run-periods.js";
   import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { toast } from "svelte-sonner";
@@ -23,9 +23,7 @@
     getCustomReportCatalogue,
     updateCustomReport,
   } from "#lib/api/generated/customReports.generated.remote.js";
-  import ExcludedTimeNotice, {
-    type StatisticsPeriod,
-  } from "#lib/components/reports/ExcludedTimeNotice.svelte";
+  import ExcludedTimeNotice from "#lib/components/reports/ExcludedTimeNotice.svelte";
   import CustomReportRun from "#lib/components/reports/custom/CustomReportRun.svelte";
   import CustomReportQuery from "#lib/components/reports/custom/CustomReportQuery.svelte";
   import SpecErrorList from "#lib/components/reports/custom/SpecErrorList.svelte";
@@ -184,18 +182,6 @@
   $effect(() => {
     if (errorStatus(resource.error) === 404) clearDraft(draftOwner(page.data), id);
   });
-
-  /** The time the run's panels cover together, as the API resolved it; none for a run with no panel. */
-  function runPeriods(run: CustomReportRunResponse): StatisticsPeriod[] {
-    const windows = readReport(run.result)?.panels.map((panel) => panel.window) ?? [];
-    if (windows.length === 0) return [];
-    return [
-      {
-        from: new Date(Math.min(...windows.map((w) => w.from))),
-        to: new Date(Math.max(...windows.map((w) => w.to))),
-      },
-    ];
-  }
 
   async function copyLink() {
     if (await copyToClipboard(page.url.href)) toast.success("Nocturne copied the link.");
@@ -388,7 +374,7 @@
       }
         <CustomReportQuery request={{ spec: range?.spec ?? report.spec }}>
           {#snippet children(run)}
-            {@const periods = runPeriods(run)}
+            {@const periods = runPeriods(readReport(run.result))}
             {#if periods.length > 0}
               <ExcludedTimeNotice {periods} class="mb-4" />
             {/if}

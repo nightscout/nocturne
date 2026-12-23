@@ -671,6 +671,11 @@ public class RecordDatasetTests
         stats.Facts[0].Note.Should().Be("70-180 mg/dL");
         stats.Context.Should().Be("2026-10-15 12:00 to 2026-10-29 12:00 UTC. 4032 readings.");
         result.Panels[2].Facts.Select(f => f.Label).Should().Equal("Very low", "Low", "In range", "High", "Very high");
+        var compared = result.Panels[4];
+        compared.Periods.Should().HaveCount(2, "the time between two periods is in neither");
+        (compared.Periods!.Min(p => p.From), compared.Periods!.Max(p => p.To)).Should().Be((compared.Window.From, compared.Window.To));
+        compared.Periods!.Should().OnlyContain(p => p.To - p.From < compared.Window.To - compared.Window.From);
+        result.Panels[0].Periods.Should().BeNull();
         result.Panels[4].Facts[0].Should().Match<ReportFact>(f => f.Label == "In range" && f.Value.Contains(" to ") && f.Unit == "%");
     }
 

@@ -157,7 +157,7 @@ internal sealed class HeartRateDataset : ReportDataset<HeartRateParameters>
             Rows = [row],
             Summary = $"Heart rate from {window}.\n{sentence}" + (placed is null ? $"\n{HealthDays.UtcDaysLine}" : ""),
             Facts = mean is { } value
-                ? [ReportFacts.Figure("Mean heart rate", value, "bpm", "0", $"{ReportFacts.Plural(withHeartRate, "day")} with a heart rate in {new ReportNumber(days)}").Of("meanHeartRate")]
+                ? [ReportFacts.Figure("Mean heart rate", value, "bpm", "0", $"{ReportFacts.Counted(withHeartRate, "day")} with a heart rate in {new ReportNumber(days)}").Of("meanHeartRate")]
                 : [],
             Sentence = sentence,
             Context = $"{window}. {ReportFacts.Plural(minutes.Count, "minute")} with a heart rate.",
@@ -517,7 +517,7 @@ internal sealed class SleepDataset : ReportDataset<SleepParameters>
             Rows = [row],
             Summary = $"Sleep from {window}.\n{sentence}" + (placed is null ? $"\n{HealthDays.UtcDaysLine}" : ""),
             Facts = median is { } value
-                ? [ReportFacts.Figure("Overnight sleep", value, "h", note: ReportFacts.InDays(nights.Count, "night", days).After("median of ")).Of("overnightSleep")]
+                ? [ReportFacts.Figure("Overnight sleep", value, "h", note: $"median of {ReportFacts.InDays(nights.Count, "night", days)}").Of("overnightSleep")]
                 : [],
             Sentence = sentence,
             Context = $"{window}. {ReportFacts.Plural(sessions.Count, "sleep session")}.",

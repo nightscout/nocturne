@@ -58,20 +58,11 @@ internal static class EventFigures
     private static readonly IReadOnlyDictionary<string, Func<EventAnchorKind, bool>> AppliesTo =
         new Dictionary<string, Func<EventAnchorKind, bool>>
         {
-            ["peakRise"] = Rise,
-            ["minutesToPeak"] = Rise,
-            ["minutesBackToStart"] = Rise,
-            ["drop"] = Fall,
-            ["nadir"] = Fall,
-            ["minutesToNadir"] = Fall,
-            ["glucoseAt2Hours"] = Any,
-            ["startGlucose"] = Any,
-            ["netInsulin"] = Any,
-            ["gramsPerUnit"] = Meal,
-            ["grams"] = Meal,
-            ["minutesSinceMeal"] = Any,
-            ["iobAtEvent"] = Any,
-            ["timeOfDay"] = Any,
+            ["peakRise"] = Rise, ["minutesToPeak"] = Rise, ["minutesBackToStart"] = Rise,
+            ["drop"] = Fall, ["nadir"] = Fall, ["minutesToNadir"] = Fall,
+            ["glucoseAt2Hours"] = Any, ["startGlucose"] = Any, ["netInsulin"] = Any,
+            ["gramsPerUnit"] = Meal, ["grams"] = Meal,
+            ["minutesSinceMeal"] = Any, ["iobAtEvent"] = Any, ["timeOfDay"] = Any,
         };
 
     private static bool Rise(EventAnchorKind a) => EventAnchors.ResponseOf(a) == EventResponseKind.Rise;
@@ -220,19 +211,19 @@ internal static class EventListDataset
     private static ReportDatasetOutput Shown(
         EventResponseDataset.EventRun run, IReadOnlyList<IReadOnlyDictionary<string, object?>> rows, string summary,
         IReadOnlyList<ReportFact> facts, string sentence, IReadOnlyList<ReportField> fields, int counted) => new()
-        {
-            Rows = rows,
-            Summary = summary,
-            Facts = facts,
-            Sentence = NoTimeZone(run.Report, "Meals & events") ?? sentence,
-            Context = ContextLine(run.Report, ReportFacts.Plural(counted, "event"), run.Clock),
-            Omitted = run.Report.WithheldSeries.Contains(LoopAnalysisSeries.EventList)
+    {
+        Rows = rows,
+        Summary = summary,
+        Facts = facts,
+        Sentence = NoTimeZone(run.Report, "Meals & events") ?? sentence,
+        Context = ContextLine(run.Report, ReportFacts.Plural(counted, "event"), run.Clock),
+        Omitted = run.Report.WithheldSeries.Contains(LoopAnalysisSeries.EventList)
             ? [.. fields.Where(f => f.Scope == Scope.TreatmentsRead).Select(f => new ReportOmittedField(f.Name, Scope.TreatmentsRead))]
             : [],
-            Window = Window(run.Report),
-            Cohorts = run.Cohorts!,
-            FieldLabels = Enumerable.Range(1, run.AskedLabels.Count).ToDictionary(EventsField, n => run.AskedLabels[n - 1]),
-        };
+        Window = Window(run.Report),
+        Cohorts = run.Cohorts!,
+        FieldLabels = Enumerable.Range(1, run.AskedLabels.Count).ToDictionary(EventsField, n => run.AskedLabels[n - 1]),
+    };
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -437,12 +428,12 @@ internal enum EventOutcome
     [EnumMember(Value = "minutesToPeak"), JsonStringEnumMemberName("minutesToPeak")] MinutesToPeak,
     [EnumMember(Value = "minutesBackToStart"), JsonStringEnumMemberName("minutesBackToStart")] MinutesBackToStart,
     [EnumMember(Value = "drop"), JsonStringEnumMemberName("drop")] Drop,
-    [EnumMember(Value = "nadir"), JsonStringEnumMemberName("nadir")][Description("Lowest reading")] Nadir,
-    [EnumMember(Value = "minutesToNadir"), JsonStringEnumMemberName("minutesToNadir")][Description("Minutes to lowest")] MinutesToNadir,
-    [EnumMember(Value = "glucoseAt2Hours"), JsonStringEnumMemberName("glucoseAt2Hours")][Description("Glucose 2 hours after")] GlucoseAt2Hours,
-    [EnumMember(Value = "startGlucose"), JsonStringEnumMemberName("startGlucose")][Description("Glucose at the event")] StartGlucose,
+    [EnumMember(Value = "nadir"), JsonStringEnumMemberName("nadir")] [Description("Lowest reading")] Nadir,
+    [EnumMember(Value = "minutesToNadir"), JsonStringEnumMemberName("minutesToNadir")] [Description("Minutes to lowest")] MinutesToNadir,
+    [EnumMember(Value = "glucoseAt2Hours"), JsonStringEnumMemberName("glucoseAt2Hours")] [Description("Glucose 2 hours after")] GlucoseAt2Hours,
+    [EnumMember(Value = "startGlucose"), JsonStringEnumMemberName("startGlucose")] [Description("Glucose at the event")] StartGlucose,
     [EnumMember(Value = "netInsulin"), JsonStringEnumMemberName("netInsulin")] NetInsulin,
-    [EnumMember(Value = "gramsPerUnit"), JsonStringEnumMemberName("gramsPerUnit")][Description("Carbs per unit")] GramsPerUnit,
+    [EnumMember(Value = "gramsPerUnit"), JsonStringEnumMemberName("gramsPerUnit")] [Description("Carbs per unit")] GramsPerUnit,
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -513,8 +504,8 @@ internal sealed class EventOutcomeSpreadDataset : EventListDataset<EventOutcomeS
                 continue;
             }
             var format = outcome.NumberFormat(useMmol);
-            ReportText note = $"middle half {new ReportNumber(spread.P25, format)} to {new ReportNumber(spread.P75, format)} {unit}, {ReportFacts.Plural(spread.N, "event")}";
-            facts.Add(ReportFacts.Figure(label, spread.P50, unit, format, note.After("median, ")).Of(EventsField(group)));
+            ReportText note = $"middle half {new ReportNumber(spread.P25, format)} to {new ReportNumber(spread.P75, format)} {unit}, {ReportFacts.Counted(spread.N, "event")}";
+            facts.Add(ReportFacts.Figure(label, spread.P50, unit, format, $"median, {note}").Of(EventsField(group)));
             sentences.Add($"{label}: median {outcome.Format(spread.P50, useMmol)} {unit}, {note}.");
         }
         var sentence = $"{outcome.Label} of each event. {string.Join(' ', sentences)}";

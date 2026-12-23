@@ -211,20 +211,20 @@ public class PunchCardReaderTests
         // The second day has readings under a span, the third a span and no reading, the fourth a reading of its own
         // that statistics leave out for another reason and no span.
         ExcludeFrom(Window.Start.AddDays(1).AddHours(3), Window.Start.AddDays(3));
-        CountReadings(day: 1, count: 288);
-        CountReadings(day: 3, count: 5);
+        HoldReadings(Window.Start.AddDays(1).AddHours(5), Window.Start.AddDays(3));
 
         var read = await ReaderOver(MockBasalSegments.None()).ReadAsync(
             Day, Day.AddDays(3), Zone, treatments: false, schedule: false, excludedDays: true, CancellationToken.None);
 
         read.Card.Months.Single().Days.Select(d => d.HasOnlyExcludedReadings).Should().Equal(false, true, false, false);
+        _glucose.Verify(r => r.GetTrustedTimesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
     public async Task ReadAsync_DoesNotMarkADayThatKeepsAReading()
     {
         ExcludeFrom(Window.Start, Window.Start.AddHours(6));
-        CountReadings(day: 0, count: 288);
+        HoldReadings(Window.Start.AddHours(2));
 
         TheDay(await ReadDayAsync(MockBasalSegments.None())).HasOnlyExcludedReadings.Should().BeFalse();
     }
@@ -233,7 +233,7 @@ public class PunchCardReaderTests
     public async Task ReadAsync_WithoutGlucoseAccess_ReadsNoExclusion()
     {
         ExcludeFrom(Window.Start.AddDays(1), null);
-        CountReadings(day: 1, count: 288);
+        HoldReadings(Window.Start.AddDays(1).AddHours(2));
 
         var read = await ReaderOver(MockBasalSegments.None()).ReadAsync(
             Day.AddDays(1), Day.AddDays(1), Zone, treatments: false, schedule: false, excludedDays: false, CancellationToken.None);
@@ -247,10 +247,9 @@ public class PunchCardReaderTests
         MockStateSpans.Hold(
             _spans, new StateSpan { Category = StateSpanCategory.DataExclusion, StartTimestamp = from, EndTimestamp = to });
 
-    private void CountReadings(int day, int count) =>
-        _glucose.Setup(r => r.CountTrustedAsync(
-                Window.Start.AddDays(day), Window.Start.AddDays(day + 1).AddMilliseconds(-1), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(count);
+    private void HoldReadings(params DateTime[] times) =>
+        _glucose.Setup(r => r.GetTrustedTimesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime from, DateTime to, CancellationToken _) => times.Where(t => t >= from && t <= to).ToList());
 
     private void ServeADoseEachEvening() =>
         _injections

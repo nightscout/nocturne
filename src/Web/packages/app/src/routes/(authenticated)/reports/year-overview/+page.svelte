@@ -43,7 +43,7 @@
   import { fade } from "svelte/transition";
   import { YearLoader } from "#lib/components/reports/year-overview/year-loader.js";
   import { toggled } from "#lib/utils/collections.js";
-  import { reportYear } from "#lib/reports/report-day.js";
+  import { reportToday, reportYear } from "#lib/reports/report-day.js";
   import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import {
     getReportPrintContext,
@@ -556,7 +556,7 @@
 
   onMount(() => {
     // Nearly always the newest year with data, so it need not wait for the list of years.
-    void loadYearData(new Date().getFullYear());
+    void loadYearData(Number(reportToday().slice(0, 4)));
     void (async () => {
       await loadMetadata();
       if (disposed) return;

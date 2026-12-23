@@ -219,6 +219,8 @@ export interface ReportPanel {
   kind: ReportPanelKind;
   status: ReportPanelStatus;
   window: { from: number; to: number };
+  /** The separate periods its figures cover, where `window` also holds time between them. */
+  periods?: { from: number; to: number }[] | null;
   /** A figures, table or comparison panel's dataset and columns. */
   dataset?: string | null;
   bindings?: ReportBindings | null;
@@ -460,20 +462,19 @@ export function formatReportFigure(
 }
 
 /**
- * A fact's value, unit and note as printed. A percentage or a glucose value reads as
- * {@link formatReportFigure} writes a field of that unit, so a fact and a tile of one figure
- * agree.
+ * A fact's value, unit and note as printed. A percentage reads as {@link formatReportFigure} writes
+ * one, and a glucose value has the places the API gives it, which are those of a glucose field, so
+ * a fact and a tile of one figure agree.
  */
 export function formatReportFact(
   fact: ReportFact,
   format: ChartFormat
 ): { text: string; unit: string | null; note: string | null } {
-  const numeric = fact.unit === "%" || glucoseUnitsOf(fact) !== undefined;
   const field: ReportField = { name: "", label: fact.label, kind: "number", unit: fact.unit };
   let unit = fact.unit ?? null;
   const text = fact.valueParts
     ?.map((part) => {
-      if (!("number" in part) || !numeric || part.signed) return formatPart(part, format);
+      if (!("number" in part) || fact.unit !== "%") return formatPart(part, format);
       const figure = formatReportFigure(part.number, field, format);
       unit = figure.unit;
       return figure.text;

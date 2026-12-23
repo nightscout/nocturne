@@ -193,6 +193,11 @@ describe("facts as the API sends them", () => {
     });
   });
 
+  it("keeps the places of a small glucose difference", () => {
+    const fact = one("-0.3", -0.3, "mg/dL", 0, 2);
+    expect(formatReportFact(fact, english)).toEqual({ text: "-0.3", unit: "mg/dL", note: null });
+  });
+
   it("prints words as they come", () => {
     const fact = { label: "Sensor age", value: "3d 4h", unit: null, note: "now" };
     expect(formatReportFact(fact, german)).toEqual({ text: "3d 4h", unit: null, note: "now" });

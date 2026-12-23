@@ -87,17 +87,11 @@ internal sealed class ReportText
         return text;
     }
 
-    /// <summary>This text after <paramref name="words"/>.</summary>
-    public ReportText After(string words)
-    {
-        var text = ReportText.Words(words);
-        text._parts.AddRange(_parts);
-        return text;
-    }
-
     public void AppendLiteral(string text) => _parts.Add(new ReportTextPart(text));
 
     public void AppendFormatted(string? text) => AppendLiteral(text ?? string.Empty);
+
+    public void AppendFormatted(ReportText text) => _parts.AddRange(text._parts);
 
     public void AppendFormatted(int count) => AppendFormatted(new ReportNumber(count, "0"));
 
@@ -112,7 +106,8 @@ internal sealed class ReportText
         var point = number.Format.IndexOf('.', StringComparison.Ordinal);
         var places = point < 0 ? string.Empty : number.Format[(point + 1)..];
         // The number the text shows, so the view and the text never round apart; adding zero turns -0 into 0.
-        var shown = double.Parse(number.Value.ToString(number.Format, CultureInfo.InvariantCulture), CultureInfo.InvariantCulture) + 0d;
+        var shown = double.Parse(
+            number.Value.ToString(number.Format, CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture) + 0d;
         _parts.Add(new ReportTextPart(null, shown, places.Count(c => c == '0'), places.Length, number.Percent, number.Signed));
     }
 
@@ -195,8 +190,11 @@ internal static class ReportFacts
         return $"{clock.DateTime(at)} {clock.ZoneName}";
     }
 
-    /// <summary>"7 readings in 13.5 days", as a note.</summary>
-    public static ReportText InDays(int count, string noun, double days) => $"{count} {(count == 1 ? noun : noun + "s")} in {new ReportNumber(days)} days";
+    /// <summary>"7 readings in 13.5 days", in a note.</summary>
+    public static ReportText InDays(int count, string noun, double days) => $"{Counted(count, noun)} in {new ReportNumber(days)} days";
+
+    /// <summary><see cref="Plural"/>, in a note.</summary>
+    public static ReportText Counted(int count, string noun) => $"{count} {(count == 1 ? noun : noun + "s")}";
 
     /// <summary>"1 reading" or "4025 readings".</summary>
     public static string Plural(int count, string noun) =>
