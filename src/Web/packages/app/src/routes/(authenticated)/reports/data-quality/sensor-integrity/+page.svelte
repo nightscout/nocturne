@@ -12,6 +12,7 @@
   import Info from "@lucide/svelte/icons/info";
   import { getDataQualityReport } from "#lib/api/reports.remote.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import {
     buildDayBuckets,
@@ -29,7 +30,8 @@
 
   const params = requireDateParamsContext(14);
 
-  const resource = contextResource(() => getDataQualityReport(params.dateRangeInput), {
+  const readReport = documentAnswers().over("getDataQualityReport", getDataQualityReport);
+  const resource = contextResource(() => readReport(params.dateRangeInput), {
     errorTitle: "Error loading data quality report",
   });
 

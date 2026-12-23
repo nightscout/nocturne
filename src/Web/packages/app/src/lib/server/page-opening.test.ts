@@ -14,21 +14,39 @@ const reads = vi.hoisted(() => {
   return {
     overviews: named("getAvailableYears", "getYearSummary"),
     statistics: named("getHourlyPatterns", "getRangeAnalytics", "getWeekdayAverages"),
+    actogram: named("getActogramRange"),
+    battery: named("getBatteryReportData"),
+    loop: named(
+      "getDailyProfile",
+      "getEnvelope",
+      "getEventResponse",
+      "getLoopHealth",
+      "getPredictionAccuracy",
+      "getRecurringEvents",
+      "getSettingsEvidence"
+    ),
+    treatments: named("getTreatmentsData"),
     reports: named(
       "getBasalAnalysisReport",
       "getDailyBasalBolusReport",
+      "getDataQualityReport",
       "getHourlyDeliveryReport",
       "getInsulinDeliveryReport",
       "getReadingCount",
       "getReportDays",
       "getReportRange",
-      "getSiteChangeImpactReport"
+      "getSiteChangeImpactReport",
+      "getSleepTrends"
     ),
     timeZone: vi.fn(async (): Promise<string | null> => "Pacific/Kiritimati"),
   };
 });
 vi.mock("#lib/api/generated/dataOverviews.generated.remote.js", () => reads.overviews);
 vi.mock("#lib/api/generated/statistics.generated.remote.js", () => reads.statistics);
+vi.mock("#lib/api/generated/loopAnalysis.generated.remote.js", () => reads.loop);
+vi.mock("#lib/api/actogram.remote.js", () => reads.actogram);
+vi.mock("#lib/api/battery.remote.js", () => reads.battery);
+vi.mock("../../routes/(authenticated)/reports/treatments/data.remote.js", () => reads.treatments);
 vi.mock("#lib/api/reports.remote.js", () => reads.reports);
 vi.mock("#lib/api/report-range.js", () => ({ getPatientTimeZone: reads.timeZone }));
 
@@ -73,6 +91,42 @@ describe("the reads a page opens with", () => {
       ].sort()
     );
   });
+
+  const SEVEN_DAYS = { from: "2026-02-09", to: "2026-02-15" };
+  const FORTNIGHT = { from: "2026-02-02", to: "2026-02-15" };
+  const LOOP = { startDate: FORTNIGHT.from, endDate: FORTNIGHT.to };
+  it.each([
+    [
+      "sleep",
+      "?source=Oura",
+      { getActogramRange: FORTNIGHT, getSleepTrends: { days: 14, ...FORTNIGHT, source: "Oura" } },
+    ],
+    ["steps", "", { getActogramRange: FORTNIGHT }],
+    ["heart-rate", "", { getActogramRange: FORTNIGHT }],
+    ["treatments", "", { getTreatmentsData: { days: 7, ...SEVEN_DAYS } }],
+    ["battery", "", { getBatteryReportData: { ...SEVEN_DAYS, cycleLimit: 50 } }],
+    ["data-quality/sensor-integrity", "", { getDataQualityReport: { days: 14, ...FORTNIGHT } }],
+    [
+      "loop-analysis/recurring-events",
+      "?profile=Weekend&excludeIllness=false",
+      {
+        getEnvelope: { ...LOOP, profileName: "Weekend", excludeIllness: false },
+        getRecurringEvents: { ...LOOP, profileName: "Weekend", excludeIllness: false },
+      },
+    ],
+  ] satisfies [string, string, Record<string, object>][])(
+    "are the ones %s asks for",
+    async (report, search, asked) => {
+       
+      const opening = await open(`/(authenticated)/reports/${report}` as RouteId, search);
+
+      expect(Object.keys(opening?.answers ?? {}).sort()).toEqual(
+        Object.entries(asked)
+          .map(([name, arg]) => openingKey(name, arg))
+          .sort()
+      );
+    }
+  );
 
   // It is already the 15th for the patient, and the report's own default is 30 days.
   it.each([
