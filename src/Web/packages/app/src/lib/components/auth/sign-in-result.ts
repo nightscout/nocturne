@@ -22,26 +22,31 @@ export type SignInOutcome =
   /**
    * `recoveryCodes` holds the member's first codes when this sign-in issued them, and is empty
    * otherwise. The API shows them nowhere else, so they are shown before the caller moves on.
+   * `hasSession` is false when only the codes are left to show: the browser holds no session, so a
+   * caller whose next step needs one sends the person to sign in after the codes are saved.
    */
-  | { state: "signed-in"; recoveryCodes: string[] };
+  | { state: "signed-in"; recoveryCodes: string[]; hasSession: boolean };
+
+/** What a sign-in that issued a session may go on with: see {@link validateSession}. */
+export type SessionCheck = "valid" | "codes-only" | "refused";
 
 /**
- * Whether a sign-in that issued a session may go on. True when there is no token to validate, when
- * the session validates, and when recovery codes were issued, even if the session does not validate
- * or validating it fails: the API shows the codes nowhere else, so they are shown all the same.
- * Without codes, a session that does not validate is refused and a failed validation rethrows.
+ * Checks the session a sign-in issued. "valid" when there is no token to validate or the session
+ * validates. "codes-only" when recovery codes were issued and the session does not validate or
+ * validating it fails: the API shows the codes nowhere else, so they are shown all the same. Without
+ * codes, a session that does not validate is "refused" and a failed validation rethrows.
  */
 export async function validateSession(
   accessToken: string | null | undefined,
   recoveryCodes: readonly string[]
-): Promise<boolean> {
-  if (!accessToken) return true;
+): Promise<SessionCheck> {
+  if (!accessToken) return "valid";
   try {
-    if ((await setAuthCookies()).success) return true;
+    if ((await setAuthCookies()).success) return "valid";
   } catch (err) {
     if (recoveryCodes.length === 0) throw err;
   }
-  return recoveryCodes.length > 0;
+  return recoveryCodes.length > 0 ? "codes-only" : "refused";
 }
 
 /**
@@ -65,9 +70,10 @@ export async function settleSignIn(
 
   const recoveryCodes = result.recoveryCodes ?? [];
 
-  if (!(await validateSession(result.accessToken, recoveryCodes))) {
+  const session = await validateSession(result.accessToken, recoveryCodes);
+  if (session === "refused") {
     return { state: "refused", message: signInFailedError() };
   }
 
-  return { state: "signed-in", recoveryCodes };
+  return { state: "signed-in", recoveryCodes, hasSession: session === "valid" };
 }

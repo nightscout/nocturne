@@ -27,6 +27,7 @@
       <FirstRecoveryCodes
         codes={[...lateSignIn.recoveryCodes]}
         onContinue={() => lateSignIn.dismiss()}
+        survivesNavigation
       />
     {:else if lateSignIn.recoveryEnrolment}
       <Dialog.Header>

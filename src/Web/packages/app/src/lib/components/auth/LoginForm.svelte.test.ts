@@ -82,6 +82,14 @@ const signIn = vi.hoisted(() => {
     invalidate: vi.fn(async (_key: string) => {}),
     goto: vi.fn(async (_url: string, _options?: unknown) => {}),
     hardNavigate: vi.fn((_url: string) => {}),
+    beforeNavigate: undefined as
+      | undefined
+      | ((navigation: {
+          type: string;
+          willUnload: boolean;
+          to: { url: URL };
+          cancel: () => void;
+        }) => void),
     authenticatorEnhance: undefined as
       | undefined
       | ((args: { submit: () => Submitted }) => Promise<void>),
@@ -123,6 +131,8 @@ vi.mock("$app/navigation", async (importOriginal) => ({
   invalidateAll: () => signIn.invalidateAll(),
   invalidate: (key: string) => signIn.invalidate(key),
   goto: (url: string, options?: unknown) => signIn.goto(url, options),
+  beforeNavigate: (guard: NonNullable<typeof signIn.beforeNavigate>) =>
+    (signIn.beforeNavigate = guard),
 }));
 
 import LoginForm from "./LoginForm.svelte";
@@ -604,6 +614,27 @@ describe("LoginForm after a passkey sign-in that issued the first recovery codes
     expect(lateSignIn.recoveryCodes).toEqual(["AAAAA-BBBBB"]);
     await vi.waitFor(() => expect(signIn.invalidate).toHaveBeenCalledWith(SHELL_DATA_KEY));
     expect(signIn.goToReturnUrl).not.toHaveBeenCalled();
+  });
+
+  it("hands nothing to the shell once the person chose to leave the codes behind", async () => {
+    signIn.result = { success: true, accessToken: "t", recoveryCodes: ["AAAAA-BBBBB"] };
+    const form = await render(LoginForm, { props: { returnUrl: "/reports" } });
+    await page.getByRole("button", { name: "Sign in with passkey" }).click();
+    await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();
+    const cancel = vi.fn();
+
+    signIn.beforeNavigate?.({
+      type: "link",
+      willUnload: false,
+      to: { url: new URL("/terms", window.location.href) },
+      cancel,
+    });
+    expect(cancel).toHaveBeenCalledOnce();
+    await page.getByRole("button", { name: "Leave", exact: true }).click();
+    await vi.waitFor(() => expect(signIn.goto).toHaveBeenCalled());
+    form.unmount();
+
+    expect(lateSignIn.recoveryCodes).toEqual([]);
   });
 
   it("hands nothing to the shell once the codes are saved", async () => {
@@ -1116,6 +1147,12 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
       expect(page.getByRole("button", { name: "Close" }).elements()).toHaveLength(0);
       expectOnlyTheShellRefreshed();
       expect(onSuccess).not.toHaveBeenCalled();
+
+      // The shell's dialog stays over a navigation in the app, so there is nothing to ask.
+      const cancel = vi.fn();
+      const to = { url: new URL("/calendar", window.location.href) };
+      signIn.beforeNavigate?.({ type: "popstate", willUnload: false, to, cancel });
+      expect(cancel).not.toHaveBeenCalled();
 
       await userEvent.keyboard("{Escape}");
       await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();

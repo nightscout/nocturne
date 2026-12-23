@@ -4,7 +4,7 @@
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
-  import { tick } from "svelte";
+  import { onMount, tick } from "svelte";
   import { prefersReducedMotion } from "svelte/motion";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
@@ -30,7 +30,11 @@
   import { applyPreferences, type GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { isGlucoseUnits } from "#lib/utils/formatting.js";
   import { patientVoice } from "#lib/onboarding/patient-voice.svelte.js";
-  import { startOrResumeMigration } from "./migration-session";
+  import { resumeMigration, startOrResumeMigration } from "./migration-session";
+  import { clearSetupProgress, readSetupProgress, writeSetupProgress } from "./setup-progress";
+  import { setupRefusalMessage } from "./setup-refusal.svelte";
+  import { holdsUnsavedSignIn } from "#lib/components/auth/unsaved-sign-in.js";
+  import { FormError } from "#lib/forms/index.js";
   import { watchImport } from "#lib/migration/background-import.svelte.js";
   import {
     CODED_WRITE_SURFACE,
@@ -82,9 +86,14 @@
   // If the tenant already exists (user abandoned after step 1), skip to account creation.
   // page.data is resolved before render, so this is correct at init time.
   let setupStepIndex = $state(page.data?.tenantExists === true ? 1 : 0);
+  let furthestSetupStep = $state(page.data?.tenantExists === true ? 1 : 0);
+
+  // Why a provider sign-in came back without a session, until the owner tries again.
+  let refusal = $state(setupRefusalMessage(page.url));
 
   function handleTenantCreated(_slug: string) {
     setupStepIndex = 1;
+    furthestSetupStep = 1;
   }
 
   function handleAccountCreated() {
@@ -100,6 +109,7 @@
   // ── State ───────────────────────────────────────────────────────────
   let path = $state<"fresh" | "migration">("fresh");
   let stepIndex = $state(0);
+  let furthestStep = $state(0);
   let selectedConnectorId = $state<string | null>(null);
   let selectedUploader = $state<UploaderApp | null>(null);
   // ── Reactive service queries (auto-activate when setup completes) ──
@@ -199,6 +209,7 @@
   // Both phases share one layout; these pick the phase's steps.
   const activeSteps: readonly StepDef[] = $derived(setupRequired ? SETUP_STEPS : steps);
   const activeIndex = $derived(setupRequired ? setupStepIndex : stepIndex);
+  const activeFurthest = $derived(setupRequired ? furthestSetupStep : furthestStep);
   const activeStep = $derived(activeSteps[activeIndex]);
   const progressPct = $derived(
     activeSteps.length <= 1 ? 100 : (activeIndex / (activeSteps.length - 1)) * 100
@@ -233,9 +244,10 @@
   const importBlocking = $derived(activeStep?.id === "import" && !importSettled);
 
   function handleJumpToStep(index: number) {
-    if (importBlocking) return;
-    if (!setupRequired) void navigateTo(index);
-    else if (index <= setupStepIndex) setupStepIndex = index;
+    // Recovery codes on the account step are shown once, and another step would take them away.
+    if (importBlocking || index > activeFurthest || holdsUnsavedSignIn()) return;
+    if (setupRequired) setupStepIndex = index;
+    else void navigateTo(index);
   }
 
   const artProgress = $derived(currentStep?.id === "import" ? importProgress / 100 : undefined);
@@ -248,7 +260,82 @@
   // A fresh ImportProgress settles again on its own, so leaving the step forgets it.
   function goToStep(index: number) {
     stepIndex = index;
+    furthestStep = Math.max(furthestStep, index);
     importSettled = false;
+  }
+
+  /** The steps after this one belong to the path, so another path has not reached any of them. */
+  function choosePath(chosen: "fresh" | "migration") {
+    if (chosen === path) return;
+    path = chosen;
+    furthestStep = stepIndex;
+  }
+
+  // ── Progress over a reload ──────────────────────────────────────────
+  let progressRestored = $state(false);
+
+  // After hydration, since the server cannot read what the browser stored.
+  onMount(() => {
+    if (setupRequired) clearSetupProgress();
+    else void restoreProgress();
+    progressRestored = true;
+  });
+
+  async function restoreProgress() {
+    const stored = readSetupProgress(STEPS);
+    if (!stored) return;
+    path = stored.path;
+    furthestStep = stored.furthest;
+    sourceResult = stored.source;
+    importResult = stored.importResult;
+    if (path === "migration") nightscoutConnected = stored.connector === MIGRATION_CONNECTOR;
+    else selectedConnectorId = stored.connector;
+
+    const id = steps[stored.step]?.id;
+    // A phone app's setup is not stored, so its step has nothing to show: choose again.
+    if (id === "sync" && !selectedConnectorId) stepIndex = stored.step - 1;
+    else if (id === "import" && nightscoutConnected) await restoreImport(stored.step);
+    else stepIndex = stored.step;
+  }
+
+  /**
+   * Goes on watching the import this session started. A reload is no request to start one, so with
+   * none to watch the person is on the step before, whose Continue starts it.
+   */
+  async function restoreImport(importIndex: number) {
+    stepIndex = importIndex - 1;
+    navigating = true;
+    try {
+      migrationJobId = await resumeMigration().catch(() => undefined);
+      if (!migrationJobId) return;
+      watchImport(migrationJobId);
+      goToStep(importIndex);
+    } finally {
+      navigating = false;
+    }
+  }
+
+  $effect(() => {
+    if (!progressRestored || setupRequired) return;
+    const step = steps[stepIndex];
+    const furthest = steps[furthestStep];
+    if (!step || !furthest) return;
+    writeSetupProgress({
+      path,
+      step: step.id,
+      furthest: furthest.id,
+      connector:
+        path === "fresh" ? selectedConnectorId : nightscoutConnected ? MIGRATION_CONNECTOR : null,
+      source: sourceResult,
+      importResult,
+    });
+  });
+
+  /** Records setup as finished. A finished setup has no progress to go back to. */
+  async function finishSetup() {
+    const result = await markSetupComplete();
+    if (result?.completed) clearSetupProgress();
+    return result;
   }
 
   function handleBack() {
@@ -333,7 +420,7 @@
   }
 
   async function handleExitSetup() {
-    await markSetupComplete();
+    await finishSetup();
     await goto(resolve(""), { refreshAll: true });
   }
 
@@ -342,7 +429,7 @@
   let continueFailed = $state(false);
   async function handleContinueToHub() {
     continueFailed = false;
-    const result = await markSetupComplete().catch(() => undefined);
+    const result = await finishSetup().catch(() => undefined);
     if (!result?.completed) {
       continueFailed = true;
       return;
@@ -351,7 +438,7 @@
   }
 
   async function handleTakeTour() {
-    await markSetupComplete();
+    await finishSetup();
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- the resolved dashboard route plus a ?coach= param
     await goto(`${resolve("")}?coach=quick-tour`, { refreshAll: true });
   }
@@ -414,7 +501,7 @@
   // the app's own notice follows the rest of the run. Where the server cannot record setup as
   // finished, the finish step says the same and offers the retry.
   async function handleRecentDataReady() {
-    const result = await markSetupComplete().catch(() => undefined);
+    const result = await finishSetup().catch(() => undefined);
     if (!result?.completed) {
       goToFinish();
       return;
@@ -475,6 +562,7 @@
           <StepSidebar
             path={setupRequired ? "fresh" : path}
             currentStep={activeIndex}
+            furthestStep={activeFurthest}
             steps={activeSteps}
             {voice}
             onJumpToStep={handleJumpToStep}
@@ -517,10 +605,13 @@
               progress={artProgress}
               class="mx-auto mt-4 size-28 @xl/card:size-40 @4xl/wizard:size-48"
             />
+            {#if setupRequired}
+              <FormError issues={refusal} focusOnShow class="mx-4 mt-4" />
+            {/if}
             {#if activeStep?.id === "tenant"}
               <TenantIdentity onComplete={handleTenantCreated} />
             {:else if activeStep?.id === "account"}
-              <AccountCreation onComplete={handleAccountCreated} />
+              <AccountCreation onComplete={handleAccountCreated} onAttempt={() => (refusal = null)} />
             {:else if activeStep?.id === "who"}
               <WhoFor
                 bind:relationship={() => relationship, (value) => (chosenRelationship = value)}
@@ -528,7 +619,7 @@
                 error={relationshipError}
               />
             {:else if activeStep?.id === "path"}
-              <PathChoice bind:path {voice} />
+              <PathChoice bind:path={() => path, choosePath} {voice} />
             {:else if activeStep?.id === "units"}
               <UnitsAndTimezone
                 bind:units={() => units, (value) => (chosenUnits = value)}
