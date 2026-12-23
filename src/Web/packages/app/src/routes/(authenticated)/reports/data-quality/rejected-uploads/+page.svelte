@@ -7,6 +7,7 @@
     getRejectedUploads,
     clearRejectedUploads,
   } from "#lib/api/generated/rejectedUploads.generated.remote.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import { formatDateTime, formatNumber } from "#lib/utils/formatting.js";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
@@ -20,7 +21,8 @@
   const pageSize = 25;
   let offset = $state(0);
 
-  const resource = contextResource(() => getRejectedUploads({ limit: pageSize, offset }), {
+  const readUploads = documentAnswers().over("getRejectedUploads", getRejectedUploads);
+  const resource = contextResource(() => readUploads({ limit: pageSize, offset }), {
     errorTitle: "Error loading rejected uploads",
   });
 
