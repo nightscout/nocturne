@@ -259,6 +259,16 @@ per record type for one app, so the connections list (`ConnectionService`,
 `GET /api/v4/services/connections`) groups by the writer and treats those strings as the streams
 inside a connection. A new record table implements `IWriterStamped`.
 
+### A person's edits of a connector's record
+
+A field a signed-in person changes on a connector's bolus, carb intake, BG check or device event keeps their
+value: a sync and a time zone re-import leave it, also when the source later corrects it, and every other field
+follows the source. `PersonEdits` holds the rule and the fields of each table, and `edited_fields` on the row
+names the changed ones. Every repository write onto a stored row goes through `V4RepositoryBase.WriteOnto`,
+which applies it. The audit actor says who writes (`AuditContextExtensions.IsPerson`, `IsSystemWriter`): a
+credential with a grant is an app or an uploader, never a person. A new column of one of these tables goes into
+`PersonEdits` or into the list of `PersonEditsTests` that follow the source.
+
 ### Migration baseline
 
 The first migration, `<id>_Baseline`, is every migration up to the last one of a

@@ -37,6 +37,22 @@ public class StoredRedateTests
         (stored.Timestamp, stored.UtcOffset).Should().Be((Noon.AddMinutes(minutes), offset));
     }
 
+    [Theory]
+    [InlineData("Timestamp", 0, -240, true)]
+    [InlineData("UtcOffset", -60, -300, true)]
+    [InlineData("Timestamp,UtcOffset", 0, -300, false)]
+    [InlineData("Insulin", -60, -240, true)]
+    public void A_time_or_an_offset_a_person_set_stays_and_a_second_run_moves_nothing(string edited, int minutes, int offset, bool moves)
+    {
+        var stored = new Bolus { Timestamp = Noon, UtcOffset = -300, EditedFields = edited.Split(',') };
+        var read = new Bolus { Timestamp = Noon.AddHours(-1), UtcOffset = -240 };
+
+        StoredRedate.Record(stored, read).Should().Be(moves);
+        StoredRedate.Record(stored, read).Should().BeFalse();
+
+        (stored.Timestamp, stored.UtcOffset).Should().Be((Noon.AddMinutes(minutes), offset));
+    }
+
     [Fact]
     public void A_snapshot_takes_the_time_offset_and_clock_its_source_now_reads()
     {
