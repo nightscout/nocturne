@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.DeviceStatuses;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.V4;
@@ -40,7 +41,7 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(T.AddDays(-1)));
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _context;
-    private readonly IAuditContext _audit = new SystemAuditContext();
+    private readonly IAuditContext _audit = new AuditContext { IsSystem = true };
     private readonly StateSpanRepository _spans;
     private readonly PumpSnapshotRepository _pumps;
     private readonly DeviceStatusDecomposer _decomposer;
