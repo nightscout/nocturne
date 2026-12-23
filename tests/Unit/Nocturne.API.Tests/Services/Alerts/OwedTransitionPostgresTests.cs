@@ -2130,6 +2130,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         tenant.Sends.Should().Be(1);
 
         await tenant.CheckSupersessionAsync(process);
+        tenant.Time.Advance(TimeSpan.FromSeconds(30));
         await tenant.CheckSupersessionAsync(process);
 
         (await tenant.SilencedAtAsync(excursion)).Should().BeNull();

@@ -182,7 +182,7 @@ internal sealed class RustBackedAlertEngine(
                     RustEnvelopeMapper.BuildTimers(timers.FirstTrue),
                     RustEnvelopeMapper.BuildTracker(state),
                     notTrue: RustEnvelopeMapper.BuildTimers(timers.NotTrue))));
-            return result is { Skipped: false, Root: true, Unknown: false, AutoResolved: false };
+            return result is { Skipped: false, Root: true, AutoResolved: false };
         }
         catch (RustAlertEngineException ex)
         {
