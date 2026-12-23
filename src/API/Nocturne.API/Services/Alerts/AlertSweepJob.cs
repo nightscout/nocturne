@@ -1063,8 +1063,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     /// can have moved at, now past (<see cref="ITargetRangeResolver.BGTargetHoldsUntilAsync"/>). That
     /// evaluation recorded a next change no later than the instant, and one after it records a later one,
     /// so a rule is due once per instant. A rule whose newest reading is stale to it is left to the next
-    /// reading: its evaluation could only start a hold, which an outage starts for no other glucose rule
-    /// (docs/alerts/engine-semantics.md §5.1).
+    /// evaluation (docs/alerts/engine-semantics.md §5.1).
     /// </summary>
     private static async Task<List<AlertRuleSnapshot>> WhereTargetRangeMovedAsync(
         Sweep sweep, IEnumerable<AlertRuleSnapshot> rules, CancellationToken ct)
