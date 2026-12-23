@@ -154,7 +154,8 @@
             yourself. To remove a token that the server keeps, delete the value after
             <code class={CODE}>DUCKDNS_TOKEN=</code> in that file. If you set
             <code class={CODE}>PUBLIC_IP</code>, the server does not keep the token.
-            On a server that already runs Nocturne, run the installer again to give it the token.
+            On a server that already runs Nocturne, download the installer again and run it to
+            give it the token.
         </p>
     {/if}
     <p class="text-muted-foreground mb-4">

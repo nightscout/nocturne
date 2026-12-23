@@ -846,6 +846,18 @@ public class InstallScriptsTests
         output[output.IndexOf("left:", StringComparison.Ordinal)..].Should().NotContain("duckdns.address", "the next refresh sets the record again");
     }
 
+    [Theory]
+    [Trait("Category", "Guard")]
+    [InlineData("", "asked about=[The server keeps")]
+    [InlineData("203.0.113.1", "asked about=[]")]
+    public void AnInstallRunSaysThatItKeepsTheTokenWhenItDoes(string publicIp, string asked)
+    {
+        RunInstall(hadEarlierFile: true, convergeStatus: 0, stubs:
+                $"BASE_DOMAIN=yourname.duckdns.org EDGE=caddy PUBLIC_IP={publicIp}\n" +
+                "detect_public_ip() { printf 203.0.113.9; }\nsetup_dns() { echo \"asked about=[${1:-}]\"; }")
+            .Should().Contain(asked);
+    }
+
     [Fact]
     [Trait("Category", "Guard")]
     public void TheTimersModeIsKnownToTheScript()
