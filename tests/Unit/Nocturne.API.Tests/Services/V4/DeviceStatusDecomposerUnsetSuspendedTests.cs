@@ -364,9 +364,194 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
     [InlineData("0 S0 | 5 S5 | 5:05 U5:05@4:50 | 5:07 U5:07@4:45 | 29:10 D29:10", "0-4.83")]
     [InlineData("0 S0 | 5 S5 | 5:07 U5:07@4:45 | 29:10 U29:10 | 29:20 U5:05@4:50", "0-4.75")]
     [InlineData("0 S0 | 5 S5 | 5:05 U5:05@6 | 29:10 D29:10", "0-5.08")]
-    [InlineData("0 S0 | 5 S5 | 5:05 U5:05@4:50 | 29:10 D29:10 | 29:15 S12", "0-4.83 12-29.17")]
+    [InlineData("0 S0 | 5 S5 | 5:05 U5:05@4:50 | 29:10 D29:10 | 29:15 S12", "0-4.83 4.83-29.17")]
     public async Task AnEndByAPumpClockThatIsWrong_CountsTheSuspendedStatusesBeforeIt(string uploads, string expected) =>
         await LeavesAsync(uploads, expected);
+
+    /// <summary>
+    /// The end is before a suspended status that it counts, so no suspension holds that status. The next one that the end
+    /// does not count still goes on from it.
+    /// </summary>
+    [Theory]
+    [InlineData("0 S0 | 10 U10@9:50 | 25 U25 | 26:30 S9:55 | 26:31 S10:05 | 26:32 S26 | 27 D27", "0-9.83 9.83-27")]
+    [InlineData("0 S0 | 10 U10@9:50 | 25 U25 | 26:30 S9:55 S10:05 S26 | 27 D27", "0-9.83 9.83-27")]
+    [InlineData("0 S0 | 10 U10@9:50 | 25 U25 | 26:30 S9:55 | 26:31 S9:58 S10:05", "0-9.83 9.83-open")]
+    [InlineData("0 S0 | 10 U10@9:50 | 25 U25 | 25:05 U9:57 | 26:30 S9:55 | 26:31 S10:05", "0-9.83 9.83-open")]
+    [InlineData("0 S0 | 10 U10@9:50 | 12 U12@9:50 | 25 U25 | 26:30 S11 | 26:31 S12:30", "0-9.83 9.83-open")]
+    [InlineData("0 S0 | 10 U10@9:50 | 25 U25@9:50 | 26:30 S11 S12:30", "0-9.83")]
+    [InlineData("0 S0 | 10 U10@9:50 | 25 U25@9:50 | 26:30 S11 S12:30 | 27 S27", "0-9.83 9.83-open")]
+    [InlineData("0 S0 | 10 U10@9:50 | 30 D30 | 30:10 S9:55", "0-9.83")]
+    [InlineData("0 S0 | 10 U10@9:50 | 30 D30 | 30:10 S9:55 | 30:11 S10:05", "0-9.83 9.83-30")]
+    public async Task ABacklogAfterAnEndThatCountsItsFirstStatus_GoesOnFromThatEnd(string uploads, string expected) =>
+        await LeavesAsync(uploads, expected);
+
+    /// <summary>
+    /// A person deleted the suspension the last suspended status opened, and a frozen pump clock dates the next status at
+    /// the end of the one before it. The pump delivered between the two, so nothing goes on from that end.
+    /// </summary>
+    [Fact]
+    public async Task ASuspendedStatus_AfterTheDeliveryThatFollowedTheExpiredSuspension_DoesNotGoOnFromIt()
+    {
+        await FoldAsync("0 S0 | 10 U10 | 25 U25 | 26 D26 | 30 S30");
+        var open = (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode)).Single(s => s.EndTimestamp is null);
+        await _spans.DeleteStateSpanAsync(open.Id!, WriteOrigin.Live);
+
+        await FoldAsync("31 U31@10 | 31:05 S31:05");
+
+        Text(await SuspensionsAsync()).Should().Be("0-10");
+    }
+
+    /// <summary>How the pump clock of the app that does not say reads against the time it sends a status.</summary>
+    public enum PumpClock
+    {
+        Right,
+        Behind,
+        Ahead,
+        Frozen,
+    }
+
+    private static readonly string[] GeneratedBacklogs =
+    [
+        "S9:55", "S9:55 S10:05", "S10:05 S20", "S9:55 S10:05 S20", "S9:55 D15", "S9:55 S10:05 D15 S20", "S9:55 S10:05 U11",
+        "S9:55 U11 S20",
+    ];
+
+    private static readonly string[] GeneratedTails = ["", "S31", "D31"];
+
+    /// <summary>
+    /// A suspension that expired at hour 10, once <paramref name="expirer"/> says so at hour 30, then a backlog around that
+    /// end, and then a live status or none.
+    /// </summary>
+    private static IEnumerable<(string[] Stored, string[] Backlog, string[] Tail)> GeneratedHistories(PumpClock clock, char expirer)
+    {
+        string[] bases = ["S0 U10", "S0 S5 U10 U12"];
+        for (var i = 0; i < GeneratedBacklogs.Length; i++)
+        {
+            for (var b = 0; b < bases.Length; b++)
+            {
+                var tail = GeneratedTails[(i + b + (expirer == 'D' ? 2 : 0)) % GeneratedTails.Length];
+                yield return (Clocked($"{bases[b]} {expirer}30"), Clocked(GeneratedBacklogs[i]), Clocked(tail));
+            }
+        }
+
+        string[] Clocked(string statuses) =>
+        [
+            .. statuses.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(status => status[0] != 'U' ? status : clock switch
+            {
+                PumpClock.Behind => $"{status}@{Time(SentAt(status) - 10)}",
+                PumpClock.Ahead => $"{status}@{Time(SentAt(status) + 30)}",
+                PumpClock.Frozen => $"{status}@9:50",
+                _ => status,
+            }),
+        ];
+    }
+
+    public static TheoryData<PumpClock, char> GeneratedKinds()
+    {
+        var data = new TheoryData<PumpClock, char>();
+        foreach (var clock in Enum.GetValues<PumpClock>())
+        {
+            data.Add(clock, 'U');
+            data.Add(clock, 'D');
+        }
+
+        return data;
+    }
+
+    /// <summary>
+    /// The rules every history of an offline app keeps, whatever spans it leaves. A failure names each history that breaks
+    /// one, in the form <see cref="LeavesAsync"/> takes.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(GeneratedKinds))]
+    public async Task ABacklogAroundAnExpiredEnd_KeepsTheRules(PumpClock clock, char expirer)
+    {
+        var broken = new List<string>();
+        foreach (var (stored, backlog, tail) in GeneratedHistories(clock, expirer))
+        {
+            var before = stored.Select(status => $"{Time(SentAt(status))} {status}").ToArray();
+            var after = tail.Select(status => $"{Time(SentAt(status))} {status}").ToArray();
+            string[] each = [.. before, .. backlog.Select((status, i) => $"30:{10 + i} {status}"), .. after];
+            string[] one = [.. before, $"30:10 {string.Join(' ', backlog)}", .. after];
+
+            var suspended = await FoldGeneratedAsync(each, broken);
+            // The status that repeats the end arrives after the backlog went on from it, or with it: one upload then reads
+            // the end as counting the backlog, and nothing stored tells the two apart when they are sent again.
+            var countedInItsOwnUpload = clock == PumpClock.Frozen && backlog[^1][0] == 'U';
+            if (backlog.Length == 1 || countedInItsOwnUpload)
+                continue;
+            var together = await FoldGeneratedAsync(one, broken);
+            if (together != suspended)
+                broken.Add($"{string.Join(" | ", each)}: suspended {suspended} one by one, {together} in one upload");
+        }
+
+        broken.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Folds <paramref name="uploads"/> in an empty store, and adds each rule they break to <paramref name="broken"/>: a
+    /// suspended status takes no withheld time away, a pump whose newest status says suspended reads as suspended, a status
+    /// sent again changes no span, and a rebuild gives the same spans.
+    /// </summary>
+    /// <returns>The suspended time, however the spans split it.</returns>
+    private async Task<string> FoldGeneratedAsync(string[] uploads, List<string> broken)
+    {
+        var history = string.Join(" | ", uploads);
+        await _context.StateSpans.ExecuteDeleteAsync();
+        await _context.PumpSnapshots.ExecuteDeleteAsync();
+        _context.ChangeTracker.Clear();
+
+        List<(DateTime Start, DateTime? End)> spans = [];
+        foreach (var upload in uploads)
+        {
+            var before = Withheld(spans);
+            await FoldAsync(upload);
+            spans = await SuspensionsAsync();
+            if (upload.Split(' ')[1..].All(status => status[0] == 'S') && Withheld(spans) < before)
+                broken.Add($"{history}: {upload} lowers the withheld time from {before} to {Withheld(spans)}");
+        }
+
+        if (uploads[^1].Split(' ')[^1] == "S31" && spans.All(s => s.End is not null))
+            broken.Add($"{history}: reads as delivering, {Text(spans)}");
+
+        var live = Text(spans);
+        var minute = Minute(uploads[^1].Split(' ')[0]);
+        foreach (var status in uploads.SelectMany(upload => upload.Split(' ')[1..]))
+        {
+            minute++;
+            await FoldAsync($"{Time(minute)} {status}");
+            if (Text(await SuspensionsAsync()) is var again && again != live)
+            {
+                broken.Add($"{history}: {status} sent again gives {again}, not {live}");
+                break;
+            }
+        }
+
+        if (Text(await RebuiltAsync()) is var rebuilt && rebuilt != live)
+            broken.Add($"{history}: rebuilt gives {rebuilt}, not {live}");
+        return Text(Joined(spans));
+    }
+
+    /// <summary>The suspended time to hour 48, where an open suspension is read to.</summary>
+    private static TimeSpan Withheld(List<(DateTime Start, DateTime? End)> spans) =>
+        Joined(spans).Aggregate(TimeSpan.Zero, (sum, s) => sum + ((s.End ?? At(48 * Hour)) - s.Start));
+
+    /// <summary><paramref name="spans"/>, in the order they start, with those that touch or overlap as one.</summary>
+    private static List<(DateTime Start, DateTime? End)> Joined(List<(DateTime Start, DateTime? End)> spans)
+    {
+        var joined = new List<(DateTime Start, DateTime? End)>();
+        foreach (var span in spans.Where(s => s.End != s.Start).OrderBy(s => s.Start))
+        {
+            if (joined.Count == 0 || joined[^1].End < span.Start)
+                joined.Add(span);
+            else if (joined[^1].End is { } end && !(span.End <= end))
+                joined[^1] = (joined[^1].Start, span.End);
+        }
+
+        return joined;
+    }
+
+    private static string Time(int minute) => $"{minute / Hour}:{minute % Hour:00}";
 
     /// <summary>Every order of arrival of each history, all of it after the suspension at 0 could expire.</summary>
     public static TheoryData<string> LateOrders()

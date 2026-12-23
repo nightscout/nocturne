@@ -71,9 +71,11 @@ namespace Nocturne.API.Services.V4;
 /// <para>Statuses that say suspended can arrive after the suspension they confirm expired, as an app that was offline
 /// sends them. The first dated at the expired end or after it opens a suspension at that end
 /// (<see cref="PumpTransition.Suspend.ContinuesFrom"/>), so the two hold the time without a gap. It opens none
-/// when a status sent after it gave that end, which then counts what it says, as when it is sent again. One dated before it
-/// says nothing of the time past it and opens none, so it does not lower insulin on board. A status that says
-/// delivering, dated in the first and arriving after that, ends both, and the suspend after it opens its own.</para>
+/// when a status sent after it gave that end, which then counts what it says, as when it is sent again. Such an end can
+/// be before it, by a pump clock that is behind; the next one that no such status follows still opens at that end. One
+/// dated before the end, or counted by it, says nothing of the time past it and opens none, also up to a status stored
+/// before it that says delivering, so it does not lower insulin on board. A status that says delivering, dated in the
+/// first and arriving after that, ends both, and the suspend after it opens its own.</para>
 /// </remarks>
 internal sealed class PumpSuspensionFold
 {
