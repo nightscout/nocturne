@@ -60,8 +60,9 @@ through Glooko, twiist or a looping app.
 mylife Cloud ends on 31 December 2026 in Australia and Canada, and soon in other countries. CamAPS FX
 data then comes through Glooko. Tell the person the limits before they rely on it: the data arrives
 about 2 hours late, so alerts on it are late too, and it has no reservoir level or pump battery. For
-sensor readings, turn on **Include CGM backfill** under **Advanced** in the Glooko connector. To save older mylife history, open
-the mylife connector and use **Fill in missing history** before the end.
+sensor readings, turn on **Include CGM backfill** under **Advanced** in the Glooko connector. To save
+older mylife history before the end, an owner of the site opens the mylife connector and uses **Fill
+in missing history**.
 
 ## 2. Set up a connector
 
