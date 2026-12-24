@@ -192,6 +192,22 @@ describe("therapy settings, nothing yet", () => {
     await expect.element(page.getByText(/This looks like a value in/).nth(1)).toBeVisible();
   });
 
+  it("checks each field against its own limit, in mg/dL", async () => {
+    glucoseUnits.current = "mg/dl";
+    await render(TherapyPage);
+
+    await userEvent.fill(
+      page.getByRole("spinbutton", { name: "Insulin sensitivity from 00:00" }),
+      "20"
+    );
+    await userEvent.fill(page.getByRole("spinbutton", { name: "Low from 00:00" }), "8.3");
+    await userEvent.tab();
+
+    const looksWrong = /This looks like a value in mmol\/L/;
+    await vi.waitFor(() => expect(section("Target range").textContent).toMatch(looksWrong));
+    expect(section("Insulin sensitivity").textContent).not.toMatch(looksWrong);
+  });
+
   it("sends the carbs absorbed per hour that was typed", async () => {
     await render(TherapyPage);
 

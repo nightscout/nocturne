@@ -1,7 +1,9 @@
 import { render } from "vitest-browser-svelte";
 import type { ComponentProps } from "svelte";
 import { page } from "vitest/browser";
+import { flushSync } from "svelte";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { GlucoseStatus } from "@nocturne/api-client";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 let expiresAt: string | undefined;
@@ -525,6 +527,93 @@ describe("authenticated layout", () => {
       for (const key of ["firstReading", "firstSummary", "servedAt"])
         delete appState.page.data[key];
     }
+  });
+
+  describe("browser tab", () => {
+    const pageTitle = document.title;
+
+    afterEach(() => {
+      document.title = pageTitle;
+    });
+
+    /** The layout's store, with no reading yet. */
+    async function mountStore(): Promise<RealtimeStore> {
+      document.title = "Reports";
+      const initialize = vi.spyOn(RealtimeStore.prototype, "initialize").mockResolvedValue();
+      await render(AuthenticatedLayoutHarness, {
+        props: { data: layoutData({ tenantless: false, canViewRealtimeData: true }) },
+      });
+      await expect.element(page.getByText("page content")).toBeVisible();
+      const store = initialize.mock.contexts.at(-1) as RealtimeStore;
+      store.now = BASE;
+      return store;
+    }
+
+    function show(
+      store: RealtimeStore,
+      sgv: number,
+      status: GlucoseStatus,
+      outsideSensorRange?: string
+    ) {
+      store.firstReading = {
+        type: "sgv",
+        mills: BASE,
+        sgv,
+        direction: "Flat",
+        outsideSensorRange,
+        served: { status },
+      };
+      flushSync();
+    }
+
+    it.each([
+      ["Below", 39, GlucoseStatus.Low, "Nocturne - LOW →"],
+      ["Above", 401, GlucoseStatus.High, "Nocturne - HIGH →"],
+    ])(
+      "shows a reading %s the range of the sensor as the word",
+      async (outsideSensorRange, sgv, status, title) => {
+        const store = await mountStore();
+
+        show(store, sgv, status, outsideSensorRange);
+
+        expect(document.title).toBe(title);
+      }
+    );
+
+    it("gives a reading its age once it is stale", async () => {
+      const store = await mountStore();
+      show(store, 110, GlucoseStatus.InRange);
+      expect(document.title).toBe("Nocturne - 110 →");
+
+      store.now = BASE + 13 * 60_000;
+      flushSync();
+
+      expect(document.title).toBe("Nocturne - 110 → - (13m ago)");
+    });
+
+    it.each([
+      ["there is no reading", []],
+      ["the newest reading has no value", [{ _id: "a", type: "sgv", mills: BASE, sgv: 0 }]],
+    ])("keeps the title of the page when %s", async (_name, entries) => {
+      const store = await mountStore();
+
+      store.entries = entries;
+      store.currentReadingLoaded = true;
+      flushSync();
+
+      expect(document.title).toBe("Reports");
+    });
+
+    it("stops the flash of an urgent reading when the server calls it stale", async () => {
+      const store = await mountStore();
+      show(store, 45, GlucoseStatus.UrgentLow);
+      expect(document.title).toMatch(/VERY LOW - 45$/);
+
+      store.now = BASE + 13 * 60_000;
+      show(store, 45, GlucoseStatus.Stale);
+
+      expect(document.title).toBe("Nocturne - 45 → - (13m ago)");
+    });
   });
 
   it("drops the summary of a document from the browser's cache", async () => {
