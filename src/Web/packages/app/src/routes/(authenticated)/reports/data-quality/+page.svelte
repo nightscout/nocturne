@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -16,7 +15,12 @@
     triggerDetection as triggerCompressionLowDetection,
   } from "#lib/api/generated/compressionLows.generated.remote.js";
   import { getRejectedUploads } from "#lib/api/generated/rejectedUploads.generated.remote.js";
-  import { reportDescription } from "#lib/navigation/report-navigation.svelte.js";
+  import {
+    canOpenReport,
+    reportPagePath,
+    reportViewer,
+    visibleReportSubRoutes,
+  } from "#lib/navigation/report-navigation.svelte.js";
   import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import ShieldCheck from "@lucide/svelte/icons/shield-check";
@@ -27,6 +31,9 @@
   import FigureStrip from "#lib/components/reports/FigureStrip.svelte";
   import { setReportPrintMeta } from "#lib/components/reports/print/report-print.svelte.js";
   import { plural } from "#lib/utils/plural.js";
+
+  const COMPRESSION_LOWS = "/reports/data-quality/compression-lows";
+  const REJECTED_UPLOADS = "/reports/data-quality/rejected-uploads";
 
   setReportPrintMeta(() => ({ period: { label: "All recorded nights" } }));
 
@@ -40,6 +47,13 @@
 
   const rejectedUploads = sent.over("getRejectedUploads", getRejectedUploads)({ limit: 1 });
   const rejectedCount = $derived(rejectedUploads.current?.pagination?.total ?? 0);
+
+  const viewer = $derived(reportViewer(page.data));
+  const subReports = $derived(
+    visibleReportSubRoutes("/reports/data-quality", viewer).filter(
+      ({ href }) => href !== REJECTED_UPLOADS || rejectedUploads.current
+    )
+  );
 
   const pendingCount = $derived(
     suggestions.filter((s: CompressionLowSuggestion) => s.status?.toLowerCase() === "pending")
@@ -109,106 +123,38 @@
         Data quality categories
       </h2>
       <ul class="m-0 list-none divide-y divide-border border-y border-border p-0">
-        <li>
-          <a
-            href={resolve("reports/data-quality/compression-lows")}
-            class="group/link -mx-2 flex items-center gap-3 rounded-md px-2 py-3 transition-colors hover:bg-accent/50"
-          >
-            <div class="min-w-0 flex-1">
-              <div class="font-medium text-foreground">Compression lows</div>
-              <div class="text-sm text-muted-foreground">
-                {reportDescription("/reports/data-quality/compression-lows")}
-              </div>
+        {#each subReports as report (report.href)}
+          <li>
+            <!-- eslint-disable svelte/no-navigation-without-resolve -- reportPagePath puts the app base before the path -->
+            <a
+              href={reportPagePath(report.href)}
+              class="group/link -mx-2 flex items-center gap-3 rounded-md px-2 py-3 transition-colors hover:bg-accent/50"
+            >
+              <div class="min-w-0 flex-1">
+                <div class="font-medium text-foreground">{report.title}</div>
+                <div class="text-sm text-muted-foreground">{report.description}</div>
 
-              <div class="mt-1 text-sm text-muted-foreground tabular-nums">
-                {plural(acceptedCount, ["# event", "# events"])}{#if pendingCount > 0}
-                  · {pendingCount} pending
+                {#if report.href === COMPRESSION_LOWS}
+                  <div class="mt-1 text-sm text-muted-foreground tabular-nums">
+                    {plural(acceptedCount, ["# event", "# events"])}
+                    {#if pendingCount > 0}
+                      · {pendingCount} pending
+                    {/if}
+                  </div>
+                {:else if report.href === REJECTED_UPLOADS}
+                  <div class="mt-1 text-sm text-muted-foreground tabular-nums">
+                    {plural(rejectedCount, ["# record", "# records"])}
+                  </div>
                 {/if}
               </div>
-            </div>
-            <ChevronRight
-              class="size-4 shrink-0 text-muted-foreground transition-transform group-hover/link:translate-x-0.5"
-              aria-hidden="true"
-            />
-          </a>
-        </li>
-        {#if !page.data.isShareHost}
-          <li>
-            <a
-              href={resolve("reports/data-quality/erroneous-readings")}
-              class="group/link -mx-2 flex items-center gap-3 rounded-md px-2 py-3 transition-colors hover:bg-accent/50"
-            >
-              <div class="min-w-0 flex-1">
-                <div class="font-medium text-foreground">Erroneous readings</div>
-                <div class="text-sm text-muted-foreground">
-                  {reportDescription("/reports/data-quality/erroneous-readings")}
-                </div>
-              </div>
               <ChevronRight
                 class="size-4 shrink-0 text-muted-foreground transition-transform group-hover/link:translate-x-0.5"
                 aria-hidden="true"
               />
             </a>
+            <!-- eslint-enable svelte/no-navigation-without-resolve -->
           </li>
-        {/if}
-        <li>
-          <a
-            href={resolve("reports/data-quality/sensor-integrity")}
-            class="group/link -mx-2 flex items-center gap-3 rounded-md px-2 py-3 transition-colors hover:bg-accent/50"
-          >
-            <div class="min-w-0 flex-1">
-              <div class="font-medium text-foreground">Signal integrity</div>
-              <div class="text-sm text-muted-foreground">
-                {reportDescription("/reports/data-quality/sensor-integrity")}
-              </div>
-            </div>
-            <ChevronRight
-              class="size-4 shrink-0 text-muted-foreground transition-transform group-hover/link:translate-x-0.5"
-              aria-hidden="true"
-            />
-          </a>
-        </li>
-        <li>
-          <a
-            href={resolve("reports/data-quality/cgm-comparison")}
-            class="group/link -mx-2 flex items-center gap-3 rounded-md px-2 py-3 transition-colors hover:bg-accent/50"
-          >
-            <div class="min-w-0 flex-1">
-              <div class="font-medium text-foreground">CGM comparison</div>
-              <div class="text-sm text-muted-foreground">
-                {reportDescription("/reports/data-quality/cgm-comparison")}
-              </div>
-            </div>
-            <ChevronRight
-              class="size-4 shrink-0 text-muted-foreground transition-transform group-hover/link:translate-x-0.5"
-              aria-hidden="true"
-            />
-          </a>
-        </li>
-        {#if rejectedUploads.current}
-          <li>
-            <a
-              href={resolve("reports/data-quality/rejected-uploads")}
-              class="group/link -mx-2 flex items-center gap-3 rounded-md px-2 py-3 transition-colors hover:bg-accent/50"
-            >
-              <div class="min-w-0 flex-1">
-                <div class="font-medium text-foreground">Rejected uploads</div>
-                <div class="text-sm text-muted-foreground">
-                  {reportDescription("/reports/data-quality/rejected-uploads")}
-                </div>
-
-                <div class="mt-1 text-sm text-muted-foreground tabular-nums">
-                  {plural(rejectedCount, ["# record", "# records"])}
-                </div>
-              </div>
-
-              <ChevronRight
-                class="size-4 shrink-0 text-muted-foreground transition-transform group-hover/link:translate-x-0.5"
-                aria-hidden="true"
-              />
-            </a>
-          </li>
-        {/if}
+        {/each}
       </ul>
     </section>
 
@@ -233,9 +179,11 @@
               </p>
             </div>
           </div>
-          <Button href="/reports/data-quality/compression-lows" variant="default" class="shrink-0">
-            Review now
-          </Button>
+          {#if canOpenReport(COMPRESSION_LOWS, viewer)}
+            <Button href={reportPagePath(COMPRESSION_LOWS)} variant="default" class="shrink-0">
+              Review now
+            </Button>
+          {/if}
         </CardContent>
       </Card>
     {/if}

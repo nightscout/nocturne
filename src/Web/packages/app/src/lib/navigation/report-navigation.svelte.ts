@@ -30,7 +30,24 @@ import Target from "@lucide/svelte/icons/target";
 import { SiteChangeIcon } from "@nocturne/charts/icons";
 import { satisfiesAllScopes } from "#lib/authorization/scopes.js";
 
-export interface ReportItem {
+/** What a viewer needs to load a report page. */
+interface ReportAccess {
+  /**
+   * Every scope the page's data calls need, taken from the `[RequireScope]` on the endpoints they
+   * reach. A viewer holding less than all of them cannot load the report, so it is not offered.
+   */
+  scopes: string[];
+  /**
+   * The report reads an endpoint that requires an authenticated caller whatever its scopes (the
+   * therapy profile behind IDP), so it is hidden from anonymous share viewers rather than rendered
+   * as a guaranteed 401.
+   */
+  memberOnly?: boolean;
+  /** The endpoint refuses a viewer limited to the last 24 hours, whatever its scopes. */
+  fullHistory?: boolean;
+}
+
+export interface ReportItem extends ReportAccess {
   /** Title for the reports overview page */
   title: string;
   /** Shorter title for sidebar navigation (defaults to title) */
@@ -42,18 +59,6 @@ export interface ReportItem {
   keywords?: string[];
   icon: IconComponent;
   status: "available" | "coming-soon";
-  /**
-   * Every read scope the page's data calls need, taken from the `[RequireScope]` on the endpoints
-   * they reach. A viewer holding less than all of them cannot load the report, so it is not
-   * offered.
-   */
-  scopes: string[];
-  /**
-   * The report reads an endpoint that requires an authenticated caller whatever its scopes (the
-   * therapy profile behind IDP), so it is hidden from anonymous share viewers rather than rendered
-   * as a guaranteed 401.
-   */
-  memberOnly?: boolean;
 }
 
 export interface ReportCategory {
@@ -70,7 +75,8 @@ export interface ReportCategory {
   pages?: { href: string };
 }
 
-/** Read scopes, spelled as the API's `OAuthScopes` spells them. */
+/** Scopes, spelled as the API's `OAuthScopes` spells them. */
+const TENANT_SETTINGS = "tenant.settings";
 const READ = {
   glucose: "glucose.read",
   treatments: "treatments.read",
@@ -572,44 +578,66 @@ export function reportTitle(category: ReportCategory, report: ReportItem): strin
   return category.pages ? `${category.title}: ${report.title}` : report.title;
 }
 
-function reportSubRoutes(): Record<string, { title: string; description: string }> {
+interface ReportSubRoute extends ReportAccess {
+  title: string;
+  description: string;
+}
+
+/** The report pages the registry does not list, by route. */
+function reportSubRoutes(): Record<string, ReportSubRoute> {
   return {
     "/reports/data-quality/compression-lows": {
       title: "Compression lows",
       description: "Glucose drops during sleep that can come from pressure on the sensor",
+      scopes: [READ.glucose],
     },
     "/reports/data-quality/erroneous-readings": {
       title: "Erroneous readings",
       description:
         "Readings that the sensor marked as not reliable. Only some uploaders can send them.",
+      // The endpoint takes either glucose or treatments; treatments adds only the loop's notes.
+      scopes: [READ.glucose],
+      memberOnly: true,
     },
     "/reports/data-quality/sensor-integrity": {
       title: "Signal integrity",
       description: "Days and windows where the sensor signal was unreliable",
+      scopes: [READ.glucose, READ.reports],
     },
     "/reports/data-quality/cgm-comparison": {
       title: "CGM comparison",
       description: "Two CGM devices compared against each other",
+      scopes: [READ.reports],
     },
     "/reports/data-quality/rejected-uploads": {
       title: "Rejected uploads",
       description: "Records an uploader sent that Nocturne could not store",
+      scopes: [TENANT_SETTINGS],
+      fullHistory: true,
     },
     "/reports/sleep/[date]": {
       title: "Sleep night report",
       description: "Sleep stages and overnight glucose for one night",
+      scopes: [READ.glucose, READ.sleep],
+      memberOnly: true,
     },
     "/reports/custom/new": {
       title: "New custom report",
       description: "Make a report from the charts and figures of your data",
+      scopes: [READ.reports],
+      memberOnly: true,
     },
     "/reports/custom/[id]/edit": {
       title: "Edit custom report",
       description: "Change the blocks of a saved custom report",
+      scopes: [READ.reports],
+      memberOnly: true,
     },
     "/reports/custom/[id]": {
       title: "Custom report",
       description: "A saved custom report, run on your current data",
+      scopes: [READ.reports],
+      memberOnly: true,
     },
   };
 }
@@ -649,21 +677,57 @@ export interface ReportViewer {
   grantedScopes: readonly string[];
   /** Whether the viewer is a public share link rather than a signed-in member. */
   anonymous: boolean;
+  /** Whether the viewer may read only the last 24 hours. */
+  limitTo24Hours?: boolean;
 }
 
-/**
- * Report categories the viewer can actually load: every report whose scopes the viewer holds, minus
- * the member-only ones for an anonymous share. Categories left empty are dropped. A viewer whose
- * scopes are unknown holds none, so nothing is offered.
- */
+/** The viewer of a page, from its data. */
+export function reportViewer(data: {
+  effectivePermissions?: readonly string[];
+  limitTo24Hours?: boolean;
+  user?: unknown;
+}): ReportViewer {
+  return {
+    grantedScopes: data.effectivePermissions ?? [],
+    anonymous: !data.user,
+    limitTo24Hours: data.limitTo24Hours,
+  };
+}
+
+/** A viewer whose scopes are unknown holds none, so nothing is offered. */
+function offeredTo(viewer: ReportViewer, page: ReportAccess): boolean {
+  return (
+    !(viewer.anonymous && page.memberOnly) &&
+    !(viewer.limitTo24Hours && page.fullHistory) &&
+    satisfiesAllScopes(viewer.grantedScopes, page.scopes)
+  );
+}
+
+/** Whether the viewer can load the report page at `pathname`, listed in the registry or not. */
+export function canOpenReport(pathname: string, viewer: ReportViewer): boolean {
+  const target =
+    reportCategories()
+      .flatMap((c) => c.reports)
+      .find((r) => r.href === pathname) ?? reportSubRoutes()[subRouteKey(pathname)];
+  return target !== undefined && offeredTo(viewer, target);
+}
+
+/** The pages below the report at `parent` that the viewer can load. */
+export function visibleReportSubRoutes(
+  parent: string,
+  viewer: ReportViewer
+): (ReportSubRoute & { href: string })[] {
+  return Object.entries(reportSubRoutes())
+    .filter(([href, route]) => href.startsWith(`${parent}/`) && offeredTo(viewer, route))
+    .map(([href, route]) => ({ href, ...route }));
+}
+
+/** Report categories the viewer can load, without the ones left empty. */
 export function visibleReportCategories(viewer: ReportViewer): ReportCategory[] {
   return reportCategories()
     .map((c) => ({
       ...c,
-      reports: c.reports.filter(
-        (r) =>
-          !(viewer.anonymous && r.memberOnly) && satisfiesAllScopes(viewer.grantedScopes, r.scopes)
-      ),
+      reports: c.reports.filter((r) => offeredTo(viewer, r)),
     }))
     .filter((c) => c.reports.length > 0);
 }

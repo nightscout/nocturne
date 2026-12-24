@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  canOpenReport,
   reportCategories,
   visibleReportCategories,
   getSidebarReportItems,
@@ -9,6 +10,8 @@ import {
   type ReportKeywordKey,
   reportSubRouteTitle,
   reportTitle,
+  reportViewer,
+  visibleReportSubRoutes,
   type ReportViewer,
   withEnglishWords,
 } from "./report-navigation.svelte";
@@ -113,6 +116,104 @@ describe("visibleReportCategories", () => {
 
     expect(ids).not.toContain("treatment");
     expect(ids).not.toContain("lifestyle");
+  });
+});
+
+describe("visibleReportSubRoutes", () => {
+  const DATA_QUALITY = "/reports/data-quality";
+  const below = (viewer: ReportViewer) =>
+    visibleReportSubRoutes(DATA_QUALITY, viewer).map((r) => r.href.replace(`${DATA_QUALITY}/`, ""));
+
+  it.each<[string, ReportViewer, string[]]>([
+    [
+      "an owner",
+      { grantedScopes: OWNER, anonymous: false },
+      [
+        "compression-lows",
+        "erroneous-readings",
+        "sensor-integrity",
+        "cgm-comparison",
+        "rejected-uploads",
+      ],
+    ],
+    [
+      "an owner limited to 24 hours",
+      { grantedScopes: OWNER, anonymous: false, limitTo24Hours: true },
+      ["compression-lows", "erroneous-readings", "sensor-integrity", "cgm-comparison"],
+    ],
+    [
+      "a member without treatments.read",
+      { grantedScopes: VIEWER, anonymous: false },
+      ["compression-lows", "erroneous-readings", "sensor-integrity", "cgm-comparison"],
+    ],
+    [
+      "a member without reports.read",
+      { grantedScopes: ["glucose.read", "treatments.read"], anonymous: false },
+      ["compression-lows", "erroneous-readings"],
+    ],
+    [
+      "a member without glucose.read",
+      { grantedScopes: ["reports.read"], anonymous: false },
+      ["cgm-comparison"],
+    ],
+    [
+      "a share with glucose and reports",
+      { grantedScopes: ["glucose.read", "reports.read"], anonymous: true },
+      ["compression-lows", "sensor-integrity", "cgm-comparison"],
+    ],
+    [
+      "a glucose-only share",
+      { grantedScopes: ["glucose.read"], anonymous: true },
+      ["compression-lows"],
+    ],
+    ["a viewer whose scopes are unknown", { grantedScopes: [], anonymous: false }, []],
+  ])("offers %s the sub-reports it can load", (_who, viewer, expected) => {
+    expect(below(viewer)).toEqual(expected);
+  });
+
+  it("lists only the pages below the report", () => {
+    const all = { grantedScopes: OWNER, anonymous: false };
+
+    expect(visibleReportSubRoutes("/reports/sleep", all).map((r) => r.title)).toEqual([
+      "Sleep night report",
+    ]);
+    expect(visibleReportSubRoutes("/reports/data", all)).toEqual([]);
+  });
+});
+
+describe("canOpenReport", () => {
+  it("answers for a listed report, a sub-route and a sub-route with a parameter", () => {
+    const viewer = { grantedScopes: VIEWER, anonymous: false };
+
+    expect(canOpenReport("/reports/agp", viewer)).toBe(true);
+    expect(canOpenReport("/reports/battery", viewer)).toBe(false);
+    expect(canOpenReport("/reports/data-quality/cgm-comparison", viewer)).toBe(true);
+    expect(canOpenReport("/reports/data-quality/rejected-uploads", viewer)).toBe(false);
+    expect(canOpenReport("/reports/sleep/2026-10-01", viewer)).toBe(false);
+    expect(
+      canOpenReport("/reports/sleep/2026-10-01", {
+        grantedScopes: ["glucose.read", "sleep.read"],
+        anonymous: false,
+      })
+    ).toBe(true);
+  });
+
+  it("offers no unknown page, even to an owner", () => {
+    expect(canOpenReport("/reports/unknown", { grantedScopes: OWNER, anonymous: false })).toBe(
+      false
+    );
+  });
+});
+
+describe("reportViewer", () => {
+  it("reads the viewer from the page's data", () => {
+    expect(
+      reportViewer({ effectivePermissions: VIEWER, limitTo24Hours: true, user: { name: "Anna" } })
+    ).toEqual({ grantedScopes: VIEWER, anonymous: false, limitTo24Hours: true });
+  });
+
+  it("takes a page with no person and no grant for an anonymous viewer who holds nothing", () => {
+    expect(reportViewer({ user: null })).toMatchObject({ grantedScopes: [], anonymous: true });
   });
 });
 

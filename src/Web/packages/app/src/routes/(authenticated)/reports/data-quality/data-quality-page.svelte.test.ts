@@ -1,36 +1,80 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
+const answers = vi.hoisted(() => ({
+  suggestions: [] as { status: string }[],
+  rejected: undefined as { pagination: { total: number } } | undefined,
+}));
+
 vi.mock("#lib/api/generated/compressionLows.generated.remote.js", () => ({
-  getSuggestions: () => remoteQuery(() => []),
+  getSuggestions: () => remoteQuery(() => answers.suggestions),
   triggerDetection: remoteCommand(() => ({})),
 }));
 vi.mock("#lib/api/generated/rejectedUploads.generated.remote.js", () => ({
-  getRejectedUploads: () => remoteQuery(() => undefined),
+  getRejectedUploads: () => remoteQuery(() => answers.rejected),
 }));
 
 import DataQualityPage from "./+page.svelte";
 
-const erroneousReadings = () => page.getByRole("link", { name: "Erroneous readings" });
+const user = { name: "Anna" };
+const list = () => page.getByRole("list");
+
+/** The sub-reports listed, by the last part of their address. */
+async function listed() {
+  await expect.element(page.getByRole("link", { name: "Compression lows" })).toBeVisible();
+  return list()
+    .getByRole("link")
+    .elements()
+    .map((link) => link.getAttribute("href")?.replace("/reports/data-quality/", ""));
+}
 
 describe("data quality page", () => {
-  it("links a member to the erroneous readings", async () => {
-    pageState.data = {};
-
-    await render(DataQualityPage, {});
-
-    await expect.element(erroneousReadings()).toBeVisible();
+  beforeEach(() => {
+    answers.suggestions = [];
+    answers.rejected = undefined;
   });
 
-  it("does not link a share to the erroneous readings, which the server refuses it", async () => {
-    pageState.data = { isShareHost: true };
+  it("lists every sub-report for an owner, with their counts", async () => {
+    answers.suggestions = [{ status: "Accepted" }, { status: "Pending" }, { status: "Pending" }];
+    answers.rejected = { pagination: { total: 3 } };
+    pageState.data = { user, effectivePermissions: ["*"] };
 
     await render(DataQualityPage, {});
 
-    await expect.element(page.getByRole("link", { name: "Signal integrity" })).toBeVisible();
-    await expect.element(erroneousReadings()).not.toBeInTheDocument();
+    expect(await listed()).toEqual([
+      "compression-lows",
+      "erroneous-readings",
+      "sensor-integrity",
+      "cgm-comparison",
+      "rejected-uploads",
+    ]);
+    await expect
+      .element(page.getByRole("link", { name: "Compression lows" }))
+      .toMatchTextContent(/1 event\s+· 2 pending/);
+    await expect
+      .element(page.getByRole("link", { name: "Rejected uploads" }))
+      .toMatchTextContent("3 records");
+    await expect
+      .element(page.getByRole("link", { name: "Review now" }))
+      .toHaveAttribute("href", "/reports/data-quality/compression-lows");
+  });
+
+  it("leaves the rejected uploads out when the server refuses them", async () => {
+    pageState.data = { user, effectivePermissions: ["*"] };
+
+    await render(DataQualityPage, {});
+
+    expect(await listed()).not.toContain("rejected-uploads");
+  });
+
+  it("lists only what a share can open", async () => {
+    pageState.data = { user: null, effectivePermissions: ["glucose.read", "reports.read"] };
+
+    await render(DataQualityPage, {});
+
+    expect(await listed()).toEqual(["compression-lows", "sensor-integrity", "cgm-comparison"]);
   });
 });

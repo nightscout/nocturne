@@ -1,6 +1,8 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
+  import { page } from "$app/state";
   import type { UnreadableBasalProgram } from "@nocturne/api-client";
+  import { canOpenReport, reportViewer } from "#lib/navigation/report-navigation.svelte.js";
   import { plural } from "#lib/utils/plural.js";
 
   interface Props {
@@ -46,6 +48,10 @@
     heldByAnotherSource = 0,
     class: className = "",
   }: Props = $props();
+
+  const listed = $derived(
+    canOpenReport("/reports/data-quality/rejected-uploads", reportViewer(page.data))
+  );
 </script>
 
 {#if deleted > 0}
@@ -123,7 +129,11 @@
     ])}
   </p>
 {/if}
-{#if refused > 0}
+{#if refused > 0 && !listed}
+  <p class={className}>
+    {plural(refused, ["# record could not be stored.", "# records could not be stored."])}
+  </p>
+{:else if refused > 0}
   <p class={className}>
     {plural(refused, [
       "# record could not be stored. It is listed under",
