@@ -124,9 +124,9 @@ public partial class NocturneRemoteConnectorService
         {
             if (request.To is { } to)
             {
-                var range = Comparisons(crawled.Select(type => type.Type), publisher, config, result, now);
-                foreach (var type in range)
-                    await type.CollectAsync(request.From, to, ct);
+                var range = await ListedAsync(
+                    Comparisons(crawled.Select(type => type.Type), publisher, config, result, now),
+                    type => type.CollectAsync(request.From, to, ct), ct);
                 if (await SettleAsync(range, MaxDeletes, ct) is null)
                     RecordHeldDeletes(result);
                 return;
@@ -179,9 +179,10 @@ public partial class NocturneRemoteConnectorService
 
         await SetResumeStampAsync(ComparedRecentKey, now, ct);
         var month = await IsDueAsync(ComparedMonthKey, TimeSpan.FromDays(1));
-        var types = Comparisons(crawled.Where(type => !type.IsFirst).Select(type => type.Type), publisher, config, result, now);
-        foreach (var type in types)
-            await type.CollectAsync(now - (month ? MonthWindow : RecentWindow), null, ct);
+        var compared = Comparisons(crawled.Where(type => !type.IsFirst).Select(type => type.Type), publisher, config, result, now);
+        var types = await ListedAsync(compared, type => type.CollectAsync(now - (month ? MonthWindow : RecentWindow), null, ct), ct);
+        if (types.Count == 0)
+            return;
 
         var heldBefore = await ResumeStampAsync(HeldMonthKey, ct);
         if (!month && heldBefore is not null)
@@ -191,7 +192,9 @@ public partial class NocturneRemoteConnectorService
         }
 
         DateTime? held = await SettleAsync(types, MaxDeletes, ct) is null ? now : null;
-        if (month && now - heldBefore < HoldPatience && !Compared.Where(active.Contains).All(type => crawled.Any(done => done.Type == type)))
+        var whole = types.Count == compared.Count
+            && Compared.Where(active.Contains).All(type => crawled.Any(done => done.Type == type));
+        if (month && !whole && now - heldBefore < HoldPatience)
             held ??= heldBefore;
         await SetResumeStampsAsync(
             month
@@ -258,21 +261,14 @@ public partial class NocturneRemoteConnectorService
             publisher, config, result, now);
         var goesOn = now - walk.StuckSince >= HistoryPatience;
         var next = new Dictionary<Comparison, DateTime?>();
-        foreach (var comparison in comparisons)
-        {
-            DateTime? top = walk.DownTo.TryGetValue(comparison.Type, out var at) ? at : null;
-            try
+        var read = await ListedAsync(
+            comparisons,
+            async comparison =>
             {
+                DateTime? top = walk.DownTo.TryGetValue(comparison.Type, out var at) ? at : null;
                 next[comparison] = await comparison.CollectStretchAsync(null, top, ct);
-            }
-            catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
-            {
-                _logger.LogWarning(ex,
-                    "[{ConnectorSource}] The remote did not list its older {Type} records", ConnectorSource, comparison.Type);
-            }
-        }
-
-        var read = next.Keys.ToList();
+            },
+            ct);
         var missing = walk.Counted
             ? await SettleAsync(read, MaxDeletes - walk.Missing, ct)
             : read.Sum(comparison => comparison.Missing);
@@ -315,6 +311,28 @@ public partial class NocturneRemoteConnectorService
                 changes[HistoryComparedKey(type)] = now;
         await SetVendorStateAsync(HistoryWalkKey, walk.Counted ? null : HistoryWalk.Over(walk.Types, counted: true), ct);
         await SetResumeStampsAsync(changes, ct);
+    }
+
+    /// <summary>Those of <paramref name="types"/> whose records the remote listed when <paramref name="collect"/> read them.</summary>
+    private async Task<List<Comparison>> ListedAsync(
+        IEnumerable<Comparison> types, Func<Comparison, Task> collect, CancellationToken ct)
+    {
+        var listed = new List<Comparison>();
+        foreach (var type in types)
+        {
+            try
+            {
+                await collect(type);
+                listed.Add(type);
+            }
+            catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
+            {
+                _logger.LogWarning(ex,
+                    "[{ConnectorSource}] The remote did not list its {Type} records; comparing none of them", ConnectorSource, type.Type);
+            }
+        }
+
+        return listed;
     }
 
     /// <summary>

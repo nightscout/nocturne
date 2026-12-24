@@ -613,7 +613,7 @@ public class NocturneRemoteFollowsDeletesTests
     public async Task AHistory_GoesOnWithoutATypeWhoseOldRecordsCannotBeListed()
     {
         var mirror = new Mirror(Boluses) { AlsoOn = [SyncDataType.TempBasals] };
-        mirror.HoldsToo<TempBasal>(Now.AddDays(-50));
+        mirror.HoldsToo<TempBasal>(SyncDataType.TempBasals, Now.AddDays(-50), Now.AddHours(-1));
         mirror.Both(Now.AddDays(-60));
         var old = mirror.OnlyHere(Now.AddDays(-50));
         mirror.Both(Now.AddDays(-1));
@@ -628,6 +628,22 @@ public class NocturneRemoteFollowsDeletesTests
         mirror.Deleted.Should().Equal(old);
         mirror.IsHeld("BolusesHistoryCompared").Should().BeTrue();
         mirror.IsHeld("TempBasalsHistoryCompared").Should().BeFalse();
+    }
+
+    /// <summary>A list that fails keeps the deletes of its own type only.</summary>
+    [Fact]
+    public async Task AMonth_IsComparedWithoutATypeWhoseRecordsCannotBeListed()
+    {
+        var mirror = new Mirror(Boluses) { AlsoOn = [SyncDataType.TempBasals] };
+        mirror.HoldsToo<TempBasal>(SyncDataType.TempBasals, Now.AddDays(-28), Now.AddHours(-1));
+        mirror.Remote.FailingRanges.Add(NocturneRemoteConstants.TempBasals);
+        mirror.Both(Now.AddDays(-29));
+        var gone = mirror.OnlyHere(Now.AddDays(-20));
+        mirror.Both(Now.AddDays(-1));
+
+        await mirror.SyncAsync(SyncDataType.Boluses);
+
+        mirror.Deleted.Should().Equal(gone);
     }
 
     /// <summary>A range that ends between a dose and its copy leaves the dose, which goes when the copy is stored.</summary>
@@ -797,6 +813,7 @@ public class NocturneRemoteFollowsDeletesTests
         private readonly RecordLookups _lookups = new();
         private readonly Type _held;
         private readonly List<(Type Type, CopiedRecord Record)> _heldToo = [];
+        private readonly Dictionary<SyncDataType, DateTime?> _newestToo = [];
 
         /// <summary>The types switched on beside the one synced. The mirror holds nothing of them.</summary>
         public SyncDataType[] AlsoOn { get; init; } = [];
@@ -850,8 +867,12 @@ public class NocturneRemoteFollowsDeletesTests
         /// <summary>A record a person deleted here and the remote no longer has.</summary>
         public void DeletedHere(DateTime at, string? id = null) => _deletedByPerson[id ?? Guid.CreateVersion7().ToString()] = at;
 
-        /// <summary>A stored record of another type than the one the mirror is about.</summary>
-        public void HoldsToo<T>(DateTime at) => _heldToo.Add((typeof(T), new CopiedRecord(Guid.CreateVersion7().ToString(), at, false)));
+        /// <summary>Stored records of another type than the one the mirror is about.</summary>
+        public void HoldsToo<T>(SyncDataType type, params DateTime[] times)
+        {
+            _newestToo[type] = times.Max();
+            _heldToo.AddRange(times.OrderDescending().Select(at => (typeof(T), new CopiedRecord(Guid.CreateVersion7().ToString(), at, false))));
+        }
 
         public void Holds(string key) => _state.Resume[key] = Time.GetUtcNow().UtcDateTime;
 
@@ -941,7 +962,7 @@ public class NocturneRemoteFollowsDeletesTests
             var treatments = new Mock<ITreatmentPublisher>();
             treatments.Setup(p => p.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(newest);
             treatments.Setup(p => p.GetLatestTreatmentTimestampAsync(It.IsAny<SyncDataType>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((SyncDataType asked, string _, DateTime _, CancellationToken _) => asked == type ? newest : null);
+                .ReturnsAsync((SyncDataType asked, string _, DateTime _, CancellationToken _) => asked == type ? newest : _newestToo.GetValueOrDefault(asked));
             treatments.Setup(p => p.PublishBolusesAsync(It.IsAny<IEnumerable<Bolus>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                 .Returns((IEnumerable<Bolus> records, string _, WriteOrigin _, CancellationToken _) => StoreAsync(records));
             treatments.Setup(p => p.PublishCarbIntakesAsync(It.IsAny<IEnumerable<CarbIntake>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
@@ -1013,7 +1034,7 @@ public class NocturneRemoteFollowsDeletesTests
         /// <summary>Other lists that fail.</summary>
         public HashSet<string> FailingLists { get; } = [];
 
-        /// <summary>Other lists that fail below a month ago, and serve what is newer.</summary>
+        /// <summary>Other lists that fail below 20 days ago, and serve what is newer.</summary>
         public HashSet<string> FailingRanges { get; } = [];
 
         /// <summary>Has again every record the mirror holds.</summary>
@@ -1050,7 +1071,7 @@ public class NocturneRemoteFollowsDeletesTests
             var offset = int.Parse(query["offset"] ?? "0", CultureInfo.InvariantCulture);
             var from = Bound(query["from"]) ?? DateTime.MinValue;
             var to = Bound(query["to"]) ?? DateTime.MaxValue;
-            if (FailingRanges.Contains(uri.AbsolutePath) && from < Now.AddDays(-32))
+            if (FailingRanges.Contains(uri.AbsolutePath) && from < Now.AddDays(-20))
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
 
             var page = uri.AbsolutePath != endpoint
