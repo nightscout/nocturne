@@ -34,6 +34,27 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlySet<DateTime>> GetStoredTimesAsync(
+        IReadOnlyCollection<DateTime> times, CancellationToken ct = default)
+    {
+        if (times.Count == 0)
+            return new HashSet<DateTime>();
+
+        await using var db = await contexts.CreateAsync(ct);
+        DateTime[] at = [.. times.Distinct()];
+        return await db.WriteWithHistoryClampLiftedAsync(
+            async token =>
+            {
+                var stored = (await TreatmentSpans(db).AsNoTracking()
+                    .Where(s => at.Contains(s.StartTimestamp)).Select(s => s.StartTimestamp).Distinct().ToListAsync(token)).ToHashSet();
+                foreach (var table in DecomposedTreatmentTables.All)
+                    stored.UnionWith(await table.StoredTimesAsync(db, at, token));
+                return stored;
+            },
+            ct);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<StoredGroupRow>?> GetStoredGroupRowsAsync(
         IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
     {

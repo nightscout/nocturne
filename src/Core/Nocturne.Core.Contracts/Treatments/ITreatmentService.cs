@@ -96,6 +96,15 @@ public interface ITreatmentService
     Task<string?> FindSameEventIdAsync(Treatment treatment, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Those of <paramref name="treatments"/>, one upload in the order sent, that name themselves by a
+    /// <c>syncIdentifier</c> alone, are not stored under it, and may be a treatment stored under its own
+    /// <c>_id</c>, or one sent with both ids earlier in the upload. <see cref="FindSameEventIdAsync"/> says which
+    /// are, once what was sent before them is stored. Costs a fixed number of queries whatever the upload's size.
+    /// </summary>
+    Task<IReadOnlySet<Treatment>> GetSyncIdentifierResendsAsync(
+        IReadOnlyList<Treatment> treatments, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Replaces the stored meal <see cref="FindSameEventIdAsync"/> would match <paramref name="treatment"/>
     /// to, a meal <see cref="PreBolusSplit"/> changes, when the caller's history clamp hides it, so a
     /// clamped writer re-sending a meal without an id stores it once, as an unclamped one does. Answers

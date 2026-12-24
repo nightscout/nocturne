@@ -167,6 +167,11 @@ internal class TreatmentService : ITreatmentService
         (await FindSameEventAsync(treatment, _store, cancellationToken))?.Id;
 
     /// <inheritdoc />
+    public Task<IReadOnlySet<Treatment>> GetSyncIdentifierResendsAsync(
+        IReadOnlyList<Treatment> treatments, CancellationToken cancellationToken = default) =>
+        _decomposer.GetSyncIdentifierResendsAsync(treatments, cancellationToken);
+
+    /// <inheritdoc />
     /// <remarks>
     /// The stored meal is found in a scope that reads as no one (<see cref="TenantJobScope"/>), and only the
     /// match decision reads it. The meal is written under its legacy id with the client ids it keeps

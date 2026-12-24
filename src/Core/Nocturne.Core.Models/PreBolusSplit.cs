@@ -24,7 +24,8 @@ namespace Nocturne.Core.Models;
 /// <c>notes</c> go with the carbs alone, where Nightscout keeps them on both documents, so the meal
 /// holds one note. <c>foodType</c> and <c>absorptionTime</c>, which Nightscout leaves on the bolus,
 /// go with the carbs they describe, since a bolus here cannot hold them. A preBolus beyond a day is
-/// not applied at all.
+/// not applied at all. The carbs of a meal sent with <c>isValid: false</c> carry it too, where Nightscout
+/// writes them without it: a deleted meal's carbs would still count in COB.
 /// </para>
 /// </remarks>
 public static class PreBolusSplit
@@ -77,6 +78,13 @@ public static class PreBolusSplit
     public static Treatment AsStored(Treatment treatment) =>
         Applies(treatment) ? Split(treatment.ShallowCopy(), _ => string.Empty, carbsIdOf: id => id)[0] : treatment;
 
+    /// <summary>
+    /// Each time <paramref name="treatment"/> is stored or matched at: its own and, when
+    /// <see cref="Split(Treatment, Action{Treatment})"/> changes it, its carbs'.
+    /// </summary>
+    public static IReadOnlyList<long> TimesOf(Treatment treatment) =>
+        CarbsAt(treatment) is { } carbsAt ? [treatment.Mills, carbsAt] : [treatment.Mills];
+
     private static bool KeepsBolus(Treatment treatment) => treatment.Insulin is > 0;
 
     private static long? CarbsAt(Treatment treatment)
@@ -127,6 +135,7 @@ public static class PreBolusSplit
             AbsorptionTime = treatment.AbsorptionTime,
             CarbTime = treatment.CarbTime,
             DataSource = treatment.DataSource,
+            IsValid = treatment.IsValid == false ? false : null,
         };
 
         treatment.Carbs = null;

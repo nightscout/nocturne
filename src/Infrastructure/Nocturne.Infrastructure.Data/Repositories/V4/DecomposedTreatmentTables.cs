@@ -44,7 +44,7 @@ public static class DecomposedTreatmentTables
         Func<TEntity, TModel> toModel,
         Func<NocturneDbContext, IQueryable<TEntity>, CancellationToken, Task<IReadOnlyList<(IQueryable<TEntity> Rows, DuplicateDelete Duplicates)>>>? personsDelete = null)
         where TModel : IV4Record
-        where TEntity : class, IV4TimeSeriesEntity, IAuditable, IUpstreamFingerprinted, IWriteBackSent, ISystemTimestamped
+        where TEntity : class, IV4TimeSeriesEntity, IAuditable, IUpstreamFingerprinted, IWriteBackSent, ISystemTimestamped, IWriterStamped
         => new(typeof(TModel), rowsOf, inWindow, record => toEntity((TModel)record), row => toModel(row), personsDelete);
 
     /// <summary>
@@ -135,6 +135,9 @@ public abstract class DecomposedTreatmentTable(Type model)
 
     /// <summary>The live rows under <paramref name="legacyIds"/>, as the clamp the context reads under shows them.</summary>
     internal abstract Task<List<StoredGroupRow>> LiveUnderAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct);
+
+    /// <summary>Those of <paramref name="times"/> a live row of this table has.</summary>
+    internal abstract Task<List<DateTime>> StoredTimesAsync(NocturneDbContext db, DateTime[] times, CancellationToken ct);
 
     public abstract Task<AuditedSoftDeleteResult<Guid>> SoftDeleteInWindowAsync(
         NocturneDbContext db, DateTime? from, DateTime? to, IAuditContext audit, string scope, CancellationToken ct);
@@ -230,7 +233,7 @@ internal sealed class DecomposedTreatmentTable<T>(
     Func<IV4Record, T> toEntity,
     Func<T, IV4Record> toModel,
     Func<NocturneDbContext, IQueryable<T>, CancellationToken, Task<IReadOnlyList<(IQueryable<T> Rows, DuplicateDelete Duplicates)>>>? personsDelete) : DecomposedTreatmentTable(model)
-    where T : class, IV4TimeSeriesEntity, IAuditable, IUpstreamFingerprinted, IWriteBackSent, ISystemTimestamped
+    where T : class, IV4TimeSeriesEntity, IAuditable, IUpstreamFingerprinted, IWriteBackSent, ISystemTimestamped, IWriterStamped
 {
     private static readonly bool IsSyncKeyed = typeof(ISyncDedupable).IsAssignableFrom(typeof(T));
     private static readonly bool KeepsEdits = typeof(IPersonEditedEntity).IsAssignableFrom(typeof(T));
@@ -289,6 +292,9 @@ internal sealed class DecomposedTreatmentTable<T>(
         return [.. (await keyed.ToListAsync(ct))
             .Select(e => new StoredGroupRow(Model, e.LegacyId!, e.CorrelationId, e.DataSource, e.SyncIdentifier))];
     }
+
+    internal override Task<List<DateTime>> StoredTimesAsync(NocturneDbContext db, DateTime[] times, CancellationToken ct)
+        => rowsOf(db).AsNoTracking().AtInstants(times).Select(e => e.Timestamp).Distinct().ToListAsync(ct);
 
     public override Task<AuditedSoftDeleteResult<Guid>> SoftDeleteInWindowAsync(
         NocturneDbContext db, DateTime? from, DateTime? to, IAuditContext audit, string scope, CancellationToken ct)

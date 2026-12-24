@@ -220,6 +220,47 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The times are read first: a new dose, which nothing is stored at the time of, costs no other read. A treatment
+    /// after another of the batch with only the same <c>syncIdentifier</c> goes where that one goes.
+    /// </remarks>
+    public async Task<IReadOnlySet<Treatment>> GetSyncIdentifierResendsAsync(
+        IReadOnlyList<Treatment> treatments, CancellationToken ct = default)
+    {
+        var resends = new HashSet<Treatment>(ReferenceEqualityComparer.Instance);
+        var unnamed = treatments.Where(NamesOnlyItsSyncIdentifier).ToList();
+        if (unnamed.Count == 0)
+            return resends;
+
+        static IEnumerable<DateTime> TimesOf(Treatment t) => PreBolusSplit.TimesOf(t).Select(at => at.ToUtcDateTime());
+        var storedAt = await _keys.GetStoredTimesAsync([.. unnamed.SelectMany(TimesOf).Distinct()], ct);
+        var underAnId = new HashSet<string>(StringComparer.Ordinal);
+        var candidates = new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach (var treatment in treatments)
+        {
+            if (treatment.SyncIdentifier is not { Length: > 0 } syncIdentifier)
+                continue;
+
+            if (!NamesOnlyItsSyncIdentifier(treatment))
+                underAnId.Add(syncIdentifier);
+            else
+                candidates.TryAdd(syncIdentifier, underAnId.Contains(syncIdentifier) || TimesOf(treatment).Any(storedAt.Contains));
+        }
+
+        string[] sent = [.. candidates.Where(c => c.Value).Select(c => c.Key)];
+        if (sent.Length == 0)
+            return resends;
+
+        var held = (await _keys.GetHeldLegacyIdsAsync(sent, ct)).Held.Select(LegacyIdCase.Stored).ToHashSet(StringComparer.Ordinal);
+        var apart = sent.Where(id => !held.Contains(LegacyIdCase.Stored(id))).ToHashSet(StringComparer.Ordinal);
+        resends.UnionWith(unnamed.Where(t => apart.Contains(t.SyncIdentifier!)));
+        return resends;
+    }
+
+    private static bool NamesOnlyItsSyncIdentifier(Treatment treatment) =>
+        string.IsNullOrWhiteSpace(treatment.Id) && !string.IsNullOrWhiteSpace(treatment.SyncIdentifier);
+
+    /// <inheritdoc />
     public async Task SettleSplitCarbsIdsAsync(IReadOnlyList<Treatment> carbs, CancellationToken ct = default)
     {
         var derived = carbs

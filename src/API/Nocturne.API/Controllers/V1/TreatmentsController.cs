@@ -470,17 +470,20 @@ public class TreatmentsController : ControllerBase
 
     /// <summary>
     /// Stores each document, replacing the stored treatment its <see cref="TreatmentFallbackKey"/>
-    /// matches when it carries no identity, as Nightscout's upsert does.
+    /// matches when it carries no identity, or only a <c>syncIdentifier</c> that treatment is not stored
+    /// under (<see cref="ITreatmentService.GetSyncIdentifierResendsAsync"/>), as Nightscout's upsert does.
     /// </summary>
     /// <remarks>
-    /// Documents with an identity are written in runs, so a replaced treatment is stored before a later
-    /// document of the same request looks for it.
+    /// The other documents are written in runs, so a replaced treatment is stored before a later
+    /// document of the same request looks for it. A replacement the store refuses is answered as a refused
+    /// create is (<see cref="TreatmentEcho"/>), and the documents after it are stored.
     /// </remarks>
     private async Task<Treatment[]> CreateOrReplaceAsync(
         List<Treatment> treatments,
         CancellationToken cancellationToken
     )
     {
+        var resends = await _treatmentService.GetSyncIdentifierResendsAsync(treatments, cancellationToken);
         var results = new List<Treatment>(treatments.Count);
         var withIdentity = new List<Treatment>();
 
@@ -496,7 +499,8 @@ public class TreatmentsController : ControllerBase
 
         foreach (var treatment in treatments)
         {
-            if (!string.IsNullOrWhiteSpace(treatment.Id) || !string.IsNullOrWhiteSpace(treatment.SyncIdentifier))
+            if (!resends.Contains(treatment)
+                && (!string.IsNullOrWhiteSpace(treatment.Id) || !string.IsNullOrWhiteSpace(treatment.SyncIdentifier)))
             {
                 withIdentity.Add(treatment);
                 continue;
@@ -504,9 +508,17 @@ public class TreatmentsController : ControllerBase
 
             await FlushAsync();
 
-            if (await ReplaceSameEventAsync(treatment, upload: true, cancellationToken) is { } replaced)
+            try
             {
-                results.Add(replaced);
+                if (await ReplaceSameEventAsync(treatment, upload: true, cancellationToken) is { } replaced)
+                {
+                    results.Add(replaced);
+                    continue;
+                }
+            }
+            catch (TreatmentRefusedException ex)
+            {
+                results.Add(TreatmentEcho.Refused(treatment, ex.Message));
                 continue;
             }
 
@@ -519,7 +531,7 @@ public class TreatmentsController : ControllerBase
     }
 
     /// <summary>
-    /// Replaces the stored treatment a document without an identity matches by its
+    /// Replaces the stored treatment a document without an <c>_id</c> matches by its
     /// <see cref="TreatmentFallbackKey"/>, which Nightscout's upsert matches, and answers what the replace
     /// served; null when none is replaced. A meal the writer's history clamp hides is matched too
     /// (<see cref="ITreatmentService.ReplaceHiddenSameEventAsync"/>). A POST's replace is an upload and
@@ -530,8 +542,9 @@ public class TreatmentsController : ControllerBase
     {
         // NIGHTSCOUT-COMPAT: Nightscout replaces that document with one sent with isValid: false,
         // which deletes it. A time and an event type do not name a treatment, and a dose deleted by
-        // another record's upload leaves IOB and COB, so such a document replaces nothing.
-        if (treatment.IsValid == false)
+        // another record's upload leaves IOB and COB, so such a document replaces nothing unless its
+        // syncIdentifier names the treatment.
+        if (treatment.IsValid == false && string.IsNullOrWhiteSpace(treatment.SyncIdentifier))
             return null;
 
         return await _treatmentService.FindSameEventIdAsync(treatment, cancellationToken) is { } id

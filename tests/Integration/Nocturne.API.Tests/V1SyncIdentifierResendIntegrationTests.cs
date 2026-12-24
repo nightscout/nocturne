@@ -1,0 +1,108 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using FluentAssertions;
+using Nocturne.API.Tests.Integration.Infrastructure;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Nocturne.API.Tests.Integration;
+
+/// <summary>
+/// A treatment first uploaded with an <c>_id</c> and a <c>syncIdentifier</c>, as a copy from another
+/// Nightscout is, and then sent by an app with the <c>syncIdentifier</c> alone, is one treatment.
+/// </summary>
+[Collection(ApiIntegrationShards.Four)]
+[Trait("Category", "Integration")]
+public class V1SyncIdentifierResendIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
+    : ApiIntegrationTestBase(fixture, output)
+{
+    private static readonly string At = DateTimeOffset.UtcNow.AddHours(-2).ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+
+    public enum Resend
+    {
+        Post,
+        PostInOneBatch,
+        Put,
+    }
+
+    public static TheoryData<string, Resend> Kinds()
+    {
+        var data = new TheoryData<string, Resend>();
+        foreach (var eventType in Fields.Keys)
+            foreach (var resend in Enum.GetValues<Resend>())
+                data.Add(eventType, resend);
+        return data;
+    }
+
+    private static readonly Dictionary<string, Dictionary<string, object?>> Fields = new()
+    {
+        ["Correction Bolus"] = new() { ["insulin"] = 2.0 },
+        ["Meal Bolus"] = new() { ["insulin"] = 3.0, ["carbs"] = 30 },
+        ["Carb Correction"] = new() { ["carbs"] = 15 },
+        ["BG Check"] = new() { ["glucose"] = 120, ["glucoseType"] = "Finger", ["units"] = "mg/dl" },
+        ["Note"] = new(),
+        ["Site Change"] = new(),
+        ["Temp Basal"] = new() { ["absolute"] = 0.8, ["duration"] = 30 },
+        ["Temporary Target"] = new() { ["duration"] = 45, ["targetTop"] = 140, ["targetBottom"] = 140, ["units"] = "mg/dl" },
+        ["Temporary Override"] = new() { ["duration"] = 60, ["reason"] = "Running", ["insulinNeedsScaleFactor"] = 0.8 },
+        ["Profile Switch"] = new() { ["profile"] = "Default", ["duration"] = 60 },
+    };
+
+    private static Dictionary<string, object?> Treatment(string eventType, string notes) => new(Fields[eventType])
+    {
+        ["eventType"] = eventType,
+        ["created_at"] = At,
+        ["enteredBy"] = "Loop",
+        ["notes"] = notes,
+        ["syncIdentifier"] = "5e1f0c9a7d",
+    };
+
+    [Theory]
+    [MemberData(nameof(Kinds))]
+    public async Task A_resend_by_its_syncIdentifier_alone_replaces_the_treatment(string eventType, Resend resend)
+    {
+        var copied = Treatment(eventType, "copied");
+        copied["_id"] = "aaaaaaaaaaaaaaaaaaaaaaaa";
+        var sent = Treatment(eventType, "sent again");
+
+        if (resend == Resend.PostInOneBatch)
+        {
+            await SendAsync(HttpMethod.Post, new[] { copied, sent });
+        }
+        else
+        {
+            await SendAsync(HttpMethod.Post, copied);
+            await SendAsync(resend == Resend.Put ? HttpMethod.Put : HttpMethod.Post, sent);
+        }
+
+        (await ServedAsync()).Should().ContainSingle().Which.GetProperty("notes").GetString().Should().Be("sent again");
+    }
+
+    [Theory]
+    [InlineData(2.0)]
+    [InlineData(3.0)]
+    public async Task A_dose_resent_by_its_syncIdentifier_alone_counts_once_with_the_amount_sent_last(double insulin)
+    {
+        var copied = Treatment("Correction Bolus", "copied");
+        copied["_id"] = "aaaaaaaaaaaaaaaaaaaaaaaa";
+        await SendAsync(HttpMethod.Post, copied);
+        var sent = Treatment("Correction Bolus", "sent again");
+        sent["insulin"] = insulin;
+
+        await SendAsync(HttpMethod.Post, sent);
+        await SendAsync(HttpMethod.Post, sent);
+
+        (await ServedAsync()).Should().ContainSingle().Which.GetProperty("insulin").GetDouble().Should().Be(insulin);
+    }
+
+    private async Task SendAsync(HttpMethod method, object body)
+    {
+        var response = await AuthenticatedClient.SendAsync(
+            new HttpRequestMessage(method, "/api/v1/treatments") { Content = JsonContent.Create(body) });
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+    }
+
+    private async Task<List<JsonElement>> ServedAsync() =>
+        [.. (await AuthenticatedClient.GetFromJsonAsync<JsonElement>("/api/v1/treatments?count=20")).EnumerateArray()];
+}
