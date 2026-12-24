@@ -135,6 +135,33 @@ public class DeliveredBasalTests
         basal.ScheduleMissingHours.Should().Be(4);
     }
 
+    [Theory]
+    [InlineData(-80 * 24, 0)]
+    [InlineData(-73, 0)]
+    [InlineData(-50, 24)]
+    public async Task ASuspension_IsAPumpRecordOnlyInTheTimeADayOnItsOwnReads(double hours, double missing)
+    {
+        var suspended = Suspension(hours, hours + 0.5);
+        var ninetyDays = new BasalRecords(Start.AddDays(-89), Start.AddDays(1), [], [], PumpSuspensions.Of([suspended]), []);
+        var dayRead = hours >= -72 ? PumpSuspensions.Of([suspended]) : PumpSuspensions.None;
+
+        var ofLongerRead = await DeliverAsync(ninetyDays.Within(Start, Start.AddDays(1)), Known());
+        var ofItsOwnRead = await DeliverAsync(Records(suspensions: dayRead), Known());
+
+        ofLongerRead.ScheduleMissingHours.Should().Be(missing);
+        ofItsOwnRead.ScheduleMissingHours.Should().Be(missing);
+    }
+
+    [Fact]
+    public async Task ASuspensionAfterTheWindow_IsNotAPumpRecordOfIt()
+    {
+        var records = new BasalRecords(Start, Start.AddDays(7), [], [], PumpSuspensions.Of([Suspension(100, 101)]), []);
+
+        var day = await DeliverAsync(records.Within(Start, Start.AddDays(1)), Known());
+
+        day.ScheduleMissingHours.Should().Be(0);
+    }
+
     [Fact]
     public async Task WithOnlyASuspensionAndNoSchedule_TheRestIsMissingIt()
     {
