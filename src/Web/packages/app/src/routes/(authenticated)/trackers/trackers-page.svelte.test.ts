@@ -198,7 +198,7 @@ describe("trackers settings page", () => {
     await apply("Sensor preset");
     await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
 
-    await vi.waitFor(() => expect(page.getByRole("dialog").elements()).toHaveLength(0));
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
     expect(server.applied).toEqual([]);
   });
 
@@ -263,7 +263,7 @@ describe("trackers settings page", () => {
         .map((o) => o.textContent.trim())
     ).toEqual(["Upper arm", "Lower arm"]);
     await page.getByRole("option", { name: "Upper arm" }).click();
-    await vi.waitFor(() => expect(page.getByRole("option").elements()).toHaveLength(0));
+    await expect.element(page.getByRole("option")).not.toBeInTheDocument();
     await page.getByRole("button", { name: "Preset (optional)" }).click();
     await expect.element(page.getByRole("option", { name: "Right arm" })).toBeVisible();
     expect(page.getByRole("option").elements()).toHaveLength(1);
@@ -283,7 +283,7 @@ describe("trackers settings page", () => {
         },
       ])
     );
-    await vi.waitFor(() => expect(page.getByRole("dialog").elements()).toHaveLength(0));
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("applies a preset once when it is pressed twice", async () => {

@@ -253,7 +253,11 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     {
         try
         {
-            await DeleteRecordAsync(id, ct);
+            await this.AnnouncingRowsAsync(typeof(TModel), [id], async () =>
+            {
+                await DeleteRecordAsync(id, ct);
+                return true;
+            }, ct);
             return NoContent();
         }
         catch (KeyNotFoundException)
@@ -325,7 +329,8 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     {
         try
         {
-            var restored = await Repository.RestoreAsync(id, WriteOrigin.Live, ct);
+            var restored = await this.AnnouncingRowsAsync(
+                typeof(TModel), [id], () => Repository.RestoreAsync(id, WriteOrigin.Live, ct), ct);
             TenantCacheWriteFootprint.Of(HttpContext)?.Add(restored.Timestamp);
             await OnAfterRestoreAsync(restored, ct);
             await EnrichCommittedAsync([restored], ct);
@@ -361,7 +366,8 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     public virtual async Task<ActionResult<BulkRestoreResult<TModel>>> BulkRestore(
         [FromBody] Guid[] ids, CancellationToken ct = default)
     {
-        var result = await Repository.BulkRestoreAsync(ids, WriteOrigin.Live, ct);
+        var result = await this.AnnouncingRowsAsync(
+            typeof(TModel), ids, () => Repository.BulkRestoreAsync(ids, WriteOrigin.Live, ct), ct);
         TenantCacheWriteFootprint.Of(HttpContext)?.AddRange(result.Restored.Select(r => r.Timestamp));
         foreach (var restored in result.Restored)
             await OnAfterRestoreAsync(restored, ct);
