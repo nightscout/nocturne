@@ -467,6 +467,110 @@
    ]
   },
   {
+   "n": 7038,
+   "title": "Report averages, lists and recorded forecasts still use the stand-in number of a reading past the sensor's range",
+   "why_first": "Several pages still show 401 or 39 as if the sensor had measured it. #7051 is merged, so work can start.",
+   "today": "When glucose is past what a sensor can measure, the sensor says only LOW or HIGH, and Nocturne stores a stand-in number with it, for example 401 for HIGH from a Tandem pump (TandemCgmMapper.cs). Since #7051, merged on 24 December 2026, alerts and the main reports say LOW or HIGH, and say for how much of the time. The calendar says it under the month and in the tooltip of each day, and the other pages can follow that. The year overview, eHbA1c, week-to-week, Comparison and profile history still show averages with no such note (for example DataOverviewService.cs). A day with 22 hours at 210 and 2 hours at HIGH shows an average of 226, but the real one is higher.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7038 Alexa and a HIGH reading. When the sensor says only HIGH, Alexa says \"401 and holding as of a minute ago\". After two such readings it says \"Your delta was 0\", although glucose may be rising fast. Its forecast starts from 401 and does not say so. Nightscout 15.0.9 speaks the same. The Nocturne app shows HIGH, no change, and marks the forecast as an estimate. Nocturne promises Nightscout's answers on this address, with a few noted exceptions. What should Alexa say?",
+     "header": "Alexa HIGH",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Same facts as the app (Recommended)",
+       "description": "\"Above the range of the sensor\", as the app's screen reader text says, since a spoken \"high\" can mean any high value. The change is \"unknown\", and the forecast \"an estimate\". Three more noted differences from Nightscout."
+      },
+      {
+       "label": "Only the reading",
+       "description": "\"Above the range of the sensor\" in place of 401. The change of 0 and the forecast stay as in Nightscout. One more noted difference."
+      },
+      {
+       "label": "Keep Nightscout's answers",
+       "description": "No work. A person who hears 401 and a change of 0 cannot know that the real value may be far higher and still rising."
+      }
+     ]
+    },
+    {
+     "question": "#7038 the median in Hourly statistics. This page shows a median and a middle half, but no average. The median is the middle value, so a few HIGH readings do not change it. With 8 readings of 230 and 4 of HIGH (stored as 401) in one hour, the median is 230, a true measurement. With 5 of 230 and 7 of HIGH, the page shows 401, a stand-in. What should the page show?",
+     "header": "Median",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "HIGH only when it is (Recommended)",
+       "description": "The median stays a number, and reads HIGH or LOW only when the middle reading is a stand-in. The same for both ends of the middle half. The API must say it for each figure."
+      },
+      {
+       "label": "One note on the page",
+       "description": "The sentence other reports have: the sensor showed HIGH for a share of the time, and figures from it are estimates. Less work, but 401 stays in the table, and a correct median is called an estimate."
+      },
+      {
+       "label": "Both",
+       "description": "HIGH in the table where it applies, and the sentence with the share of the time below it. The most complete, and the most text."
+      }
+     ]
+    },
+    {
+     "question": "#7038 the glucose a loop used. When you open a basal dose in the chart, or a loop decision in Day in Review, the details show the glucose from the loop's own record, for example \"401 mg/dL\", even when the sensor said HIGH. The loop did calculate with 401, so the number is part of the record. Its past forecast gets the estimate mark in any case. What should the details show for the glucose?",
+     "header": "Loop value",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "HIGH, loop used 401 (Recommended)",
+       "description": "Both facts, in words. It explains the dose and does not present 401 as measured. A longer line, and the API must match the sensor reading to the loop's record."
+      },
+      {
+       "label": "HIGH only",
+       "description": "The same as everywhere else since #7051. The number that the loop calculated with is no longer in view."
+      },
+      {
+       "label": "Keep the number",
+       "description": "No change for this line. It is what the loop recorded, but a person can take it for a measurement."
+      }
+     ]
+    },
+    {
+     "question": "#7038 two sources that we cannot settle from the code. LibreLinkUp sends \"isHigh\" and \"isLow\", but nobody knows if they mean past the sensor's range or past the person's own limits. For CareLink we do not know if it says anything. Both need a real answer, saved while a sensor shows HI or LO. That can take weeks. What do we do with these two?",
+     "header": "Two sources",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Move to own issue (Recommended)",
+       "description": "A new issue asks users for such an answer, with steps to remove private data first. #7038 can close when the rest is done. The two sources keep showing the number until then."
+      },
+      {
+       "label": "Log the fields",
+       "description": "Also write the unknown fields to the server log when they appear, never the glucose. Answers may come faster, but it adds temporary code and a person must still send the log."
+      },
+      {
+       "label": "Keep #7038 open",
+       "description": "No new issue. #7038 stays open until someone sends an answer, although all other work is done."
+      }
+     ]
+    },
+    {
+     "question": "#7038 the size of the work. It has three parts: a note beside averages (about 8 pages, and data for custom reports), LOW or HIGH in place of the number (lists, tooltips, Alexa), and past loop forecasts. Two open pull requests touch two of those pages: #3080 the year overview, open since October, and #4060 the eHbA1c chart, which has merge conflicts now. How should it be delivered?",
+     "header": "Delivery",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Three, do not wait (Recommended)",
+       "description": "One pull request for each part: words first, then forecasts, then averages. All pages get right without waiting. #3080 and #4060 may need a small change after it."
+      },
+      {
+       "label": "Three, two pages wait",
+       "description": "The same, but the year overview and eHbA1c get their note only after #3080 and #4060 are merged or closed. No conflicts, but #7038 stays open until then."
+      },
+      {
+       "label": "One pull request",
+       "description": "All parts together. One review, but a large one, and a problem in one part holds back the rest."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 2437,
    "title": "CONGA and MAGE deviate from their published definitions",
    "why_first": "MAGE, the average size of the big glucose swings, can show 0 for a swing of 120 mg/dL. The MAGE part of #7170 waits for this rule.",
@@ -1541,6 +1645,180 @@
       {
        "label": "Also custom step charts",
        "description": "Fixes walks and also takes day totals out of the timed bars of custom reports. Complete, but those bars then add up to less than the total."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 5217,
+   "title": "Report builder: the goals-layer fact prompt has no control beside it and restates the validator rule",
+   "why_first": "The report builder asks a person to choose something, but gives no control to choose it with.",
+   "today": "A custom report chart can hold a goals layer: the person's goals drawn as steps, such as time in range at least 70%. The layer must say which figure (the \"fact\") its goals are about. When it does not, GivenChartAdvanced.svelte shows \"Choose a fact to show its goals.\" inside the closed Advanced section, with no control beside it. given.svelte.ts decides this with its own copy of the API rule in GoalsDataset.cs. No signal in the \"Add a signal\" list draws goals, so a goals layer reaches the builder only in a report written through the API, and the API refuses one with no fact.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#5217 goals in a custom report. The builder says \"Choose a fact to show its goals.\" (a fact is a figure, such as time in range) with no control to do it. \"Add a signal\" does not offer goals, so such a layer comes only from a report written through the API. The API refuses a layer with no fact, and the issue counted 0 saved ones in production. The preview already shows the API's refusal in that case. What do you want?",
+     "header": "Goals layer",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Remove the prompt (Recommended)",
+       "description": "The prompt and the copied rule go. The preview still shows the API's own message, which is written for developers. Smallest change. Goals still cannot be added in the builder."
+      },
+      {
+       "label": "Add a fact picker",
+       "description": "As the issue suggests: a person can choose or change the figure of a goals layer. The Goals page already has a list with search to build on. It helps only reports written through the API. Medium work in web and API."
+      },
+      {
+       "label": "Offer goals as signal",
+       "description": "\"Add a signal\" also lists goals, with the fact picker. Anyone can draw a 70% goal over their daily time in range. Most work: the signal list, the picker and their tests."
+      }
+     ]
+    },
+    {
+     "question": "#5217 place of the fact picker. This matters only if you add a picker or offer goals as a signal. A chart's signals are listed under \"On this chart\", always in view. Their settings, such as \"Draw as\", are in \"Advanced\" below, closed at first, and the prompt is there today. Until a person opens it, they see only the API's message: \"Send the fact whose goals the layer draws...\". Where do the picker and its prompt go?",
+     "header": "Picker place",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Under the signal's name (Recommended)",
+       "description": "Under the goals row in \"On this chart\". Seen at once. That list has only names and remove buttons today, so one row gets taller."
+      },
+      {
+       "label": "In Advanced, opened",
+       "description": "The picker sits with the other settings, and Advanced opens by itself while the fact is missing. The list stays simple, but the section moves the page."
+      },
+      {
+       "label": "In Advanced, closed",
+       "description": "The least change. A person must still open Advanced to find out what to choose."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 40,
+   "title": "Your Week/Month In Review",
+   "why_first": "No one can start: it is not decided where the review appears, what it says, or who gets it.",
+   "today": "Nothing sends or shows a weekly or monthly review. The Comparison report (PeriodComparisonCalculator.cs) can already set the last 7 days beside the 7 before: time in range 71.4% against 69.1% shows as 2.3 more. A person must open it, and its last 7 days include today, which is not finished. Wrapped is a review of a whole year, open only in December and January. PRODUCT.md has a binding rule, \"Data, not advice\", and the notes on the issue rule out praise, so the review says \"up 2.3 points\", not \"improved\" or \"try to calibrate\".",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#40 where the week in review appears. Today a person must open the Comparison report and choose \"Last 7 vs prior 7 days\". Nothing tells them that a week is complete. Nocturne has a notification bell. Chat and email carry only alerts. Where do you want the review?",
+     "header": "Channel",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Page and bell notice (Recommended)",
+       "description": "A review page in Reports, and a notice in the bell that opens it. Uses parts that exist. A plain notice is not sent on to the desktop app, so a person sees it when they open Nocturne."
+      },
+      {
+       "label": "Page only",
+       "description": "A page in Reports, no notice. About half the work and no schedule needed. People must remember to look."
+      },
+      {
+       "label": "Page, bell and chat/email",
+       "description": "Also sent by chat or email. Health figures leave the server, and WhatsApp needs an approved message template. Much more work."
+      },
+      {
+       "label": "Only a Comparison choice",
+       "description": "The Comparison report also offers \"Last full week vs the week before\", and #40 closes. No page, no notice. Smallest work. The other questions on #40 then fall away."
+      }
+     ]
+    },
+    {
+     "question": "#40 which period the review covers. The issue asks for a week or a month. Today's Comparison report counts back from now: on Thursday 24 December, its last 7 days are 18 to 24 December, with today only partly done. Its figures change through the day. Which periods should the review use?",
+     "header": "Period",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Calendar week and month (Recommended)",
+       "description": "Full weeks and full months, such as 14 to 20 December. Today is never in it, so the figures do not move while the day goes on. Weeks start by the region setting, as in the sleep report."
+      },
+      {
+       "label": "Calendar week only",
+       "description": "One page, one rhythm. A month can be added later. Months stay in the Comparison report."
+      },
+      {
+       "label": "Last 7 full days",
+       "description": "Yesterday and the 6 days before, at any time. Always fresh, but two people who look on different days see different figures."
+      }
+     ]
+    },
+    {
+     "question": "#40 what the review states. The API already compares time in range, average glucose, lows and highs per day, insulin per day and carbs per day for two periods. The issue also asks for habits, such as how long an infusion set was used. A line that links a settings change to a better result is out: it reads as cause and effect. Which facts go in the first version?",
+     "header": "Content",
+     "multiSelect": true,
+     "options": [
+      {
+       "label": "Glucose and insulin (Recommended)",
+       "description": "The figures that exist, such as time in range 71.4%, 69.1% the week before, and insulin 35.5 units a day. No new calculation."
+      },
+      {
+       "label": "Site and sensor changes",
+       "description": "How many times each was changed, and how long each was used. The comparison does not have these figures yet, and they say too little when changes are not recorded."
+      },
+      {
+       "label": "Meals",
+       "description": "The share of meals with steady glucose after them. Needs logged carbs. A person who logs few meals gets \"too little data\"."
+      },
+      {
+       "label": "Dates of settings changes",
+       "description": "\"Your profile changed on 16 December\", with no result beside it. A plain fact, but readers may still draw a link."
+      }
+     ]
+    },
+    {
+     "question": "#40 a week with missing days. The sensor gave readings on 6 of 7 days. The Comparison report shows the change anyway. The review on the People page hides it when the earlier period has readings on fewer than 14 days, and marks a period \"Limited data\" when the sensor was worn less than 70% of it. One missing day of 7 leaves about 86%. When does the weekly review show the change from the week before?",
+     "header": "Little data",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Both weeks 70% worn (Recommended)",
+       "description": "Uses the 70% limit that Nocturne already has. 6 of 7 days shows the change, with \"Readings on 6 of 7 days\" beside it. Below 70%, the figures show with no change."
+      },
+      {
+       "label": "Only with all 7 days",
+       "description": "Stricter: one missing day hides the change, not the figures. No false change from a gap, but many weeks with a sensor problem show none."
+      },
+      {
+       "label": "Always, with the days",
+       "description": "The change always shows, with the number of days beside it. A week with 2 days of readings can then show a large change that says little."
+      }
+     ]
+    },
+    {
+     "question": "#40 who gets the notice. This matters only if you choose a bell notice. A weekly notice is 52 a year for each person followed, so a clinician who follows 30 people could get 30 every week. Today every kind of notice starts on, and each member can hide most kinds from their own bell in Settings, Notifications. Who gets the review notice at the start?",
+     "header": "Who gets it",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Owners, on at start (Recommended)",
+       "description": "The owners of a site get it and can hide it with the switch that exists. A clinician who only follows is left alone. Some owners get a weekly notice they did not ask for."
+      },
+      {
+       "label": "Only who turns it on",
+       "description": "Each member turns it on for each person they follow. Nobody is disturbed, but few will find it, and a notice that starts off is new in Nocturne."
+      },
+      {
+       "label": "All who read reports",
+       "description": "Every member who may read reports gets it and can hide it. The most reach, and a lot of notices for clinics."
+      }
+     ]
+    },
+    {
+     "question": "#40 what the notice itself says. This matters only if you choose a bell notice. The bell can be open while someone else looks at the screen. A figure in it is quick to read, but it also puts a hard week in front of a person who did not ask to see it at that moment. What does the notice say when a week is ready?",
+     "header": "Notice text",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Only that it is ready (Recommended)",
+       "description": "\"Your review of 14 to 20 December is ready.\" No health figure. One more click to see it."
+      },
+      {
+       "label": "With time in range",
+       "description": "\"14 to 20 December: time in range 71.4%, up 2.3 points.\" No click needed, but the figure is in view whether the week was good or bad."
       }
      ]
     }
