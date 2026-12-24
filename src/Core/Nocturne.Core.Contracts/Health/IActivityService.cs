@@ -34,6 +34,14 @@ public interface IActivityService
     );
 
     /// <summary>
+    /// <see cref="GetActivitiesAsync"/> with the oldest record first. The sources page newest first, so
+    /// this reads the whole window.
+    /// </summary>
+    /// <exception cref="InputRefusedException">The window holds more records than one read may load.</exception>
+    Task<IEnumerable<Activity>> GetOldestActivitiesAsync(
+        string? find, int count, int skip, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Returns the latest activity timestamp written by <paramref name="source"/> across the
     /// decomposed destinations (StateSpans, HeartRate, StepCount) — a connector's resume
     /// watermark — or <c>null</c> when that source has written no activity record.

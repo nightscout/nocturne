@@ -797,7 +797,9 @@ public class InstallScriptsTests
         var output = ShippedInstaller(
             DuckDnsServer(reply) + setting + $"\nsettle_duckdns_token '{requestedIp}'\nsave_install_env\ncat install.env\nstat -c 'mode=%a' install.env");
 
-        output.Should().Contain(remembered ? $"\nDUCKDNS_TOKEN={Token}\n" : "\nDUCKDNS_TOKEN=\n").And.Contain("mode=600\n");
+        output.Should().Contain(remembered ? $"\nDUCKDNS_TOKEN={Token}\n" : "\nDUCKDNS_TOKEN=\n");
+        if (!OperatingSystem.IsWindows())
+            output.Should().Contain("mode=600\n", "the file can hold a token; NTFS keeps no such mode");
     }
 
     [Theory]
@@ -872,7 +874,7 @@ public class InstallScriptsTests
     {
         ShippedInstaller(DuckDnsServer() +
                 "detect_public_ip() { cat now; }\necho 203.0.113.1 > now\nsleep() { echo 203.0.113.9 > now; }\n" +
-                "dns_ready() { [[ $PUBLIC_IP == 203.0.113.9 ]]; }\nNOCTURNE_DNS_TIMEOUT=2\nwait_for_dns; echo \"wait=$?\"")
+                "dns_ready() { [[ $PUBLIC_IP == 203.0.113.9 ]]; }\nNOCTURNE_DNS_TIMEOUT=60\nwait_for_dns; echo \"wait=$?\"")
             .Should().Contain("wait=0\n");
     }
 

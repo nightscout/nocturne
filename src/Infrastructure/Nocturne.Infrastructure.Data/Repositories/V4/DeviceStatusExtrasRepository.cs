@@ -1,8 +1,11 @@
+using System.Reflection;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Logging;
@@ -132,7 +135,9 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
     /// <inheritdoc />
     /// <remarks>
     /// Reads with the history clamp lifted, as <see cref="BlockingCorrelationIdsAsync"/> does: a stored row
-    /// the clamp hides holds its re-send off as a shown one does.
+    /// the clamp hides holds its re-send off as a shown one does. A row stored before its device and the
+    /// unmodelled keys of <c>xdripjs</c> and <c>radioAdapter</c> were kept has no device; it is matched by what
+    /// was kept then.
     /// </remarks>
     public async Task<IReadOnlyList<DeviceStatusExtras?>> FindStoredAsync(
         IReadOnlyList<DeviceStatusExtras> candidates, CancellationToken ct = default)
@@ -152,11 +157,30 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
         return [.. candidates.Select(candidate =>
         {
             var extras = Parse(DeviceStatusExtrasMapper.ToEntity(candidate).ExtrasJson);
-            return stored[candidate.Timestamp].FirstOrDefault(e => JsonNode.DeepEquals(Parse(e.ExtrasJson), extras))
+            var modelledOnly = extras?.DeepClone();
+            KeepModelled<XDripJsStatus>(modelledOnly?["xdripjs"]);
+            KeepModelled<RadioAdapterStatus>(modelledOnly?["radioAdapter"]);
+
+            return stored[candidate.Timestamp].FirstOrDefault(e => e.Device is null
+                    ? JsonNode.DeepEquals(Parse(e.ExtrasJson), modelledOnly)
+                    : e.Device == (candidate.Device ?? "") && JsonNode.DeepEquals(Parse(e.ExtrasJson), extras))
                 is { } match ? DeviceStatusExtrasMapper.ToDomainModel(match) : null;
         })];
 
         static JsonNode? Parse(string? json) => json is null ? null : JsonNode.Parse(json);
+
+        static void KeepModelled<T>(JsonNode? section)
+        {
+            if (section is not JsonObject members)
+                return;
+
+            var modelled = typeof(T).GetProperties()
+                .Select(p => p.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name)
+                .OfType<string>()
+                .ToHashSet(StringComparer.Ordinal);
+            foreach (var name in members.Select(m => m.Key).Where(name => !modelled.Contains(name)).ToList())
+                members.Remove(name);
+        }
     }
 
     /// <inheritdoc />

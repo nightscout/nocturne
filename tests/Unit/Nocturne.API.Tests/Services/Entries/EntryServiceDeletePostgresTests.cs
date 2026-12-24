@@ -91,7 +91,7 @@ public class EntryServiceDeletePostgresTests(EntryServiceDeletePostgresTests.Dat
             sensorGlucose, meterGlucose, calibration, new GlucoseProcessingResolver(config.Object), audit: audit);
         var store = new EntryReadService(
             sensorGlucose, meterGlucose, calibration, new DemoReadScope(Mock.Of<IDemoModeService>(), new SettableTenantAccessor()),
-            new DecomposedEntryKeys(factory, TimeProvider.System), NullLogger<EntryReadService>.Instance);
+            NullLogger<EntryReadService>.Instance);
         var service = new EntryService(
             store, decomposer, Mock.Of<IEntryCache>(), Mock.Of<IDocumentProcessingService>(), TimeProvider.System, NullLogger<EntryService>.Instance);
 

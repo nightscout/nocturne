@@ -29,7 +29,7 @@ public class EntryReadServiceTests
             _sgRepo.Object,
             _mgRepo.Object,
             _calRepo.Object,
-            new DemoReadScope(_demoMode.Object, new SettableTenantAccessor()), Mock.Of<IDecomposedEntryKeys>(),
+            new DemoReadScope(_demoMode.Object, new SettableTenantAccessor()),
             Mock.Of<ILogger<EntryReadService>>());
     }
 
@@ -854,7 +854,7 @@ public class EntryReadServiceTests
         _demoMode.Setup(d => d.IsEnabled).Returns(true);
         var sut = new EntryReadService(
             _sgRepo.Object, _mgRepo.Object, _calRepo.Object,
-            new DemoReadScope(_demoMode.Object, new SettableTenantAccessor()), Mock.Of<IDecomposedEntryKeys>(), Mock.Of<ILogger<EntryReadService>>());
+            new DemoReadScope(_demoMode.Object, new SettableTenantAccessor()), Mock.Of<ILogger<EntryReadService>>());
 
         var demoSg = MakeSg(Now, 100, dataSource: "demo-service");
 
@@ -954,7 +954,10 @@ public class EntryReadServiceTests
 
         var result = await _sut.QueryAsync(new EntryQuery
         {
-            Type = "sgv", Count = 2, ReverseResults = true, SortField = ReadSortField.Sgv,
+            Type = "sgv",
+            Count = 2,
+            ReverseResults = true,
+            SortField = ReadSortField.Sgv,
         });
 
         Assert.Equal([60d, 90d], result.Select(e => e.Sgv!.Value));
@@ -968,7 +971,9 @@ public class EntryReadServiceTests
 
         var result = await _sut.QueryAsync(new EntryQuery
         {
-            Type = "sgv", Count = 2, SortField = ReadSortField.Sgv,
+            Type = "sgv",
+            Count = 2,
+            SortField = ReadSortField.Sgv,
         });
 
         Assert.Equal([200d, 150d], result.Select(e => e.Sgv!.Value));
@@ -990,7 +995,9 @@ public class EntryReadServiceTests
 
         var ascending = await _sut.QueryAsync(new EntryQuery
         {
-            Count = 3, ReverseResults = true, SortField = ReadSortField.Sgv,
+            Count = 3,
+            ReverseResults = true,
+            SortField = ReadSortField.Sgv,
         });
         var descending = await _sut.QueryAsync(new EntryQuery { Count = 3, SortField = ReadSortField.Sgv });
 

@@ -110,13 +110,28 @@ public class ActivityService : IActivityService
     }
 
     /// <inheritdoc />
-    public async Task<IEnumerable<Activity>> GetActivitiesAsync(
+    public Task<IEnumerable<Activity>> GetActivitiesAsync(
         string? find = null,
         int? count = null,
         int? skip = null,
         DateTime? from = null,
         DateTime? to = null,
         CancellationToken cancellationToken = default
+    ) => ReadPageAsync(find, count, skip, from, to, oldestFirst: false, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IEnumerable<Activity>> GetOldestActivitiesAsync(
+        string? find, int count, int skip, CancellationToken cancellationToken = default) =>
+        ReadPageAsync(find, count, skip, from: null, to: null, oldestFirst: true, cancellationToken);
+
+    private async Task<IEnumerable<Activity>> ReadPageAsync(
+        string? find,
+        int? count,
+        int? skip,
+        DateTime? from,
+        DateTime? to,
+        bool oldestFirst,
+        CancellationToken cancellationToken
     )
     {
         try
@@ -139,7 +154,7 @@ public class ActivityService : IActivityService
             // large skip overflows the sum, and a non-positive fetch count faults every source
             // query. Callers with no ceiling of their own rely on the upper bound here. A residual
             // field filter runs after the fetch, so the page cannot be pushed down either.
-            var fetchCount = query.HasFieldFilters
+            var fetchCount = query.HasFieldFilters || oldestFirst
                 ? MaxFilteredFetch
                 : (int)Math.Clamp((long)actualCount + actualSkip, 1, MaxOverFetch);
 
@@ -177,23 +192,29 @@ public class ActivityService : IActivityService
                 descending: true,
                 cancellationToken: cancellationToken
             );
+            if (oldestFirst
+                && (stateSpanActivities.Count() >= fetchCount || heartRates.Count() >= fetchCount
+                    || stepCounts.Count() >= fetchCount || sleepSessions.Count() >= fetchCount))
+                throw new InputRefusedException(
+                    $"An ascending sort reads at most {fetchCount} records of each kind. Name a shorter time range in find[created_at].");
+
             // The sleep read bounds by overlap; every other source bounds by start, as the find does.
             var sleepActivities = sleepSessions
                 .Select(ActivityStateSpanMapper.SleepSessionToActivity)
                 .Where(a => StartsWithin(a, from, to));
 
-            var merged = Matching(stateSpanActivities, query)
+            var matching = Matching(stateSpanActivities, query)
                 .Concat(Matching(heartRateActivities, OfHealthSamples(query)))
                 .Concat(Matching(stepCountActivities, OfHealthSamples(query)))
-                .Concat(Matching(sleepActivities, query))
-                .OrderByDescending(a => a.Mills)
+                .Concat(Matching(sleepActivities, query));
+            var merged = (oldestFirst ? matching.OrderBy(a => a.Mills) : matching.OrderByDescending(a => a.Mills))
                 .Skip(actualSkip)
                 .Take(actualCount)
                 .ToList();
 
             return merged;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not InputRefusedException)
         {
             _logger.LogError(ex, "Error getting activity records");
             throw;

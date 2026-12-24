@@ -42,10 +42,6 @@ public interface IProfileActivationRepository
     Task<IReadOnlyList<ProfileActivation>> GetSettledByAsync(
         IReadOnlyCollection<DateTime> starts, IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
 
-    /// <summary>The live activation <paramref name="dataSource"/> wrote under <paramref name="syncIdentifier"/>.</summary>
-    Task<ProfileActivation?> FindBySyncIdentifierAsync(
-        string dataSource, string syncIdentifier, CancellationToken ct = default);
-
     /// <summary>
     /// Writes activations' ends, and the requested activation each effective one confirms or none, in
     /// one save; ids with no live row are skipped.
