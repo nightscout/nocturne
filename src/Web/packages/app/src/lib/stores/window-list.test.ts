@@ -165,6 +165,16 @@ describe("RecordList", () => {
       expect(list.rows).toEqual([row("a", NOW - MINUTE)]);
     });
 
+    it("says nothing about a row stamped after the time the read asked up to", async () => {
+      const { list, readAt } = makeList();
+      await readAt(NOW, [row("a", NOW)]);
+      list.add([row("ahead", NOW + 3 * MINUTE)]);
+
+      await readAt(NOW + MINUTE, [row("a", NOW)]);
+
+      expect(ids(list)).toEqual(["ahead", "a"]);
+    });
+
     it("says nothing about the rows before it", async () => {
       const { list, readAt } = makeList();
       await readAt(NOW, [row("b", NOW), row("a", NOW - HOUR)]);

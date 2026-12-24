@@ -61,6 +61,41 @@ describe("RealtimeStore recentEntries", () => {
     vi.useRealTimers();
   });
 
+  it("lists nothing older than 24 hours in a page that stays open", () => {
+    vi.useFakeTimers();
+    const start = Date.parse("2026-01-01T12:00:00Z");
+    vi.setSystemTime(start);
+    const store = new RealtimeStore({
+      url: "",
+      reconnectAttempts: 0,
+      reconnectDelay: 0,
+      maxReconnectDelay: 0,
+      pingTimeout: 0,
+      pingInterval: 0,
+    });
+    const hour = 3_600_000;
+    const records = (kind: string) => [
+      { id: `${kind} at 14:00`, mills: start + 2 * hour },
+      { id: `${kind} at 11:00`, mills: start - hour },
+    ];
+    store.boluses = records("bolus").map((record) => ({ ...record, insulin: 1 }));
+    store.carbIntakes = records("carbs").map((record) => ({ ...record, carbs: 20 }));
+    const listed = () => store.recentEntries.map((entry) => entry.data.id).sort();
+    expect(listed()).toEqual([
+      "bolus at 11:00",
+      "bolus at 14:00",
+      "carbs at 11:00",
+      "carbs at 14:00",
+    ]);
+
+    vi.setSystemTime(start + 24 * hour);
+    store.now = Date.now();
+    flushSync();
+
+    expect(listed()).toEqual(["bolus at 14:00", "carbs at 14:00"]);
+    store.destroy();
+  });
+
   it("recomputes once a minute, not on every clock tick", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-01-01T12:00:10Z"));

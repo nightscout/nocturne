@@ -8,10 +8,17 @@ import { renderGlucoseIcon } from "@nocturne/ui/glucose-icon";
 // Mock $app/env
 vi.mock("$app/env", () => ({ browser: true }));
 
-// Mock formatting utils - they depend on global glucose units
-vi.mock("#lib/utils/formatting.js", () => ({
-  bg: (mgdl: number) => Math.round(mgdl),
-  bgDelta: (delta: number) => (delta > 0 ? `+${Math.round(delta)}` : `${Math.round(delta)}`),
+const viewer = vi.hoisted(() => ({ units: "mg/dl" as "mg/dl" | "mmol" }));
+
+// The store needs a browser's localStorage.
+vi.mock("#lib/stores/appearance-store.svelte.js", () => ({
+  glucoseUnits: {
+    get current() {
+      return viewer.units;
+    },
+  },
+  regionFormat: { current: "" },
+  preferredLanguage: { current: "en" },
 }));
 
 vi.mock("@nocturne/ui/glucose-icon", () => ({ renderGlucoseIcon: vi.fn(() => "data:") }));
@@ -99,6 +106,46 @@ describe("TitleFaviconService", () => {
   afterEach(() => {
     service.destroy();
     vi.unstubAllGlobals();
+  });
+
+  describe("the value of the reading", () => {
+    beforeEach(() => {
+      stubDom();
+      vi.mocked(renderGlucoseIcon).mockClear();
+      service.initialize();
+    });
+
+    afterEach(() => {
+      viewer.units = "mg/dl";
+    });
+
+    it.each([
+      ["mg/dl", "180 +18", "180"],
+      ["mmol", "10 +1.0", "10"],
+    ] as const)("is in %s in the title and on the icon", (units, title, icon) => {
+      viewer.units = units;
+      const settings = make_settings({
+        showDirection: false,
+        faviconEnabled: true,
+        faviconShowBg: true,
+      });
+
+      service.update(180, "Flat", 18, settings, "in-range");
+
+      expect(document.title).toBe(title);
+      expect(vi.mocked(renderGlucoseIcon).mock.lastCall![0].text).toBe(icon);
+    });
+
+    it.each([
+      ["current", false, "110"],
+      ["stale", true, "110 - (15m ago)"],
+    ])("has its age beside it in the title only when stale: %s", (_name, isStale, title) => {
+      const settings = make_settings({ showDirection: false, showDelta: false });
+
+      service.update(110, "Flat", 0, settings, "in-range", false, isStale, "15m ago");
+
+      expect(document.title).toBe(title);
+    });
   });
 
   describe("favicon fill", () => {
@@ -315,6 +362,17 @@ describe("TitleFaviconService", () => {
       service.syncAlarmFlash(GlucoseStatus.UrgentHigh, alarmVisual);
       expect(document.title.match(/HIGH/g)).toHaveLength(1);
       expect(document.title).not.toContain("401");
+    });
+
+    it.each([
+      [GlucoseStatus.UrgentLow, 45, /VERY LOW - 45$/],
+      [GlucoseStatus.UrgentHigh, 300, /HIGH - 300$/],
+    ])("flashes the range and the value of a reading with status %s", (status, bg, title) => {
+      service.update(bg, "Flat", 0, make_settings(), getGlucoseTileVariant(status));
+
+      service.syncAlarmFlash(status, alarmVisual);
+
+      expect(document.title).toMatch(title);
     });
 
     it("keeps flashing while the new reading's status loads, and stops on a loaded non-urgent one", () => {

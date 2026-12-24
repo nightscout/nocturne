@@ -520,10 +520,10 @@ describe("keepSummaryFresh on other records", () => {
 describe("keepSummaryFresh with no event", () => {
   beforeEach(() => landRefreshFor(1000));
 
-  it("refreshes a summary that has reached its largest age", async () => {
+  it("refreshes a summary once it is 5 minutes old", async () => {
     startWithReading(1000);
 
-    await vi.advanceTimersByTimeAsync(SUMMARY_MAX_AGE_MS - 1);
+    await vi.advanceTimersByTimeAsync(5 * 60_000 - 1);
     expect(summary.refresh).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
 

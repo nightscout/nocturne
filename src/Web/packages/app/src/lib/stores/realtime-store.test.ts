@@ -150,6 +150,7 @@ type TestStore = StoreInternals &
     | "awaitsFirstRead"
     | "lastUpdated"
     | "timeSinceReading"
+    | "findEntryByTreatmentId"
   >;
 
 /** Store instance with an empty socket URL, so nothing connects. */
@@ -752,6 +753,46 @@ describe("RealtimeStore entry create batching", () => {
   });
 });
 
+describe("RealtimeStore events for a live reading", () => {
+  const event = (id: string, sgv: number, mills: number): StorageEvent => ({
+    colName: "entries",
+    doc: { _id: id, type: "sgv", sgv, mills },
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("does not add a reading that was deleted right after it was created", async () => {
+    const store = makeStore();
+
+    store.handleCreate(event("deleted", 120, 1_000));
+    store.handleDelete(event("deleted", 120, 1_000));
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(store.entries).toEqual([]);
+    store.destroy();
+  });
+
+  it("adds an edited reading it does not hold", async () => {
+    const store = makeStore();
+    store.entries = [{ _id: "held", type: "sgv", sgv: 100, mills: 2_000 }];
+
+    store.handleUpdate(event("older", 150, 1_000));
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(store.entries.map((entry) => [entry._id, entry.sgv])).toEqual([
+      ["held", 100],
+      ["older", 150],
+    ]);
+    store.destroy();
+  });
+});
+
 describe("RealtimeStore current reading of two with one time", () => {
   const NOW = Date.parse("2026-10-20T12:00:00Z");
   const older = {
@@ -1082,6 +1123,17 @@ describe("RealtimeStore native record broadcasts", () => {
     store.handleCreate(care("bolus", { id: "old", insulin: 1, mills: minutesAgo(60 * 48) }));
 
     expect(store.treatmentRevision).toBe(before);
+    store.destroy();
+  });
+});
+
+describe("RealtimeStore record of a chart marker", () => {
+  it.each(["b1", "legacy-1"])("is the bolus with the id or the legacy id %s", (markerId) => {
+    const store = makeStore();
+    const bolus = { id: "b1", legacyId: "legacy-1", insulin: 2.5, mills: 1_000 };
+    store.boluses = [{ id: "b2", legacyId: "legacy-2", insulin: 1, mills: 2_000 }, bolus];
+
+    expect(store.findEntryByTreatmentId(markerId)).toEqual({ kind: "bolus", data: bolus });
     store.destroy();
   });
 });
@@ -2585,6 +2637,18 @@ describe("RealtimeStore backfill", () => {
       store.destroy();
     });
 
+    it("takes the whole day on a first connect 6 minutes after the starting reads", async () => {
+      const { store } = await startOnPage();
+      vi.setSystemTime(NOW + 6 * MINUTE);
+
+      connect(store);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(careReadsFrom().boluses).toBe(24 * 60);
+      expect([store.statusRevision, store.treatmentRevision]).toEqual([1, 1]);
+      store.destroy();
+    });
+
     it("takes the whole day on a reconnect", async () => {
       const { store } = await startOnPage();
       connect(store);
@@ -2628,6 +2692,26 @@ describe("RealtimeStore backfill", () => {
       .map(([start]) => (NOW - Date.parse(start)) / MINUTE);
     expect(from).toEqual([2, 2, 2, 2, 2, 24 * 60]);
     expect(store.boluses).toEqual([{ id: "b1", mills }]);
+    store.destroy();
+  });
+
+  it("does not bring back a deleted reading when the next one arrives", async () => {
+    const store = await start();
+    const arrives = (id: string, sgv: number) =>
+      store.handleCreate({
+        colName: "entries",
+        doc: { _id: id, type: "sgv", sgv, mills: Date.now() },
+      });
+    arrives("deleted", 120);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(store.entries.map((entry) => entry._id)).toEqual(["deleted"]);
+
+    await store.performBackfillIfNeeded(true);
+    expect(store.entries).toEqual([]);
+    arrives("next", 130);
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(store.entries.map((entry) => entry._id)).toEqual(["next"]);
     store.destroy();
   });
 

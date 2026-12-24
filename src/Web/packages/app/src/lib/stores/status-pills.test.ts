@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AidAlgorithm,
   BasalDeliveryOrigin,
@@ -13,6 +13,12 @@ import {
 import { pillsOf, statusPills } from "./status-pills.svelte";
 
 vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({ getSummary: vi.fn() }));
+
+const server = vi.hoisted(() => ({ aheadMs: 0 }));
+vi.mock("./current-glucose-status.svelte", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./current-glucose-status.svelte")>()),
+  serverTime: (now: number) => now + server.aheadMs,
+}));
 
 const MINUTE = 60_000;
 const NOW = Date.UTC(2026, 5, 14, 9, 30, 0);
@@ -48,6 +54,34 @@ it("shows the summary the document came with until the page has its own", () => 
   expect(statusPills(source, NOW).iob).not.toBeNull();
   expect(statusPills({ ...source, firstSummary: null }, NOW).iob).toBeNull();
   expect(statusPills(source, NOW + 11 * MINUTE).iob).toBeNull();
+});
+
+describe("on a device whose clock is wrong", () => {
+  afterEach(() => {
+    server.aheadMs = 0;
+  });
+
+  it.each([
+    ["10 minutes slow, still hold", 10, 0, true],
+    ["11 minutes slow, have expired", 11, 0, false],
+    ["an hour fast, still hold", -60, 60, true],
+  ])("IOB, COB and basal served for 10 minutes, %s", (_name, serverAhead, passed, known) => {
+    server.aheadMs = serverAhead * MINUTE;
+    const firstSummary: V4SummaryResponse = {
+      ...onBoard(),
+      basal: {
+        rate: 1.2,
+        origin: BasalDeliveryOrigin.Scheduled,
+        holdsUntilMills: NOW + 10 * MINUTE,
+      },
+    };
+
+    const { iob, cob, basal } = statusPills({ ...NO_RECORDS, firstSummary }, NOW + passed * MINUTE);
+
+    expect([iob?.display, cob?.display, basal?.display]).toEqual(
+      known ? ["2.72U", "15g", "1.200U/h"] : [undefined, undefined, undefined]
+    );
+  });
 });
 
 describe("pillsOf with nothing served", () => {
@@ -124,6 +158,10 @@ describe("IOB and COB pills", () => {
       device: "phone",
     });
     expect(cob).toMatchObject({ display: "15g", source: "Loop" });
+  });
+
+  it("do not give a basal IOB when the source reports none", () => {
+    expect(pills(onBoard()).iob).toMatchObject({ display: "2.72U", basalIob: undefined });
   });
 
   it("show a real zero as zero", () => {
@@ -289,6 +327,21 @@ describe("basal pill", () => {
     expect(pill?.display).toBe("0.000U/h");
     expect(pill?.suspension).toEqual({ startTime: NOW - 5 * MINUTE });
     expect(pill?.tempBasal).toBeUndefined();
+  });
+
+  it("shows a temp basal of 0 as a temp basal, not as a suspended pump", () => {
+    const { basal: pill } = pills({ basal: basal({ rate: 0 }) });
+
+    expect(pill?.display).toBe("0.000U/h");
+    expect(pill?.suspension).toBeUndefined();
+    expect(pill?.tempBasal).toMatchObject({ rate: 0, duration: 30, remaining: 25 });
+  });
+
+  it("shows a temp basal set by hand with its times and the scheduled rate", () => {
+    const { basal: pill } = pills({ basal: basal({ origin: BasalDeliveryOrigin.Manual }) });
+
+    expect(pill?.scheduledBasal).toBe(0.9);
+    expect(pill?.tempBasal).toMatchObject({ rate: 1.2, duration: 30, remaining: 25 });
   });
 
   it.each([

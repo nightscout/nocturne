@@ -102,6 +102,14 @@ describe("PublicClockStore", () => {
     expect((await storeOf([])).status).toBeUndefined();
   });
 
+  it.each(["Below", "Above"])(
+    "says that the reading was %s the range of the sensor",
+    async (outsideSensorRange) => {
+      const store = await storeOf([{ mgdl: 401, mills: MILLS, outsideSensorRange }]);
+      expect(store.outsideSensorRange).toBe(outsideSensorRange);
+    }
+  );
+
   it("shows no change when the server serves none", async () => {
     const store = await storeOf([{ mgdl: 120, mills: MILLS }]);
     expect(store.currentBG).toBe(120);
