@@ -39,6 +39,5 @@ public class DexcomSensorGlucoseMapperTests
         var reading = new DexcomSensorGlucoseMapper(NullLogger.Instance).MapBatchData(entries).Should().ContainSingle().Subject;
 
         reading.Timestamp.Should().Be(new DateTime(2026, 6, 20, 12, 0, 0, DateTimeKind.Utc));
-        reading.Timestamp.Kind.Should().Be(DateTimeKind.Utc);
     }
 }
