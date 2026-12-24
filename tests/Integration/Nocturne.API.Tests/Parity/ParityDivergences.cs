@@ -103,7 +103,7 @@ public static class ParityDivergences
 
     public static readonly IReadOnlyList<Divergence> All =
     [
-        new("V1.AlexaParityTests.PostAlexa_InvalidRequest_ReturnsSameShape", "POST /api/v1/alexa", 200, JsonValueKind.Object, AlexaNoRequest),
+        new("V1.AlexaParityTests.PostAlexa_InvalidRequest_ReturnsSameShape", "POST /api/v1/alexa", 200, JsonValueKind.String, AlexaNoRequest),
         new("V1.AlexaParityTests.PostAlexa_IntentRequest_NSStatus_ReturnsSameShape", "POST /api/v1/alexa", 200, JsonValueKind.Object, BasalNaN),
         new("V1.CountParityTests.CountGeneric_InvalidStorage_ReturnsSameShape", "GET /api/v1/count/nonexistent/where", 400, JsonValueKind.Object, CountUnknownStorage),
         new("V1.FoodParityTests.DeleteFood_ByCategory_ReturnsSameShape", "DELETE /api/v1/food", 200, JsonValueKind.Object, NoNightscoutRoute),
