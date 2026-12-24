@@ -62,7 +62,7 @@ spec:
                   name: {{ include "nocturne.instanceKeySecretName" . }}
                   key: {{ include "nocturne.instanceKeySecretKey" . }}
             # The web image's entrypoint composes NOCTURNE_POSTGRES_URI from these
-            # nocturne_web role pieces. The chart can't render the password secret, so
+            # web role pieces. The chart can't render the password secret, so
             # the URI is assembled at container start, not in the template.
             - name: WEB_DB_HOST
               value: {{ include "nocturne.db.host" . | quote }}
@@ -70,6 +70,8 @@ spec:
               value: {{ include "nocturne.db.port" . | quote }}
             - name: WEB_DB_NAME
               value: {{ include "nocturne.db.database" . | quote }}
+            - name: WEB_DB_USER
+              value: {{ include "nocturne.db.role" (dict "ctx" . "role" "web") | quote }}
             - name: WEB_DB_PASSWORD
               valueFrom:
                 secretKeyRef:

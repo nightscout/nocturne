@@ -59,6 +59,21 @@ Nocturne enforces multi-tenant isolation via PostgreSQL Row-Level Security. The 
 
 See [`docs/postgres/bootstrap-roles.sql`](https://github.com/nightscout/nocturne/blob/main/docs/postgres/bootstrap-roles.sql) for the full rationale.
 
+### Role names
+
+`databaseRoles` names the three roles, for a database that does not allow the default names. Crunchy PGO, for example, allows no underscore:
+
+```yaml
+databaseRoles:
+  app: nocturne-app
+  migrator: nocturne-migrator
+  web: nocturne-web
+```
+
+The bootstrap Job creates the roles under these names, and the API and the web app connect as them. The API checks at startup that the role in its migrator connection string owns the tables. If you run `bootstrap-roles.sql` yourself, replace the names in it first.
+
+Choose the names before the first install. To change them later, stop the API and the web app, rename each role as a superuser (`ALTER ROLE nocturne_migrator RENAME TO "nocturne-migrator";`), then run `helm upgrade` with the new values. A renamed role keeps its tables and privileges. If you change only the values, the API refuses to start, because the old migrator role still owns the tables.
+
 ## Quickstart (external Postgres, bootstrap Job enabled)
 
 ```bash
@@ -143,7 +158,7 @@ What happens:
 - Bitnami creates a `<release>-postgresql` StatefulSet, Service, and an auto-generated auth Secret holding `postgres-password`.
 - The chart creates `<release>-nocturne-db` containing the three Nocturne role passwords (`app-password`, `migrator-password`, `web-password`), generated via Helm's `lookup` so they remain stable across `helm upgrade`.
 - After install, a **post-install hook Job** runs `bootstrap-roles.sql` against the new Postgres using the postgres superuser password from Bitnami's Secret.
-- The API Deployment has a `wait-for-postgres` initContainer that loops `pg_isready` and then a strict `psql -U nocturne_app` probe until the bootstrap Job completes.
+- The API Deployment has a `wait-for-postgres` initContainer that loops `pg_isready` and then a strict `psql` probe as the app role until the bootstrap Job completes.
 
 Caveats:
 - **Not recommended for production.** Single replica, no backups, no managed failover. Use a managed Postgres or a Postgres operator (CloudNativePG, Zalando) for serious deployments.
@@ -161,6 +176,7 @@ The full set of configurable values is in [`values.yaml`](./values.yaml). Highli
 | `instanceKey.existingSecret` | Secret containing the shared HMAC key. **Required.** |
 | `externalDatabase.host` / `.port` / `.database` / `.sslMode` | Postgres connection details. |
 | `externalDatabase.{app,migrator,web}Secret.existingSecret` | Secret with each role's password under key `password` (override with `existingSecretKey`). |
+| `databaseRoles.app` / `.migrator` / `.web` | Names of the three Postgres roles. Default `nocturne_app`, `nocturne_migrator`, `nocturne_web`. See [Role names](#role-names). |
 | `bootstrap.enabled` | If true, runs `bootstrap-roles.sql` as a Helm pre-install hook against your Postgres using `bootstrap.adminSecret`. |
 | `ingress.enabled` / `.host` / `.className` / `.tls` | Single-host ingress fronting the web service. Optional `ingress.api.externalPath` exposes the API on the same host. |
 | `web.replicaCount` / `web.pdb` | Web replicas (default 1) and an optional PodDisruptionBudget (with the default `minAvailable: 1`, needs 2 or more replicas). See [Web replicas](#web-replicas). The API has no replica setting: see [Single API process](#single-api-process). |

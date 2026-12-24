@@ -18,6 +18,8 @@
 #     new passwords work, old ones stop working
 #   - the roles get the attributes and grants the rest of the stack relies on
 #   - a failing bootstrap exits non-zero
+#   - databaseRoles names the roles in the Job, the API and the web deployment,
+#     and a name that is unsafe, shared by two roles or the admin's is refused
 #
 # Requires docker and helm. Run from anywhere: bash scripts/test-helm-bootstrap-password-handling.sh
 set -euo pipefail
@@ -45,15 +47,18 @@ fi
 
 # External-DB mode renders the bootstrap without the subchart's Secret helpers;
 # the ConfigMap and the Job's container spec are identical in both modes.
-helm template t "$chart" \
-  --set baseDomain=nocturne.example.com \
-  --set instanceKey.existingSecret=k \
-  --set externalDatabase.host=db \
-  --set bootstrap.adminSecret.existingSecret=admin \
-  --set externalDatabase.appSecret.existingSecret=app \
-  --set externalDatabase.migratorSecret.existingSecret=migrator \
-  --set externalDatabase.webSecret.existingSecret=web \
-  --show-only templates/bootstrap-configmap.yaml \
+render() { # helm template arguments
+  helm template t "$chart" \
+    --set baseDomain=nocturne.example.com \
+    --set instanceKey.existingSecret=k \
+    --set externalDatabase.host=db \
+    --set bootstrap.adminSecret.existingSecret=admin \
+    --set externalDatabase.appSecret.existingSecret=app \
+    --set externalDatabase.migratorSecret.existingSecret=migrator \
+    --set externalDatabase.webSecret.existingSecret=web \
+    "$@"
+}
+render --show-only templates/bootstrap-configmap.yaml \
   --show-only templates/bootstrap-job.yaml > "$work/rendered.yaml"
 
 # Pull a `  <key>: |-` block scalar out of the rendered ConfigMap.
@@ -93,12 +98,15 @@ docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres >/dev/null || fail "postgr
 # Runs the rendered run.sh the way the Job does. Output lands in $work/out.
 scripts_dir="$work/scripts"
 extra_env=()
+roles=(nocturne_migrator nocturne_app nocturne_web)
+database=nocturne
 run_bootstrap() { # admin_user admin_password migrator app web
   set +e
   docker run --rm --network "$net" --user 1000:1000 --read-only \
     -v "$scripts_dir:/scripts:ro" \
-    -e PGHOST="$pg" -e PGPORT=5432 -e PGDATABASE=nocturne \
+    -e PGHOST="$pg" -e PGPORT=5432 -e PGDATABASE="$database" \
     -e PGUSER="$1" -e PGPASSWORD="$2" \
+    -e MIGRATOR_ROLE="${roles[0]}" -e APP_ROLE="${roles[1]}" -e WEB_ROLE="${roles[2]}" \
     -e MIGRATOR_PASSWORD="$3" -e APP_PASSWORD="$4" -e WEB_PASSWORD="$5" \
     ${extra_env[@]+"${extra_env[@]}"} \
     "$image" /bin/sh /scripts/run.sh > "$work/out" 2>&1
@@ -127,12 +135,12 @@ assert_no_leak() { # label password...
 # this is the path that actually checks the password (scram-sha-256).
 can_login() { # role password
   docker exec -e PGPASSWORD="$2" "$pg" \
-    psql -h "$pg" -U "$1" -d nocturne -XtAc 'select current_user' >/dev/null 2>&1
+    psql -h "$pg" -U "$1" -d "$database" -XtAc 'select current_user' >/dev/null 2>&1
 }
 assert_login() { can_login "$1" "$2" || fail "$3: $1 cannot log in with its password"; }
 assert_no_login() { ! can_login "$1" "$2" || fail "$3: $1 logs in with a password it should reject"; }
 
-sql() { docker exec "$pg" psql -U postgres -d nocturne -XtAc "$1"; }
+sql() { docker exec "$pg" psql -U postgres -d "$database" -XtAc "$1"; }
 
 # --- 1. Fresh install ---------------------------------------------------------
 
@@ -245,6 +253,63 @@ run_bootstrap postgres admin "CANARY-m" "" "CANARY-w"
 grep -q "APP_PASSWORD is required" "$work/out" || { cat "$work/out" >&2; fail "missing password: wrong error"; }
 assert_login nocturne_app "$app2" "missing password (existing password must be untouched)"
 
+# --- 7. Configured role names --------------------------------------------------
+
+named=(--set databaseRoles.migrator=nocturne-migrator --set databaseRoles.app=nocturne-app --set databaseRoles.web=nocturne-web)
+render "${named[@]}" > "$work/named.yaml"
+for expected in \
+  'Username=nocturne-app;Password=$(__DB_APP_PASSWORD)' \
+  'Username=nocturne-migrator;Password=$(__DB_MIGRATOR_PASSWORD)'; do
+  grep -qF "$expected" "$work/named.yaml" || fail "role names: '$expected' is not in the API's connection strings"
+done
+for expected in WEB_DB_USER:nocturne-web MIGRATOR_ROLE:nocturne-migrator APP_ROLE:nocturne-app WEB_ROLE:nocturne-web; do
+  grep -A1 -- "- name: ${expected%%:*}\$" "$work/named.yaml" | grep -qF "value: \"${expected#*:}\"" \
+    || fail "role names: ${expected%%:*} is not ${expected#*:}"
+done
+if grep -E 'nocturne_(app|migrator|web)' "$work/named.yaml" >&2; then
+  fail "role names: a default name is left in the rendered chart"
+fi
+render --set postgresql.enabled=true --set externalDatabase.host= "${named[@]}" \
+  --show-only templates/api-deployment.yaml > "$work/bundled.yaml"
+grep -A1 -- '- name: APP_USER$' "$work/bundled.yaml" | grep -qF 'value: "nocturne-app"' \
+  || fail "role names: the wait for the bootstrap does not use the app role"
+
+for refused in 'app=a;Host=evil' 'app=a b' 'app=' 'web=nocturne_app' 'migrator=NOCTURNE_APP'; do
+  if render --set-string "databaseRoles.$refused" >/dev/null 2>"$work/err"; then
+    fail "role names: databaseRoles.$refused rendered"
+  fi
+  grep -q databaseRoles "$work/err" || { cat "$work/err" >&2; fail "role names: wrong error for databaseRoles.$refused"; }
+done
+
+sql "create database named" >/dev/null
+database=named
+roles=(nocturne-migrator nocturne-app nocturne-web)
+run_bootstrap postgres admin "$mig1" "$app1" "$web1"
+[ "$status" -eq 0 ] || { cat "$work/out" >&2; fail "role names: bootstrap exited $status"; }
+assert_no_leak "role names" "$mig1" "$app1" "$web1"
+assert_login nocturne-migrator "$mig1" "role names"
+assert_login nocturne-app "$app1" "role names"
+assert_login nocturne-web "$web1" "role names"
+run_bootstrap postgres admin "$mig2" "$app2" "$web2"
+[ "$status" -eq 0 ] || { cat "$work/out" >&2; fail "role names, re-run: bootstrap exited $status"; }
+assert_login nocturne-migrator "$mig2" "role names, re-run"
+sql 'set role "nocturne-migrator"; create table owned (id serial)' >/dev/null
+[ "$(sql "select pg_get_userbyid(datdba) = 'nocturne-migrator'
+            and (select pg_get_userbyid(nspowner) from pg_namespace where nspname = 'public') = 'nocturne-migrator'
+            and has_table_privilege('nocturne-app', 'owned', 'SELECT, INSERT, UPDATE, DELETE')
+            and has_sequence_privilege('nocturne-app', 'owned_id_seq', 'USAGE')
+            and not has_table_privilege('nocturne-web', 'owned', 'SELECT')
+            and has_schema_privilege('nocturne-web', 'public', 'CREATE')
+          from pg_database where datname = 'named'")" = t ] \
+  || fail "role names: unexpected owner or grants"
+
+roles=(nocturne-migrator postgres nocturne-web)
+run_bootstrap postgres admin "$mig2" "$app2" "$web2"
+[ "$status" -ne 0 ] || fail "admin role: exited 0"
+grep -q "databaseRoles names postgres" "$work/out" || { cat "$work/out" >&2; fail "admin role: wrong error"; }
+assert_no_leak "admin role" "$mig2" "$app2" "$web2"
+[ "$(sql "select rolsuper from pg_roles where rolname = 'postgres'")" = t ] || fail "admin role: postgres lost superuser"
+
 # --- Server log ---------------------------------------------------------------
 # The failures above were each logged by the server too.
 
@@ -253,4 +318,4 @@ if grep CANARY "$work/server.log" >&2; then
   fail "a password appears in the Postgres server log"
 fi
 
-echo "OK: helm bootstrap password handling (fresh install, rotation, failures, missing password) against $image"
+echo "OK: helm bootstrap password handling (fresh install, rotation, failures, missing password, role names) against $image"

@@ -22,6 +22,9 @@ data:
     : "${PGDATABASE:?PGDATABASE is required}"
     : "${PGUSER:?PGUSER is required}"
     : "${PGPASSWORD:?PGPASSWORD is required}"
+    : "${MIGRATOR_ROLE:?MIGRATOR_ROLE is required}"
+    : "${APP_ROLE:?APP_ROLE is required}"
+    : "${WEB_ROLE:?WEB_ROLE is required}"
     : "${MIGRATOR_PASSWORD:?MIGRATOR_PASSWORD is required}"
     : "${APP_PASSWORD:?APP_PASSWORD is required}"
     : "${WEB_PASSWORD:?WEB_PASSWORD is required}"
@@ -36,11 +39,14 @@ data:
 
     echo "Running Nocturne role bootstrap against ${PGHOST}:${PGPORT}/${PGDATABASE} as ${PGUSER}"
 
-    # Pass passwords to psql as -v variables, never interpolated into SQL
+    # Pass role names and passwords to psql as -v variables, never interpolated into SQL
     # text, and never written to disk. files/bootstrap-roles.sql explains how
     # they reach the DO block and why nothing it runs echoes them back. -X
     # skips any psqlrc, which could otherwise turn on ECHO and print them.
     exec psql -X -v ON_ERROR_STOP=1 \
+      -v migrator_role="$MIGRATOR_ROLE" \
+      -v app_role="$APP_ROLE" \
+      -v web_role="$WEB_ROLE" \
       -v migrator_password="$MIGRATOR_PASSWORD" \
       -v app_password="$APP_PASSWORD" \
       -v web_password="$WEB_PASSWORD" \

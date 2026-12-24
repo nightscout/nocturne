@@ -178,6 +178,26 @@ back to `<registry>/<repository>:<tag>`.
 {{- if .Values.postgresql.enabled -}}prefer{{- else -}}{{ .Values.externalDatabase.sslMode }}{{- end -}}
 {{- end -}}
 
+{{/*
+Name of a Postgres role. It goes into a connection string, a URI and a shell variable, so anything
+but a plain name is refused, as is a name two roles share: a runtime role that owns the tables could
+turn Row Level Security off.
+Usage: {{ include "nocturne.db.role" (dict "ctx" . "role" "app") }}
+Roles: app | migrator | web
+*/}}
+{{- define "nocturne.db.role" -}}
+{{- $roles := .ctx.Values.databaseRoles -}}
+{{- range $role := list "app" "migrator" "web" -}}
+{{- if not (regexMatch "^[A-Za-z_][A-Za-z0-9_-]{0,62}$" (toString (index $roles $role))) -}}
+{{- fail (printf "databaseRoles.%s must be a role name of letters, digits, _ and -, at most 63 characters" $role) -}}
+{{- end -}}
+{{- end -}}
+{{- if ne (len (uniq (list (lower $roles.app) (lower $roles.migrator) (lower $roles.web)))) 3 -}}
+{{- fail "databaseRoles.app, databaseRoles.migrator and databaseRoles.web must be three different roles" -}}
+{{- end -}}
+{{- index $roles .role -}}
+{{- end -}}
+
 {{/* Name of the chart-managed bundled-DB Secret (or user-provided existingSecret) */}}
 {{- define "nocturne.bundledDb.secretName" -}}
 {{- if and .Values.postgresql.enabled .Values.postgresql.auth.existingSecret -}}

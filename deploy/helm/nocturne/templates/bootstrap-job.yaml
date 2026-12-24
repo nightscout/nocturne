@@ -95,6 +95,12 @@ spec:
                   name: {{ .Values.bootstrap.adminSecret.existingSecret }}
                   key: {{ .Values.bootstrap.adminSecret.existingSecretPasswordKey }}
             {{- end }}
+            - name: MIGRATOR_ROLE
+              value: {{ include "nocturne.db.role" (dict "ctx" . "role" "migrator") | quote }}
+            - name: APP_ROLE
+              value: {{ include "nocturne.db.role" (dict "ctx" . "role" "app") | quote }}
+            - name: WEB_ROLE
+              value: {{ include "nocturne.db.role" (dict "ctx" . "role" "web") | quote }}
             - name: MIGRATOR_PASSWORD
               valueFrom:
                 secretKeyRef:
