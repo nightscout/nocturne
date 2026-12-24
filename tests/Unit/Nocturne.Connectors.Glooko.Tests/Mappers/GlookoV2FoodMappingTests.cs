@@ -47,9 +47,8 @@ public class GlookoV2FoodMappingTests
 
     [Theory]
     [InlineData(true, 20, 30)]
-    [InlineData(false, 0, 0)]
     [InlineData(false, -1, -2)]
-    public void Both_outputs_skip_deleted_or_nonpositive_foods(bool deleted, double carbs, double fallback)
+    public void Both_outputs_skip_deleted_or_negative_foods(bool deleted, double carbs, double fallback)
     {
         var batch = new GlookoBatchData
         {

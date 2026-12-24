@@ -188,7 +188,7 @@ public class MyFitnessPalReimportTests
     }
 
     [Fact]
-    public async Task A_stored_entry_that_now_has_no_carbs_value_is_not_sent_and_is_counted_as_unreadable()
+    public async Task A_stored_entry_that_now_has_no_carbs_value_is_sent_with_unknown_carbs()
     {
         Stored("no-carbs", "stored");
 
@@ -196,8 +196,8 @@ public class MyFitnessPalReimportTests
             [Entry("no-carbs") with { Carbs = false }, Entry("stored"), Entry("new") with { Carbs = false }]));
 
         result.Success.Should().BeTrue();
-        result.ItemsUnreadable.Should().Be(1);
-        _imported.Select(e => e.ExternalEntryId).Should().Equal("stored");
+        result.ItemsUnreadable.Should().Be(0);
+        _imported.Select(e => (e.ExternalEntryId, e.Carbs)).Should().Equal(("no-carbs", null), ("stored", 30m));
     }
 
     [Fact]

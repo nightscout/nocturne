@@ -145,7 +145,8 @@ public class MyFitnessPalFoodEntryMapperTests
 
         var import = MapOne(Bread(logged, 1, 300));
 
-        import.Food.Should().BeNull();
+        import.Food!.Carbs.Should().BeNull("the food list holds only foods with known carbs");
+        import.Food.Name.Should().NotBeEmpty();
         import.ExternalFoodId.Should().Be("food-1");
         import.Carbs.Should().Be(300);
         import.Servings.Should().Be(1);
@@ -162,7 +163,7 @@ public class MyFitnessPalFoodEntryMapperTests
     {
         var import = MapOne(Bread(Serving(1, "loaf", multiplier), 1, consumed.ToDecimal(), Serving(1, "slice", 1)));
 
-        (import.Food is not null).Should().Be(written);
+        (import.Food!.Carbs is not null).Should().Be(written);
         import.Servings.Should().Be(portions.ToDecimal(), "a food stored earlier is still linked, at 15 g for a portion");
         import.Carbs.Should().Be(consumed.ToDecimal());
     }
@@ -183,7 +184,7 @@ public class MyFitnessPalFoodEntryMapperTests
     }
 
     [Fact]
-    public void Map_LeavesOutAnEntryWithNoCarbsValue_AndKeepsTheOthers()
+    public void Map_KeepsWhatIsNotSentUnknown()
     {
         var (from, to) = WholeDay;
         var noValue = Entry("no-value");
@@ -192,29 +193,16 @@ public class MyFitnessPalFoodEntryMapperTests
         noSet.ConsumedNutrientSet = null;
         var zero = Entry("zero");
         zero.ConsumedNutrientSet!.Carbs = 0;
-        var withoutCarbs = new List<string>();
 
-        var imports = Mapper().Map([noValue, noSet, zero, Entry()], Clock, from, to, withoutCarbs: withoutCarbs);
+        var imports = Mapper().Map([noValue, noSet, zero, Entry()], Clock, from, to);
 
-        imports.Select(i => (i.ExternalEntryId, i.Carbs)).Should().Equal(("zero", 0m), ("entry-1", 30m));
-        withoutCarbs.Should().Equal("no-value", "no-set");
+        imports.Select(i => (i.ExternalEntryId, i.Carbs, i.Protein))
+            .Should().Equal(("no-value", null, 8m), ("no-set", null, null), ("zero", 0m, 8m), ("entry-1", 30m, 8m));
+        (imports[1].Fat, imports[1].Energy).Should().Be((null, null));
     }
 
     [Fact]
-    public void Map_DoesNotCountAnEntryWithNoCarbsValueOutsideTheWindow()
-    {
-        var from = new DateTimeOffset(2026, 7, 21, 0, 0, 0, TimeSpan.Zero);
-        var entry = Entry();
-        entry.ConsumedNutrientSet = null;
-        var withoutCarbs = new List<string>();
-
-        Mapper().Map([entry], Clock, from, from.AddDays(1), withoutCarbs: withoutCarbs).Should().BeEmpty();
-
-        withoutCarbs.Should().BeEmpty();
-    }
-
-    [Fact]
-    public void Map_WritesNoFoodRecord_WhenTheFoodHasNoCarbsValue()
+    public void Map_OnlyNamesTheFood_WhenTheFoodHasNoCarbsValue()
     {
         var (from, to) = WholeDay;
         var entry = Entry();
@@ -222,7 +210,8 @@ public class MyFitnessPalFoodEntryMapperTests
 
         var import = Mapper().Map([entry], Clock, from, to).Should().ContainSingle().Subject;
 
-        import.Food.Should().BeNull();
+        import.Food!.Carbs.Should().BeNull("the food list holds only foods with known carbs");
+        import.Food.Name.Should().NotBeEmpty();
         import.ExternalFoodId.Should().Be("food-1");
         import.Carbs.Should().Be(30);
     }

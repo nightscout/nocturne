@@ -49,9 +49,9 @@ public class MyFitnessPalConnectorServiceTests
     }
 
     [Theory]
-    [InlineData("null", 1)]
-    [InlineData("0", 0)]
-    public async Task SyncDataAsync_CountsAnEntryWithNoCarbsValue(string carbs, int unreadable)
+    [InlineData("null")]
+    [InlineData("0")]
+    public async Task SyncDataAsync_CountsNoEntryWithNoCarbsValueAsUnreadable(string carbs)
     {
         var handler = new MfpStubHandler(DateOnly.FromDateTime(DateTime.UtcNow), HttpStatusCode.OK, carbs);
         var fixture = new ServiceFixture(handler);
@@ -66,7 +66,7 @@ public class MyFitnessPalConnectorServiceTests
             fixture.Config,
             CancellationToken.None);
 
-        result.ItemsUnreadable.Should().Be(unreadable);
+        result.ItemsUnreadable.Should().Be(0);
     }
 
     /// <summary>

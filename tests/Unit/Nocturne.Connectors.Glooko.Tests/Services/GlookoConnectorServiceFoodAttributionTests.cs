@@ -109,42 +109,25 @@ public class GlookoConnectorServiceFoodAttributionTests
     }
 
     [Theory]
-    [InlineData(false, "null", 1)]
+    [InlineData(false, "null", null)]
     [InlineData(false, "0", 0)]
-    [InlineData(true, "null", 1)]
+    [InlineData(true, "null", null)]
     [InlineData(true, "0", 0)]
-    public async Task SyncDataAsync_CountsAFoodWithNoCarbsValue(bool useV3Api, string foodCarbs, int unreadable)
+    public async Task SyncDataAsync_SendsAFoodWithTheCarbsGlookoGives(bool useV3Api, string foodCarbs, int? carbs)
     {
+        var harness = new Harness();
         var service = GlookoSyncHarness.Service(
-            new GlookoEndpointHandler(withHistoryMeals: useV3Api, foodCarbs: foodCarbs), publisher: new Harness().Publisher);
+            new GlookoEndpointHandler(withHistoryMeals: useV3Api, foodCarbs: foodCarbs), publisher: harness.Publisher);
 
         var result = await service.SyncDataAsync(
             new SyncRequest { DataTypes = [SyncDataType.Food], From = DateTime.UtcNow.AddDays(-3) },
             GlookoSyncHarness.Config(useV3Api), CancellationToken.None);
 
         result.Success.Should().BeTrue();
-        result.ItemsUnreadable.Should().Be(unreadable);
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task SyncDataAsync_CountsAFoodWithNoCarbsValueOnce_WhenTheSessionExpiresAfterTheFoodsWereRead(bool useV3Api)
-    {
-        var tokenProvider = new StaticGlookoTokenProvider();
-        var service = GlookoSyncHarness.Service(
-            new GlookoEndpointHandler(
-                forbiddenPaths: [GlookoConstants.V3DeviceSettingsPath], recoversAfterForbidden: true,
-                withHistoryMeals: useV3Api, foodCarbs: "null"),
-            publisher: new Harness().Publisher, tokenProvider: tokenProvider);
-
-        var result = await service.SyncDataAsync(
-            new SyncRequest { DataTypes = [SyncDataType.Food, SyncDataType.Profiles], From = DateTime.UtcNow.AddDays(-3) },
-            GlookoSyncHarness.Config(useV3Api), CancellationToken.None);
-
-        tokenProvider.AcquireCount.Should().Be(2);
-        result.Success.Should().BeTrue();
-        result.ItemsUnreadable.Should().Be(1);
+        result.ItemsUnreadable.Should().Be(0);
+        harness.Metadata.Verify(m => m.PublishConnectorFoodEntriesAsync(
+            It.Is<IEnumerable<ConnectorFoodEntryImport>>(e => e.Single().Carbs == carbs), It.IsAny<string>(),
+            It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     private sealed class Harness

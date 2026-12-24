@@ -322,6 +322,12 @@ public sealed class GoogleHealthNutritionWriter(
     {
         if ((await carbIntakes.GetWrittenByAsync(Source, FoodLogCarbs.KeyOf(entry.Id), 1, ct)).FirstOrDefault() is { } kept)
         {
+            if (entry.Carbs is null)
+            {
+                await ReleaseAsync(kept, entry, origin, ct);
+                return false;
+            }
+
             await entries.SetResolutionAsync([entry.Id], ConnectorFoodEntryStatus.Matched, kept.Id, ct);
             await UpdateAsync(kept, prior, entry, log, origin, ct);
             return true;

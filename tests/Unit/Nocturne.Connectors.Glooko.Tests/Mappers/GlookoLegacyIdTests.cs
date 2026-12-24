@@ -217,7 +217,7 @@ public class GlookoLegacyIdTests
             [
                 new GlookoFood { Timestamp = V2Time, PumpTimestamp = V2Time, Carbs = 20, Description = "A", SoftDeleted = true },
                 new GlookoFood { Timestamp = V2Time, PumpTimestamp = V2Time, Carbs = 20, Description = "B" },
-                new GlookoFood { Timestamp = V2Time, PumpTimestamp = V2Time, Carbs = 0, Description = "C" },
+                new GlookoFood { Timestamp = V2Time, PumpTimestamp = V2Time, Carbs = -1, Description = "C" },
                 new GlookoFood { Timestamp = V2Time, PumpTimestamp = V2Time, Carbs = 20, Description = "D" },
             ],
         };
@@ -392,7 +392,9 @@ public class GlookoLegacyIdTests
             Type = "meals",
             Item = new GlookoV3HistoryMeal
             {
-                Guid = guid, Timestamp = V2Time, Carbs = 20,
+                Guid = guid,
+                Timestamp = V2Time,
+                Carbs = 20,
                 Foods = [new GlookoV3HistoryFood { Name = "Toast", Carbs = 20 }],
             },
         };

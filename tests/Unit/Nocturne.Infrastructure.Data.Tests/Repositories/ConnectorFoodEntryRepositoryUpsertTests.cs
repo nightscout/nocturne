@@ -406,6 +406,37 @@ public class ConnectorFoodEntryRepositoryUpsertTests : IDisposable
         (await _repository.UpsertAsync([Import("soup")])).EntriesToMatch.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(10, null)]
+    public async Task AnAmountTheSourceNoLongerSends_IsUnknownButAStored0Stays(int stored, int? kept)
+    {
+        var first = Import();
+        (first.Carbs, first.Protein, first.Fat, first.Energy) = (stored, stored, stored, stored);
+        await _repository.UpsertAsync([first]);
+
+        var upsert = await _repository.UpsertAsync([Unmeasured()]);
+
+        var entry = upsert.Entries.Single();
+        (entry.Carbs, entry.Protein, entry.Fat, entry.Energy)
+            .Should().Be(((decimal?)kept, (decimal?)kept, (decimal?)kept, (decimal?)kept));
+        upsert.EntriesToMatch.Count.Should().Be(kept is null ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task AnEntryStoredUnderItsUnmeasuredId_TakesItsIdOnceTheCarbsAreKnown()
+    {
+        var id = (await _repository.UpsertAsync([Unmeasured("unmeasured")])).Entries.Single().Id;
+        var known = Import("soup", "with-carbs");
+        known.UnmeasuredEntryId = "unmeasured";
+
+        await _repository.UpsertAsync([known]);
+        await _repository.UpsertAsync([known]);
+
+        (await _context.ConnectorFoodEntries.AsNoTracking().SingleAsync())
+            .Should().Match<ConnectorFoodEntryEntity>(e => e.Id == id && e.ExternalEntryId == "with-carbs" && e.Carbs == 10);
+    }
+
     [Fact]
     public async Task AnImportThatLeavesOutTheFood_KeepsTheStoredName()
     {
