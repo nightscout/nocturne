@@ -129,11 +129,13 @@ public partial class DuplicateFlagWriterGuardTests
 
     private const string UnbindableReason = "calls a write method name on a WinUI or XAML-generated type, which does not bind in the shared src compilation";
 
+    private const string AppHostReason = "calls a write method name on an AppHost type generated at build, which does not bind in the shared src compilation";
+
     /// <summary>Members whose write-method call cannot bind in the shared compilation, and cannot reach the links.</summary>
     private static readonly Dictionary<string, string> Unbindable = new()
     {
-        ["src/Aspire/Nocturne.Aspire.Host/Program.cs: Program.Main"] =
-            "calls a write method name on an AppHost type generated at build, which does not bind in the shared src compilation",
+        ["src/Aspire/Nocturne.Aspire.Host/Program.cs: Program.Main"] = AppHostReason,
+        ["src/Aspire/Nocturne.Aspire.Host/SelfHostSetup.cs: SelfHostSetup.AddSelfHostSetup"] = AppHostReason,
         [$"{Tray}/TrayIcon/TrayIconManager.cs: TrayIconManager.TrayIconManager"] = UnbindableReason,
         [$"{Tray}/Views/FlyoutWindow.xaml.cs: FlyoutWindow.RefreshContent"] = UnbindableReason,
         [$"{Tray}/Views/MiniChart.xaml.cs: MiniChart.DrawRangeBands"] = UnbindableReason,
