@@ -368,7 +368,6 @@ public sealed class GoogleHealthConnectorService(
             DateTimeOffset? logsTo = null)
     {
         var previousCounts = result.ItemsSynced.ToDictionary();
-        var previousUnreadable = result.ItemsUnreadable;
         try
         {
             return await sessions.WithAccessTokenAsync(config, accessToken, async token =>
@@ -399,7 +398,6 @@ public sealed class GoogleHealthConnectorService(
         {
             result.ItemsSynced.Clear();
             foreach (var (type, count) in previousCounts) result.ItemsSynced[type] = count;
-            result.ItemsUnreadable = previousUnreadable;
         }
     }
 
@@ -468,9 +466,9 @@ public sealed class GoogleHealthConnectorService(
                     {
                         var unique = page.DistinctBy(GoogleHealthClient.NutritionKey, StringComparer.Ordinal).ToArray();
                         stage = "native_reconciliation_stage";
-                        await writer.StageReconciliationIdsAsync(
-                            reconciliationRun, type,
-                            unique.Select(GoogleHealthClient.NutritionKey).ToArray(), ct);
+                        var keys = unique.Select(GoogleHealthClient.NutritionKey).ToArray();
+                        await writer.StageReconciliationIdsAsync(reconciliationRun, type, keys, ct);
+                        Array.ForEach(keys, Unread.AddRead);
                         stage = "native_write";
                         // The form is read again for each page: a save in another process may have changed it
                         // since the sync began, and the pass after the read removes what an earlier page wrote.
@@ -503,9 +501,10 @@ public sealed class GoogleHealthConnectorService(
                     {
                         var unique = page.DistinctBy(GoogleHealthClient.Key, StringComparer.Ordinal).ToArray();
                         stage = "native_reconciliation_stage";
-                        await writer.StageReconciliationIdsAsync(
-                            reconciliationRun, type,
-                            unique.Select(GoogleHealthClient.Key).ToArray(), ct);
+                        var keys = unique.Select(GoogleHealthClient.Key).ToArray();
+                        await writer.StageReconciliationIdsAsync(reconciliationRun, type, keys, ct);
+                        if (IsLog(type))
+                            Array.ForEach(keys, Unread.AddRead);
                         stage = "native_write";
                         await writer.WriteAsync(unique, [], config.BatchSize, origin, ct);
                         AddCount(result, type, unique.Length);
@@ -515,7 +514,8 @@ public sealed class GoogleHealthConnectorService(
                     stage = "native_reconciliation_stage";
                     await writer.StageReconciliationIdsAsync(reconciliationRun, type, [.. unreadable.Keys], ct);
                 }
-                result.ItemsUnreadable += unreadable.Count;
+                foreach (var log in unreadable.Records)
+                    Unread.AddLeftOut(log);
                 await coordinator.ReportAsync(tenantId, GoogleHealthSyncPhase.Integrating, type, index, active.Length, pagesRead);
                 stage = "native_reconciliation_complete";
                 await writer.CompleteReconciliationAsync(reconciliationRun, ct);

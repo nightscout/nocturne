@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Tandem.Configurations;
 using Nocturne.Connectors.Tandem.EventParser;
@@ -14,8 +15,8 @@ public sealed class TandemBolusResult
     public List<CarbIntake> CarbIntakes { get; } = [];
     public List<BolusCalculation> BolusCalculations { get; } = [];
 
-    /// <summary>The times of the completed boluses left out because no delivered amount is known.</summary>
-    public List<DateTime> WithoutAmount { get; } = [];
+    /// <summary>Every completed bolus. One with no known delivered amount is left out of <see cref="Boluses"/>.</summary>
+    public List<FeedRecord> Completed { get; } = [];
 
     /// <summary>
     /// The boluses of <see cref="Boluses"/> put together from some of their events alone, by legacy id, with what they lack.
@@ -124,6 +125,7 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
 
             var bolusType = isExtended ? (standardPercent > 0 ? BolusType.Dual : BolusType.Square) : BolusType.Normal;
 
+            result.Completed.Add(new FeedRecord(LegacyIds.Of("bolus", bolusKey), timestamp, IsUnread: delivered is null));
             if (delivered is { } insulin)
             {
                 if (msg1 is null)
@@ -155,8 +157,6 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
                     AdditionalProperties = BuildNotes(options, msg2),
                 });
             }
-            else
-                result.WithoutAmount.Add(timestamp);
 
             var carbAmount = msg1?.Num("CarbAmount") ?? 0;
             if (carbAmount > 0)

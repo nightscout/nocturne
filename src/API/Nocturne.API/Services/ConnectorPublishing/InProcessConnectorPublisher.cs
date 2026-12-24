@@ -37,6 +37,9 @@ public class InProcessConnectorPublisher : IConnectorPublisher
     public IConnectorStateStore State { get; }
 
     /// <inheritdoc />
+    public IUnreadRecordKeeper Unread { get; }
+
+    /// <inheritdoc />
     public int SkippedDeleted => _skips.SkippedDeleted;
 
     public int Refused => _skips.Refused;
@@ -51,6 +54,7 @@ public class InProcessConnectorPublisher : IConnectorPublisher
     /// <param name="device">The device publisher for device status and metadata.</param>
     /// <param name="metadata">The metadata publisher for connector-level metadata.</param>
     /// <param name="state">The state the publishing connector keeps between runs.</param>
+    /// <param name="unread">What the publishing connector could not read and still has to.</param>
     /// <param name="skips">The scope's tally the four publishers add to.</param>
     public InProcessConnectorPublisher(
         IGlucosePublisher glucose,
@@ -58,6 +62,7 @@ public class InProcessConnectorPublisher : IConnectorPublisher
         IDevicePublisher device,
         IMetadataPublisher metadata,
         IConnectorStateStore state,
+        IUnreadRecordKeeper unread,
         PublishSkipTally skips)
     {
         _skips = skips;
@@ -66,5 +71,6 @@ public class InProcessConnectorPublisher : IConnectorPublisher
         Device = ConnectorStoreFailures<IDevicePublisher>.Over(device);
         Metadata = ConnectorStoreFailures<IMetadataPublisher>.Over(metadata);
         State = ConnectorStoreFailures<IConnectorStateStore>.Over(state);
+        Unread = ConnectorStoreFailures<IUnreadRecordKeeper>.Over(unread);
     }
 }

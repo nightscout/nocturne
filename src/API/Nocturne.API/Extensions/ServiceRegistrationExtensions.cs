@@ -1445,6 +1445,9 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ITreatmentPublisher, TreatmentPublisher>();
         services.AddScoped<IDevicePublisher, DevicePublisher>();
         services.AddScoped<IMetadataPublisher, MetadataPublisher>();
+        services.AddScoped<ConnectorUnreadRecords>();
+        services.AddScoped<IUnreadRecordKeeper>(sp => sp.GetRequiredService<ConnectorUnreadRecords>());
+        services.AddScoped<IConnectorUnreadRecords>(sp => sp.GetRequiredService<ConnectorUnreadRecords>());
         services.AddScoped<IConnectorPublisher, InProcessConnectorPublisher>();
         services.AddConnectors(
             configuration,

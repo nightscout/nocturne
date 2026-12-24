@@ -209,7 +209,18 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         var heldBefore = _publisher?.HeldByAnotherSource ?? 0;
         try
         {
-            var result = HeaderSettingsRefusal(config) ?? await EndedByRefusalAsync(body);
+            Unread = new UnreadRecordLog(await StandingUnreadAsync(cancellationToken));
+            SyncResult result;
+            try
+            {
+                result = HeaderSettingsRefusal(config) ?? await EndedByRefusalAsync(body);
+            }
+            finally
+            {
+                await KeepUnreadAsync();
+            }
+
+            CountUnread(result);
             result.ItemsSkipped = (_publisher?.SkippedDeleted ?? 0) - skippedBefore;
             result.ItemsRefused = (_publisher?.Refused ?? 0) - refusedBefore;
             result.ItemsHeldByAnotherSource = (_publisher?.HeldByAnotherSource ?? 0) - heldBefore;

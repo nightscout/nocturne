@@ -1,10 +1,14 @@
 using System.Text.Json;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.MyLife.Configurations;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Mappers.Helpers;
 using Nocturne.Connectors.MyLife.Models;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
+using BolusType = Nocturne.Core.Models.V4.BolusType;
 
 namespace Nocturne.Connectors.MyLife.Mappers.Handlers;
 
@@ -101,6 +105,12 @@ internal sealed class BolusHandler : IMyLifeHandler
         && amount >= 0
             ? amount
             : null;
+
+    /// <remarks>Not under <see cref="MyLifeMapperHelpers.BuildEventKey"/>, which holds the amount as mylife sent it.</remarks>
+    internal static FeedRecord ServedRecordOf(MyLifeEvent ev) => new(
+        UnreadRecord.KeyOf("bolus", ev.EventTypeId, ev.EventDateTime),
+        MyLifeMapperHelpers.ToUnixMilliseconds(ev.EventDateTime).ToUtcDateTime(),
+        IsUnread: !ev.Deleted && AmountOf(ev) is null);
 
     private static BolusCalculation? CreateBolusCalculation(
         MyLifeEvent ev,

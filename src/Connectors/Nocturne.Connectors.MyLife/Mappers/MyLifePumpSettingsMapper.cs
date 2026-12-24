@@ -5,6 +5,7 @@ using Nocturne.Connectors.MyLife.Configurations;
 using Nocturne.Connectors.MyLife.Mappers.Helpers;
 using Nocturne.Connectors.MyLife.Models;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.MyLife.Mappers;
@@ -33,7 +34,7 @@ internal static class MyLifePumpSettingsMapper
     internal static List<Profile> MapToProfiles(
         IReadOnlyList<MyLifePumpSettingsReadout> readouts,
         IReadOnlyList<BasalSchedule>? stored = null,
-        ICollection<UnreadableBasalProgram>? unreadable = null)
+        ICollection<UnreadRecord>? unreadable = null)
     {
         var profiles = new List<Profile>();
         var versions = new ReadVersions(readouts, stored ?? []);
@@ -78,11 +79,30 @@ internal static class MyLifePumpSettingsMapper
 
         if (readouts.MaxBy(readout => readout.UploadDateTime) is { } newest)
         {
-            foreach (var name in NamedPrograms(newest).Where(p => !IsReadable(p)).Select(p => p.BasalProgramName!).Distinct(StringComparer.Ordinal))
-                unreadable?.Add(new UnreadableBasalProgram(name, versions.LastBefore(newest, name) is not null));
+            foreach (var program in NamedPrograms(newest).Where(p => !IsReadable(p)).DistinctBy(p => p.BasalProgramName, StringComparer.Ordinal))
+                unreadable?.Add(UnreadProgram(newest, program, versions.LastBefore(newest, program.BasalProgramName!) is not null));
         }
 
         return profiles;
+    }
+
+    /// <remarks>
+    /// The key holds the entries as the pump sent them, so a program that changed is another record while a readout that
+    /// repeats it is not, and whether it is active, so a program a person knows of is told of again once the pump runs it.
+    /// </remarks>
+    private static UnreadRecord UnreadProgram(MyLifePumpSettingsReadout readout, MyLifeBasalProgram program, bool keepsEarlierVersion)
+    {
+        var isActive = program.BasalProgramName == readout.ActiveBasalProgramName;
+        var entries = (program.BasalProgramEntries ?? []).Select(e => $"{e.Hour}:{e.Minute}={e.BasalRateUnitsPerHour}");
+        return new UnreadRecord(
+            UnreadRecordKind.BasalProgram,
+            UnreadRecord.KeyOf("program", DeviceOf(readout), program.BasalProgramName, isActive, string.Join(' ', entries)),
+            MyLifeMapperHelpers.ToUnixMilliseconds(readout.UploadDateTime).ToUtcDateTime())
+        {
+            Name = program.BasalProgramName,
+            KeepsEarlierVersion = keepsEarlierVersion,
+            IsActive = isActive,
+        };
     }
 
     /// <summary>The versions of the basal programs that were read whole, in this sync or an earlier one.</summary>

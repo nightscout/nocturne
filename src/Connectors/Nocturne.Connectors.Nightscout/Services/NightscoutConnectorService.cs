@@ -204,8 +204,6 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         CancellationToken cancellationToken)
     {
         var result = new SyncResult { Success = true };
-        _unreadable.Clear();
-        _unreadDoses.Clear();
         _movedFinds = new FindAllowance();
         _lookups.Prune(LookupSource, Clock.GetUtcNow().UtcDateTime);
 
@@ -365,8 +363,6 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             }
         }
 
-        result.ItemsUnreadable = _unreadable.Count;
-        result.DosesUnreadable = _unreadDoses.Count;
         return result;
     }
 

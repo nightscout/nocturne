@@ -4,7 +4,7 @@ using Nocturne.Core.Models;
 namespace Nocturne.Connectors.Glooko.Services;
 
 /// <summary>
-///     The SSV2 feeds whose records this run stored, cursor included, and what the result counted of them. A pass
+///     The SSV2 feeds whose records this run stored, cursor included, and how many records of them were stored. A pass
 ///     that starts again after a new sign-in does not read them again, so it puts their counts back
 ///     (<see cref="ResetTo"/>) and counts only the other feeds anew.
 /// </summary>
@@ -36,17 +36,14 @@ internal sealed class GlookoSettledFeeds
         result.ItemsSynced.Clear();
         foreach (var (type, count) in _settled.Synced)
             result.ItemsSynced[type] = count;
-        result.ItemsUnreadable = _settled.Unreadable;
-        result.DosesUnreadable = _settled.Doses;
         _seen = _settled;
     }
 
-    private sealed record Counts(IReadOnlyDictionary<SyncDataType, int> Synced, int Unreadable, int Doses)
+    private sealed record Counts(IReadOnlyDictionary<SyncDataType, int> Synced)
     {
-        internal static readonly Counts None = new(new Dictionary<SyncDataType, int>(), 0, 0);
+        internal static readonly Counts None = new(new Dictionary<SyncDataType, int>());
 
-        internal static Counts Of(SyncResult result) =>
-            new(new Dictionary<SyncDataType, int>(result.ItemsSynced), result.ItemsUnreadable, result.DosesUnreadable);
+        internal static Counts Of(SyncResult result) => new(new Dictionary<SyncDataType, int>(result.ItemsSynced));
 
         internal Counts Plus(Counts other) => Combine(other, 1);
 
@@ -55,8 +52,6 @@ internal sealed class GlookoSettledFeeds
         private Counts Combine(Counts other, int sign) => new(
             Synced.Keys.Union(other.Synced.Keys).ToDictionary(
                 type => type,
-                type => Synced.GetValueOrDefault(type) + sign * other.Synced.GetValueOrDefault(type)),
-            Unreadable + sign * other.Unreadable,
-            Doses + sign * other.Doses);
+                type => Synced.GetValueOrDefault(type) + sign * other.Synced.GetValueOrDefault(type)));
     }
 }

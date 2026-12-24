@@ -21,6 +21,7 @@ public class ConnectorHealthService(
     IDataSourceService dataSourceService,
     IConnectorConfigurationService connectorConfigService,
     IEnumerable<IConnectorWriteBackPauses> writeBackPauses,
+    IConnectorUnreadRecords unreadRecords,
     ITenantAccessor tenantAccessor,
     ILogger<ConnectorHealthService> logger,
     TimeProvider timeProvider
@@ -65,6 +66,8 @@ public class ConnectorHealthService(
         var withRecentRecords = await dataSourceService.ConnectorsWithRecordsSinceAsync(
             timeProvider.GetUtcNow().UtcDateTime.AddHours(-24), cancellationToken);
 
+        var unreadNotes = await unreadRecords.GetNotesAsync(cancellationToken);
+
         var results = new List<ConnectorStatusDto>();
         foreach (var connector in connectors)
         {
@@ -72,8 +75,11 @@ public class ConnectorHealthService(
             var status = await GetConnectorStatusWithDbStatsAsync(
                 connector, configStatus, statsBySource[connector.DataSourceId],
                 withRecentRecords.Contains(connector.DataSourceId), cancellationToken);
-            if (status is not null)
-                results.Add(status);
+            if (status is null)
+                continue;
+
+            status.Unread = unreadNotes.GetValueOrDefault(connector.Id);
+            results.Add(status);
         }
 
         return results;

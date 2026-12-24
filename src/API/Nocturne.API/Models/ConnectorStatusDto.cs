@@ -64,6 +64,12 @@ public class ConnectorStatusDto
     public ConnectorWriteBackPause? WriteBackPause { get; set; }
 
     /// <summary>
+    /// What the syncs of the connector could not read, or null when they read everything or a person dismissed it. The
+    /// connector still syncs, so this does not change <see cref="Status"/>.
+    /// </summary>
+    public ConnectorUnreadRecordsDto? Unread { get; set; }
+
+    /// <summary>
     /// When the connector last attempted to sync
     /// </summary>
     public DateTime? LastSyncAttempt { get; set; }

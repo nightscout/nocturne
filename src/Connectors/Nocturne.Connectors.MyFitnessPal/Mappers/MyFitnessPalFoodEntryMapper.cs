@@ -1,8 +1,10 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.MyFitnessPal.Models;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.MyFitnessPal.Mappers;
 
@@ -26,7 +28,7 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
     ///     Entry id to stored meal name, which an entry missing from <paramref name="mealNames"/> and
     ///     reported without a time takes its hour from (<see cref="ConnectorFoodEntryImport.StoredMealName"/>).
     /// </param>
-    /// <param name="withoutCarbs">Takes the ids of the entries in the window that have no carbs value.</param>
+    /// <param name="withoutCarbs">Takes the entries in the window that have no carbs value.</param>
     public List<ConnectorFoodEntryImport> Map(
         IEnumerable<MfpFoodDiaryEntryNode> entries,
         MyFitnessPalClock clock,
@@ -34,7 +36,7 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
         DateTimeOffset to,
         IReadOnlyDictionary<string, string>? mealNames = null,
         IReadOnlyDictionary<string, string>? storedMealNames = null,
-        ICollection<string>? withoutCarbs = null)
+        ICollection<FeedRecord>? withoutCarbs = null)
     {
         var imports = new List<ConnectorFoodEntryImport>();
 
@@ -57,7 +59,7 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
 
             if (nutrition?.Carbs is not { } carbs)
             {
-                withoutCarbs?.Add(entry.Id);
+                withoutCarbs?.Add(new FeedRecord(KeyOf(entry.Id), consumedAt.UtcDateTime, IsUnread: true));
                 continue;
             }
 
@@ -83,6 +85,9 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
 
         return imports;
     }
+
+    /// <summary>The key of a diary entry that could not be read (<see cref="UnreadRecord.Key"/>).</summary>
+    internal static string KeyOf(string entryId) => UnreadRecord.KeyOf("entry", entryId);
 
     /// <summary>
     ///     The catalogue food of an entry, with its nutrients and the serving they are for, or null when

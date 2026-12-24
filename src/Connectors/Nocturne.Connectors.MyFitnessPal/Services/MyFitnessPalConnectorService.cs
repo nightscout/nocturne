@@ -131,29 +131,27 @@ public class MyFitnessPalConnectorService
 
         var mealNames = await ResolveMealNamesAsync(read.Entries, clock, from, to, stored, cancellationToken);
         var entries = stored is null ? read.Entries : read.Entries.Where(e => stored.ContainsKey(e.Id));
-        var withoutCarbs = new List<string>();
+        var withoutCarbs = new List<FeedRecord>();
         var foodEntryImports = _mapper.Map(
             entries, clock, from, to, mealNames,
             stored?.ToDictionary(e => e.Key, e => e.Value.MealName, StringComparer.Ordinal), withoutCarbs);
+        foreach (var id in read.InFull)
+            Unread.AddRead(MyFitnessPalFoodEntryMapper.KeyOf(id));
+
         if (stored is not null)
         {
             foodEntryImports.ForEach(import => import.IsRecorrection = true);
-            var undated = StoredInWindow().Count(read.Undated.Contains);
-            if (undated > 0)
-            {
-                result.ItemsUnreadable += undated;
+            var undated = StoredInWindow().Where(read.Undated.Contains)
+                .Select(id => new FeedRecord(MyFitnessPalFoodEntryMapper.KeyOf(id), At: null, IsUnread: true)).ToList();
+            if (Unread.Take(UnreadRecordKind.Record, undated) > 0)
                 _logger.LogWarning(
                     "[{ConnectorSource}] Left {Count} stored food entries at their old time: no usable date",
-                    ConnectorSource, undated);
-            }
+                    ConnectorSource, undated.Count);
         }
 
-        if (withoutCarbs.Count > 0)
-        {
-            result.ItemsUnreadable += withoutCarbs.Count;
+        if (Unread.Take(UnreadRecordKind.Record, withoutCarbs) > 0)
             _logger.LogWarning(
                 "[{ConnectorSource}] Left out {Count} food entries with no carbs value", ConnectorSource, withoutCarbs.Count);
-        }
 
         await PublishRecordTypeAsync(result, activeTypes, foodEntryImports,
             config, cancellationToken,
@@ -431,6 +429,10 @@ public class MyFitnessPalConnectorService
         /// Comparing against that set would read the move as a deletion.
         /// </summary>
         public IEnumerable<string> Present => Entries.Select(e => e.Id).Concat(Undated);
+
+        /// <summary>The entries that hold nothing Nocturne could not read, those the source reports as deleted included.</summary>
+        public IEnumerable<string> InFull =>
+            Ids.Except(Undated).Except(Entries.Where(e => e.ConsumedNutrientSet?.Carbs is null).Select(e => e.Id));
 
         /// <summary>Whether the read reached the first entry of a diary that has any.</summary>
         public bool CoversDiary => WalkedEntireDiary && Ids.Count > 0;

@@ -491,15 +491,13 @@ public class CareLinkConnectorService
         var pumpOffsetMs = pumpOffset.Ms;
         try
         {
-            var withoutAmount = new List<DateTime>();
-            var boluses = CareLinkTreatmentMapper.MapBoluses(data, pumpOffsetMs, withoutAmount);
-            if (withoutAmount.Count > 0 && activeTypes.Contains(SyncDataType.Boluses))
-            {
-                result.DosesUnreadable += withoutAmount.Count;
+            var served = new List<FeedRecord>();
+            var boluses = CareLinkTreatmentMapper.MapBoluses(data, pumpOffsetMs, served);
+            if (activeTypes.Contains(SyncDataType.Boluses)
+                && Unread.Take(UnreadRecordKind.Insulin, served) is > 0 and var withoutAmount)
                 _logger.LogWarning(
                     "[{ConnectorSource}] Left out {Count} boluses with no delivered amount",
-                    ConnectorSource, withoutAmount.Count);
-            }
+                    ConnectorSource, withoutAmount);
 
             await PublishRecordTypeAsync(result, activeTypes, boluses, config, cancellationToken);
 

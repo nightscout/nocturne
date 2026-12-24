@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.MyLife.Mappers.Handlers;
 using Nocturne.Connectors.MyLife.Models;
 using Nocturne.Core.Models.V4;
@@ -53,10 +54,10 @@ public class MyLifeEventProcessor
 
         foreach (var ev in events)
         {
-            if (ev.Deleted) continue;
+            if (BolusHandler.IsBolus(ev))
+                result.BolusEvents.Add(BolusHandler.ServedRecordOf(ev));
 
-            if (BolusHandler.IsBolus(ev) && BolusHandler.AmountOf(ev) is null)
-                result.BolusesWithoutAmount++;
+            if (ev.Deleted) continue;
 
             foreach (var handler in Handlers)
             {
@@ -85,8 +86,8 @@ public class MyLifeResult
     public List<DecompositionBatch> DecompositionBatches { get; } = [];
     public List<Bolus> Boluses { get; } = [];
 
-    /// <summary>The bolus events whose insulin could not be read, which are not among <see cref="Boluses"/>.</summary>
-    public int BolusesWithoutAmount { get; internal set; }
+    /// <summary>Every bolus event, the deleted ones included. One whose insulin could not be read is not among <see cref="Boluses"/>.</summary>
+    public List<FeedRecord> BolusEvents { get; } = [];
 
     public List<CarbIntake> CarbIntakes { get; } = [];
     public List<BGCheck> BGChecks { get; } = [];

@@ -119,6 +119,13 @@ public enum InAppNotificationType
 
     [EnumMember(Value = "connector.declaredZoneChanged"), JsonStringEnumMemberName("connector.declaredZoneChanged")]
     ConnectorDeclaredZoneChanged,
+
+    /// <summary>
+    /// Tells an owner that a connector could not read a dose or the active basal program, so insulin on board or the
+    /// basal rate is wrong.
+    /// </summary>
+    [EnumMember(Value = "connector.insulin_unread"), JsonStringEnumMemberName("connector.insulin_unread")]
+    ConnectorInsulinUnread,
 }
 
 public static class InAppNotificationTypeExtensions

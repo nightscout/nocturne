@@ -14,17 +14,9 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     /// <summary>The most of a JSON path a log line holds: a path can carry a key an uploader named.</summary>
     private const int LoggedPathLength = 100;
 
-    /// <summary>
-    ///     The documents this sync crawled and could not read, each once whichever pages served it, by its
-    ///     collection and its <c>_id</c>, or its text when it has none.
-    /// </summary>
-    private readonly HashSet<(Type Collection, string Document)> _unreadable = [];
-
-    /// <summary>The treatments this sync read that hold a dose it could not read, each once, by <c>_id</c>.</summary>
-    private readonly HashSet<string> _unreadDoses = new(StringComparer.Ordinal);
-
     /// <summary>What one request served: the documents read, and those the source holds that could not be.</summary>
-    private sealed record Served<T>(T[] Documents, IReadOnlyList<JsonElement> Unreadable)
+    /// <param name="ReadIds">The <c>_id</c> of each document read, as Nightscout sent it.</param>
+    private sealed record Served<T>(T[] Documents, IReadOnlyList<JsonElement> Unreadable, IReadOnlyList<string> ReadIds)
     {
         public int Count => Documents.Length + Unreadable.Count;
 
@@ -55,12 +47,16 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                 string.Join(", ", page.Unreadable.Take(LoggedUnreadable).Select(u => $"{u.Index} at {FoldedText.Capped(u.Path ?? "null", LoggedPathLength)}")));
         }
 
-        return new Served<T>(page.Documents, [.. page.Unreadable.Select(u => documents[u.Index])]);
+        var unreadable = page.Unreadable.Select(u => u.Index).ToHashSet();
+        return new Served<T>(
+            page.Documents,
+            [.. page.Unreadable.Select(u => documents[u.Index])],
+            [.. documents.Where((_, i) => !unreadable.Contains(i)).Select(d => UpstreamText.Of(d, "_id")).OfType<string>()]);
     }
 
     /// <summary>
-    ///     Counts the documents of a crawled page that could not be read for
-    ///     <see cref="SyncResult.ItemsUnreadable"/>. The rest of the page is published: a document
+    ///     Reports the documents of a crawled page to <see cref="BaseConnectorService{TConfig}.Unread"/>, those that
+    ///     could not be read as left out. The rest of the page is published: a document
     ///     that never becomes readable would otherwise fail every sync, and hold back all that is newer. A page
     ///     of which nothing could be read fails, since that is a source answering in another form.
     /// </summary>
@@ -69,14 +65,29 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         if (served.NoneRead)
             throw FetchFailed(operation, "Nightscout sent a page of records that Nocturne could not read", ConnectorSyncReason.AnswerUnreadable);
 
+        foreach (var id in served.ReadIds)
+            Unread.AddRead(UnreadKeyOf<T>(id));
         foreach (var document in served.Unreadable)
-            _unreadable.Add((typeof(T), UpstreamText.Of(document, "_id") ?? document.GetRawText()));
+            Unread.AddLeftOut(new UnreadRecord(
+                UnreadRecordKind.Record, UnreadKeyOf<T>(UpstreamText.Of(document, "_id") ?? document.GetRawText()), TimeOf(document)));
 
         CountUnreadDoses([.. served.Documents.OfType<Treatment>().Where(t => t.UnreadDoses != UnreadDoses.None)], operation);
     }
 
+    /// <summary>The key of a document of a collection (<see cref="UnreadRecord.Key"/>), by its <c>_id</c>, or its text when it has none.</summary>
+    private static string UnreadKeyOf<T>(string document) => UnreadRecord.KeyOf(typeof(T).Name, document);
+
+    /// <summary>When a document that could not be read is from, as far as the fields Nightscout dates one by tell.</summary>
+    private static DateTime? TimeOf(JsonElement unreadable)
+    {
+        foreach (var name in new[] { "created_at", "dateString", "startDate" })
+            if (UploaderTimestamp.TryParse(UpstreamText.Of(unreadable, name), out var written))
+                return written.UtcDateTime;
+        return null;
+    }
+
     /// <summary>
-    ///     Counts for <see cref="SyncResult.DosesUnreadable"/> the treatments that were read all but a dose.
+    ///     Reports the treatments that were read all but a dose.
     ///     The rest of each is published, and the store keeps what it holds of that dose.
     /// </summary>
     private void CountUnreadDoses(IReadOnlyList<Treatment> treatments, string operation)
@@ -85,7 +96,12 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             return;
 
         foreach (var treatment in treatments)
-            _unreadDoses.Add(treatment.Id ?? "");
+            Unread.AddLeftOut(new UnreadRecord(
+                (treatment.UnreadDoses & (UnreadDoses.Insulin | UnreadDoses.Rate)) != UnreadDoses.None
+                    ? UnreadRecordKind.Insulin
+                    : UnreadRecordKind.Carbs,
+                UnreadKeyOf<Treatment>(treatment.Id ?? $"{treatment.CreatedAt} {treatment.EventType}"),
+                ParseCreatedAt(treatment.CreatedAt)?.UtcDateTime));
 
         _logger.LogWarning(
             "[{ConnectorSource}] {Operation} read {Count} treatments with a dose that could not be read: {Documents}",
