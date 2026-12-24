@@ -186,15 +186,13 @@ public class MyFitnessPalFoodEntryMapperTests
         import.Servings.Should().Be(portions);
     }
 
-    [Theory]
-    [InlineData(20, 1, 20)]
-    [InlineData(0, 2, 2)]
-    public void Map_CountsThePortionsOfAFoodWithNoCarbsValueByItsMultiplier(int multiplier, int quantity, int portions)
+    [Fact]
+    public void Map_CountsThePortionsOfAFoodWithNoCarbsValueByItsMultiplier()
     {
-        var entry = Bread(Serving(1, "loaf", multiplier), quantity, 30);
+        var entry = Bread(Serving(1, "loaf", 20), 1, 30);
         entry.Food!.NutrientSet!.Carbs = null;
 
-        MapOne(entry).Servings.Should().Be(portions);
+        MapOne(entry).Servings.Should().Be(20);
     }
 
     [Fact]

@@ -78,7 +78,7 @@ public class GlookoLeftOutRecordTests
             "notes" => new GlookoNoteMapper(Source, time, NullLogger.Instance)
                 .MapSsv2Notes(Read<GlookoSsv2Note[]>(list)).Select(n => n.LegacyId),
             "pumps" => new GlookoDeviceMapper(Source, time, NullLogger.Instance, TimeProvider.System)
-                .TransformPumpsToPatientDevices(Read<GlookoSsv2Device[]>(list)).Select(d => d.SerialNumber),
+                .TransformPumpsToPatientDevices(Read<GlookoSsv2Device[]>(list)).Select(d => d.Id.ToString()),
             _ => throw new ArgumentOutOfRangeException(nameof(feed), feed, null),
         };
         return [.. keys];

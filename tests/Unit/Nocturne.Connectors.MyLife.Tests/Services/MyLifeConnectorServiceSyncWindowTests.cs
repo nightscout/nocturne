@@ -436,6 +436,8 @@ public class MyLifeConnectorServiceSyncWindowTests
         fixture.Treatments.Verify(t => t.DeleteTreatmentsAsync(
             It.IsAny<string>(), It.Is<IReadOnlySet<string>>(ids => ids.Contains(ofBolus) && !ids.Contains(ofEntry)),
             It.IsAny<CancellationToken>()), Times.Exactly(deletes));
+        fixture.Treatments.Verify(t => t.DeleteTreatmentsAsync(
+            It.IsAny<string>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()), Times.Exactly(deletes));
     }
 
     /// <summary>Nothing is left to write then, so only the settling of the meal can fail or be announced.</summary>

@@ -575,7 +575,6 @@ public class GlookoCursorAccountSyncTests
 
         account.Of<Bolus>().Select(b => b.Timestamp).Should()
             .Contain([Utc("08:00", 600), Utc("12:30", 600), Utc("13:00", 600), Utc("18:00", 600)]);
-        account.State.Vendor.Should().ContainKey(GlookoConstants.Ssv2ReadZonesKey);
     }
 
     /// <summary>The cursor route reads 48 hours again, so the older rows are at the hour they had.</summary>

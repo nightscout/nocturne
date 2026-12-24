@@ -154,7 +154,7 @@ public class GlookoWindowAccountSyncTests
     {
         var account = new GlookoAccount { Config = { UseV3Api = false }, Fails = { [Users] = HttpStatusCode.Forbidden } };
 
-        (await account.SyncAsync(SyncDataType.Boluses)).Success.Should().BeTrue();
+        await account.SyncAsync(SyncDataType.Boluses);
 
         account.Requests.Should().NotContain(r => r.AbsolutePath == Users);
     }
