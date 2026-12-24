@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -48,6 +49,9 @@ public class PropertiesService : IPropertiesService
     private readonly IOpenApsService _openAps;
     private readonly IDeviceStatusExtrasRepository _statusExtras;
     private readonly ITenantGlucoseUnits _glucoseUnits;
+
+    /// <summary>The properties that hold a glucose in the units of the site (<see cref="GlucoseScale"/>).</summary>
+    private static readonly string[] GlucoseProperties = ["bgnow", "buckets", "delta", "ar2", "rawbg", "bwp"];
     private readonly TimeProvider _time;
     private readonly DbSizeOptions _dbSize;
 
@@ -233,7 +237,9 @@ public class PropertiesService : IPropertiesService
         try
         {
             // Build properties that would be set by plugins
-            var scale = new GlucoseScale(await _glucoseUnits.UsesMmolAsync(cancellationToken));
+            var scale = new GlucoseScale(
+                (requested == null || requested.Any(GlucoseProperties.Contains))
+                && await _glucoseUnits.UsesMmolAsync(cancellationToken));
 
             // BGNow properties (most recent glucose entry)
             var buckets = DirectionService.BuildBuckets(ddata.Sgvs ?? []);
@@ -339,7 +345,7 @@ public class PropertiesService : IPropertiesService
         var bgnow = BucketProperties(buckets[0], scale);
         bgnow["mgdl"] = mgdlValue;
         bgnow["scaled"] = scale.Number(mgdlValue);
-        bgnow["displayLine"] = $"BG Now: {scale.OnReading(mgdlValue)} {scale.Label}";
+        bgnow["displayLine"] = string.Create(CultureInfo.InvariantCulture, $"BG Now: {scale.OnReading(mgdlValue)} {scale.Label}");
 
         properties["bgnow"] = bgnow;
     }
@@ -383,6 +389,18 @@ public class PropertiesService : IPropertiesService
 
         /// <summary>What <c>scaleEntry</c> leaves on a reading: text with one decimal in mmol/L, and a number in mg/dL.</summary>
         public object OnReading(double mgdl) => Mmol ? LegacyMmol.FormatMgdl(mgdl) : mgdl;
+
+        /// <summary>
+        /// A sensitivity in the units of the site. The tenth it was uploaded as when it is a stored one, which is a
+        /// whole mg/dL; one that a percentage changed is no tenth, and is not rounded.
+        /// </summary>
+        public double Sensitivity(double mgdl)
+        {
+            if (!Mmol)
+                return mgdl;
+            var uploaded = ProfileDecomposer.FromMgdl(mgdl, Units);
+            return Math.Round(uploaded * GlucoseConstants.MgdlPerMmol).Equals(mgdl) ? uploaded : mgdl / GlucoseConstants.MgdlPerMmol;
+        }
 
         /// <summary><c>roundBGToDisplayFormat</c>.</summary>
         public double Rounded(double scaled) => Mmol ? LegacyMmol.RoundToTenth(scaled) : Math.Floor(scaled + 0.5);
@@ -784,7 +802,7 @@ public class PropertiesService : IPropertiesService
         {
             ["mgdl"] = mgdlValue,
             ["noise"] = rawEntry.Noise,
-            ["displayLine"] = $"Raw BG: {scale.Number(mgdlValue)} {scale.Label}",
+            ["displayLine"] = string.Create(CultureInfo.InvariantCulture, $"Raw BG: {scale.Number(mgdlValue)} {scale.Label}"),
         };
     }
 
@@ -983,8 +1001,8 @@ public class PropertiesService : IPropertiesService
     /// </summary>
     /// <remarks>
     /// NIGHTSCOUT-COMPAT: the glucose fields (<c>scaledSGV</c>, <c>effect</c>, <c>outcome</c>, their displays and
-    /// <c>aimTarget</c>) are in the units of the site. The estimate is calculated in mg/dL first, where Nightscout
-    /// calculates it from the reading rounded to those units, so on a mmol/L site it can differ in the last digit.
+    /// <c>aimTarget</c>) are in the units of the site. The estimate and <c>belowLowTarget</c> are worked out in mg/dL,
+    /// where Nightscout takes the reading rounded to those units, so on a mmol/L site they can differ at the edge.
     /// <para>
     /// NIGHTSCOUT-COMPAT: on a bolus wizard error Nightscout sends the display fields (<c>bolusEstimateDisplay</c>,
     /// <c>outcomeDisplay</c>, <c>displayIOB</c>, <c>effectDisplay</c>) as "0" and <c>displayLine</c> as "BWP: 0U". Nocturne
@@ -1008,7 +1026,7 @@ public class PropertiesService : IPropertiesService
                 tempBasal?.Basal ?? 0,
                 now,
                 cancellationToken);
-            var effect = scale.Mmol ? result.Iob * ProfileDecomposer.FromMgdl(result.Sensitivity, scale.Units) : result.Effect;
+            var effect = scale.Mmol ? result.Iob * scale.Sensitivity(result.Sensitivity) : result.Effect;
             var outcome = scale.Mmol && result.Errors is not { Count: > 0 } && result.ScaledSGV is { } reading
                 ? scale.Number(reading) - effect
                 : result.Outcome;

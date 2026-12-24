@@ -25,8 +25,14 @@ public class MmolPropertiesParityTests(ParityTestFixture fixture, ITestOutputHel
 
     public override async Task DisposeAsync()
     {
-        await Fixture.SetTenantUnitsAsync(null);
-        await _nightscout.DisposeAsync();
+        try
+        {
+            await Fixture.SetTenantUnitsAsync(null);
+        }
+        finally
+        {
+            await _nightscout.DisposeAsync();
+        }
     }
 
     [Fact]
@@ -43,7 +49,7 @@ public class MmolPropertiesParityTests(ParityTestFixture fixture, ITestOutputHel
                 ["Default"] = new
                 {
                     dia = 3, carbs_hr = 20, timezone = "UTC", units = "mmol",
-                    basal = At(0.5), carbratio = At(10), sens = At(2.8), target_low = At(5.0), target_high = At(6.0),
+                    basal = At(0.5), carbratio = At(10), sens = At(2.8), target_low = At(4.0), target_high = At(5.0),
                 },
             },
         };

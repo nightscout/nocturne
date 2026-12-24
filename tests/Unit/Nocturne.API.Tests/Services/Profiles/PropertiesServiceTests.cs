@@ -1399,6 +1399,31 @@ public class PropertiesServiceTests
         bwp.GetProperty("bolusEstimateDisplay").GetString().Should().Be("-3.70");
     }
 
+    /// <summary>1.5 mmol/L under a switch at 130% is 1.1538, which Nightscout does not round: 10 U take 11.5 off 15.0.</summary>
+    [Fact]
+    public async Task Bwp_OnAMmolSiteUnderAPercentageSwitch_DoesNotRoundTheSensitivity()
+    {
+        SiteInMmol();
+
+        var bwp = await BwpAsync(readingAgeMinutes: 0, iob: 10, hasProfile: true, mgdl: 270, sensitivity: 27 * 100.0 / 130, lowTarget: 72);
+
+        bwp.GetProperty("effectDisplay").GetDouble().Should().Be(11.5);
+        bwp.GetProperty("outcomeDisplay").GetDouble().Should().Be(3.5);
+    }
+
+    [Fact]
+    public async Task ThePropertiesWithoutAGlucose_DoNotReadTheUnits()
+    {
+        _mockDDataService
+            .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateTestDData());
+
+        await _service.GetPropertiesAsync(["iob", "cob"], CancellationToken.None);
+        _glucoseUnits.VerifyNoOtherCalls();
+        await _service.GetPropertiesAsync(["delta"], CancellationToken.None);
+        _glucoseUnits.Verify(u => u.UsesMmolAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     public async Task Bwp_OnAMmolSiteWithAnError_KeepsTheZeroOutcome()
     {
