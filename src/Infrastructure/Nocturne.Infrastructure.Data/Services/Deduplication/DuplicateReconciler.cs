@@ -223,7 +223,8 @@ public sealed class DuplicateReconciler(
     /// <see cref="PruneSingletonLinksAsync"/> has passed it. <see cref="JobCursor.Page"/> is the type in
     /// <see cref="StoredDoseTypes"/> and <see cref="JobCursor.At"/> the event time walked through.
     /// </remarks>
-    public async Task<JobCursor?> MergeStoredDosesAsync(JobCursor? from, CancellationToken cancellationToken = default)
+    public async Task<JobCursor?> MergeStoredDosesAsync(
+        JobCursor? from, bool skipFailingSteps, CancellationToken cancellationToken = default)
     {
         await using var db = await contexts.CreateAsync(cancellationToken);
         var slice = Stopwatch.StartNew();
@@ -234,12 +235,18 @@ public sealed class DuplicateReconciler(
             var phase = TypePhases.Single(p => p.RecordType == recordType);
             await foreach (var page in phase.Pages(db, after, cancellationToken))
             {
-                var merged = await db.ExecuteInTransactionAsync(async token =>
+                var merged = 0;
+                try
                 {
-                    await LockTenantMergesAsync(db, token);
-                    return await MergeStoredBetweenAsync(
-                        db, recordType, page.Inputs.Min(i => i.Mills), page.Inputs.Max(i => i.Mills), token);
-                }, ct: cancellationToken);
+                    merged = await MergeStoredPageAsync(db, recordType, page, cancellationToken);
+                }
+                catch (Exception ex) when (skipFailingSteps && CallerCancellation.IsNot(ex, cancellationToken))
+                {
+                    logger.LogError(ex,
+                        "Skipped {Count} stored {RecordType} records through {Through:o} for tenant {TenantId}; a full deduplication run merges them",
+                        page.Inputs.Count, recordType, page.End, db.TenantId);
+                }
+
                 if (merged > 0)
                 {
                     logger.LogInformation(
@@ -256,14 +263,26 @@ public sealed class DuplicateReconciler(
     }
 
     /// <summary>
-    /// Merges each group with a primary from <paramref name="fromMills"/> to <paramref name="toMills"/>, stored or not,
-    /// with its neighbours, as a candidate-bounded pass over them does.
+    /// Merges each group with a primary in the time of <paramref name="page"/>, stored or not, with its neighbours, as a
+    /// candidate-bounded pass over them does. The write lock is held from the first read, since a link pruned between the
+    /// read and the merge would leave its dose out, and no later pass comes back to it.
     /// </summary>
+    private Task<int> MergeStoredPageAsync(
+        NocturneDbContext db, RecordType recordType, InputPage page, CancellationToken ct) =>
+        db.ExecuteInTransactionAsync(async token =>
+        {
+            await LockTenantMergesAsync(db, token);
+            await db.PlanForEachArrayAsync(page.Inputs.Count, token);
+            return await UnderWriteLockAsync(db, locked => MergeStoredBetweenAsync(
+                db, recordType, page.Inputs.Min(i => i.Mills), page.Inputs.Max(i => i.Mills), locked), token);
+        }, ct: ct);
+
     private async Task<int> MergeStoredBetweenAsync(
         NocturneDbContext db, RecordType recordType, long fromMills, long toMills, CancellationToken ct)
     {
         var (minTs, maxTs) = (fromMills - 2 * WideMatchingWindowMillis, toMills + 2 * WideMatchingWindowMillis);
         var loaded = await LoadNeighbourPrimariesAsync(db, recordType, minTs, maxTs, ct);
+        await db.PlanForEachArrayAsync(loaded.Primaries.Count, ct);
         var candidates = loaded.Primaries
             .Where(p => p.SourceTimestamp >= fromMills && p.SourceTimestamp <= toMills)
             .Select(p => p.CanonicalId)

@@ -17,16 +17,16 @@ public class StoredDoseMergeJobTests
         var from = new JobCursor(At: Started.AddYears(-1), Page: 0);
         var next = new JobCursor(At: Started.AddMonths(-6), Page: 1);
         var reconciler = new Mock<IDuplicateReconciler>();
-        reconciler.Setup(r => r.MergeStoredDosesAsync(from, It.IsAny<CancellationToken>())).ReturnsAsync(next);
-        reconciler.Setup(r => r.MergeStoredDosesAsync(next, It.IsAny<CancellationToken>())).ReturnsAsync((JobCursor?)null);
+        reconciler.Setup(r => r.MergeStoredDosesAsync(from, false, It.IsAny<CancellationToken>())).ReturnsAsync(next);
+        reconciler.Setup(r => r.MergeStoredDosesAsync(next, true, It.IsAny<CancellationToken>())).ReturnsAsync((JobCursor?)null);
         await using var provider = new ServiceCollection().AddSingleton(reconciler.Object).BuildServiceProvider();
         var job = new StoredDoseMergeJob();
 
-        Task<JobOutcome> RunAsync(JobCursor cursor) =>
-            job.RunAsync(new JobRun(Tenant, cursor, 0, provider, Started), CancellationToken.None);
+        Task<JobOutcome> RunAsync(JobCursor cursor, int attempt) =>
+            job.RunAsync(new JobRun(Tenant, cursor, attempt, provider, Started), CancellationToken.None);
 
-        (await RunAsync(from)).Should().Be(JobOutcome.Resume(next, Started.AddMinutes(1)));
-        (await RunAsync(next)).Should().Be(JobOutcome.Done);
+        (await RunAsync(from, 2)).Should().Be(JobOutcome.Resume(next, Started.AddMinutes(1)));
+        (await RunAsync(next, 3)).Should().Be(JobOutcome.Done);
         (job.Name, job.Enrolment, job.MaxConcurrency).Should().Be((StoredDoseMergeJob.JobName, JobEnrolment.PerTenant, 1));
     }
 }

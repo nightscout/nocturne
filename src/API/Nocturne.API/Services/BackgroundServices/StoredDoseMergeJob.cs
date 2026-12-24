@@ -17,8 +17,11 @@ internal sealed class StoredDoseMergeJob : IScheduledJob
 {
     internal const string JobName = "duplicate-stored-dose-merge";
 
-    /// <summary>From the start of one slice to the next, longer than a slice, so that a long history leaves the database idle between them.</summary>
+    /// <summary>From the start of one slice to the next, longer than a slice.</summary>
     internal static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
+
+    /// <summary>How often a slice fails in a row before the step it fails on is passed over, so that one cannot stop the walk.</summary>
+    internal const int SkipAfterFailures = 3;
 
     public string Name => JobName;
 
@@ -27,7 +30,8 @@ internal sealed class StoredDoseMergeJob : IScheduledJob
     public int MaxConcurrency => 1;
 
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct) =>
-        await run.Services.GetRequiredService<IDuplicateReconciler>().MergeStoredDosesAsync(run.Cursor, ct) is { } next
+        await run.Services.GetRequiredService<IDuplicateReconciler>()
+            .MergeStoredDosesAsync(run.Cursor, skipFailingSteps: run.Attempts >= SkipAfterFailures, ct) is { } next
             ? JobOutcome.Resume(next, run.StartedAt + Interval)
             : JobOutcome.Done;
 }

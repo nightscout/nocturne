@@ -70,6 +70,25 @@ public class StoredDoseMergeTests(StoredDoseMergeTests.Database database) : ICla
         (await db.TempBasals.AsNoTracking().CountAsync(t => !t.IsDuplicate)).Should().Be(1);
     }
 
+    /// <summary>A step that another session's lock makes fail stops the walk, or is passed over when asked.</summary>
+    [Fact]
+    public async Task AStepThatKeepsFailingIsPassedOver()
+    {
+        var tenant = await SeedTenantAsync();
+        await SeedAsync(tenant, linked: false, Bolus(tenant, "a", 0, 1.00), Bolus(tenant, "b", 10, 1.05));
+        await using var blocker = new NpgsqlConnection(database.MigratorConnectionString);
+        await blocker.OpenAsync();
+        await using var held = await blocker.BeginTransactionAsync();
+        await blocker.ExecuteAsync("LOCK TABLE linked_records IN ACCESS EXCLUSIVE MODE");
+
+        await using var db = TestContexts.Context(database.AppConnectionString, tenant);
+        db.Database.SetCommandTimeout(1);
+        var reconciler = DeduplicationModules.Reconciler(db.AsFactory());
+
+        await ((Func<Task>)(() => reconciler.MergeStoredDosesAsync(null, skipFailingSteps: false))).Should().ThrowAsync<Exception>();
+        (await reconciler.MergeStoredDosesAsync(null, skipFailingSteps: true)).Should().BeNull();
+    }
+
     [Fact]
     public async Task AnotherTenantsDosesAreLeftAlone()
     {
@@ -95,7 +114,7 @@ public class StoredDoseMergeTests(StoredDoseMergeTests.Database database) : ICla
             {
                 MergeSliceLength = slice ?? TimeSpan.FromMinutes(5),
             };
-            cursor = await reconciler.MergeStoredDosesAsync(cursor);
+            cursor = await reconciler.MergeStoredDosesAsync(cursor, skipFailingSteps: false);
             if (cursor is null)
                 return slices;
         }

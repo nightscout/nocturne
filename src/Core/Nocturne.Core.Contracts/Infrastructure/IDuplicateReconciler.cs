@@ -73,8 +73,12 @@ public interface IDuplicateReconciler
     /// apart under an older rule. Walks them in time order in small steps, each a transaction of its own, and announces
     /// the types it merged. Merging again changes nothing. The caller's reads must not be history-clamped.
     /// </summary>
+    /// <param name="from">Where the slice starts, or null for the beginning.</param>
+    /// <param name="skipFailingSteps">Whether a step that throws is logged and passed over rather than thrown.</param>
+    /// <param name="cancellationToken">Cancels the walk.</param>
     /// <returns>Where the next slice resumes, or null when every dose has been walked.</returns>
-    Task<JobCursor?> MergeStoredDosesAsync(JobCursor? from, CancellationToken cancellationToken = default);
+    Task<JobCursor?> MergeStoredDosesAsync(
+        JobCursor? from, bool skipFailingSteps, CancellationToken cancellationToken = default);
 }
 
 /// <summary>A run of <see cref="IDuplicateReconciler.LinkMissedAsync"/>.</summary>
