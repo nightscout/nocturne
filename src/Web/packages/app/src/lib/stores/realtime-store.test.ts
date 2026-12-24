@@ -1392,7 +1392,7 @@ describe("RealtimeStore optimistic notification removal", () => {
   it("reads the actions of a pushed notification again on reconnect when their read failed", async () => {
     const store = makeStore();
     const served = [{ actionId: "ack", label: "mute_for_me" }];
-    setListRead(store, "notifications", "loaded");
+    setListRead(store as unknown as RealtimeStore, "notifications", "loaded");
     api.emptyList.mockRejectedValueOnce(new Error("offline"));
     store.websocketClient.eventHandlers.notificationCreated?.({
       ...notification("a"),
@@ -1403,7 +1403,11 @@ describe("RealtimeStore optimistic notification removal", () => {
     expect(store.inAppNotifications[0]?.actions).toEqual([]);
 
     api.emptyList.mockResolvedValue([{ ...notification("a"), actions: served }]);
-    store.websocketClient.eventHandlers.connect?.();
+    store.websocketClient.eventHandlers.connect?.({
+      clientId: "socket",
+      serverTime: "",
+      version: "",
+    });
 
     await vi.waitFor(() => expect(store.inAppNotifications[0]?.actions).toEqual(served));
     expect(store.readFailed("notifications")).toBe(false);
