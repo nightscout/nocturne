@@ -1023,8 +1023,8 @@ public class Treatment : ProcessableDocumentBase
     public bool KeepsUploadedRest { get; set; }
 
     /// <summary>
-    /// Whether it goes to the document of its own legacy id, also when upstream holds another app's document of the same
-    /// dose, which any other edit goes to.
+    /// Whether it goes only to a document upstream holds under its own legacy id: not to another app's document of the
+    /// same dose, which any other edit goes to, and not as a new one.
     /// </summary>
     [JsonIgnore]
     public bool StaysUnderItsId { get; set; }

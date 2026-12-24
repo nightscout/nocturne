@@ -122,6 +122,14 @@ public class NightscoutTreatmentWriteBackSink(
             return false;
 
         treatment = await AsHeldUpstreamAsync(treatment, ct);
+        if (treatment is { StaysUnderItsId: true, LegacyId: { } ownKey })
+        {
+            if (await FindOwnAsync(config, ownKey, ct) is not { } own)
+                return false;
+            if (own.Count == 0)
+                return true;
+        }
+
         var absorbed = new List<UpstreamCopy>();
         var splitCarbs = new List<IReadOnlyList<string>>();
         foreach (var key in absorbedKeys)

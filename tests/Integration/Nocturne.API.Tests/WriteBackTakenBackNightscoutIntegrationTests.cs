@@ -232,6 +232,31 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         (await HeldAsync()).Should().Equal((3, 0));
     }
 
+    /// <summary>Nightscout never got the bolus, so the take-back leaves only the other app's document of it.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(40d)]
+    public async Task CarbsThatStay_BesideABolusOnlyAnotherAppsDocumentHolds_AreHeldOnce(double? carbsOfTheOther)
+    {
+        _upstream.Refuses = _ => true;
+        await UploadAsync("v1 POST", Uploaded(2));
+        _upstream.Refuses = null;
+        await WriteUpstreamAsync(Treatments, And(Dated(_at.AddSeconds(5)), d =>
+        {
+            d["eventType"] = carbsOfTheOther is null ? "Correction Bolus" : "Meal Bolus";
+            d["insulin"] = 2;
+            if (carbsOfTheOther is not null)
+                d["carbs"] = carbsOfTheOther;
+        }));
+        await SyncAsync();
+        if (carbsOfTheOther is null)
+            await AddCarbsAsAnotherPersonAsync(30);
+
+        await UploadAsync("v1 POST", Uploaded(2, isValid: false));
+
+        (await HeldAsync()).Should().BeEquivalentTo(carbsOfTheOther is { } own ? new[] { (2d, own) } : [(2d, 0d), (0d, 30d)]);
+    }
+
     /// <summary>Write-back holds the carbs of a meal with a pre-bolus time in a document of their own.</summary>
     [Fact]
     public async Task CarbsThatStay_OfABolusWithAPreBolusTime_AreHeldOnce()

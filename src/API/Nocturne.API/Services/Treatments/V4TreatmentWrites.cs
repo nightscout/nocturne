@@ -101,8 +101,10 @@ internal sealed class V4TreatmentWrites(
         // First, since the carbs still in one that upstream refused would count twice beside a document of their own.
         foreach (var document in kept)
         {
-            if (!await to.AbsorbAsync(document.Treatment, [], ct))
-                outgoing.RemoveAll(o => o.Rows.Any(r => IsLeftOf(document.Rows[0], r)));
+            if (await to.AbsorbAsync(document.Treatment, [], ct))
+                continue;
+            outgoing.RemoveAll(o => o.Rows.Any(r => IsLeftOf(document.Rows[0], r)));
+            break;
         }
 
         var absorbedByNone = await AbsorbDeletedAsync(outgoing, rows, unsure, changes, ct);
@@ -412,32 +414,33 @@ internal sealed class V4TreatmentWrites(
             var whole = new Part(
                 LegacyTreatmentTables.AssembleWritten([(IV4Record)half.Record, (IV4Record)other.Record])[0], [half, other]);
             var alone = HalfOf(whole, half, deleted.Where(r => IsLeftOf(half, r)));
-            alone.CarriedRows = [half.Id];
-            var own = alone.ShallowCopy();
-            own.StaysUnderItsId = true;
-            documents.Add(new Outgoing(half.Key, own, [half], []));
-            if (await SentToAPulledCopyAsync(half, ct))
-                documents.Add(new Outgoing(half.Key, alone, [half], []));
+            documents.Add(new Outgoing(half.Key, alone, [half], []));
+            if (await PulledCopySentToAsync(half, ct) is { } copy)
+                documents.Add(new Outgoing(half.Key, copy, [half], []));
         }
 
+        foreach (var document in documents)
+            document.Treatment.StaysUnderItsId = true;
         return documents;
 
         static bool IsHalf(Row row) => row.Model == typeof(Bolus) || row.Model == typeof(CarbIntake);
     }
 
     /// <summary>
-    /// Whether edits of <paramref name="half"/> went to another app's document of the same dose, which then holds the
-    /// other half of its meal too.
+    /// Another app's document of the same dose, as its record is served now, when edits of <paramref name="half"/> went
+    /// to it: it then holds the other half of that meal too.
     /// </summary>
-    private async Task<bool> SentToAPulledCopyAsync(Row half, CancellationToken ct)
+    private async Task<Treatment?> PulledCopySentToAsync(Row half, CancellationToken ct)
     {
         if (await sentRecords.GetPulledCopyLegacyIdAsync(half.Id, ct) is not { } pulled)
-            return false;
+            return null;
 
         IEnumerable<IV4Record> copies = half.Model == typeof(Bolus)
             ? await repositories.Boluses.GetByLegacyIdsAsync([pulled], ct)
             : await repositories.CarbIntakes.GetByLegacyIdsAsync([pulled], ct);
-        return (await sentRecords.GetSentRowsAsync([.. copies.Select(copy => copy.Id)], ct)).Count > 0;
+        var rows = copies.Select(V4TreatmentChanges.RowOf).OfType<Row>().ToList();
+        var sent = await sentRecords.GetSentRowsAsync([.. rows.Select(r => r.Id)], ct);
+        return rows.FirstOrDefault(r => sent.Contains(r.Id)) is { } copy ? (await ServedAsync([copy], ct))[0] : null;
     }
 
     /// <summary>
