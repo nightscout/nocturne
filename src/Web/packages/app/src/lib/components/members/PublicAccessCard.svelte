@@ -226,18 +226,22 @@
     errorMessage = null;
     try {
       const link = await revealShareLink();
-      if (link.enabled === false) {
+      const madeAt = linkTime(link);
+      const isAnother = () => !Number.isNaN(madeAt) && madeAt !== linkTime(share);
+      // Another link can share more than the card says, so it is handed out only once the card describes it.
+      if (isAnother()) await shareQuery?.refresh().catch(() => {});
+      if (link.enabled === false || share?.enabled === false) {
         errorMessage = "Public access is off, so there is no link to show or copy.";
         await readAgain();
         return null;
       }
-      hold(link);
-      const madeAt = linkTime(link);
-      // Another link than the card describes, which can share more than the card says.
-      if (!Number.isNaN(madeAt) && madeAt !== linkTime(share)) {
-        await shareQuery?.refresh().catch(() => {});
+      if (isAnother()) {
+        held = null;
+        plainVisible = false;
+        errorMessage = fallback;
+        return null;
       }
-      if (link.url && !revealedUrl) errorMessage = fallback;
+      hold(link);
       return revealedUrl;
     } catch (err) {
       confirmIdentity.askAfterRefusal(err);
@@ -317,8 +321,9 @@
       loaded.then((url) => url ?? Promise.reject(new Error("There is no link to copy.")))
     );
     if ((await loaded) && !copied) {
-      errorMessage =
-        "Could not copy to the clipboard. Show the link, then select it and copy it manually.";
+      errorMessage = plainShown
+        ? "Could not copy to the clipboard. Select the link and copy it manually."
+        : "Could not copy to the clipboard. Show the link, then select it and copy it manually.";
     }
   }
 

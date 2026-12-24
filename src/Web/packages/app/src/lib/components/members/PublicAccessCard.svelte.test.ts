@@ -90,7 +90,8 @@ function registerShareQuery() {
   if (readState === "loading") return createQueryResource(() => new Promise<ShareState>(() => {}));
   if (readState === "failed") return remoteQueryError<ShareState>(new Error("unreachable"));
   return remoteQuery(() => share, {
-    refresh: () => {
+    refresh: async () => {
+      if (refreshFails) throw new Error("unreachable");
       if (turnedOffElsewhere) share = disabledShare;
       if (madeElsewhere) share = madeElsewhere;
     },
@@ -99,6 +100,7 @@ function registerShareQuery() {
 
 /** The link was turned off in another tab, which this card learns when it reads the link again. */
 let turnedOffElsewhere = false;
+let refreshFails = false;
 const refuseWhenOff = async () => {
   if (turnedOffElsewhere) error(409, "Refused.", { code: "share_link_off" });
 };
@@ -178,6 +180,7 @@ describe("PublicAccessCard", () => {
     registered = 0;
     disableCall = null;
     turnedOffElsewhere = false;
+    refreshFails = false;
     madeElsewhere = null;
     share = enabledShare;
     readState = "answered";
@@ -341,6 +344,37 @@ describe("PublicAccessCard", () => {
     expect(copied).toEqual([]);
   });
 
+  it("copies nothing when it cannot read what another tab's link shares, and says so", async () => {
+    const copied = stubClipboard();
+    await render(PublicAccessCard);
+    await browser.getByRole("button", { name: "Show the link" }).click();
+    await expect.element(browser.getByTestId("public-access-url")).toBeVisible();
+    replaceElsewhere({ ...newerShare, fullHistory: true });
+    refreshFails = true;
+
+    await browser.getByRole("button", { name: "Copy" }).click();
+
+    await expect.element(browser.getByText("Could not copy the link. Try again.")).toBeVisible();
+    await expect.element(browser.getByTestId("public-access-url-redacted")).toBeVisible();
+    expect(copied).toEqual([]);
+  });
+
+  it("copies nothing when another tab's link was turned off before the card could read it", async () => {
+    const copied = stubClipboard();
+    await render(PublicAccessCard);
+    replaceElsewhere();
+    turnedOffElsewhere = true;
+    madeElsewhere = null;
+
+    await browser.getByRole("button", { name: "Copy" }).click();
+
+    await expect
+      .element(browser.getByText("Public access is off, so there is no link to show or copy."))
+      .toBeVisible();
+    await expect.element(browser.getByTestId("public-access-toggle")).not.toBeChecked();
+    expect(copied).toEqual([]);
+  });
+
   it("does not show the old link while it turns on a link that was turned off elsewhere", async () => {
     await render(PublicAccessCard);
     await browser.getByRole("button", { name: "Show the link" }).click();
@@ -410,6 +444,14 @@ describe("PublicAccessCard", () => {
         browser.getByText(
           "Could not copy to the clipboard. Show the link, then select it and copy it manually."
         )
+      )
+      .toBeVisible();
+
+    await browser.getByRole("button", { name: "Show the link" }).click();
+    await browser.getByRole("button", { name: "Copy" }).click();
+    await expect
+      .element(
+        browser.getByText("Could not copy to the clipboard. Select the link and copy it manually.")
       )
       .toBeVisible();
   });
