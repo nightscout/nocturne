@@ -217,6 +217,11 @@ public class EntryV1Response
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? IsValid => _entry.IsValid;
 
+    /// <summary>The member of a refused record's echo that <c>TreatmentEcho.RefusalMember</c> names.</summary>
+    [JsonPropertyName("nocturneError")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Refusal => _entry.Refusal;
+
     [JsonPropertyName("isReadOnly")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? IsReadOnly => _entry.IsReadOnly;

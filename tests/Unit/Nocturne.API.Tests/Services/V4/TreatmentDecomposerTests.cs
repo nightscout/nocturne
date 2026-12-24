@@ -4525,7 +4525,7 @@ public class TreatmentDecomposerTests : IDisposable
     public void UpstreamFingerprint_OfATreatmentThatIsNotAProfileSwitch_IsThatItWasStoredUnder(
         string kind, Treatment treatment, string stored)
     {
-        TreatmentDecomposer.UpstreamFingerprint(treatment).Should().Be(stored, kind);
+        KeptFieldsFingerprint.Without(TreatmentDecomposer.UpstreamFingerprint(treatment)).Should().Be(stored, kind);
     }
 
     [Theory]

@@ -149,7 +149,7 @@ public class AlertSupersessionCheckTests
         _alarmRelay.Verify(a => a.ClearIfQuietAsync(
             It.Is<IReadOnlyCollection<Guid>>(ids => ids.SequenceEqual(new[] { alert.ExcursionId })),
             It.IsAny<CancellationToken>()), Times.Once);
-        _broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_silenced", It.IsAny<object>()), Times.Once);
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(HubEvent.AlertSilenced, It.IsAny<object>()), Times.Once);
     }
 
     [NativeFact]
@@ -177,7 +177,7 @@ public class AlertSupersessionCheckTests
         await Check().CheckAsync(CancellationToken.None);
 
         _repository.Verify(r => r.ExpirePendingDeliveriesAsync(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
-        _broadcast.Verify(b => b.BroadcastAlertEventAsync(It.IsAny<string>(), It.IsAny<object>()), Times.Never);
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(It.IsAny<HubEvent>(), It.IsAny<object>()), Times.Never);
     }
 
     [NativeFact]
@@ -206,7 +206,7 @@ public class AlertSupersessionCheckTests
             It.IsAny<AlertPayload>(), It.IsAny<CancellationToken>()), Times.Once);
         _repository.Verify(r => r.SettleTransitionAsync(
             alert.ExcursionId, ExcursionTransitionType.ExcursionOpened, Now, It.IsAny<CancellationToken>()), Times.Once);
-        _broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_released", It.IsAny<object>()), Times.Once);
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(HubEvent.AlertReleased, It.IsAny<object>()), Times.Once);
     }
 
     [NativeTheory]
@@ -286,7 +286,7 @@ public class AlertSupersessionCheckTests
 
         _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, Now, null, null, It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
         VerifyNoSend();
-        _broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_released", It.IsAny<object>()), Times.Once);
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(HubEvent.AlertReleased, It.IsAny<object>()), Times.Once);
     }
 
     [NativeFact]
@@ -330,7 +330,7 @@ public class AlertSupersessionCheckTests
 
         _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, Now, null, null, It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
         VerifyNoSend();
-        _broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_released", It.IsAny<object>()), Times.Once);
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(HubEvent.AlertReleased, It.IsAny<object>()), Times.Once);
     }
 
     [NativeFact]

@@ -162,6 +162,15 @@ public class StateSpanRepository : IStateSpanRepository
     internal static RecordsChanged ChangeOfReopened(IReadOnlyList<StateSpanEntity> reopened) =>
         ChangeOf(WriteOrigin.Live, neighbours: reopened);
 
+    /// <summary>
+    /// The change that tells clients of the stored spans a link pass outside a write moved: those of
+    /// <paramref name="moves"/> reads now hide, and the ones they show in their place.
+    /// </summary>
+    internal static async Task<RecordsChanged> ChangeOfLinkedAsync(NocturneDbContext db, CopyMoves moves, CancellationToken ct) =>
+        ChangeOf(
+            WriteOrigin.Live, moves: moves with { Joined = [] },
+            beside: await StoredAsync(db, moves.Hidden.Union(moves.Promoted).Union(moves.Joined), ct));
+
     /// <summary>The span <paramref name="row"/> is before an edit moves it to <paramref name="category"/>, or none when it stays.</summary>
     private static IReadOnlyList<StateSpan> VacatedBy(StateSpanEntity row, StateSpanCategory category) =>
         row.Category == category.ToString() ? [] : [StateSpanMapper.ToDomainModel(row)];

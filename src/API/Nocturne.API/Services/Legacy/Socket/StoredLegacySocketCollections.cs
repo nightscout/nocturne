@@ -126,7 +126,7 @@ public sealed class ActivitySocketCollection(IActivityService activities, IActiv
 
     protected override async Task<IReadOnlyList<Activity>> CreateAsync(
         Activity record, CancellationToken cancellationToken) =>
-        [.. await activities.CreateActivitiesAsync([record], WriteOrigin.Live, cancellationToken)];
+        Stored(await activities.CreateActivitiesAsync([record], WriteOrigin.Live, cancellationToken));
 
     protected override Task<bool> UpdateAsync(string id, Activity record, CancellationToken cancellationToken) =>
         Accepted(activities.UpdateActivityAsync(id, record, WriteOrigin.Live, cancellationToken));

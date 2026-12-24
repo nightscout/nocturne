@@ -359,7 +359,7 @@ public class TreatmentDecomposerSitePlacementTests : IDisposable
 
     [Fact]
     public void A_device_event_with_no_site_keeps_its_upstream_fingerprint() =>
-        TreatmentDecomposer.UpstreamFingerprint(Fingerprinted())
+        KeptFieldsFingerprint.Without(TreatmentDecomposer.UpstreamFingerprint(Fingerprinted()))
             .Should().Be("f807bc29dd09426aade245f10c3e674cbabace79243e517f04a7d69178453d76");
 
     [Theory]
