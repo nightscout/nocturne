@@ -161,18 +161,8 @@ public class TwiistConnectorService
             return;
         }
 
-        var sensorGlucose = _glucoseMapper.MapGlucoseRecords(
-            glucoseRecords, status.Summary?.LastGlucoseTrend).ToList();
-
-        // Apply trend to the most recent reading if available
-        if (sensorGlucose.Count > 0 && status.Summary?.LastGlucoseTrend != null)
-        {
-            var latest = sensorGlucose[^1];
-            latest.Direction = TwiistGlucoseMapper.ParseTrend(status.Summary.LastGlucoseTrend);
-        }
-
         await PublishRecordTypeAsync(result, activeTypes,
-            sensorGlucose, config, cancellationToken);
+            _glucoseMapper.MapGlucoseRecords(glucoseRecords, status.Summary).ToList(), config, cancellationToken);
     }
 
     private async Task SyncBolusesAsync(
