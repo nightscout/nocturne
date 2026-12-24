@@ -3,9 +3,9 @@ using System.Collections.Concurrent;
 namespace Nocturne.Connectors.Nightscout.Services;
 
 /// <summary>
-///     Treatments a Nightscout connector looked up by id, per source, with when each may be looked up
+///     Records a Nightscout connector looked up by id, per source, with when each may be looked up
 ///     again: one a lookup found although the read missed it, an open span read again, one no
-///     lookup could confirm gone, or one of many missing that was not found as moved. A treatment the read
+///     lookup could confirm gone, or one of many missing that was not found as moved. A record the read
 ///     keeps missing then costs one lookup a period, not one a sync. A singleton, because the connector is
 ///     resolved afresh for every sync.
 /// </summary>
@@ -17,18 +17,20 @@ public sealed class NightscoutLookups
 {
     private readonly ConcurrentDictionary<NightscoutLookupSource, ConcurrentDictionary<string, DateTime>> _bySource = new();
 
-    public bool LookedUpRecently(NightscoutLookupSource source, string id, DateTime now)
+    public bool LookedUpRecently(NightscoutLookupSource source, string id, DateTime now) =>
+        _bySource.TryGetValue(source, out var lookedUp) && lookedUp.TryGetValue(id, out var until) && now <= until;
+
+    /// <summary>Drops what <paramref name="source"/> may look up again, once a sync: a lost source leaves thousands.</summary>
+    public void Prune(NightscoutLookupSource source, DateTime now)
     {
         if (!_bySource.TryGetValue(source, out var lookedUp))
-            return false;
+            return;
 
         foreach (var entry in lookedUp)
         {
             if (now > entry.Value)
                 lookedUp.TryRemove(entry);
         }
-
-        return lookedUp.ContainsKey(id);
     }
 
     public void Remember(NightscoutLookupSource source, string id, DateTime until) =>

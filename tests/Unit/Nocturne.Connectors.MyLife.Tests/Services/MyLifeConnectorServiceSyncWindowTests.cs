@@ -472,7 +472,7 @@ public class MyLifeConnectorServiceSyncWindowTests
     [Theory]
     [InlineData(22, "202603", TempBasalOrigin.Manual)]
     [InlineData(26, "202604", TempBasalOrigin.Scheduled)]
-    public async Task ScheduledRun_OnTheFirstDayOfAMonth_KnowsAProgramOfTheMonthBefore_AndStoresNothingOfIt(
+    public async Task ScheduledRun_OnTheFirstDayOfAMonth_KnowsAProgramOfTheMonthBefore_AndStoresNoDoseOrRateOfIt(
         int hours, string firstMonth, TempBasalOrigin expected)
     {
         var monthStart = new DateTime(2026, 4, 1, 0, 0, 0, DateTimeKind.Utc);

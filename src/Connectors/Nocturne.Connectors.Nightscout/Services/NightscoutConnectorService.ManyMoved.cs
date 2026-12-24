@@ -7,8 +7,9 @@ namespace Nocturne.Connectors.Nightscout.Services;
 public partial class NightscoutConnectorServiceBase<TConfig>
 {
     /// <summary>
-    ///     The most values a find lists. Nightscout's query parser (<c>qs</c>, <c>arrayLimit</c>) keeps 20 values as a
-    ///     list on every release and makes an object of a longer one, which <c>[$in]</c> refuses.
+    ///     The most values a find lists. Up to 15.0.8 Nightscout's query parser (<c>qs</c>, <c>arrayLimit</c>) makes an
+    ///     object of a longer list, which <c>[$in]</c> refuses: the find fails and can end the server's process. Checked
+    ///     on the images of 15.0.6 and 15.0.8.
     /// </summary>
     private const int ValuesPerList = 20;
 
@@ -30,8 +31,10 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     ///     An id not found proves nothing here. It is not asked for again before <see cref="LookUpAgainAfter"/>, so the
     ///     next sync goes on with the others, but it is remembered under keys of its own and still counts as missing:
     ///     otherwise each search would bring a source that lost its data closer to the limit under which rows are
-    ///     deleted. A failure ends the search and keeps what was found before it. One that ran out of time also stops
-    ///     the search of this collection for <see cref="FullReconcileEvery"/>.
+    ///     deleted. The ones found do leave the count, so a later sync can look the few that are left up and delete
+    ///     those it confirms gone. A failure ends the lists or the finds one by one, keeps what was found before it, and
+    ///     puts the ids asked for off for <see cref="FullReconcileEvery"/>, so that a find the source always refuses
+    ///     does not block the ids behind it. One that ran out of time also stops the search of this collection that long.
     /// </remarks>
     /// <param name="gone">The delete pass, whose <see cref="GoneUpstream.Found"/> takes the documents found.</param>
     /// <param name="missing">Each id the read did not return, with its stored time.</param>
@@ -44,58 +47,61 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         if (LookedUpRecently(MovesCutOff(gone.Collection), now))
             return;
 
-        try
+        var lists = Due(AskedInList).Chunk(ValuesPerList).Take(ListsPerSync).ToList();
+        await SearchAsync(lists, AskedInList, async (asked, limited) =>
         {
-            await FindMovedWithinAsync(async limited =>
-            {
-                foreach (var asked in Due(AskedInList).Chunk(ValuesPerList).Take(ListsPerSync))
-                {
-                    string[] objectIds = [.. asked.Where(MongoObjectId.IsObjectIdAnyCase)];
-                    if (objectIds.Length > 0)
-                        await FindAsync(objectIds, FindIn("_id", objectIds), limited);
+            string[] objectIds = [.. asked.Where(MongoObjectId.IsObjectIdAnyCase)];
+            if (objectIds.Length > 0)
+                await FindAsync(objectIds, FindIn("_id", objectIds), limited);
 
-                    string[] left = [.. asked.Where(id => !held.Contains(id))];
-                    if (left.Length > 0)
-                        await FindAsync(left, FindStringIds(left.SelectMany(LegacyIdCase.UpstreamForms)), limited);
+            string[] left = [.. asked.Where(id => !held.Contains(id))];
+            if (left.Length > 0)
+                await FindAsync(left, FindStringIds(left.SelectMany(LegacyIdCase.UpstreamForms)), limited);
+        });
+        if (LookedUpRecently(MovesCutOff(gone.Collection), now))
+            return;
 
-                    NotFound(asked, AskedInList);
-                }
+        var alone = Due(AskedAlone)
+            .Where(id => MongoObjectId.IsObjectIdAnyCase(id) && LookedUpRecently(AskedInList(id), now))
+            .Take(SingleFindsPerSync).Chunk(1).ToList();
+        await SearchAsync(alone, AskedAlone, (asked, limited) => FindAsync(asked, FindAny("_id", asked), limited));
 
-                return true;
-            }, cancellationToken);
+        if (lists.Count + alone.Count > 0)
+            _logger.LogInformation(
+                "[{ConnectorSource}] Found {Found} of {Missing} missing {Collection} at the source by id",
+                ConnectorSource, held.Count, missing.Count, gone.Collection);
 
-            string[] alone =
-            [
-                .. Due(AskedAlone)
-                    .Where(id => MongoObjectId.IsObjectIdAnyCase(id) && LookedUpRecently(AskedInList(id), now))
-                    .Take(SingleFindsPerSync),
-            ];
-            if (alone.Length > 0)
+        async Task SearchAsync(
+            List<string[]> groups, Func<string, string> askedAs, Func<string[], CancellationToken, Task> findAsync)
+        {
+            if (groups.Count == 0)
+                return;
+
+            string[] asking = [];
+            try
             {
                 await FindMovedWithinAsync(async limited =>
                 {
-                    foreach (var id in alone)
+                    foreach (var group in groups)
                     {
-                        await FindAsync([id], FindAny("_id", [id]), limited);
-                        NotFound([id], AskedAlone);
+                        asking = group;
+                        await findAsync(group, limited);
+                        NotFound(group, askedAs, LookUpAgainAfter);
                     }
 
                     return true;
                 }, cancellationToken);
             }
+            catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
+            {
+                NotFound(asking, askedAs, FullReconcileEvery);
+                if (ex is FindsCutOffException)
+                    _lookups.Remember(LookupSource, MovesCutOff(gone.Collection), now + FullReconcileEvery);
+                _logger.LogWarning(ex,
+                    "[{ConnectorSource}] Looking for moved {Collection} by id failed; looking for the rest in a later sync",
+                    ConnectorSource, gone.Collection);
+            }
         }
-        catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
-        {
-            if (ex is FindsCutOffException)
-                _lookups.Remember(LookupSource, MovesCutOff(gone.Collection), now + FullReconcileEvery);
-            _logger.LogWarning(ex,
-                "[{ConnectorSource}] Looking for moved {Collection} by id failed; looking for the rest in a later sync",
-                ConnectorSource, gone.Collection);
-        }
-
-        _logger.LogInformation(
-            "[{ConnectorSource}] Found {Found} of {Missing} missing {Collection} at the source by id",
-            ConnectorSource, held.Count, missing.Count, gone.Collection);
 
         string[] Due(Func<string, string> askedAs) =>
         [
@@ -114,11 +120,11 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             held.UnionWith(asked.Where(id => documents.Any(document => Names(document, id))));
         }
 
-        void NotFound(string[] asked, Func<string, string> askedAs)
+        void NotFound(string[] asked, Func<string, string> askedAs, TimeSpan again)
         {
             foreach (var id in asked.Where(id => !held.Contains(id)))
             {
-                _lookups.Remember(LookupSource, askedAs(id), now + LookUpAgainAfter);
+                _lookups.Remember(LookupSource, askedAs(id), now + again);
                 _lookups.Remember(LookupSource, Before(askedAs(id)), now + WideningLimit);
             }
         }

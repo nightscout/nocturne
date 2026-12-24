@@ -409,11 +409,33 @@ public class NightscoutMovedEntryTests
         harness.Upstream.FailsWithBadGateway = q => q.Contains(moved[^1], StringComparison.Ordinal);
 
         (await harness.SyncAsync()).Success.Should().BeTrue();
-        harness.Upstream.IdReads.Should().HaveCount(2, "each find is tried once, and a failure ends the search");
-        harness.Republished.Should().BeEquivalentTo(moved[..20]);
+        harness.Upstream.IdReads.Should().HaveCount(12, "each find is tried once, and ten of the failed list are asked for alone");
+        harness.Republished.Should().BeEquivalentTo(moved[..30]);
 
         harness.Upstream.FailsWithBadGateway = null;
         await harness.SyncAsync();
+        harness.Republished.Should().BeEquivalentTo(moved);
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    /// <summary>A source that always refuses one list, or every pattern, still has its other moved records followed.</summary>
+    [Theory]
+    [InlineData("15.0.8", "[$in]", 1)]
+    [InlineData("15.0.6", "[$regex]", 4)]
+    public async Task A_find_that_always_fails_does_not_block_the_records_behind_it(string version, string refused, int syncs)
+    {
+        var (harness, moved) = WithManyMoved("sgv", version);
+        harness.Upstream.FailsWithBadGateway = q => q.Contains(refused, StringComparison.Ordinal)
+            && (version == "15.0.6" || q.Contains(moved[0], StringComparison.Ordinal));
+
+        for (var sync = 0; sync < syncs; sync++)
+            await harness.SyncAsync();
+        if (version == "15.0.8")
+        {
+            harness.Republished.Should().BeEquivalentTo(moved[..10], "the refused list is asked for one by one");
+            await harness.SyncAsync();
+        }
+
         harness.Republished.Should().BeEquivalentTo(moved);
         harness.Deleted.Should().BeEmpty();
     }

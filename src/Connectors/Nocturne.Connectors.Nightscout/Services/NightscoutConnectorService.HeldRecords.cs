@@ -126,12 +126,11 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             FindAny("_id", [objectId]),
             FindStringIds(LegacyIdCase.UpstreamForms(id).Append(objectId)),
             FindAny("id", LegacyIdCase.UpstreamForms(id)),
-            FindAny("identifier",
-            [
-                .. LegacyIdCase.UpstreamForms(id).Append(objectId)
-                    .Concat(record.OtherIds.SelectMany(other => LegacyIdCase.UpstreamForms(other).Append(MongoObjectId.Coerce(other)!)))
-                    .Distinct(StringComparer.Ordinal),
-            ]),
+            .. LegacyIdCase.UpstreamForms(id).Append(objectId)
+                .Concat(record.OtherIds.SelectMany(other => LegacyIdCase.UpstreamForms(other).Append(MongoObjectId.Coerce(other)!)))
+                .Distinct(StringComparer.Ordinal)
+                .Chunk(ValuesPerList)
+                .Select(values => FindAny("identifier", values)),
         ];
         try
         {

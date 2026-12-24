@@ -207,6 +207,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         _unreadable.Clear();
         _unreadDoses.Clear();
         _movedFinds = new FindAllowance();
+        _lookups.Prune(LookupSource, Clock.GetUtcNow().UtcDateTime);
 
         var activeTypes = ResolveActiveTypes(request, config);
 

@@ -94,6 +94,23 @@ public class NightscoutMealCarbsTests
         harness.Answers.Should().Equal(true);
     }
 
+    /// <summary>A meal of many boluses has more ids than one list may hold.</summary>
+    [Fact]
+    public async Task Carbs_that_can_be_in_many_documents_are_found_by_the_last_of_their_ids()
+    {
+        string[] sentAs = [.. Enumerable.Range(0, 12).Select(i => $"0198c2a4-9999-7c2d-9e55-6a1b2c3d4e{i:x2}")];
+        var harness = new Harness { OtherIds = sentAs };
+        harness.Upstream.Add("65f1a2b3c4d5e6f7a8b9c0ee", MealAt.AddDays(-5), d =>
+        {
+            Carbs(d);
+            d["identifier"] = sentAs[^1];
+        });
+
+        await harness.SyncAsync();
+
+        harness.Answers.Should().Equal(true);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
