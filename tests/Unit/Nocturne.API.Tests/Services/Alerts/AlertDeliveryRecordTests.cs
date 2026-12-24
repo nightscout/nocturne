@@ -1,0 +1,212 @@
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Hubs;
+using Nocturne.API.Services.Alerts;
+using Nocturne.API.Services.Alerts.Providers;
+using Nocturne.API.Services.Realtime;
+using Nocturne.API.Tests.Services.Alerts.Webhooks;
+using Nocturne.Core.Contracts.Notifications;
+using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.ClientDevices;
+using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
+
+namespace Nocturne.API.Tests.Services.Alerts;
+
+/// <summary>
+/// The save of what became of a send fails after the provider took the alert, or refused it: the row
+/// never says that an alert which went out failed, nothing is sent twice, and the next channel still goes.
+/// </summary>
+[Trait("Category", "Unit")]
+public sealed class AlertDeliveryRecordTests
+{
+    private static readonly Guid Tenant = Guid.CreateVersion7();
+    private static readonly Guid Member = Guid.CreateVersion7();
+    private const string Instance = "ha-instance";
+
+    /// <summary>Fails the first saves of an outcome on the rows of <see cref="Type"/>.</summary>
+    private sealed class FailingOutcomes : SaveChangesInterceptor
+    {
+        public ChannelType Type { get; set; }
+
+        public int Left { get; set; }
+
+        public Action? OnFailure { get; set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Left > 0 && eventData.Context!.ChangeTracker.Entries<AlertDeliveryEntity>()
+                    .Any(e => e.State == EntityState.Modified && e.Entity.ChannelType == Type))
+            {
+                Left--;
+                OnFailure?.Invoke();
+                throw new NpgsqlException("The connection was closed");
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    private readonly FailingOutcomes _failing = new();
+    private readonly IDbContextFactory<NocturneDbContext> _factory;
+    private readonly WebhookTestHarness.CapturingWebhookHandler _webhook = new();
+    private readonly Mock<IInAppNotificationService> _inApp = new();
+    private readonly Mock<ISignalRBroadcastService> _broadcast = new();
+    private readonly Mock<IClientProxy> _homeAssistant = new();
+
+    public AlertDeliveryRecordTests()
+    {
+        _factory = TestDbContextFactory.ForOptions(
+            new DbContextOptionsBuilder<NocturneDbContext>()
+                .UseInMemoryDatabase($"delivery_record_{Guid.NewGuid()}")
+                .AddInterceptors(_failing)
+                .Options,
+            Tenant);
+    }
+
+    private static AlertRuleChannelSnapshot Channel(ChannelType type, int order = 0) => new(
+        Guid.NewGuid(), Guid.NewGuid(), type, type switch
+        {
+            ChannelType.InApp => Member.ToString(),
+            ChannelType.Webhook => WebhookTestHarness.Url,
+            ChannelType.HomeAssistant => Instance,
+            _ => DeviceKinds.Companion,
+        }, null, order);
+
+    private AlertDeliveryService Service()
+    {
+        var clients = new Mock<IHubClients>();
+        clients.Setup(c => c.Group(It.IsAny<string>())).Returns(_homeAssistant.Object);
+        var hub = new Mock<IHubContext<HomeAssistantHub>>();
+        hub.SetupGet(h => h.Clients).Returns(clients.Object);
+        var connections = new HomeAssistantConnections();
+        connections.Add(Tenant, Instance, "connection-1");
+
+        return DeliveryServices.Build(
+            _factory.AsNocturneFactory(),
+            SettableTenantAccessor.Resolved(Tenant),
+            providers: new ServiceCollection()
+                .AddSingleton(typeof(ILogger<>), typeof(NullLogger<>))
+                .AddSingleton(_inApp.Object)
+                .AddSingleton<InAppProvider>()
+                .AddSingleton(new WebhookProvider(
+                    WebhookTestHarness.Sender(_webhook), WebhookTestHarness.Encryption(), NullLogger<WebhookProvider>.Instance))
+                .AddSingleton(new HomeAssistantProvider(hub.Object, connections, NullLogger<HomeAssistantProvider>.Instance))
+                .AddSingleton(new DeviceActionProvider(
+                    _broadcast.Object, new MemoryCache(new MemoryCacheOptions()),
+                    NullLogger<DeviceActionProvider>.Instance, TimeProvider.System))
+                .BuildServiceProvider(),
+            broadcast: _broadcast.Object);
+    }
+
+    private int Sends(ChannelType type) => type switch
+    {
+        ChannelType.InApp => _inApp.Invocations.Count,
+        ChannelType.Webhook => _webhook.Requests,
+        ChannelType.HomeAssistant => _homeAssistant.Invocations.Count,
+        _ => _broadcast.Invocations.Count(i => i.Method.Name == nameof(ISignalRBroadcastService.BroadcastDeviceActionAsync)),
+    };
+
+    private async Task<Dictionary<ChannelType, AlertDeliveryEntity>> DispatchAsync(
+        AlertRuleChannelSnapshot[] channels, CancellationToken ct = default)
+    {
+        var excursion = new AlertExcursionEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = Tenant, AlertRuleId = Guid.NewGuid(), StartedAt = DateTime.UtcNow,
+        };
+        var instance = new AlertInstanceEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = Tenant, AlertExcursionId = excursion.Id, TriggeredAt = DateTime.UtcNow,
+        };
+        await using (var seed = await _factory.CreateDbContextAsync(CancellationToken.None))
+        {
+            seed.Subjects.Add(new SubjectEntity { Id = Member, Name = "Member" });
+            seed.TenantMembers.Add(new TenantMemberEntity
+            {
+                Id = Guid.NewGuid(), TenantId = Tenant, SubjectId = Member, DirectPermissions = ["*"],
+            });
+            seed.AlertExcursions.Add(excursion);
+            seed.AlertInstances.Add(instance);
+            await seed.SaveChangesAsync(CancellationToken.None);
+        }
+
+        await Service().DispatchAsync(instance.Id, channels, new AlertPayload
+        {
+            AlertType = AlertConditionType.Threshold,
+            RuleName = "Urgent low",
+            Severity = AlertRuleSeverity.Critical,
+            TenantId = Tenant,
+            GlucoseValue = 52,
+            Trend = null,
+            TrendRate = null,
+            ReadingTimestamp = DateTime.UtcNow,
+            SubjectName = "Synthetic",
+            ExcursionId = excursion.Id,
+            InstanceId = instance.Id,
+            ActiveExcursionCount = 1,
+        }, ct);
+
+        await using var db = await _factory.CreateDbContextAsync(CancellationToken.None);
+        return await db.AlertDeliveries.IgnoreQueryFilters().ToDictionaryAsync(d => d.ChannelType, CancellationToken.None);
+    }
+
+    public static TheoryData<ChannelType> Channels =>
+        [ChannelType.InApp, ChannelType.Webhook, ChannelType.HomeAssistant, ChannelType.DeviceAction];
+
+    [Theory]
+    [MemberData(nameof(Channels))]
+    public async Task An_alert_that_was_sent_is_recorded_delivered_when_its_first_save_fails(ChannelType type)
+    {
+        (_failing.Type, _failing.Left) = (type, 1);
+
+        var row = (await DispatchAsync([Channel(type)]))[type];
+
+        (row.Status, row.LastError).Should().Be(("delivered", null));
+        Sends(type).Should().Be(1);
+        _failing.Left.Should().Be(0);
+    }
+
+    [Theory]
+    [MemberData(nameof(Channels))]
+    public async Task An_alert_that_was_sent_and_cannot_be_recorded_is_not_failed_and_the_next_channel_still_goes(ChannelType type)
+    {
+        (_failing.Type, _failing.Left) = (type, int.MaxValue);
+        var next = type == ChannelType.Webhook ? ChannelType.InApp : ChannelType.Webhook;
+
+        var rows = await DispatchAsync([Channel(type), Channel(next, order: 1)]);
+
+        (rows[type].Status, rows[type].LastError).Should().Be(("pending", null));
+        Sends(type).Should().Be(1);
+        rows[next].Status.Should().Be("delivered");
+    }
+
+    [Fact]
+    public async Task An_alert_that_was_sent_is_recorded_when_its_caller_stops()
+    {
+        using var stop = new CancellationTokenSource();
+        (_failing.Type, _failing.Left, _failing.OnFailure) = (ChannelType.Webhook, 1, stop.Cancel);
+
+        var rows = await DispatchAsync([Channel(ChannelType.Webhook)], stop.Token);
+
+        rows[ChannelType.Webhook].Status.Should().Be("delivered");
+    }
+
+    [Fact]
+    public async Task An_alert_that_was_not_sent_keeps_its_own_reason_when_its_first_save_fails()
+    {
+        (_failing.Type, _failing.Left) = (ChannelType.HomeAssistant, 1);
+        var gone = Channel(ChannelType.HomeAssistant) with { Destination = "another-instance" };
+
+        var row = (await DispatchAsync([gone]))[ChannelType.HomeAssistant];
+
+        (row.Status, row.LastError).Should().Be(("failed", HomeAssistantProvider.NotConnected));
+    }
+}
