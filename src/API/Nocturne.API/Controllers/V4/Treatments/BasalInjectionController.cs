@@ -143,12 +143,18 @@ public class BasalInjectionController(
             // item's timestamp, so a per-insulin cache would skip it.
             if (await ApplyInsulinContextAsync(
                     models[i], requests[i].PatientInsulinId, requests[i].Timestamp,
-                    stored.GetValueOrDefault(models[i]), ct) is { } insulinProblem)
+                    stored.GetValueOrDefault(models[i]), ct) is { } insulinProblem
+                && !await WillBeSkippedAsync(requests[i], ct))
                 return insulinProblem;
         }
 
         return null;
     }
+
+    /// <summary>Whether the write leaves the item out, because a record the owner deleted holds its key.</summary>
+    private async Task<bool> WillBeSkippedAsync(CreateBasalInjectionRequest request, CancellationToken ct) =>
+        !string.IsNullOrEmpty(request.DataSource) && !string.IsNullOrEmpty(request.SyncIdentifier)
+        && await Repository.IsRecreationBlockedAsync(request.DataSource, request.SyncIdentifier, ct);
 
     /// <summary>
     /// Delete a basal injection by its external sync identifier (dataSource + syncIdentifier pair).

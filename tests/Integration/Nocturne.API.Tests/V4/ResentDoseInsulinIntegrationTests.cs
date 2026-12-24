@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
@@ -33,23 +34,12 @@ public class ResentDoseInsulinIntegrationTests(ApiIntegrationTestFixture fixture
     [InlineData(Injections, "repeat", false)]
     public async Task A_dose_sent_again_keeps_its_stored_action_time(string route, string way, bool deleted)
     {
-        JsonObject Insulin(double dia) => new()
-        {
-            ["name"] = "Test insulin",
-            ["insulinCategory"] = "LongActing",
-            ["role"] = "Both",
-            ["dia"] = dia,
-            ["peak"] = 55,
-            ["curve"] = "rapid-acting",
-            ["concentration"] = 100,
-        };
-        var insulin = await ReadAsync(await AuthenticatedClient.PostAsJsonAsync(Insulins, Insulin(5)));
-        var insulinId = insulin["id"]!.GetValue<Guid>();
+        var insulinId = await CreateInsulinAsync(5);
         var dose = new JsonObject
         {
             ["timestamp"] = DateTime.UtcNow.AddHours(-2),
             ["patientInsulinId"] = insulinId,
-            [route == Boluses ? "insulin" : "units"] = 4.0,
+            [AmountOf(route)] = 4.0,
         };
         if (way == "repeat")
         {
@@ -66,20 +56,86 @@ public class ResentDoseInsulinIntegrationTests(ApiIntegrationTestFixture fixture
         (deleted
             ? await AuthenticatedClient.DeleteAsync($"{Insulins}/{insulinId}")
             : await AuthenticatedClient.PutAsJsonAsync($"{Insulins}/{insulinId}", Insulin(3))).EnsureSuccessStatusCode();
-        dose[route == Boluses ? "insulin" : "units"] = 6.0;
+        dose[AmountOf(route)] = 6.0;
         if (way == "repeat")
             dose["isRepeat"] = true;
         var again = await SendAsync(route, way, dose);
 
         again["id"]!.GetValue<Guid>().Should().Be(stored["id"]!.GetValue<Guid>());
         var read = await ReadAsync(await AuthenticatedClient.GetAsync($"{route}/{stored["id"]}"));
-        read[route == Boluses ? "insulin" : "units"]!.GetValue<double>().Should().Be(6);
+        read[AmountOf(route)]!.GetValue<double>().Should().Be(6);
         read["insulinContext"]?["dia"]?.GetValue<double>().Should().Be(5);
         read["insulinContext"].Should().NotBeNull();
     }
 
+    [Theory]
+    [InlineData(Boluses)]
+    [InlineData(Injections)]
+    public async Task Each_dose_of_a_bulk_keeps_its_own_action_time(string route)
+    {
+        var (first, second, third) = (await CreateInsulinAsync(5), await CreateInsulinAsync(7), await CreateInsulinAsync(9));
+        JsonObject[] sent = [Dose(route, 1, null), Dose(route, 2, first), Dose(route, 3, second)];
+        await BulkAsync(route, sent);
+        await DeleteAsync($"{Insulins}/{first}");
+        await DeleteAsync($"{Insulins}/{second}");
+
+        await BulkAsync(route, [.. sent.Select(d => (JsonObject)d.DeepClone()), Dose(route, 4, third)]);
+
+        var stored = await ReadAsync(await AuthenticatedClient.GetAsync(route));
+        stored["data"]!.AsArray()
+            .ToDictionary(d => d![AmountOf(route)]!.GetValue<double>(), d => d!["insulinContext"]?["dia"]?.GetValue<double>())
+            .Should().BeEquivalentTo(new Dictionary<double, double?> { [1] = null, [2] = 5, [3] = 7, [4] = 9 });
+    }
+
+    [Fact]
+    public async Task A_deleted_injection_of_a_deleted_insulin_does_not_refuse_the_bulk_it_is_sent_again_in()
+    {
+        var insulin = await CreateInsulinAsync(5);
+        var deleted = Dose(Injections, 2, insulin);
+        var stored = (await BulkAsync(Injections, [deleted])).Single()!;
+        await DeleteAsync($"{Injections}/{stored["id"]}");
+        await DeleteAsync($"{Insulins}/{insulin}");
+
+        var written = await BulkAsync(Injections, [(JsonObject)deleted.DeepClone(), Dose(Injections, 3, null)]);
+
+        written.Should().ContainSingle().Which!["units"]!.GetValue<double>().Should().Be(3);
+        var unknown = await AuthenticatedClient.PostAsJsonAsync($"{Injections}/bulk", new[] { Dose(Injections, 4, insulin) });
+        unknown.StatusCode.Should().Be(HttpStatusCode.BadRequest, "a new injection still has to name an insulin that is there");
+    }
+
+    private static string AmountOf(string route) => route == Boluses ? "insulin" : "units";
+
+    /// <summary>A dose with its own time and sync key.</summary>
+    private static JsonObject Dose(string route, int amount, Guid? insulin) => new()
+    {
+        ["timestamp"] = DateTime.UtcNow.AddHours(-amount),
+        ["dataSource"] = "test-app",
+        ["syncIdentifier"] = $"sync-{Guid.NewGuid():N}",
+        ["patientInsulinId"] = insulin,
+        [AmountOf(route)] = (double)amount,
+    };
+
+    private static JsonObject Insulin(double dia) => new()
+    {
+        ["name"] = $"Test insulin {dia}",
+        ["insulinCategory"] = "LongActing",
+        ["role"] = "Both",
+        ["dia"] = dia,
+        ["peak"] = 55,
+        ["curve"] = "rapid-acting",
+        ["concentration"] = 100,
+    };
+
+    private async Task<Guid> CreateInsulinAsync(double dia) =>
+        (await ReadAsync(await AuthenticatedClient.PostAsJsonAsync(Insulins, Insulin(dia))))["id"]!.GetValue<Guid>();
+
+    private async Task DeleteAsync(string path) => (await AuthenticatedClient.DeleteAsync(path)).EnsureSuccessStatusCode();
+
+    private async Task<JsonArray> BulkAsync(string route, JsonObject[] doses) =>
+        (await ReadAsync(await AuthenticatedClient.PostAsJsonAsync($"{route}/bulk", doses))).AsArray();
+
     private async Task<JsonNode> SendAsync(string route, string way, JsonObject dose) => way == "bulk"
-        ? (await ReadAsync(await AuthenticatedClient.PostAsJsonAsync($"{route}/bulk", new[] { dose }))).AsArray().Single()!
+        ? (await BulkAsync(route, [dose])).Single()!
         : await ReadAsync(await AuthenticatedClient.PostAsJsonAsync(route, dose));
 
     private static async Task<JsonNode> ReadAsync(HttpResponseMessage response)
