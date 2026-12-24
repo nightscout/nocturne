@@ -25,9 +25,6 @@ public class CareLinkTimezoneResolverTests
     [InlineData("Australian Central Standard Time", "2026-01-15T00:00:00Z", 9.5, "Australia/Darwin")]
     [InlineData("Australian Central Standard Time", "2026-01-15T00:00:00Z", 10.5, "Australia/Adelaide")]
     [InlineData("Australian Central Standard Time", "2026-07-15T00:00:00Z", 9.5, "Australia/Adelaide")]
-    [InlineData("Mountain Standard Time", "2026-07-15T00:00:00Z", -7.0, "America/Phoenix")]
-    [InlineData("Mountain Standard Time", "2026-07-15T00:00:00Z", -6.0, "America/Denver")]
-    [InlineData("Mountain Standard Time", "2026-01-15T00:00:00Z", -7.0, "America/Denver")]
     [InlineData("Australia/Sydney", "2026-01-15T00:00:00Z", 10.0, "Australia/Sydney")]
     public void ResolveIana_TellsZonesOfOneNameApart_ByThePumpOffsetInSummer(
         string name, string at, double? offsetHours, string expected) =>

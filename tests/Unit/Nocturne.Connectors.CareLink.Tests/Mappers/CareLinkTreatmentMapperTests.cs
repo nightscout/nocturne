@@ -517,17 +517,15 @@ public class CareLinkTreatmentMapperTests
     }
 
     [Theory]
-    [InlineData("FAST", true, "FAST", true)]
-    [InlineData("FAST", false, "FAST", false)]
-    [InlineData("FAST", true, "SQUARE", false)]
+    [InlineData("FAST", 0.3, "FAST", 2.0)]
+    [InlineData("FAST", null, "FAST", null)]
+    [InlineData("FAST", 0.0, "FAST", 0.0)]
+    [InlineData("FAST", 0.3, "SQUARE", null)]
     public void MapBoluses_KeepsTwoBolusesWithNoIdAtOneSecondApart(
-        string firstType, bool firstProgrammed, string secondType, bool secondProgrammed)
+        string firstType, double? firstProgrammed, string secondType, double? secondProgrammed)
     {
-        CareLinkMarker Marker(string type, bool programmed, double units) =>
-            BolusWithNoId(type, units, programmedFast: programmed ? units : null);
-
         CareLinkTreatmentMapper.MapBoluses(
-                Data(Marker(firstType, firstProgrammed, 0.3), Marker(secondType, secondProgrammed, 2)), NoOffset)
+                Data(BolusWithNoId(firstType, 0.3, firstProgrammed), BolusWithNoId(secondType, 2, secondProgrammed)), NoOffset)
             .Select(bolus => bolus.SyncIdentifier).Should().HaveCount(2).And.OnlyHaveUniqueItems();
     }
 

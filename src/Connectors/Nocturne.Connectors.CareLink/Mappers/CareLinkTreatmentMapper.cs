@@ -68,8 +68,7 @@ public static class CareLinkTreatmentMapper
 
             var mills = timestamp.Value.ToMills();
             var automatic = string.Equals(marker.ActivationType, Autocorrection, StringComparison.OrdinalIgnoreCase);
-            var idPart = marker.Id?.ToString() ?? FormattableString.Invariant(
-                $"{bolusType}:{(DeliveredAmountIdentifies(marker, bolusType) ? delivered : programmed)}");
+            var idPart = marker.Id?.ToString() ?? ContentKey(bolusType, programmed, delivered);
 
             results.Add(new Bolus
             {
@@ -231,16 +230,15 @@ public static class CareLinkTreatmentMapper
         _ => marker.ProgrammedFastAmount is not null,
     };
 
-    /// <summary>
-    /// Whether the key of a bolus with no id names it by its delivered amount rather than its programmed one.
-    /// </summary>
+    /// <summary>The part that names a bolus with no id in its key: its type and an amount.</summary>
     /// <remarks>
     /// Most INSULIN markers carry a stable pump event id. Without one the amount keeps two boluses of one
     /// instant apart, and the programmed amount is the one that holds still while the bolus runs. The pump
     /// runs one extended bolus at a time, so an extended bolus with no programmed amount needs none.
     /// </remarks>
-    private static bool DeliveredAmountIdentifies(CareLinkMarker marker, BolusType bolusType) =>
-        bolusType is BolusType.Normal && !ProgrammedAmountKnown(marker, bolusType);
+    private static string ContentKey(BolusType bolusType, double programmed, double delivered) =>
+        FormattableString.Invariant(
+            $"{bolusType}:{(bolusType is BolusType.Normal && programmed <= 0 ? delivered : programmed)}");
 
     private static BolusType MapBolusType(string? bolusType) => bolusType?.ToUpperInvariant() switch
     {

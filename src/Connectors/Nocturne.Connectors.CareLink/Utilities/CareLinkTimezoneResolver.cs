@@ -30,7 +30,6 @@ public static class CareLinkTimezoneResolver
     {
         ["Australian Central Standard Time"] = "Australia/Darwin",
         ["Australian Eastern Standard Time"] = "Australia/Brisbane",
-        ["Mountain Standard Time"] = "America/Phoenix",
     };
 
     /// <summary>
@@ -43,7 +42,8 @@ public static class CareLinkTimezoneResolver
     /// <remarks>
     /// Where a name covers a zone with summer time and one without, the pump's offset tells them apart while
     /// summer time is in force. For the rest of the year the two read the same, and the one with summer time,
-    /// where more people live, is returned.
+    /// where more people live, is returned. A pump whose clock was not moved to summer time reads as the zone
+    /// without it.
     /// </remarks>
     public static string? ResolveIana(string? clientTimeZoneName, double? pumpOffsetMs = null, long serverTimeMs = 0)
     {
