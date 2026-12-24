@@ -196,8 +196,7 @@ public class UnevaluableNoticePostgresTests(UnevaluableNoticePostgresTests.Datab
         var silenced = (await repository.RecordUnevaluableNoticeAsync(Snapshot(tenant, rule), OtherVersion, At, CancellationToken.None))!;
         await repository.MarkInstanceSuppressedAsync(silenced.InstanceId, "dnd:all", CancellationToken.None);
         await repository.SettleTransitionAsync(silenced.ExcursionId, ExcursionTransitionType.ExcursionOpened, At, CancellationToken.None);
-        (await repository.RecordUnevaluableNoticeAsync(Snapshot(tenant, rule), OtherVersion, At, CancellationToken.None))!.Dispatched
-            .Should().BeFalse("a notice that Do Not Disturb silenced is still owed to the person");
+        (await repository.RecordUnevaluableNoticeAsync(Snapshot(tenant, rule), OtherVersion, At, CancellationToken.None))!.Dispatched.Should().BeTrue();
 
         await using (var db = Context(tenant))
         {

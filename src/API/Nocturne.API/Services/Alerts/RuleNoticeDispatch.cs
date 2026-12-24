@@ -9,8 +9,8 @@ namespace Nocturne.API.Services.Alerts;
 /// <see cref="IHeldRuleNotice"/>) through the rule's own channels at its severity, behind the Do Not
 /// Disturb gate its excursions pass (<see cref="DndGatedDispatch"/>), runs the notice's resolution
 /// again when it ended during the dispatch (<see cref="IExcursionResolutionHandler.CloseAgainIfEndedAsync"/>),
-/// then settles the work its row owed. A notice that the gate silenced still owes its dispatch, so the next
-/// sweep tries it again. A dispatch run again sends what the notice's latest send
+/// then settles the work its row owed. A notice that the gate silenced is settled too, unless it
+/// is <c>owedWhileSilenced</c>: then each sweep tries it again until the scope ends. A dispatch run again sends what the notice's latest send
 /// still owes (<see cref="IAlertDeliveryService.DispatchAsync"/>).
 /// </summary>
 internal static class RuleNoticeDispatch
@@ -43,7 +43,8 @@ internal static class RuleNoticeDispatch
         ISensorContextEnricher contextEnricher,
         IExcursionResolutionHandler resolutionHandler,
         ILogger logger,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool owedWhileSilenced = false)
     {
         var inputs = await RuleSendInputs.ReadAsync(rule.Id, tenantId, repository, ruleRepository, ct);
 
@@ -53,7 +54,7 @@ internal static class RuleNoticeDispatch
             rule.Name, rule.Severity, rule.AllowThroughDnd, rule.ScopeClass, dnd.ActiveDndScopes, notice.InstanceId,
             inputs.Channels, payload(inputs.Tenant, inputs.ActiveExcursionCount), repository, deliveryService, logger, ct);
         await resolutionHandler.CloseAgainIfEndedAsync(notice.ExcursionId, tenantId, ct);
-        if (silencedBy is null && notice.OpenedOwedAt is { } owedAt)
+        if ((silencedBy is null || !owedWhileSilenced) && notice.OpenedOwedAt is { } owedAt)
             await repository.SettleTransitionAsync(notice.ExcursionId, ExcursionTransitionType.ExcursionOpened, owedAt, ct);
     }
 

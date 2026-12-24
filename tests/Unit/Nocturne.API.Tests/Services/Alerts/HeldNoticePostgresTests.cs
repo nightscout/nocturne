@@ -438,16 +438,18 @@ public class HeldNoticePostgresTests(HeldNoticePostgresTests.Database database)
             "an active state past the bound is one this engine never leaves while it holds");
     }
 
-    /// <summary>Records a standing notice for <paramref name="version"/> of the rule, sent unless <paramref name="muted"/>.</summary>
+    /// <summary>Records a standing notice for <paramref name="version"/> of the rule, sent, or silenced and still owed when <paramref name="muted"/>.</summary>
     private async Task ToldAsync(Guid tenant, Guid rule, string version, bool muted = false)
     {
         var repository = Instance(tenant);
         var notice = await repository.RecordUnevaluableNoticeAsync(
             Snapshot(tenant, rule), version, HeldSince, CancellationToken.None);
         if (muted)
+        {
             await repository.MarkInstanceSuppressedAsync(notice!.InstanceId, "dnd:all", CancellationToken.None);
-        else
-            await Delivering(tenant).Object.DispatchAsync(notice!.InstanceId, [], null!, CancellationToken.None);
+            return;
+        }
+        await Delivering(tenant).Object.DispatchAsync(notice!.InstanceId, [], null!, CancellationToken.None);
         await repository.SettleTransitionAsync(
             notice.ExcursionId, ExcursionTransitionType.ExcursionOpened, notice.OpenedOwedAt!.Value, CancellationToken.None);
     }
