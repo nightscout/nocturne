@@ -129,6 +129,8 @@ public interface ITempBasalRepository
     /// <param name="to">Inclusive end of the reconcile range.</param>
     /// <param name="keepLegacyIds">Legacy ids still reported by the source in this window; rows with
     /// these ids are kept, all other active rows of this source in range are soft-deleted.</param>
+    /// <param name="nameFrom">The start of the time in which clients are told of each row, however many are deleted.</param>
+    /// <param name="origin">Whether the reconcile is of a live sync.</param>
     /// <param name="ct">Stops the write.</param>
     /// <returns>Number of records soft-deleted.</returns>
     Task<int> SoftDeleteAbsentBySourceAndDateRangeAsync(
@@ -136,6 +138,8 @@ public interface ITempBasalRepository
         DateTime from,
         DateTime to,
         IReadOnlySet<string> keepLegacyIds,
+        DateTime nameFrom,
+        WriteOrigin origin,
         CancellationToken ct = default
     );
 

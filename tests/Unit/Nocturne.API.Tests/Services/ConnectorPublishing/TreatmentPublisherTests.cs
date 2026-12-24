@@ -826,7 +826,7 @@ public class TreatmentPublisherTests
         _mockTempBasalRepository
             .Setup(r => r.SoftDeleteAbsentBySourceAndDateRangeAsync(
                 It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
-                It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
+                It.IsAny<IReadOnlySet<string>>(), It.IsAny<DateTime>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .Callback(() =>
             {
                 authTypeDuringDelete = auditContext.AuthType;
@@ -855,7 +855,7 @@ public class TreatmentPublisherTests
         _mockTempBasalRepository.Verify(
             r => r.SoftDeleteAbsentBySourceAndDateRangeAsync(
                 "glooko-connector", It.IsAny<DateTime>(), It.IsAny<DateTime>(),
-                It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()),
+                It.IsAny<IReadOnlySet<string>>(), It.IsAny<DateTime>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -869,8 +869,8 @@ public class TreatmentPublisherTests
         _mockTempBasalRepository
             .Setup(r => r.SoftDeleteAbsentBySourceAndDateRangeAsync(
                 It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
-                It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
-            .Callback((string _, DateTime _, DateTime _, IReadOnlySet<string> keep, CancellationToken _) =>
+                It.IsAny<IReadOnlySet<string>>(), It.IsAny<DateTime>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((string _, DateTime _, DateTime _, IReadOnlySet<string> keep, DateTime _, WriteOrigin _, CancellationToken _) =>
                 keepLegacyIds = keep)
             .ReturnsAsync(0);
 
@@ -898,8 +898,8 @@ public class TreatmentPublisherTests
         _mockTempBasalRepository
             .Setup(r => r.SoftDeleteAbsentBySourceAndDateRangeAsync(
                 It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
-                It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
-            .Callback((string _, DateTime _, DateTime _, IReadOnlySet<string> keep, CancellationToken _) =>
+                It.IsAny<IReadOnlySet<string>>(), It.IsAny<DateTime>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((string _, DateTime _, DateTime _, IReadOnlySet<string> keep, DateTime _, WriteOrigin _, CancellationToken _) =>
                 keepLegacyIds = keep)
             .ReturnsAsync(0);
         var ts = new DateTime(2026, 5, 14, 12, 0, 0, DateTimeKind.Utc);
@@ -924,8 +924,8 @@ public class TreatmentPublisherTests
         _mockTempBasalRepository
             .Setup(r => r.SoftDeleteAbsentBySourceAndDateRangeAsync(
                 It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
-                It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
-            .Callback((string _, DateTime from, DateTime to, IReadOnlySet<string> _, CancellationToken _) =>
+                It.IsAny<IReadOnlySet<string>>(), It.IsAny<DateTime>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((string _, DateTime from, DateTime to, IReadOnlySet<string> _, DateTime _, WriteOrigin _, CancellationToken _) =>
             {
                 deleteFrom = from;
                 deleteTo = to;

@@ -57,6 +57,9 @@ internal abstract class ConnectorPublisherBase
     /// </summary>
     protected IDisposable PushSystemAudit() => new SyncWrite(SystemAuditScope.Push(_auditContext), _telling?.OfASync());
 
+    /// <summary>As <see cref="PushSystemAudit"/>, for a write whose service attributes it itself.</summary>
+    protected IDisposable? TellAsASync() => _telling?.OfASync();
+
     private sealed class SyncWrite(IDisposable audit, IDisposable? telling) : IDisposable
     {
         public void Dispose()

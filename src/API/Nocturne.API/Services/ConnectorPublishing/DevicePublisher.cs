@@ -158,6 +158,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         try
         {
             using var publish = UpstreamFingerprintScope.Open(fingerprints);
+            using var telling = TellAsASync();
             var written = await _deviceStatuses.CreateDeviceStatusesAsync(list, source, origin, cancellationToken);
 
             Logger.LogSkippedDeleted(nameof(DeviceStatus), written.SkippedDeleted);

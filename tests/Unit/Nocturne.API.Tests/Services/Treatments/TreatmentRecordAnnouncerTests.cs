@@ -324,6 +324,35 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
         _sent.Should().Equal(("delete", recent));
     }
 
+    /// <summary>More rows than one delete names, as when a source gives its temp basals other ids.</summary>
+    [Fact]
+    public async Task A_sync_that_replaces_its_temp_basals_leaves_clients_the_new_ones()
+    {
+        var first = Now.AddDays(-3);
+        List<TempBasal> Reported(string key) =>
+            [.. Enumerable.Range(0, 3 * 24 * 12).Select(i => Temp(first.AddMinutes(5 * i), first.AddMinutes(5 * (i + 1)), $"{key}-{i}"))];
+        await new Scope(this).TempBasals.BulkCreateAsync(Reported("old"), WriteOrigin.Live);
+        var older = _v1.Where(d => Mills(d.Json) < (Now - CurrentTreatments.Window).ToMills()).Select(d => d.Id).ToList();
+        _sent.Clear();
+
+        var scope = new Scope(this);
+        using (scope.Telling.OfASync())
+        {
+            (await scope.TempBasals.SoftDeleteAbsentBySourceAndDateRangeAsync(
+                Source, first, Now, new HashSet<string>(), Now - CurrentTreatments.Window, WriteOrigin.Live)).Should().Be(3 * 24 * 12);
+            await scope.TempBasals.BulkCreateAsync(Reported("new"), WriteOrigin.Live);
+        }
+
+        var recent = (int)CurrentTreatments.Window.TotalHours * 12;
+        _sent.Count(s => s.Action == "delete").Should().Be(recent);
+        _sent.Count(s => s.Action == "create").Should().Be(recent);
+        _v1.Select(d => d.Id).Except(older).Should().HaveCount(recent, "a client counts no temp basal twice");
+        var served = (await new Scope(this).Service.GetTreatmentsAsync(find: null, count: 5000)).Select(t => t.Id!).ToHashSet();
+        _v1.Select(d => d.Id).Except(older).Should().BeSubsetOf(served);
+    }
+
+    private static long Mills(string json) => JsonSerializer.Deserialize<Treatment>(json)!.Mills;
+
     [Fact]
     public async Task A_copy_a_delete_brings_back_takes_the_place_of_the_deleted_dose()
     {

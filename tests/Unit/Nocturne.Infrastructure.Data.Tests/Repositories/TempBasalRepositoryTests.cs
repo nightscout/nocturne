@@ -166,7 +166,7 @@ public class TempBasalRepositoryTests : IDisposable
         var absent = await _repository.GetAbsentLegacyIdsAsync("pump", from, from.AddHours(5), keep);
 
         absent.Should().BeEquivalentTo("first", "last");
-        (await _repository.SoftDeleteAbsentBySourceAndDateRangeAsync("pump", from, from.AddHours(5), keep))
+        (await _repository.SoftDeleteAbsentBySourceAndDateRangeAsync("pump", from, from.AddHours(5), keep, from.AddDays(1), WriteOrigin.Live))
             .Should().Be(3, "the row without a legacy id goes too");
         (await _context.MutationAuditLog.AsNoTracking().SingleAsync(l => l.Action == "bulk_delete")).ChangesJson
             .Should().Contain($"data_source=pump;timestamp={from:O}..{from.AddHours(5):O}", "the summary names the window the source was reconciled over");

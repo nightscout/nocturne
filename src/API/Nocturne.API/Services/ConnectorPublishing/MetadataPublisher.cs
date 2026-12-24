@@ -385,6 +385,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         var withoutEnd = 0;
         try
         {
+            using var telling = TellAsASync();
             foreach (var span in spans.Where(s => s.Category != StateSpanCategory.Profile))
             {
                 // Source is the connector writing the row here, not one carried in the payload:

@@ -32,6 +32,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     private readonly IPatientInsulinRepository _patientInsulinRepository;
     private readonly IBasalRateResolver _basalRateResolver;
     private readonly IPatientDeviceStamper _patientDeviceStamper;
+    private readonly TimeProvider _clock;
 
     public TreatmentPublisher(
         ITreatmentService treatmentService,
@@ -45,9 +46,11 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         ITenantAccessor tenantAccessor,
         IDocumentProcessingService processing,
         ILogger<TreatmentPublisher> logger,
-        TreatmentTelling? telling = null)
+        TreatmentTelling? telling = null,
+        TimeProvider? clock = null)
         : base(auditContext, skips, tenantAccessor, processing, logger, telling)
     {
+        _clock = clock ?? TimeProvider.System;
         _treatmentService = treatmentService ?? throw new ArgumentNullException(nameof(treatmentService));
         _repositories = repositories ?? throw new ArgumentNullException(nameof(repositories));
         _basalInjectionRepository = basalInjectionRepository ?? throw new ArgumentNullException(nameof(basalInjectionRepository));
@@ -214,7 +217,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         Func<string, SourcePosition?>? positionOf = null)
         => PublishAsync(
             records, _repositories.TempBasals, source, origin, cancellationToken,
-            beforeWrite: recordList => ReconcileTempBasalWindowAsync(recordList, source, kept, reconcile, positionOf, cancellationToken));
+            beforeWrite: recordList => ReconcileTempBasalWindowAsync(recordList, source, kept, reconcile, positionOf, origin, cancellationToken));
 
     public async Task<bool> CompleteTempBasalsAsync(
         IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default,
@@ -380,7 +383,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     /// </summary>
     private async Task ReconcileTempBasalWindowAsync(
         List<TempBasal> recordList, string source, IReadOnlySet<string>? kept, bool reconcile,
-        Func<string, SourcePosition?>? positionOf, CancellationToken cancellationToken)
+        Func<string, SourcePosition?>? positionOf, WriteOrigin origin, CancellationToken cancellationToken)
     {
         await _patientDeviceStamper.StampAsync(
             recordList, DeviceAttributionCategories.TempBasal, source, cancellationToken);
@@ -406,7 +409,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             }
 
             await _repositories.TempBasals.SoftDeleteAbsentBySourceAndDateRangeAsync(
-                source, from, to, incomingLegacyIds, cancellationToken);
+                source, from, to, incomingLegacyIds, _clock.GetUtcNow().UtcDateTime - CurrentTreatments.Window, origin, cancellationToken);
         }
 
         var reclassifiedCount = await ReportedTempBasals.SettleAsync(_basalRateResolver, recordList, cancellationToken);
