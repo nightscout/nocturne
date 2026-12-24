@@ -92,4 +92,27 @@ public class GlookoRawTimeIdTests
         meal.Carbs.LegacyId.Should().Be("glooko_v3meal_meal-1");
         meal.Food.CarbIntakeLegacyId.Should().Be("glooko_v3meal_meal-1");
     }
+
+    [Fact]
+    public void A_v2_or_pen_dose_has_the_time_of_the_pump_and_not_the_other_one_beside_it()
+    {
+        var mapper = new GlookoV4TreatmentMapper("glooko-connector", OneZoneGlookoTime.In(London), NullLogger.Instance);
+        GlookoBatchData Batch(bool deleted) => new()
+        {
+            NormalBoluses = [new GlookoBolus { Timestamp = Eleven, PumpTimestamp = Ten, InsulinDelivered = 4, SoftDeleted = deleted }],
+        };
+        var pen = new GlookoInjectionInsulin { Timestamp = Eleven, PumpTimestamp = Ten, InsulinDelivered = 4 };
+        var extended = new GlookoExtendedBolus { Timestamp = Eleven, PumpTimestamp = Ten, InsulinDelivered = 4 };
+
+        var (penBasals, penBoluses) = mapper.MapSsv2InjectionInsulin([pen], [pen]);
+
+        new[]
+        {
+            mapper.MapBatchData(Batch(deleted: false)).boluses.Single().Timestamp,
+            mapper.LeftOutRows(Batch(deleted: true)).boluses.Single().Timestamp,
+            penBasals.Single().Timestamp,
+            penBoluses.Single().Timestamp,
+            mapper.MapSsv2ExtendedBoluses([extended]).Single().Timestamp,
+        }.Should().AllBeEquivalentTo(Utc(10));
+    }
 }

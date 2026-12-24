@@ -64,6 +64,18 @@ public class GlookoTempBasalUnknownRateTests
     }
 
     [Theory]
+    [InlineData("temporaryBasal")]
+    [InlineData("scheduledBasal")]
+    [InlineData("suspendBasal")]
+    [InlineData("lgsPlgs")]
+    [InlineData("temporaryBasals")]
+    [InlineData("scheduledBasals")]
+    [InlineData("suspendBasals")]
+    public void A_record_of_one_second_has_an_end(string feed) =>
+        Map(At(feed, 0, rate: "1", duration: 1)).Spans.Should().ContainSingle()
+            .Which.EndTimestamp.Should().Be(Start.AddSeconds(1));
+
+    [Theory]
     [MemberData(nameof(Feeds))]
     public void A_rate_that_cannot_be_read_is_unknown_and_one_that_can_is_kept(string feed, TempBasalOrigin origin)
     {

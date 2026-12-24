@@ -25,13 +25,17 @@ public class GlookoFoodWithoutCarbsTests
         var histories = JsonSerializer.Deserialize<GlookoV3HistoriesResponse>(
             """
             {"histories":[{"type":"meals","guid":"meal-1","item":{
-              "guid":"meal-1","timestamp":"2026-01-10T08:00:00Z","type":"breakfast","carbs":50.0,
+              "guid":"meal-1","timestamp":"2026-01-10T08:00:00Z","type":"breakfast","carbs":50.0,"softDeleted":false,
               "foods":[
                 {"guid":"absent","name":"Jam"},
                 {"guid":"null","name":"Juice","carbs":null},
-                {"guid":"deleted","name":"Cake","softDeleted":true},
+                {"guid":"deleted","name":"Cake","carbs":40.0,"softDeleted":true},
+                {"guid":"deleted-absent","name":"Honey","softDeleted":true},
                 {"guid":"zero","name":"Tea","carbs":0},
-                {"guid":"known","name":"Toast","carbs":30.0}]}}]}
+                {"guid":"known","name":"Toast","carbs":30.0,"softDeleted":false}]}},
+              {"type":"meals","guid":"meal-2","item":{
+              "guid":"meal-2","timestamp":"2026-01-10T09:00:00Z","carbs":20.0,"softDeleted":true,
+              "foods":[{"guid":"of-deleted","name":"Jam"}]}}]}
             """)!;
 
         _mapper.MapV3HistoryMealsToConnectorEntries(histories).Select(e => (e.Entry.ExternalEntryId, e.Entry.Carbs))
@@ -103,7 +107,7 @@ public class GlookoFoodWithoutCarbsTests
         var batch = JsonSerializer.Deserialize<GlookoBatchData>(
             """
             {"foods":[
-              {"timestamp":"2026-06-20T12:00:00.000Z","guid":"absent","name":"Jam"},
+              {"timestamp":"2026-06-20T12:00:00.000Z","guid":"absent","name":"Jam","softDeleted":false},
               {"timestamp":"2026-06-20T12:00:00.000Z","guid":"null","name":"Juice","carbs":null,"carbohydrateGrams":null},
               {"timestamp":"2026-06-20T12:00:00.000Z","guid":"zero","name":"Tea","carbs":0},
               {"timestamp":"2026-06-20T12:00:00.000Z","guid":"grams","name":"Toast","carbohydrateGrams":30.0}]}

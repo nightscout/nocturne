@@ -75,6 +75,11 @@ public class GlookoV4TreatmentMapperSsv2ExtendedBolusTests
     [InlineData(5.0, 0.0, null, BolusType.Square, null)]
     [InlineData(5.0, 2.0, 3.0, BolusType.Dual, 2.0)]
     [InlineData(2.0, 2.0, 0.0, BolusType.Dual, 2.0)]
+    [InlineData(3.0, null, 4.0, BolusType.Square, null)]
+    [InlineData(3.5, 0.5, 3.0, BolusType.Dual, 0.5)]
+    [InlineData(2.5, 2.0, 0.5, BolusType.Dual, 2.0)]
+    [InlineData(2.0, 2.0, 0.5, BolusType.Dual, null)]
+    [InlineData(5.0, 2.0, null, BolusType.Dual, null)]
     public void MapSsv2ExtendedBoluses_KeepsTheSplitOnlyWhenBothPartsAndTheTotalGiveIt(
         double total, double? initial, double? extended, BolusType type, double? immediate)
     {
@@ -121,18 +126,20 @@ public class GlookoV4TreatmentMapperSsv2ExtendedBolusTests
         boluses[0].BolusType.Should().Be(BolusType.Dual);
     }
 
-    [Fact]
-    public void MapSsv2ExtendedBoluses_ZeroDuration_LeavesDurationNull()
+    [Theory]
+    [InlineData(0, null)]
+    [InlineData(1, 1.0)]
+    public void MapSsv2ExtendedBoluses_OnlyAZeroDuration_LeavesDurationNull(double sent, double? stored)
     {
         var boluses = _mapper.MapSsv2ExtendedBoluses([
             new GlookoExtendedBolus
             {
                 PumpTimestamp = "2026-06-20T18:00:00.000Z",
-                InsulinDelivered = 2.0, ExtendedDelivery = 2.0, ExtendedBolusDuration = 0, Guid = "e-4",
+                InsulinDelivered = 2.0, ExtendedDelivery = 2.0, ExtendedBolusDuration = sent, Guid = "e-4",
             }
         ]);
 
-        boluses[0].Duration.Should().BeNull();
+        boluses[0].Duration.Should().Be(stored);
     }
 
     [Fact]

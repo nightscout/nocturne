@@ -64,6 +64,15 @@ public class GlookoProfileIdsTests
         Ssv2.TransformSettingsToProfile([Ssv2Snapshot(PumpA)])!.Id.Should().Be($"glooko_{InstantMills}");
     }
 
+    [Fact]
+    public void A_snapshot_that_names_no_pump_keeps_the_bare_id()
+    {
+        var snapshot = Ssv2Snapshot(PumpA);
+        snapshot.PumpGuid = null;
+
+        Ssv2.TransformSettingsToProfile([snapshot], bareKeyOwner: PumpA)!.Id.Should().Be($"glooko_{InstantMills}");
+    }
+
     [Theory]
     [InlineData(PumpA)]
     [InlineData(PumpB)]

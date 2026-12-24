@@ -40,10 +40,13 @@ public class GlookoProfileMapperDiaTests
         },
     };
 
-    [Fact]
-    public void AProfileWithNoActiveInsulinTime_HasNoDia()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0.0)]
+    public void AProfileWithNoActiveInsulinTime_HasNoDia(double? hours)
     {
-        var profiles = _mapper.TransformDeviceSettingsToProfiles(Settings(null));
+        var profiles = _mapper.TransformDeviceSettingsToProfiles(
+            Settings(hours is { } sent ? new GlookoV3GeneralSettings { ActiveInsulinTime = sent } : null));
 
         profiles.Single().Store["A"].Dia.Should().BeNull();
     }
@@ -55,5 +58,15 @@ public class GlookoProfileMapperDiaTests
             Settings(new GlookoV3GeneralSettings { ActiveInsulinTime = 4.5 }));
 
         profiles.Single().Store["A"].Dia.Should().Be(4.5);
+        profiles.Single().IsExternallyManaged.Should().BeTrue("else the primary insulin of the person sets the DIA");
+    }
+
+    [Fact]
+    public void AProfile_IsInMgDl()
+    {
+        var profile = _mapper.TransformDeviceSettingsToProfiles(Settings(null)).Single();
+
+        profile.Units.Should().Be("mg/dL");
+        profile.Store["A"].Units.Should().Be("mg/dL");
     }
 }

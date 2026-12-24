@@ -73,6 +73,7 @@ public class GlookoSettingsProfileMapperTests
         profile.EnteredBy.Should().Be("Glooko");
         profile.IsExternallyManaged.Should().BeTrue();
         profile.Store.Keys.Should().BeEquivalentTo("1");
+        profile.Store["1"].Units.Should().Be("mg/dL");
 
         var basal = profile.Store["1"].Basal;
         basal.Should().HaveCount(1);
@@ -141,6 +142,47 @@ public class GlookoSettingsProfileMapperTests
         profile.DefaultProfile.Should().Be("ActiveProg");
     }
 
+    /// <summary>A kind of program that a snapshot does not hold says nothing about whether it is current.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TransformSettingsToProfile_ACurrentBasalProgramAlone_BeatsANewerSnapshotWithoutOne(bool newerHasBasal)
+    {
+        var current = Sample(timestamp: "2025-01-01T00:00:00.000Z");
+        current.BolusSettings = null;
+        var newer = Sample(timestamp: "2025-09-09T00:00:00.000Z", basalCurrent: false, bolusCurrent: false);
+        if (newerHasBasal)
+            newer.BolusSettings = null;
+        else
+            newer.BasalSettings = null;
+
+        _mapper.TransformSettingsToProfile([newer, current])!.StartDate.Should().StartWith("2025-01-01");
+    }
+
+    [Fact]
+    public void TransformSettingsToProfile_ProgramsMeetByTheirName_NotByTheirIdOfAnotherList()
+    {
+        var record = Sample();
+        record.BasalSettings = [Basal("Day", current: false, id: "1"), Basal("Night", current: true, id: "2")];
+        record.BolusSettings = [Bolus("Day", carbRatio: 10, id: "7"), Bolus("Night", carbRatio: 15, id: "8")];
+
+        var profile = _mapper.TransformSettingsToProfile([record]);
+
+        profile!.Store.Select(p => (p.Key, p.Value.CarbRatio.Single().Value)).Should().BeEquivalentTo([("Day", 10.0), ("Night", 15.0)]);
+        profile.DefaultProfile.Should().Be("Night");
+    }
+
+    [Fact]
+    public void TransformSettingsToProfile_NoCurrentBasalProgram_TakesTheNameOfTheCurrentBolusProgram()
+    {
+        var record = Sample();
+        record.BasalSettings = [Basal("Day", current: false, id: "1"), Basal("Night", current: false, id: "2")];
+        record.BolusSettings = [Bolus("Night", carbRatio: 15, id: "8")];
+        record.BolusSettings[0].Current = true;
+
+        _mapper.TransformSettingsToProfile([record])!.DefaultProfile.Should().Be("Night");
+    }
+
     [Fact]
     public void TransformSettingsToProfile_NoCurrentFlag_PicksLatestByTimestamp()
     {
@@ -202,17 +244,17 @@ public class GlookoSettingsProfileMapperTests
         bolus.TargetHigh[0].Value.Should().Be(108.09);
     }
 
-    private static GlookoSsv2BasalSettings Basal(string name, bool current, int? rate = null) => new()
+    private static GlookoSsv2BasalSettings Basal(string name, bool current, int? rate = null, string? id = null) => new()
     {
         IsCurrent = current,
-        ProfileId = name,
+        ProfileId = id ?? name,
         ProfileName = name,
         Segments = [new GlookoSsv2BasalSegment { Start = 0, End = 86399, Rate = rate ?? 1 }],
     };
 
-    private static GlookoSsv2BolusSettings Bolus(string name, int carbRatio) => new()
+    private static GlookoSsv2BolusSettings Bolus(string name, int carbRatio, string? id = null) => new()
     {
-        ProfileId = name,
+        ProfileId = id ?? name,
         ProfileName = name,
         InsulinToCarbRatioSegments =
             [new GlookoSsv2CarbRatioSegment { Start = 0, End = 86399, InsulinToCarbsRatio = carbRatio }],

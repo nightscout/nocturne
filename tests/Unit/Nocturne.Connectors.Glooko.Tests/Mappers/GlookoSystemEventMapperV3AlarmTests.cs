@@ -57,8 +57,11 @@ public class GlookoSystemEventMapperV3AlarmTests
 
     [Theory]
     [InlineData("hazard", SystemEventType.Hazard)]
+    [InlineData("HAZARD", SystemEventType.Hazard)]
     [InlineData("warning", SystemEventType.Warning)]
     [InlineData("info", SystemEventType.Info)]
+    [InlineData("information", SystemEventType.Info)]
+    [InlineData("informational", SystemEventType.Info)]
     [InlineData("critical", SystemEventType.Alarm)] // unknown severity string → most severe default
     public void Transform_MapsSeverityToEventType(string severity, SystemEventType expected)
     {
@@ -85,6 +88,8 @@ public class GlookoSystemEventMapperV3AlarmTests
     [Theory]
     [InlineData("Cartridge Empty", SystemEventType.Alarm)]
     [InlineData("Low Reservoir", SystemEventType.Warning)]
+    [InlineData("Sensor expired", SystemEventType.Warning)]
+    [InlineData("Replace battery", SystemEventType.Warning)]
     [InlineData("Pump paired", SystemEventType.Info)]
     public void Transform_WithoutSeverity_AnEmptyOrLowPumpIsNotJustInformation(string name, SystemEventType expected)
     {
@@ -108,5 +113,22 @@ public class GlookoSystemEventMapperV3AlarmTests
         e.Code.Should().Be("occlusion");
         e.Description.Should().Be("Pump occluded");
         e.EventType.Should().Be(SystemEventType.Alarm);
+    }
+
+    [Theory]
+    [InlineData(null, "OCCLUSION", null, "OCCLUSION", SystemEventType.Alarm)]
+    [InlineData(null, null, "CARTRIDGE_EMPTY", "CARTRIDGE_EMPTY", SystemEventType.Alarm)]
+    [InlineData(null, null, "LOW_INSULIN", "LOW_INSULIN", SystemEventType.Warning)]
+    [InlineData(null, null, "SENSOR_FAILED", "SENSOR_FAILED", SystemEventType.Warning)]
+    [InlineData("Pump paired", null, null, "Pump paired", SystemEventType.Info)]
+    public void Transform_WithoutNameAndSeverity_ReadsTheLabelTheTypeOrTheCode(
+        string? label, string? type, string? code, string expectedCode, SystemEventType expected)
+    {
+        var alarm = _mapper.TransformV3ToSystemEvents(Response(new GlookoV3AlarmDataPoint
+        {
+            X = 1_783_982_636, Label = label, AlarmType = type, Data = new GlookoV3AlarmData { AlarmCode = code },
+        })).Should().ContainSingle().Subject;
+
+        (alarm.Code, alarm.EventType).Should().Be((expectedCode, expected));
     }
 }

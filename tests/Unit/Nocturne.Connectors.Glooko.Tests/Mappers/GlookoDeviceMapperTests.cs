@@ -116,6 +116,15 @@ public class GlookoDeviceMapperTests
     }
 
     [Fact]
+    public void ADeviceWithOnlyASerial_IsKeptWithEmptyTexts()
+    {
+        var device = Mapper().TransformPumpsToPatientDevices([Pump(guid: null, serial: "S1", brand: null, model: null, pumpModel: null)])
+            .Should().ContainSingle().Subject;
+
+        (device.SerialNumber, device.Manufacturer, device.Model).Should().Be(("S1", "", ""));
+    }
+
+    [Fact]
     public void SkipsDevicesWithNeitherGuidNorSerial()
     {
         var result = Mapper().TransformPumpsToPatientDevices([Pump(guid: null, serial: null)]);
@@ -131,6 +140,13 @@ public class GlookoDeviceMapperTests
 
         first.Id.Should().Be(second.Id);
         first.Id.Should().Be(DeriveId(DeviceCategory.InsulinPump, "stable"));
+    }
+
+    [Fact]
+    public void TheIdOfAStoredDeviceDoesNotChange()
+    {
+        Mapper().TransformPumpsToPatientDevices([Pump(guid: "device-a")]).Single().Id
+            .Should().Be(new Guid("fe442df6-f7a2-7554-ad32-6dfc43bab092"));
     }
 
     [Fact]
