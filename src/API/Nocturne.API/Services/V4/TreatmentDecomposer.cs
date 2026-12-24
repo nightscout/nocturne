@@ -1252,6 +1252,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             CarbInput = treatment.Carbs,
             InsulinOnBoard = treatment.InsulinOnBoard,
             InsulinRecommendation = treatment.InsulinRecommendationForCorrection,
+            InsulinRecommendationForCorrection = treatment.InsulinRecommendationForCorrection,
             CarbRatio = treatment.CR,
             CalculationType = MapCalculationType(treatment.CalculationType),
             Device = UploadedDevice(treatment),
@@ -4011,7 +4012,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// or the span was dated ahead, the resume's arrival or the span's own start (<see cref="PumpModeSpanClock.EndAt"/>),
     /// stands for no time the pump reported, so the first of the events after the start replaces it, or none.
     /// The events are written after the spans, on their own, so a run may find spans an earlier one moved: one that
-    /// already starts where its suspend is about to be stays.
+    /// already starts where its suspend is about to be stays. An event whose time a person set keeps it
+    /// (<see cref="V4Models.IPersonEditable"/>), so it moves no span.
     /// </remarks>
     public async Task MovePumpSuspensionsAsync(
         IReadOnlyCollection<V4Models.DeviceEvent> redated, WriteOrigin origin, CancellationToken ct = default)
@@ -4027,9 +4029,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var arrivals = new HashSet<DateTime>();
         foreach (var stored in await _repositories.DeviceEvents.GetByLegacyIdsAsync(sent.Keys.Select(k => k.LegacyId), ct))
         {
-            if (!V4Models.PumpSuspensionEvents.Reads(stored)
-                || !sent.TryGetValue((stored.DataSource, LegacyIdCase.Stored(stored.LegacyId)!), out var to)
-                || RecordTime.AtMillisecond(stored.Timestamp) is var from && from == to)
+            var key = (stored.DataSource, LegacyIdCase.Stored(stored.LegacyId)!);
+            if (!V4Models.PumpSuspensionEvents.Reads(stored) || !sent.TryGetValue(key, out var to))
+                continue;
+            var from = RecordTime.AtMillisecond(stored.Timestamp);
+            if (((V4Models.IPersonEditable)stored).HoldsEdit(nameof(stored.Timestamp)))
+                sent[key] = to = from;
+            if (from == to)
                 continue;
             if (stored.EventType == DeviceEventType.PumpResume)
             {
@@ -4037,8 +4043,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 arrivals.UnionWith(new PumpModeSpanClock.Transition(stored.Timestamp, stored.CreatedAt).ReadAt.Where(at => at != from));
             }
             else
-                foreach (var key in PumpSuspensionSpanKeys.LookupForms(PumpSuspensionSpanKeys.OfDeviceEvent(stored.LegacyId!)))
-                    starts[key] = (from, to);
+                foreach (var spanKey in PumpSuspensionSpanKeys.LookupForms(PumpSuspensionSpanKeys.OfDeviceEvent(stored.LegacyId!)))
+                    starts[spanKey] = (from, to);
         }
 
         if (starts.Count == 0 && resumes.Count == 0)
@@ -4548,6 +4554,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var calculation = Added(c.Writes<V4Models.BolusCalculation>() ? Mapped(() => MapToBolusCalculation(treatment, correlationId)) : null);
         if (calculation is not null && treatment.UnreadDoses.HasFlag(UnreadDoses.Carbs))
             calculation.CarbInput = StoredUnder(stored.Of<V4Models.BolusCalculation>(), id)?.CarbInput;
+        // v1 has no field for the whole recommendation, so a client that sends its parts back as served did not change it.
+        if (calculation is not null && StoredUnder(stored.Of<V4Models.BolusCalculation>(), id) is { } held
+            && treatment.InsulinRecommendationForCarbs == held.InsulinRecommendationForCarbs
+            && treatment.InsulinRecommendationForCorrection == LegacyTreatmentTables.RecommendedCorrection(held))
+        {
+            calculation.InsulinRecommendation = held.InsulinRecommendation;
+            calculation.InsulinRecommendationForCorrection = held.InsulinRecommendationForCorrection;
+        }
         // It holds insulin and carbs, so only a record of the treatments category keeps it, one per treatment.
         if (new V4Models.IV4Record?[] { calculation, bolus, carbs }.FirstOrDefault(r => r is not null) is { } keeper)
             keeper.AdditionalProperties = UploadedBolusCalc.AddTo(keeper.AdditionalProperties, treatment);

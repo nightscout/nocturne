@@ -33,4 +33,8 @@ public class V4Predictions
     /// </summary>
     [JsonPropertyName("source")]
     public string? Source { get; set; }
+
+    /// <summary>True when the forecast starts from a reading past the sensor's range, so it is only an estimate.</summary>
+    [JsonPropertyName("isEstimate")]
+    public bool IsEstimate { get; set; }
 }

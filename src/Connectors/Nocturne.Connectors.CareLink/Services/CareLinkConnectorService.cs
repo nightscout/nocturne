@@ -130,30 +130,34 @@ public class CareLinkConnectorService
 
     /// <summary>
     ///     Resolves the offset the sync reads pump times with, and logs how it was found. Null when
-    ///     neither the payload's server time nor the tenant's time zone gives one: the records that
+    ///     neither the payload's two times nor the tenant's time zone gives one: the records that
     ///     carry a pump time are then not published, since any offset would be a guess, and the run
     ///     fails with the reason so the tenant's connector does not read as healthy.
     /// </summary>
     private async Task<CareLinkPumpOffset?> ResolvePumpOffsetAsync(
         CareLinkData data, SyncResult result, CancellationToken ct)
     {
+        var hasServerTime = CareLinkPumpOffset.HasServerTime(data.CurrentServerTime);
+        var pumpTimeReads = UploaderTimestamp.TryParse(data.MedicalDeviceTime, out _);
+        var missing = hasServerTime ? "pump time that reads" : "server time";
+
         (TenantZone? Zone, bool ReadFailed) tenantZone = (null, false);
-        if (!CareLinkPumpOffset.HasServerTime(data.CurrentServerTime))
+        if (hasServerTime != pumpTimeReads)
             tenantZone = await ReadTenantZoneAsync(ct);
 
         var offset = CareLinkPumpOffset.Resolve(data.MedicalDeviceTime, data.CurrentServerTime, tenantZone.Zone);
         if (offset is null)
         {
-            var reason = !UploaderTimestamp.TryParse(data.MedicalDeviceTime, out _)
+            var reason = !hasServerTime && !pumpTimeReads
                 ? "its pump time does not read"
                 : tenantZone.ReadFailed
                     ? "the tenant's time zone could not be read"
                     : "the tenant has no time zone for that time";
             _logger.LogWarning(
-                "[{ConnectorSource}] The CareLink payload has no server time and {Reason} (pump time '{PumpTime}'); skipping the records that carry a pump time",
-                ConnectorSource, reason, data.MedicalDeviceTime);
+                "[{ConnectorSource}] The CareLink payload has no {Missing} and {Reason}; skipping the records that carry a pump time",
+                ConnectorSource, missing, reason);
             result.Success = false;
-            result.Errors.Add($"The CareLink payload has no server time and {reason}, so the records that carry a pump time were not stored");
+            result.Errors.Add($"The CareLink payload has no {missing} and {reason}, so the records that carry a pump time were not stored");
             return null;
         }
 
@@ -162,8 +166,8 @@ public class CareLinkConnectorService
             ConnectorSource, offset.Ms / 60_000, offset.Source, offset.ResidualMinutes, data.PumpCommunicationState);
         if (offset.Source is CareLinkPumpOffsetSource.TenantZone)
             _logger.LogWarning(
-                "[{ConnectorSource}] The CareLink payload has no server time; its pump times were read with the tenant's time zone",
-                ConnectorSource);
+                "[{ConnectorSource}] The CareLink payload has no {Missing}; its pump times were read with the tenant's time zone",
+                ConnectorSource, missing);
         return offset;
     }
 

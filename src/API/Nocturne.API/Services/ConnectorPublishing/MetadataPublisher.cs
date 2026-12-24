@@ -582,6 +582,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
             {
                 foreach (var session in list)
                 {
+                    session.DataSource = source;
                     try
                     {
                         await _sleepService.UpsertSessionAsync(session, cancellationToken);

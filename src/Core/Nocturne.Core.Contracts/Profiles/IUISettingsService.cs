@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Configuration;
 
 namespace Nocturne.Core.Contracts.Profiles;
@@ -40,7 +41,9 @@ public interface IUISettingsService
     /// <param name="patch">A JSON object.</param>
     /// <returns>The section as stored after the patch</returns>
     /// <exception cref="ArgumentException">
-    /// <paramref name="sectionName"/> names no section, <typeparamref name="T"/> is not its type,
+    /// <paramref name="sectionName"/> names no section, or <typeparamref name="T"/> is not its type.
+    /// </exception>
+    /// <exception cref="InputRefusedException">
     /// <paramref name="patch"/> is not an object, or it names a key that is not the JSON name of a
     /// property of the section (at any depth, exact case) or gives a property a value of the wrong type.
     /// </exception>
@@ -58,6 +61,7 @@ public interface IUISettingsService
     /// </summary>
     /// <param name="current">The section to patch, or null for the section's defaults.</param>
     /// <exception cref="ArgumentException">As <see cref="PatchSectionAsync{T}"/>.</exception>
+    /// <exception cref="InputRefusedException">As <see cref="PatchSectionAsync{T}"/>.</exception>
     T PreviewPatch<T>(string sectionName, T? current, JsonElement patch)
         where T : class;
 

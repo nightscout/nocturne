@@ -219,6 +219,53 @@ public static class TandemProcessorPortTests
             calc.InsulinOnBoard.Should().Be(0.06);
             calc.InsulinRecommendation.Should().Be(3.14);
             calc.InsulinRecommendationForCarbs.Should().Be(2.5);
+            calc.InsulinRecommendationForCorrection.Should().Be(0.64);
+            calc.InsulinProgrammed.Should().Be(3.14);
+            calc.CarbRatio.Should().BeNull("the pump sends 0 for a ratio it does not state");
+        }
+
+        [Fact]
+        public void A_bolus_the_person_changed_keeps_the_calculators_amount_apart_from_theirs()
+        {
+            var calc = Map(Canceled).BolusCalculations.Should().ContainSingle().Subject;
+
+            calc.InsulinRecommendation.Should().Be(0);
+            calc.InsulinRecommendationForCarbs.Should().Be(0);
+            calc.InsulinRecommendationForCorrection.Should().Be(0);
+            calc.InsulinProgrammed.Should().Be(0.5);
+        }
+
+        [Fact]
+        public void The_calculation_of_a_running_extended_bolus_says_what_was_programmed()
+        {
+            // A stored calculation is never written again, so the first read has to say it.
+            Map(Extended.Where(e => e.Id != 21).ToArray())
+                .BolusCalculations.Should().ContainSingle().Which.InsulinProgrammed.Should().Be(8.33);
+        }
+
+        [Theory]
+        // carbs, glucose, food part, correction part, declined; what is recommended for carbs, for the correction, in all
+        [InlineData(30, 80, 3.0, -0.5, 0, 3.0, -0.5, 2.5)]
+        [InlineData(5, 70, 0.5, -0.8, 0, 0.5, -0.8, 0.0)]
+        [InlineData(30, 200, 3.0, 0.0, 1, 3.0, null, null)]
+        [InlineData(30, 200, 3.0, 1.0, 1, 3.0, 1.0, 4.0)]
+        [InlineData(0, 0, 0.0, 0.0, 0, null, null, null)]
+        [InlineData(0, 0, 0.0, 1.2, 0, 0.0, 1.2, 1.2)]
+        [InlineData(0, 0, 2.0, 0.0, 0, 2.0, 0.0, 2.0)]
+        public void The_recommendation_is_the_two_parts_together_and_unknown_when_one_is(
+            int carbs, int glucose, double food, double correction, int declined,
+            double? forCarbs, double? forCorrection, double? recommended)
+        {
+            var calc = Map(
+                Ev($$$"""{"eventCode": 64, "sequenceNumber": 1, "pumpDateTime": "2026-05-18T10:15:21", "eventProperties": {"bolusId": 7, "carbAmount": {{{carbs}}}, "bg": {{{glucose}}}}}"""),
+                Ev($$$"""{"eventCode": 65, "sequenceNumber": 2, "pumpDateTime": "2026-05-18T10:15:21", "eventProperties": {"bolusId": 7, "declinedCorrection": {{{declined}}}}}"""),
+                Ev(FormattableString.Invariant($$$"""{"eventCode": 66, "sequenceNumber": 3, "pumpDateTime": "2026-05-18T10:15:21", "eventProperties": {"bolusId": 7, "foodBolusSize": {{{food}}}, "correctionBolusSize": {{{correction}}}, "totalBolusSize": 9}}""")),
+                Completed(20, 7, ", \"insulinDelivered\": 9")).BolusCalculations.Should().ContainSingle().Subject;
+
+            calc.InsulinRecommendationForCarbs.Should().Be(forCarbs);
+            calc.InsulinRecommendationForCorrection.Should().Be(forCorrection);
+            calc.InsulinRecommendation.Should().Be(recommended);
+            calc.InsulinProgrammed.Should().Be(9);
         }
 
         [Fact]

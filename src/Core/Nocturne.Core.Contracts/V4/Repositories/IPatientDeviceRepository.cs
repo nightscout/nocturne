@@ -26,11 +26,25 @@ public interface IPatientDeviceRepository
     /// <summary>Returns a device by its ID, or null if not found.</summary>
     Task<PatientDevice?> GetByIdAsync(Guid id, CancellationToken ct = default);
 
+    /// <summary>
+    /// Whether a deleted device holds <paramref name="id"/>, or held it before its row was erased. A writer that
+    /// derives the id from its own record must not create the device again.
+    /// </summary>
+    Task<bool> IsDeletedAsync(Guid id, CancellationToken ct = default);
+
     Task<PatientDevice> CreateAsync(PatientDevice model, WriteOrigin origin, CancellationToken ct = default);
 
     Task<PatientDevice> UpdateAsync(Guid id, PatientDevice model, WriteOrigin origin, CancellationToken ct = default);
 
     Task DeleteAsync(Guid id, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// The id this tenant stores the device under that a connector identifies as <paramref name="sourceId"/>,
+    /// an id derived from the source's own record. Two tenants with one source account derive the same one, and
+    /// a device's id is unique across tenants, so each tenant's is derived from it and the tenant. A device this
+    /// tenant already holds under <paramref name="sourceId"/> itself, a deleted one included, keeps it.
+    /// </summary>
+    Task<Guid> StoredIdAsync(Guid sourceId, CancellationToken ct = default);
 
     /// <summary>
     /// Assigns <see cref="PatientDevice.Rank"/> in a single batch from an ordered id→rank list.

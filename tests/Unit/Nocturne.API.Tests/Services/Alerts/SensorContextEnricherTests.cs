@@ -1,5 +1,4 @@
 using Nocturne.Core.Contracts.Repositories;
-using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Tests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
@@ -609,11 +608,11 @@ public partial class SensorContextEnricherTests
         // One IOB read, the shared reader's window ending at the tick, serves both, and a
         // replay tick is not the live instant.
         _bolusRepository.Verify(r => r.GetAsync(
-            tick.AddMilliseconds(-DailyProfileCalculator.ActingMs), tick, null, null, It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+            tick.AddHours(-IIobCobReader.InsulinLookbackHours), tick, null, null, It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
             It.IsAny<BolusKind?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()),
             Times.Once);
         _bolusRepository.Verify(r => r.GetExtendedRunningAtAsync(
-            tick.AddMilliseconds(-DailyProfileCalculator.ActingMs), It.IsAny<CancellationToken>()), Times.Once);
+            tick.AddHours(-IIobCobReader.InsulinLookbackHours), It.IsAny<CancellationToken>()), Times.Once);
         _bolusRepository.VerifyNoOtherCalls();
         _iobCalculator.Verify(s => s.CalculateTotalAsync(
             It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), expectedMills, It.IsAny<long?>(), false,
@@ -2679,7 +2678,8 @@ public partial class SensorContextEnricherTests
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([snapshot]);
         var source = new DeviceStatusPredictionService(
-            snapshots.Object, _timeProvider, NullLogger<DeviceStatusPredictionService>.Instance);
+            snapshots.Object, Mock.Of<Nocturne.Core.Contracts.Entries.IEntryService>(), _timeProvider,
+            NullLogger<DeviceStatusPredictionService>.Instance);
         return BuildEnricher(predictionService: source).EnrichAsync(BaseContext(), [ForecastRule], CancellationToken.None);
     }
 
