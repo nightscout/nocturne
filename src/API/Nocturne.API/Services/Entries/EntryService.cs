@@ -49,6 +49,7 @@ internal class EntryService : IEntryService
     /// <param name="time">The server time a reading's date is checked against (<see cref="FutureDatedReadings"/>).</param>
     /// <param name="logger">The logger instance.</param>
     /// <param name="upstreamDeletion">None where no write-back connector is installed.</param>
+    /// <param name="rejected">Keeps the entries that were refused; none in tests that do not look.</param>
     public EntryService(
         IEntryStore store,
         IEntryDecomposer decomposer,

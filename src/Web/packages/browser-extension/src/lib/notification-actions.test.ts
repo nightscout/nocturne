@@ -17,7 +17,10 @@ const api = {
   },
 };
 
-function notification(type: InAppNotificationType, metadata?: Record<string, unknown>): InAppNotificationDto {
+function notification(
+  type: InAppNotificationType,
+  metadata?: Record<string, unknown>
+): InAppNotificationDto {
   return {
     id: "n1",
     type,
@@ -39,7 +42,9 @@ beforeEach(() => {
 });
 
 describe("runNotificationAction", () => {
-  const external = notification(InAppNotificationType.ExternalApp, { linkUrl: "https://app.example.com/plan" });
+  const external = notification(InAppNotificationType.ExternalApp, {
+    linkUrl: "https://app.example.com/plan",
+  });
   const navigate = {
     actionId: NotificationActionId.Navigate,
     destination: NotificationDestination.ExternalLink,
@@ -66,11 +71,17 @@ describe("runNotificationAction", () => {
 
   it("opens the page only once the request is through, since a new tab closes the popup", async () => {
     let settle!: () => void;
-    api.notifications.markAsRead.mockReturnValueOnce(new Promise<void>((resolve) => (settle = resolve)));
-    const run = runNotificationAction(api, notification(InAppNotificationType.SystemInstanceKeyChanged), {
-      actionId: NotificationActionId.OpenAlerts,
-      destination: NotificationDestination.Alerts,
-    });
+    api.notifications.markAsRead.mockReturnValueOnce(
+      new Promise<void>((resolve) => (settle = resolve))
+    );
+    const run = runNotificationAction(
+      api,
+      notification(InAppNotificationType.SystemInstanceKeyChanged),
+      {
+        actionId: NotificationActionId.OpenAlerts,
+        destination: NotificationDestination.Alerts,
+      }
+    );
 
     await Promise.resolve();
     expect(openTab).not.toHaveBeenCalled();
@@ -88,12 +99,18 @@ describe("runNotificationAction", () => {
   });
 
   it("opens a page of the linked site and marks the notification read", async () => {
-    await runNotificationAction(api, notification(InAppNotificationType.GlucoseCompressionLowReview), {
-      actionId: NotificationActionId.Review,
-      destination: NotificationDestination.CompressionLows,
-    });
+    await runNotificationAction(
+      api,
+      notification(InAppNotificationType.GlucoseCompressionLowReview),
+      {
+        actionId: NotificationActionId.Review,
+        destination: NotificationDestination.CompressionLows,
+      }
+    );
 
-    expect(openTab).toHaveBeenCalledWith({ url: "https://ns.example.com/reports/data-quality/compression-lows" });
+    expect(openTab).toHaveBeenCalledWith({
+      url: "https://ns.example.com/reports/data-quality/compression-lows",
+    });
     expect(api.notifications.markAsRead).toHaveBeenCalledWith("n1");
     expect(api.notifications.executeAction).not.toHaveBeenCalled();
   });
@@ -102,7 +119,10 @@ describe("runNotificationAction", () => {
     await runNotificationAction(
       api,
       notification(InAppNotificationType.MealMatchingSuggestedMatch),
-      { actionId: NotificationActionId.Review, destination: NotificationDestination.MealMatchReview },
+      {
+        actionId: NotificationActionId.Review,
+        destination: NotificationDestination.MealMatchReview,
+      }
     );
 
     expect(openTab).toHaveBeenCalledWith({ url: "https://ns.example.com/notifications" });

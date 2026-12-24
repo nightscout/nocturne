@@ -53,10 +53,10 @@ internal sealed class V4TreatmentWrites(
         public string? Key => Treatment.LegacyId ?? Treatment.RecordId?.ToString();
     }
 
-    /// <summary>A document to write.</summary>
-    /// <param name="Key">What upstream finds it by.</param>
-    /// <param name="Rows">The rows whose content it carries.</param>
-    /// <param name="Absorbs">The keys of the documents it takes the place of.</param>
+    /// <summary>
+    /// A document to write, which upstream finds by <paramref name="Key"/>. It carries the content of
+    /// <paramref name="Rows"/> and takes the place of the documents <paramref name="Absorbs"/> names.
+    /// </summary>
     private sealed record Outgoing(string Key, Treatment Treatment, IReadOnlyList<Row> Rows, HashSet<string> Absorbs);
 
     /// <summary>Sends what was kept.</summary>

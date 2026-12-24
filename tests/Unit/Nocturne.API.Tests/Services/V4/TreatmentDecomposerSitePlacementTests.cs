@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Helpers;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
@@ -52,7 +53,7 @@ public class TreatmentDecomposerSitePlacementTests : IDisposable
         _context = _db.CreateContext();
 
         var dedup = Mock.Of<IDuplicateLinker>();
-        var audit = new TestAuditActor();
+        var audit = new AuditContext();
         var contexts = new TestNocturneDbContextFactory(_context);
         var deviceEvents = _deviceEvents = new DeviceEventRepository(contexts, dedup, audit, NullLogger<DeviceEventRepository>.Instance);
         var boluses = new BolusRepository(contexts, dedup, audit, NullLogger<BolusRepository>.Instance);

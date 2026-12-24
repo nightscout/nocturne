@@ -24,7 +24,9 @@ const link: Link = {
 describe("serverOrigin", () => {
   it("takes the origin of an address, adding https when none is typed", () => {
     expect(serverOrigin("rhys.nocturne.run")).toBe("https://rhys.nocturne.run");
-    expect(serverOrigin("  https://rhys.nocturne.run/dashboard?x=1 ")).toBe("https://rhys.nocturne.run");
+    expect(serverOrigin("  https://rhys.nocturne.run/dashboard?x=1 ")).toBe(
+      "https://rhys.nocturne.run"
+    );
     expect(serverOrigin("http://192.168.1.20:1612")).toBe("http://192.168.1.20:1612");
   });
 
@@ -52,7 +54,9 @@ describe("needsRefresh", () => {
 
 describe("sameConnection", () => {
   it("is the same connection after a refresh writes new tokens", () => {
-    expect(sameConnection(link, { ...link, accessToken: "new", refreshToken: "new", expiresAt: 2 })).toBe(true);
+    expect(
+      sameConnection(link, { ...link, accessToken: "new", refreshToken: "new", expiresAt: 2 })
+    ).toBe(true);
   });
 
   it("is a new connection for another link or none", () => {
@@ -69,11 +73,12 @@ describe("accessToken", () => {
   let signedOut: (string | null)[];
   let stored: Record<string, unknown>;
 
-  const pass = (deadline: AbortController) => deadline.abort(new DOMException("signal timed out", "TimeoutError"));
+  const pass = (deadline: AbortController) =>
+    deadline.abort(new DOMException("signal timed out", "TimeoutError"));
 
   const hang = (init?: RequestInit) =>
     new Promise<Response>((_resolve, reject) =>
-      init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)),
+      init?.signal?.addEventListener("abort", () => reject(init.signal?.reason))
     );
 
   function site(answer: (attempt: number, init?: RequestInit) => Promise<Response>) {
@@ -130,7 +135,10 @@ describe("accessToken", () => {
 
     expect(await accessToken()).toEqual({ server: link.server, token: "new-access" });
     expect(presented).toEqual(["refresh", "refresh"]);
-    expect(await readLink()).toMatchObject({ accessToken: "new-access", refreshToken: "new-refresh" });
+    expect(await readLink()).toMatchObject({
+      accessToken: "new-access",
+      refreshToken: "new-refresh",
+    });
   });
 
   it("does not hold a reader behind a refresh that never answers", async () => {
@@ -158,7 +166,9 @@ describe("accessToken", () => {
     await vi.waitFor(() => expect(deadlines).toHaveLength(3));
     answer();
 
-    expect(await Promise.all([refresh, reader])).toEqual(Array(2).fill({ server: link.server, token: "new-access" }));
+    expect(await Promise.all([refresh, reader])).toEqual(
+      Array(2).fill({ server: link.server, token: "new-access" })
+    );
     expect(presented).toHaveLength(1);
   });
 
@@ -203,7 +213,13 @@ describe("accessToken", () => {
 
   it("stays disconnected when the disconnect makes the site refuse the refresh", async () => {
     let answer = () => {};
-    site(() => new Promise((resolve) => (answer = () => resolve(Response.json({ error: "invalid_grant" }, { status: 400 })))));
+    site(
+      () =>
+        new Promise(
+          (resolve) =>
+            (answer = () => resolve(Response.json({ error: "invalid_grant" }, { status: 400 })))
+        )
+    );
 
     const refresh = accessToken();
     await vi.waitFor(() => expect(presented).toHaveLength(1));

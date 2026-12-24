@@ -55,12 +55,12 @@ it). The browser must trust its certificate, or the connection fails.
 
 ## Chrome and Firefox
 
-| | Chrome | Firefox |
-| --- | --- | --- |
-| Background | Module service worker | Event page running the same module |
-| Notification buttons | Up to two, the notification's actions | None; the popup runs the actions |
-| Alerts stay on screen | `requireInteraction` | Not offered, so not sent (Firefox refuses an unknown option) |
-| Minimum version | 120 | 140 (142 on Android) |
+|                       | Chrome                                | Firefox                                                      |
+| --------------------- | ------------------------------------- | ------------------------------------------------------------ |
+| Background            | Module service worker                 | Event page running the same module                           |
+| Notification buttons  | Up to two, the notification's actions | None; the popup runs the actions                             |
+| Alerts stay on screen | `requireInteraction`                  | Not offered, so not sent (Firefox refuses an unknown option) |
+| Minimum version       | 120                                   | 140 (142 on Android)                                         |
 
 `NOTIFICATION_FEATURES` in `src/lib/target.ts` holds the differences the code branches on.
 Firefox structured-clones what an extension API is given, so a Svelte `$state` proxy passed to
@@ -68,15 +68,15 @@ Firefox structured-clones what an extension API is given, so a Svelte `$state` p
 
 ## How it is put together
 
-| Part                 | What it does |
-| -------------------- | ------------ |
-| `src/background/`    | The background: the site's `/hubs/data` SignalR hub, the notifications, the toolbar icon. A one-minute alarm wakes it to reconnect and catch up. |
-| `src/popup/`         | The reading, active alerts (acknowledge) and notifications, read through the generated client. |
-| `src/options/`       | Connecting the site and the settings for this browser. |
+| Part                 | What it does                                                                                                                                              |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/background/`    | The background: the site's `/hubs/data` SignalR hub, the notifications, the toolbar icon. A one-minute alarm wakes it to reconnect and catch up.          |
+| `src/popup/`         | The reading, active alerts (acknowledge) and notifications, read through the generated client.                                                            |
+| `src/options/`       | Connecting the site and the settings for this browser.                                                                                                    |
 | `src/lib/sveltekit/` | `$app/env`, `$app/paths` and `$app/state` for the app components the extension renders. `$app/paths` resolves an app route to its URL on the linked site. |
-| `static/icons/`      | The toolbar and store icons, from the logomark in `packages/video`. |
-| `tools/`             | `package` (store zips and the source package) and `verify-source` (rebuilds from the source package and compares). |
-| `store/`             | The store listings, the pictures and the publishing procedure (`PUBLISHING.md`). |
+| `static/icons/`      | The toolbar and store icons, from the logomark in `packages/video`.                                                                                       |
+| `tools/`             | `package` (store zips and the source package) and `verify-source` (rebuilds from the source package and compares).                                        |
+| `store/`             | The store listings, the pictures and the publishing procedure (`PUBLISHING.md`).                                                                          |
 
 The popup renders the app's own `NotificationItem`, and the extension runs a notification's
 actions through the app's `notificationActionPlan`. The server says on each action what it opens, so

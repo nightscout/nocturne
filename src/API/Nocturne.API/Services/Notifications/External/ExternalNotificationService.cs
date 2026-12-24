@@ -35,13 +35,11 @@ namespace Nocturne.API.Services.Notifications.External;
 /// </remarks>
 public interface IExternalNotificationService
 {
-    /// <param name="sender">Who sends it.</param>
-    /// <param name="tenant">The tenant whose members receive it.</param>
-    /// <param name="request">The notice.</param>
-    /// <param name="grantingSubjectId">
-    /// For an app, the member who granted it: the default audience, and whose owner or administrator
-    /// role allows naming an audience. Null for the operator.
-    /// </param>
+    /// <summary>
+    /// Sends the notice to members of <paramref name="tenant"/>. <paramref name="grantingSubjectId"/> is, for an app,
+    /// the member who granted it: the default audience, and whose owner or administrator role allows naming an
+    /// audience. It is null for the operator.
+    /// </summary>
     Task<ExternalNotificationOutcome<ExternalNotificationSendResult>> SendAsync(
         ExternalNotificationSender sender,
         TenantContext tenant,

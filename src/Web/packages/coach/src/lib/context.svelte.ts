@@ -40,8 +40,8 @@ function writeDisabledFlag(value: boolean): void {
 }
 
 /**
- * Mark states keyed by mark key. `$state` does not proxy a Map, so the context replaces
- * the map whole on every change rather than mutating it; these helpers build each one.
+ * Mark states keyed by mark key. `$state` does not proxy a Map, so the context replaces the map
+ * whole on every change rather than mutating it; these helpers build each one.
  */
 type MarkStates = ReadonlyMap<string, MarkState>;
 
@@ -60,8 +60,8 @@ const overlaidMarkStates = (base: MarkStates, newer: MarkStates): MarkStates =>
 const indexSequences = (sequences: SequenceConfig): ReadonlyMap<string, string> =>
   new Map(
     Object.entries(sequences).flatMap(([name, seq]) =>
-      seq.steps.map((step): [string, string] => [step, name]),
-    ),
+      seq.steps.map((step): [string, string] => [step, name])
+    )
   );
 
 const nowIso = () => new Date().toISOString();
@@ -95,7 +95,7 @@ export class CoachMarkContext {
 
   /** The selection on screen: a held context keeps an organic selection but shows nothing of it. */
   private _shownSelection = $derived(
-    this._held && !this.isForcedSelection(this._activeSelection) ? null : this._activeSelection,
+    this._held && !this.isForcedSelection(this._activeSelection) ? null : this._activeSelection
   );
   activeKey = $derived(this._shownSelection?.key ?? null);
   activeStep = $derived(this._shownSelection?.step ?? null);
@@ -121,7 +121,9 @@ export class CoachMarkContext {
    * on screen, or a started run that is not start-only is waiting for its next step to mount.
    */
   get busy(): boolean {
-    return this._activeSelection !== null || (this._forcedSequence !== null && !this.isStartOnlyRun());
+    return (
+      this._activeSelection !== null || (this._forcedSequence !== null && !this.isStartOnlyRun())
+    );
   }
 
   /**
@@ -160,7 +162,7 @@ export class CoachMarkContext {
     settleDelay = 500,
     seenDwellMs = 2000,
     gates: () => CoachGates = () => ({}),
-    audience: () => string | undefined = () => undefined,
+    audience: () => string | undefined = () => undefined
   ) {
     this.adapter = adapter;
     this.labels = $state.raw(labels);
@@ -174,7 +176,13 @@ export class CoachMarkContext {
       this._initialized &&
         !this._disabled &&
         !this._quietUntilNavigation &&
-        selectActiveMark(this._states, this._registrations, this.sequences, this.gates(), this.audience()) !== null,
+        selectActiveMark(
+          this._states,
+          this._registrations,
+          this.sequences,
+          this.gates(),
+          this.audience()
+        ) !== null
     );
 
     this._keyToSequence = indexSequences(sequences);
@@ -241,8 +249,8 @@ export class CoachMarkContext {
               r.key === registration.key &&
               r.step === registration.step &&
               r.element === registration.element
-            ),
-        ),
+            )
+        )
       );
       this.scheduleSelection();
       // Deferred so an attachment that re-runs, tearing down and registering again in one flush,
@@ -349,7 +357,7 @@ export class CoachMarkContext {
       this._registrations,
       this.sequences,
       this.gates(),
-      this.audience(),
+      this.audience()
     );
   }
 
@@ -402,9 +410,7 @@ export class CoachMarkContext {
   }
 
   getMountedSteps(key: string): MarkRegistration[] {
-    return this._registrations
-      .filter((r) => r.key === key)
-      .sort((a, b) => a.step - b.step);
+    return this._registrations.filter((r) => r.key === key).sort((a, b) => a.step - b.step);
   }
 
   get seenDwell(): number {
@@ -430,8 +436,8 @@ export class CoachMarkContext {
 
   /**
    * Shows sequences again, one after the other, from their first steps, finished steps included,
-   * for a reader who asks to see them. Only the steps whose targets are on the page are shown.
-   * Only the first sequence's `completesKeys` apply.
+   * for a reader who asks to see them. Only the steps whose targets are on the page are shown. Only
+   * the first sequence's `completesKeys` apply.
    */
   replaySequence(...names: string[]): void {
     if (this._disabled || names.length === 0) return;
@@ -472,9 +478,9 @@ export class CoachMarkContext {
   }
 
   /**
-   * Drops the selection once its mark has no element left on the page. Left in place, an active
-   * key with nothing to show blocks every later selection until reload, and raises the old tip
-   * again whenever its page is revisited.
+   * Drops the selection once its mark has no element left on the page. Left in place, an active key
+   * with nothing to show blocks every later selection until reload, and raises the old tip again
+   * whenever its page is revisited.
    */
   private releaseUnmountedSelection(): void {
     const active = this._activeSelection;
@@ -492,7 +498,10 @@ export class CoachMarkContext {
     return steps?.includes(selection.key) ?? false;
   }
 
-  /** A started run of a `startOnly` sequence, which navigation does not end; a replay of one does end. */
+  /**
+   * A started run of a `startOnly` sequence, which navigation does not end; a replay of one does
+   * end.
+   */
   private isStartOnlyRun(): boolean {
     return (
       this._forcedSequence !== null &&
@@ -573,8 +582,7 @@ export class CoachMarkContext {
       id: existing?.id ?? "",
       markKey: key,
       status,
-      seenAt:
-        status === "seen" && !existing?.seenAt ? now : (existing?.seenAt ?? null),
+      seenAt: status === "seen" && !existing?.seenAt ? now : (existing?.seenAt ?? null),
       completedAt:
         (status === "completed" || status === "dismissed") && !existing?.completedAt
           ? now
@@ -611,9 +619,17 @@ export function createCoachMarkContext(
   settleDelay = 500,
   seenDwellMs = 2000,
   gates: () => CoachGates = () => ({}),
-  audience: () => string | undefined = () => undefined,
+  audience: () => string | undefined = () => undefined
 ): CoachMarkContext {
-  const ctx = new CoachMarkContext(adapter, labels, sequences, settleDelay, seenDwellMs, gates, audience);
+  const ctx = new CoachMarkContext(
+    adapter,
+    labels,
+    sequences,
+    settleDelay,
+    seenDwellMs,
+    gates,
+    audience
+  );
   setContext(COACH_CONTEXT_KEY, ctx);
   return ctx;
 }

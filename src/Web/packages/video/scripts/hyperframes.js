@@ -1,6 +1,6 @@
 /**
- * Runs a HyperFrames command over compositions: `node scripts/hyperframes.js <check|render> [name...]`.
- * With no names it covers every composition; `render` writes renders/<name>.mp4.
+ * Runs a HyperFrames command over compositions: `node scripts/hyperframes.js <check|render>
+ * [name...]`. With no names it covers every composition; `render` writes renders/<name>.mp4.
  */
 import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
@@ -20,7 +20,10 @@ let failed = false;
 for (const name of chosen) {
   const args = [command, `compositions/${name}`];
   if (command === "render") args.push("--quality", "high", "--output", `renders/${name}.mp4`);
-  const { status } = spawnSync("pnpm", ["exec", "hyperframes", ...args], { stdio: "inherit", shell: true });
+  const { status } = spawnSync("pnpm", ["exec", "hyperframes", ...args], {
+    stdio: "inherit",
+    shell: true,
+  });
   failed ||= status !== 0;
 }
 process.exit(failed ? 1 : 0);

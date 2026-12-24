@@ -55,8 +55,8 @@ public interface IEngineAlarmRelay
     /// The open alarm of a warning or critical rule that a display shows <paramref name="subjectId"/>, or
     /// null: one that sounds before one that does not, then the most severe, then the newest. An
     /// acknowledged, snoozed or suppressed alarm is given as silenced, and so is one this subject muted.
+    /// <paramref name="subjectId"/> is null when the caller has no account.
     /// </summary>
-    /// <param name="subjectId">Whose mutes apply; null when the caller has no account.</param>
     Task<V4AlarmState?> DisplayedAlarmAsync(Guid? subjectId, CancellationToken ct);
 }
 

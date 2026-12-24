@@ -4,7 +4,11 @@ import { stringify } from "devalue";
 function sorted(value) {
   if (Array.isArray(value)) return value.map(sorted);
   if (value && Object.getPrototypeOf(value) === Object.prototype) {
-    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, sorted(value[key])]));
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((key) => [key, sorted(value[key])])
+    );
   }
   return value;
 }

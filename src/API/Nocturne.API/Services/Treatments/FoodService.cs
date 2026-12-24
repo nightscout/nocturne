@@ -42,6 +42,7 @@ public class FoodService : IFoodService
     /// <param name="events">The event sink for broadcasting create/update/delete events.</param>
     /// <param name="auditContext">The scope's audit actor, attributed to the system for the deletes an <c>isValid: false</c> upload makes.</param>
     /// <param name="logger">The logger instance.</param>
+    /// <param name="rejected">Keeps the foods that were refused; none in tests that do not look.</param>
     /// <exception cref="ArgumentNullException">Thrown when any required parameter is <see langword="null"/>.</exception>
     public FoodService(
         IFoodRepository food,
@@ -248,9 +249,9 @@ public class FoodService : IFoodService
     /// <summary>
     /// Creates <paramref name="processed"/>, settling the foods sent with <c>isValid: false</c> by
     /// <see cref="InvalidUploads{TUpload}"/>: one whose id a live food holds deletes it, and one whose id
-    /// no food holds is stored already deleted. A food is named only by its id.
+    /// no food holds is stored already deleted. A food is named only by its id. <paramref name="announce"/> says
+    /// whether the writes and deletes are broadcast and told to <see cref="IDataEventSink{T}"/>.
     /// </summary>
-    /// <param name="announce">Whether the writes and deletes are broadcast and told to <see cref="IDataEventSink{T}"/>.</param>
     /// <returns>Each food as stored, or as given where it wrote nothing.</returns>
     private async Task<BulkWrite<Food>> CreateWithInvalidAsync(
         List<Food> processed, bool announce, CancellationToken cancellationToken)

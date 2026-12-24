@@ -454,8 +454,10 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         return (echoes, ids.Where(stored.ContainsKey).ToHashSet(StringComparer.Ordinal));
     }
 
-    /// <summary>The stores of <paramref name="profiles"/>, leaving out profile-switch snapshots.</summary>
-    /// <param name="firstMinted">The correlation id minted for the first profile with a store.</param>
+    /// <summary>
+    /// The stores of <paramref name="profiles"/>, leaving out profile-switch snapshots. <paramref name="firstMinted"/> is the
+    /// correlation id minted for the first profile with a store.
+    /// </summary>
     private List<StoreEntry> StoreEntries(IReadOnlyList<Profile> profiles, Guid firstMinted)
     {
         var entries = new List<StoreEntry>();

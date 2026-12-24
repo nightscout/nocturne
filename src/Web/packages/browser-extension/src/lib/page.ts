@@ -3,9 +3,9 @@ import { readDisplay } from "./settings";
 import { applyTheme, storeTileColours } from "./theme";
 
 /**
- * Sets up an extension page: the person's theme (and the toolbar icon's colours from it), and
- * links opening in a new tab, since following one inside the popup would replace it. A handler that
- * opens the page itself prevents the default.
+ * Sets up an extension page: the person's theme (and the toolbar icon's colours from it), and links
+ * opening in a new tab, since following one inside the popup would replace it. A handler that opens
+ * the page itself prevents the default.
  */
 export async function preparePage(): Promise<void> {
   applyTheme(await readDisplay());

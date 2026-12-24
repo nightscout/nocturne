@@ -10,9 +10,9 @@ const PREFIX = "nocturne:";
 const RAISED_KEY = "raised";
 
 /**
- * Every active in-app notification the extension has seen, keyed by id, whether or not it showed
- * a browser notification for it, so that closing one, or a restart, never raises it again. An
- * entry goes when the notification leaves the active list.
+ * Every active in-app notification the extension has seen, keyed by id, whether or not it showed a
+ * browser notification for it, so that closing one, or a restart, never raises it again. An entry
+ * goes when the notification leaves the active list.
  */
 type Raised = Record<string, { notification: InAppNotificationDto; actions: string[] }>;
 
@@ -30,7 +30,6 @@ async function updateRaised<T>(change: (raised: Raised) => T): Promise<T> {
   });
 }
 
-
 export function toastId(notificationId: string): string {
   return `${PREFIX}${notificationId}`;
 }
@@ -39,14 +38,22 @@ function notificationIdOf(toast: string): string | null {
   return toast.startsWith(PREFIX) ? toast.slice(PREFIX.length) : null;
 }
 
-/** Shows a new in-app notification, as the list serves it, as a browser notification, once. A read one is only recorded. */
+/**
+ * Shows a new in-app notification, as the list serves it, as a browser notification, once. A read
+ * one is only recorded.
+ */
 async function raise(notification: InAppNotificationDto): Promise<void> {
   const id = notification.id;
   if (!id) return;
   const settings = await readSettings();
   const toast = notification.readAt
     ? null
-    : toastFor(notification, settings, chrome.runtime.getURL("icons/icon-128.png"), NOTIFICATION_FEATURES);
+    : toastFor(
+        notification,
+        settings,
+        chrome.runtime.getURL("icons/icon-128.png"),
+        NOTIFICATION_FEATURES
+      );
   const isNew = await updateRaised((raised) => {
     if (raised[id]) return false;
     raised[id] = { notification, actions: toast?.actions ?? [] };
@@ -87,7 +94,10 @@ export async function reconcile(active: InAppNotificationDto[], link: Link): Pro
   }
 }
 
-/** A button on a browser notification (Chrome only) runs the in-app notification's action, as its button in the app would. */
+/**
+ * A button on a browser notification (Chrome only) runs the in-app notification's action, as its
+ * button in the app would.
+ */
 export async function pressButton(toast: string, index: number): Promise<void> {
   const id = notificationIdOf(toast);
   if (!id) return;

@@ -1107,7 +1107,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await UploadAsync(Dose("Correction Bolus", Relay));
         await HoldsShownRecordsAsync();
         var boluses = new BolusRepository(
-            _contexts, DeduplicationModules.Linker(_contexts), new TestAuditActor(), NullLogger<BolusRepository>.Instance,
+            _contexts, DeduplicationModules.Linker(_contexts), new AuditContext(), NullLogger<BolusRepository>.Instance,
             new SubscribersPublisher(new SignalRRecordChangeSubscriber(_broadcast)));
 
         await boluses.BulkUpsertReplacingAsync(
@@ -2328,7 +2328,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await using var db = await _contexts.CreateAsync();
         var bolus = await db.Boluses.AsNoTracking().SingleAsync();
         var carbs = new CarbIntakeRepository(
-            _contexts, DeduplicationModules.Linker(_contexts), new TestAuditActor(), NullLogger<CarbIntakeRepository>.Instance);
+            _contexts, DeduplicationModules.Linker(_contexts), new AuditContext(), NullLogger<CarbIntakeRepository>.Instance);
         return (await carbs.CreateAsync(new CarbIntake
         {
             Timestamp = bolus.Timestamp,

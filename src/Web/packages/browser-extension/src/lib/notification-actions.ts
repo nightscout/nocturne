@@ -7,17 +7,23 @@ import { notificationActionPlan } from "@nocturne/app/components/layout/notifica
 import { resolve } from "./sveltekit/app-paths";
 
 /**
- * Runs an in-app notification's action the way the app does (`notificationActionPlan`) and opens its
- * page, if any. The app's dialogs live on its notifications page, so an action that opens one there
- * opens that page here.
+ * Runs an in-app notification's action the way the app does (`notificationActionPlan`) and opens
+ * its page, if any. The app's dialogs live on its notifications page, so an action that opens one
+ * there opens that page here.
  *
- * The page is opened after the request: a new tab closes the popup, which would drop a request still
- * waiting for its token. It opens as well when marking the notification read or archived fails.
+ * The page is opened after the request: a new tab closes the popup, which would drop a request
+ * still waiting for its token. It opens as well when marking the notification read or archived
+ * fails.
  */
 export async function runNotificationAction(
-  api: { notifications: Pick<NotificationsClient, "dismissNotification" | "executeAction" | "markAsRead"> },
+  api: {
+    notifications: Pick<
+      NotificationsClient,
+      "dismissNotification" | "executeAction" | "markAsRead"
+    >;
+  },
   notification: InAppNotificationDto,
-  action: NotificationActionDto,
+  action: NotificationActionDto
 ): Promise<void> {
   const id = notification.id;
   if (!id || !action.actionId) return;

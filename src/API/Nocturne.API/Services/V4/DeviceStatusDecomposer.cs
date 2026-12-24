@@ -557,9 +557,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// <summary>
     /// Moves <paramref name="span"/> to what carries it on once the statuses <paramref name="leaving"/> names are
     /// gone: the status that holds it at its start, else its device's next status within it. A
-    /// <paramref name="hidden"/> copy has no next one.
+    /// <paramref name="hidden"/> copy has no next one. <paramref name="origin"/> is how the move is written, or null to
+    /// decide only.
     /// </summary>
-    /// <param name="origin">How the move is written, or null to decide only.</param>
     /// <returns>Whether the span has a carrier. One without is left as it was.</returns>
     private async Task<bool> KeepAsync(
         StateSpan span, OverrideStatus? sent, bool hidden, LeavingStatuses leaving,
@@ -1519,6 +1519,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// <summary>An override a person deleted, which an observation of it opens no span for.</summary>
     /// <param name="Device">The device whose statuses reported it, or null when a treatment did.</param>
     /// <param name="Metadata">What it was sent with.</param>
+    /// <param name="From">The earliest time an observation repeats it at.</param>
+    /// <param name="Through">The latest such time, or null when it has no end.</param>
     /// <param name="Span">The span deleted, whose source's next override ends one a treatment left open.</param>
     private sealed record DeletedOverride(
         string? Device, Dictionary<string, object> Metadata, DateTime From, DateTime? Through, StateSpan Span)

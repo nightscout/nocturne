@@ -566,9 +566,9 @@ public interface IStateSpanRepository
     /// <summary>
     /// Returns the latest <c>StartTimestamp</c> across activity-category state spans written by
     /// <paramref name="source"/> (a connector's resume watermark), or <c>null</c> when that source
-    /// has written no activity span at or before <paramref name="notAfter"/>.
+    /// has written no activity span at or before <paramref name="notAfter"/>
+    /// (<see cref="DeviceClockSkew.LatestCredible"/>).
     /// </summary>
-    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     Task<DateTime?> GetLatestActivityTimestampAsync(
         string source,
         DateTime notAfter,
@@ -577,11 +577,11 @@ public interface IStateSpanRepository
     /// <summary>
     /// Returns the latest <c>StartTimestamp</c> across the state spans written by
     /// <paramref name="source"/> outside the activity categories, or <c>null</c> when that source
-    /// has written none at or before <paramref name="notAfter"/>. Activity spans are left out because they
+    /// has written none at or before <paramref name="notAfter"/>
+    /// (<see cref="DeviceClockSkew.LatestCredible"/>). Activity spans are left out because they
     /// carry their own watermark (<see cref="GetLatestActivityTimestampAsync"/>) and would otherwise
     /// advance this one.
     /// </summary>
-    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     Task<DateTime?> GetLatestNonActivityTimestampAsync(
         string source,
         DateTime notAfter,

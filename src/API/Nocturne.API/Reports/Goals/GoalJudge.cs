@@ -12,9 +12,11 @@ namespace Nocturne.API.Reports.Goals;
 internal sealed record GoalReader(IReadOnlySet<string> Granted, bool HistoryLimited);
 
 /// <summary>One goal judged for one reader.</summary>
+/// <param name="Condition">The goal's fact and terms as the reports engine checks them; null when they no longer check.</param>
 /// <param name="Judgement">The judgement now; null when the goal was not judged.</param>
 /// <param name="Previous">The judgement over the period before; null when the goal was not judged.</param>
 /// <param name="Uncheckable">Why the reader cannot check the goal's fact; null when they can.</param>
+/// <param name="MissingScope">The scope the reader lacks, when <paramref name="Uncheckable"/> is a missing scope.</param>
 internal sealed record GoalJudging(
     FlagFactCondition? Condition,
     FlagJudgement? Judgement,

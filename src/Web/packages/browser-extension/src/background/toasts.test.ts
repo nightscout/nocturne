@@ -51,21 +51,31 @@ describe("toastFor", () => {
   });
 
   it("raises nothing for a kind the person turned off", () => {
-    expect(toastFor(notification({}), { ...DEFAULT_SETTINGS, alertNotifications: false }, ICON, CHROME)).toBeNull();
+    expect(
+      toastFor(notification({}), { ...DEFAULT_SETTINGS, alertNotifications: false }, ICON, CHROME)
+    ).toBeNull();
     const other = notification({
       type: InAppNotificationType.SystemUpdateAvailable,
       urgency: NotificationUrgency.Info,
       raisedOnDevice: false,
     });
-    expect(toastFor(other, { ...DEFAULT_SETTINGS, otherNotifications: false }, ICON, CHROME)).toBeNull();
-    expect(toastFor(other, { ...DEFAULT_SETTINGS, alertNotifications: false }, ICON, CHROME)).not.toBeNull();
+    expect(
+      toastFor(other, { ...DEFAULT_SETTINGS, otherNotifications: false }, ICON, CHROME)
+    ).toBeNull();
+    expect(
+      toastFor(other, { ...DEFAULT_SETTINGS, alertNotifications: false }, ICON, CHROME)
+    ).not.toBeNull();
     expect(toastFor({ ...other, shownInBell: false }, DEFAULT_SETTINGS, ICON, CHROME)).toBeNull();
   });
 
   it("treats a notification as an alert when the server says a device raises it", () => {
     const notRaised = notification({ raisedOnDevice: false });
-    expect(toastFor(notRaised, { ...DEFAULT_SETTINGS, alertNotifications: false }, ICON, CHROME)).not.toBeNull();
-    expect(toastFor(notRaised, { ...DEFAULT_SETTINGS, otherNotifications: false }, ICON, CHROME)).toBeNull();
+    expect(
+      toastFor(notRaised, { ...DEFAULT_SETTINGS, alertNotifications: false }, ICON, CHROME)
+    ).not.toBeNull();
+    expect(
+      toastFor(notRaised, { ...DEFAULT_SETTINGS, otherNotifications: false }, ICON, CHROME)
+    ).toBeNull();
   });
 
   it("writes the text of a label key, as the app shows it", () => {
@@ -80,7 +90,7 @@ describe("toastFor", () => {
       }),
       DEFAULT_SETTINGS,
       ICON,
-      CHROME,
+      CHROME
     );
 
     expect(toast?.options.title).toBe("Your sharing link was replaced");
@@ -100,7 +110,7 @@ describe("toastFor", () => {
       }),
       DEFAULT_SETTINGS,
       ICON,
-      CHROME,
+      CHROME
     );
 
     expect(toast?.actions).toEqual(["a", "b"]);
@@ -119,7 +129,7 @@ describe("toastFor", () => {
       }),
       DEFAULT_SETTINGS,
       ICON,
-      CHROME,
+      CHROME
     );
 
     expect(toast?.options.title).toBe(NotificationLabel.Review);
@@ -138,7 +148,7 @@ describe("toastFor", () => {
       }),
       DEFAULT_SETTINGS,
       ICON,
-      CHROME,
+      CHROME
     );
 
     expect(toast?.options.buttons).toEqual([{ title: "Mute for me" }, { title: "Dismiss" }]);
@@ -163,7 +173,7 @@ describe("toastFor", () => {
       }),
       DEFAULT_SETTINGS,
       ICON,
-      CHROME,
+      CHROME
     );
 
     expect(toast?.options.buttons).toEqual([{ title: "review" }, { title: "Dismiss" }]);
@@ -177,11 +187,16 @@ describe("toastFor", () => {
         raisedOnDevice: false,
         title: NotificationLabel.MealMatchSuggested,
         subtitle: NotificationLabel.MealMatchSuggestedSubtitle,
-        metadata: { foodName: "Toast", mealName: "Breakfast", foodEntryCarbs: 30, carbIntakeMills: Date.now() },
+        metadata: {
+          foodName: "Toast",
+          mealName: "Breakfast",
+          foodEntryCarbs: 30,
+          carbIntakeMills: Date.now(),
+        },
       }),
       DEFAULT_SETTINGS,
       ICON,
-      CHROME,
+      CHROME
     );
 
     expect(toast?.options.title).toMatch(/^Confirm you ate "Toast" at \d/);

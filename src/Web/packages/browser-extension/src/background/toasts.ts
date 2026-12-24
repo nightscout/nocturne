@@ -19,11 +19,16 @@ export interface Toast {
 
 /** The browser's own locale and hour cycle. */
 function browserFormat() {
-  const { locale, hour12 } = new Intl.DateTimeFormat(navigator.language, { hour: "numeric" }).resolvedOptions();
+  const { locale, hour12 } = new Intl.DateTimeFormat(navigator.language, {
+    hour: "numeric",
+  }).resolvedOptions();
   return { locale, hour12: hour12 ?? false };
 }
 
-/** Whether the server says a device raises this notification, as the app does (`alert-notifications.svelte.ts`). */
+/**
+ * Whether the server says a device raises this notification, as the app does
+ * (`alert-notifications.svelte.ts`).
+ */
 export function isAlertNotification(notification: InAppNotificationDto): boolean {
   return notification.raisedOnDevice;
 }
@@ -37,24 +42,31 @@ const PRIORITY: Record<NotificationUrgency, number> = {
 
 /**
  * The browser notification for an in-app notification, or null when the person turned that kind
- * off, here or in the site's bell settings. Where the browser can, an alert stays on screen until the person acts on it or closes it,
- * and the actions the server serves this credential are its buttons. An option the browser lacks is left out, since
- * Firefox refuses a notification that names one.
+ * off, here or in the site's bell settings. Where the browser can, an alert stays on screen until
+ * the person acts on it or closes it, and the actions the server serves this credential are its
+ * buttons. An option the browser lacks is left out, since Firefox refuses a notification that names
+ * one.
  */
 export function toastFor(
   notification: InAppNotificationDto,
   settings: Settings,
   iconUrl: string,
-  features: NotificationFeatures,
+  features: NotificationFeatures
 ): Toast | null {
   const alert = isAlertNotification(notification);
-  if (alert ? !settings.alertNotifications : !settings.otherNotifications || !notification.shownInBell) return null;
+  if (
+    alert ? !settings.alertNotifications : !settings.otherNotifications || !notification.shownInBell
+  )
+    return null;
 
   const external = isExternalNotice(notification);
   const senderName = notification.metadata?.["senderName"]?.toString();
   const buttons = (notification.actions ?? [])
     .filter((action) => action.actionId)
-    .map((action) => ({ actionId: action.actionId!, title: notificationActionLabel(notification, action) }));
+    .map((action) => ({
+      actionId: action.actionId!,
+      title: notificationActionLabel(notification, action),
+    }));
   const shown = features.buttons ? buttons.slice(0, MAX_BUTTONS) : [];
 
   const format = browserFormat();

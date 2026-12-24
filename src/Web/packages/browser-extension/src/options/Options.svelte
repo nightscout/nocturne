@@ -36,7 +36,9 @@
 
   const connected = $derived(!!link && !link.needsRelink);
   const expiryTime = $derived(
-    flow ? new Date(flow.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "",
+    flow
+      ? new Date(flow.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+      : ""
   );
 
   async function connect() {
@@ -140,21 +142,29 @@
         <Button variant="outline" onclick={disconnect} disabled={busy}>Disconnect</Button>
       {:else if flow}
         <div class="space-y-2 text-sm">
-          <p>A tab of your site is open. Sign in there if necessary, then make sure it shows this code and approve:</p>
+          <p>
+            A tab of your site is open. Sign in there if necessary, then make sure it shows this
+            code and approve:
+          </p>
           <p class="font-mono text-2xl tracking-widest">{flow.userCode}</p>
           <p class="text-muted-foreground">
             The code expires at {expiryTime}. Keep this page open until you approve.
           </p>
         </div>
         <div class="flex gap-2">
-          <Button variant="outline" onclick={() => openServerPage(flow!.verificationUriComplete ?? flow!.verificationUri)}>
+          <Button
+            variant="outline"
+            onclick={() => openServerPage(flow!.verificationUriComplete ?? flow!.verificationUri)}
+          >
             Open the approval page again
           </Button>
           <Button variant="ghost" onclick={cancel}>Cancel</Button>
         </div>
       {:else}
         {#if link?.needsRelink}
-          <p class="text-sm">The site no longer accepts the sign-in of this browser. Connect the site again.</p>
+          <p class="text-sm">
+            The site no longer accepts the sign-in of this browser. Connect the site again.
+          </p>
         {/if}
         <form
           class="space-y-2"
@@ -165,7 +175,12 @@
         >
           <Label for="server">Site address</Label>
           <div class="flex gap-2">
-            <Input id="server" bind:value={address} placeholder="nocturne.example.com" disabled={busy} />
+            <Input
+              id="server"
+              bind:value={address}
+              placeholder="nocturne.example.com"
+              disabled={busy}
+            />
             <Button type="submit" disabled={busy || !address.trim()}>
               {#if busy}
                 <Loader2 class="h-4 w-4 animate-spin" />
@@ -180,9 +195,12 @@
 
   <Card>
     <CardHeader>
-      <CardTitle class="flex items-center gap-2"><BellRing class="h-4 w-4" /> In this browser</CardTitle>
+      <CardTitle class="flex items-center gap-2">
+        <BellRing class="h-4 w-4" /> In this browser
+      </CardTitle>
       <CardDescription>
-        These settings apply to {BROWSER_NAME} on the devices where you are signed in to {BROWSER_NAME}.
+        These settings apply to {BROWSER_NAME} on the devices where you are signed in to
+        {BROWSER_NAME}.
       </CardDescription>
     </CardHeader>
     <CardContent class="space-y-4">
@@ -215,8 +233,8 @@
       </p>
       {#if !NOTIFICATION_FEATURES.buttons}
         <p class="text-sm text-muted-foreground">
-          {BROWSER_NAME} notifications have no buttons. To acknowledge an alert, select the Nocturne icon
-          on the toolbar.
+          {BROWSER_NAME} notifications have no buttons. To acknowledge an alert, select the Nocturne
+          icon on the toolbar.
         </p>
       {/if}
       <Button variant="outline" onclick={testNotification}>Show a test notification</Button>

@@ -236,10 +236,10 @@ public class ShareLinkController : ControllerBase
 
     /// <summary>
     /// Answers with the link <paramref name="change"/> wrote, or with what <paramref name="refusal"/> says of the link:
-    /// as it is now, before any lock is taken, and as the change read it under its locks. A caller who held less by
+    /// as it is now, before any lock is taken, and as the change read it under its locks. <paramref name="refusal"/> is null
+    /// for a change that shares nothing more. A caller who held less by
     /// then is judged by <paramref name="again"/>, the action itself (<see cref="CallerUnderLocks"/>).
     /// </summary>
-    /// <param name="refusal">Null for a change that shares nothing more.</param>
     private async Task<ActionResult<ShareLinkDto>> ChangeAsync(
         Func<ShareLinkDto, ObjectResult?>? refusal,
         Func<Func<ShareLinkDto, bool>?, Task<ShareLinkDto?>> change,

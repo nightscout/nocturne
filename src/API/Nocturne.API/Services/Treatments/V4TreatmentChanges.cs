@@ -28,8 +28,10 @@ internal sealed class V4TreatmentChanges(
 
     private static readonly TimeSpan AnswerWithin = TimeSpan.FromSeconds(5);
 
-    /// <summary>A stored row of a treatment.</summary>
-    /// <param name="Key">What upstream finds its own document by: its legacy id, else its uuid.</param>
+    /// <summary>
+    /// A stored row of a treatment. <paramref name="Key"/> is what upstream finds its own document by: its legacy id, else
+    /// its uuid.
+    /// </summary>
     internal sealed record Row(Type Model, Guid Id, long Mills, string Key, string? LegacyId, Guid? CorrelationId, string? DataSource, object Record);
 
     public ConcurrentDictionary<Guid, Row> Written { get; } = new();

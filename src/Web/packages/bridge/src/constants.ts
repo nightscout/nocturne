@@ -6,7 +6,8 @@ export const AlarmLevel = {
 
 /**
  * The hub events the bridge listens for: the API's `HubEvent`, by the same member names. A copy,
- * because the built bridge runs without the generated client; `constants.test.ts` compares the two.
+ * because the built bridge runs without the generated client; `constants.test.ts` compares the
+ * two.
  */
 export const HubEvent = {
   DataUpdate: "dataUpdate",
@@ -36,9 +37,7 @@ export const HubEvent = {
   ConfigChanged: "configChanged",
 } as const;
 
-/**
- * Environment variable names for the WebSocket Bridge
- */
+/** Environment variable names for the WebSocket Bridge */
 export const EnvironmentVariables = {
   SocketIoPort: "SOCKETIO_PORT",
   HealthPort: "HEALTH_PORT",

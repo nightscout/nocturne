@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Audit;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.V4;
@@ -62,7 +63,7 @@ internal static partial class TreatmentDecomposerDoubles
         time ??= TimeProvider.System;
         profileActivations ??= ProfileActivationTestDeps.Repository(contexts);
         carbIntake ??= Mock.Of<ICarbIntakeRepository>();
-        audit ??= new TestAuditActor();
+        audit ??= new AuditContext();
         return new TreatmentDecomposer(
             contexts,
             keys ?? new DecomposedTreatmentKeys(contexts, time),

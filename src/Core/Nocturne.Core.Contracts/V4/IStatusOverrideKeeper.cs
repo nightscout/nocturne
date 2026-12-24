@@ -5,6 +5,7 @@ namespace Nocturne.Core.Contracts.V4;
 
 /// <summary>A live override span opened by a device status that a purge removes.</summary>
 /// <param name="Id">The row id of the span.</param>
+/// <param name="Span">The span as it is stored before the purge.</param>
 /// <param name="SentOverrideJson">The override the status sent, as its APS snapshot stores it, or null when it stores none.</param>
 /// <param name="LeavingSnapshots">The row ids of the snapshots at the span's start that the purge removes.</param>
 /// <param name="Contested">
@@ -16,12 +17,15 @@ public sealed record OpenedStatusOverride(
 
 /// <summary>A live override span as it stands before a purge.</summary>
 /// <param name="Id">The <see cref="StateSpan.Id"/> it is read under.</param>
+/// <param name="Start">When the span starts.</param>
+/// <param name="End">When the span ends; null while it is open.</param>
 /// <param name="Group">The duplicate group of a hidden span and of the copies beside it, or null.</param>
 /// <param name="IsDuplicate">Whether another copy of its group is shown in its place.</param>
 /// <param name="Leaves">Whether the purge removes it whatever becomes of the spans it decides on.</param>
 public sealed record LiveOverride(string Id, DateTime Start, DateTime? End, Guid? Group, bool IsDuplicate, bool Leaves);
 
 /// <summary>The live override spans a purge decides on.</summary>
+/// <param name="Spans">The spans the purged statuses opened.</param>
 /// <param name="Live">Every live override span of the tenant, or none when no span is contested.</param>
 public sealed record OpenedStatusOverrides(IReadOnlyList<OpenedStatusOverride> Spans, IReadOnlyList<LiveOverride> Live);
 

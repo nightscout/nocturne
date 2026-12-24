@@ -97,7 +97,11 @@ internal sealed class LoopAnalysisRequestResolver(TenantClockResolver tenantCloc
     /// empty and flagged <see cref="LoopAnalysisRequest.RangeOutsideHistory"/>. An empty range has no
     /// filter. Every resolved range ends no later than now. The query must have no <see cref="Problem"/>.
     /// </summary>
+    /// <param name="query">The filter and the local dates the caller asked for.</param>
+    /// <param name="granted">The caller's scopes, which decide the masks it may use.</param>
+    /// <param name="clamped">Whether the caller is history-clamped.</param>
     /// <param name="passed">The parameters the caller sent; only those are reported as ignored.</param>
+    /// <param name="ct">Stops the reads the range is resolved from.</param>
     /// <param name="within">
     /// The instants a caller that asks in instants rather than days asked for (a report panel). A
     /// clamped caller's range is cut to them as well, since its window is not whole days anyway; an

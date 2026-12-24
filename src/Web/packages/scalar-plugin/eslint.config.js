@@ -4,7 +4,7 @@ export default [
   ...svelteConfig({
     // Scalar loads the plugin into its own page, outside the design system and with no component
     // library, so the diagram draws its own full screen button.
-    rawButtonFiles: ["src/components/Diagram.svelte"]
+    rawButtonFiles: ["src/components/Diagram.svelte"],
   }),
   {
     // The plugin styles itself with plain CSS over Scalar's --scalar-* properties and does
@@ -15,7 +15,7 @@ export default [
       "shadcn/no-raw-colors": "off",
       "shadcn/no-arbitrary-values": "off",
       "shadcn/no-unknown-classes": "off",
-      "shadcn/require-static-classes": "off"
-    }
-  }
+      "shadcn/require-static-classes": "off",
+    },
+  },
 ];

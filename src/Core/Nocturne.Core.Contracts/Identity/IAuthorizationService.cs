@@ -8,8 +8,8 @@ namespace Nocturne.Core.Contracts.Identity;
 /// </summary>
 /// <seealso cref="Subject"/>
 /// <seealso cref="Role"/>
-/// <seealso cref="ISubjectService"/>
-/// <seealso cref="IRoleService"/>
+/// <seealso cref="Auth.ISubjectService"/>
+/// <seealso cref="Auth.IRoleService"/>
 public interface IAuthorizationService
 {
     /// <param name="accessToken">Access token to exchange</param>
