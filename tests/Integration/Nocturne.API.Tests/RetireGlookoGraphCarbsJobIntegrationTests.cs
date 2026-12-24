@@ -50,8 +50,11 @@ public class RetireGlookoGraphCarbsJobIntegrationTests(ApiIntegrationTestFixture
 
     private static CarbIntake Row(string legacyId) => new()
     {
-        LegacyId = legacyId, Timestamp = Noon, Carbs = 60,
-        DataSource = DataSources.GlookoConnector, Device = DataSources.GlookoConnector,
+        LegacyId = legacyId,
+        Timestamp = Noon,
+        Carbs = 60,
+        DataSource = DataSources.GlookoConnector,
+        Device = DataSources.GlookoConnector,
     };
 
     private async Task<TenantContext> TenantAsync()

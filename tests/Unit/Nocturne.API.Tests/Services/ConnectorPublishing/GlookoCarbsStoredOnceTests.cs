@@ -21,6 +21,7 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.API.Tests.Services.ConnectorPublishing;
 
@@ -48,6 +49,11 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
 
     private double _offset;
 
+    /// <summary>What the graph draws beside the lunch.</summary>
+    private string _otherSeries = "";
+
+    private readonly ListLogger<GlookoConnectorService> _log = new();
+
     public GlookoCarbsStoredOnceTests()
     {
         var publisher = new Mock<IConnectorPublisher> { DefaultValue = DefaultValue.Mock };
@@ -58,7 +64,7 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
         _service = new GlookoConnectorService(
             new HttpClient(new FakeHttpHandler(Answer)),
             new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
-            NullLogger<GlookoConnectorService>.Instance,
+            _log,
             Mock.Of<IRetryDelayStrategy>(),
             new SignedInGlookoTokenProvider(clock),
             clock,
@@ -71,7 +77,7 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
     private HttpResponseMessage Answer(HttpRequestMessage request) => request.RequestUri!.AbsolutePath switch
     {
         GlookoConstants.V3GraphDataPath => FakeHttpHandler.Json(
-            $$$"""{"series":{"carbAll":[{"x":{{{NoonX}}},"y":50,"yOrig":60}]}}"""),
+            $$$"""{"series":{"carbAll":[{"x":{{{NoonX}}},"y":50,"yOrig":60}{{{_otherSeries}}}]}}"""),
         GlookoConstants.V3HistoriesPath => _histories is { } answer
             ? FakeHttpHandler.Json(answer) : FakeHttpHandler.Status(HttpStatusCode.InternalServerError),
         _ => FakeHttpHandler.Json("{}"),
@@ -156,6 +162,22 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
         (await SyncAsync(Lunch, recorrect: true)).Success.Should().BeTrue();
 
         (await LiveAsync()).Should().Equal((GraphId(Noon), Noon.AddHours(-2), 60));
+    }
+
+    /// <summary>
+    /// What the graph holds beside the meals is not known from any captured answer, so a sync says it in its log and
+    /// stores none of it.
+    /// </summary>
+    [Fact]
+    public async Task A_sync_logs_how_many_graph_carbs_are_no_meal_and_no_bolus()
+    {
+        _otherSeries = $$$""",{"x":{{{NoonX + 3600}}},"yOrig":15},{"x":{{{NoonX + 7200}}},"yOrig":45}],"deliveredBolus":[{"x":{{{NoonX + 7200}}},"y":4,"data":{"deliveredUnits":4,"carbsInput":45}}""";
+
+        await SyncAsync(Lunch);
+
+        (await LiveAsync()).Select(row => row.Carbs).Should().BeEquivalentTo([60.0, 45.0]);
+        _log.Messages.Should().ContainSingle(m => m.Contains("carb points")).Which.Should().Contain(
+            "3 carb points beside 1 history meals: 1 are a meal, 1 are the carbs of a bolus and 1 are neither");
     }
 
     private Task<JobOutcome> RunJobAsync()

@@ -392,7 +392,9 @@ public class GlookoLegacyIdTests
             Type = "meals",
             Item = new GlookoV3HistoryMeal
             {
-                Guid = guid, Timestamp = V2Time, Carbs = 20,
+                Guid = guid,
+                Timestamp = V2Time,
+                Carbs = 20,
                 Foods = [new GlookoV3HistoryFood { Name = "Toast", Carbs = 20 }],
             },
         };
@@ -505,6 +507,32 @@ public class GlookoLegacyIdTests
         var (basals, boluses) = Treatments().MapV3ManualInsulin(graph);
         basals.Single().LegacyId.Should().Be("glooko_e6b37a327dbc1ebac8d455a1eb090eae5c3aad74");
         boluses.Single().LegacyId.Should().Be("glooko_f38fe74e75a30924bbfeae51fc194a36c5fa07f3");
+    }
+
+    /// <summary>The graph counts whole seconds, and the histories can hold a fraction of one.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData(".000")]
+    [InlineData(".750")]
+    public void A_history_meal_names_the_id_its_point_of_the_graph_is_stored_under(string fraction)
+    {
+        var at = DateTimeOffset.FromUnixTimeSeconds(V3X).UtcDateTime;
+        var graph = Treatments().MapV3CarbAll(new GlookoV3GraphResponse
+        {
+            Series = new GlookoV3Series { CarbAll = [new GlookoV3CarbDataPoint { X = V3X, YOrig = 45 }] },
+        }).Single();
+
+        Treatments().MapV3HistoryMeals(new GlookoV3HistoriesResponse
+        {
+            Histories =
+            [
+                new GlookoV3HistoryEntry
+                {
+                    Type = "meals",
+                    Item = new GlookoV3HistoryMeal { Guid = "m", Timestamp = $"{at:yyyy-MM-dd'T'HH:mm:ss}{fraction}Z", Carbs = 45 },
+                },
+            ],
+        }).Single().GraphLegacyId.Should().Be(graph.LegacyId);
     }
 
     [Fact]
