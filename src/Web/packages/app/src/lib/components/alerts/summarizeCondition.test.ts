@@ -10,6 +10,7 @@ import {
   PumpModeState,
   SensorState,
   StateSpanCategory,
+  TempBasalMetric,
   TransmitterBatteryMetric,
   type ConditionNode,
   type PredictedCondition,
@@ -639,13 +640,16 @@ describe("summarizeCondition", () => {
   it.each<[string, ConditionNode]>([
     [
       "Temp basal rate > 1.5 U/h",
-      { type: "temp_basal", temp_basal: { metric: "rate", operator: ">", value: 1.5 } },
+      {
+        type: "temp_basal",
+        temp_basal: { metric: TempBasalMetric.Rate, operator: ">", value: 1.5 },
+      },
     ],
     [
       "Temp basal > 120% of scheduled",
       {
         type: "temp_basal",
-        temp_basal: { metric: "percent_of_scheduled", operator: ">", value: 120 },
+        temp_basal: { metric: TempBasalMetric.PercentOfScheduled, operator: ">", value: 120 },
       },
     ],
     [

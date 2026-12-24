@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { FactSnapshotLog, leafFactBinding, leafFactText } from "./factSnapshot";
 import { summarizeCondition } from "./summarizeCondition.svelte";
-import type { ConditionNode } from "./types";
+import { TempBasalMetric, type ConditionNode } from "./types";
 
 const rateLeaf = (rate: number): ConditionNode => ({
   type: "rate_of_change",
@@ -82,7 +82,10 @@ describe("leafFactText", () => {
     ["35%", { type: "uploader_battery" }],
     ["4m", { type: "loop_stale" }],
     ["25m", { type: "loop_enaction_stale" }],
-    ["0.45 U/h", { type: "temp_basal", temp_basal: { metric: "rate", operator: ">", value: 1 } }],
+    [
+      "0.45 U/h",
+      { type: "temp_basal", temp_basal: { metric: TempBasalMetric.Rate, operator: ">", value: 1 } },
+    ],
   ])("shows %s to the condition on that fact, and to no other", (text, node) => {
     expect(leafFactText(node, log, 0)).toBe(text);
   });

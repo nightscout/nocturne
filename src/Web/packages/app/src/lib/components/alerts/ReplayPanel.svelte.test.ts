@@ -1,7 +1,11 @@
 import { render } from "vitest-browser-svelte";
 import { cdp, page } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AlertRuleResponse, ReplayRuleDefinition } from "@nocturne/api-client";
+import {
+  AlertConditionType,
+  type AlertRuleResponse,
+  type ReplayRuleDefinition,
+} from "@nocturne/api-client";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const replayFailure: { error: unknown } = vi.hoisted(() => ({ error: null }));
@@ -28,7 +32,6 @@ vi.mock("./ReplayChartPlot.svelte", async () => ({
   default: (await import("#lib/test-stubs/Empty.test-stub.svelte")).default,
 }));
 
-import { AlertConditionType } from "@nocturne/api-client";
 import ReplayPanel from "./ReplayPanel.svelte";
 
 describe("ReplayPanel", () => {
@@ -60,7 +63,7 @@ describe("ReplayPanel", () => {
   const nightLow: ReplayRuleDefinition = {
     id: "R1",
     name: "Night low",
-    conditionType: "threshold",
+    conditionType: AlertConditionType.Threshold,
     conditionParams: JSON.stringify({ operator: "<", value: 70 }),
   };
 
