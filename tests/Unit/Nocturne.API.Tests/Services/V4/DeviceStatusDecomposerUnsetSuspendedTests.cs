@@ -599,6 +599,9 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
     // The suspended status that shows when the pump was still suspended arrives after the delivering one.
     [InlineData("0 S0 | 6 D6 | 6:05 S5:55", "0-6", false)]
     [InlineData("0 S0 | 6 D6 | 6:05 S3", "0-6", true)]
+    // What a late delivering status leaves of the suspension keeps its limit when the later statuses are sent again.
+    [InlineData("0 S0 | 5 S5 | 28 S28 | 50 D50 | 50:05 D4", "0-4 5-28", true)]
+    [InlineData("0 S0 | 5 S5 | 28 S28 | 59 D59 | 59:05 D0:20", "0-0.33 5-28", false)]
     // Neither opens a second suspension past the end of the expired one.
     [InlineData("0 S0 | 1 U1 | 24:05 U24:05 | 24:10 D23:30", "0-1", true)]
     [InlineData("0 S0 | 10 U10 | 25 U25 | 25:10 S5 | 26 D26", "0-10", true)]
@@ -625,6 +628,18 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
 
         (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode, descending: false))
             .First().EndedByExpiry().Should().Be(marked);
+    }
+
+    /// <summary>The late suspended status that the cut opens is hours older than the delivering one stored after it.</summary>
+    [Theory]
+    [InlineData("0 S0 | 27 D27 | 28 S24 | 29 D1", "0-1 24-27")]
+    [InlineData("0 S0 | 10 U10@9:50 | 26 D26 | 27 S9:55 | 28 D3", "0-3 9.92-26")]
+    public async Task ASuspendedStatusThatACutOpens_EndsAtAMarkedEndAfterAGap(string uploads, string expected)
+    {
+        await LeavesAsync(uploads, expected);
+
+        (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode, descending: false))
+            .Last(s => s.EndTimestamp != s.StartTimestamp).EndedByExpiry().Should().BeTrue();
     }
 
     [Fact]

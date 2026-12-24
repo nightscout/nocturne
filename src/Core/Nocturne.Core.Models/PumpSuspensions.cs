@@ -77,7 +77,7 @@ public sealed class PumpSuspensions
     /// <para>A bolus of any kind counts, one given with a pen too, since the record does not always tell them apart:
     /// reading a resume too early errs towards more insulin on board, the safe direction <see cref="Until"/> names. A
     /// basal injection is another kind of record and ends none.</para>
-    /// <para>A suspension that expired has an end no record gave, so a delivery says more than that end does. With the
+    /// <para>No record says when the pump resumed from a suspension that expired, so a delivery says more than its end does. With the
     /// same reading before and after it expires, the status that ends it does not lower insulin on board. It is decided
     /// at each read, so a delivery that arrives after the end counts too.</para>
     /// </remarks>

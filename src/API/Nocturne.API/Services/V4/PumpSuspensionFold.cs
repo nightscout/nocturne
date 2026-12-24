@@ -58,8 +58,8 @@ namespace Nocturne.API.Services.V4;
 /// stored and does not count.</para>
 /// <para>A status that says delivering ends the suspension at its own time when the last that said suspended is no older
 /// than <see cref="Confirmed"/>. After a longer gap nobody knows when the pump resumed either, so it ends the suspension no
-/// later than an expiry would, the end counts as one, and readers end it at a delivery in it: the status does not withhold
-/// basal that counted before it arrived. Suspended at 0 and 20 and delivering at 44 hours gives 0 to 24. Past the end of a
+/// later than an expiry would, the end counts as one, and readers end it at a delivery in it: the status withholds
+/// no basal that counted before it arrived, but for the time up to the last status that said suspended. Suspended at 0 and 20 and delivering at 44 hours gives 0 to 24. Past the end of a
 /// suspension that ended already it opens nothing.</para>
 /// <para>While the span is open the basal pill, insulin on board and <c>pump_suspended</c> read it as suspended for as long as
 /// <see cref="PumpSuspensions"/> lets an open one, which a delivery ends sooner; <c>pump_suspended</c> also needs a recent
@@ -440,10 +440,17 @@ internal sealed class PumpSuspensionFold
         // here, unless one with an end holds the resume, or its span is stored.
         if (_ends.Holds(at) || _pumpModes.Any(s => s.OriginalId == prior.Key)
             || _ends.StartPastEnded(prior.At, prior.Clock, _openerOf) is not var (opensAt, _)
-            || (transition.SuspendedAt is not null && opensAt > prior.At))
+            || (transition.SuspendedAt is not null && (opensAt > prior.At || EndsAt(prior.At))))
             return new(resume, ended);
         return new(resume, ended, Backfill(prior, opensAt, transition, _priorCorrected.Contains(resume)));
     }
+
+    /// <summary>
+    /// Whether a suspension that started before <paramref name="at"/> ended there: its end counts the suspend of that time,
+    /// as the limit of an expiry does.
+    /// </summary>
+    private bool EndsAt(DateTime at) =>
+        _pumpModes.Any(s => PumpModeSpanClock.EndedSuspension(s) && s.StartTimestamp < at && s.EndTimestamp == at);
 
     /// <summary>Two statuses in a row, by when their source sent them, that both say the pump delivers.</summary>
     public readonly record struct RepeatedDelivery(PumpModeSpanClock.Transition Previous, PumpModeSpanClock.Transition Repeated);
