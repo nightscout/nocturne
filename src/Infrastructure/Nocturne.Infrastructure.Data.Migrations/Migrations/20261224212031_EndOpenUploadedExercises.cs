@@ -12,12 +12,13 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// <remarks>
     /// <para>
     /// A pump's exercise and one written through v4 stay open, for their longest run. No column says which writer a
-    /// row had, so a row is taken only on two signs. Its metadata holds a field that an activity upload leaves: every
-    /// upload that gives its time other than as <c>mills</c> has one, a pump's exercise has no metadata, and a v4
-    /// client's is its own. Its source is one an activity is stored under: none, the uploader's name, a
-    /// connector or an import. A v4 write names <c>manual</c> or a source of its own, but an edit through v4 clears
-    /// the source, so a source alone does not tell. A mirror of another Nocturne is left out by its source and by the
-    /// prefix of its ids, as that instance decides on its rows. A row with neither sign stays open.
+    /// row had, so an upload is known by the metadata it leaves. Every upload that gives its time other than as
+    /// <c>mills</c> leaves a field of its time, whatever its source is. One that leaves only its uploader's name is
+    /// taken by its source too: none, that name, <c>nightscout</c> as earlier builds stored an upload with no name, a
+    /// connector or an import. An earlier build let an edit replace the source and metadata of any row, so a pump's
+    /// exercise and a mirror of another Nocturne are left out by the prefix of their ids as well. An upload with
+    /// neither sign stays open. A v4 exercise with one of the time fields in its own metadata and a source other than
+    /// <c>manual</c> cannot be told from an upload and is ended.
     /// </para>
     /// <para>
     /// The rows keep <c>sys_updated_at</c>: an activity is served with no duration before and after. Running it again
@@ -42,12 +43,14 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     WHERE s.tenant_id = t.id
                       AND s.category = 'Exercise'
                       AND s.end_timestamp IS NULL
-                      AND s.metadata ?| ARRAY['createdAt', 'dateString', 'timestamp', 'utcOffset', 'enteredBy']
-                      AND (s.original_id IS NULL OR s.original_id NOT LIKE 'nocturneremote\_%')
-                      AND (s.source IS NULL
-                           OR (s.source NOT IN ('manual', 'nocturne-remote-connector', 'tconnectsync-connector')
-                               AND (s.source LIKE '%-connector'
-                                    OR s.source IN ('mongodb-import', 'nightscout-api-import')
+                      AND COALESCE(s.original_id, '') NOT LIKE 'nocturneremote\_%'
+                      AND COALESCE(s.original_id, '') NOT LIKE 'tandem\_usermode\_%'
+                      AND COALESCE(s.source, '') NOT IN ('manual', 'nocturne-remote-connector', 'tconnectsync-connector')
+                      AND (s.metadata ?| ARRAY['createdAt', 'dateString', 'timestamp', 'utcOffset']
+                           OR (s.metadata ? 'enteredBy'
+                               AND (s.source IS NULL
+                                    OR s.source LIKE '%-connector'
+                                    OR s.source IN ('nightscout', 'mongodb-import', 'nightscout-api-import')
                                     OR s.source = s.metadata->>'enteredBy')));
                     GET DIAGNOSTICS spans = ROW_COUNT;
 

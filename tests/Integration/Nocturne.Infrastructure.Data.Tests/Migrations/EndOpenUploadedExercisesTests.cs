@@ -34,11 +34,19 @@ public class EndOpenUploadedExercisesFixture : IAsyncLifetime
         new Seed("GlookoConnector", "glooko-connector", """{"enteredBy": "glooko-connector"}"""),
         new Seed("MongoImport", "mongodb-import", Uploaded),
         new Seed("ApiImport", "nightscout-api-import", Uploaded),
+        new Seed("SourcedByAnUploaderTheMetadataDoesNotName", "xDrip", Uploaded),
+        new Seed("SourcedNightscout", "nightscout", Uploaded, OriginalId: "0196a0b2-7c3d-7e4f-8a9b-0c1d2e3f6740"),
+        new Seed("SourcedNightscoutWithANameOnly", "nightscout", """{"enteredBy": "xDrip"}"""),
+        new Seed("ImportWithANameOnly", "mongodb-import", """{"enteredBy": "xDrip"}"""),
+        new Seed("OwnDataSource", "watch", """{"enteredBy": "someone", "createdAt": "2026-06-10T10:00:00Z"}"""),
         new Seed("Deleted", null, Uploaded, Deleted: true),
         new Seed("InB", null, Uploaded, InB: true),
 
         new Seed("Pump", "tconnectsync-connector", null, OriginalId: "tandem_usermode_1"),
         new Seed("PumpEdited", null, null, OriginalId: "tandem_usermode_2"),
+        new Seed("PumpEditedAsAnActivity", "xDrip", """{"enteredBy": "xDrip", "createdAt": "2026-06-10T10:00:00Z"}""", OriginalId: "tandem_usermode_3"),
+        new Seed("PumpWithMetadata", "tconnectsync-connector", Uploaded),
+        new Seed("NoSign", null, null),
         new Seed("Manual", "manual", Uploaded),
         new Seed("ManualEdited", null, """{"note": "run"}"""),
         new Seed("V4ClientsOwnSource", "watch", """{"enteredBy": "someone"}"""),
@@ -150,7 +158,8 @@ public class EndOpenUploadedExercisesTests(EndOpenUploadedExercisesFixture fixtu
     private static readonly string[] Ended =
     [
         "CreatedAt", "DateString", "Timestamp", "UtcOffset", "EnteredBy", "SourcedByItsUploader", "NightscoutConnector",
-        "GlookoConnector", "MongoImport", "ApiImport", "Deleted", "InB",
+        "GlookoConnector", "MongoImport", "ApiImport", "SourcedByAnUploaderTheMetadataDoesNotName", "SourcedNightscout",
+        "SourcedNightscoutWithANameOnly", "ImportWithANameOnly", "OwnDataSource", "Deleted", "InB",
     ];
 
     public static TheoryData<string> Uploads => [.. Ended];
