@@ -110,7 +110,7 @@ internal sealed class HeldRuleNotice(
     }
 
     /// <summary>
-    /// Whether the rule's recipients were sent a standing notice that names the cause of every fact
+    /// Whether the rule has a standing notice, one that owes no dispatch, that names the cause of every fact
     /// <paramref name="hold"/> waits for.
     /// </summary>
     private async Task<bool> ToldTheCauseAsync(Guid ruleId, HeldRuleState hold, CancellationToken ct)
@@ -153,7 +153,7 @@ internal sealed class HeldRuleNotice(
         if (await repository.RecordHeldNoticeAsync(rule.Id, hold.HeldSince, now, ct) is not { Dispatched: false } notice)
             return;
 
-        await RuleNoticeDispatch.DispatchAsync(
+        var sent = await RuleNoticeDispatch.DispatchAsync(
             NoticeRule.Of(rule),
             notice,
             (tenant, activeExcursionCount) => AlertPayloads.Held(
@@ -161,8 +161,9 @@ internal sealed class HeldRuleNotice(
                 tenantId, notice.ExcursionId, notice.InstanceId, tenant, activeExcursionCount, now),
             tenantId, repository, ruleRepository, deliveryService, contextEnricher, resolutionHandler, logger, ct);
 
-        logger.LogInformation(
-            "Notice {InstanceId} sent that alert rule {AlertRuleId} has waited for usable data since {HeldSince}",
-            notice.InstanceId, rule.Id, hold.HeldSince);
+        if (sent)
+            logger.LogInformation(
+                "Notice {InstanceId} sent that alert rule {AlertRuleId} has waited for usable data since {HeldSince}",
+                notice.InstanceId, rule.Id, hold.HeldSince);
     }
 }

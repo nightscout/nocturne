@@ -663,7 +663,7 @@ internal sealed class UnevaluableRuleNotice(
         if (await record(now) is not { Dispatched: false } notice)
             return;
 
-        await RuleNoticeDispatch.DispatchAsync(
+        var sent = await RuleNoticeDispatch.DispatchAsync(
             rule,
             notice,
             (tenant, activeExcursionCount) => AlertPayloads.Unevaluable(
@@ -672,9 +672,10 @@ internal sealed class UnevaluableRuleNotice(
             tenantId, repository, ruleRepository, deliveryService, contextEnricher, resolutionHandler, logger, ct,
             owedWhileSilenced: openState is not null);
 
-        logger.LogInformation(
-            "Notice {InstanceId} sent that {Problem} for alert rule {AlertRuleId}",
-            notice.InstanceId, ProblemOf(kind), rule.Id);
+        if (sent)
+            logger.LogInformation(
+                "Notice {InstanceId} sent that {Problem} for alert rule {AlertRuleId}",
+                notice.InstanceId, ProblemOf(kind), rule.Id);
     }
 
     /// <summary>What a notice of <paramref name="kind"/> says of the rule, for the log.</summary>

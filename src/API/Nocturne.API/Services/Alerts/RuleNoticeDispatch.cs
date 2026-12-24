@@ -32,7 +32,8 @@ internal static class RuleNoticeDispatch
     /// Dispatches <paramref name="notice"/>, whose payload is built from the tenant's alert context
     /// and its count of open excursions.
     /// </summary>
-    public static async Task DispatchAsync(
+    /// <returns>Whether the notice passed the Do Not Disturb gate.</returns>
+    public static async Task<bool> DispatchAsync(
         NoticeRule rule,
         NoticeRecorded notice,
         Func<TenantAlertContext?, int, AlertPayload> payload,
@@ -56,6 +57,7 @@ internal static class RuleNoticeDispatch
         await resolutionHandler.CloseAgainIfEndedAsync(notice.ExcursionId, tenantId, ct);
         if ((silencedBy is null || !owedWhileSilenced) && notice.OpenedOwedAt is { } owedAt)
             await repository.SettleTransitionAsync(notice.ExcursionId, ExcursionTransitionType.ExcursionOpened, owedAt, ct);
+        return silencedBy is null;
     }
 
     /// <summary>

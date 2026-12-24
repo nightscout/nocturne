@@ -1930,7 +1930,7 @@ overrun (§3), whatever the rule's root is. A rule that reads one is sent a noti
 whose body cannot be true while the overrun keys are unknown cannot alert, so its notice goes at the rule's
 severity behind the Do Not Disturb gate, unless `on_unknown` is `met`. Any other goes at `info` and never
 through Do Not Disturb. The sweep resolves the notice once no key of the category that the rule reads is
-overrun: the state got an end, or a later one started. While it stands and was sent, a hold whose only held
+overrun: the state got an end, or a later one started. While it stands and owes no dispatch, a hold whose only held
 fact is `state_spans` is not sent the `held` notice, as for the forecast above, nor is one that waits for
 both causes while both notices stand. A hold that closes an open alert is always sent `held_closed`.
 
