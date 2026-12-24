@@ -49,6 +49,12 @@ public interface IBolusRepository
     /// </summary>
     Task<IEnumerable<Bolus>> GetExtendedRunningAtAsync(DateTime at, CancellationToken ct = default);
 
+    /// <summary>
+    /// Each <see cref="Nocturne.Core.Models.V4.BolusType.Square"/> or <see cref="Nocturne.Core.Models.V4.BolusType.Dual"/> bolus that started in
+    /// [<paramref name="from"/>, <paramref name="to"/>], oldest first, whether or not its length is known.
+    /// </summary>
+    Task<IEnumerable<Bolus>> GetExtendedStartedWithinAsync(DateTime from, DateTime to, CancellationToken ct = default);
+
     // Explicit base-interface bridge — delegates to the extended overload
     Task<IEnumerable<Bolus>> IV4Repository<Bolus>.GetAsync(
         DateTime? from, DateTime? to, string? device, string? source,

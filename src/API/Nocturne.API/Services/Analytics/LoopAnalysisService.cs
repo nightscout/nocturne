@@ -192,7 +192,8 @@ internal sealed partial class LoopAnalysisService(
         return new Common(
             [.. await glucoseTask],
             [.. await bolusTask],
-            [.. await tempBasalTask],
+            await ExtendedBolusCopies.CountOnceAsync(
+                await tempBasalTask, bolusRepository, basalSegmentService, stateSpanRepository, null, ct),
             await suspensionTask,
             spans,
             [.. await deviceTask],

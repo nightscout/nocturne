@@ -101,7 +101,7 @@ public sealed class CurrentBasalReader(
     public async Task<IReadOnlyList<TempBasal>> ReadRunningRecordsAsync(DateTime at, CancellationToken cancellationToken)
     {
         var now = at.ToMills();
-        var (tempBasals, suspensions) = await ReadRecordsAsync(ActingWindowStart(now), now, cancellationToken);
+        var (tempBasals, suspensions) = await ReadRecordsAsync(ActingWindowStart(now), now, cancellationToken, stored: true);
         var running = new List<TempBasal>();
         while (running.Count < tempBasals.Count
             && PieceAt(tempBasals, suspensions, now) is { } piece
@@ -145,10 +145,12 @@ public sealed class CurrentBasalReader(
         StatisticsService.DeliveredWithin(temps, PumpSuspensions.None, now.ToUtcDateTime() - PumpLookback, now).Count > 0;
 
     private async Task<(List<TempBasal> TempBasals, PumpSuspensions Suspensions)> ReadRecordsAsync(
-        long windowStart, long now, CancellationToken cancellationToken)
+        long windowStart, long now, CancellationToken cancellationToken, bool stored = false)
     {
         var (from, to) = (windowStart.ToUtcDateTime(), now.ToUtcDateTime());
-        var tempBasals = (await insulinDelivery.ReadTempBasalsAsync(from, to, cancellationToken)).ToList();
+        var tempBasals = stored
+            ? await insulinDelivery.ReadStoredTempBasalsAsync(from, to, cancellationToken)
+            : await insulinDelivery.ReadTempBasalsAsync(from, to, cancellationToken);
         var suspensions = categoryReadContext.IsShare
             ? PumpSuspensions.None
             : await insulinDelivery.ReadPumpSuspensionsAsync(from, to, cancellationToken);

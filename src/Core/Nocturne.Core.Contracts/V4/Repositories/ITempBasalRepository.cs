@@ -36,8 +36,8 @@ public interface ITempBasalRepository
 
     /// <summary>
     /// The temp basals starting in [<paramref name="from"/>, <paramref name="to"/>], oldest first, with only what a
-    /// total of basal delivery reads: the span, the rates, the origin and its evidence, and what tells one stream from
-    /// another. Every other property is unset. For windows of a year, where whole records are too wide.
+    /// total of basal delivery reads: the span, the rates, the origin and its evidence, the data source, and what tells
+    /// one stream from another. Every other property is unset. For windows of a year, where whole records are too wide.
     /// </summary>
     /// <param name="from">Inclusive start of the window.</param>
     /// <param name="to">Inclusive end of the window.</param>

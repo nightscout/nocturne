@@ -52,6 +52,7 @@ internal sealed class DataFetchStage(
     IApsSnapshotRepository apsSnapshotRepository,
     IPumpSnapshotRepository pumpSnapshotRepository,
     IStateSpanRepository stateSpanRepository,
+    IBasalSegmentService basalSegments,
     IProfileActivationResolver profileActivationResolver,
     ISystemEventRepository systemEventRepository,
     ITrackerRepository trackerRepository,
@@ -287,7 +288,8 @@ internal sealed class DataFetchStage(
         var bgCheckList = (await bgCheckTask).ToList();
         var deviceEventList = (await deviceEventTask).ToList();
         var basalInjectionList = (await basalInjectionTask).ToList();
-        var tempBasalList = (await tempBasalTask).ToList();
+        var tempBasalList = await ExtendedBolusCopies.CountOnceAsync(
+            await tempBasalTask, bolusRepository, basalSegments, stateSpanRepository, null, cancellationToken);
         var apsSnapshotList = await apsSnapshotTask;
         var sleepSessionList = (await sleepSessionTask).ToList();
         var scopedReads = await scopedTask;
