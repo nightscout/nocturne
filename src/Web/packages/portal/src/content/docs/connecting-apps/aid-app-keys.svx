@@ -64,11 +64,13 @@ Leave all other rows at **No access**.
   When you delete or change a record in Trio, Trio asks Nocturne to delete the old record.
   Nocturne refuses this request from a key with these permissions, and the old record stays in Nocturne.
 
-  - **Carbs:** when you edit carbs in Trio, Nocturne keeps the old carbs and the new carbs. It counts both in the totals and in carbs on board.
-  - **Insulin:** a dose that you delete in Trio still counts in Nocturne.
-  - **Overrides:** when you end an override early in Trio, the old override can stay active in Nocturne until its planned end. An alert that uses the override can then be wrong.
+  - **Carbs:** when you edit carbs in Trio, Nocturne keeps the old carbs and the new carbs, and counts both in the totals.
+  - **Insulin:** a dose that you delete in Trio still counts in the totals.
+  - **Overrides:** when you end an override early in Trio, the old override can stay active in Nocturne until its planned end. During that time, an alert that uses the override can be wrong.
 
-  Look for the old record in Nocturne and delete it there.
+  If Trio stops sending its loop status, the old carbs and insulin also count in carbs on board and insulin on board.
+
+  For carbs and insulin, find the old record in Nocturne and delete it. You cannot delete an override in the Nocturne app.
 
 </Callout>
 
