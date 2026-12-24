@@ -12,12 +12,11 @@ namespace Nocturne.API.Services.Notifications.External;
 public interface IExternalNotificationLedger
 {
     /// <summary>
-    /// Records the key for each of <paramref name="recipients"/> who has no row for it yet, and returns
-    /// the rows of the key. A withdrawn key is recorded for no one else. With <paramref name="dailyLimit"/>, a key the sender has not used on the
-    /// tenant is refused while the sender used <paramref name="dailyLimit"/> other keys there in the
-    /// last day. Senders on one tenant are serialised, so two sends of one key record it once. A row whose
-    /// notification was not made within <see cref="ExternalNotificationLedger.ClaimBound"/> of its last
-    /// claim is of a send that stopped: it is claimed again, under a new id, and is no new key.
+    /// Records the key for each of <paramref name="recipients"/> who has no row for it yet, and returns the
+    /// rows of the key. A withdrawn key is recorded for no one else. With <paramref name="dailyLimit"/>, a
+    /// key the sender has not used on the tenant is refused while the sender used <paramref name="dailyLimit"/> other keys there in the last day. Senders on one tenant are serialised, so two
+    /// sends of one key record it once. A row whose notification was not made within <see cref="ExternalNotificationLedger.ClaimBound"/> of its last claim is of a send that stopped: it is
+    /// claimed again, under a new id, and is no new key.
     /// </summary>
     Task<ExternalNotificationClaim> ClaimAsync(
         ExternalNotificationSender sender,
