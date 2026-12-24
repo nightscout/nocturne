@@ -1,5 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const updateCarbIntakeFood = vi.hoisted(() => vi.fn());
@@ -7,8 +8,8 @@ vi.mock("svelte-sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } })
 vi.mock("#lib/api/generated/nutritions.generated.remote.js", () => ({ updateCarbIntakeFood }));
 const food = { _id: "f1", type: "food", name: "Toast", carbs: 15, portion: 1, unit: "slice" };
 vi.mock("#lib/api/generated/foods.generated.remote.js", () => ({
-  getFood: async () => food,
-  getFoods: async () => [food],
+  getFood: () => remoteQuery(() => food),
+  getFoods: () => remoteQuery(() => [food]),
   createFood: vi.fn(),
   updateFood: async ({ request }: { request: object }) => ({ ...food, ...request }),
 }));
