@@ -132,6 +132,212 @@
    ]
   },
   {
+   "n": 7306,
+   "title": "Glooko V3: one failed read of the meals stores their carbs twice for good",
+   "why_first": "On the default Glooko mode, one failed request can show 120 g for a 60 g lunch, and nothing removes the extra 60 g.",
+   "today": "The default Glooko mode (V3) reads carbs from two places: the meal list, and the points Glooko draws on its graph. In GlookoConnectorService.cs, FetchAndMapViaV3Async takes the graph points when it has no meal, also when the meal list could not be read. A 60 g lunch is then stored from the graph, and the next good run stores it again as a meal, so carbs on board and reports show 120 g. The two records have different ids, and two carb records of one source are never merged. The failed run is reported as \"Failed to fetch CarbIntake\", but the carbs from it stay.",
+   "blocks": [
+    7307
+   ],
+   "questions": [
+    {
+     "question": "#7306 Glooko carbs when the meal list fails: Glooko answers with an error for the meal list, but the graph shows a 60 g lunch. Today Nocturne stores the 60 g from the graph, and the next good run adds the same lunch as a meal, so 120 g count. Carbs typed into the pump for a bolus come with the bolus and are not affected. What should a run do when it cannot read the meals?",
+     "header": "Failed read",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Store no graph carbs (Recommended)",
+       "description": "The run stays marked as failed, and the next good run stores the lunch once. Until then the 60 g are missing from carbs on board, unless they came with a bolus. Smallest change."
+      },
+      {
+       "label": "Store, then replace",
+       "description": "The 60 g show at once, and the next good run swaps them for the meal. Needs a safe match between the two; when it finds none, the carbs count twice again."
+      },
+      {
+       "label": "Store when meals stay unreadable",
+       "description": "Skip the graph for the first hour of failures, then store from it and replace later. Shorter gap in a long outage, but both rules must be built and tested."
+      }
+     ]
+    },
+    {
+     "question": "#7306 Accounts where the meal list never works: for an account whose meal list always fails, the graph is the only source of app carbs. Today those carbs are stored, and every run is marked as failed. If a failed meal list stores no graph carbs, that account gets only the carbs that come with a bolus. Nobody knows if such accounts exist. What should happen when the meal list fails for more than a day?",
+     "header": "Long failure",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keep waiting, show failure (Recommended)",
+       "description": "No carbs from the graph, however long it lasts. The connector shows the failed carbs on each run. Never counts twice, but app carbs stay missing until Glooko answers."
+      },
+      {
+       "label": "Use graph after 24 hours",
+       "description": "After a day of failures the graph carbs are stored, and meals replace them when the list works again. The insulin move after a time zone change has a 24 hour limit too. More code and a stored start time."
+      }
+     ]
+    },
+    {
+     "question": "#7306 Lunches that are stored twice already: a 60 g lunch can sit there as a graph record and as a meal record. The id of the graph record is a hash of its time and grams. From the meal, Nocturne can compute the id its graph copy would have. The connector reads the last 6 months again once a day. How should the old extra copies go?",
+     "header": "Clean-up",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Daily read removes them (Recommended)",
+       "description": "For each meal it reads, the connector deletes the graph copy with the same second and grams. No migration. Pairs older than 6 months stay, and so do pairs where the grams differ."
+      },
+      {
+       "label": "Show them for confirmation",
+       "description": "A person sees each pair and chooses. Nothing goes without a click, but it needs a new page and most people will never open it, so the carbs stay doubled."
+      },
+      {
+       "label": "Migration over all history",
+       "description": "Also reaches older pairs. It has to compare local times in the database after time zone changes, so it can miss pairs or match wrong ones. Most work and most risk."
+      },
+      {
+       "label": "Leave old pairs",
+       "description": "Only new pairs are prevented. Reports for the affected days keep showing 120 g for a 60 g lunch."
+      }
+     ]
+    },
+    {
+     "question": "#7306 A person changed one of the two copies: a lunch is stored as 60 g from the graph and 60 g as a meal. Somebody saw 120 g and set one copy to 0 g, or changed the amount. If the clean-up then deletes a copy, it can delete the wrong one and lose the lunch. The mylife connector has this case and leaves both copies when a person changed one. What should the Glooko clean-up do?",
+     "header": "Edited copy",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Leave both copies (Recommended)",
+       "description": "The same rule as mylife: what the person entered took the other copy into account. A pair somebody changed for another reason, such as a note, stays doubled."
+      },
+      {
+       "label": "Keep only edited copy",
+       "description": "Always ends with one record. If somebody set one copy to 0 g to repair the total, the whole lunch is lost."
+      },
+      {
+       "label": "Keep only the meal",
+       "description": "Always ends with one record that has its foods. The change the person made is lost."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7307,
+   "title": "Glooko V3: carbs that are only in the graph are lost when the window holds a meal",
+   "why_first": "Carbs disappear without a word, and a rule for this does not have to wait for a capture. Best built after #7306, in the same lines.",
+   "today": "In the default Glooko mode (V3), each run reads a window of about 3 days, or 14 day pieces in the daily full read. If the window has one meal with carbs, GlookoConnectorService.cs ignores every carb point of the graph; if it has none, it stores all of them. With a 60 g lunch in the meal list and 15 g at 16:00 only on the graph, 60 g are stored, the run is a success, and nothing mentions the 15 g. It is not known if Glooko draws carbs that the meal list lacks, or if the graph repeats carbs that were typed for a bolus.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7307 Carbs that only the Glooko graph shows: a window has a 60 g lunch at 12:00 in the meal list, and the graph also shows 15 g at 16:00. Today the 15 g are dropped because the window has a meal. It is not known if Glooko really sends such points. What should happen to a graph point that has no meal and no bolus carbs near it?",
+     "header": "Graph only",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Store it (Recommended)",
+       "description": "The 15 g count. Points near a known meal or bolus are left out and counted in the sync result. If Glooko draws a meal at quite another time than the list, that meal counts twice."
+      },
+      {
+       "label": "Leave out, but say so",
+       "description": "Nothing can count twice. The sync result says that 1 carb entry was left out. The 15 g stay missing from carbs on board until a capture shows what the graph holds."
+      },
+      {
+       "label": "Wait for a capture",
+       "description": "Today's behavior stays: the 15 g go missing and nobody is told. No work now."
+      }
+     ]
+    },
+    {
+     "question": "#7307 How near is the same meal: the graph and the meal list have no id in common, only time and grams. The list has a 60 g lunch at 12:00. The graph could show 60 g at 12:00, or 20 g and 40 g for its two foods; what it sends is not known. Within how many minutes of a known meal or bolus should a graph point be taken as the same carbs?",
+     "header": "Same meal",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "15 minutes (Recommended)",
+       "description": "Safe when the times differ a little or foods are drawn one by one. A real snack that is only on the graph, 10 minutes after lunch, is left out, but it is counted in the sync result."
+      },
+      {
+       "label": "Same second only",
+       "description": "Loses no real snack. If the two times differ by even a minute, the lunch counts twice."
+      },
+      {
+       "label": "Same second, then grams",
+       "description": "At one second, the points must add up to the meal, and any rest is stored. Exact when Glooko sends equal times, but a rounded gram becomes extra carbs."
+      }
+     ]
+    },
+    {
+     "question": "#7307 Windows without a meal: a person types 45 g into the pump for a bolus at 08:00 and logs no food. Today the 45 g are stored with the bolus, and then every graph point is stored too. If the graph also draws the 45 g, they count as 90 g. Nobody has checked if it does. Should carbs of a bolus also cover the graph points near them?",
+     "header": "Bolus carbs",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Yes, same rule (Recommended)",
+       "description": "A graph point near bolus carbs is left out and counted in the sync result. No double 45 g. Real extra carbs at that same time that are only on the graph would be missing."
+      },
+      {
+       "label": "Only at equal grams",
+       "description": "45 g beside 45 g is one entry, 20 g beside 45 g are two. Keeps more real snacks, but counts too much if the graph rounds or splits the amount."
+      },
+      {
+       "label": "No, keep as today",
+       "description": "All points are stored when there is no meal. If the graph repeats bolus carbs, people who type carbs into the pump see double carbs."
+      }
+     ]
+    },
+    {
+     "question": "#7307 The same lunch in the pump and in the food log: a person types 60 g into the pump for the bolus, and logs the same 60 g lunch in the Glooko app. The V3 code stores the carbs of the bolus and the meal, without comparing them, so 120 g count. How often this happens is not known. What should Nocturne do?",
+     "header": "Pump + log",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Equal grams count once (Recommended)",
+       "description": "60 g and 60 g within the same minutes are one entry, and the foods stay linked to it. 60 g and 55 g stay two entries. Two equal real snacks close together would become one."
+      },
+      {
+       "label": "Bolus carbs always win",
+       "description": "The rule mylife uses: carbs named on the bolus stand for all entries beside it. Also covers 60 g and 55 g, but a snack that was logged apart just after the bolus is lost."
+      },
+      {
+       "label": "Handle in new issue",
+       "description": "This issue covers only the graph. Until the other one is built, a lunch entered in both places counts as 120 g."
+      }
+     ]
+    },
+    {
+     "question": "#7307 Telling a person that carbs were left out: the connector can count entries it left out. Today that count shows only in the result of a sync that a person starts by hand. A scheduled run writes it to the server log, which most people never see. Where should it show when a scheduled Glooko run leaves carbs out?",
+     "header": "Where to say",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "On the connector page (Recommended)",
+       "description": "The Glooko page says how many carb entries the last run left out, until a run leaves none out. Needs one stored count and a text. Other connectors can use it later."
+      },
+      {
+       "label": "Manual sync only",
+       "description": "No new screen. People who never start a sync by hand do not learn that carbs are missing."
+      },
+      {
+       "label": "Also send a notification",
+       "description": "Hard to miss. As the same days are read again on every run, it needs a rule to say it only once, or it becomes noise."
+      }
+     ]
+    },
+    {
+     "question": "#7307 Foods with 0 g carbs, such as an egg: in the default mode, a food with 0 g is put in the food log only when another meal in the same window has carbs. An egg logged beside a 60 g lunch is imported, and the same egg on a day without carbs is not. The two older-style modes (V2 and granular sync) never import a 0 g food. What should the default mode do?",
+     "header": "0 g foods",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Always import them (Recommended)",
+       "description": "The egg is in the food log with its protein and fat, whatever else was eaten. It adds no carbs. A food can also be offered as a match for a very small carb entry."
+      },
+      {
+       "label": "Never import them",
+       "description": "All modes behave the same, and the food log holds only foods with carbs. Protein and fat of such foods are lost, also those that are imported today."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 7244,
    "title": "CareLink: after a change of the pump's clock, the doses, carbs and glucose of the last day can be stored twice",
    "why_first": "Doubled insulin and carbs are the most harmful error of the group, and there is a step that needs no capture.",
@@ -1295,6 +1501,133 @@
    ]
   },
   {
+   "n": 7015,
+   "title": "Glooko: carbs of an SSV2 extended bolus are lost, deleted V2 basals count as delivered, and some V3 insulin series are not read",
+   "why_first": "Carbs and pen doses can go missing without a word; the first two cases can start now.",
+   "today": "In granular sync (SSV2), an extended bolus of 5 U with 45 g carbs stores the 5 U and drops the 45 g (MapSsv2ExtendedBoluses in GlookoV4TreatmentMapper.cs). V2 and SSV2 read basals, temp basals and suspends without looking for the mark that says a record was deleted (GlookoBatchData.cs). SSV2 asks Glooko to leave deleted records out, so there the mark may never arrive, and a basal deleted after it was stored stays. The default mode (V3) does not ask for the pen series for premixed and other insulin, for the extended bolus series, or for glucose above 400. What Glooko puts in these is not known.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7015 Carbs of an extended bolus (granular sync): a person gives 5 U over two hours for a meal and types 45 g into the pump. Nocturne stores the 5 U and drops the 45 g. A normal bolus stores its carbs always, also if the same meal is in the Glooko food log. It is not known if Glooko lists such a meal twice. When should the 45 g be stored?",
+     "header": "Bolus carbs",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Always, like normal bolus (Recommended)",
+       "description": "The 45 g are stored with the bolus, also when only carbs are switched on. If the person also logged the meal as food, it counts twice, as for a normal bolus today."
+      },
+      {
+       "label": "Only without a meal nearby",
+       "description": "If a food or carb entry is within 15 minutes, the bolus carbs are left out. No double, but a real extra snack hides them. The two feeds can arrive in different runs, so stored rows must be compared."
+      },
+      {
+       "label": "Leave out, but count",
+       "description": "No carbs are stored. The sync result says that carbs were left out. Carbs on board stay too low by 45 g."
+      }
+     ]
+    },
+    {
+     "question": "#7015 Extended boluses that were read before the fix: granular sync remembers how far it has read and does not go back. An extended bolus from last month is stored as 5 U without its 45 g, and the fix alone never adds them. Each such bolus normally has its own Glooko id, so reading it again does not store the insulin twice. Should the old carbs be added?",
+     "header": "Old boluses",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Read this feed again once (Recommended)",
+       "description": "After the update, one run reads all extended boluses from the start and adds the missing carbs. Old days in reports change, for the better. Costs a few extra requests."
+      },
+      {
+       "label": "Last 48 hours only",
+       "description": "Carbs on board is right after the update, and old reports do not change. Older meals keep 5 U with no carbs."
+      },
+      {
+       "label": "Only new boluses",
+       "description": "Nothing extra to build. A person can still import a date range by hand to get the old carbs."
+      }
+     ]
+    },
+    {
+     "question": "#7015 A basal deleted at Glooko later (granular sync): Nocturne stored a temp basal of 5 U/h, then it is deleted at Glooko. Nocturne asks Glooko to send no deleted records, so it never learns of this, and the 5 U/h stay. The other two modes read whole days and remove such a basal. Skipping records marked as deleted is planned in any case. How should granular sync learn of a later delete?",
+     "header": "Later delete",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Ask for deleted basals (Recommended)",
+       "description": "Glooko is asked to send deleted basals too, and Nocturne removes the stored one. A new basal with the same start must survive, as the two share one id. That Glooko then sends them is unproven."
+      },
+      {
+       "label": "Read last days fully",
+       "description": "Every 3 hours the last 10 days of basals are read whole and compared, as the default mode does. Needs no deleted marks, but costs more requests and misses older deletes."
+      },
+      {
+       "label": "Do not remove them",
+       "description": "Only records already marked on arrival are skipped. The 5 U/h stay in insulin on board and in reports."
+      }
+     ]
+    },
+    {
+     "question": "#7015 Other records deleted at Glooko later: no Glooko mode removes a bolus or a meal that was deleted at Glooko after Nocturne stored it. A wrong 10 U pen entry that is deleted there still counts here. The id of a pump bolus holds its amount, so a deleted record without its amount cannot always be found. Should this issue cover boluses and carbs too?",
+     "header": "Scope",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Basals here, rest separately (Recommended)",
+       "description": "This issue stays small and can start now. A new issue is filed for boluses, pen doses and carbs. Until that is built, the wrong 10 U stay."
+      },
+      {
+       "label": "All types here",
+       "description": "One rule for all deleted records. A much larger change over all three modes, with cases where the stored row cannot be found."
+      },
+      {
+       "label": "Basals only, for good",
+       "description": "The page says that deletes at Glooko are not followed for doses and meals. A person must delete them in Nocturne too."
+      }
+     ]
+    },
+    {
+     "question": "#7015 Premixed and other pen insulin (default mode): Glooko has graph series for these, and Nocturne does not ask for them. If a person logs 20 U of a 70/30 mix there, nothing is stored and nobody is told. It is not known what the series hold. Stored as a bolus, all 20 U would act fast; Nocturne has no curve for a mix. What should happen now?",
+     "header": "Pen insulin",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Ask, count, do not store (Recommended)",
+       "description": "Nocturne asks for both series and says how many doses it left out. Insulin on board stays too low, but no longer in silence. The count also shows if anybody needs more."
+      },
+      {
+       "label": "Store all as bolus",
+       "description": "The 20 U show in totals and in insulin on board. The slow part of the mix counts as fast insulin, so insulin on board is too high at first."
+      },
+      {
+       "label": "Split by the ratio",
+       "description": "20 U of 70/30 become 14 U basal and 6 U bolus. Closest to real, but it guesses from the name, and names without a ratio still need another rule."
+      },
+      {
+       "label": "Wait for a capture",
+       "description": "No change. Doses in these series stay missing without a sign."
+      }
+     ]
+    },
+    {
+     "question": "#7015 Two more graph series (default mode): the extended bolus series and glucose above 400. Nocturne does not ask for either. An extended bolus may be in the normal bolus series too, so storing both could turn 5 U into 10 U. Glucose readings have an id or time as their key, so the same reading in two series is stored once. What should Nocturne do with these two?",
+     "header": "Two series",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Store glucose, count boluses (Recommended)",
+       "description": "Meter readings above 400 are stored. Extended boluses are compared with the normal series, and those not found there are only counted. No dose counts twice."
+      },
+      {
+       "label": "Store both",
+       "description": "Also stores extended boluses that have no normal bolus at that second. Helps if Glooko sends them only there, but doubles a dose if the two times differ."
+      },
+      {
+       "label": "Count both only",
+       "description": "Nothing new is stored until the counts or a capture show what the series hold. High readings stay missing, but the sync result says so."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 6837,
    "title": "v1 and v3 socket clients are not told of a source purge, a promoted copy or a v4 write of a treatment",
    "why_first": "AAPS can count wrong insulin until it reads again, and #6852, which it waited for, is merged.",
@@ -1606,6 +1939,195 @@
       {
        "label": "Repair the 150s first",
        "description": "The largest errors go away first. The repair is limited to one-serving Glooko lines, and a second repair is needed later."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 3355,
+   "title": "Glooko sync modes stamp the same record with different ids, so a mode change duplicates it",
+   "why_first": "One switch in the Glooko settings can store months of boluses a second time.",
+   "today": "Glooko has three sync modes: V3 (the default), the older V2, and the experimental granular sync (SSV2), set by two switches under Advanced. Each mode builds other ids for the same record (GlookoV4TreatmentMapper.cs, GlookoSensorGlucoseMapper.cs), and two boluses of one source are never merged. With V3, 6 months are stored. If a person then turns granular sync on, it starts at the first record of the account, so a 6.5 U bolus from last week is stored again and counts as 13 U. The settings page does not warn.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#3355 Changing the Glooko sync mode: each mode gives the same bolus another id. If a person changes from the default mode to granular sync, a stored 6.5 U bolus is stored again and counts as 13 U. One shared id is not possible for all types: granular sync names pen doses by an id that the default mode does not get. What should a change of the mode do?",
+     "header": "Mode change",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Delete and import again (Recommended)",
+       "description": "The page asks first, then deletes the Glooko records and imports them in the new mode. Reuses the existing delete with re-import. The history is incomplete until the import is done."
+      },
+      {
+       "label": "Match old records",
+       "description": "Computes the ids of the other mode and skips what is stored. No gap and edits stay. Meals and pen doses do not always match, so some would still double. Most work, and each new record type needs it."
+      },
+      {
+       "label": "Lock mode once connected",
+       "description": "The mode can be changed only after a person deletes the Glooko data. Little code, nothing can double, but two steps for the person."
+      },
+      {
+       "label": "Only show a warning",
+       "description": "One sentence on the settings page. Whoever goes on gets double insulin."
+      }
+     ]
+    },
+    {
+     "question": "#3355 How much to delete when the mode changes: the default mode and V2 read only the last 6 months. Granular sync reads everything Glooko has. After two years of granular sync, a change to the default mode that deletes everything would bring back only 6 months. Which stored Glooko records should go?",
+     "header": "How much",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "What gets read again (Recommended)",
+       "description": "To the default mode or V2: only the last 6 months go, older history stays. To granular sync: all of it goes. Needs a delete with a start date, which the connector delete does not have."
+      },
+      {
+       "label": "Always everything",
+       "description": "Uses the delete as it is. A person who changes back to the default mode loses all Glooko history older than 6 months, so the page must say this."
+      }
+     ]
+    },
+    {
+     "question": "#3355 Glooko records that a person changed or deleted: somebody corrected a 6.5 U bolus to 5 U, and deleted a wrong 40 g entry. When the mode changes and everything is imported again, the new copies have new ids, so Nocturne does not know about either change. What should happen to these records?",
+     "header": "Edited rows",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Redo from Glooko, say so (Recommended)",
+       "description": "The bolus is 6.5 U again and the 40 g come back. The page says before the change how many changed and deleted records are affected. Simple, and nothing counts twice."
+      },
+      {
+       "label": "Match them by time",
+       "description": "A new record with the same type, time and original amount as a changed or deleted one is skipped. Keeps the work of the person. More code, and it can skip a real second dose."
+      },
+      {
+       "label": "Refuse while edits exist",
+       "description": "The mode cannot be changed until the person agrees to drop the edits one by one. Nothing is lost by accident, but with many edits nobody will finish it."
+      }
+     ]
+    },
+    {
+     "question": "#3355 Accounts that changed the mode before: their boluses can be stored twice already. Bolus ids are hashes, so they do not show their mode. Ids of glucose readings, basals and pen doses often do, for example glooko_v3_ and glooko_injection_. What should Nocturne do for these accounts?",
+     "header": "Old doubles",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Offer the clean-up (Recommended)",
+       "description": "If ids of two modes are stored, the Glooko page says that records can be there twice and offers the same delete and re-import. An account with only hashed ids is not found."
+      },
+      {
+       "label": "Clean up by itself",
+       "description": "The next run deletes and imports again without asking. Everybody is repaired, but edits and older history can go without a choice."
+      },
+      {
+       "label": "Do nothing",
+       "description": "Only new changes are safe. People with doubled insulin must find the delete button themselves."
+      }
+     ]
+    },
+    {
+     "question": "#3355 A mode change that nobody confirmed on the page: a connection made on the page saves its mode. One set up through server settings, or saved before the switches existed, follows the server or the default in the code. A new server setting or a release can then change the mode with no page to ask on, and a 6.5 U bolus is stored twice. What should the next sync do?",
+     "header": "No page",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Stay on old mode, ask (Recommended)",
+       "description": "The connector remembers the mode it last used, goes on with it, and the Glooko page asks to confirm the change. Data keeps coming and nothing doubles. Needs one stored value."
+      },
+      {
+       "label": "Stop until confirmed",
+       "description": "No sync runs until a person confirms. Nothing doubles, but new insulin and carbs are missing until somebody looks."
+      },
+      {
+       "label": "Change without asking",
+       "description": "The sync deletes and imports again by itself. No work for the person, but changed records and older history can go without a choice."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 4007,
+   "title": "Glooko guid-less foods can still collide: across syncs, across guid-less meals, and on long names",
+   "why_first": "Rare, but one of the cases loses carbs in silence, and the stored ids need a rule before work starts.",
+   "today": "A Glooko food normally has its own id; for one without, Nocturne builds an id from other fields (GlookoV4TreatmentMapper.cs). In granular sync (SSV2) that is the time and the carbs, so a second 30 g food at 12:00 that arrives in a later run is taken for the first, and its 30 g are lost. In the default mode (V3), a food named Rice in a meal without an id gets the same id as Rice in any other such meal, so only one is in the food log; the carbs of the meals are not affected. A V3 food name that is too long no longer stops the whole batch: that food is refused alone, but it is still missing from the food log.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#4007 How much to build: all these cases need a Glooko food or meal that arrives without an id. The code allows for it, but nobody has captured one, so it may never happen. Food names of more than 211 characters fail only for foods without an id or in the food list. How much should be built now?",
+     "header": "How much now",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Everything, plus a count (Recommended)",
+       "description": "All cases are fixed, and each sync logs how many foods and meals had no id. Medium work for something that may be rare, but no carbs can go missing in silence."
+      },
+      {
+       "label": "Default mode only, plus count",
+       "description": "Fixes the food log and long names in the mode most people use. The lost 30 g in granular sync wait until the log shows that such foods exist."
+      },
+      {
+       "label": "Only the count",
+       "description": "A very small change. The fixes start when the log shows a food without an id. Until then a lost food stays lost."
+      }
+     ]
+    },
+    {
+     "question": "#4007 A second food without an id (granular sync): Rice with 30 g at 12:00 is stored. A later run brings another food with no id, also 30 g at 12:00. It can be a second food, or the first one sent again after a change at Glooko. Today it is always taken as the first, so 30 g can be lost. How should Nocturne tell them apart?",
+     "header": "Same or new",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "By the food name (Recommended)",
+       "description": "Bread is stored as new, Rice is taken as the same food and counted as left out. If a person renames the food at Glooko, its 30 g count twice."
+      },
+      {
+       "label": "Always leave out, count",
+       "description": "Nothing can count twice. The sync result says that a food was left out. A real second food of 30 g is still missing from carbs on board."
+      },
+      {
+       "label": "Always store it",
+       "description": "No real food is lost. Each food that Glooko sends again adds its 30 g again."
+      }
+     ]
+    },
+    {
+     "question": "#4007 No name to compare: the food name is stored only when the Food type is switched on for Glooko. With only carbs switched on, Nocturne has the stored 30 g at 12:00 and no name. A later food without an id, with the same time and grams, cannot be told from the first. What should happen then?",
+     "header": "No name",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Leave out and count (Recommended)",
+       "description": "The stored 30 g stay as they are, and the sync result says that one food was left out. A real second food is missing, but not in silence."
+      },
+      {
+       "label": "Store a name from now",
+       "description": "A part of the name goes into the id of new carb records. It helps for later foods. Rows stored before still have no name, and a renamed food counts twice."
+      },
+      {
+       "label": "Store it anyway",
+       "description": "A real second food counts. A food that Glooko sends again counts twice."
+      }
+     ]
+    },
+    {
+     "question": "#4007 Foods that are stored under the shared id (default mode): Monday's and Tuesday's Rice, both in meals without an id, share one row in the food log. The new id has the meal in it. The daily read goes back 6 months, so the missing Rice comes back by itself. What should happen to the one row that is stored?",
+     "header": "Stored row",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Rename it in place (Recommended)",
+       "description": "The row gets the new id of the meal at its time, so its link to the carbs and a person's changes stay. If no meal fits its time, it stays as it is. Needs a lookup by time."
+      },
+      {
+       "label": "Remove and import again",
+       "description": "The old row is withdrawn, and both foods come in new. Simple, but links and changes that a person made to that row are lost."
+      },
+      {
+       "label": "Leave it, add new ones",
+       "description": "Least work. Monday then has Rice twice in the food log, and the foods of that meal add up to more than its carbs."
       }
      ]
     }
@@ -2733,6 +3255,53 @@
       {
        "label": "One connector at a time",
        "description": "After the display, one pull request for each connector. Easy to check, but three more rounds of review, and the connectors differ in between."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 6343,
+   "title": "connectors: settle which Glooko and MyFitnessPal times are local and which are UTC",
+   "why_first": "The question has waited for a captured answer; the connector could collect the evidence itself.",
+   "today": "Glooko sends most times as local clock time marked as UTC, and a few, such as the upload time, as real UTC (#969 checked this on live accounts). Nocturne reads the time of a pump settings record as UTC (GlookoSettingsProfileMapper.cs), but the same field of a pump alarm as local time (GlookoSystemEventMapper.cs). If the settings time is local too, a profile changed at 08:00 in New York starts at 03:00 in Nocturne. For basals in V2 and granular sync, only the general time is read, while boluses prefer the pump time.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#6343 Proof for Glooko times: for some fields nobody knows if Glooko sends local time or UTC, and no captured answer exists. In granular sync, records also carry an upload time, which is real UTC. A record that is made after its own upload shows local time. How should the open fields be settled?",
+     "header": "Proof",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Count it in the log (Recommended)",
+       "description": "Each sync logs per field how many records fit local time and how many fit UTC. No times or health data in the log. Accounts outside UTC settle it, but somebody must read the logs."
+      },
+      {
+       "label": "Decide from #969 now",
+       "description": "The pump time of settings is read as local, as #969 found for other records. Quick, but if this field differs, correct profiles move by hours. Stored profile ids must be kept."
+      },
+      {
+       "label": "Wait for a capture",
+       "description": "Nothing changes until somebody with an account outside UTC sends an answer from Glooko. A wrong profile start can stay for a long time."
+      }
+     ]
+    },
+    {
+     "question": "#6343 Which clock a basal uses (V2 and granular sync): a record can have a general time and a pump time. A bolus uses the pump time first, a scheduled basal only the general time. If they say 09:00 and 08:00, the basal is stored one hour after a bolus of the same moment. It is not known if Glooko ever sends two different times. Which one should a basal use?",
+     "header": "Basal clock",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Pump time first (Recommended)",
+       "description": "Basals and boluses of one pump are on one clock. The id keeps the general time, so nothing is stored twice. Nothing changes when both times are equal. Stored basals move when they are read again."
+      },
+      {
+       "label": "Keep the general time",
+       "description": "No change. If the times ever differ, basal and bolus insulin of one moment lie an hour apart, and insulin on board is wrong."
+      },
+      {
+       "label": "Only count differences",
+       "description": "Each sync logs how many basals have two different times. No basal moves until that shows a real case."
       }
      ]
     }
