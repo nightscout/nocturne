@@ -114,7 +114,10 @@ describe("setup account step after a failure", () => {
 
     await createAccount();
 
-    await expect.element(page.getByText("Request rejected")).toBeVisible();
+    await expect
+      .element(page.getByText("We could not create your account. Try again."))
+      .toBeVisible();
+    await expect.element(page.getByText("Request rejected")).not.toBeInTheDocument();
     await expect.element(page.getByText(SIGN_IN_INSTEAD)).not.toBeInTheDocument();
     await expect
       .element(page.getByRole("button", { name: "Create account with passkey" }))

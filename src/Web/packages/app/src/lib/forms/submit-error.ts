@@ -133,8 +133,9 @@ export type ProblemCodeMessages = Readonly<Record<string, string>>;
  *
  * Any 4xx the codegen's arms do not name is forwarded the same way, so a refusal with no `detail`
  * carries the status phrase ASP.NET titles it with, or that same "Request failed (NNN)" when the
- * body holds no reason. ASP.NET has two phrases for a 413: its problem details say "Content Too
- * Large" and its `ReasonPhrases` "Payload Too Large".
+ * body holds no reason, which the 400 and 409 arm words "Request rejected". ASP.NET has two phrases
+ * for a 413: its problem details say "Content Too Large" and its `ReasonPhrases` "Payload Too
+ * Large".
  *
  * Recognising the synthesized side is the only check that can be complete: these strings are
  * constants of a pinned client, of SvelteKit, of ASP.NET and of our own codegen, whose 401 and 403
@@ -148,7 +149,8 @@ const CLIENT_WRITTEN_REASONS: readonly RegExp[] = [
   /^unauthorized$/i,
   /^failed to execute remote function$/i,
   /^request failed \(\d{3}\)$/i,
-  /^(method not allowed|request timeout|gone|payload too large|content too large|unsupported media type|unprocessable entity)$/i,
+  /^request rejected$/i,
+  /^(bad request|conflict|method not allowed|request timeout|gone|payload too large|content too large|unsupported media type|unprocessable entity)$/i,
 ];
 
 /** The body, when the server rather than the client wrote it. */
