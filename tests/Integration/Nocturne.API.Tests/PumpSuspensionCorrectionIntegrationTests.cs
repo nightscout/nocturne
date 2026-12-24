@@ -339,6 +339,24 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
             .Which.Should().Contain(StateSpanMetadataExtensions.ExpiredEndKey);
     }
 
+    /// <summary>No status says that the pump delivers after the silence: the next opens a suspension, or does not say.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(null)]
+    public async Task Deleting_a_resume_ends_a_suspension_that_expired_when_no_delivering_status_follows(bool? next)
+    {
+        await SendAsync(Status(At(-5), suspended: false));
+        await SendAsync(Status(At(0), suspended: true));
+        var resume = PumpEvent("Pump Resume", At(7));
+        await SendAsync(resume);
+        await SendAsync(Status(At(40 * 60), suspended: next));
+
+        await DeleteAsync(resume, Delete.V1);
+
+        (await SuspensionsAsync()).Should().Equal(
+            next == true ? [(At(0), (DateTime?)At(24 * 60)), (At(40 * 60), null)] : [(At(0), (DateTime?)At(24 * 60))]);
+    }
+
     [Fact]
     public async Task Deleting_a_resume_does_not_end_its_suspension_at_a_status_that_repeats_that_the_pump_delivers()
     {

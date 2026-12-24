@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Audit;
@@ -143,7 +144,8 @@ internal sealed class RemovedPumpEvents(
     /// <summary>
     /// The end the first status after <paramref name="open"/> started that resumes gives it: one that says the pump
     /// delivers after one that says suspended. One that repeats that it delivers is no resume. When a suspended one
-    /// before it expired (<see cref="ReportedSuspensions"/>), it is the end that gives, and the span expired there.
+    /// expired before it, or with none after it (<see cref="ReportedSuspensions"/>), it is the end that gives, and the span
+    /// expired there.
     /// </summary>
     private async Task<(DateTime End, bool Expired)?> EndOfNextStatusAsync(StateSpan open, CancellationToken ct)
     {
@@ -157,29 +159,29 @@ internal sealed class RemovedPumpEvents(
             next = await snapshots.GetFirstSuspendedAsync(next.Timestamp, before: null, ct) is { } suspended
                 ? await FirstDeliveringAfterAsync(suspended.Timestamp, ct)
                 : null;
-        if (next is null)
-            return null;
+        await foreach (var expiry in ExpiriesBeforeAsync(next?.Timestamp ?? DateTime.MaxValue, ct))
+        {
+            if (PumpModeSpanClock.EndAt(open, expiry, opener) is { } expired)
+                return (expired, true);
+        }
 
-        if (await FirstExpiryBeforeAsync(next.Timestamp, ct) is { } expiry && PumpModeSpanClock.EndAt(open, expiry, opener) is { } expired)
-            return (expired, true);
-        return PumpModeSpanClock.EndAt(open, PumpModeFolder.TransitionOf(next), opener) is { } end ? (end, false) : null;
+        return next is not null && PumpModeSpanClock.EndAt(open, PumpModeFolder.TransitionOf(next), opener) is { } end ? (end, false) : null;
     }
 
     /// <summary>
-    /// The expiry of the first of the suspended statuses in a row before <paramref name="delivering"/>, the time of the
-    /// status that says the pump delivers, that no later one confirmed in time.
+    /// The expiries of the suspended statuses in a row before <paramref name="until"/>, the time of the status that says
+    /// the pump delivers, that no later one confirmed in time, oldest first.
     /// </summary>
-    private async Task<PumpModeSpanClock.Transition?> FirstExpiryBeforeAsync(DateTime delivering, CancellationToken ct)
+    private async IAsyncEnumerable<PumpModeSpanClock.Transition> ExpiriesBeforeAsync(
+        DateTime until, [EnumeratorCancellation] CancellationToken ct)
     {
-        var run = (await snapshots.GetSuspendedRunAsync(delivering, storedBy: null, ct)).OrderBy(p => p.At).ToList();
-        foreach (var (at, id) in run.Where((p, i) => (i + 1 < run.Count ? run[i + 1].At : delivering) - p.At > PumpSuspensionFold.Expiry))
+        var run = (await snapshots.GetSuspendedRunAsync(until, storedBy: null, ct)).OrderBy(p => p.At).ToList();
+        foreach (var (at, id) in run.Where((p, i) => (i + 1 < run.Count ? run[i + 1].At : until) - p.At > PumpSuspensionFold.Expiry))
         {
             if (await snapshots.GetFirstOfSilenceAsync(at, at + PumpSuspensionFold.Expiry, storedBy: null, ct) is { } first
                 && (await snapshots.GetByIdsPastClampAsync([id], ct)).FirstOrDefault() is { } status)
-                return PumpModeFolder.TransitionOf(new ReportedSuspensions.Expiry(status, first));
+                yield return PumpModeFolder.TransitionOf(new ReportedSuspensions.Expiry(status, first));
         }
-
-        return null;
     }
 
     private async Task<PumpSnapshot?> FirstDeliveringAfterAsync(DateTime after, CancellationToken ct) =>

@@ -385,8 +385,9 @@ internal sealed class PumpSuspensionFold
         // One ended at its own start was overtaken, not resumed.
         var resumed = ended.Any(s => s.EndTimestamp > s.StartTimestamp);
 
+        // An expiry at the status that opens the next suspension still ends one the store ends there, at its limit.
         DateTime? EndAt(StateSpan s) =>
-            PumpModeLines.IsSuspension(s.State) && s.StartTimestamp <= at && _ends.OpenAt(s, at)
+            PumpModeLines.IsSuspension(s.State) && s.StartTimestamp <= at && _ends.OpenAt(s, transition.Limit(s, at))
                 && PumpModeSpanClock.ReachedAgain(s, at, endedHere)
                 ? PumpModeSpanClock.EndAt(s, transition, _openerOf(s))
                 : null;

@@ -67,7 +67,8 @@ public static class StateSpanMetadataExtensions
     /// with no status that said suspended.
     /// </summary>
     /// <remarks>
-    /// Only the fold of the pump statuses writes it (<see cref="MarkExpired"/>), with the end. Two read it, through
+    /// Only what ends a suspension by the pump statuses writes it (<see cref="MarkExpired"/>), with the end: the folds, their
+    /// rebuild, and the delete of a resume. Two read it, through
     /// <see cref="EndedByExpiry"/>. The readers of insulin delivery (<see cref="PumpSuspensions"/>) end such a suspension
     /// at a delivery inside it, as they do an open one, so the end does not lower insulin on board. The fold takes the end for
     /// its own, not a person's. Any other end does not match the value, so nothing has to clear it. A v4 write can

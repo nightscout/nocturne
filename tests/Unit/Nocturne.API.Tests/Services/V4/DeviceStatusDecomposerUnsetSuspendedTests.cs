@@ -331,7 +331,7 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
         { "0 S0 | 3 U3 | 26 D26 | 26:30 S2 | 30 U7 D30", "0-3" },
         { "0 S0 | 15 S15 | 30 S30 | 60 D60 | 60:10 S30", "0-30" },
         { $"{SuspendedAtForty} | 41 {Said('S', 11, 39)}", "0-10 11-40 40-open" },
-        { $"{SuspendedAtForty} | {Each(Said('S', 11, 39), 41)}", "0-10 11-40 40-open" },
+        { $"{SuspendedAtForty} | {Each(Said('S', 11, 39), 41)}", "0-10 11-35 36-40 40-open" },
     };
 
     [Theory]
