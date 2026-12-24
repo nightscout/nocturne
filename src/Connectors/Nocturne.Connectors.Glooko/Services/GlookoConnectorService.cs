@@ -1121,9 +1121,14 @@ public class GlookoConnectorService
         // carbs drawn again is left out and counted, but for one that is a meal.
         var historyMeals = v3Histories is null ? [] : context.V4TreatmentMapper.MapV3HistoryMeals(v3Histories, v3Data);
         var graphPoints = v3Histories is null ? [] : context.V4TreatmentMapper.MapV3CarbAll(v3Data);
+        var (windowFrom, windowTo) =
+            (context.TimeMapper.GetCorrectedGlookoTime(fromDate), context.TimeMapper.GetCorrectedGlookoTime(toDate));
+        var mealBoluses = GlookoMealBoluses.Pair(
+            [.. historyMeals.Select(meal => meal.Carbs)], v3BolusCarbIntakes, windowFrom, windowTo);
+        var bolusesOfMeals = mealBoluses.BolusOfMeal.Values.ToHashSet();
         var graphCarbs = GlookoGraphCarbs.Sort(
-            graphPoints, [.. historyMeals.Select(meal => meal.Carbs)], v3BolusCarbIntakes,
-            context.TimeMapper.GetCorrectedGlookoTime(fromDate), context.TimeMapper.GetCorrectedGlookoTime(toDate));
+            graphPoints, [.. historyMeals.Select(meal => meal.Carbs)],
+            [.. v3BolusCarbIntakes.Where(carbs => !bolusesOfMeals.Contains(carbs.LegacyId!))], windowFrom, windowTo);
         List<CarbIntake> allCarbs =
         [
             .. v3BolusCarbIntakes,
@@ -1152,7 +1157,7 @@ public class GlookoConnectorService
         await PublishInsulinAsync(context,
             () => PublishRecordTypeAsync(result, activeTypes, v3Boluses, config, cancellationToken));
 
-        await PublishMealCarbsAsync(context, result, activeTypes, allCarbs, historyMeals, graphPoints, cancellationToken);
+        await PublishMealCarbsAsync(context, result, activeTypes, allCarbs, historyMeals, mealBoluses, graphPoints, cancellationToken);
 
         await PublishInsulinAsync(context,
             () => PublishRecordTypeAsync(result, activeTypes, manualBoluses, config, cancellationToken));
@@ -1181,7 +1186,7 @@ public class GlookoConnectorService
             var foodEntryImports = context.V4TreatmentMapper.MapV3HistoryMealsToConnectorEntries(v3Histories, v2Foods, v3Data);
 
             await PublishFoodEntriesAndAttributeAsync(
-                foodEntryImports, config, result, activeTypes, cancellationToken);
+                foodEntryImports, config, result, activeTypes, cancellationToken, mealBoluses.BolusOfMeal);
         }
 
         var stateSpans = context.StateSpanMapper.TransformV3ToStateSpans(v3Data);
@@ -1218,18 +1223,26 @@ public class GlookoConnectorService
     /// <remarks>
     ///     The meal takes the place of the point, so a later change of the meal at Glooko still finds it by its guid. A
     ///     run that moves stored rows moves those of every graph point, also of one it leaves out: a person can have
-    ///     changed it, or an earlier run stored it.
+    ///     changed it, or an earlier run stored it. Any other run leaves carbs whose partner can lie outside the window to
+    ///     one that starts or ends elsewhere: stored alone, they would double their stored partner.
     /// </remarks>
     private Task<bool> PublishMealCarbsAsync(
         GlookoSyncContext context, SyncResult result, HashSet<SyncDataType> activeTypes, List<CarbIntake> carbs,
-        IReadOnlyList<(CarbIntake Carbs, string GraphLegacyId)> meals, IReadOnlyList<CarbIntake> graphPoints,
+        IReadOnlyList<(CarbIntake Carbs, string GraphLegacyId)> meals, GlookoMealBoluses mealBoluses,
+        IReadOnlyList<CarbIntake> graphPoints,
         CancellationToken cancellationToken)
     {
+        if (!MovesRows)
+            carbs = [.. carbs.Where(record => !mealBoluses.Undecided.Contains(record.LegacyId!))];
         List<MealEntry> entries =
         [
             .. meals.DistinctBy(meal => meal.Carbs.LegacyId).Select(meal => new MealEntry(
                 meal.Carbs.LegacyId!, meal.Carbs.Carbs, Deleted: false,
-                [new MealBolus(meal.GraphLegacyId, NamesCarbs: false, Deleted: false, GivesWay: true)])),
+                [
+                    new MealBolus(meal.GraphLegacyId, NamesCarbs: false, Deleted: false, GivesWay: true),
+                    .. mealBoluses.BolusOfMeal.TryGetValue(meal.Carbs.LegacyId!, out var bolus)
+                        ? [new MealBolus(bolus, NamesCarbs: true, Deleted: false)] : Array.Empty<MealBolus>(),
+                ])),
         ];
         return PublishRecordTypeAsync(result, activeTypes, carbs, context.Config, cancellationToken,
             publish: async (publisher, given, source, origin, token) =>
@@ -1331,6 +1344,7 @@ public class GlookoConnectorService
     ///     Publishes food catalog entries and attributes them to the carb intakes the store holds under
     ///     their legacy ids, through the meal matching service.
     /// </summary>
+    /// <param name="standIns">The legacy id that can hold the carbs of a meal in its place, by that of the meal.</param>
     /// <returns>
     ///     Whether the catalog import reached the tenant, or there was nothing to import. A failed
     ///     attribution does not count: the entries are already in the catalog.
@@ -1340,7 +1354,8 @@ public class GlookoConnectorService
         GlookoConnectorConfiguration config,
         SyncResult result,
         HashSet<SyncDataType> activeTypes,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, string>? standIns = null)
     {
         if (!activeTypes.Contains(SyncDataType.Food))
             return true;
@@ -1387,7 +1402,10 @@ public class GlookoConnectorService
         try
         {
             storedCarbs = await publisher.Treatments.GetStoredCarbIntakesAsync(
-                [.. carbLegacyIdByEntry.Select(e => e.LegacyId!).Distinct(StringComparer.Ordinal)],
+                [
+                    .. carbLegacyIdByEntry.SelectMany(e => new[] { e.LegacyId, standIns?.GetValueOrDefault(e.LegacyId!) })
+                        .OfType<string>().Distinct(StringComparer.Ordinal),
+                ],
                 cancellationToken);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
@@ -1402,7 +1420,8 @@ public class GlookoConnectorService
 
         foreach (var (entry, legacyId) in carbLegacyIdByEntry)
         {
-            if (!storedCarbs.TryGetValue(legacyId!, out var carbIntake))
+            if (!storedCarbs.TryGetValue(legacyId!, out var carbIntake)
+                && !(standIns?.GetValueOrDefault(legacyId!) is { } standIn && storedCarbs.TryGetValue(standIn, out carbIntake)))
                 continue;
 
             try

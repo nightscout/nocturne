@@ -41,8 +41,8 @@ public readonly record struct HeldCarbs(double? Carbs, bool Edited);
 public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<string> Delete)
 {
     /// <summary>
-    ///     The entry that holds the same carbs as a record of <see cref="Delete"/>, by the legacy id of that record, where
-    ///     one entry does. The foods linked to the record go to it.
+    ///     The legacy id that holds the carbs of a record of <see cref="Delete"/> from then on, by the legacy id of that
+    ///     record, where one does. The foods linked to the record go to it.
     /// </summary>
     public IReadOnlyDictionary<string, string> Successors { get; private init; } = new Dictionary<string, string>();
 
@@ -71,6 +71,10 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
         SettleEarlierReleases();
         foreach (var bolus in entries.SelectMany(entry => entry.Boluses).Where(bolus => bolus.NamesCarbs).Distinct())
             SettleNamed(bolus, [.. entries.Where(entry => entry.Boluses.Contains(bolus))]);
+
+        foreach (var id in successors.Keys.ToList())
+            while (successors.TryGetValue(successors[id], out var next))
+                successors[id] = next;
 
         return new MealCarbs([.. records.Where(record => !leftOut.Contains(record.LegacyId!))], delete) { Successors = successors };
 
@@ -137,7 +141,7 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
 
             if (live.TryGetValue(bolus.LegacyId, out var own))
             {
-                leftOut.UnionWith(unstored);
+                LeaveOutUnstored();
                 if (!own.Edited && !rows.Any(row => row.Edited))
                     Replace();
                 return;
@@ -159,15 +163,28 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
                 return;
             }
 
-            leftOut.UnionWith(unstored);
+            LeaveOutUnstored();
             Replace();
+
+            void LeaveOutUnstored()
+            {
+                foreach (var id in unstored)
+                {
+                    leftOut.Add(id);
+                    successors.TryAdd(id, bolus.LegacyId);
+                }
+            }
 
             bool IsNamed(IEnumerable<MealEntry> sum) => Math.Abs(sum.Sum(entry => entry.Carbs) - named.Carbs) < 0.01;
 
             void Replace()
             {
                 leftOut.UnionWith(present.Select(entry => entry.LegacyId));
-                delete.UnionWith(rows.Select(row => row.LegacyId));
+                foreach (var row in rows)
+                {
+                    delete.Add(row.LegacyId);
+                    successors.TryAdd(row.LegacyId, bolus.LegacyId);
+                }
             }
         }
     }

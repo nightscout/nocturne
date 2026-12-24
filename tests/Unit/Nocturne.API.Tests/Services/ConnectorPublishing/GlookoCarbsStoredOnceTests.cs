@@ -255,6 +255,55 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
         (await LiveAsync()).Select(row => row.At).Should().Equal(Noon.AddHours(-2), Noon.AddHours(-2));
     }
 
+    private void WithBolusCarbs(int minute, int carbs) =>
+        _otherSeries = $$$"""],"deliveredBolus":[{"x":{{{NoonX + (minute * 60)}}},"y":5,"data":{"deliveredUnits":5,"carbsInput":{{{carbs}}}}}""";
+
+    /// <summary>The person entered the lunch in the pump and logged it in the app.</summary>
+    [Theory]
+    [InlineData(10, 60, 1)]
+    [InlineData(10, 55, 2)]
+    [InlineData(16, 60, 2)]
+    public async Task A_meal_with_the_grams_of_a_bolus_near_it_is_one_entry(int minute, int carbs, int entries)
+    {
+        WithBolusCarbs(minute, carbs);
+
+        await SyncAsync(Lunch);
+        await SyncAsync(Lunch);
+
+        var live = await _store.Context.CarbIntakes.AsNoTracking().Where(row => row.DeletedAt == null).ToListAsync();
+        live.Should().HaveCount(entries);
+        live.Should().Contain(row => row.CorrelationId != null, "the carbs stay in the group of the bolus");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_bolus_takes_the_place_of_a_meal_or_graph_row_stored_beside_it_with_its_foods(bool graph)
+    {
+        WithBolusCarbs(10, 60);
+        await SyncAsync(histories: null);
+        await StoreAsync(Row(graph ? GraphId(Noon) : "glooko_v3meal_m1", Noon));
+        await LinkFoodAsync(await _store.Context.CarbIntakes.AsNoTracking().SingleAsync(row => row.CorrelationId == null));
+
+        await SyncAsync(Lunch);
+
+        var bolus = await _store.Context.CarbIntakes.AsNoTracking().SingleAsync(row => row.DeletedAt == null);
+        bolus.CorrelationId.Should().NotBeNull();
+        (await _store.Context.TreatmentFoods.AsNoTracking().SingleAsync()).CarbIntakeId.Should().Be(bolus.Id);
+    }
+
+    [Fact]
+    public async Task A_meal_whose_bolus_lies_before_the_window_is_not_stored_beside_it()
+    {
+        WithBolusCarbs(-10, 60);
+        await SyncAsync(Lunch);
+        _otherSeries = "";
+
+        await SyncAsync(Lunch, from: Noon.AddMinutes(-5));
+
+        (await LiveAsync()).Should().ContainSingle().Which.At.Should().Be(Noon.AddMinutes(-10));
+    }
+
     private Task<JobOutcome> RunJobAsync()
     {
         var provider = new ServiceCollection()

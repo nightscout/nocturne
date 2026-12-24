@@ -91,6 +91,29 @@ public class GlookoConnectorServiceFoodAttributionTests
         harness.Linker.VerifyNoOtherCalls();
     }
 
+    /// <summary>The carbs of the bolus stand for the meal, so its foods go to them.</summary>
+    [Fact]
+    public async Task SyncDataAsync_AttributesAFoodToTheBolusCarbsThatStandForItsMeal()
+    {
+        var harness = new Harness(useV3Api: true);
+        var mealAt = new DateTimeOffset(2026, 1, 10, 8, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        var glooko = new FakeHttpHandler(_ => FakeHttpHandler.Json("{}"))
+            .On(GlookoConstants.V3GraphDataPath, FakeHttpHandler.Json(
+                $$$"""{"series":{"deliveredBolus":[{"x":{{{mealAt}}},"y":3,"data":{"deliveredUnits":3,"carbsInput":30}}]}}"""))
+            .On(GlookoConstants.V3HistoriesPath, FakeHttpHandler.Json("""
+                {"histories":[{"type":"meals","guid":"m","item":{"guid":"m","timestamp":"2026-01-10T08:00:00Z","carbs":30,
+                  "foods":[{"guid":"food-1","name":"Toast","carbs":30}]}}]}
+                """));
+        var service = new RecordingGlookoConnectorService(
+            new HttpClient(glooko), new StaticGlookoTokenProvider(), null, harness.Publisher, mealMatchLinker: harness.Linker.Object);
+
+        await harness.SyncAsync(service, carbIntakes: true);
+
+        harness.StoredCarbIntake.CorrelationId.Should().NotBeNull();
+        harness.Linker.Verify(
+            m => m.LinkAsync(harness.FoodEntryId, harness.StoredCarbIntake.Id, 12m, 0, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Theory]
     [InlineData(AcceptMatchOutcome.Linked, "Attributed 1/1 food entries")]
     [InlineData(AcceptMatchOutcome.AlreadyLinked, "Attributed 0/1 food entries")]

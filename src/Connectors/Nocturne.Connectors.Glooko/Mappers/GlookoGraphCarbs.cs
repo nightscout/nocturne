@@ -45,7 +45,7 @@ public sealed record GlookoGraphCarbs(
             var left = near.Sum(carbs => carbs.Left);
             if (left <= 0 || left + Rounding < point.Carbs)
             {
-                (point.Timestamp - from < Near || to - point.Timestamp < Near ? edge : alone).Add(point);
+                (IsAtTheEdge(point, from, to) ? edge : alone).Add(point);
                 continue;
             }
 
@@ -63,6 +63,10 @@ public sealed record GlookoGraphCarbs(
 
         return new GlookoGraphCarbs(asMeal, asBolus, alone, edge);
     }
+
+    /// <summary>Whether carbs near <paramref name="carbs"/> can lie outside the window.</summary>
+    internal static bool IsAtTheEdge(CarbIntake carbs, DateTime from, DateTime to) =>
+        (carbs.Timestamp - from).Duration() < Near || (to - carbs.Timestamp).Duration() < Near;
 
     private sealed record Known(CarbIntake Carbs, bool IsMeal)
     {
