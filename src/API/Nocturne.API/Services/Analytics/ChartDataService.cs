@@ -312,12 +312,13 @@ public class ChartDataService : IChartDataService
     }
 
     /// <summary>
-    /// When the pump of a status was last in contact: the status's pump clock, or its upload time when it
-    /// reports none. A pump clock ahead of the upload is wrong, since the pump cannot have reported later.
+    /// When the pump of a status was last in contact: the contact time AAPS sends
+    /// (<see cref="PumpStoredColumns.AapsLastContact"/>), else the status's pump clock, or its upload time when it
+    /// reports neither. A time ahead of the upload is wrong, since the pump cannot have reported later.
     /// </summary>
     internal static long PumpContactMills(PumpSnapshot pump) =>
-        UploaderTimestamp.ParseUtcDateTime(pump.Clock) is { } clock
-            ? Math.Min(clock.ToMills(), pump.Mills)
+        (PumpStoredColumns.AapsLastContact(pump) ?? UploaderTimestamp.ParseUtcDateTime(pump.Clock)) is { } contact
+            ? Math.Min(contact.ToMills(), pump.Mills)
             : pump.Mills;
 
     /// <summary>
