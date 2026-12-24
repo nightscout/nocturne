@@ -140,6 +140,20 @@ public class ClockAnomalyNoticeTests
     }
 
     [Fact]
+    public async Task A_stream_ahead_again_just_after_its_notice_was_archived_raises_a_new_one()
+    {
+        await _notice.ReportReadingAsync(NewestAt(Now.AddMinutes(10)), Now, CancellationToken.None);
+        _clock.Advance(TimeSpan.FromMinutes(10));
+        await _notice.ReportReadingAsync(NewestAt(Now), Now, CancellationToken.None);
+        Standing.Should().BeEmpty();
+
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        await _notice.ReportReadingAsync(NewestAt(Now.AddMinutes(10)), Now, CancellationToken.None);
+
+        Standing.Should().Equal(ClockAnomalyNotice.ReadingFact);
+    }
+
+    [Fact]
     public async Task A_sweep_refresh_clears_it_when_time_passes_with_no_new_reading()
     {
         await _notice.ReportReadingAsync(NewestAt(Now.AddMinutes(30)), Now, CancellationToken.None);
@@ -215,6 +229,34 @@ public class ClockAnomalyNoticeTests
         _clock.Advance(TimeSpan.FromMinutes(30));
         await SweepRefreshAsync();
         Standing.Should().BeEmpty("the instant it reported is no longer ahead");
+    }
+
+    private static readonly DateTime Corrected = T0.AddMinutes(-5);
+
+    private static readonly Dictionary<string, SensorContext> CorrectedRecords = new()
+    {
+        ["last_aps_cycle_at"] = Context(loopCycle: Corrected),
+        ["last_aps_enacted_at"] = Context() with { LastApsEnactedAt = Corrected },
+        ["last_site_change_at"] = Context(siteChange: Corrected),
+        ["last_sensor_start_at"] = Context() with { LastSensorStartAt = Corrected },
+        ["last_carb_at"] = Context() with { LastCarbAt = Corrected },
+        ["last_fluid_at"] = Context() with { LastFluidAt = Corrected },
+        ["last_bolus_at"] = Context() with { LastBolusAt = Corrected },
+        ["aps_determination"] = Context() with { ApsDetermination = new ApsDetermination(Corrected, 110m, null) },
+    };
+
+    public static TheoryData<string> DeviceFacts => new(CorrectedRecords.Keys);
+
+    [Theory]
+    [MemberData(nameof(DeviceFacts))]
+    public async Task A_record_dated_ahead_that_is_corrected_archives_its_notice_at_once(string fact)
+    {
+        await _notice.ReportAsync(Context(), [new ClockAnomaly(fact, TimeSpan.FromHours(1))], CancellationToken.None);
+        Standing.Should().Equal(fact);
+
+        await _notice.ReportAsync(CorrectedRecords[fact], [], CancellationToken.None);
+
+        Standing.Should().BeEmpty("the newest record is not ahead, though the one reported was dated an hour ahead");
     }
 
     private const string RetiredPumpFact = "active_pump_state";
@@ -399,18 +441,24 @@ public class ClockAnomalyNoticeTests
         Standing.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task A_later_pass_reporting_a_span_further_ahead_moves_the_notice_forward()
+    [Theory]
+    [InlineData(20, 45)]
+    [InlineData(45, 20)]
+    public async Task The_notice_stands_until_the_latest_start_any_pass_reported(int firstMinutes, int secondMinutes)
     {
-        await _notice.ReportAsync(PumpModesStartingAt(T0.AddMinutes(20)), [], CancellationToken.None);
+        await _notice.ReportAsync(PumpModesStartingAt(T0.AddMinutes(firstMinutes)), [], CancellationToken.None);
         _clock.Advance(TimeSpan.FromMinutes(1));
-        await _notice.ReportAsync(PumpModesStartingAt(T0.AddMinutes(45)), [], CancellationToken.None);
+        await _notice.ReportAsync(PumpModesStartingAt(T0.AddMinutes(secondMinutes)), [], CancellationToken.None);
 
         _clock.Advance(TimeSpan.FromMinutes(30));
         await _notice.ReportAsync(Context(), [], CancellationToken.None);
 
         Standing.Should().Equal(new[] { PumpModesFact }, "the notice stands for the latest start, 45 minutes in");
         _created.Should().Be(1);
+
+        _clock.Advance(TimeSpan.FromMinutes(14));
+        await _notice.ReportAsync(Context(), [], CancellationToken.None);
+        Standing.Should().BeEmpty();
     }
 
     private const string OverrideFact = "active_override";

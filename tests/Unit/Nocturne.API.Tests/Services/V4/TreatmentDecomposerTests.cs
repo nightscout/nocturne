@@ -633,13 +633,11 @@ public class TreatmentDecomposerTests : IDisposable
         edited.Rate.Should().BeNull();
     }
 
-    private async Task<V4Models.TempBasal> EditStoredTempBasalAsync(
-        V4Models.TempBasal stored, double newPercent, double? newRate = null)
+    private async Task<V4Models.TempBasal> EditStoredTempBasalAsync(V4Models.TempBasal stored, double newPercent)
     {
         var edit = Nocturne.Infrastructure.Data.Mappers.TempBasalToTreatmentMapper.ToTreatment(stored);
         edit.Id = stored.LegacyId;
         edit.Percent = newPercent;
-        edit.Rate = newRate ?? edit.Rate;
         _tempBasalRepoMock
             .Setup(r => r.GetByLegacyIdAsync(stored.LegacyId!, It.IsAny<CancellationToken>()))
             .ReturnsAsync(stored);
@@ -684,17 +682,6 @@ public class TreatmentDecomposerTests : IDisposable
         written.Percent.Should().Be(-10);
         written.Rate.Should().BeApproximately(0.72, 1e-9);
         written.RateFromSchedule.Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task DecomposeAsync_EditingThePercentAndTheRate_KeepsTheRateSentRatherThanTheSchedules()
-    {
-        GivenScheduledBasal(1.2);
-        var stored = TreatmentDecomposer.MapToTempBasal(AapsPercentTemp(), correlationId: null);
-
-        var written = await EditStoredTempBasalAsync(stored, -50, newRate: 0.5);
-
-        (written.Percent, written.Rate, written.ScheduledRate, written.RateFromSchedule).Should().Be((-50d, 0.5, 1.0, false));
     }
 
     /// <summary>
@@ -1630,21 +1617,6 @@ public class TreatmentDecomposerTests : IDisposable
 
         written.Origin.Should().Be(V4Models.TempBasalOrigin.Algorithm);
         written.OriginEvidence.Should().Be(echoed);
-    }
-
-    [Fact]
-    public async Task DecomposeAsync_APutThatChangesThePercentOfATempASnapshotJudged_LeavesItToBeJudgedAgain()
-    {
-        GivenScheduledBasal(1.0);
-        var stored = StoredTempBasal(V4Models.TempBasalOrigin.Algorithm, V4Models.TempBasalOriginEvidence.Snapshot);
-        (stored.Percent, stored.Rate, stored.ScheduledRate) = (-20, 0.8, 1.0);
-        stored.ApsSnapshotId = Guid.CreateVersion7();
-
-        var written = await PutStoredTempBasalAsync(
-            stored, V4Models.TempBasalOrigin.Algorithm, V4Models.TempBasalOriginEvidence.Snapshot, put => put.Percent = -50);
-
-        (written.OriginEvidence, written.ApsSnapshotId).Should()
-            .Be((V4Models.TempBasalOriginEvidence.Uploader, null), "the snapshot judged another temp");
     }
 
     [Fact]

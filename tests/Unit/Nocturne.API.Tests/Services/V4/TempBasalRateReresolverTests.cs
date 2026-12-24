@@ -151,6 +151,45 @@ public class TempBasalRateReresolverTests
     }
 
     [Fact]
+    public async Task AVersionMovedToAnotherTime_ReresolvesTheTempsOfBothTimes()
+    {
+        var (first, movedTo, second, movedFrom, third) = (
+            VersionStart, VersionStart.AddDays(4), VersionStart.AddDays(9), VersionStart.AddDays(19), VersionStart.AddDays(29));
+        _basalSchedules
+            .Setup(r => r.GetByProfileNameAsync("Day", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([.. new[] { first, movedTo, second, third }.Select(at => new BasalSchedule { Timestamp = at })]);
+
+        await Reresolver().AfterSchedulesWrittenAsync([("Day", movedFrom), ("Day", movedTo)], CancellationToken.None);
+
+        _tempBasals.Verify(r => r.GetScheduleDerivedAsync(movedTo, second, null, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+        _tempBasals.Verify(r => r.GetScheduleDerivedAsync(movedFrom, third, null, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task TheFirstVersionOfAProfile_CoversEveryTime()
+    {
+        _basalSchedules
+            .Setup(r => r.GetByProfileNameAsync("New", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new BasalSchedule { Timestamp = VersionStart }]);
+
+        await Reresolver().AfterSchedulesWrittenAsync([("New", VersionStart)], CancellationToken.None);
+
+        _tempBasals.Verify(r => r.GetScheduleDerivedAsync(null, null, null, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ASwitchInsideAnother_LeavesTheTimeAfterItCovered()
+    {
+        var start = VersionStart.AddDays(1);
+
+        await Reresolver().AfterActivationsChangedAsync(
+            [(start, start.AddHours(12)), (start.AddHours(1), start.AddHours(2))], CancellationToken.None);
+
+        _tempBasals.Verify(r => r.GetScheduleDerivedAsync(
+            start, start.AddHours(12), null, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task AZeroTemp_StillFollowsTheScheduledRateItWithholds()
     {
         var zero = Derived(VersionStart.AddDays(1), 0, percent: -100);
@@ -234,24 +273,6 @@ public class TempBasalRateReresolverTests
             [(permanentStart, null), (temporaryStart, temporaryStart.AddHours(1))], CancellationToken.None);
 
         _tempBasals.Verify(r => r.SetScheduleDerivedRateAsync(tempAfter.Id, -50, 0.4, 0.75, 1.5, It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    /// <summary>An edit that shortens a switch changes the profile until the switch ended before the edit.</summary>
-    [Fact]
-    public async Task ASwitchShortenedToATimeInsideItsOldOne_CoversTheTimeUntilTheOldEnd()
-    {
-        var oldStart = VersionStart.AddDays(1);
-        var temp = Derived(oldStart.AddHours(5), 0.5);
-        _tempBasals
-            .Setup(r => r.GetScheduleDerivedAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DateTime? from, DateTime? to, (DateTime, Guid)? _, int _, CancellationToken _) =>
-                temp.StartTimestamp >= from && temp.StartTimestamp < to ? [temp] : []);
-        _basalRates.AnswersBasalRates(_ => 2.0);
-
-        await Reresolver().AfterActivationsChangedAsync(
-            [(oldStart, oldStart.AddHours(10)), (oldStart.AddHours(1), oldStart.AddHours(2))], CancellationToken.None);
-
-        _tempBasals.Verify(r => r.SetScheduleDerivedRateAsync(temp.Id, -50, 0.5, 1.0, 2.0, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
