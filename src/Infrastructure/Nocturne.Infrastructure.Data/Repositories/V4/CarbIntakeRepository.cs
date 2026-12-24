@@ -259,18 +259,51 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
                 async token =>
                 {
                     await ctx.LockFoodLogsAsync(token);
-                    var forms = FoodLogCarbs.FormsOf(written.SyncIdentifier!);
-                    if (await ctx.CarbIntakes.AnyAsync(e => e.DataSource == written.DataSource && forms.Contains(e.SyncIdentifier!), token))
+                    var live = await ctx.LiveFoodLogKeysAsync([written.SyncIdentifier!], token);
+                    if (live.Any(key => key.DataSource == written.DataSource))
                         throw RecreationBlockedException.ForSyncKey(nameof(CarbIntake), written.DataSource!, written.SyncIdentifier!);
                     return await base.SaveWriteAsync(ctx, written, vacatedAt, promoted, token);
                 },
                 standsWithoutCheck: _ => false,
                 ct: ct);
 
+    /// <remarks>
+    /// The batch counterpart of <see cref="SaveWriteAsync"/>: a food log whose other form is live, or which the batch
+    /// brings in both forms, is left out as one the user deleted is. Of two in the batch the last counts, as of two
+    /// with one key. A hold replaces the other form in its own transaction (<see cref="HoldFoodLogAsync"/>).
+    /// </remarks>
+    protected override async Task<UpsertSplit> SplitUpsertsAsync(
+        NocturneDbContext ctx, List<CarbIntakeEntity> entities, IReadOnlySet<Guid> matchedByLegacyId, CancellationToken ct)
+    {
+        var logs = Holding.Value
+            ? []
+            : entities.Where(e => e.DataSource is not null && FoodLogForms.Has(e.SyncIdentifier)).ToList();
+        if (logs.Count == 0)
+            return await base.SplitUpsertsAsync(ctx, entities, matchedByLegacyId, ct);
+
+        await ctx.LockFoodLogsAsync(ct);
+        var held = (await ctx.LiveFoodLogKeysAsync(logs.Select(e => e.SyncIdentifier!), ct)).ToHashSet();
+        HashSet<CarbIntakeEntity> refused = [];
+        foreach (var log in Enumerable.Reverse(logs))
+        {
+            var key = (log.DataSource!, log.SyncIdentifier!);
+            if (!held.Contains(key) && FoodLogCarbs.FormsOf(log.SyncIdentifier!).Any(form => held.Contains((log.DataSource!, form))))
+                refused.Add(log);
+            else
+                held.Add(key);
+        }
+
+        var split = await base.SplitUpsertsAsync(ctx, [.. entities.Where(e => !refused.Contains(e))], matchedByLegacyId, ct);
+        return split with { SkippedDeleted = split.SkippedDeleted + refused.Count };
+    }
+
+    private static readonly AsyncLocal<bool> Holding = new();
+
     /// <inheritdoc />
     public async Task<CarbIntake?> HoldFoodLogAsync(
         Guid servedId, CarbIntake held, WriteOrigin origin, CancellationToken ct = default)
     {
+        Holding.Value = true;
         var written = await AgainAfterAnEditAsync(() => MoveHereAsync(
             held, onto: null, [new FoodLogRetirement(Retirement(servedId, $"food_log_held;id={servedId}"), servedId, held)], origin, ct));
         if (written.Count == 0)

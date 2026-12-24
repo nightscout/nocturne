@@ -160,6 +160,8 @@ public class HistoryClampLiftAllowlistTests
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/CarbIntakeRepository.cs: CarbIntakeRepository.FoodLogRetirement.RetireAsync",
         // Takes the user's mark off deleted food logs that are live again in their other form. Nothing is read.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/FoodLogForms.cs: FoodLogForms.ReleaseFoodLogKeysAsync",
+        // Whether a food log is live in its other form, as the restore's key check asks. No row is answered.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/FoodLogForms.cs: FoodLogForms.LiveFoodLogKeysAsync",
         // Who wrote the boluses of a group, and the group a deleted bolus was in, decide only whose the carbs of the
         // group are and which group a bolus is written back into. No row is answered.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/BolusRepository.cs: BolusRepository.GetGroupBolusesAsync",

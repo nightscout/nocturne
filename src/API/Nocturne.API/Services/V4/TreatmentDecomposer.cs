@@ -4813,7 +4813,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     /// <summary>
     /// Whether <paramref name="record"/>, sent for <paramref name="served"/>, was an edit of a served food log and is
-    /// stored as its held copy, or rejected when another write overtook it. Otherwise it is still to be written, with what it omitted of a served food log.
+    /// stored as its held copy, or rejected when another write overtook it. Otherwise it is still to be written, with
+    /// what it omitted of a served food log.
     /// </summary>
     private async Task<bool> HoldEditedFoodLogAsync(
         V4Models.CarbIntake served, V4Models.CarbIntake record, TreatmentDecomposition result,

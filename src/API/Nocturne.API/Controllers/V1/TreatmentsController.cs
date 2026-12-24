@@ -12,6 +12,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
 
@@ -411,6 +412,10 @@ public class TreatmentsController : ControllerBase
         {
             // NIGHTSCOUT-COMPAT: as for a refused create, see TreatmentEcho.
             return Ok(TreatmentEcho.Refused(prepared, ex.Message));
+        }
+        catch (RecreationBlockedException)
+        {
+            return NothingSaved(prepared.Id);
         }
     }
 

@@ -297,18 +297,36 @@ public class CarbIntakeRepositoryTests : IDisposable
         (await _repo.GetAsync(null, null, null, null)).Select(c => c.Id).Should().Equal(live.Id);
     }
 
+    /// <summary>The restore takes the user's mark off the held row, so only the live form refuses it.</summary>
     [Fact]
-    public async Task BulkCreateAsync_OfAFoodLogAPersonDeletedInThatForm_StaysRefusedBesideTheOther()
+    public async Task BulkCreateAsync_OfAFoodLogRestoredInItsOtherForm_IsRefused()
     {
         var log = Guid.CreateVersion7();
-        var held = await FoodLogAsync(DateTime.UtcNow, FoodLogCarbs.Held(log));
-        await _repo.DeleteAsync(held.Id, WriteOrigin.Live);
+        var served = await FoodLogAsync(DateTime.UtcNow, FoodLogCarbs.Live(log));
+        var held = await _repo.HoldFoodLogAsync(served.Id, HeldForm(served, log, 45), WriteOrigin.Live);
+        _context.ChangeTracker.Clear();
+        await _repo.DeleteAsync(held!.Id, WriteOrigin.Live);
         await MarkDeletedByUserAsync(held.Id, true);
-        var live = await FoodLogAsync(DateTime.UtcNow, FoodLogCarbs.Live(log));
+        await _repo.RestoreAsync(served.Id, WriteOrigin.Live);
+        _context.ChangeTracker.Clear();
 
-        (await _repo.BulkCreateAsync([HeldForm(live, log, 45)], WriteOrigin.Live)).SkippedDeleted.Should().Be(1);
+        (await _repo.BulkCreateAsync([HeldForm(served, log, 45)], WriteOrigin.Live)).SkippedDeleted.Should().Be(1);
 
-        (await _repo.GetAsync(null, null, null, null)).Select(c => c.Id).Should().Equal(live.Id);
+        (await _repo.GetAsync(null, null, null, null)).Select(c => c.Id).Should().Equal(served.Id);
+    }
+
+    [Fact]
+    public async Task BulkCreateAsync_OfAFoodLogInBothForms_StoresTheLast()
+    {
+        var log = Guid.CreateVersion7();
+        var held = new CarbIntake { Timestamp = DateTime.UtcNow, DataSource = "a", SyncIdentifier = FoodLogCarbs.Held(log), Carbs = 45 };
+        var served = new CarbIntake { Timestamp = DateTime.UtcNow, DataSource = "a", SyncIdentifier = FoodLogCarbs.Live(log), Carbs = 40 };
+
+        await _repo.BulkCreateAsync([served, held], WriteOrigin.Live);
+        await _repo.BulkCreateAsync([held, served], WriteOrigin.Live);
+
+        (await _repo.GetAsync(null, null, null, null)).Select(c => (c.SyncIdentifier, c.Carbs))
+            .Should().Equal((FoodLogCarbs.Held(log), 45d));
     }
 
     private async Task MarkDeletedByUserAsync(Guid id, bool byUser)

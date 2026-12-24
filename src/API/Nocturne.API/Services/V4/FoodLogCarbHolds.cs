@@ -55,8 +55,8 @@ public sealed class FoodLogCarbHolds(ICarbIntakeRepository carbIntakes, IAuditCo
     /// <summary>
     /// Stores <paramref name="held"/>, which holds the new content of <paramref name="served"/>, in its place under
     /// the held key (<see cref="ICarbIntakeRepository.HoldFoodLogAsync"/>). The delete is the system's, so it never
-    /// blocks the entry's intake being written again. Null with
-    /// nothing written when <paramref name="served"/> is not live any more.
+    /// blocks the entry's intake being written again. Null with nothing written when <paramref name="served"/> is not
+    /// live any more.
     /// </summary>
     public Task<CarbIntake?> HoldAsync(CarbIntake served, CarbIntake held, WriteOrigin origin, CancellationToken ct)
     {

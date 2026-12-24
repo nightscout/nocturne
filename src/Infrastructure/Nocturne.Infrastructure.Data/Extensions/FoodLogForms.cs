@@ -15,9 +15,26 @@ internal static class FoodLogForms
     /// <summary>Whether <paramref name="syncIdentifier"/> is a food log's, which has another form.</summary>
     internal static bool Has(string? syncIdentifier) => syncIdentifier is not null && FoodLogCarbs.FormsOf(syncIdentifier).Count > 1;
 
-    /// <summary>Makes the restores and creates of the tenant's food logs run one at a time, to the commit.</summary>
+    /// <summary>Makes the restores, creates and batch writes of the tenant's food logs run one at a time, to the commit.</summary>
     internal static Task LockFoodLogsAsync(this NocturneDbContext ctx, CancellationToken ct) =>
         ctx.LockForTransactionAsync(LockClass, ctx.TenantId, ct);
+
+    /// <summary>
+    /// Of the food logs of <paramref name="syncIdentifiers"/>, the keys of either form a live row holds. The history clamp is
+    /// lifted, as an index would refuse a key the clamp hides.
+    /// </summary>
+    internal static async Task<IReadOnlySet<(string DataSource, string SyncIdentifier)>> LiveFoodLogKeysAsync(
+        this NocturneDbContext ctx, IEnumerable<string> syncIdentifiers, CancellationToken ct)
+    {
+        var forms = syncIdentifiers.SelectMany(FoodLogCarbs.FormsOf).Distinct().ToList();
+        var live = await ctx.WriteWithHistoryClampLiftedAsync(
+            token => ctx.Set<CarbIntakeEntity>().AsNoTracking()
+                .Where(e => e.DataSource != null && forms.Contains(e.SyncIdentifier!))
+                .Select(e => new { e.DataSource, e.SyncIdentifier })
+                .ToListAsync(token),
+            ct);
+        return live.Select(e => (e.DataSource!, e.SyncIdentifier!)).ToHashSet();
+    }
 
     /// <summary>
     /// Counts the deletes a person made of the food logs of <paramref name="keys"/>, in either form, as the system's:
