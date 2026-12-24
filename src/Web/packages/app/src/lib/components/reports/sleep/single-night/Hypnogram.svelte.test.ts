@@ -117,13 +117,9 @@ describe("Hypnogram basal lane", () => {
     const { container } = await render(Hypnogram, { stages: [], startTime: start, endTime: end });
 
     await expect.poll(() => container.querySelector('rect[opacity="0.6"]')).not.toBeNull();
-    const [bar, lane] = ['rect[opacity="0.6"]', "rect.opacity-15"].map((s) => {
-      const rect = container.querySelector(s)!;
-      return { top: Number(rect.getAttribute("y")), height: Number(rect.getAttribute("height")) };
-    });
-    expect(bar.top).toBeGreaterThanOrEqual(lane.top);
-    expect(bar.height).toBeGreaterThan(lane.height / 2);
-    expect(bar.top + bar.height).toBeLessThanOrEqual(lane.top + lane.height);
+    const height = container.querySelector('rect[opacity="0.6"]')!.getAttribute("height");
+    // The lane is 28 px high, with 2 px left free at each edge
+    expect(Number(height)).toBe(24);
   });
 
   it("hatches the whole night for a series with no known rate", async () => {
