@@ -164,6 +164,24 @@ public class DemoTimelineTests
         withCarbs.Should().BeGreaterThan(160, "carbs on board push eventual BG up");
     }
 
+    [Theory]
+    [InlineData(DayScenario.Exercise, -1)]
+    [InlineData(DayScenario.LowDay, -1)]
+    [InlineData(DayScenario.Normal, 0)]
+    [InlineData(DayScenario.HighDay, 1)]
+    [InlineData(DayScenario.StressDay, 1)]
+    [InlineData(DayScenario.SickDay, 1)]
+    public void DeviceStatus_SensitivityRatioIsBelowOneOnlyOnADayOfMoreSensitivity(DayScenario scenario, int side)
+    {
+        var suggested = DemoDeviceStatusGenerator.Create(
+            new DateTime(2026, 3, 17, 14, 30, 0), DemoTestClock.Host, glucose: 160, iob: 1, cob: 0,
+            tempBasalRate: null, tempBasalDuration: null,
+            effectiveIsf: 40, effectiveCarbRatio: 10, targetGlucose: 110,
+            scheduledBasalRate: 1.0, scenario: scenario).OpenAps!.Suggested!;
+
+        Math.Sign(suggested.SensitivityRatio!.Value - 1).Should().Be(side);
+    }
+
     [Fact]
     public void DeviceStatus_ReservoirDrainsBetweenChangesAndRefills()
     {
