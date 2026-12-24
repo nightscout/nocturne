@@ -216,7 +216,7 @@ public partial class TandemE2eSyncTests
 
         result.Success.Should().BeFalse();
         result.Reason.Should().Be(reason);
-        result.Errors.Should().Equal("The pump log was not answered for 2026-03-29 to 2026-04-25");
+        result.Errors.Should().Equal("The pump log was not answered for 2026-03-29 to 2026-04-25.");
         result.UnansweredDays.Should().Equal(MiddleDays);
         fixture.Publisher.SensorGlucoses.Select(r => r.Timestamp).Should().Equal(
             Utc(2026, 3, 5, 12, 0, 0), Utc(2026, 5, 10, 12, 0, 0));
@@ -244,17 +244,92 @@ public partial class TandemE2eSyncTests
     }
 
     [Fact]
-    public async Task A_run_all_of_whose_windows_meet_a_fault_fails_and_counts_the_first()
+    public async Task A_source_that_is_out_for_days_is_given_up_for_no_window_and_read_from_there_once_it_answers()
     {
-        var fixture = OverThreeWindows(ThreeWindowLog, Refusing(HttpStatusCode.ServiceUnavailable, "pump-logs"));
+        var clock = At(5, 20, 15);
+        var fixture = OverThreeWindows(ThreeWindowLog, Refusing(HttpStatusCode.ServiceUnavailable, "pump-logs"), clock);
+        for (var i = 0; i < TandemFailedSyncs.Limit * 2; i++)
+        {
+            var result = await fixture.RunAsync();
+
+            (result.Success, result.Reason).Should().Be((false, ConnectorSyncReason.SourceUnavailable));
+            result.UnansweredDays.Should().Equal(new UnansweredDays(new DateOnly(2026, 3, 1), new DateOnly(2026, 5, 20)));
+            PositionOf(fixture).Should().Be(new TandemPosition(0, 0, Utc(2026, 3, 1, 0, 0, 0)));
+            clock.Advance(SpreadOverADay);
+        }
+
+        StartDates(fixture).Distinct().Should().Equal(
+            ["2026-03-01", "2026-03-29", "2026-05-20"], "the rest is not asked for, but for the newest day");
+        var after = OverThreeWindows(ThreeWindowLog, _ => null);
+        after.State.Vendor[PositionKey] = fixture.State.Vendor[PositionKey];
+        (await after.RunAsync()).Success.Should().BeTrue();
+        after.Publisher.SensorGlucoses.Should().HaveCount(3);
+    }
+
+    /// <summary>An ordinary run asks for one window, from its resume point to now.</summary>
+    [Fact]
+    public async Task The_one_window_of_a_run_is_given_up_after_a_day_when_the_newest_day_alone_is_answered()
+    {
+        var clock = At(5, 20, 15);
+        var fixture = new Fixture(
+            PumperUpTo("2026-05-20T10:00:00"),
+            PumpLogsOf(Logs.Cgm(1000, "2026-05-15T08:00:00", "2026-05-15T08:00:00", 120), Logs.Cgm(1100, "2026-05-20T08:00:00", "2026-05-20T08:00:00", 130)),
+            latestEntry: Utc(2026, 5, 15, 12, 0, 0), latestTreatment: Utc(2026, 5, 15, 12, 0, 0), clock: clock)
+        {
+            Answers = Refusing(HttpStatusCode.ServiceUnavailable, "startDate=2026-05-15"),
+        };
+        for (var failed = 1; failed < TandemFailedSyncs.Limit; failed++)
+        {
+            (await fixture.RunAsync()).Success.Should().BeFalse();
+            PositionOf(fixture).Unanswered!.Count.Should().Be(failed);
+            clock.Advance(SpreadOverADay);
+        }
+
+        (await fixture.RunAsync()).Success.Should().BeTrue();
+        PositionOf(fixture).NotBefore.Should().Be(Utc(2026, 5, 20, 0, 0, 0));
+        fixture.Publisher.SensorGlucoses.Should().BeEmpty();
+
+        (await fixture.RunAsync()).Success.Should().BeTrue();
+        fixture.Publisher.SensorGlucoses.Select(r => r.Timestamp).Should().Equal(Utc(2026, 5, 20, 12, 0, 0));
+    }
+
+    [Fact]
+    public async Task A_fault_that_passes_is_asked_again_in_the_same_run()
+    {
+        var asked = 0;
+        var fixture = OverThreeWindows(ThreeWindowLog, request =>
+            request.Contains(MiddleWindow) && ++asked < 3 ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = new StringContent("") } : null);
 
         var result = await fixture.RunAsync();
 
-        result.Reason.Should().Be(ConnectorSyncReason.SourceUnavailable);
-        fixture.Publisher.SensorGlucoses.Should().BeEmpty();
-        StartDates(fixture).Distinct().Should().Equal(["2026-03-01", "2026-03-29"], "a source that is out is not asked for the rest");
-        result.UnansweredDays.Should().Equal(new UnansweredDays(new DateOnly(2026, 3, 1), new DateOnly(2026, 5, 20)));
-        PositionOf(fixture).Unanswered.Should().Be(new TandemFailedSyncs("2026-03-01", 1, SyncedAt));
+        result.Success.Should().BeTrue();
+        result.UnansweredDays.Should().BeEmpty();
+        StartDates(fixture).Should().Equal("2026-03-01", "2026-03-29", "2026-04-26", "2026-03-29", "2026-03-29");
+        fixture.Publisher.SensorGlucoses.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task A_range_that_meets_a_fault_with_no_position_holds_the_next_sync_at_the_window()
+    {
+        var fixture = OverThreeWindows(ThreeWindowLog, Refusing(HttpStatusCode.ServiceUnavailable, "startDate=2026-03-01"));
+
+        (await fixture.RunAsync(TheWholeRange)).Success.Should().BeFalse();
+
+        PositionOf(fixture).At.Should().Be(Utc(2026, 3, 1, 0, 0, 0));
+        PositionOf(fixture).Unanswered.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_range_names_the_day_after_it_when_a_basal_at_its_edge_needed_it()
+    {
+        var fixture = OverThreeWindows(
+            [Logs.Basal(1000, "2026-04-10T08:00:00"), Logs.Basal(1010, "2026-04-27T15:00:00")],
+            Refusing(HttpStatusCode.Forbidden, "startDate=2026-04-28"));
+
+        var result = await fixture.RunAsync(new SyncRequest { From = Utc(2026, 4, 1, 0, 0, 0), To = Utc(2026, 4, 27, 0, 0, 0) });
+
+        Ends(fixture.Publisher.TempBasals).Last().Should().Be(("1010", null));
+        result.UnansweredDays.Should().Equal(new UnansweredDays(new DateOnly(2026, 4, 28), new DateOnly(2026, 4, 28)));
     }
 
     [Fact]

@@ -81,6 +81,10 @@ public partial class TandemConnectorService
         var read = await FetchEventsAsync(
             region, pumperId, device.AssignmentId, Chunk(from, fetchFrom.Date.AddDays(-1)), UserModeEventIds, config,
             session, cancellationToken, filterOnClient: true);
+        if (!read.Answered)
+            _logger.LogWarning(
+                "[{Source}] The days from {From:yyyy-MM-dd} that running exercises started on were not answered; the next sync reads them again",
+                ConnectorSource, from);
         if (read.Events.Count == 0 || !read.Answered)
             return null;
 
