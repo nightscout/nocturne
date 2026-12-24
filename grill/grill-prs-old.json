@@ -2,6 +2,265 @@
   "area": "Older pull requests that nobody finishes",
   "issues": [
     {
+      "n": 2487,
+      "title": "feat(selfhost): first-boot setup page for one-click cloud images",
+      "why_first": "The cloud images of #2488 cannot be set up without this page, and main has since gained an installer that does much of the same work.",
+      "today": "Main has no setup page. A new self-host owner logs in to the server and runs deploy/install/install.sh, for example with BASE_DOMAIN=yourname.duckdns.org. The script installs Docker, asks for the DuckDNS token, writes the secrets to /opt/nocturne/.env and starts Nocturne. It stays on the server as nocturne-up, checks the DuckDNS address every five minutes, and a run by hand moves to the newest release and adds the settings that release needs. The DuckDNS check and some settings are on main but not yet in a release. The pull request instead shows a web page on port 80 that asks for the cloud instance ID and a domain, and writes .env itself. It merges into main without conflicts, is still a draft, and is stacked under #2488.",
+      "blocks": [
+        2488
+      ],
+      "questions": [
+        {
+          "question": "#2487 is a web page that asks a new cloud server's owner for a domain, so they need no terminal. Since you wrote it, main got install.sh, which does the rest: Docker, secrets, DuckDNS, updates. The page has its own copy of the DuckDNS part and never runs the script. Example: the next release needs a new setting, as DATA_PROTECTION_KEY was on 18 December. On a server made with install.sh, the owner runs nocturne-up and it is added. A server set up by this page has no nocturne-up, so the owner must add it by hand. What should happen to the page?",
+          "header": "Next step",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Page runs the installer (Recommended)",
+              "description": "The page only asks the questions and hands the answers to install.sh. New settings and DuckDNS then work as on any other server. Costs a rework of the page's saving step and the start services in #2488."
+            },
+            {
+              "label": "Finish it as it is",
+              "description": "Ready soonest. Cloud servers then have a second way to start and update, and each new required setting needs its own fix for them."
+            },
+            {
+              "label": "Close it with #2488",
+              "description": "No page and no images. A guide shows how to paste the install.sh commands into the start-up script box of a cloud provider. That route needs a test first."
+            }
+          ]
+        },
+        {
+          "question": "#2487 (the setup page) comes before #2488 (the cloud server images), and #2488 already contains all of its commits. Merged alone, the page changes nothing people can see: its switch is off and no image uses it. But each merge to main would then also build and publish a container for it, nocturne-selfhost-setup. How should the two be merged?",
+          "header": "Merge order",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Together, as one (Recommended)",
+              "description": "The page goes in with the first image that uses it, tested as a whole. No container is published before then. The review is larger: about 2,400 added lines today."
+            },
+            {
+              "label": "Page first, images later",
+              "description": "Two smaller reviews. Main builds and publishes a container that nobody uses until the images are ready."
+            }
+          ]
+        },
+        {
+          "question": "#2487 adds a setup page that a new owner sees before Nocturne itself runs. Its words, such as \"Free hostname from DuckDNS\", are written in English inside the C# code. The rest of the app keeps its words in the web frontend, where they get translated. This page cannot use that system as it is, because it runs alone in a small container. In which languages should it appear?",
+          "header": "Languages",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "English only (Recommended)",
+              "description": "A person with another language uses the browser's translation for this one page. No extra work, but it is a written exception to the rule that words live in the frontend."
+            },
+            {
+              "label": "The app's languages",
+              "description": "The page follows the browser's language. Needs its own small translation files and a way to keep them current with the app's."
+            },
+            {
+              "label": "Few words, link to guide",
+              "description": "The page shows only short labels and links to an install guide with pictures. Less to translate, but the owner must read two pages."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 2488,
+      "title": "feat(selfhost): one-click VM images for AWS, Azure, Google Cloud and DigitalOcean",
+      "why_first": "It turns self-hosting into a click in a cloud shop, but no image was ever built, and a published image needs an owner.",
+      "today": "Main has guides and scripts, but no ready-made server image. deploy/ holds Docker Compose, Portainer, Helm, Home Assistant, Proxmox, Oracle Cloud and install.sh. The installation overview says that guides for Google Cloud and Azure are coming soon. Somebody on DigitalOcean today makes an Ubuntu server, opens a terminal and runs two commands. The pull request adds one recipe that builds an Ubuntu 24.04 image with Nocturne for four clouds. No real build has run. It has one conflict with main, in ShippedBundleTests.cs, and the tests are skipped because it is a draft.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#2488 holds a recipe that builds ready-made server images for DigitalOcean, AWS, Azure and Google Cloud. Today somebody with a DigitalOcean server types two commands to install Nocturne; with an image they pick Nocturne from a list and open a web page. No image was ever built on a real cloud, since that needs accounts. Your text names DigitalOcean as the first to try. What should happen to it?",
+          "header": "Which clouds",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "DigitalOcean first (Recommended)",
+              "description": "One cloud is built, tested and listed. The AWS, Azure and Google parts leave this pull request and return when somebody needs them and can test them."
+            },
+            {
+              "label": "All four at once",
+              "description": "Reaches the most people. Needs four accounts, four listing reviews and four rounds of testing before it is done."
+            },
+            {
+              "label": "Merge recipe, publish nothing",
+              "description": "People can build their own image from the recipe. No listing and no accounts, but few new owners will manage that."
+            },
+            {
+              "label": "Close it, write guides",
+              "description": "No images to look after. The docs get a page per cloud with the install.sh commands. New owners still need a terminal or a start-up script box."
+            }
+          ]
+        },
+        {
+          "question": "#2488 needs somebody to own the cloud account behind the images. The pull request names no account: the recipe uses the login of the person who runs it. The account's name stands on the public listing. It pays for the short-lived build server and for storing each image, and it gets the mail when a cloud finds a problem. Who should hold it?",
+          "header": "Account",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Shared project account (Recommended)",
+              "description": "The listing carries the project's name and at least two people can sign in, so it survives if one is away. Somebody must set it up and agree who pays."
+            },
+            {
+              "label": "Your own account",
+              "description": "Fastest start. Costs, mail and the public name are yours, and nobody else can pull a bad image."
+            },
+            {
+              "label": "Let a volunteer hold it",
+              "description": "No work for you. The volunteer controls an image that people trust with health data, so you need a clear agreement."
+            }
+          ]
+        },
+        {
+          "question": "#2488 makes an image that is a snapshot of one day: Ubuntu, Docker and Nocturne as they were at the build. On a running server, Nocturne's own containers then update about once a day, and Ubuntu installs its security updates. Docker, the database, the web server and the start-up files stay as they were. So a server started in March from a December image starts with December's versions, and some never move. Releases come often: v0.4.0 on 5 December, v0.4.1 on 12 December. When should a new image be built?",
+          "header": "Rebuild",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Monthly, by a workflow (Recommended)",
+              "description": "A new server is about a month behind at most, plus the time a listing review takes. GitHub needs a stored login for the cloud account. A person still sends the new image to the listing if the cloud asks for that."
+            },
+            {
+              "label": "With every release",
+              "description": "The image always matches the newest release. Same stored login, more builds, and more listing updates in busy months."
+            },
+            {
+              "label": "By hand when needed",
+              "description": "No login stored in GitHub. It depends on somebody remembering, so new servers can start with versions that are many months old."
+            }
+          ]
+        },
+        {
+          "question": "#2488 creates servers whose owners may never open a terminal. Ubuntu installs its own security updates each day by default, but never restarts the server for the ones that need it. Docker comes from Docker's own package source, which Ubuntu's daily updates leave out. The pull request changes none of this; install.sh servers work the same way. A restart, or an update of Docker, takes Nocturne away for a few minutes, so alerts from it can come late. What should a cloud server do by itself?",
+          "header": "OS updates",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Add Docker, restart when needed (Recommended)",
+              "description": "Docker is updated too, and a restart that an update needs happens at a fixed quiet hour. The owner does nothing, but Nocturne can be away for some minutes. A small settings file in the image."
+            },
+            {
+              "label": "Add Docker, never restart",
+              "description": "Docker is updated too, with a short gap each time. Updates that need a restart wait until the owner restarts the server from the cloud's web page, which many will not know to do."
+            },
+            {
+              "label": "Keep Ubuntu's defaults",
+              "description": "Nothing to build, and the same as an install.sh server. A guide explains how to update Docker and when to restart; the owner must read it and use a terminal."
+            }
+          ]
+        },
+        {
+          "question": "#2488 was tested only on a local computer: the first-boot script, the setup page and the start of all services worked there. Nobody has started a server from a real image. A wrong image is hard to take back, since servers made from it keep running. What must have worked before the first listing goes public?",
+          "header": "When done",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Full run plus outside testers (Recommended)",
+              "description": "On a real cloud: start, setup, owner account, restart, and an update to the next release. Then two people who did not build it do the setup without help. Takes until the next release."
+            },
+            {
+              "label": "One full run by you",
+              "description": "The same steps, done once by you. No testers to find, but unclear words on the page show up only with the first real owners."
+            },
+            {
+              "label": "Start and sign-in only",
+              "description": "A server starts and an owner account can be made. Fastest. Problems with restarts and updates reach real owners first."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6768,
+      "title": "fix(pebble): sign in from the phone, and PebbleKit JS runs on Android",
+      "why_first": "Without it the Pebble watchface on main cannot read from a Nocturne server on Android, and #5543 waits for it.",
+      "today": "Main has the watchface since 11 December (src/Pebble), and nothing about it in the user docs or the Pebble store. On Android the phone part stops at once: src/Pebble/src/pkjs/feeder.js keeps the browser's timer functions as its own and calls them, which a web view refuses. So with you.nocturne.run saved, the watch gets no reading from it. Prelude's readings do arrive, because Prelude sends them another way. On main the sign-in code shows only on the watch, and a fresh Prelude reading hides it. The pull request fixes the timers, adds a Sign in button on the phone, and adds the store text, pictures and two docs pages.",
+      "blocks": [
+        5543
+      ],
+      "questions": [
+        {
+          "question": "#6768 fixes why the Pebble watchface gets no readings from a Nocturne server on Android: on main the phone part stops before its first request. It also adds a Sign in button, the store text and two docs pages. It has 4 conflicts, all in files that list the docs pages, because main changed the quote marks there. Its last test run failed on C# files that it does not touch. What should happen to it?",
+          "header": "Next step",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Fix conflicts, merge all (Recommended)",
+              "description": "Add the Pebble entries to the four files again, run the tests, merge. The Android fix and the two docs pages, which the store release needs, go in together."
+            },
+            {
+              "label": "Merge code first, docs later",
+              "description": "The Android fix and the Sign in button go in without touching the conflicts. The docs pages become a second pull request, and the store release waits for it."
+            },
+            {
+              "label": "Wait for an iPhone test",
+              "description": "Nothing is merged until somebody has tried the sign-in on iOS. Android stays without readings from a server until then."
+            }
+          ]
+        },
+        {
+          "question": "#6768 adds the steps for the first Pebble store release, as \"unlisted\": only people with the link find it. So far one real watch was tried, a Pebble Time 2 with Android: install, settings, sign-in in the browser, and Prelude's readings. Not tried: a server's readings over time, iPhone, the vibration for Prelude's alerts, other watches, battery use (#5543). The store has no review, so a release is live at once. When should the unlisted release go out?",
+          "header": "Release",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Soon, to find testers (Recommended)",
+              "description": "After the merge, the Prelude link and one server reading seen on a watch, which the release steps ask for. Testers with other watches and iPhones install it from a link. Public only when the #5543 list is done."
+            },
+            {
+              "label": "After Android and iPhone work",
+              "description": "First a day of server readings on Android and one sign-in on iPhone. Fewer early complaints, but you must find an iPhone owner with a Pebble."
+            },
+            {
+              "label": "After the whole #5543 list",
+              "description": "Nobody outside gets a half-tested watchface. It can take long: somebody with an iPhone, and if possible owners of an old and a round watch, must be found first."
+            }
+          ]
+        },
+        {
+          "question": "#6768 says the first store release must wait until one link works. The watchface tells the Pebble app that Prelude is its Android partner app and links to Prelude's GitHub page. Issue #6818 says that page gives \"not found\" to people outside the project. The watchface settings also say: \"If you use Prelude on Android, it sends glucose and alerts to the watch.\" What should the first release do about Prelude?",
+          "header": "Prelude link",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Remove link, keep the text (Recommended)",
+              "description": "No dead link, and people who have Prelude still learn that it feeds the watch. Needs a check on a watch that Prelude's readings still arrive. The link returns when Prelude is public."
+            },
+            {
+              "label": "Make Prelude public first",
+              "description": "The link works and nothing in the watchface changes. The release waits until Prelude's code is ready to be seen."
+            },
+            {
+              "label": "Remove link and text",
+              "description": "The watchface speaks only of Nocturne servers. Nobody asks for an app they cannot get, but Prelude's testers lose the hint."
+            }
+          ]
+        },
+        {
+          "question": "#6768 fixes a fault that the tests on main did not see: they ran in Node, where the timers work, while the phone runs the code in a web view. The pull request adds a test that copies the web view's rule. But no check on GitHub runs any test of src/Pebble; somebody must start them by hand. #5543 lists this as open. When should GitHub start to run them?",
+          "header": "Tests",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "JavaScript tests, in this one (Recommended)",
+              "description": "A short job runs them on each change to src/Pebble, so this fault cannot come back unseen. The watch's own Rust code and the full build stay in #5543."
+            },
+            {
+              "label": "Everything, in this one",
+              "description": "Also tests the Rust code and builds the watch package on each change. Safest before a release, but a slow job, and it delays the Android fix."
+            },
+            {
+              "label": "Later, with #5543",
+              "description": "The Android fix goes in sooner. Until then a change can break the watchface and all checks stay green."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "n": 4060,
       "title": "feat(ehba1c): a timeline chart in line with the other charts",
       "why_first": "The work is reviewed only by a bot and has one small style-file conflict; what is left is whether you want the new look and a few display choices.",
