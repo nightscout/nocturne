@@ -1222,7 +1222,7 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
 
         var other = Snapshot(1, "Exercise");
         other.Device = "loop://iPad";
-        await DecomposeEachAsync([other]);
+        await _decomposer.DecomposeBatchAsync([Snapshot(2, "Exercise"), other], source: null, WriteOrigin.Live);
 
         (await OverrideSpansAsync()).Should().ContainSingle().Which.StartTimestamp.Should().Be(At(1));
     }
@@ -1266,8 +1266,10 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
         (await OverrideSpansAsync()).Should().ContainSingle().Which.StartTimestamp.Should().Be(At(8));
     }
 
-    [Fact]
-    public async Task AnIndefiniteTreatmentOverrideAPersonDeleted_HoldsBackNoStatusPastTheNextTreatmentOverride()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnIndefiniteTreatmentOverrideAPersonDeleted_HoldsBackNoStatusPastTheNextTreatmentOverride(bool batch)
     {
         await TreatmentOverrideAsync(0, "E Exercise", 0.8);
         await DeleteAsAPersonAsync("treatment-0");
@@ -1275,7 +1277,10 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
         (await OverrideSpansAsync()).Should().BeEmpty();
 
         await TreatmentOverrideAsync(2, "S Sleep", 0.9, endSlot: 4);
-        await DecomposeEachAsync([Snapshot(6, "Exercise")]);
+        if (batch)
+            await _decomposer.DecomposeBatchAsync([Snapshot(1, "Exercise"), Snapshot(6, "Exercise")], source: null, WriteOrigin.Live);
+        else
+            await DecomposeEachAsync([Snapshot(6, "Exercise")]);
 
         (await OverrideSpansAsync()).Select(s => s.StartTimestamp).Should().Equal(At(2), At(6));
     }

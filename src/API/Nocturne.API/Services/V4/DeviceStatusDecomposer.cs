@@ -1536,7 +1536,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
 
     /// <summary>
     /// The time the statuses of <paramref name="device"/> reported the override of <paramref name="deleted"/>, read no
-    /// further than <paramref name="from"/> and <paramref name="through"/>; null when the status that opened it is gone.
+    /// further than <paramref name="from"/> and <paramref name="through"/>; null when no status reports it where it starts.
     /// </summary>
     private async Task<DeletedOverride?> RunOfAsync(
         StateSpan deleted, string? device, DateTime from, DateTime through, CancellationToken ct)
@@ -1551,7 +1551,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             {
                 if (at != deleted.StartTimestamp)
                     return null;
-                if (reported is null || !IsSameKey(StoredKey(status.Mark), deleted.OriginalId))
+                if (reported is null)
                     continue;
                 sent = BuildOverrideMetadata(reported);
                 end = DeclaredOverrideEnd(reported, at);
