@@ -77,20 +77,45 @@ public class NocturneRemotePatientRecordTests
 
     /// <summary>
     /// The store can hold the change of a device whose records were not given to it yet, and compares only with what it
-    /// holds, so the next sync has to send the device as one not copied before.
+    /// holds, so the next sync has to name the device as unfinished.
     /// </summary>
     [Fact]
-    public async Task ADeviceWhosePublishFailedIsSentAsNewByTheNextSync()
+    public async Task ADeviceWhosePublishFailedIsNamedAsUnfinishedUntilOneSucceeds()
     {
-        await SyncAsync(SyncDataType.PatientDevices);
         await SyncAsync(SyncDataType.PatientDevices);
         _publisher.FailDevices = true;
         (await SyncAsync(SyncDataType.PatientDevices)).Success.Should().BeFalse();
+        await SyncAsync(SyncDataType.PatientDevices);
         _publisher.FailDevices = false;
         await SyncAsync(SyncDataType.PatientDevices);
         await SyncAsync(SyncDataType.PatientDevices);
 
-        _publisher.DevicesCopiedBefore.Select(before => before.Contains(Pump)).Should().Equal(false, true, true, false, true);
+        _publisher.UnfinishedDevices.Select(ids => ids.Contains(Pump)).Should().Equal(false, false, true, true, false);
+    }
+
+    [Fact]
+    public async Task AfterAFailedDevicePublishADoseStillRefersToTheCopyWhileTheDevicesCannotBeRead()
+    {
+        await SyncAsync(SyncDataType.PatientDevices);
+        _publisher.FailDevices = true;
+        await SyncAsync(SyncDataType.PatientDevices);
+        _remote.Answers[NocturneRemoteConstants.PatientDevices] = (HttpStatusCode.InternalServerError, "");
+
+        await SyncAsync(SyncDataType.Boluses);
+
+        Stored<Bolus>().Should().ContainSingle().Which.PatientDeviceId.Should().Be(StoringConnectorPublisher.CopyIdOf(Pump));
+    }
+
+    [Fact]
+    public async Task WhenTheCopiedInsulinsCannotBeToldTheDosesWaitAlthoughTheTenantHasInsulins()
+    {
+        await SyncAsync(SyncDataType.PatientInsulins);
+        _publisher.FailInsulins = true;
+
+        var result = await SyncAsync(SyncDataType.Boluses);
+
+        result.Errors.Should().Contain(e => e.StartsWith("Boluses wait"));
+        _remote.Paths.Should().NotContain(NocturneRemoteConstants.Boluses);
     }
 
     [Fact]

@@ -67,7 +67,7 @@ public sealed class MirroredPatientRowsPublishTests(MirroredPatientRowsPublishTe
     }
 
     private static Task<MirroredRows?> MirrorAsync(DevicePublisher publisher, IReadOnlyCollection<Guid> before, params PatientDevice[] devices) =>
-        publisher.MirrorPatientDevicesAsync(devices, before, DataSources.NocturneRemoteConnector);
+        publisher.MirrorPatientDevicesAsync(devices, before, [], DataSources.NocturneRemoteConnector);
 
     private static PatientDevice Device(
         Guid id, DeviceCategory category = DeviceCategory.InsulinPump, string? serial = null, DateOnly? end = null) => new()
@@ -144,7 +144,27 @@ public sealed class MirroredPatientRowsPublishTests(MirroredPatientRowsPublishTe
     }
 
     [Fact]
-    public async Task AFailedReattributionFailsThePublishSoTheNextSyncDoesItAgain()
+    public async Task AnEditWhoseReattributionFailedIsGoneThroughAgainWhenItIsNamedAsUnfinished()
+    {
+        var tenant = await SeedTenantAsync();
+        var id = Guid.CreateVersion7();
+        PatientDevice Edited() => Device(id, end: new DateOnly(2026, 3, 31));
+        await MirrorAsync(Publisher(tenant), [], Device(id));
+        _reattribution
+            .SetupSequence(r => r.ReattributeForDeviceAsync(It.IsAny<PatientDevice>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NpgsqlException("down", new TimeoutException()))
+            .ReturnsAsync(1);
+        _reattribution.Invocations.Clear();
+
+        (await MirrorAsync(Publisher(tenant), [id], Edited())).Should().BeNull();
+        (await Publisher(tenant).MirrorPatientDevicesAsync([Edited()], [id], [id], DataSources.NocturneRemoteConnector))
+            .Should().NotBeNull();
+
+        _reattribution.Invocations.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task AFailedReattributionFailsThePublish()
     {
         var tenant = await SeedTenantAsync();
         _reattribution

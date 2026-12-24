@@ -87,12 +87,14 @@ public interface IDevicePublisher
     /// </summary>
     /// <param name="devices">The devices in priority order, each with the id it has on that instance.</param>
     /// <param name="copiedBefore">The ids an earlier publish copied.</param>
+    /// <param name="unfinished">The ids of a publish that failed: their records are gone through again, changed or not.</param>
     /// <param name="source">The connector data source.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>What the tenant holds now, or null when the store failed.</returns>
     Task<MirroredRows?> MirrorPatientDevicesAsync(
         IReadOnlyList<PatientDevice> devices,
         IReadOnlyCollection<Guid> copiedBefore,
+        IReadOnlyCollection<Guid> unfinished,
         string source,
         CancellationToken cancellationToken = default);
 

@@ -325,8 +325,11 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     /// <summary>Whether a publish of patient devices reports that the store failed.</summary>
     public bool FailDevices { get; set; }
 
-    /// <summary>The <c>copiedBefore</c> argument of each publish of patient devices that sent any.</summary>
-    public List<IReadOnlyCollection<Guid>> DevicesCopiedBefore { get; } = [];
+    /// <summary>The <c>unfinished</c> argument of each publish of patient devices that sent any.</summary>
+    public List<IReadOnlyCollection<Guid>> UnfinishedDevices { get; } = [];
+
+    /// <summary>Whether a publish of patient insulins reports that the store failed.</summary>
+    public bool FailInsulins { get; set; }
 
     /// <summary>The copied insulins, each under the id <see cref="CopyIdOf"/> gives it.</summary>
     public Dictionary<Guid, PatientInsulin> CopiedInsulins { get; } = [];
@@ -342,16 +345,15 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
         return new Guid(bytes);
     }
 
-    public Task<MirroredRows?> MirrorPatientDevicesAsync(IReadOnlyList<PatientDevice> devices, IReadOnlyCollection<Guid> copiedBefore, string source, CancellationToken cancellationToken = default)
+    public Task<MirroredRows?> MirrorPatientDevicesAsync(IReadOnlyList<PatientDevice> devices, IReadOnlyCollection<Guid> copiedBefore, IReadOnlyCollection<Guid> unfinished, string source, CancellationToken cancellationToken = default)
     {
         if (devices.Count > 0)
-            DevicesCopiedBefore.Add(copiedBefore);
-        return FailDevices ? Task.FromResult<MirroredRows?>(null) : Mirror(devices, copiedBefore, CopiedDevices, device => device.Id);
+            UnfinishedDevices.Add(unfinished);
+        return FailDevices && devices.Count > 0 ? Task.FromResult<MirroredRows?>(null) : Mirror(devices, copiedBefore, CopiedDevices, device => device.Id);
     }
 
-
     public Task<MirroredRows?> MirrorPatientInsulinsAsync(IReadOnlyList<PatientInsulin> insulins, IReadOnlyCollection<Guid> copiedBefore, string source, CancellationToken cancellationToken = default) =>
-        Mirror(insulins, copiedBefore, CopiedInsulins, insulin => insulin.Id);
+        FailInsulins ? Task.FromResult<MirroredRows?>(null) : Mirror(insulins, copiedBefore, CopiedInsulins, insulin => insulin.Id);
     public Task<bool> HasPatientInsulinsAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(HasOwnPatientRows || CopiedInsulins.Count > 0);
 

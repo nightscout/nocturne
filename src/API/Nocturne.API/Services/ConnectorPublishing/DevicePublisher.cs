@@ -145,12 +145,13 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
 
     /// <inheritdoc />
     /// <remarks>
-    /// A device not in <paramref name="copiedBefore"/> counts as new although its copy is stored: the publish that
-    /// last wrote it did not finish, so the records it explains may still wait for it.
+    /// The rows are stored before the records they explain are given to them, so a publish that fails between the two
+    /// leaves nothing for the next one to compare: a device it names as new or as unfinished is gone through again.
     /// </remarks>
     public async Task<MirroredRows?> MirrorPatientDevicesAsync(
         IReadOnlyList<PatientDevice> devices,
         IReadOnlyCollection<Guid> copiedBefore,
+        IReadOnlyCollection<Guid> unfinished,
         string source,
         CancellationToken cancellationToken = default)
     {
@@ -172,7 +173,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
                 // Once all are stored: a record that two of them could have sent is given to neither.
                 foreach (var (sourceId, previous, copy) in mirrored.Written)
                     await _patientDeviceHistory.ExplainAsync(
-                        copiedBefore.Contains(sourceId) ? previous : null, copy, cancellationToken);
+                        copiedBefore.Contains(sourceId) && !unfinished.Contains(sourceId) ? previous : null, copy, cancellationToken);
                 return mirrored.Rows;
             }
         }
