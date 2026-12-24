@@ -24,7 +24,8 @@ public partial class TeamAccessEndPostgresTests
 
     private RecordingNotices.Notice? Waiting(Guid owner) => LiveFor(owner, InAppNotificationType.TeamStaffWaiting.ToWireString()).SingleOrDefault();
 
-    private static int CountOf(RecordingNotices.Notice? notice) => int.Parse(notice!.Metadata![TeamStaffAnnouncer.CountKey].ToString()!);
+    private static int CountOf(RecordingNotices.Notice? notice) =>
+        int.Parse((notice ?? throw new InvalidOperationException("There is no notice to count.")).Metadata.TextAt(TeamStaffAnnouncer.CountKey));
 
     private async Task<List<Guid>> JoinStaffAsync(Team team, int count)
     {

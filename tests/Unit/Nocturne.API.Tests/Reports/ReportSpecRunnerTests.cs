@@ -14,6 +14,7 @@ using Nocturne.Core.Models.Services;
 using Nocturne.Core.Models.V4;
 using Xunit;
 using static Nocturne.API.Tests.Reports.ReportSpecValidatorTests;
+using static Nocturne.API.Tests.Reports.ReportSpecs;
 
 namespace Nocturne.API.Tests.Reports;
 
@@ -25,12 +26,6 @@ public class ReportSpecRunnerTests
     {
         public override DateTimeOffset GetUtcNow() => now;
     }
-
-    private static ReportSpec Spec(string json, IReportDatasetRegistry? registry = null) =>
-        new ReportSpecValidator(registry ?? Registry, new FixedTime(Now)).Validate(JsonDocument.Parse(json).RootElement) is { IsValid: true } v
-            ? v.Spec!
-            : throw new InvalidOperationException("The test spec is not valid: "
-                + string.Join("; ", new ReportSpecValidator(registry ?? Registry, new FixedTime(Now)).Validate(JsonDocument.Parse(json).RootElement).Errors));
 
     /// <summary>One reading every <paramref name="spacingMinutes"/> minutes over the window, with IOB, COB and basal series, a bolus and spans.</summary>
     private static DashboardChartData ChartData(long from, long to, int spacingMinutes = 5)

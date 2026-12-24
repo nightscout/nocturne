@@ -6,17 +6,13 @@ using Nocturne.API.Reports.Datasets;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.LoopAnalysis;
 using Xunit;
+using static Nocturne.API.Tests.Reports.ReportSpecs;
 
 namespace Nocturne.API.Tests.Reports;
 
 /// <summary>A typical day and the day-by-day rows over only the days that had something, or every other day.</summary>
 public class DayFilterTests
 {
-    private static ReportSpec Spec(string json) =>
-        RecordDatasetTests.Validator.Validate(JsonDocument.Parse(json).RootElement) is { IsValid: true } v
-            ? v.Spec!
-            : throw new InvalidOperationException(string.Join("; ", RecordDatasetTests.Validator.Validate(JsonDocument.Parse(json).RootElement).Errors));
-
     private static IReadOnlyList<ReportSpecError> Errors(string dataset, string days) =>
         RecordDatasetTests.Validator.Validate(JsonDocument.Parse($$"""
             { "version": 1, "panels": [ { "kind": "table", "dataset": { "name": "{{dataset}}", "days": {{days}} } } ] }

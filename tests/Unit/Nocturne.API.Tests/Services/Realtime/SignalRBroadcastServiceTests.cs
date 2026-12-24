@@ -144,7 +144,7 @@ public class SignalRBroadcastServiceTests
                 "overviewUpdate",
                 It.Is<object[]>(args =>
                     args.Length == 1 &&
-                    args[0]!.ToString()!.Contains("00000000-0000-0000-0000-000000000001")),
+                    PayloadText.Of(args[0], "overviewUpdate").Contains("00000000-0000-0000-0000-000000000001")),
                 default),
             Times.Once);
     }

@@ -17,6 +17,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Nocturne.API.Services.Realtime;
 
@@ -1411,7 +1412,7 @@ public class ActivityServiceTests
         created.Should().Equal(inserted);
         updated.Should().Equal(heartRate, changed);
         _mockSignalRBroadcastService.Verify(x => x.BroadcastStorageCreateAsync(
-            "activity", It.Is<object>(o => o.ToString()!.Contains("count = 3"))), Times.Once);
+            "activity", It.Is<object>(o => PayloadText.Of(o, "activity").Contains("count = 3"))), Times.Once);
     }
 
     [Theory]

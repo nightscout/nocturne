@@ -35,12 +35,8 @@ public class CustomReportTests
         }
         """;
 
-    private static ReportSpec Normalised(string json)
-    {
-        var validation = Validator.Validate(JsonDocument.Parse(json).RootElement);
-        validation.Errors.Should().BeEmpty();
-        return validation.Spec!;
-    }
+    private static ReportSpec Normalised(string json) =>
+        Validator.Validate(JsonDocument.Parse(json).RootElement).ValidSpec();
 
     [Fact]
     public void An_older_version_is_rewritten_one_step_at_a_time_then_validated()
