@@ -234,15 +234,16 @@ public class SyncUpsertTombstoneTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    public async Task BulkCreate_ThatNamesAnotherGroup_TakesTheCarbsOfTheOldGroupAlong_ButNotThoseOfTheEmptyId(
-        bool emptyId, bool taken)
+    [InlineData(false, null, true)]
+    [InlineData(false, DataSource, false)]
+    [InlineData(true, null, false)]
+    public async Task BulkCreate_ThatNamesAnotherGroup_TakesTheCarbsAPersonAddedAlong_ButNotItsSourcesOwnOrThoseOfTheEmptyId(
+        bool emptyId, string? carbsSource, bool taken)
     {
         var stored = emptyId ? Guid.Empty : Guid.CreateVersion7();
         var sent = Guid.CreateVersion7();
         SeedLiveRow(new BolusEntity { Insulin = 5, CorrelationId = stored });
-        SeedRow(new CarbIntakeEntity { Carbs = 40, CorrelationId = stored }, deletedAt: null, deletedByUser: false);
+        SeedRow(new CarbIntakeEntity { Carbs = 40, CorrelationId = stored, DataSource = carbsSource }, deletedAt: null, deletedByUser: false);
         var resent = ReuploadedBolus(5);
         resent.CorrelationId = sent;
 
