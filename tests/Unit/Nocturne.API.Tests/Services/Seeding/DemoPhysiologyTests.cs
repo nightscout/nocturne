@@ -61,6 +61,19 @@ public class DemoPhysiologyTests
         rise.Should().BeApproximately(50 * 4.0, 10);
     }
 
+    [Fact]
+    public void Simulator_CarbsCarryOverMidnight_AndThoseAlreadyAbsorbedCountAsNone()
+    {
+        var evening = new OrefPhysiologySimulator(NullLogger<OrefPhysiologySimulator>.Instance, Profile);
+        evening.AddCarbs(Start, 60, 3);
+        var night = new OrefPhysiologySimulator(NullLogger<OrefPhysiologySimulator>.Instance, Profile);
+
+        night.CarryOverFrom(evening);
+
+        night.CalculateCob(Start.AddHours(2)).Should().BeApproximately(20, 1e-9);
+        night.CalculateCob(Start.AddHours(4)).Should().Be(0);
+    }
+
     /// <summary>
     /// Every report is judged against this stream. It has to look like a real
     /// T1D on AID: mostly in range, with real highs and some lows. The seed and

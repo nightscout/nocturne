@@ -138,6 +138,18 @@ public class WidgetSummaryServiceIobCobTests
     }
 
     [Fact]
+    public async Task ADevicesTotals_holdUntilTheTimeTheDeviceGivesThem()
+    {
+        var summary = await Summary(Reading(
+            new IobResult { Iob = 2.5, ReportedByDevice = true, DeviceHoldsUntil = 1_000 },
+            new CobResult { Cob = 9, ReportedByDevice = true, DeviceHoldsUntil = 2_000 },
+            insulin: false));
+
+        summary.IobDetail!.HoldsUntilMills.Should().Be(1_000);
+        summary.CobDetail!.HoldsUntilMills.Should().Be(2_000);
+    }
+
+    [Fact]
     public async Task Cob_whenItsCalculationFailed_isUnknownAndTheIobIsKept()
     {
         var summary = await Summary(Reading(new IobResult { Iob = 1 }, cob: null, insulin: true));
