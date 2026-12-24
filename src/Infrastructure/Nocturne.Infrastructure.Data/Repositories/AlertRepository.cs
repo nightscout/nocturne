@@ -1170,6 +1170,7 @@ public class AlertRepository : IAlertRepository
 
                 // Settled without a send, so its send is owed from now: one that stops part-way is then finished.
                 await context.AlertExcursions
+                    .StandingNotices()
                     .Where(e => e.Id == current.ExcursionId)
                     .ExecuteUpdateAsync(s => s.SetProperty(e => e.OpenedOwedAt, at), token);
                 return current with { OpenedOwedAt = at };

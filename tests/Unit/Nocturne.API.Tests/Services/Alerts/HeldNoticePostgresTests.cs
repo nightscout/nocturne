@@ -537,11 +537,24 @@ public class HeldNoticePostgresTests(HeldNoticePostgresTests.Database database)
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_held_notice_waits_for_do_not_disturb_to_end_and_is_sent_only_if_the_hold_goes_on(bool goesOn)
+    [InlineData(true, false, AlertPayloadKind.Held)]
+    [InlineData(true, true, AlertPayloadKind.HeldClosed)]
+    [InlineData(false, false, null)]
+    [InlineData(false, true, null)]
+    public async Task A_held_notice_waits_for_do_not_disturb_to_end_and_is_sent_only_if_the_hold_goes_on(
+        bool goesOn, bool closedAnAlert, AlertPayloadKind? sent)
     {
         var (tenant, rule) = await SeedAsync();
+        if (closedAnAlert)
+        {
+            await using var db = Context(tenant);
+            db.AlertExcursions.Add(new AlertExcursionEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = tenant, AlertRuleId = rule,
+                StartedAt = HeldSince.AddMinutes(-5), EndedAt = Bound,
+            });
+            await db.SaveChangesAsync();
+        }
         var delivery = Delivering(tenant);
         AlertRuleSnapshot[] rules = [Snapshot(tenant, rule) with { Severity = AlertRuleSeverity.Warning }];
 
@@ -556,7 +569,8 @@ public class HeldNoticePostgresTests(HeldNoticePostgresTests.Database database)
         await Process(tenant, rule, delivery).Notice.CheckAsync(rules, CancellationToken.None);
         await Process(tenant, rule, delivery).Notice.CheckAsync(rules, CancellationToken.None);
 
-        VerifySent(delivery, goesOn ? Times.Once() : Times.Never());
+        delivery.Invocations.Select(i => (AlertPayloadKind?)((AlertPayload)i.Arguments[2]).Kind)
+            .Should().Equal(sent is null ? [] : new[] { sent });
     }
 
     /// <summary>The sweep sends the notice of the cause before it looks at the holds.</summary>
