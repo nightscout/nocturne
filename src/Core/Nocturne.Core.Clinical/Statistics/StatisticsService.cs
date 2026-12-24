@@ -2776,9 +2776,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var scheduledBasalInsulin = 0.0;
         var additionalBasalInsulin = 0.0;
         var extendedBolusInsulin = 0.0;
-        var extendedBolusCount = 0;
         var splitKnown = true;
-        var tempBasalCount = 0;
+        var counted = new List<TempBasal>();
         var delivered = DeliveredTempBasalsWithin(tempBasals, suspensions, startDate, untilMills);
         foreach (var tb in delivered.Pieces)
         {
@@ -2792,11 +2791,13 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             extendedBolusInsulin += split.Bolus;
             splitKnown &= split.Known;
 
-            if (tb.Origin == TempBasalOrigin.ExtendedBolus && split.Known)
-                extendedBolusCount++;
-            else if (tb.Device != ScheduledBasalFillDevice)
-                tempBasalCount++;
+            if (tb.Device != ScheduledBasalFillDevice)
+                counted.Add(tb);
         }
+
+        var temps = DistinctTempBasals.Of(counted);
+        var extendedBolusCount = temps.Count(pieces =>
+            pieces.Any(tb => tb.Origin == TempBasalOrigin.ExtendedBolus && DeliveredPieceSplit.Of(tb).Known));
 
         var stats = CalculateBolusDeliveryStatistics(
             boluses, algorithmBoluses, carbIntakes, startDate, endDate, extendedBolusInsulin,
@@ -2834,7 +2835,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             totalInsulin > 0 ? ScaledRounding.Round(stats.TotalBolus / totalInsulin * 100, 1) : 0;
         stats.BasalInjectionInsulin = ScaledRounding.Round(basalInjectionInsulin, 2);
         stats.BasalInjectionCount = basalInjectionCount;
-        stats.BasalCount = tempBasalCount + basalInjectionCount;
+        stats.BasalCount = temps.Count - extendedBolusCount + basalInjectionCount;
         stats.InsulinEventCount =
             stats.ManualBolusCount + stats.AutomaticBolusCount + stats.BasalCount + extendedBolusCount;
 
@@ -3040,7 +3041,6 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         double totalDelivered = 0;
         double rateTimeMs = 0;
         long totalDurationMs = 0;
-        int tempBasalCount = 0;
         int highTempCount = 0;
         int lowTempCount = 0;
         int zeroTempCount = 0;
@@ -3061,30 +3061,26 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 DistributeAcrossHourOfDay(segment.Start, segment.End, segment.Rate, userTimeZone, hourlyRates);
         }
 
-        foreach (var tb in recordedTempBasals)
+        var temps = DistinctTempBasals.Of(recordedTempBasals.Where(tb =>
+            tb.DeliveredRate() is not null
+            && tb.Origin is not (TempBasalOrigin.Scheduled or TempBasalOrigin.Inferred or TempBasalOrigin.ExtendedBolus)));
+        foreach (var temp in temps.Select(pieces => pieces[0]))
         {
-            if (tb.DeliveredRate() is not { } rate)
-                continue;
-
-            if (tb.Origin is not (TempBasalOrigin.Scheduled or TempBasalOrigin.Inferred or TempBasalOrigin.ExtendedBolus))
+            var rate = temp.DeliveredRate()!.Value;
+            if (rate == 0)
             {
-                tempBasalCount++;
-
-                if (rate == 0)
-                {
-                    zeroTempCount++;
-                }
-                else if (tb.ScheduledRate.HasValue)
-                {
-                    if (rate > tb.ScheduledRate.Value) highTempCount++;
-                    else if (rate < tb.ScheduledRate.Value) lowTempCount++;
-                }
+                zeroTempCount++;
+            }
+            else if (temp.ScheduledRate is { } scheduled)
+            {
+                if (rate > scheduled) highTempCount++;
+                else if (rate < scheduled) lowTempCount++;
             }
         }
 
         var basalStats = new BasalStats
         {
-            Count = recordedTempBasals.Count + injectionPieces.Count,
+            Count = DistinctTempBasals.Of(recordedTempBasals).Count + injectionPieces.Count,
             AvgRate = totalDurationMs > 0 ? ScaledRounding.Round(rateTimeMs / totalDurationMs, 2) : 0,
             MinRate = allRates.Count > 0 ? ScaledRounding.Round(allRates.Min(), 2) : 0,
             MaxRate = allRates.Count > 0 ? ScaledRounding.Round(allRates.Max(), 2) : 0,
@@ -3094,8 +3090,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
         var tempBasalInfo = new TempBasalInfo
         {
-            Total = tempBasalCount,
-            PerDay = dayCount > 0 ? ScaledRounding.Round(tempBasalCount / (double)dayCount, 1) : 0,
+            Total = temps.Count,
+            PerDay = dayCount > 0 ? ScaledRounding.Round(temps.Count / (double)dayCount, 1) : 0,
             HighTemps = highTempCount,
             LowTemps = lowTempCount,
             ZeroTemps = zeroTempCount,
@@ -3202,9 +3198,9 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var basalDays = new HashSet<DateOnly>();
         var bolusDays = new HashSet<DateOnly>();
 
-        var basal = DeliveredWithin(tempBasals, suspensions, startDate, untilMills)
-            .Concat(BasalInjectionsDeliveredWithin(basalInjections ?? [], startDate, untilMills));
-        foreach (var tb in basal)
+        var pumpPieces = DeliveredWithin(tempBasals, suspensions, startDate, untilMills);
+        var injectionPieces = BasalInjectionsDeliveredWithin(basalInjections ?? [], startDate, untilMills);
+        foreach (var tb in pumpPieces.Concat(injectionPieces))
         {
             if (tb.DeliveredRate() is null)
                 continue;
@@ -3222,8 +3218,13 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             if (split.Bolus > 0)
                 DistributeInsulinAcrossHourOfDay(
                     tb.StartMills, tb.EndMills!.Value, split.Bolus / spanHours, tz, manualBolus, bolusDays);
-            counts[LocalHourOfDay(tb.StartMills, tz)]++;
         }
+
+        var countedStarts = DistinctTempBasals.Of(pumpPieces.Where(tb => tb.DeliveredRate() is not null))
+            .Select(pieces => pieces.Min(tb => tb.StartMills))
+            .Concat(injectionPieces.Select(tb => tb.StartMills));
+        foreach (var start in countedStarts)
+            counts[LocalHourOfDay(start, tz)]++;
 
         foreach (var b in boluses.Where(b => b.Insulin > 0))
         {

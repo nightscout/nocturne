@@ -1746,13 +1746,14 @@ public class InsulinDeliveryStatistics
     public int ManualBolusCount { get; set; }
 
     /// <summary>
-    /// Number of basal delivery records in the period: TempBasal segments plus discrete
-    /// long-acting basal injections.
+    /// Number of basal deliveries in the period: temp basals plus discrete long-acting basal
+    /// injections. A temp basal that another cuts in two, or that two devices report, counts once.
     /// </summary>
     public int BasalCount { get; set; }
 
     /// <summary>
-    /// Total insulin events in the period: manual boluses, automatic boluses, and basal deliveries.
+    /// Total insulin events in the period: manual boluses, automatic boluses, basal deliveries, and extended
+    /// boluses given as temp basals.
     /// </summary>
     public int InsulinEventCount { get; set; }
 

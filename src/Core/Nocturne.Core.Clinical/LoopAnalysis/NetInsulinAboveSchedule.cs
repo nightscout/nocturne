@@ -145,41 +145,11 @@ public sealed class NetInsulinAboveSchedule
     /// </summary>
     public IReadOnlyList<long> ExtendedBolusStarts => _extendedBolusStarts;
 
-    /// <remarks>
-    /// Records of different streams that start within <see cref="StatisticsService.MirrorSkewTolerance"/> of each other
-    /// are copies of one bolus, of which clipping can leave a piece at either end. Two of one stream are two boluses.
-    /// </remarks>
-    private long[] StartsOf(IEnumerable<TempBasal> temps)
-    {
-        var records = temps
-            .Where(t => t.Origin == TempBasalOrigin.ExtendedBolus && GaveBolus(t.StartMills, t.EndMills!.Value))
-            .GroupBy(t => (t.Id, t.RecordStartMills, Stream: StatisticsService.TempBasalStreamKey(t)))
-            .Select(pieces => (Record: pieces.Key, Start: pieces.Min(t => t.StartMills)))
-            .OrderBy(r => r.Record.RecordStartMills);
-
-        var boluses = new List<(long RecordStart, HashSet<string> Streams, long Start)>();
-        foreach (var (record, start) in records)
-        {
-            var copied = -1;
-            for (var i = boluses.Count - 1;
-                i >= 0 && record.RecordStartMills - boluses[i].RecordStart <= StatisticsService.MirrorSkewTolerance.TotalMilliseconds;
-                i--)
-            {
-                if (!boluses[i].Streams.Contains(record.Stream))
-                    copied = i;
-            }
-            if (copied < 0)
-            {
-                boluses.Add((record.RecordStartMills, [record.Stream], start));
-                continue;
-            }
-
-            boluses[copied].Streams.Add(record.Stream);
-            boluses[copied] = boluses[copied] with { Start = Math.Min(boluses[copied].Start, start) };
-        }
-
-        return [.. boluses.Select(b => b.Start).Order()];
-    }
+    private long[] StartsOf(IEnumerable<TempBasal> temps) =>
+        [.. DistinctTempBasals
+            .Of(temps.Where(t => t.Origin == TempBasalOrigin.ExtendedBolus && GaveBolus(t.StartMills, t.EndMills!.Value)))
+            .Select(pieces => pieces.Min(t => t.StartMills))
+            .Order()];
 
     private bool GaveBolus(long start, long end)
     {
