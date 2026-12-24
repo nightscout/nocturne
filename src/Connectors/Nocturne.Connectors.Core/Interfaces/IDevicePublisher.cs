@@ -73,7 +73,7 @@ public interface IDevicePublisher
     /// Upserts the patient's hardware inventory (pumps, CGMs) as <see cref="PatientDevice"/> records,
     /// keyed by the deterministic <see cref="PatientDevice.Id"/> so re-syncs update in place rather
     /// than duplicating. Each is given the id the tenant stores it under
-    /// (<see cref="IPatientDeviceRepository.StoredIdAsync"/>).
+    /// (<see cref="Nocturne.Core.Contracts.V4.Repositories.IPatientDeviceRepository.StoredIdAsync"/>).
     /// </summary>
     Task<bool> PublishPatientDevicesAsync(
         IEnumerable<PatientDevice> devices,

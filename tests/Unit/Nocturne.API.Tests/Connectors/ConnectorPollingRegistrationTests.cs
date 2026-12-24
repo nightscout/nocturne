@@ -285,17 +285,10 @@ public class ConnectorPollingRegistrationTests
     }
 
     [Fact]
-    public void AVariableTheSchemaNames_IsBound()
-    {
-        var config = new NocturneRemoteConnectorConfiguration();
-
-        Configuration(
-                ("CONNECT_NOCTURNE_REMOTE_URL", "https://schema.example"),
-                ("CONNECT_NOCTURNEREMOTE_URL", "https://bare.example"))
-            .BindConnectorConfiguration(config, "NocturneRemote");
-
-        config.Url.Should().Be("https://schema.example");
-    }
+    public void AnEnabledVariableThatIsNoFlag_IsReportedUnderTheNameTheSchemaGives() =>
+        Configuration(("CONNECT_NOCTURNE_REMOTE_ENABLED", "yes"))
+            .BindConnectorConfiguration(new NocturneRemoteConnectorConfiguration(), "NocturneRemote")
+            .Should().Equal("CONNECT_NOCTURNE_REMOTE_ENABLED");
 
     [Fact]
     public void TheEnabledVariable_WinsOverTheSection()

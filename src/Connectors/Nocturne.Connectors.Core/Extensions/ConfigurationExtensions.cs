@@ -83,27 +83,31 @@ public static class ConfigurationExtensions
         }
     }
 
+    /// <summary>The prefix of the <c>CONNECT_{prefix}_*</c> variables that are bound, read off the connector's name.</summary>
+    private static string VariablePrefix(string connectorName) =>
+        connectorName.ToUpperInvariant()
+            .Replace("LINKUP", "")  // LibreLinkUp -> LIBRE
+            .Replace(" ", "_");
+
+    private static readonly PropertyInfo EnabledProperty =
+        typeof(BaseConnectorConfiguration).GetProperty(nameof(BaseConnectorConfiguration.Enabled))!;
+
     /// <summary>
-    ///     The prefixes of a connector's <c>CONNECT_{prefix}_*</c> variables, the one that wins first:
-    ///     the <see cref="ConnectorRegistrationAttribute.EnvironmentPrefix"/> its settings schema names,
-    ///     then the one read off its name, which servers already use where the two differ
+    ///     The variables that turn a connector on or off, the one that wins first: under the
+    ///     <see cref="ConnectorRegistrationAttribute.EnvironmentPrefix"/> its settings schema names, then
+    ///     under <see cref="VariablePrefix"/>. The two differ for a name of two words
     ///     (<c>NOCTURNE_REMOTE</c> and <c>NOCTURNEREMOTE</c>).
     /// </summary>
-    private static IEnumerable<string> VariablePrefixes(string connectorName)
+    private static IEnumerable<string> EnabledVariables(string connectorName)
     {
+        var property = EnabledProperty.GetCustomAttribute<ConnectorPropertyAttribute>()!;
         string?[] prefixes =
         [
             ConnectorMetadataService.GetRegistrationByConnectorId(connectorName)?.EnvironmentPrefix,
-            connectorName.ToUpperInvariant()
-                .Replace("LINKUP", "")  // LibreLinkUp -> LIBRE
-                .Replace(" ", "_"),
+            VariablePrefix(connectorName),
         ];
-        return prefixes.OfType<string>().Distinct();
+        return prefixes.OfType<string>().Distinct().Select(property.GetFullEnvVarName);
     }
-
-    private static readonly ConnectorPropertyAttribute EnabledProperty =
-        typeof(BaseConnectorConfiguration).GetProperty(nameof(BaseConnectorConfiguration.Enabled))!
-            .GetCustomAttribute<ConnectorPropertyAttribute>()!;
 
     /// <summary>A variable's flag, or <c>null</c> when it is absent, empty or no flag, which leaves the sections in charge.</summary>
     private static bool? VariableFlag(string? text) =>
@@ -241,8 +245,8 @@ public static class ConfigurationExtensions
         ///     polling treat silence as enabled, the health surface reports it as unconfigured.
         /// </summary>
         public bool? ConnectorEnabled(string name) =>
-            VariablePrefixes(name)
-                .Select(prefix => VariableFlag(configuration[EnabledProperty.GetFullEnvVarName(prefix)]))
+            EnabledVariables(name)
+                .Select(variable => VariableFlag(configuration[variable]))
                 .FirstOrDefault(flag => flag is not null)
             ?? SectionFlag(configuration.ConnectorSection(name)["Enabled"])
             ?? SectionFlag(configuration.GlobalConnectorSettings["Enabled"]);
@@ -281,8 +285,9 @@ public static class ConfigurationExtensions
                 configuration["TimezoneOffset"]);
 
             // Bind connector-specific environment variables using [ConnectorProperty] attribute
-            foreach (var prefix in VariablePrefixes(connectorName).Reverse())
-                BindFromConnectorProperties(configuration, settings, prefix);
+            BindFromConnectorProperties(configuration, settings, VariablePrefix(connectorName));
+            foreach (var variable in EnabledVariables(connectorName))
+                settings.Set(EnabledProperty, variable, configuration[variable]);
 
             // Also support legacy [EnvironmentVariable] attribute
             BindEnvironmentVariables(configuration, settings);
