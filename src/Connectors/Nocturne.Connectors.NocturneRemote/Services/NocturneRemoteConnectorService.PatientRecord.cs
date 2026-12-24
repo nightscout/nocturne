@@ -144,7 +144,7 @@ public partial class NocturneRemoteConnectorService
                         () => SetVendorStateAsync<List<Guid>>(copiedKey, [.. before, .. added], ct), ct);
             }
 
-            if (rows is not null && redo.Count > 0)
+            if (rows is not null && redo.Count > 0 && sent.Length > 0)
                 await WriteStateBestEffortAsync(
                     $"record that the {type} are complete",
                     () => SetVendorStateAsync<List<Guid>>(unfinishedKey!, null, ct), ct);

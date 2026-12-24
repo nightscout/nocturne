@@ -26,13 +26,25 @@ public class NocturneRemotePatientRecordTests
     private static readonly Guid Gone = Guid.Parse("0199aaaa-0000-7000-8000-000000000003");
 
     private readonly Remote _remote = new();
-    private readonly StoringConnectorPublisher _publisher = new();
+    private readonly CancellationTokenSource _run = new();
+    private readonly StoringConnectorPublisher _publisher;
+    private bool _stateFails;
     private readonly NocturneRemoteConnectorConfiguration _config = new()
     {
         Url = "https://remote.example",
         AccessToken = "direct-grant-token",
         MaxRetryAttempts = 1,
     };
+
+    public NocturneRemotePatientRecordTests() =>
+        _publisher = new StoringConnectorPublisher(new InMemoryConnectorStateStore
+        {
+            BeforeRead = _ =>
+            {
+                if (_stateFails)
+                    throw new ConnectorStoreUnavailableException("connection refused", new InvalidOperationException());
+            },
+        });
 
     private Task<SyncResult> SyncAsync(params SyncDataType[] types) =>
         new NocturneRemoteConnectorService(
@@ -42,7 +54,7 @@ public class NocturneRemotePatientRecordTests
             Mock.Of<IRetryDelayStrategy>(),
             TimeProvider.System,
             _publisher)
-        .SyncDataAsync(new SyncRequest { DataTypes = [.. types] }, _config, CancellationToken.None);
+        .SyncDataAsync(new SyncRequest { DataTypes = [.. types] }, _config, _run.Token);
 
     private List<T> Stored<T>() => [.. _publisher.Stored.Values.OfType<T>()];
 
@@ -91,6 +103,47 @@ public class NocturneRemotePatientRecordTests
         await SyncAsync(SyncDataType.PatientDevices);
 
         _publisher.UnfinishedDevices.Select(ids => ids.Contains(Pump)).Should().Equal(false, false, true, true, false);
+    }
+
+    [Fact]
+    public async Task ACancelledDevicePublishLeavesTheDeviceUnfinished()
+    {
+        _publisher.DuringDevices = () =>
+        {
+            _run.Cancel();
+            _run.Token.ThrowIfCancellationRequested();
+        };
+        var cancelled = () => SyncAsync(SyncDataType.PatientDevices);
+        await cancelled.Should().ThrowAsync<OperationCanceledException>();
+        (await UnfinishedAsync()).Should().Contain(Pump.ToString());
+    }
+
+    [Fact]
+    public async Task AnEmptyAnswerLeavesADeviceUnfinished()
+    {
+        _publisher.FailDevices = true;
+        await SyncAsync(SyncDataType.PatientDevices);
+        _publisher.FailDevices = false;
+        _remote.Answers[NocturneRemoteConstants.PatientDevices] = (HttpStatusCode.OK, "[]");
+
+        await SyncAsync(SyncDataType.PatientDevices);
+
+        (await UnfinishedAsync()).Should().Contain(Pump.ToString());
+    }
+
+    private async Task<string?> UnfinishedAsync() => (await _publisher.State.VendorAsync(
+        "nocturne-remote-connector", NocturneRemoteConnectorService.UnfinishedDevicesKey))?.ToJsonString();
+
+    [Fact]
+    public async Task WhenTheIdsOfTheCopiesCannotBeReadTheDosesWaitAlthoughTheTenantHasInsulins()
+    {
+        _publisher.HasOwnPatientRows = true;
+        _stateFails = true;
+
+        var result = await SyncAsync(SyncDataType.Boluses);
+
+        result.Errors.Should().Contain(e => e.StartsWith("Boluses wait"));
+        _remote.Paths.Should().NotContain(NocturneRemoteConstants.Boluses);
     }
 
     [Fact]
