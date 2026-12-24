@@ -90,11 +90,13 @@ public partial class SensorContextEnricherTests
 
     [NativeTheory]
     [InlineData(23, 60, true)]
+    [InlineData(23, 24 * 60, false)]
     [InlineData(23, 25 * 60, false)]
+    [InlineData(24.01, 24 * 60, null)]
     [InlineData(26, 60, null)]
     [InlineData(26, 25 * 60, null)]
     public async Task A_rule_with_for_minutes_is_never_met_by_an_open_span_past_its_longest_run(
-        int hoursAgo, int forMinutes, bool? met)
+        double hoursAgo, int forMinutes, bool? met)
     {
         SpansStored(SpanOf(StateSpanCategory.Exercise, Now.AddHours(-hoursAgo)));
 

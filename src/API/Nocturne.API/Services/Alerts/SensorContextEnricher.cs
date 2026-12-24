@@ -320,10 +320,12 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
                     "state spans",
                     async () =>
                     {
+                        // Before the active span, so that a span stored between the reads is found active.
+                        var isOverrun = await _deps.StateSpans.IsOverrunAtAsync(key.Category, key.State, now, ct);
                         var startedAt = key.Category == StateSpanCategory.Profile
                             ? await ActiveProfileStartAsync(key.State, now, ct)
                             : (await _deps.StateSpans.GetActiveAtAsync(key.Category, key.State, now, ct))?.StartTimestamp;
-                        if (startedAt is null && await _deps.StateSpans.IsOverrunAtAsync(key.Category, key.State, now, ct))
+                        if (startedAt is null && isOverrun)
                             overrun.Add(key);
                         return new SpanStart(startedAt);
                     },

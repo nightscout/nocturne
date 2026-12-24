@@ -1,6 +1,6 @@
 import type { AlertRuleResponse, AlertRuleSettingOptionsResponse } from "@nocturne/api-client";
 import { storedConditionIssuesMessage } from "./conditionIssues.svelte";
-import { reviewReasonsMessage } from "./reviewReason.svelte";
+import { reasonsNeedOnlyACheck, reviewReasonsMessage } from "./reviewReason.svelte";
 
 type ReviewedRule = Pick<AlertRuleResponse, "reviewReasons" | "conditionIssues">;
 
@@ -18,26 +18,10 @@ export function ruleReviewMessage(
 }
 
 /**
- * The reasons for which the editor holds the rule as it is stored, so there is only something to
- * check.
- */
-const REASONS_TO_CHECK = [
-  "legacy_condition_converted",
-  "condition_duration_rounded",
-  "severity_unrecognized",
-];
-
-/**
- * Whether the review asks only for a check and a save. Any other reason needs an edit: the editor
- * can hold a stand-in, which a save would store, or a value that is not plausible. So does each
- * condition issue. For an old format, the editor leaves out the parts it cannot read, and the
- * server accepts the rest.
+ * Whether the review asks only for a check and a save. A condition issue always needs an edit: for
+ * an old format, the editor leaves out the parts it cannot read, and the server accepts the rest.
  */
 export function reviewAllowsUnchangedSave(rule: ReviewedRule | undefined): boolean {
   const reasons = rule?.reviewReasons ?? [];
-  return (
-    reasons.length > 0 &&
-    reasons.every((reason) => REASONS_TO_CHECK.includes(reason)) &&
-    !rule?.conditionIssues?.length
-  );
+  return reasons.length > 0 && reasonsNeedOnlyACheck(reasons) && !rule?.conditionIssues?.length;
 }

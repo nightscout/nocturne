@@ -1,6 +1,11 @@
 interface ReviewText {
   wrong: string;
   fix: string;
+  /**
+   * The editor holds the rule as it is stored, so a save without an edit does what `fix` says. Left
+   * out where the editor can hold a stand-in, or a value that is not plausible.
+   */
+  onlyCheck?: true;
 }
 
 function reviewText(reason: string): ReviewText {
@@ -10,6 +15,7 @@ function reviewText(reason: string): ReviewText {
         wrong:
           "This rule is from before the alerts redesign, and Nocturne converted it. Nocturne could not carry over its confirmation readings and hysteresis, so it alerts on the first reading that meets its condition.",
         fix: "Check its conditions and save it.",
+        onlyCheck: true,
       };
     case "legacy_threshold_implausible":
       return {
@@ -26,12 +32,14 @@ function reviewText(reason: string): ReviewText {
       return {
         wrong: "An update rounded the site age or sensor age of this rule to a whole minute.",
         fix: "Check the age and save the rule.",
+        onlyCheck: true,
       };
     case "severity_unrecognized":
       return {
         wrong:
           "Nocturne does not know the severity of this rule, so the rule shows it as critical.",
         fix: "Check its severity and save it.",
+        onlyCheck: true,
       };
     default:
       return {
@@ -57,4 +65,9 @@ export function reviewReasonsMessage(
       return canChange ? [wrong, fix].join(" ") : wrong;
     })
     .join(" ");
+}
+
+/** Whether every one of `reasons` asks only for a check and a save. */
+export function reasonsNeedOnlyACheck(reasons: string[]): boolean {
+  return reasons.every((reason) => reviewText(reason).onlyCheck === true);
 }

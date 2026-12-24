@@ -866,6 +866,7 @@ public class StateSpanRepositoryTests : IDisposable
     [InlineData(StateSpanCategory.Override)]
     [InlineData(StateSpanCategory.DataExclusion)]
     [InlineData(StateSpanCategory.Motion)]
+    [InlineData(StateSpanCategory.LoopSuspension)]
     public async Task AnOpenSpanOfACategoryWithNoLongestRunIsNeverUnknown(StateSpanCategory category)
     {
         await StoreLimitedAsync(category, ("A", 24 * 21, null));

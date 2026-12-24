@@ -412,6 +412,7 @@ table. By category:
 | `Illness`, `Travel` | Active until a person or the uploader ends it. An illness may last weeks. |
 | `Exercise` | A new activity or treatment sent with no duration is stored as ended at its start, so it is never active. An activity edit with no duration leaves a running exercise running, and so does an activity upload over a row that is not known to be the uploader's own. A span another source leaves open, such as a pump's exercise mode, is active until it is ended, for its longest run at most. |
 | `PumpConnectivity` | Active until the source sends its end, for its longest run at most. Glooko's length of 0 is an end at the start; no length is no end. |
+| `LoopSuspension` | Active until its end. A loop disabled with no end stays disabled until its uploader sends the next running mode, which may be weeks later. |
 | `DataExclusion`, `Motion` | Active until its end; a motion state also ends where the next one starts. |
 | `Profile` | Not read from state spans: the profile activation in force at `now`. |
 
@@ -428,11 +429,14 @@ and lists the key in `OverrunStateSpans` (`IStateSpanRepository.IsOverrunAtAsync
 - With several spans active at once, for example open exercises of several sources, the one that started
   last answers, and `for_minutes` counts from its start. An open span past its longest run is left out,
   so it never hides one that still runs.
-- A span with no end can never meet a `for_minutes` of more than 24 hours on these two categories: the
-  leaf goes from false to unknown. A span with a stored end can meet it.
+- A span with no end does not meet a `for_minutes` of 24 hours or more on these two categories: the
+  leaf goes from false to unknown. At exactly 24 hours it is met for one instant, which the sweep does
+  not evaluate but replay does (§8). A span with a stored end can meet it.
 
-An open alert on such a span is held from the longest run on, and `on_unknown` then decides (§6.4):
-under `hold` it closes at the 24-hour hold bound, unless the state is known again before.
+From the longest run on, `on_unknown` decides for a rule that the span makes unknown (§6.4). Under
+`hold` an open alert is held and closes at the 24-hour hold bound, unless the state is known again
+before. A rule that joins the span with a condition that is often false, such as low glucose, is known
+to be false in between, which ends each hold: under `hold` it opens no alert and never reaches the bound.
 
 **Forecast curves.** The context carries forecast series by name (`ForecastCurve`, §1.1):
 `default` and the oref curves `iob`, `cob`, `uam` and `zt`. `default` is whatever series the host
@@ -2818,6 +2822,10 @@ these, each by at most its 30 s sweep:
   batch of rules in stored order against one snapshot of the open alerts taken before the batch,
   so a child sees its parent's change at the next sweep, up to 30 s later for each link of a
   chain.
+- **A `for_minutes` as long as a longest run.** Replay evaluates a `state_span_active` leaf at the
+  instant its `for_minutes` is met, with the facts of the last tick. With 24 hours, or a time that ends
+  before the next tick, an open exercise or connection problem is still active there, so replay shows an
+  opening that the backend, which reads the span again, does not make (§3).
 - **A reading's trend.** Replay derives it from the readings before the reading by timestamp,
   among them any stored after the reading's arrival; live derives it from those stored by then.
   This moves `rate_of_change` and `trend` only where uploads interleave out of order.
