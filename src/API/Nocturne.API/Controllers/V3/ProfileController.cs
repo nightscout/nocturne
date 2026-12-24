@@ -310,6 +310,10 @@ public class ProfileController : BaseV3Controller<Profile>
     /// <param name="profile">Updated profile data</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns><c>{"status": 200, "lastModified": ...}</c> on success</returns>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout refuses a replace with no <c>date</c> or <c>created_at</c>. A profile whose
+    /// <c>startDate</c> gives a time is taken, since its versions start there.
+    /// </remarks>
     /// <response code="400">The body is invalid, or changes a field the client may not modify, such as <c>date</c> or <c>isValid</c>.</response>
     [HttpPut("{id}")]
     [V3UploadDate]
@@ -347,14 +351,14 @@ public class ProfileController : BaseV3Controller<Profile>
             );
         }
 
+        var sent = await SentBodyAsync(cancellationToken);
         var stored = await _projectionService.GetProfileByIdAsync(id, cancellationToken);
         if (stored is null && profile.IsValid == false)
             return ImmutableFieldRefusal("isValid");
 
         if (stored is not null
-            && UnwrittenUpdateAnswer(
-                V3Collection.Profile, await SentBodyAsync(cancellationToken),
-                ToV3Document(stored, stored.Id), id, replace: true) is { } refused)
+            && (UnwrittenUpdateAnswer(V3Collection.Profile, sent, ToV3Document(stored, stored.Id), id, replace: true)
+                ?? (UploaderTimestamp.TryParse(profile.StartDate, out _) ? null : UndatedReplaceRefusal(sent))) is { } refused)
             return refused;
 
         _documentProcessingService.PurifyDocument(profile);

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
@@ -174,6 +175,44 @@ public class V3UpsertIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
 
         (status, body["message"]!.GetValue<string>()).Should().Be((HttpStatusCode.BadRequest, "Bad or missing date field"));
         (await AuthenticatedClient.GetAsync($"/api/v3/{collection}/{id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Theory]
+    [InlineData("entries")]
+    [InlineData("treatments")]
+    [InlineData("devicestatus")]
+    [InlineData("food")]
+    [InlineData("profile")]
+    public async Task A_put_without_a_time_leaves_the_document_as_it_was(string collection)
+    {
+        var id = await CreateAsync(collection, Document(collection));
+        var before = await ReadAsync($"{collection}/{id}");
+        var undated = Document(collection, amount: 9);
+        undated.Remove("date");
+
+        var (status, body, _) = await SendAsync(HttpMethod.Put, $"{collection}/{id}", undated);
+
+        (status, body["message"]!.GetValue<string>()).Should().Be((HttpStatusCode.BadRequest, "Bad or missing date field"));
+        JsonNode.DeepEquals(await ReadAsync($"{collection}/{id}"), before).Should().BeTrue();
+    }
+
+    public static TheoryData<string, string> BodiesThatAreNoDocument()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (var collection in new[] { "entries", "treatments", "devicestatus", "food", "profile", "settings" })
+            foreach (var body in new[] { "[]", "5", "\"x\"", "null", """[{"app":"it"}]""" })
+                data.Add(collection, body);
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(BodiesThatAreNoDocument))]
+    public async Task A_put_of_a_body_that_is_no_document_is_refused(string collection, string body)
+    {
+        var response = await AuthenticatedClient.PutAsync(
+            $"/api/v3/{collection}/{MongoObjectId.NewObjectId()}", new StringContent(body, Encoding.UTF8, "application/json"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync());
     }
 
     /// <summary>One of these taken for a repeat of the other would lose a dose.</summary>

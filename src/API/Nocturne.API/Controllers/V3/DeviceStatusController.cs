@@ -281,7 +281,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         _logger.LogInformation("Updating device status {Id}", id);
 
         // Nightscout V3 Strict Validation: app field is required for PUT
-        if (!request.TryGetProperty("app", out _))
+        if (request.ValueKind != JsonValueKind.Object || !request.TryGetProperty("app", out _))
         {
             return CreateV3ErrorResponse(400, "Bad or missing app field");
         }
@@ -312,18 +312,14 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
             return ImmutableFieldRefusal("isValid");
 
         if (stored is not null
-            && UnwrittenUpdateAnswer(V3Collection.DeviceStatus, request, ToDocument(stored), id, replace: true) is { } refused)
+            && (UnwrittenUpdateAnswer(V3Collection.DeviceStatus, request, ToDocument(stored), id, replace: true)
+                ?? UndatedReplaceRefusal(request)) is { } refused)
             return refused;
 
         // Ensure ID matches
         if (deviceStatus.Id != null && deviceStatus.Id != id)
         {
             return CreateV3ErrorResponse(400, "ID mismatch");
-        }
-
-        if (string.IsNullOrEmpty(deviceStatus.CreatedAt))
-        {
-            deviceStatus.CreatedAt = IsoTimestamp.Format(DateTime.UtcNow);
         }
 
         if (await _deviceStatuses.ReplaceDeviceStatusAsync(id, deviceStatus, cancellationToken) is not null)
