@@ -38,7 +38,8 @@ internal static class ModelConventions
         // column leading, the planner walks backwards across every other tenant's rows, so a tenant whose newest
         // row for that source is old reads most of the table to return one value. The deleted_at
         // filter keeps the scan index-only: soft-deleted rows left in the index have to be skipped a
-        // heap fetch at a time, which is why it is not a size saving.
+        // heap fetch at a time, which is why it is not a size saving. A record a person can edit is read from
+        // its row (PersonEdits.IsMoved), so there the scan fetches the rows it passes: the moved ones and one more.
         foreach (var entity in SourceTimestampIndexedEntities.Select(t => modelBuilder.Entity(t)))
         {
             entity.HasIndex(

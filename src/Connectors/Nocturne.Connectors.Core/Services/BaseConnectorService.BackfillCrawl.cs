@@ -58,13 +58,16 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
     ///     a family resuming from the stored watermark alone would then crawl its whole history on
     ///     every run. Everything below the point is stored or owed, so a catch-up that starts at or
     ///     below it may record how far it reached (<see cref="CatchUpAsync{T}"/>).
+    ///     An <paramref name="estimated"/> stored point can be after what the source gave
+    ///     (<see cref="ResumePoints.IsEstimate"/>), so it counts only when the crawls recorded no reach.
     /// </remarks>
     protected async Task<DateTime?> ResumePointAsync(
-        string collection, DateTime? stored, CancellationToken cancellationToken)
+        string collection, DateTime? stored, CancellationToken cancellationToken, bool estimated = false)
     {
-        var point = TimeBounds.Later(stored, TryCalculateCatchUpSince(
+        var reached = TryCalculateCatchUpSince(
             ReachedThrough(await ResumeStateAsync(cancellationToken), collection),
-            collection));
+            collection);
+        var point = estimated && reached is not null ? reached : TimeBounds.Later(stored, reached);
         if (point is { } at)
             (_resumedFrom ??= [])[collection] = at;
         return point;

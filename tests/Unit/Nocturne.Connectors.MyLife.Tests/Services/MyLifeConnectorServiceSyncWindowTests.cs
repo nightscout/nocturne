@@ -342,8 +342,7 @@ public class MyLifeConnectorServiceSyncWindowTests
     }
 
     /// <summary>
-    /// The bolus is stored with its month before the entry of the next one is read, so it cannot take the entry's
-    /// carbs. Carbs it names itself are stored with it, and the entry repeats them.
+    /// Carbs that the bolus names itself are stored with it, and the entry repeats them.
     /// </summary>
     [Theory]
     [InlineData("{\"AmountOfBolus\":2.5}", 30)]
@@ -351,13 +350,15 @@ public class MyLifeConnectorServiceSyncWindowTests
     public async Task SyncDataAsync_CarbsBesideABolusOfTheMonthBefore_AreStoredOnce(string bolus, double grams)
     {
         var monthStart = new DateTime(2026, 4, 1, 0, 0, 0, DateTimeKind.Utc);
+        var store = new StoringConnectorPublisher();
         var fixture = new Fixture(
+            GlucoseWatermark, TreatmentWatermark, null, store,
             EventAt(MyLifeEventType.BolusNormal, monthStart.AddSeconds(-30), info: bolus),
             EventAt(MyLifeEventType.CarbCorrection, monthStart.AddSeconds(30), "30"));
 
         await fixture.RunAsync(new SyncRequest { From = TreatmentWatermark, DataTypes = [.. MealTypes] });
 
-        fixture.CarbIntakes.Should().ContainSingle().Which.Carbs.Should().Be(grams);
+        store.Stored.Values.OfType<CarbIntake>().Should().ContainSingle().Which.Carbs.Should().Be(grams);
     }
 
     /// <summary>The reading after the bolus makes the bolus an earlier event than the last of its month.</summary>
@@ -365,14 +366,16 @@ public class MyLifeConnectorServiceSyncWindowTests
     public async Task SyncDataAsync_AnEntryThatRepeatsTheCarbsOfABolusBeforeTheLastEventOfTheMonth_IsNotStored()
     {
         var monthStart = new DateTime(2026, 4, 1, 0, 0, 0, DateTimeKind.Utc);
+        var store = new StoringConnectorPublisher();
         var fixture = new Fixture(
+            GlucoseWatermark, TreatmentWatermark, null, store,
             EventAt(MyLifeEventType.BolusNormal, monthStart.AddSeconds(-30), info: "{\"AmountOfBolus\":2.5,\"CalcCarbs\":40}"),
             EventAt(MyLifeEventType.Glucose, monthStart.AddSeconds(-10), "120"),
             EventAt(MyLifeEventType.CarbCorrection, monthStart.AddSeconds(20), "40"));
 
         await fixture.RunAsync(new SyncRequest { From = TreatmentWatermark, DataTypes = [.. MealTypes] });
 
-        fixture.CarbIntakes.Should().ContainSingle().Which.Carbs.Should().Be(40);
+        store.Stored.Values.OfType<CarbIntake>().Should().ContainSingle().Which.Carbs.Should().Be(40);
     }
 
     [Theory]
@@ -756,11 +759,11 @@ public class MyLifeConnectorServiceSyncWindowTests
                     (records, _, _, _) => Boluses.AddRange(records))
                 .ReturnsAsync(true);
             treatments
-                .Setup(p => p.PublishCarbIntakesAsync(
-                    It.IsAny<IEnumerable<CarbIntake>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(),
-                    It.IsAny<CancellationToken>()))
-                .Callback<IEnumerable<CarbIntake>, string, WriteOrigin, CancellationToken>(
-                    (records, _, _, _) => CarbIntakes.AddRange(records))
+                .Setup(p => p.PublishMealCarbsAsync(
+                    It.IsAny<IEnumerable<CarbIntake>>(), It.IsAny<IReadOnlyList<MealEntry>>(),
+                    It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+                .Callback<IEnumerable<CarbIntake>, IReadOnlyList<MealEntry>, string, WriteOrigin, CancellationToken>(
+                    (records, _, _, _, _) => CarbIntakes.AddRange(records))
                 .ReturnsAsync(true);
             treatments
                 .Setup(p => p.PublishTempBasalsAsync(

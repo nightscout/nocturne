@@ -305,6 +305,48 @@ public class PersonEditsTests : IDisposable
             field.Read(stored).Should().Be(field.Read(correction));
     }
 
+    public static TheoryData<string, bool> ResumeEdits => new()
+    {
+        { "bolus", true }, { "carbs", true }, { "check", true }, { "event", true },
+        { "bolus", false }, { "carbs", false }, { "check", false }, { "event", false },
+    };
+
+    /// <summary>
+    /// The point a sync goes on from, through a person's own edit: a moved record leaves it, an edit of another
+    /// field does not.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(ResumeEdits))]
+    public Task Only_a_time_a_person_set_leaves_the_resume_point(string type, bool moves) =>
+        type switch
+        {
+            "bolus" => ResumesAsync(_boluses, Bolus, r => r.Insulin = 9, moves),
+            "carbs" => ResumesAsync(_carbIntakes, Carbs, r => r.CarbTime = 9, moves),
+            "check" => ResumesAsync(_bgChecks, Check, r => r.Glucose = 9, moves),
+            _ => ResumesAsync(_deviceEvents, Change, r => r.Notes = "other", moves),
+        };
+
+    private async Task ResumesAsync<TModel, TEntity>(
+        SyncUpsertRepositoryBase<TModel, TEntity> repository, Func<TModel> record, Action<TModel> editOther, bool moves)
+        where TModel : V4RecordBase, IPersonEditable
+        where TEntity : class, IV4TimeSeriesEntity, IAuditable, ISystemTimestamped, ISyncDedupable
+    {
+        ActAsTheConnector();
+        await WriteAsync(repository, Path.SyncBatch, record());
+        ActAsAPerson();
+        var edit = record();
+        if (moves)
+            edit.Timestamp = Noon.AddHours(3);
+        else
+            editOther(edit);
+        await WriteAsync(repository, Path.ById, edit);
+
+        (await StoredAsync(repository)).EditedFields.Should().ContainSingle();
+        (await repository.GetLatestTimestampAsync(Source, DateTime.MaxValue)).Should().Be(moves ? null : Noon);
+        (await repository.GetMovedResumePointAsync(Source)).Should().Be(moves ? Noon.AddHours(3) : null);
+        (await repository.GetMovedResumePointAsync("other")).Should().BeNull();
+    }
+
     [Fact]
     public async Task Two_edits_keep_both_fields_and_an_edit_of_nothing_keeps_none()
     {

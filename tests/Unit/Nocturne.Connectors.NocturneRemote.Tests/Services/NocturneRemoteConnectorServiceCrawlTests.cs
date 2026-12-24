@@ -1594,6 +1594,31 @@ public class NocturneRemoteConnectorServiceCrawlTests
         DeviceStatusCrawls(handler).First().Should().NotContain("$gte");
     }
 
+    /// <summary>
+    /// With every bolus moved by a person, the store has only an estimate of what the source gave. How far the
+    /// crawls reached is the source's own time, so it stands, whichever of the two is later; with none recorded
+    /// the estimate does, and the run is not a first sync.
+    /// </summary>
+    [Theory]
+    [InlineData("2026-01-03T12:00:00Z", "2026-01-03T15:00:00Z", "2026-01-03T11:55:00Z")]
+    [InlineData("2026-01-03T12:00:00Z", "2026-01-03T09:00:00Z", "2026-01-03T11:55:00Z")]
+    [InlineData(null, "2026-01-03T15:00:00Z", "2026-01-03T14:55:00Z")]
+    public async Task SyncDataAsync_WhenAPersonMovedEveryBolus_ResumesFromWhereTheCrawlsReached(
+        string? reached, string moved, string from)
+    {
+        var handler = new RemoteFakeHandler();
+        var fixture = new ServiceFixture(handler, movedBolus: Utc(moved));
+        if (reached is not null)
+            fixture.Marks["Boluses.Through"] = Utc(reached);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Boluses] }, fixture.Config, CancellationToken.None);
+
+        handler.CrawlOf(NocturneRemoteConstants.Boluses).Should().Contain($"from={Utc(from):o}");
+    }
+
+    private static DateTime Utc(string time) => DateTimeOffset.Parse(time, System.Globalization.CultureInfo.InvariantCulture).UtcDateTime;
+
     private static List<string> DeviceStatusCrawls(RemoteFakeHandler handler) =>
         handler.Requests.Where(u => u.Contains(RemoteFakeHandler.V1DeviceStatus)).ToList();
 
@@ -2015,7 +2040,8 @@ public class NocturneRemoteConnectorServiceCrawlTests
             Action? onDeviceStatusPublished = null,
             bool activityLands = true,
             TimeProvider? time = null,
-            bool glucoseWatermarkFollowsPublishes = false)
+            bool glucoseWatermarkFollowsPublishes = false,
+            DateTime? movedBolus = null)
         {
             Config = config ?? NewConfig();
 
@@ -2049,6 +2075,9 @@ public class NocturneRemoteConnectorServiceCrawlTests
                 .ReturnsAsync(true);
 
             var treatments = new Mock<ITreatmentPublisher>();
+            treatments
+                .Setup(p => p.GetMovedTreatmentPointAsync(SyncDataType.Boluses, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(movedBolus);
             var watermark = treatments.Setup(p => p.GetLatestTreatmentTimestampAsync(
                 It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()));
             var typeWatermark = treatments.Setup(p => p.GetLatestTreatmentTimestampAsync(

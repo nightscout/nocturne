@@ -1,4 +1,6 @@
+using System.Linq.Expressions;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models;
@@ -134,6 +136,14 @@ public static class PersonEdits
         if (!edited.SequenceEqual(row.EditedFields ?? []))
             row.EditedFields = edited.Length == 0 ? null : edited;
     }
+
+    /// <summary>
+    /// A filter for the rows whose time a person changed, or for the others. The names are stored as one text joined
+    /// by commas, which the cast reads past its value converter.
+    /// </summary>
+    internal static Expression<Func<T, bool>> IsMoved<T>(bool moved) where T : class =>
+        row => (("," + (string?)EF.Property<object?>(row, nameof(IPersonEditedEntity.EditedFields)) + ",")
+            .Contains("," + nameof(V4RecordBase.Timestamp) + ",")) == moved;
 
     private static Field<T> Time<T>() where T : V4TimeSeriesEntityBase =>
         Of<T, DateTime>(

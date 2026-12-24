@@ -117,26 +117,26 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                     cancellationToken,
                     async (ids, ct) =>
                     {
-                        var hex = missing.Where(s => ids.Contains(s.LegacyId) && MongoObjectId.IsObjectIdAnyCase(s.LegacyId)).ToList();
-                        var asked = hex.Where(s => !LookedUpRecently(NotCompared(s.LegacyId), now)).ToList();
-                        if (recent is null || asked.Count == 0)
-                            return hex.Where(s => !asked.Contains(s)).Select(s => s.LegacyId);
-
+                        string[] asked = [.. ids.Where(id => !LookedUpRecently(RecheckCutOff(id), now))];
+                        held.UnionWith(ids.Except(asked));
                         try
                         {
-                            return await HidesAnyOfAsync<Treatment>(
-                                "treatments", [.. asked.Select(s => NotCompared(s.LegacyId))], Nearest(recent.ServedObjectIds, asked.Select(s => s.At)), ct)
-                                ? hex.Select(s => s.LegacyId)
-                                : hex.Except(asked).Select(s => s.LegacyId);
+                            var moved = new List<ProcessableDocumentBase>();
+                            await FindAtAnyDateAsync<Treatment>(
+                                asked, moved, held, RecheckCutOff, ct,
+                                (group, limited) => FindByStringIdAsync<Treatment>("treatments", group, limited, maxAttempts: 1));
+                            found.AddRange(moved.Cast<Treatment>());
                         }
                         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct))
                         {
                             // Not shown gone. The ends of the other spans, read already, must still be published.
                             _logger.LogWarning(ex,
-                                "[{ConnectorSource}] Comparing the ids of open overrides and temporary targets failed; keeping those not found",
+                                "[{ConnectorSource}] Looking open overrides and temporary targets up at any date failed; keeping those not found",
                                 ConnectorSource);
-                            return hex.Select(s => s.LegacyId);
+                            held.UnionWith(ids);
                         }
+
+                        return held;
                     });
                 if (confirmed is null)
                     return new PagedCrawlOutcome(0, true);
@@ -183,7 +183,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             .GroupBy(t => t.Id)
             .SelectMany(copies => copies.Key is null ? copies : copies.Take(1))
             .ToList();
-        // No find by _id reaches a string 24-hex _id an older release stored (ReadAroundAsync), so the copy found
+        // The finds by _id above miss a string 24-hex one an older release stored (ReadAroundAsync), so the copy found
         // by its identifier would be published after the crawl or the recheck served the _id copy, ended or not.
         var copies = new IdentifierCopies();
         copies.Read(recent?.Records ?? []);
@@ -298,7 +298,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     ///     The documents with a <c>created_at</c> within <see cref="ReconcileReadMargin"/> of
     ///     <paramref name="at"/> that name <paramref name="legacyId"/>, by <c>_id</c> in either case,
     ///     <c>id</c> or <c>identifier</c>. A miss is confirmed this way because 15.0.7 and 15.0.8 cast a
-    ///     24-hex value in every find by <c>_id</c>, so they cannot find a document an older release stored
+    ///     24-hex value of <see cref="ReadOpenSpansAsync"/>, so they do not find a document an older release stored
     ///     under a string 24-hex <c>_id</c>. When checking a Trio deletion, also gather the
     ///     valid overrides posted at exactly that start in <paramref name="trio"/>.
     /// </summary>
