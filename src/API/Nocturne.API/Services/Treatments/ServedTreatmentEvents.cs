@@ -70,7 +70,8 @@ internal sealed class ServedTreatmentEvents(
             var leftDocuments = gone.SelectMany(RowsOf)
                 .Concat(sent.Select(change => change.Served.CarbsRecordId).OfType<Guid>())
                 .SelectMany(CopiesOf).ToHashSet();
-            gone.AddRange(served.Where(t => crossed.Contains(t.Id!) && !goneIds.Contains(t.Id!)));
+            var crossedIds = crossed.Select(c => c.Document).ToHashSet();
+            gone.AddRange(served.Where(t => crossedIds.Contains(t.Id!) && !goneIds.Contains(t.Id!)));
             var corrected = AsClientsHold(
                 new ToldChanges([.. served.Select(t => new ServedChange(t, Created: deleted.Contains(t.Id!) || TakesThePlaceOfOneSent(t)))])
                 {
@@ -83,9 +84,8 @@ internal sealed class ServedTreatmentEvents(
             gone.RemoveAll(t => now.Served.Any(meal => meal.CarbsRecordId == t.RecordId) && !carbs.Contains(t.RecordId));
             gone.AddRange(corrected.Select(CarbsThatTookOver).OfType<Treatment>().Where(t => !servedIds.Contains(t.Id)));
             gone = [.. gone.DistinctBy(t => t.Id)];
-            var crossedNow = await SendAsync(corrected, [.. gone.Select(Deleted)]);
+            crossed = await SendAsync(corrected, [.. gone.Select(Deleted)]);
             goneIds = gone.Select(t => t.Id!).ToHashSet();
-            crossed = [.. crossed.Except(goneIds), .. crossedNow];
             deleted.UnionWith(goneIds);
             deleted.ExceptWith(corrected.Select(change => change.Served.Id!));
             sent = [.. sent.Where(change => !goneIds.Contains(change.Served.Id!)), .. corrected];
@@ -118,7 +118,7 @@ internal sealed class ServedTreatmentEvents(
                 now.Calculations[t.RecordId ?? Guid.Empty].Concat(t.CarbsRecordId is { } half ? [half] : []);
 
             IReadOnlyCollection<Guid> CopiesOf(Guid row) => now.Groups.FirstOrDefault(group => group.Contains(row)) ?? [row];
-        }, began);
+        }, began, again: () => crossed.Select(c => c.Row));
     }
 
     private static Treatment Deleted(Treatment treatment)
@@ -144,13 +144,13 @@ internal sealed class ServedTreatmentEvents(
     /// The documents one write deleted while another created them. Clients may hold each or not, so it is deleted again
     /// before it is created.
     /// </returns>
-    private async Task<HashSet<string>> SendAsync(IReadOnlyList<ServedChange> changes, IReadOnlyList<Treatment> removed)
+    private async Task<IReadOnlyList<CrossedRow>> SendAsync(IReadOnlyList<ServedChange> changes, IReadOnlyList<Treatment> removed)
     {
         if (changes.Count + removed.Count == 0)
             return [];
 
         var began = overlapping?.Begin() ?? 0;
-        var crossed = new HashSet<string>();
+        var crossed = new List<CrossedRow>();
         try
         {
             await events.OnServedChangedAsync(
@@ -161,13 +161,13 @@ internal sealed class ServedTreatmentEvents(
         }
         finally
         {
-            crossed.UnionWith(overlapping?.Sent() ?? crossed);
+            crossed.AddRange(overlapping?.Sent() ?? []);
         }
 
         if (removed.Count > 0 && overlapping is not null)
         {
             var created = changes.Where(change => change.Created).Select(change => change.Served.Id);
-            crossed.UnionWith(overlapping.Forget(removed.Select(t => t.Id).Except(created).OfType<string>().ToHashSet(), began));
+            crossed.AddRange(overlapping.Forget(removed.Select(t => t.Id).Except(created).OfType<string>().ToHashSet(), began));
         }
 
         return crossed;

@@ -205,7 +205,7 @@ public sealed class OverlappingWritesTests
         deleter.Forget(Documents("a"), _recent.Next()).Should().BeEmpty();
 
         Writer().Tell([Row], "a", Documents("a"), creates: true).Should().Be(Telling.Coming);
-        sender.Sent().Should().Equal("a");
+        sender.Sent().Should().Equal(new CrossedRow("a", Row));
         (await CorrectedAsync(sender, Row)).Should().ContainSingle();
         sender.Sent().Should().BeEmpty();
         sender.Tell([Row], "a", Documents("a"), creates: true).Should().Be(Telling.Unknown);

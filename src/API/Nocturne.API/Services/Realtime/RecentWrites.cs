@@ -19,6 +19,9 @@ internal enum Telling
     Elsewhere,
 }
 
+/// <summary>A document one write deleted while another sent its create, and a row it was sent for.</summary>
+internal readonly record struct CrossedRow(string Document, Guid Row);
+
 /// <summary>
 /// The rows live writes changed in the last minutes, and the treatment document each new one was sent in, by
 /// tenant. Writes that overlap find each other here (<see cref="OverlappingWrites"/>), without a lock and without a
@@ -151,11 +154,11 @@ internal sealed class RecentWrites(TimeProvider clock)
     /// The documents another write deleted meanwhile. Clients can have received the two in either order, so those are
     /// forgotten, and the writer is to correct them.
     /// </returns>
-    public IReadOnlySet<string> Sent(Guid tenant, long writer)
+    public IReadOnlyCollection<CrossedRow> Sent(Guid tenant, long writer)
     {
         lock (_gate)
         {
-            var crossed = new HashSet<string>();
+            var crossed = new List<CrossedRow>();
             if (!_tenants.TryGetValue(tenant, out var held) || !held.Sending.Remove(writer, out var sending))
                 return crossed;
 
@@ -165,7 +168,7 @@ internal sealed class RecentWrites(TimeProvider clock)
                 (note.Sender, note.SentAt) = (null, now);
                 if (!note.Crossed)
                     continue;
-                crossed.Add(note.Document!);
+                crossed.Add(new CrossedRow(note.Document!, note.Row));
                 note.Forget();
             }
 
@@ -186,11 +189,11 @@ internal sealed class RecentWrites(TimeProvider clock)
     /// Those whose create was sent while the delete was. Clients can have received the two in either order, so the writer
     /// is to delete such a document again before it creates it.
     /// </returns>
-    public IReadOnlySet<string> Forget(Guid tenant, long writer, long began, IReadOnlySet<string> documents)
+    public IReadOnlyCollection<CrossedRow> Forget(Guid tenant, long writer, long began, IReadOnlySet<string> documents)
     {
         lock (_gate)
         {
-            var crossed = new HashSet<string>();
+            var crossed = new List<CrossedRow>();
             if (!_tenants.TryGetValue(tenant, out var held))
                 return crossed;
 
@@ -204,7 +207,7 @@ internal sealed class RecentWrites(TimeProvider clock)
                 }
 
                 if (note.SentAt > began)
-                    crossed.Add(note.Document!);
+                    crossed.Add(new CrossedRow(note.Document!, note.Row));
                 note.Forget();
             }
 
@@ -243,7 +246,7 @@ internal sealed class RecentWrites(TimeProvider clock)
         public void Note(Guid row, long writer, long sequence, DateTimeOffset now)
         {
             if (!Rows.TryGetValue(row, out var note))
-                Rows[row] = note = new RowNote();
+                Rows[row] = note = new RowNote(row);
             note.By(writer, sequence);
             _order.Enqueue((row, sequence, now));
             if (_order.Count > NotesPerTenant)
@@ -264,8 +267,10 @@ internal sealed class RecentWrites(TimeProvider clock)
         }
     }
 
-    private sealed class RowNote
+    private sealed class RowNote(Guid row)
     {
+        public Guid Row => row;
+
         private long _writer;
         private long _lastByAnother;
 

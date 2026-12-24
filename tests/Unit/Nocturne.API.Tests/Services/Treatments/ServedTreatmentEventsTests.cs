@@ -69,7 +69,7 @@ public sealed class ServedTreatmentEventsTests : IDataEventSink<Treatment>
             .TellAsync(new ToldChanges([new ServedChange(stored, Created: true)]), [Row]);
 
         _sent.Should().Equal("create", "delete", "update");
-        uploader.Sent().Should().Equal(id);
+        uploader.Sent().Select(c => c.Document).Distinct().Should().Equal(id);
     }
 
     /// <summary>A delete goes out while a correction sends its create, and clients may have it first or last.</summary>
@@ -87,6 +87,43 @@ public sealed class ServedTreatmentEventsTests : IDataEventSink<Treatment>
             .TellAsync(new ToldChanges([]) { Removed = [dose] }, [Row]);
 
         _sent.Should().Equal("delete", "create", "delete", "create");
+    }
+
+    /// <summary>
+    /// A second round of corrections deletes a temp basal while the upload that stored it again sends its create. That
+    /// upload was noted before the round began, so no newer note names it.
+    /// </summary>
+    [Fact]
+    public async Task A_create_that_the_delete_of_a_later_correction_crosses_is_sent_again()
+    {
+        const string id = "65f0a1b2c3d4e5f600000001";
+        var first = new Treatment { Id = id, RecordId = Row, EventType = "Temp Basal" };
+        var again = new Treatment { Id = id, RecordId = Guid.CreateVersion7(), EventType = "Temp Basal" };
+        var deleter = Writes();
+        var uploader = Writes();
+        var reads = new List<IReadOnlyCollection<Guid>>();
+        _before[1] = () => deleter.Note([Row]);
+        _before[2] = () =>
+        {
+            deleter.Note([Row]);
+            deleter.Forget(new HashSet<string> { id }, _recent.Next());
+            uploader.Note([again.RecordId!.Value]);
+            uploader.Tell([again.RecordId!.Value], id, new HashSet<string> { id }, creates: true).Should().Be(Telling.Unknown);
+        };
+        _before[3] = () => uploader.Sent().Should().BeEmpty();
+
+        await new ServedTreatmentEvents(this, Writes(), rows =>
+            {
+                reads.Add(rows);
+                return Task.FromResult(new ServedByRows(
+                    [reads.Count == 1 ? first : again], [], reads.Count == 2 ? new HashSet<string> { id } : new HashSet<string>(),
+                    new Dictionary<Guid, IReadOnlySet<string>>(), new HashSet<Guid>(), Array.Empty<Guid>().ToLookup(row => row)));
+            })
+            .TellAsync(new ToldChanges([new ServedChange(first, Created: true)]), [Row]);
+
+        _sent.Should().Equal("create", "update", "delete", "update", "delete", "create");
+        reads.Should().HaveCount(3);
+        reads[2].Should().Contain(again.RecordId!.Value);
     }
 
     /// <summary>The carbs join a dose clients hold, so the meal is an update, and nothing of it is on its way once it is sent.</summary>

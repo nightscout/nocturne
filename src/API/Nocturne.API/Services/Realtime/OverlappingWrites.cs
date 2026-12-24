@@ -41,12 +41,12 @@ internal sealed class OverlappingWrites(
         recent.Tell(tenant.TenantId, _start, began ?? _start, rows, document, sent, creates, recreates);
 
     /// <summary><see cref="RecentWrites.Sent"/> for this scope.</summary>
-    public IReadOnlySet<string> Sent() => recent.Sent(tenant.TenantId, _start);
+    public IReadOnlyCollection<CrossedRow> Sent() => recent.Sent(tenant.TenantId, _start);
 
     /// <summary><see cref="RecentWrites.Forget"/> for this scope.</summary>
     /// <param name="documents">The documents deleted.</param>
     /// <param name="began"><see cref="Begin"/>, taken before the delete was sent.</param>
-    public IReadOnlySet<string> Forget(IReadOnlySet<string> documents, long began) =>
+    public IReadOnlyCollection<CrossedRow> Forget(IReadOnlySet<string> documents, long began) =>
         recent.Forget(tenant.TenantId, _start, began, documents);
 
     /// <summary>
@@ -60,14 +60,18 @@ internal sealed class OverlappingWrites(
     /// <param name="rows">The rows the write sent.</param>
     /// <param name="correct">Reads and sends the rows it is given.</param>
     /// <param name="began">The write's <see cref="Begin"/>; the start of the scope when it has none.</param>
+    /// <param name="again">The rows whose last events are to be corrected although no other write noted them since; none when not given.</param>
     public async Task CorrectAsync(
-        IReadOnlyCollection<Guid> rows, Func<IReadOnlyCollection<Guid>, Task> correct, long? began = null)
+        IReadOnlyCollection<Guid> rows, Func<IReadOnlyCollection<Guid>, Task> correct, long? began = null,
+        Func<IEnumerable<Guid>>? again = null)
     {
         var since = began ?? _start;
         while (true)
         {
             var now = recent.Next();
             var moved = recent.NotedByOthers(tenant.TenantId, _start, rows, since);
+            if (again is not null)
+                moved = [.. moved.Union(again())];
             if (moved.Count == 0)
                 return;
 
