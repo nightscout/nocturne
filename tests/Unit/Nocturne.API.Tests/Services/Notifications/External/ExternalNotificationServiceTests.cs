@@ -610,6 +610,41 @@ public sealed class ExternalNotificationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ASlowSendKeepsTheClaimsItHasNotReached()
+    {
+        ExternalNotificationSendResult? other = null;
+        _beforeStore = userId =>
+        {
+            if (userId == Owner.ToString() || other is not null)
+                return;
+            _clock.Advance(ExternalNotificationLedger.ClaimBound - TimeSpan.FromMinutes(1));
+            if (userId == Viewer.ToString())
+                other = SendAsync(Operator, Maintenance).GetAwaiter().GetResult();
+        };
+
+        await SendAsync(Operator, Maintenance);
+
+        other!.Recipients.Single(r => r.SubjectId == Viewer).NotificationId.Should().BeNull("the first send is making it");
+        _archived.Should().BeEmpty();
+        EveryMemberHasOneNotice();
+    }
+
+    [Fact]
+    public async Task ANoticeWithdrawnDuringItsSendReachesNoFurtherMember()
+    {
+        _beforeStore = userId =>
+        {
+            if (userId == Admin.ToString())
+                Service().WithdrawAsync(Operator, Context, "maintenance", CancellationToken.None).GetAwaiter().GetResult();
+        };
+
+        await SendAsync(Operator, Maintenance);
+
+        Recipients.Values.Should().BeEquivalentTo([Owner.ToString(), Admin.ToString()]);
+        _archived.Select(a => a.UserId).Should().BeEquivalentTo([Owner.ToString(), Admin.ToString()]);
+    }
+
+    [Fact]
     public async Task ANoticeWithdrawnWhileItsSendFailsIsNotSentByARepeat()
     {
         _beforeStore = userId =>
