@@ -225,17 +225,28 @@ public class HiddenDoseSplitTests(HiddenDoseSplitTests.Database database) : ICla
     /// other copy, linked or pruned to no link, already shows the hidden dose.
     /// </summary>
     [Theory]
-    [InlineData(15, 35, false)]
-    [InlineData(15, 35, true)]
-    [InlineData(5, -15, false)]
-    [InlineData(300, 320, false)]
-    public async Task Two_doses_a_drifted_source_reported_too_never_read_back_as_three(int inside, int outside, bool pruned)
+    [InlineData(15, 35, false, null)]
+    [InlineData(15, 35, true, null)]
+    [InlineData(5, -15, false, null)]
+    [InlineData(300, 320, false, null)]
+    [InlineData(15, 35, false, 18)]
+    [InlineData(15, 35, false, 1)]
+    public async Task Two_doses_a_drifted_source_reported_too_never_read_back_as_three(int inside, int outside, bool pruned, int? deletedAt)
     {
         var tenant = await SeedTenantAsync();
-        await LinkedAsync(tenant, RecordType.Bolus,
+        List<BolusEntity> group =
+        [
             Bolus(tenant, _at, DataSources.Trio),
             Bolus(tenant, _at.AddSeconds(inside), DataSources.GlookoConnector, device: null),
-            Bolus(tenant, _at.AddSeconds(20), DataSources.Trio));
+            Bolus(tenant, _at.AddSeconds(20), DataSources.Trio),
+        ];
+        if (deletedAt is { } seconds)
+        {
+            group.Add(Bolus(tenant, _at.AddSeconds(seconds), DataSources.GlookoConnector, device: null));
+            group[^1].DeletedAt = _at.AddHours(1);
+        }
+
+        await LinkedAsync(tenant, RecordType.Bolus, [.. group]);
         var other = Bolus(tenant, _at.AddSeconds(outside), DataSources.GlookoConnector, device: null);
         await LinkedAsync(tenant, RecordType.Bolus, other);
         await ReconcileAsync(tenant);

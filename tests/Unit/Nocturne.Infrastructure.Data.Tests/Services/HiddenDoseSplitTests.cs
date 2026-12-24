@@ -18,7 +18,7 @@ public class HiddenDoseSplitTests
 
     private readonly Dictionary<Guid, HiddenDoseSplit.Row> _rows = [];
     private readonly List<LinkedRecordEntity> _links = [];
-    private readonly List<HiddenDoseSplit.Stray> _near = [];
+    private readonly List<IReadOnlyList<LinkedRecordEntity>> _near = [];
 
     [Theory]
     [InlineData(999, 1)]
@@ -255,6 +255,66 @@ public class HiddenDoseSplitTests
         Plan().Unsure.Should().BeTrue();
     }
 
+    /// <summary>The merge guards on deleted records too, so one of the connector's beside the dose keeps its other copy out.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void A_deleted_copy_keeps_the_group_whole_unless_it_is_a_copy_near_written_again(bool inGroup, bool writtenAgain)
+    {
+        Add("a", 0, Direct, Trio);
+        Add("in", 15_000, Connector, null);
+        Add("b", 20_000, Direct, Trio);
+        AddNear("out", 35_000, Connector, null, legacyId: "x");
+        if (inGroup)
+            Add("deleted", 18_000, Connector, null, deleted: true, legacyId: writtenAgain ? "x" : "y");
+        else
+            AddNear("deleted", 30_000, Connector, null, deleted: true, legacyId: writtenAgain ? "x" : "y");
+
+        Plan().Unsure.Should().Be(!writtenAgain);
+    }
+
+    [Fact]
+    public void A_deleted_copy_goes_with_the_copy_it_was_written_again_as()
+    {
+        Add("a", 0, Direct, Trio);
+        Add("in", 15_000, Connector, null, legacyId: "x");
+        Add("deleted", 18_000, Connector, null, deleted: true, legacyId: "x");
+        Add("b", 20_000, Direct, Trio);
+        AddNear("out", 35_000, Connector, null);
+
+        Doses().Should().Equal("a in deleted", "b");
+    }
+
+    /// <summary>Every amount is within the tolerance of the shown one, and the hidden dose's is not within that of every copy.</summary>
+    [Theory]
+    [InlineData(1.97, true)]
+    [InlineData(2.07, false)]
+    public void A_copy_near_whose_amount_the_merge_would_refuse_keeps_the_group_whole(double outside, bool unsure)
+    {
+        Add("a", 0, Direct, Trio, insulin: 2.00);
+        Add("in", 1_000, Connector, null, insulin: 1.98);
+        Add("b", 20_000, Direct, Trio, insulin: 2.04);
+        AddNear("out", 21_000, Connector, null, insulin: outside);
+
+        Plan().Unsure.Should().Be(unsure);
+    }
+
+    /// <summary>The copy near is 25 seconds from its dose, and 34 from the third source's record that leads it.</summary>
+    [Fact]
+    public void A_copy_near_too_far_from_another_copy_of_its_dose_keeps_the_group_whole()
+    {
+        Add("early1", -9_000, DataSources.MyLifeConnector, null);
+        Add("a", 0, Direct, Trio);
+        Add("early2", 11_000, DataSources.MyLifeConnector, null);
+        Add("b", 20_000, Direct, Trio);
+        Add("in", 25_000, Connector, null);
+        AddNear("out", 45_000, Connector, null);
+
+        Plan().Unsure.Should().BeTrue();
+    }
+
     /// <summary>The reconcile never joins two records of one source, so another app's copy would show beside the dose.</summary>
     [Fact]
     public void A_copy_near_from_another_app_of_the_same_source_keeps_the_group_whole()
@@ -276,7 +336,7 @@ public class HiddenDoseSplitTests
         AddNear("other", 25_000, Connector, null, insulin: 5);
         AddNear("deleted", 25_000, Connector, null, deleted: true);
 
-        Doses().Should().Equal("a", "b");
+        Doses().Should().Equal(["a", "b"], "nothing near shows the dose the group hides");
     }
 
     [Theory]
@@ -319,17 +379,21 @@ public class HiddenDoseSplitTests
             now ?? at, sender, pumpRecordId);
     }
 
-    private void AddNear(string name, long at, string source, string? sender, bool deleted = false, double insulin = 2)
+    private void AddNear(string name, long at, string source, string? sender, bool deleted = false, double insulin = 2, string? legacyId = null)
     {
         var link = Link(name, at, source, isPrimary: true);
-        _near.Add(new HiddenDoseSplit.Stray([link]));
+        _near.Add([link]);
         _rows[link.RecordId] = new HiddenDoseSplit.Row(
-            new DuplicateMatching.RecordInfo(new MatchCriteria { Insulin = insulin }, deleted), at, sender, null);
+            new DuplicateMatching.RecordInfo(new MatchCriteria { Insulin = insulin }, deleted, LegacyId: legacyId), at, sender, null);
     }
 
     private static LinkedRecordEntity Link(string name, long at, string source, bool isPrimary) => new()
     {
-        RecordId = Guid.CreateVersion7(), RecordType = name, SourceTimestamp = at, DataSource = source, IsPrimary = isPrimary,
+        RecordId = Guid.CreateVersion7(),
+        RecordType = name,
+        SourceTimestamp = at,
+        DataSource = source,
+        IsPrimary = isPrimary,
     };
 
     private HiddenDoseSplit.Plan Plan() => HiddenDoseSplit.PlanOf(RecordType.Bolus, _links, _near, _rows);
