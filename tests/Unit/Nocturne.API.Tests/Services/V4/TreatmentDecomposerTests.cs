@@ -844,8 +844,11 @@ public class TreatmentDecomposerTests : IDisposable
         var calculation = TreatmentDecomposer.MapToBolusCalculation(
             new Treatment
             {
-                Id = "one-part", EventType = "Bolus Wizard", Mills = 1700000000000,
-                InsulinRecommendationForCarbs = forCarbs, InsulinRecommendationForCorrection = forCorrection,
+                Id = "one-part",
+                EventType = "Bolus Wizard",
+                Mills = 1700000000000,
+                InsulinRecommendationForCarbs = forCarbs,
+                InsulinRecommendationForCorrection = forCorrection,
             },
             correlationId: null);
 

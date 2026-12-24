@@ -42,7 +42,8 @@ public class ImportHelperTests
     {
         var carbs = new CarbIntake
         {
-            Id = RemoteId, Carbs = 30,
+            Id = RemoteId,
+            Carbs = 30,
             AdditionalProperties = new() { ["duration"] = 119.75, [UploadedLength.ExactKey] = 7_185_000L },
         };
 

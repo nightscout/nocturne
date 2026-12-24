@@ -269,13 +269,22 @@ public class LegacyTreatmentRoundTripTests : IDisposable
         var group = Guid.CreateVersion7();
         await _bolusRepo.CreateAsync(new V4Models.Bolus
         {
-            LegacyId = "tandem_bolus_7", SyncIdentifier = "tandem_bolus_7", DataSource = "tconnectsync-connector",
-            Timestamp = at, CorrelationId = group, Insulin = 3.14,
+            LegacyId = "tandem_bolus_7",
+            SyncIdentifier = "tandem_bolus_7",
+            DataSource = "tconnectsync-connector",
+            Timestamp = at,
+            CorrelationId = group,
+            Insulin = 3.14,
         }, WriteOrigin.Live);
         await _calculations.CreateAsync(new V4Models.BolusCalculation
         {
-            LegacyId = "tandem_boluscalc_7", DataSource = "tconnectsync-connector", Timestamp = at, CorrelationId = group,
-            InsulinRecommendation = 3.14, InsulinRecommendationForCarbs = 2.5, InsulinRecommendationForCorrection = 0.64,
+            LegacyId = "tandem_boluscalc_7",
+            DataSource = "tconnectsync-connector",
+            Timestamp = at,
+            CorrelationId = group,
+            InsulinRecommendation = 3.14,
+            InsulinRecommendationForCarbs = 2.5,
+            InsulinRecommendationForCorrection = 0.64,
         }, WriteOrigin.Live);
         var served = (await ReadAsync()).Single(t => t.InsulinRecommendationForCarbs is not null);
         served.InsulinRecommendationForCorrection.Should().Be(0.64);
@@ -412,8 +421,11 @@ public class LegacyTreatmentRoundTripTests : IDisposable
     {
         await UploadAsync(JsonSerializer.Serialize(new Dictionary<string, object?>
         {
-            ["eventType"] = "Correction Bolus", ["created_at"] = At, ["insulin"] = 2.0,
-            ["notes"] = "after the walk", ["syncIdentifier"] = "loop-sync-1",
+            ["eventType"] = "Correction Bolus",
+            ["created_at"] = At,
+            ["insulin"] = 2.0,
+            ["notes"] = "after the walk",
+            ["syncIdentifier"] = "loop-sync-1",
         }));
 
         var history = (await _service.GetTreatmentsModifiedSinceAsync(0)).ToList();
@@ -539,7 +551,10 @@ public class LegacyTreatmentRoundTripTests : IDisposable
     {
         await UploadAsync(JsonSerializer.Serialize(new Dictionary<string, object?>
         {
-            ["eventType"] = "Temp Basal", ["created_at"] = At, ["duration"] = 30, ["absolute"] = 0.5,
+            ["eventType"] = "Temp Basal",
+            ["created_at"] = At,
+            ["duration"] = 30,
+            ["absolute"] = 0.5,
             ["notes"] = "exercise",
         }));
 
@@ -638,7 +653,10 @@ public class LegacyTreatmentRoundTripTests : IDisposable
     {
         var stored = new Treatment
         {
-            EventType = "Temporary Target", Mills = 1700000000000, Duration = 4.962561716636022, DurationIsUploaded = true,
+            EventType = "Temporary Target",
+            Mills = 1700000000000,
+            Duration = 4.962561716636022,
+            DurationIsUploaded = true,
         };
 
         TreatmentService.ApplyJsonPatch(stored, JsonDocument.Parse(patch).RootElement, Processing);
