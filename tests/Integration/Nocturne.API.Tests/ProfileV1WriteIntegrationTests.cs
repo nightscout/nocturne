@@ -65,12 +65,12 @@ public class ProfileV1WriteIntegrationTests : ApiIntegrationTestBase
     }
 
     /// <summary>As <c>oref0-upload-profile.js</c> sends it: with no id, the numbers as text, and the time of the run.</summary>
-    private static string Oref0Profile(DateTimeOffset at, string basal = "0.85", string units = "mg/dl", string enteredBy = "openaps://rig") => $$"""
-        {"defaultProfile":"OpenAPS Autosync","startDate":"{{at:yyyy-MM-ddTHH:mm:ssZ}}","mills":"{{at.ToUnixTimeMilliseconds()}}","enteredBy":"{{enteredBy}}","units":"{{units}}",
-         "store":{"OpenAPS Autosync":{"dia":"6","delay":"20","carbs_hr":"20","timezone":"UTC","units":"{{units}}",
-          "basal":[{"time":"00:00","timeAsSeconds":"0","value":"{{basal}}"},{"time":"06:30","timeAsSeconds":"23400","value":"1.1"}],
-          "carbratio":[{"time":"00:00","timeAsSeconds":"0","value":"9.5"}],"sens":[{"time":"00:00","timeAsSeconds":"0","value":"{{(units == "mmol" ? "2.7" : "49")}}"}],
-          "target_low":[{"time":"00:00","timeAsSeconds":"0","value":"{{(units == "mmol" ? "5.6" : "100")}}"}],"target_high":[{"time":"00:00","timeAsSeconds":"0","value":"{{(units == "mmol" ? "5.6" : "100")}}"}]}}}
+    private static string Oref0Profile(DateTimeOffset at, string basal = "0.85", string units = "mg/dl", string enteredBy = "openaps://rig") => $$$$"""
+        {"defaultProfile":"OpenAPS Autosync","startDate":"{{{{at:yyyy-MM-ddTHH:mm:ssZ}}}}","mills":"{{{{at.ToUnixTimeMilliseconds()}}}}","enteredBy":"{{{{enteredBy}}}}","units":"{{{{units}}}}",
+         "store":{"OpenAPS Autosync":{"dia":"6","delay":"20","carbs_hr":"20","timezone":"UTC","units":"{{{{units}}}}",
+          "basal":[{"time":"00:00","timeAsSeconds":"0","value":"{{{{basal}}}}"},{"time":"06:30","timeAsSeconds":"23400","value":"1.1"}],
+          "carbratio":[{"time":"00:00","timeAsSeconds":"0","value":"9.5"}],"sens":[{"time":"00:00","timeAsSeconds":"0","value":"{{{{(units == "mmol" ? "2.7" : "49")}}}}"}],
+          "target_low":[{"time":"00:00","timeAsSeconds":"0","value":"{{{{(units == "mmol" ? "5.6" : "100")}}}}"}],"target_high":[{"time":"00:00","timeAsSeconds":"0","value":"{{{{(units == "mmol" ? "5.6" : "100")}}}}"}]}}}
         """;
 
     private static async Task<string> UploadAsync(HttpClient client, string document)

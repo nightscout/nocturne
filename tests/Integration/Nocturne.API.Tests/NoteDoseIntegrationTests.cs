@@ -97,9 +97,16 @@ public class NoteDoseIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
     public async Task ADoseOnANoteIsInsulinAndCarbsOnBoard_AndSentAgainItIsUnchanged()
     {
         await SetPrimaryBolusInsulinAsync();
+        (await AuthenticatedClient.PostAsync("/api/v1/profile", new StringContent(
+            """
+            {"defaultProfile":"Day","startDate":"2026-01-01T00:00:00.000Z","units":"mg/dl","store":{"Day":{"dia":4,"carbs_hr":20,"timezone":"UTC","units":"mg/dl",
+             "basal":[{"time":"00:00","value":0.8}],"carbratio":[{"time":"00:00","value":10}],"sens":[{"time":"00:00","value":50}],
+             "target_low":[{"time":"00:00","value":100}],"target_high":[{"time":"00:00","value":100}]}}}
+            """, System.Text.Encoding.UTF8, "application/json"))).StatusCode.Should().Be(HttpStatusCode.OK);
         await UploadAsync(HttpMethod.Post, Document("Note", 1, 10));
 
         var properties = JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v2/properties/iob,cob"))!;
+        (properties["iob"]?["iob"], properties["cob"]?["cob"]).Should().NotBe((null, null), properties.ToJsonString());
         properties["iob"]!["iob"]!.GetValue<double>().Should().BeInRange(0.7, 1);
         properties["cob"]!["cob"]!.GetValue<double>().Should().BeInRange(1, 10);
 
