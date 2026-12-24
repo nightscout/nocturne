@@ -294,6 +294,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         {
             CorrelationId = correlationId,
             Timestamp = ResolveTimestamp(ds),
+            Device = ds.Device ?? "",
+            UtcOffset = ds.UtcOffset,
             Extras = extras,
         };
     }
