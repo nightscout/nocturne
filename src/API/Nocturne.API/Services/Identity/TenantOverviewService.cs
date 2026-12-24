@@ -728,7 +728,8 @@ public partial class TenantOverviewService : ITenantOverviewService
         // The overview's trace and latest reading cannot mark a reading invalid, so they leave invalid ones out.
         var recent = (await canonical.GetRecentAsync(nowUtc - TraceWindow, ct)).Where(r => r.IsTrusted()).ToList();
         // The recent read is newest first and bounded as GetLatestTrustedAsync is, so its first reading is the latest whenever it has one.
-        var latest = recent.Count > 0 ? recent[0] : await canonical.GetLatestTrustedAsync(ct);
+        var latest = await canonical.GetPrimaryAsync(nowUtc, ct)
+            ?? (recent.Count > 0 ? recent[0] : await canonical.GetLatestTrustedAsync(ct));
 
         await using var db = await services
             .GetRequiredService<INocturneDbContextFactory>()

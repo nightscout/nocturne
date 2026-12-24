@@ -198,6 +198,7 @@ public class WidgetSummaryServiceIobCobTests
         return new WidgetSummaryService(
             entries.Object,
             Mock.Of<ICanonicalGlucoseService>(),
+            Mock.Of<Nocturne.API.Services.Glucose.IPrimaryCgm>(),
             iobCobReader,
             InsulinDeliveryReaders.Over(),
             CurrentBasalReaders.Over(InsulinDeliveryReaders.Over()),

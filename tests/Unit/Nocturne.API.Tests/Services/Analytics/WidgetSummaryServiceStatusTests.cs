@@ -47,6 +47,7 @@ public class WidgetSummaryServiceStatusTests
     private TimeProvider _time = TimeProvider.System;
     private TrackerInstance[] _running = [];
     private readonly Mock<ICanonicalGlucoseService> _canonical = new();
+    private readonly Mock<IPrimaryCgm> _primaryCgm = new();
 
     [Fact]
     public async Task Trackers_areThoseTheScheduleShowsAtTheirVisibilityNow()
@@ -493,6 +494,7 @@ public class WidgetSummaryServiceStatusTests
         return new WidgetSummaryService(
             entries.Object,
             _canonical.Object,
+            _primaryCgm.Object,
             TestIobCobReader.Empty(),
             InsulinDeliveryReaders.Over(),
             CurrentBasalReaders.Over(InsulinDeliveryReaders.Over(), isShare: isShare),

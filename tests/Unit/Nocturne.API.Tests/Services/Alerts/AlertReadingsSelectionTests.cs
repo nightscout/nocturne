@@ -68,7 +68,7 @@ public class AlertReadingsSelectionTests
         demo.Setup(d => d.IsEnabled).Returns(false);
         var tenant = new SettableTenantAccessor(new TenantContext(Guid.NewGuid(), "t", "T", true, false));
         var canonical = new CanonicalGlucoseService(
-            repo.Object, new DemoReadScope(demo.Object, tenant), new FakeTimeProvider(new DateTimeOffset(Now)));
+            repo.Object, new DemoReadScope(demo.Object, tenant), Mock.Of<IPrimaryCgm>(), new FakeTimeProvider(new DateTimeOffset(Now)));
 
         return await AlertReadings.SelectAsync(canonical, Now, CancellationToken.None);
     }

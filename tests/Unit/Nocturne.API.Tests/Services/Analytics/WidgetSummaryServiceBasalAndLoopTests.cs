@@ -166,6 +166,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         var service = new WidgetSummaryService(
             entries.Object,
             Mock.Of<ICanonicalGlucoseService>(),
+            Mock.Of<Nocturne.API.Services.Glucose.IPrimaryCgm>(),
             reader.Object,
             delivery,
             CurrentBasalReaders.Over(delivery, _aps.Object, isShare),

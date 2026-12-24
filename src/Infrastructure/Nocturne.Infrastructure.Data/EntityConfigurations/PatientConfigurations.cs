@@ -45,6 +45,7 @@ internal sealed class PatientDeviceEntityConfiguration : IEntityTypeConfiguratio
         entity
             .HasIndex(e => new { e.TenantId, e.IsCurrent })
             .HasDatabaseName("ix_patient_devices_tenant_is_current");
+        entity.Property(e => e.IsPrimary).HasDefaultValue(false);
 
         entity
             .HasOne<DeviceEntity>()

@@ -17,6 +17,7 @@ public class CanonicalGlucoseServiceTests
 {
     private readonly Mock<ISensorGlucoseRepository> _sgRepo = new();
     private readonly Mock<IDemoModeService> _demoMode = new();
+    private readonly Mock<IPrimaryCgm> _primaryCgm = new();
 
     private static readonly DateTime Now = new(2026, 12, 21, 12, 0, 0, DateTimeKind.Utc);
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(Now));
@@ -25,7 +26,7 @@ public class CanonicalGlucoseServiceTests
     {
         _demoMode.Setup(d => d.IsEnabled).Returns(demoMode);
         var tenant = new SettableTenantAccessor(new TenantContext(Guid.NewGuid(), "t", "T", true, demoTenant));
-        return new CanonicalGlucoseService(_sgRepo.Object, new DemoReadScope(_demoMode.Object, tenant), _time);
+        return new CanonicalGlucoseService(_sgRepo.Object, new DemoReadScope(_demoMode.Object, tenant), _primaryCgm.Object, _time);
     }
 
     private static SensorGlucose Reading(double minutesAgo, double mgdl = 120) => new()

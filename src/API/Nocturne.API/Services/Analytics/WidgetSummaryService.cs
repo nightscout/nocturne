@@ -28,6 +28,7 @@ public class WidgetSummaryService : IWidgetSummaryService
 {
     private readonly IEntryService _entryService;
     private readonly ICanonicalGlucoseService _canonicalGlucose;
+    private readonly IPrimaryCgm _primaryCgm;
     private readonly IIobCobReader _iobCobReader;
     private readonly InsulinDeliveryReader _insulinDelivery;
     private readonly CurrentBasalReader _currentBasal;
@@ -62,6 +63,7 @@ public class WidgetSummaryService : IWidgetSummaryService
     public WidgetSummaryService(
         IEntryService entryService,
         ICanonicalGlucoseService canonicalGlucose,
+        IPrimaryCgm primaryCgm,
         IIobCobReader iobCobReader,
         InsulinDeliveryReader insulinDelivery,
         CurrentBasalReader currentBasal,
@@ -77,6 +79,7 @@ public class WidgetSummaryService : IWidgetSummaryService
         _time = timeProvider;
         _entryService = entryService;
         _canonicalGlucose = canonicalGlucose;
+        _primaryCgm = primaryCgm;
         _iobCobReader = iobCobReader;
         _insulinDelivery = insulinDelivery;
         _currentBasal = currentBasal;
@@ -104,9 +107,10 @@ public class WidgetSummaryService : IWidgetSummaryService
         };
 
         // Fetch data sequentially (EF Core DbContext is not thread-safe)
-        ProcessGlucoseReadings(response, await ReadGlucoseAsync(hours, currentTime, cancellationToken));
+        var primary = await _canonicalGlucose.GetPrimaryAsync(currentTime.ToUtcDateTime(), cancellationToken);
+        ProcessGlucoseReadings(response, await ReadGlucoseAsync(hours, currentTime, cancellationToken), primary);
         await ClassifyCurrentReadingAsync(response, currentTime, cancellationToken);
-        await FillCurrentDeltaAsync(response, cancellationToken);
+        await FillCurrentDeltaAsync(response, primary, cancellationToken);
 
         // Calculate IOB and COB using v4 types
         var onBoard = await CalculateIobCobAsync(response, cancellationToken);
@@ -128,6 +132,11 @@ public class WidgetSummaryService : IWidgetSummaryService
         if (_categoryReadContext.IsShare)
         {
             return response;
+        }
+
+        if (primary is null)
+        {
+            response.PrimaryCgm = await ReadPrimaryNoticeAsync(cancellationToken);
         }
 
         // Process tracker statuses
@@ -177,10 +186,33 @@ public class WidgetSummaryService : IWidgetSummaryService
     }
 
     /// <summary>
-    /// Sets the newest of <paramref name="entries"/> as the current reading and the others as the history.
+    /// Sets <paramref name="primary"/>, or without one the newest of <paramref name="entries"/>, as the current reading
+    /// and the entries before it as the history.
     /// </summary>
-    private static void ProcessGlucoseReadings(V4SummaryResponse response, List<Entry> entries)
+    private static void ProcessGlucoseReadings(V4SummaryResponse response, List<Entry> entries, SensorGlucose? primary)
     {
+        if (primary is not null)
+        {
+            response.Current = new V4GlucoseReading
+            {
+                Sgv = primary.Mgdl,
+                Direction = primary.Direction?.ToDirection() ?? Direction.NONE,
+                TrendRate = primary.TrendRate,
+                Mills = primary.Mills,
+                Noise = primary.Noise,
+                OutsideSensorRange = primary.OutsideSensorRange,
+            };
+            response.CurrentHoldsUntilMills =
+                primary.Mills + (long)CanonicalGlucoseService.PrimarySendsWithin.TotalMilliseconds;
+            // A history that ran on past the current reading would draw a line back in time.
+            response.History = entries
+                .Where(e => e.Mills < primary.Mills)
+                .OrderBy(e => e.Mills)
+                .Select(MapEntryToGlucoseReading)
+                .ToList();
+            return;
+        }
+
         if (!entries.Any())
         {
             return;
@@ -236,7 +268,24 @@ public class WidgetSummaryService : IWidgetSummaryService
         }
     }
 
-    private async Task FillCurrentDeltaAsync(V4SummaryResponse response, CancellationToken cancellationToken)
+    /// <summary>What the primary CGM needs a person's eye for, or null (<see cref="V4SummaryResponse.PrimaryCgm"/>).</summary>
+    private async Task<V4PrimaryCgmNotice?> ReadPrimaryNoticeAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _primaryCgm.GetNoticeAsync(cancellationToken) is { } status
+                ? new V4PrimaryCgmNotice { State = status.State, Name = status.Name }
+                : null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Error reading the primary CGM for the widget summary");
+            return null;
+        }
+    }
+
+    private async Task FillCurrentDeltaAsync(
+        V4SummaryResponse response, SensorGlucose? primary, CancellationToken cancellationToken)
     {
         if (response.Current is not { } current)
         {
@@ -246,7 +295,7 @@ public class WidgetSummaryService : IWidgetSummaryService
         current.Delta = null;
         try
         {
-            var latest = await _canonicalGlucose.GetLatestTrustedAsync(cancellationToken);
+            var latest = primary ?? await _canonicalGlucose.GetLatestTrustedAsync(cancellationToken);
             if (latest is not null && latest.Mills == current.Mills)
             {
                 current.Delta = await CurrentGlucoseChange.ForAsync(

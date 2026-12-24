@@ -10,7 +10,8 @@ namespace Nocturne.API.Services.Alerts;
 /// canonical reading dated no later than now plus the engine's clock tolerance
 /// (<see cref="RustAlertEngine.ClockTolerance"/>). A reading dated further ahead is skipped until
 /// its time comes within the tolerance, so the readings that arrive meanwhile keep driving the
-/// rules. Stored data and the canonical stream charts and statistics read are untouched.
+/// rules. While the CGM named the primary sends (<see cref="ICanonicalGlucoseService.GetPrimaryAsync"/>),
+/// it is that CGM's newest reading with a value instead. Stored data and the canonical stream charts and statistics read are untouched.
 /// </summary>
 internal static class AlertReadings
 {
@@ -74,13 +75,15 @@ internal static class AlertReadings
     public static bool AheadOfArrival(DateTime at, DateTime storedAt) => at > Bound(storedAt);
 
     /// <summary>
-    /// The selected reading and the newest stored one. One read when the newest is within the
-    /// tolerance; a second, bounded one only when it is not.
+    /// The selected reading and the newest stored one.
     /// </summary>
     public static async Task<AlertReadingSelection> SelectAsync(
         ICanonicalGlucoseService canonical, DateTime now, CancellationToken ct)
     {
         var newest = await canonical.GetLatestAsync(ct);
+        if (newest is not null && await canonical.GetPrimaryAsync(now, ct) is { } primary)
+            return new AlertReadingSelection(primary, newest, OfPrimary: true);
+
         var bound = Bound(now);
         return newest is null || newest.Timestamp <= bound
             ? new AlertReadingSelection(newest, newest)
@@ -112,5 +115,9 @@ internal sealed record UsableReading(
     (SensorGlucose Newest, UsableLookBack Back)? Valueless = null);
 
 /// <param name="Selected">The reading the alert context is built from, or null when no reading is selectable.</param>
-/// <param name="Newest">The newest stored reading by timestamp, which differs from <paramref name="Selected"/> only when it was skipped.</param>
-public sealed record AlertReadingSelection(SensorGlucose? Selected, SensorGlucose? Newest);
+/// <param name="Newest">
+/// The newest stored reading by timestamp, which differs from <paramref name="Selected"/> when it was skipped or the
+/// primary CGM's was selected.
+/// </param>
+/// <param name="OfPrimary">Whether <paramref name="Selected"/> is the primary CGM's, so what goes with it reads that CGM alone.</param>
+public sealed record AlertReadingSelection(SensorGlucose? Selected, SensorGlucose? Newest, bool OfPrimary = false);

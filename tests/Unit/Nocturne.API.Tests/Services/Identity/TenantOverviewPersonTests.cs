@@ -570,6 +570,7 @@ public class TenantOverviewPersonTests : TenantOverviewDatabases
         return new CanonicalGlucoseService(
             repo.Object,
             new DemoReadScope(demo.Object, new SettableTenantAccessor()),
+            Mock.Of<Nocturne.API.Services.Glucose.IPrimaryCgm>(),
             new FakeTimeProvider(new DateTimeOffset(Now)));
     }
 

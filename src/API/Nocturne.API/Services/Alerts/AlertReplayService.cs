@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.API.Configuration;
 using Nocturne.API.Services.Alerts.Engines;
+using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -31,6 +32,7 @@ internal sealed class AlertReplayService(
     IAlertReplayEngine replayEngine,
     IRuleScopeClassifier scopeClassifier,
     ImportedHistory importedHistory,
+    IPrimaryCgm primaryCgm,
     TimeProvider timeProvider)
     : IAlertReplayService
 {
@@ -279,9 +281,20 @@ internal sealed class AlertReplayService(
         // Replay walks the canonical stream — the same series the live engine alarms on. The
         // window is keyset-paged and consumed by the tick loop as a left-to-right fold, so the
         // readings are never all resident; the per-tick contexts built from them are.
+        // The CGM that is the primary now, as the rules are those of now. A hidden reading of it is walked with the
+        // canonical ones, since live selects it too.
+        var primary = await primaryCgm.InUseAsync(ct);
+        bool OfPrimary(SensorGlucose reading) =>
+            primary is not null && reading.PatientDeviceId == primary && AlertReadings.HasValue(reading);
+
+        var from = windowStart - LookBack(readsSeries);
         await using var readings = await ReadingCursor.CreateAsync(
-            StreamCanonicalReadingsAsync(windowStart - LookBack(readsSeries), windowEnd, ct),
-            StreamHiddenReadingsAsync(windowStart - LookBack(readsSeries), windowEnd, ct),
+            primary is null
+                ? CanonicalAsync(from, windowEnd, ct)
+                : MergeAsync(
+                    CanonicalAsync(from, windowEnd, ct),
+                    StreamHiddenReadingsAsync(from, windowEnd, ct).Where(h => OfPrimary(h.Reading)), ct),
+            StreamHiddenReadingsAsync(from, windowEnd, ct).Where(h => !OfPrimary(h.Reading)),
             windowStart, ct);
 
         // The readings walked so far, canonical and hidden, each with the primary of its duplicate
@@ -289,7 +302,7 @@ internal sealed class AlertReplayService(
         // readings are those that had arrived by the tick, as live read only the readings stored by
         // then. Null when no rule reads them.
         var recent = readsSeries
-            ? readings.Preceding.Select(r => new RecentReading(r, null, arrivals.EvaluatedAt(r))).ToList()
+            ? readings.Preceding.Select(r => new RecentReading(r.Reading, r.DuplicateOf, arrivals.EvaluatedAt(r.Reading))).ToList()
             : null;
 
         // Scoped DND (ADR 0004 D5): the tenant's windows received by the replay's end, resolved
@@ -312,8 +325,10 @@ internal sealed class AlertReplayService(
         var hasReadings = false;
 
         // Readings the cursor has walked past, waiting for the instant live evaluated them.
-        var arriving = new PriorityQueue<(SensorGlucose Reading, ReadingTrend Trend), DateTime>();
-        (SensorGlucose Reading, ReadingTrend Trend)? known = null;
+        var arriving = new PriorityQueue<Walked, DateTime>();
+        Walked? known = null;
+        // The newest known reading with a value of the primary CGM, which is the current one while it sends.
+        Walked? knownPrimary = null;
         // The newest known reading with a value, and the first with none after it, as live's look
         // back finds them (AlertReadings.LookBackAsync), so a reading with no value reads as live
         // reads it.
@@ -336,8 +351,13 @@ internal sealed class AlertReplayService(
             while (arriving.TryPeek(out var reading, out var evaluatedAt) && evaluatedAt <= tick)
             {
                 arriving.Dequeue();
-                if (reading.Reading.Timestamp <= AlertReadings.Bound(tick)
-                    && (known is null || reading.Reading.Timestamp > known.Value.Reading.Timestamp))
+                if (reading.Reading.Timestamp > AlertReadings.Bound(tick))
+                    continue;
+                if (OfPrimary(reading.Reading)
+                    && (knownPrimary is null || reading.Reading.Timestamp > knownPrimary.Reading.Timestamp))
+                    knownPrimary = reading;
+                if (!reading.Hidden
+                    && (known is null || reading.Reading.Timestamp > known.Reading.Timestamp))
                 {
                     known = reading;
                     if (AlertReadings.HasValue(reading.Reading))
@@ -347,8 +367,10 @@ internal sealed class AlertReplayService(
                 }
             }
 
-            var current = known?.Reading;
-            var trend = known?.Trend ?? default;
+            var primarySendsUntil = knownPrimary?.Reading.Timestamp + CanonicalGlucoseService.PrimarySendsWithin;
+            var selected = tick <= primarySendsUntil ? knownPrimary : known;
+            var current = selected?.Reading;
+            var trend = selected?.Trend ?? default;
             hasReadings |= current is not null;
             var valueless = current is not null && !AlertReadings.HasValue(current);
             var glucoseSeries = recent is not null && current is not null
@@ -405,6 +427,10 @@ internal sealed class AlertReplayService(
             if (rangeHoldsUntil > tick && rangeHoldsUntil < sample)
                 sample = rangeHoldsUntil.Value;
             var next = await NextEvaluationAsync(readings, arrivals, arriving, recent);
+            // Live evaluates the reading it falls back to when the primary CGM stops sending.
+            if (selected == knownPrimary && selected != known && primarySendsUntil + TimeSpan.FromMilliseconds(1) is { } fallback
+                && (next is null || fallback < next))
+                next = fallback;
             isReading = next <= sample;
             tick = isReading ? next!.Value : sample;
         }
@@ -414,18 +440,24 @@ internal sealed class AlertReplayService(
 
     private static void Enqueue(
         ReadingCursor readings, Arrivals arrivals,
-        PriorityQueue<(SensorGlucose Reading, ReadingTrend Trend), DateTime> arriving,
+        PriorityQueue<Walked, DateTime> arriving,
         List<RecentReading>? recent)
     {
         foreach (var advanced in readings.TakeAdvanced())
         {
             var evaluatedAt = arrivals.EvaluatedAt(advanced.Reading);
             arriving.Enqueue(advanced, evaluatedAt);
-            recent?.Add(new RecentReading(advanced.Reading, null, evaluatedAt));
+            recent?.Add(new RecentReading(advanced.Reading, advanced.DuplicateOf, evaluatedAt));
         }
         foreach (var (hidden, duplicateOf) in readings.TakeHidden())
             recent?.Add(new RecentReading(hidden, duplicateOf, arrivals.EvaluatedAt(hidden)));
     }
+
+    /// <summary>
+    /// A reading the cursor walked past, with its trend. <paramref name="Hidden"/> says that the canonical read leaves it
+    /// out, so only the primary CGM's selection takes it.
+    /// </summary>
+    private sealed record Walked(SensorGlucose Reading, ReadingTrend Trend, Guid? DuplicateOf, bool Hidden);
 
     /// <summary>A reading replay has loaded, as a tick's recent readings select from it.</summary>
     private sealed record RecentReading(SensorGlucose Reading, Guid? DuplicateOf, DateTime EvaluatedAt);
@@ -433,12 +465,13 @@ internal sealed class AlertReplayService(
     /// <summary>
     /// The recent readings of <paramref name="newest"/> at <paramref name="tick"/>, among those of
     /// <paramref name="recent"/> live had evaluated by then. Drops the readings older than any later
-    /// series reaches, since the newest reading only moves forward.
+    /// series reaches: the newest reading moves back only to the primary CGM's, by less than the time it may be silent.
     /// </summary>
     private static IReadOnlyList<GlucoseSeriesPoint> RecentSeries(
         List<RecentReading> recent, SensorGlucose newest, DateTime tick)
     {
-        recent.RemoveAll(r => r.Reading.Timestamp < newest.Timestamp - RecentReadings.Span);
+        recent.RemoveAll(r =>
+            r.Reading.Timestamp < newest.Timestamp - RecentReadings.Span - CanonicalGlucoseService.PrimarySendsWithin);
         return RecentReadings.Of(
             newest, recent.Where(r => r.EvaluatedAt <= tick).Select(r => (r.Reading, r.DuplicateOf)));
     }
@@ -450,7 +483,7 @@ internal sealed class AlertReplayService(
     /// </summary>
     private static async Task<DateTime?> NextEvaluationAsync(
         ReadingCursor readings, Arrivals arrivals,
-        PriorityQueue<(SensorGlucose Reading, ReadingTrend Trend), DateTime> arriving,
+        PriorityQueue<Walked, DateTime> arriving,
         List<RecentReading>? recent)
     {
         while (true)
@@ -486,6 +519,28 @@ internal sealed class AlertReplayService(
                 streams: GlucoseStreams.Canonical)).ToList(),
             reading => reading,
             ct);
+
+    private IAsyncEnumerable<(SensorGlucose Reading, Guid? DuplicateOf, bool Hidden)> CanonicalAsync(
+        DateTime windowStart, DateTime windowEnd, CancellationToken ct) =>
+        StreamCanonicalReadingsAsync(windowStart, windowEnd, ct).Select(r => (r, (Guid?)null, false));
+
+    /// <summary><paramref name="canonical"/> and <paramref name="hidden"/>, each in time order, as one in time order.</summary>
+    private static async IAsyncEnumerable<(SensorGlucose Reading, Guid? DuplicateOf, bool Hidden)> MergeAsync(
+        IAsyncEnumerable<(SensorGlucose Reading, Guid? DuplicateOf, bool Hidden)> canonical,
+        IAsyncEnumerable<(SensorGlucose Reading, Guid? DuplicateOf)> hidden,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
+        await using var rest = hidden.GetAsyncEnumerator(ct);
+        var more = await rest.MoveNextAsync();
+        await foreach (var reading in canonical.WithCancellation(ct))
+        {
+            for (; more && rest.Current.Reading.Timestamp < reading.Reading.Timestamp; more = await rest.MoveNextAsync())
+                yield return (rest.Current.Reading, rest.Current.DuplicateOf, true);
+            yield return reading;
+        }
+        for (; more; more = await rest.MoveNextAsync())
+            yield return (rest.Current.Reading, rest.Current.DuplicateOf, true);
+    }
 
     /// <summary>
     /// Keyset-pages the window's glucose rows the canonical read leaves out, which serve only as the
@@ -556,38 +611,38 @@ internal sealed class AlertReplayService(
     /// </remarks>
     private sealed class ReadingCursor : IAsyncDisposable
     {
-        private readonly IAsyncEnumerator<SensorGlucose> _source;
+        private readonly IAsyncEnumerator<(SensorGlucose Reading, Guid? DuplicateOf, bool Hidden)> _source;
         private readonly IAsyncEnumerator<(SensorGlucose Reading, Guid? DuplicateOf)> _hidden;
         private readonly List<(SensorGlucose Reading, Guid? DuplicateOf)> _earlier = [];
         private (SensorGlucose Reading, Guid? DuplicateOf)? _nextHidden;
-        private SensorGlucose? _next;
+        private (SensorGlucose Reading, Guid? DuplicateOf, bool Hidden)? _next;
         private bool _exhausted;
         private bool _hiddenExhausted;
 
         private ReadingCursor(
-            IAsyncEnumerator<SensorGlucose> source,
+            IAsyncEnumerator<(SensorGlucose Reading, Guid? DuplicateOf, bool Hidden)> source,
             IAsyncEnumerator<(SensorGlucose Reading, Guid? DuplicateOf)> hidden)
         {
             _source = source;
             _hidden = hidden;
         }
 
-        private readonly List<(SensorGlucose Reading, ReadingTrend Trend)> _advanced = [];
+        private readonly List<Walked> _advanced = [];
         private readonly List<(SensorGlucose Reading, Guid? DuplicateOf)> _hiddenRead = [];
 
-        private SensorGlucose? Current { get; set; }
+        private (SensorGlucose Reading, Guid? DuplicateOf, bool Hidden)? Current { get; set; }
 
-        /// <summary>The canonical readings read before the window start, oldest first.</summary>
-        public IReadOnlyList<SensorGlucose> Preceding { get; private set; } = [];
+        /// <summary>The readings walked before the window start, oldest first.</summary>
+        public IReadOnlyList<(SensorGlucose Reading, Guid? DuplicateOf)> Preceding { get; private set; } = [];
 
         /// <summary>The timestamp of the first reading the cursor has not advanced to.</summary>
-        public DateTime? Upcoming => _next?.Timestamp;
+        public DateTime? Upcoming => _next?.Reading.Timestamp;
 
         /// <summary>
         /// The readings advanced to since the last call, each with the trend it derives from the
         /// readings before it.
         /// </summary>
-        public List<(SensorGlucose Reading, ReadingTrend Trend)> TakeAdvanced()
+        public List<Walked> TakeAdvanced()
         {
             var advanced = _advanced.ToList();
             _advanced.Clear();
@@ -606,7 +661,7 @@ internal sealed class AlertReplayService(
         }
 
         public static async Task<ReadingCursor> CreateAsync(
-            IAsyncEnumerable<SensorGlucose> source,
+            IAsyncEnumerable<(SensorGlucose Reading, Guid? DuplicateOf, bool Hidden)> source,
             IAsyncEnumerable<(SensorGlucose Reading, Guid? DuplicateOf)> hidden,
             DateTime windowStart,
             CancellationToken ct)
@@ -615,11 +670,11 @@ internal sealed class AlertReplayService(
             try
             {
                 var first = await cursor.PullAsync();
-                var preceding = new List<SensorGlucose>();
-                while (first is not null && first.Timestamp < windowStart)
+                var preceding = new List<(SensorGlucose Reading, Guid? DuplicateOf)>();
+                while (first is { } early && early.Reading.Timestamp < windowStart)
                 {
-                    cursor._earlier.Add((first, null));
-                    preceding.Add(first);
+                    cursor._earlier.Add((early.Reading, early.DuplicateOf));
+                    preceding.Add((early.Reading, early.DuplicateOf));
                     first = await cursor.PullAsync();
                 }
                 cursor.Preceding = preceding;
@@ -639,18 +694,21 @@ internal sealed class AlertReplayService(
         /// <summary>Advances <see cref="Current"/> to the last reading at-or-before <paramref name="tick"/>.</summary>
         public async Task AdvanceToAsync(DateTime tick)
         {
-            while (_next is { } next && next.Timestamp <= tick)
+            while (_next is { } next && next.Reading.Timestamp <= tick)
             {
-                _earlier.Add((Current!, null));
+                if (Current is { } walked)
+                    _earlier.Add((walked.Reading, walked.DuplicateOf));
                 await MoveToAsync(next);
                 _next = await PullAsync();
             }
         }
 
-        private async Task MoveToAsync(SensorGlucose? reading)
+        private async Task MoveToAsync((SensorGlucose Reading, Guid? DuplicateOf, bool Hidden)? next)
         {
-            Current = reading;
-            if (reading is null) return;
+            Current = next;
+            if (next is not { } walked) return;
+
+            var (reading, duplicateOf, isHidden) = walked;
 
             while (_nextHidden is { } hidden && hidden.Reading.Timestamp <= reading.Timestamp)
             {
@@ -659,10 +717,14 @@ internal sealed class AlertReplayService(
                 _nextHidden = await PullHiddenAsync();
             }
             _earlier.RemoveAll(e => reading.Timestamp - e.Reading.Timestamp > ReadingTrend.MaxGap);
-            _advanced.Add((reading, ReadingTrend.Of(reading, _earlier)));
+            // A copy of the reading itself is not the reading before it.
+            var earlier = duplicateOf is { } primary
+                ? _earlier.Where(e => e.Reading.Id != primary && e.DuplicateOf != primary)
+                : _earlier;
+            _advanced.Add(new Walked(reading, ReadingTrend.Of(reading, earlier), duplicateOf, isHidden));
         }
 
-        private async Task<SensorGlucose?> PullAsync()
+        private async Task<(SensorGlucose Reading, Guid? DuplicateOf, bool Hidden)?> PullAsync()
         {
             if (_exhausted) return null;
             if (await _source.MoveNextAsync()) return _source.Current;

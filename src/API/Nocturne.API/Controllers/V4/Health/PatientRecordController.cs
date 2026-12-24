@@ -7,6 +7,7 @@ using Nocturne.API.Extensions;
 using Nocturne.API.Models.Responses;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Devices;
+using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -48,6 +49,7 @@ public class PatientRecordController : ControllerBase
 {
     private readonly IPatientRecordRepository _recordRepo;
     private readonly IPatientDeviceRepository _deviceRepo;
+    private readonly IPrimaryCgm _primaryCgm;
     private readonly IPatientInsulinRepository _insulinRepo;
     private readonly IDeviceService _deviceService;
     private readonly ISensorGlucoseRepository _sensorGlucoseRepo;
@@ -61,6 +63,7 @@ public class PatientRecordController : ControllerBase
     public PatientRecordController(
         IPatientRecordRepository recordRepo,
         IPatientDeviceRepository deviceRepo,
+        IPrimaryCgm primaryCgm,
         IPatientInsulinRepository insulinRepo,
         IDeviceService deviceService,
         ISensorGlucoseRepository sensorGlucoseRepo,
@@ -73,6 +76,7 @@ public class PatientRecordController : ControllerBase
     {
         _recordRepo = recordRepo;
         _deviceRepo = deviceRepo;
+        _primaryCgm = primaryCgm;
         _insulinRepo = insulinRepo;
         _deviceService = deviceService;
         _sensorGlucoseRepo = sensorGlucoseRepo;
@@ -218,11 +222,53 @@ public class PatientRecordController : ControllerBase
     }
 
     /// <summary>
+    /// Get the CGM named the primary, what it is doing now, and the CGMs in use that can be named
+    /// </summary>
+    [HttpGet("devices/primary-cgm")]
+    [RequireScope(Scope.DevicesRead)]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(PrimaryCgmStatus), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PrimaryCgmStatus>> GetPrimaryCgm(CancellationToken cancellationToken = default) =>
+        Ok(await _primaryCgm.GetStatusAsync(cancellationToken));
+
+    /// <summary>
+    /// Name a CGM in use the primary, in place of any other
+    /// </summary>
+    /// <remarks>
+    /// While it sends, alerts and the current glucose on Nocturne's own screens read it, even when another CGM has a newer
+    /// reading. It moves before every other CGM in the priority order, so charts and statistics read it too, past days
+    /// included.
+    /// </remarks>
+    [HttpPut("devices/primary-cgm")]
+    [RequireScope(Scope.DevicesReadWrite)]
+    [RemoteCommand(Invalidates = ["GetDevices", "GetPrimaryCgm"])]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult> SetPrimaryCgm(
+        [FromBody] SetPrimaryCgmRequest request, CancellationToken cancellationToken = default) =>
+        await _primaryCgm.NameAsync(request.PatientDeviceId, WriteOrigin.Live, cancellationToken)
+            ? NoContent()
+            : this.BadRequestProblem("Only a CGM that is in use can be the primary.");
+
+    /// <summary>
+    /// Name no CGM the primary. The priority order stays as it is.
+    /// </summary>
+    [HttpDelete("devices/primary-cgm")]
+    [RequireScope(Scope.DevicesReadWrite)]
+    [RemoteCommand(Invalidates = ["GetPrimaryCgm"])]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<ActionResult> ClearPrimaryCgm(CancellationToken cancellationToken = default)
+    {
+        await _primaryCgm.NameAsync(null, WriteOrigin.Live, cancellationToken);
+        return NoContent();
+    }
+
+    /// <summary>
     /// Create a new patient device
     /// </summary>
     [HttpPost("devices")]
     [RequireScope(Scope.DevicesReadWrite)]
-    [RemoteForm(Invalidates = ["GetDevices", "GetDiscoveredSources"])]
+    [RemoteForm(Invalidates = ["GetDevices", "GetDiscoveredSources", "GetPrimaryCgm"])]
     [ProducesResponseType(typeof(PatientDevice), StatusCodes.Status201Created)]
     public async Task<ActionResult<PatientDevice>> CreateDevice(
         [FromBody] PatientDevice model,
@@ -230,6 +276,7 @@ public class PatientRecordController : ControllerBase
     {
         await ResolveDeviceIdAsync(model, cancellationToken);
         var created = await _deviceRepo.CreateAsync(model, WriteOrigin.Live, cancellationToken);
+        await _primaryCgm.KeepFirstAsync(WriteOrigin.Live, cancellationToken);
         // Back-stamp existing unattributed records this device now explains.
         await _reattribution.ReattributeForDeviceAsync(created, cancellationToken);
         if (created.DeviceCategory == DeviceCategory.CGM)
@@ -244,7 +291,7 @@ public class PatientRecordController : ControllerBase
     /// </summary>
     [HttpPut("devices/{id:guid}")]
     [RequireScope(Scope.DevicesReadWrite)]
-    [RemoteForm(Invalidates = ["GetDevices"])]
+    [RemoteForm(Invalidates = ["GetDevices", "GetPrimaryCgm"])]
     [ProducesResponseType(typeof(PatientDevice), StatusCodes.Status200OK)]
     public async Task<ActionResult<PatientDevice>> UpdateDevice(
         Guid id,
@@ -254,6 +301,8 @@ public class PatientRecordController : ControllerBase
         await ResolveDeviceIdAsync(model, cancellationToken);
         var previous = await _deviceRepo.GetByIdAsync(id, cancellationToken);
         var updated = await _deviceRepo.UpdateAsync(id, model, WriteOrigin.Live, cancellationToken);
+        if (await _primaryCgm.KeepFirstAsync(WriteOrigin.Live, cancellationToken) is { } moved && moved.Id == id)
+            updated = moved;
         if (previous is not null && ChangesWhatItExplains(previous, updated))
         {
             await _reattribution.ReattributeForDeviceAsync(updated, cancellationToken);
@@ -268,7 +317,7 @@ public class PatientRecordController : ControllerBase
     /// </summary>
     [HttpDelete("devices/{id:guid}")]
     [RequireScope(Scope.DevicesReadWrite)]
-    [RemoteCommand(Invalidates = ["GetDevices"])]
+    [RemoteCommand(Invalidates = ["GetDevices", "GetPrimaryCgm"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult> DeleteDevice(Guid id, CancellationToken cancellationToken = default)
     {
@@ -281,11 +330,11 @@ public class PatientRecordController : ControllerBase
     /// <summary>
     /// Reassigns device priority in a single batch. Drag-to-reorder in the UI sends the full ordered
     /// list; each entry's position becomes its <see cref="PatientDevice.Rank"/>. One round trip instead
-    /// of one PUT per device. An imperative command (no HTML form), mirroring the delete/restore surface.
+    /// of one PUT per device. The CGM named the primary stays before every other CGM. An imperative command (no HTML form), mirroring the delete/restore surface.
     /// </summary>
     [HttpPost("devices/reorder")]
     [RequireScope(Scope.DevicesReadWrite)]
-    [RemoteCommand(Invalidates = ["GetDevices"])]
+    [RemoteCommand(Invalidates = ["GetDevices", "GetPrimaryCgm"])]
     [ProducesResponseType(typeof(IEnumerable<PatientDevice>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<IEnumerable<PatientDevice>>> ReorderDevices(
@@ -297,6 +346,8 @@ public class PatientRecordController : ControllerBase
 
         var changed = await _deviceRepo.ReorderAsync(
             ranks.Select(r => (r.Id, r.Rank)).ToList(), WriteOrigin.Live, cancellationToken);
+        if (await _primaryCgm.KeepFirstAsync(WriteOrigin.Live, cancellationToken) is { } moved)
+            changed = [.. changed.Where(d => d.Id != moved.Id), moved];
         return Ok(changed);
     }
 
@@ -424,3 +475,6 @@ public class PatientRecordController : ControllerBase
 /// <param name="Id">The patient device identifier.</param>
 /// <param name="Rank">Its new priority (lower = higher priority).</param>
 public sealed record DeviceRankAssignment(Guid Id, int Rank);
+
+/// <param name="PatientDeviceId">The CGM to name the primary.</param>
+public sealed record SetPrimaryCgmRequest(Guid PatientDeviceId);

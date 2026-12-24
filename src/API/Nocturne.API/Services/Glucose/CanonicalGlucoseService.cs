@@ -22,15 +22,21 @@ internal sealed class CanonicalGlucoseService : ICanonicalGlucoseService
 
     private const int WindowPageSize = 1000;
 
+    /// <summary>How old the primary CGM's newest reading with a value may be while it counts as sending.</summary>
+    internal static readonly TimeSpan PrimarySendsWithin = TimeSpan.FromMinutes(GlucoseConstants.StaleAfterMinutes);
+
     private readonly ISensorGlucoseRepository _sensorGlucoseRepository;
     private readonly DemoReadScope _demoData;
+    private readonly IPrimaryCgm _primaryCgm;
     private readonly TimeProvider _time;
 
     public CanonicalGlucoseService(
         ISensorGlucoseRepository sensorGlucoseRepository,
         DemoReadScope demoData,
+        IPrimaryCgm primaryCgm,
         TimeProvider time)
     {
+        _primaryCgm = primaryCgm ?? throw new ArgumentNullException(nameof(primaryCgm));
         _time = time ?? throw new ArgumentNullException(nameof(time));
         _sensorGlucoseRepository = sensorGlucoseRepository ?? throw new ArgumentNullException(nameof(sensorGlucoseRepository));
         _demoData = demoData ?? throw new ArgumentNullException(nameof(demoData));
@@ -55,6 +61,13 @@ internal sealed class CanonicalGlucoseService : ICanonicalGlucoseService
             limit: 1, offset: 0, descending: true, ct, source, streams);
         return latest.FirstOrDefault();
     }
+
+    /// <inheritdoc />
+    public async Task<SensorGlucose?> GetPrimaryAsync(DateTime now, CancellationToken ct = default) =>
+        await _primaryCgm.InUseAsync(ct) is { } primary
+            ? await _sensorGlucoseRepository.GetLatestUsableOfDeviceAsync(
+                primary, now - PrimarySendsWithin, DeviceClockSkew.LatestCredible(now), Selection.Source, ct)
+            : null;
 
     /// <inheritdoc />
     public async Task<SensorGlucose?> GetLatestAsync(DateTime notAfter, CancellationToken ct = default)

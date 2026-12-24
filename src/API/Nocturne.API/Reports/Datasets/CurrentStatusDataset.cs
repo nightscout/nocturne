@@ -97,7 +97,9 @@ internal sealed class CurrentStatusDataset : ReportDataset<CurrentStatusParamete
     {
         var services = request.Services;
         var now = request.Now ?? services.GetRequiredService<TimeProvider>().GetUtcNow();
-        var latest = await services.GetRequiredService<ICanonicalGlucoseService>().GetLatestTrustedAsync(cancellationToken);
+        var canonical = services.GetRequiredService<ICanonicalGlucoseService>();
+        var latest = await canonical.GetPrimaryAsync(now.UtcDateTime, cancellationToken)
+            ?? await canonical.GetLatestTrustedAsync(cancellationToken);
         var trackers = request.HasScope(Scope.AlertsRead);
         var active = trackers
             ? await services.GetRequiredService<ITrackerRepository>().GetActiveInstancesAsync(cancellationToken)
@@ -108,7 +110,7 @@ internal sealed class CurrentStatusDataset : ReportDataset<CurrentStatusParamete
             : null;
         var trend = latest is null
             ? default
-            : await ReadingTrend.ForAsync(latest, services.GetRequiredService<ICanonicalGlucoseService>(), cancellationToken);
+            : await ReadingTrend.ForAsync(latest, canonical, cancellationToken);
         var row = RowOf(latest, trend.Rate, active, onBoard, now, request.ReadLog);
         if (request.HasScope(Scope.FoodRead))
         {

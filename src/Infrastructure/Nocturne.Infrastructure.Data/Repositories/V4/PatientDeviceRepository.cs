@@ -236,6 +236,76 @@ public class PatientDeviceRepository : IPatientDeviceRepository
     }
 
     /// <inheritdoc />
+    public async Task<NamedPrimaryCgm?> GetNamedPrimaryAsync(CancellationToken ct = default)
+    {
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        var entity = await ctx.PatientDevices.IncludingDeleted().AsNoTracking()
+            .Where(e => e.IsPrimary)
+            .OrderBy(e => e.Id)
+            .FirstOrDefaultAsync(ct);
+        return entity is null
+            ? null
+            : new NamedPrimaryCgm(PatientDeviceMapper.ToDomainModel(entity), entity.DeletedAt is not null);
+    }
+
+    /// <inheritdoc />
+    public async Task NamePrimaryAsync(Guid? id, WriteOrigin origin, CancellationToken ct = default)
+    {
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        await ctx.ExecuteInTransactionAsync(async token =>
+        {
+            var devices = await LockedForPrimaryAsync(ctx, token);
+            if (id is not null && !devices.Any(e => e.Id == id && e.DeletedAt is null))
+                throw new KeyNotFoundException($"PatientDevice {id} not found");
+
+            foreach (var device in devices)
+                device.IsPrimary = device.Id == id;
+            await SaveFirstAsync(ctx, devices, id, token);
+        }, ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<PatientDevice?> MoveFirstAsync(Guid id, WriteOrigin origin, CancellationToken ct = default)
+    {
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        return await ctx.ExecuteInTransactionAsync(async token =>
+        {
+            var moved = await SaveFirstAsync(ctx, await LockedForPrimaryAsync(ctx, token), id, token);
+            return moved is null ? null : PatientDeviceMapper.ToDomainModel(moved);
+        }, ct: ct);
+    }
+
+    private const int PrimaryLockClass = 0x5043_474D;
+
+    /// <summary>
+    /// Every device of the tenant, deleted ones included, under a lock that keeps two requests from each naming a
+    /// primary the other does not see.
+    /// </summary>
+    private static async Task<List<PatientDeviceEntity>> LockedForPrimaryAsync(NocturneDbContext ctx, CancellationToken ct)
+    {
+        ctx.ChangeTracker.Clear();
+        await ctx.LockForTransactionAsync(PrimaryLockClass, ctx.TenantId, ct);
+        return await ctx.PatientDevices.IncludingDeleted().ToListAsync(ct);
+    }
+
+    /// <summary>Saves <paramref name="devices"/> with <paramref name="first"/> ranked before every other CGM.</summary>
+    /// <returns>The device whose rank changed, or null.</returns>
+    private static async Task<PatientDeviceEntity?> SaveFirstAsync(
+        NocturneDbContext ctx, List<PatientDeviceEntity> devices, Guid? first, CancellationToken ct)
+    {
+        var leader = devices.Where(e => IsCgm(e.DeviceCategory)).AsQueryable().InPriorityOrder(EntityPriorityKeys).FirstOrDefault();
+        var moved = leader?.Id == first ? null : devices.FirstOrDefault(e => e.Id == first);
+        if (moved is not null)
+            moved.Rank = devices.Min(e => e.Rank) - 1 ?? 0;
+
+        await ctx.SaveChangesAsync(ct);
+        if (moved is not null)
+            // Stryker disable once Statement,Boolean : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
+            await GlucoseStreamFlags.RequestHistoryAsync(ctx, stamp: true, ct);
+        return moved;
+    }
+
+    /// <inheritdoc />
     public async Task<PatientDevice> RestoreAsync(Guid id, WriteOrigin origin, CancellationToken ct = default)
     {
         await using var ctx = await _contextFactory.CreateAsync(ct);

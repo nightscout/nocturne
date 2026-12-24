@@ -9,6 +9,7 @@ using Nocturne.API.Controllers.V4.Health;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Devices;
+using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -32,6 +33,7 @@ public class PatientRecordControllerTests
     private readonly Mock<ISensorSessionInferenceRunner> _sessionInference = new();
     private readonly Mock<ISensorSessionInferenceService> _inference = new();
     private readonly Mock<ITenantCache> _tenantCache = new();
+    private readonly Mock<IPrimaryCgm> _primaryCgm = new();
     private readonly Mock<IDeviceTrackerProvisioner> _trackerProvisioner = new();
     private readonly PatientRecordController _controller;
 
@@ -50,6 +52,7 @@ public class PatientRecordControllerTests
         _controller = new PatientRecordController(
             _recordRepo.Object,
             _deviceRepo.Object,
+            _primaryCgm.Object,
             _insulinRepo.Object,
             _deviceService.Object,
             _sensorGlucoseRepo.Object,
