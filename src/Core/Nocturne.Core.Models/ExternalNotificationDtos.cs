@@ -26,11 +26,11 @@ public class ExternalNotificationRequest
     [Required]
     public string Key { get; set; } = string.Empty;
 
-    /// <summary>The heading, at most 120 characters in each language.</summary>
+    /// <summary>The heading, at most 120 characters in each language: a string, or an object with a string for each language code.</summary>
     [Required]
     public LocalizedText Title { get; set; } = string.Empty;
 
-    /// <summary>The text under the heading, at most 500 characters in each language.</summary>
+    /// <summary>The text under the heading, at most 500 characters in each language: a string, or an object with a string for each language code.</summary>
     [Required]
     public LocalizedText Body { get; set; } = string.Empty;
 
@@ -53,7 +53,7 @@ public class ExternalNotificationRequest
 /// <summary>The link an external notice offers.</summary>
 public class ExternalNotificationLink
 {
-    /// <summary>The button text, at most 40 characters in each language.</summary>
+    /// <summary>The button text, at most 40 characters in each language: a string, or an object with a string for each language code.</summary>
     [Required]
     public LocalizedText Label { get; set; } = string.Empty;
 
