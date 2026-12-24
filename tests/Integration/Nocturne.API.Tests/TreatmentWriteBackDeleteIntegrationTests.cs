@@ -60,10 +60,16 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
 
     private Task<T> WithWriteBackAsync<T>(
         HttpMessageHandler upstream, Func<ITreatmentService, Task<T>> act, bool writeBackEnabled = true) =>
-        WithWriteBackAsync(upstream, (service, _) => act(service), writeBackEnabled);
+        WithWriteBackAsync(upstream, (ITreatmentService service, IServiceProvider _) => act(service), writeBackEnabled);
+
+    private Task<T> WithWriteBackAsync<T>(
+        HttpMessageHandler upstream, Func<ITreatmentService, IServiceProvider, Task<T>> act, bool writeBackEnabled = true) =>
+        WithWriteBackAsync(upstream, (NightscoutTreatmentWriteBackSink sink, IServiceProvider services) => act(
+            ActivatorUtilities.CreateInstance<TreatmentService>(services, (IDataEventSink<Treatment>)sink, (ITreatmentUpstreamDeletion)sink),
+            services), writeBackEnabled);
 
     private async Task<T> WithWriteBackAsync<T>(
-        HttpMessageHandler upstream, Func<ITreatmentService, IServiceProvider, Task<T>> act, bool writeBackEnabled = true)
+        HttpMessageHandler upstream, Func<NightscoutTreatmentWriteBackSink, IServiceProvider, Task<T>> act, bool writeBackEnabled = true)
     {
         await using var scope = OpenTenantScope();
 
@@ -83,10 +89,7 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
             scope.ServiceProvider.GetRequiredService<IWriteBackSentRecords>(),
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 
-        return await act(
-            ActivatorUtilities.CreateInstance<TreatmentService>(
-                scope.ServiceProvider, (IDataEventSink<Treatment>)sink, (ITreatmentUpstreamDeletion)sink),
-            scope.ServiceProvider);
+        return await act(sink, scope.ServiceProvider);
     }
 
     private Task CreateAsync(HttpMessageHandler upstream, Treatment treatment, bool writeBackEnabled = true) =>
@@ -160,7 +163,7 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
 
     /// <summary>A request of a credential that names no person, which is not the system's.</summary>
     private Task<bool> DeleteAsACallerAsync(HttpMessageHandler upstream, string id) =>
-        WithWriteBackAsync(upstream, (service, services) =>
+        WithWriteBackAsync(upstream, (ITreatmentService service, IServiceProvider services) =>
         {
             var audit = (AuditContext)services.GetRequiredService<IAuditContext>();
             (audit.IsSystem, audit.AuthType) = (false, "ApiSecret");
@@ -254,28 +257,34 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
     }
 
     /// <summary>
-    /// The edit sent the meal as one document under its bolus's id. The carbs hold another id, so nothing is served
-    /// under that one once the bolus is deleted, but removing the document would remove them.
+    /// The meal goes as one document under its bolus's id, and the carbs hold another. Once the bolus is deleted the carbs
+    /// go under theirs, so the document of the meal would count them twice.
     /// </summary>
-    [Fact]
-    public async Task AMealWhoseBolusIsDeletedDuringItsSend_KeepsItsCopyUpstream_WithTheCarbsStillStored()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AMealWhoseBolusIsDeletedDuringItsSend_LeavesItsCarbsOnceUpstream(bool onceUpstreamHoldsIt)
     {
         var slot = UniqueSlot();
         var (bolusId, carbsId) = (MongoObjectId.NewObjectId(), MongoObjectId.NewObjectId());
         var bolus = await StoreMealAsync(slot, bolusId, carbsId);
         var upstream = Upstream(slot);
-        var meal = Bolus(bolusId, slot);
-        (meal.EventType, meal.Insulin, meal.Carbs) = ("Meal Bolus", 2.5, 30);
+        await using var scope = OpenTenantScope();
+        var stored = await scope.ServiceProvider.GetRequiredService<IBolusRepository>().GetByIdAsync(bolus);
 
         await WithWriteBackAsync(
-            new DuringTheFirstWrite(upstream, onceUpstreamHoldsIt: false, () => DeleteBolusAsACallerAsync(bolus)),
-            s => s.UpdateTreatmentAsync(bolusId, meal));
+            new DuringTheFirstWrite(upstream, onceUpstreamHoldsIt, () => DeleteBolusAsACallerAsync(bolus)),
+            async (NightscoutTreatmentWriteBackSink sink, IServiceProvider services) =>
+            {
+                var changes = ActivatorUtilities.CreateInstance<V4TreatmentChanges>(services);
+                changes.Begin();
+                changes.Regrouped(stored!, null);
+                await ActivatorUtilities.CreateInstance<V4TreatmentWrites>(services, (ITreatmentUpstream)sink).SendAsync(changes);
+                return true;
+            });
 
-        (await LiveInsulinAsync(bolusId)).Should().BeEmpty();
-        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
-            (await db.CarbIntakes.CountAsync(c => c.LegacyId == carbsId)).Should().Be(1);
-        Deletes(upstream).Should().Be(0);
-        Identifiers(upstream).Should().BeEquivalentTo([bolusId, AnotherClient]);
+        Identifiers(upstream).Should().BeEquivalentTo([carbsId, AnotherClient]);
+        upstream.Documents.Select(d => d.Document).Single(d => (string?)d["identifier"] == carbsId)["carbs"]!.GetValue<double>().Should().Be(30);
     }
 
     /// <summary>A document sent with <c>isValid: false</c> is deleted by the system, whose deletes stay here.</summary>
@@ -517,7 +526,7 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         var pulled = JsonSerializer.Deserialize<Treatment>(served.ToJsonString(), UpstreamIdentityJson.ReadOptions)!;
         pulled.UpstreamIdentifier = (string?)served["identifier"];
         pulled.DataSource = DataSources.NightscoutConnector;
-        return WithWriteBackAsync(upstream, (service, services) =>
+        return WithWriteBackAsync(upstream, (ITreatmentService service, IServiceProvider services) =>
             ConnectorStoreFailures<ITreatmentPublisher>.Over(ActivatorUtilities.CreateInstance<TreatmentPublisher>(services, service))
                 .PublishTreatmentsAsync([pulled], DataSources.NightscoutConnector, WriteOrigin.Live));
     }

@@ -35,8 +35,8 @@ namespace Nocturne.API.Services.Treatments;
 /// upstream, because someone changed it, it stays in its document.
 /// </para>
 /// <para>
-/// A write of <see cref="TreatmentService"/> does not wait for the gate. What one changes during the send is sent again,
-/// and the documents of what it deleted are removed (<see cref="OverlappingWrites"/>).
+/// A write of <see cref="TreatmentService"/> does not wait for the gate. What another write changes during the send
+/// (<see cref="OverlappingWrites"/>) is sent again, and a record a person deleted then goes as one the action deleted.
 /// </para>
 /// </remarks>
 internal sealed class V4TreatmentWrites(
@@ -87,21 +87,22 @@ internal sealed class V4TreatmentWrites(
     private async Task SendSettledAsync(ITreatmentUpstream to, V4TreatmentChanges changes, CancellationToken ct)
     {
         var since = overlapping?.Begin() ?? 0;
-        var sent = await SendKeptAsync(to, changes, ct);
-        while (overlapping?.TakeMoved([.. sent.SelectMany(document => document.Rows).Select(row => row.Id)], ref since) is { Count: > 0 })
+        var sent = new Dictionary<Guid, Row>();
+        IReadOnlyCollection<Guid> moved = [];
+        do
         {
-            // What was created is there now.
-            changes.Created.Clear();
-            var again = await SendKeptAsync(to, changes, ct);
-            var gone = sent.Where(document => again.All(other => other.Key != document.Key)).ToList();
-            foreach (var document in gone)
+            foreach (var id in moved)
             {
-                if (await sentRecords.GetDeletedSentKeysAsync([.. document.Rows.Select(row => row.Id)], ct) is { Count: > 0 } keys)
-                    await to.DeleteUpstreamAsync(document.Treatment, keys, ct);
+                if ((await sentRecords.GetDeletedSentKeysAsync([id], ct)).Count > 0)
+                    changes.Deleted[id] = sent[id];
             }
 
-            sent = [.. again, .. gone];
-        }
+            foreach (var row in (await SendKeptAsync(to, changes, ct)).SelectMany(document => document.Rows))
+                sent[row.Id] = row;
+            // What was created is there now.
+            changes.Created.Clear();
+            moved = overlapping?.TakeMoved(sent.Keys, ref since) ?? [];
+        } while (moved.Count > 0);
     }
 
     /// <returns>The documents sent.</returns>
