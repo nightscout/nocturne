@@ -202,15 +202,7 @@ public class CareLinkConnectorService
             if (response.IsSuccessStatusCode)
                 return await DeserializeResponseAsync<CareLinkUserInfo>(response, cancellationToken);
         }
-        catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
-        {
-            _logger.LogWarning(ex, "[{ConnectorSource}] Failed to fetch user info", ConnectorSource);
-        }
-        catch (JsonException ex)
-        {
-            _logger.LogWarning(ex, "[{ConnectorSource}] Failed to fetch user info", ConnectorSource);
-        }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken) && !ConnectorFaults.IsFinalRefusal(ex))
         {
             _logger.LogWarning(ex, "[{ConnectorSource}] Failed to fetch user info", ConnectorSource);
         }
@@ -230,31 +222,9 @@ public class CareLinkConnectorService
         SyncResult result,
         CancellationToken cancellationToken)
     {
-        CareLinkData? data;
-        try
-        {
-            data = isCarePartner
-                ? await FetchAsCarePartnerAsync(config, cancellationToken)
-                : await FetchAsPatientAsync(config, userInfo, cancellationToken);
-        }
-        catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
-        {
-            _logger.LogError(ex, "[{ConnectorSource}] Failed to fetch CareLink data", ConnectorSource);
-            RecordError(result, ex, $"Data fetch failed: {ex.Message}");
-            return null;
-        }
-        catch (JsonException ex)
-        {
-            _logger.LogError(ex, "[{ConnectorSource}] Failed to fetch CareLink data", ConnectorSource);
-            RecordError(result, ex, $"Data fetch failed: {ex.Message}");
-            return null;
-        }
-        catch (InvalidOperationException ex)
-        {
-            _logger.LogError(ex, "[{ConnectorSource}] Failed to fetch CareLink data", ConnectorSource);
-            RecordError(result, ex, $"Data fetch failed: {ex.Message}");
-            return null;
-        }
+        var data = isCarePartner
+            ? await FetchAsCarePartnerAsync(config, cancellationToken)
+            : await FetchAsPatientAsync(config, userInfo, cancellationToken);
 
         if (data == null)
         {
@@ -637,19 +607,11 @@ public class CareLinkConnectorService
 
             NoteEndpointFailure(ConnectorFaults.ReasonOf(monitorResponse.StatusCode));
         }
-        catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
+        catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
         {
             _logger.LogDebug(ex, "[{ConnectorSource}] Monitor endpoint unavailable", ConnectorSource);
-            NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
-        }
-        catch (JsonException ex)
-        {
-            _logger.LogDebug(ex, "[{ConnectorSource}] Monitor endpoint unavailable", ConnectorSource);
-        }
-        catch (InvalidOperationException ex)
-        {
-            _logger.LogDebug(ex, "[{ConnectorSource}] Monitor endpoint unavailable", ConnectorSource);
-            NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
+            if (ex is not JsonException)
+                NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
         }
 
         return null;
@@ -715,19 +677,7 @@ public class CareLinkConnectorService
 
             return await DeserializeResponseAsync<CareLinkData>(response, ct);
         }
-        catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
-        {
-            _logger.LogDebug(ex, "[{ConnectorSource}] BLE endpoint fetch failed", ConnectorSource);
-            NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
-            return null;
-        }
-        catch (JsonException ex)
-        {
-            _logger.LogDebug(ex, "[{ConnectorSource}] BLE endpoint fetch failed", ConnectorSource);
-            NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
-            return null;
-        }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
         {
             _logger.LogDebug(ex, "[{ConnectorSource}] BLE endpoint fetch failed", ConnectorSource);
             NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
@@ -755,19 +705,7 @@ public class CareLinkConnectorService
 
             return await DeserializeResponseAsync<CareLinkData>(response, ct);
         }
-        catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
-        {
-            _logger.LogWarning(ex, "[{ConnectorSource}] Connect endpoint failed", ConnectorSource);
-            NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
-            return null;
-        }
-        catch (JsonException ex)
-        {
-            _logger.LogWarning(ex, "[{ConnectorSource}] Connect endpoint failed", ConnectorSource);
-            NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
-            return null;
-        }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
         {
             _logger.LogWarning(ex, "[{ConnectorSource}] Connect endpoint failed", ConnectorSource);
             NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
@@ -808,17 +746,7 @@ public class CareLinkConnectorService
 
                 NoteEndpointFailure(ConnectorFaults.ReasonOf(response.StatusCode));
             }
-            catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
-            {
-                _logger.LogDebug(ex, "[{ConnectorSource}] Versioned endpoint {Version} failed", ConnectorSource, version);
-                NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
-            }
-            catch (JsonException ex)
-            {
-                _logger.LogDebug(ex, "[{ConnectorSource}] Versioned endpoint {Version} failed", ConnectorSource, version);
-                NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
-            }
-            catch (InvalidOperationException ex)
+            catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
             {
                 _logger.LogDebug(ex, "[{ConnectorSource}] Versioned endpoint {Version} failed", ConnectorSource, version);
                 NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
@@ -869,19 +797,7 @@ public class CareLinkConnectorService
                 string.Join(", ", patients.Select(p => p.Username)));
             return null;
         }
-        catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
-        {
-            _logger.LogWarning(ex, "[{ConnectorSource}] Error resolving patient ID", ConnectorSource);
-            NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
-            return null;
-        }
-        catch (JsonException ex)
-        {
-            _logger.LogWarning(ex, "[{ConnectorSource}] Error resolving patient ID", ConnectorSource);
-            NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
-            return null;
-        }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
         {
             _logger.LogWarning(ex, "[{ConnectorSource}] Error resolving patient ID", ConnectorSource);
             NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
