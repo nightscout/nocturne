@@ -116,6 +116,18 @@ public class MealMatchingService : IMealMatchingService
             ct);
     }
 
+    public async Task WithdrawSuggestionsAsync(
+        string userId, IReadOnlyCollection<Guid> foodEntryIds, CancellationToken ct = default)
+    {
+        var withdrawn = foodEntryIds.Select(id => id.ToString()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var type = InAppNotificationType.MealMatchingSuggestedMatch.ToWireString();
+        foreach (var suggestion in await _notificationRepository.GetActiveAsync(userId, ct))
+        {
+            if (suggestion.Type == type && suggestion.SourceId is { } entryId && withdrawn.Contains(entryId))
+                await WithdrawSuggestionAsync(userId, Guid.Parse(entryId), ct);
+        }
+    }
+
     public async Task<IReadOnlyList<SuggestedMealMatchResult>> GetSuggestionsAsync(
         MyFitnessPalMatchingSettings settings,
         DateTimeOffset from,

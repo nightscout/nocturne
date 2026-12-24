@@ -247,15 +247,15 @@ public sealed class GoogleHealthNutritionWriter(
     {
         using var system = SystemAuditScope.Push(auditContext);
         await RemoveCarbIntakesAsync(releaseEntries: false, ct);
-        await entries.PurgeSourceAsync(Source, keepOut: false, ct);
+        await entryService.PurgeSourceAsync(await SubjectAsync(ct), Source, keepOut: false, ct);
     }
 
     /// <summary>
     /// Erases every entry, for a person's delete of the connector's data. Keeping them out leaves a
     /// block per entry; the carb intakes go with the source purge of the record tables.
     /// </summary>
-    public Task<int> DeleteAsync(bool allowReimport, CancellationToken ct) =>
-        entries.PurgeSourceAsync(Source, keepOut: !allowReimport, ct);
+    public async Task<int> DeleteAsync(bool allowReimport, CancellationToken ct) =>
+        await entryService.PurgeSourceAsync(await SubjectAsync(ct), Source, keepOut: !allowReimport, ct);
 
     public Task<ConnectorFoodEntryStats?> DescribeAsync(DateTime? since, DateTime last24Hours, CancellationToken ct) =>
         entries.DescribeSourceAsync(Source, since, last24Hours, ct);

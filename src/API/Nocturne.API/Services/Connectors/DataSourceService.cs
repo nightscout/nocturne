@@ -889,8 +889,16 @@ public class DataSourceService : IDataSourceService
         CancellationToken cancellationToken
     )
     {
+        var owed = allowReimport
+            ? await _configurations.GetResumeStateAsync(metadata.ConnectorName, cancellationToken)
+            : null;
         await _configurations.ClearStateAsync(
             metadata.ConnectorName, PurgeClears(metadata, allowReimport), cancellationToken);
+        if (owed?.TryGetValue(ConnectorReimport.FromStamp, out var reimportFrom) == true)
+            await _configurations.SetResumeStateAsync(
+                metadata.ConnectorName,
+                new Dictionary<string, DateTime?> { [ConnectorReimport.FromStamp] = reimportFrom },
+                cancellationToken);
 
         var deletedCounts = await DeleteAllAsync(RecordSelector.ForSource(metadata.DataSourceId), allowReimport, cancellationToken);
         foreach (var purge in PurgesOf(metadata))

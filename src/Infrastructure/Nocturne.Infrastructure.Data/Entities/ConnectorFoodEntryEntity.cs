@@ -129,7 +129,9 @@ public class ConnectorFoodEntryEntity : ITenantScoped, ISystemTimestamped
 
     /// <summary>
     /// The carb intake this entry was matched to. Set only while <see cref="Status"/> is
-    /// <see cref="ConnectorFoodEntryStatus.Matched"/>, and null on a row matched before it was recorded.
+    /// <see cref="ConnectorFoodEntryStatus.Matched"/>, or <see cref="ConnectorFoodEntryStatus.Deleted"/> on the row a
+    /// purge left of a matched entry (<see cref="Repositories.ConnectorFoodEntryRepository.PurgeSourceAsync"/>), and
+    /// null on a row matched before it was recorded.
     /// </summary>
     [Column("matched_carb_intake_id")]
     public Guid? MatchedCarbIntakeId { get; set; }

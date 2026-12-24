@@ -66,4 +66,13 @@ public interface IConnectorFoodEntryService
         IEnumerable<string> presentExternalEntryIds,
         CancellationToken cancellationToken = default
     );
+
+    /// <summary>
+    /// Erases the entries of <paramref name="connectorSource"/>
+    /// (<see cref="IConnectorFoodEntryRepository.PurgeSourceAsync"/>) and withdraws the match suggestions
+    /// <paramref name="userId"/> has for them.
+    /// </summary>
+    /// <returns>How many entries were erased.</returns>
+    Task<int> PurgeSourceAsync(
+        string? userId, string connectorSource, bool keepOut, CancellationToken cancellationToken = default);
 }

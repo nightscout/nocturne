@@ -130,18 +130,35 @@ public interface IConnectorFoodEntryRepository
 
     /// <summary>
     /// Counts the entries of <paramref name="connectorSource"/> that are not withdrawn, consumed from
-    /// <paramref name="since"/> on or all of them when it is null. Null when there are none.
+    /// <paramref name="since"/> on or all of them when it is null. Null when there are none. A diary holds meals
+    /// planned for later, which are in the count alone: one is neither from the last 24 hours nor the latest.
     /// </summary>
     Task<ConnectorFoodEntryStats?> DescribeSourceAsync(
         string connectorSource, DateTime? since, DateTime last24Hours, CancellationToken ct = default);
 
     /// <summary>
+    /// How far back a read of <paramref name="connectorSource"/> has to go to bring back everything a purge that
+    /// lets its entries come back releases: the oldest entry it still has, or <see cref="DateTimeOffset.UnixEpoch"/>
+    /// when an earlier purge left blocks, which do not say when their entry was eaten. Null when there is nothing.
+    /// </summary>
+    Task<DateTimeOffset?> ReimportStartAsync(string connectorSource, CancellationToken ct = default);
+
+    /// <summary>
     /// Erases every entry of <paramref name="connectorSource"/>. With <paramref name="keepOut"/> each
     /// leaves a block that stops a resync re-creating it; without, the source's blocks are released too.
-    /// Returns the number erased.
     /// </summary>
-    Task<int> PurgeSourceAsync(string connectorSource, bool keepOut, CancellationToken ct = default);
+    /// <remarks>
+    /// The food line of a matched entry stays, since the person's meal has it. When the meal is still there, the entry
+    /// leaves a withdrawn row with no data but its ids, which names the carb intake. <see cref="UpsertAsync"/> matches
+    /// the entry to it again when the source reports the entry as it was, so the person is not asked for it twice.
+    /// </remarks>
+    Task<ConnectorFoodEntryPurge> PurgeSourceAsync(string connectorSource, bool keepOut, CancellationToken ct = default);
 }
+
+/// <summary>What a purge of a source's entries erased.</summary>
+/// <param name="Count">How many entries, without those already withdrawn.</param>
+/// <param name="Pending">The entries that waited for a match, which can have a suggestion.</param>
+public sealed record ConnectorFoodEntryPurge(int Count, IReadOnlyList<Guid> Pending);
 
 /// <summary>What a re-correction needs to know of an entry already stored.</summary>
 /// <param name="MealName">Its meal name, empty when it has none.</param>
