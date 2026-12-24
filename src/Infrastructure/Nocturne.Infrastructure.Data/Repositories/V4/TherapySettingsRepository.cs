@@ -438,17 +438,39 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
     }
 
     /// <inheritdoc />
-    public async Task SetDefaultAsync(Guid? id, CancellationToken ct = default)
+    /// <remarks>
+    /// The rows are locked before they are read: a delete that holds one of them commits first, and the read then
+    /// leaves the deleted row out.
+    /// </remarks>
+    public async Task<bool> SetDefaultAsync(Guid? id, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var affected = await ctx
-            .TherapySettings
-            .Where(e => e.IsDefault || (id != null && e.Id == id))
-            .ToListAsync(ct);
-        foreach (var entity in affected)
-            entity.IsDefault = entity.Id == id;
-        await ctx.SaveChangesAsync(ct);
-        await ReportWrittenAsync();
+        var set = await ctx.ExecuteInTransactionAsync(
+            async token =>
+            {
+                await ctx.LockProfileWritesAsync(token);
+                if (ctx.Database.IsNpgsql())
+                    await ctx.Database.ExecuteSqlAsync(
+                        $"""
+                        SELECT 1 FROM therapy_settings
+                         WHERE tenant_id = {ctx.TenantId} AND deleted_at IS NULL AND (is_default OR id = {id})
+                         FOR UPDATE
+                        """, token);
+                var affected = await ctx
+                    .TherapySettings
+                    .Where(e => e.IsDefault || (id != null && e.Id == id))
+                    .ToListAsync(token);
+                if (id is not null && affected.All(e => e.Id != id))
+                    return false;
+                foreach (var entity in affected)
+                    entity.IsDefault = entity.Id == id;
+                await ctx.SaveChangesAsync(token);
+                return true;
+            },
+            ct: ct);
+        if (set)
+            await ReportWrittenAsync();
+        return set;
     }
 
     /// <inheritdoc />

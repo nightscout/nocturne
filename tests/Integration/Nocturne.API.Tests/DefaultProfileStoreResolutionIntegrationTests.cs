@@ -16,6 +16,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Cache.Abstractions;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -379,6 +380,32 @@ public class DefaultProfileStoreResolutionIntegrationTests : ApiIntegrationTestB
         result.Refusal.Should().Be(ProfileDeletionRefusal.DefaultProfile);
         checks.Should().Be(2);
         ShouldBe(await ResolveAtAsync(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), Night, "Night");
+    }
+
+    [Fact]
+    public async Task AProfileMadeTheDefaultWhileItsDeleteCommits_IsNotFound_AndTheDefaultStays()
+    {
+        var client = await SeedAsync(Document(
+            "5f8d0c1e8a7b4c3d9e5f1899", "Day", Now.AddDays(-2), new() { ["Day"] = Day, ["Night"] = Night }));
+
+        await using var conn = await OpenPostgresAsync();
+        await using var watch = await OpenPostgresAsync();
+        await using var delete = await conn.BeginTransactionAsync();
+        (await conn.ExecuteAsync("UPDATE therapy_settings SET deleted_at = now() WHERE profile_name = 'Night'")).Should().Be(1);
+        var choice = client.PostAsync("/api/v4/profile/set-default/Night", null);
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (await watch.ScalarAsync<long>(
+                   "SELECT count(*) FROM pg_locks WHERE locktype = 'transactionid' AND NOT granted") == 0)
+        {
+            DateTime.UtcNow.Should().BeBefore(deadline, "the choice should wait for the deleted row");
+            await Task.Delay(50);
+        }
+        await delete.CommitAsync();
+
+        (await choice).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        ShouldBe(await ResolveAtAsync(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), Day, "Day");
+        (await conn.ScalarAsync<long>(
+            "SELECT count(*) FROM therapy_settings WHERE is_default AND profile_name = 'Day'")).Should().Be(1);
     }
 
     [Fact]

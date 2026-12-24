@@ -6,10 +6,12 @@ namespace Nocturne.Core.Contracts.Profiles;
 /// <param name="Refusal">Why nothing was deleted, or <see cref="ProfileDeletionRefusal.None"/>.</param>
 /// <param name="DeletedRecords">Rows soft-deleted across the five profile-scoped tables.</param>
 /// <param name="DefaultFrom">See <see cref="ProfileStanding.DefaultFrom"/>.</param>
+/// <param name="DefaultUntil">See <see cref="ProfileStanding.DefaultUntil"/>.</param>
 public readonly record struct ProfileDeletionResult(
     ProfileDeletionRefusal Refusal,
     int DeletedRecords,
-    DateTime? DefaultFrom = null
+    DateTime? DefaultFrom = null,
+    DateTime? DefaultUntil = null
 )
 {
     /// <summary>True when the delete ran.</summary>
