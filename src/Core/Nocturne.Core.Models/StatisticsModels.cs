@@ -854,9 +854,9 @@ public class PeriodStatistics
     public int? TreatmentCount { get; set; }
 
     /// <summary>
-    /// What the caller's access left out of this period. A part that is absent or 0 and not listed
-    /// here was looked for and not found. It is decided by the caller's access and by the records
-    /// the caller may read, so it does not tell whether a part that is not shared holds data.
+    /// What the caller's access left out of this period. Only the access decides it, so it does not tell
+    /// whether a part that is not shared holds data. The insulin and carb figures can be absent without
+    /// being listed here, when the period has too few readings (<see cref="HasSufficientData"/>).
     /// </summary>
     public List<StatisticsPart> WithheldParts { get; set; } = [];
 }
@@ -870,13 +870,6 @@ public enum StatisticsPart
 
     /// <summary>The insulin and carbs, and the count of treatments.</summary>
     Treatments,
-
-    /// <summary>
-    /// The basal schedule, for time a pump reported nothing. The basal figures and the totals that
-    /// include basal, such as <see cref="InsulinDeliveryStatistics.Tdd"/>, are then lower than what
-    /// was delivered.
-    /// </summary>
-    Basal,
 
     /// <summary><see cref="DataQuality.SensorWarmups"/>.</summary>
     SensorWarmups,

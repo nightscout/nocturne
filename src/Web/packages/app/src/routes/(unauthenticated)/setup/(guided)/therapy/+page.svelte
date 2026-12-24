@@ -48,8 +48,11 @@
 
   async function reread() {
     rereading = true;
+    error = undefined;
     try {
       await Promise.all([reviewQuery.refresh(), actionTimeQuery.refresh()]);
+    } catch (err) {
+      error = describeSubmitError(err, "We could not read the settings again.");
     } finally {
       rereading = false;
     }
@@ -64,8 +67,8 @@
       await backToHub();
     } catch (err) {
       if (errorStatus(err) === 409) {
-        await reread();
         changed = true;
+        await reread();
       } else error = describeSubmitError(err, "We could not save that.");
     } finally {
       confirming = false;
@@ -97,8 +100,7 @@
     <Alert.Description>
       <p>
         There are therapy profiles in Nocturne, but Nocturne cannot find the settings of the one
-        that its calculations use. There are no values to check here. Read the settings again, or
-        choose a default profile on the profile page.
+        that its calculations use. There are no values to check here. Read the settings again.
       </p>
       <div class="flex flex-wrap items-center gap-3">
         <Button variant="outline" size="sm" disabled={rereading} onclick={reread}>

@@ -428,21 +428,14 @@ describe("stat widgets", () => {
         expect(page.getByText(REFUSED).elements()).toHaveLength(0);
       }
     );
+  });
 
-    it("Total daily dose shows no total or basal when a part of the basal is left out", async () => {
-      await render(TddWidget);
-      statistics.resolve({
-        lastDay: { ...stats.lastDay, withheldParts: [StatisticsPart.Basal] },
-      });
+  it("Total daily dose does not say there is no data when insulin was given with few readings", async () => {
+    await render(TddWidget);
+    statistics.resolve({ lastDay: { hasSufficientData: false, treatmentCount: 4 } });
 
-      await expect
-        .element(page.getByText(`${REFUSED}: Total, Basal`, { exact: true }))
-        .toBeVisible();
-      await expect.element(page.getByText("18.0 U", { exact: true })).toBeVisible();
-      await expect.element(page.getByText("--- U", { exact: true })).toBeVisible();
-      expect(page.getByText("40.0", { exact: true }).elements()).toHaveLength(0);
-      expect(page.getByText("22.0 U", { exact: true }).elements()).toHaveLength(0);
-    });
+    await expect.element(page.getByText(/too few glucose readings/)).toBeVisible();
+    expect(page.getByText(/No data/).elements()).toHaveLength(0);
   });
 
   it("Time in range shows 0% when there are readings and none is in range", async () => {

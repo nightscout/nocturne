@@ -404,24 +404,6 @@ describe("settings/profile delete", () => {
     await vi.waitFor(() => expect(madeDefault).toEqual(["Day"]));
   });
 
-  it("says that a profile switch uses the profile and what to do", async () => {
-    therapySettings = [
-      therapy({ profileName: "Day", isDefault: true }),
-      therapy({ profileName: "Night" }),
-    ];
-    standingOverrides = {
-      Night: { deleteRefusal: ProfileDeletionRefusal.NamedByProfileSwitch },
-    };
-    select("Night");
-
-    await render(ProfilePage, {});
-
-    await expect.element(deleteButton()).toBeDisabled();
-    await expect
-      .element(page.getByText(/Switch to another profile or end the switch first/))
-      .toBeVisible();
-  });
-
   it("does not offer a delete when the server says nothing of the profile", async () => {
     therapySettings = [
       therapy({ profileName: "Day", isDefault: true }),

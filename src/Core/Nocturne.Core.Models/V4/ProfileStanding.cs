@@ -26,9 +26,6 @@ public enum ProfileDeletionRefusal
     /// chooses another default first, which also moves that one.
     /// </summary>
     DefaultLater,
-
-    /// <summary>A profile switch that is running or planned names it.</summary>
-    NamedByProfileSwitch,
 }
 
 /// <summary>What can be done with a stored profile now.</summary>

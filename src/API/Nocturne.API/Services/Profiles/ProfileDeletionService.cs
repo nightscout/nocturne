@@ -1,6 +1,5 @@
 using System.Data;
 using Nocturne.API.Helpers;
-using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Audit;
@@ -63,21 +62,15 @@ internal sealed class ProfileDeletionService : IProfileDeletionService
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<ProfileStanding>> GetStandingsAsync(CancellationToken ct = default)
-    {
-        var stores = await _stores.GetAsync(ct);
-        if (stores.Names.Count == 0)
-            return [];
-
-        await using var ctx = await _contextFactory.CreateAsync(ct);
-        return await StandingsAsync(ctx, stores, ct);
-    }
+    public async Task<IReadOnlyList<ProfileStanding>> GetStandingsAsync(CancellationToken ct = default) =>
+        StandingsOf(await _stores.GetAsync(ct));
 
     /// <inheritdoc />
     /// <remarks>
     /// The check and the deletes run on one snapshot. A document that arrives after the check is not in it,
     /// so none of its rows are deleted; a write that changes a row the deletes reach makes the attempt
-    /// fail and run again, check included.
+    /// fail and run again, check included. A new default that another request saves after the snapshot, without
+    /// touching such a row, is not seen.
     /// </remarks>
     public async Task<ProfileDeletionResult> DeleteByProfileNameAsync(
         string profileName,
@@ -95,7 +88,7 @@ internal sealed class ProfileDeletionService : IProfileDeletionService
             async token =>
             {
                 var rows = await TherapySettingsRepository.StoreIndexOfAsync(ctx, token);
-                var standing = (await StandingsAsync(ctx, ProfileStoreTimeline.From(rows), token))
+                var standing = StandingsOf(ProfileStoreTimeline.From(rows))
                     .FirstOrDefault(s => string.Equals(s.ProfileName, profileName, StringComparison.Ordinal));
                 if (standing is null)
                     return new ProfileDeletionResult(ProfileDeletionRefusal.NotFound, 0);
@@ -147,12 +140,9 @@ internal sealed class ProfileDeletionService : IProfileDeletionService
         return result;
     }
 
-    private async Task<IReadOnlyList<ProfileStanding>> StandingsAsync(
-        NocturneDbContext ctx, ProfileStoreTimeline stores, CancellationToken ct)
+    private IReadOnlyList<ProfileStanding> StandingsOf(ProfileStoreTimeline stores)
     {
-        var now = _time.GetUtcNow();
-        var nowMills = now.ToUnixTimeMilliseconds();
-        var switched = await SwitchedFromAsync(ctx, now.UtcDateTime, nowMills, ct);
+        var nowMills = _time.GetUtcNow().ToUnixTimeMilliseconds();
         var defaultNow = stores.DefaultAt(nowMills);
         var later = stores.NewestDefaultAfter(nowMills);
 
@@ -166,7 +156,6 @@ internal sealed class ProfileDeletionService : IProfileDeletionService
                     stores.Names.Count == 1 ? ProfileDeletionRefusal.OnlyProfile
                     : isDefault ? ProfileDeletionRefusal.DefaultProfile
                     : later is not null && !laterIsOther ? ProfileDeletionRefusal.DefaultLater
-                    : switched.Contains(name) ? ProfileDeletionRefusal.NamedByProfileSwitch
                     : ProfileDeletionRefusal.None;
                 return new ProfileStanding(
                     name,
@@ -175,20 +164,5 @@ internal sealed class ProfileDeletionService : IProfileDeletionService
                     CanMakeDefault: !isDefault || laterIsOther);
             })
             .ToList();
-    }
-
-    private static async Task<IReadOnlySet<string>> SwitchedFromAsync(
-        NocturneDbContext ctx, DateTime now, long nowMills, CancellationToken ct)
-    {
-        var activations = await ProfileActivationRepository.UnendedAtAsync(ctx, now, ct);
-        if (activations.Count == 0)
-            return new HashSet<string>();
-
-        var effective = ProfileActivationResolver.FirstEffective.Of(
-            await ProfileActivationRepository.EffectiveSourcesOfAsync(ctx, ct));
-        return ProfileActivationSelection.ProfilesAppliedFrom(
-            ProfileActivationSelection.Eligible(
-                activations, ProfileActivationResolver.FirstEffective.BySource(effective)),
-            nowMills);
     }
 }

@@ -122,26 +122,19 @@ internal sealed class ProfileActivationResolver : IProfileActivationResolver
             Ttl, ct);
         var effectiveSources = await _cache.GetOrSetAsync(
             $"{TenantCacheFamily.ProfileActivations}:effective-sources",
-            async () => FirstEffective.Of(await _activations.GetEffectiveSourcesAsync(ct)),
+            async () => (await _activations.GetEffectiveSourcesAsync(ct))
+                .GroupBy(s => ProfileActivationSource.KeyOf(s.DataSource, s.App, s.EnteredBy), StringComparer.Ordinal)
+                .Select(g => new FirstEffective(g.Key, g.Min(s => s.FirstStart.ToMills())))
+                .ToArray(),
             Ttl, ct);
 
-        return (ProfileActivationSelection.Eligible(rows, FirstEffective.BySource(effectiveSources)),
+        return (ProfileActivationSelection.Eligible(
+            rows, effectiveSources.ToDictionary(s => s.Source, s => s.Mills, StringComparer.Ordinal)),
             rows.Length < MaxActivationsPerRead);
     }
 
     /// <summary>When the activations of <paramref name="Source"/> first reported what its pump runs.</summary>
-    internal sealed record FirstEffective(string Source, long Mills)
-    {
-        public static FirstEffective[] Of(
-            IEnumerable<(string? DataSource, string? App, string? EnteredBy, DateTime FirstStart)> sources) =>
-            sources
-                .GroupBy(s => ProfileActivationSource.KeyOf(s.DataSource, s.App, s.EnteredBy), StringComparer.Ordinal)
-                .Select(g => new FirstEffective(g.Key, g.Min(s => s.FirstStart.ToMills())))
-                .ToArray();
-
-        public static IReadOnlyDictionary<string, long> BySource(IEnumerable<FirstEffective> sources) =>
-            sources.ToDictionary(s => s.Source, s => s.Mills, StringComparer.Ordinal);
-    }
+    internal sealed record FirstEffective(string Source, long Mills);
 
     private async Task<ResolvedProfileActivation> ResolveAsync(
         ProfileActivation activation, long atMills, CancellationToken ct)

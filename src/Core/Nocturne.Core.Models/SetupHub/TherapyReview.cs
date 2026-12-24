@@ -74,7 +74,7 @@ public static class TherapyUnitPlausibility
 /// <param name="SourceName">The app that sent a <see cref="TherapySource.Synced"/> profile, when it says.</param>
 /// <param name="LastUpdated">When the profile's newest part was made at its source.</param>
 /// <param name="Confirmed">The owner said a synced or imported profile matches their app.</param>
-/// <param name="Revision">Names the values shown, so a confirmation covers only those; null when there are none.</param>
+/// <param name="Revision">Names the values shown, so a confirmation of values that changed since is refused; null when there are none.</param>
 /// <param name="ProfileInUse">
 /// The profile a profile switch makes the calculations read now in place of this one, or null when they read this one.
 /// </param>

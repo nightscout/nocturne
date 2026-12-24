@@ -100,8 +100,6 @@
         return "This is your default profile. Make another profile the default first, then delete this one.";
       case ProfileDeletionRefusal.DefaultLater:
         return `This profile becomes your default profile on ${formatMediumDateTime(standing.defaultFrom)}. Make another profile the default first, then delete this one.`;
-      case ProfileDeletionRefusal.NamedByProfileSwitch:
-        return "A profile switch that is active or planned uses this profile. Switch to another profile or end the switch first, then delete this one. If an app made the switch, change it in that app.";
       default:
         return null;
     }

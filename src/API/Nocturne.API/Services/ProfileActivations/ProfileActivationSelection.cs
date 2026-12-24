@@ -85,20 +85,6 @@ internal static class ProfileActivationSelection
     }
 
     /// <summary>
-    /// The profiles the activations of <paramref name="eligible"/> name that apply at some time from
-    /// <paramref name="fromMills"/> on: the running one, a permanent one a temporary one runs over, and
-    /// each one planned.
-    /// </summary>
-    public static IReadOnlySet<string> ProfilesAppliedFrom(IReadOnlyList<ProfileActivation> eligible, long fromMills)
-    {
-        var unended = eligible.Where(a => EndOf(a) is not { } end || end > fromMills).ToList();
-        var last = unended.Select(a => Math.Max(a.Mills, EndOf(a) ?? a.Mills)).Append(fromMills).Max();
-        return Segments(unended, fromMills, last + 1)
-            .Select(s => s.Active.BaseProfileName)
-            .ToHashSet(StringComparer.Ordinal);
-    }
-
-    /// <summary>
     /// Where an activation stops applying: its end, or for a temporary one written without an end, the
     /// length it asked for.
     /// </summary>

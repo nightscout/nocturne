@@ -366,12 +366,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
                 title: "Cannot delete the next default profile",
                 detail: $"'{profileName}' becomes the default profile at {result.DefaultFrom:yyyy-MM-dd HH:mm} UTC. "
                     + "Make another profile the default first, then delete this one."),
-            ProfileDeletionRefusal.NamedByProfileSwitch => Problem(
-                statusCode: StatusCodes.Status409Conflict,
-                title: "Cannot delete a profile that a profile switch uses",
-                detail: $"A profile switch that is active or planned uses '{profileName}'. "
-                    + "Switch to another profile or end the switch first, then delete this one. "
-                    + "If an app made the switch, change it in that app."),
             _ => NoContent(),
         };
     }

@@ -3266,6 +3266,40 @@ describe("RealtimeStore starting reads", () => {
       store.destroy();
     });
 
+    it("does not say there are no trackers until the server says the reader may see them", async () => {
+      const error = quiet();
+      let answer!: (value: LegacyFallbacksDto) => void;
+      api.getLegacyFallbacks.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      const store = await start();
+      store.readsLiveData = () => true;
+      expect(store.awaitsFirstRead("trackers")).toBe(true);
+      expect(store.awaitsFirstRead("notifications")).toBe(false);
+
+      answer(read([]));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(store.awaitsFirstRead("trackers")).toBe(false);
+      expect(store.readFailed("trackers")).toBe(false);
+      error.mockRestore();
+      store.destroy();
+    });
+
+    it("counts trackers as failed while whether the reader may see them is not known", async () => {
+      const error = quiet();
+      api.getLegacyFallbacks.mockRejectedValueOnce(offline());
+      const store = await start();
+      store.readsLiveData = () => true;
+      expect(store.awaitsFirstRead("trackers")).toBe(false);
+      expect(store.readFailed("trackers")).toBe(true);
+
+      api.getLegacyFallbacks.mockResolvedValue(read([]));
+      await store.refreshTrackers();
+
+      expect(store.readFailed("trackers")).toBe(false);
+      error.mockRestore();
+      store.destroy();
+    });
+
     it("clears a failed trackers read when a refresh succeeds", async () => {
       const error = quiet();
       api.getActiveTrackerInstances.mockRejectedValueOnce(offline());

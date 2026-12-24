@@ -293,17 +293,27 @@ export class RealtimeStore {
   readFailed(...lists: ReadList[]): boolean {
     const held: Partial<Record<ReadList, { readonly failed: boolean }>> = this.lists;
     const others: Partial<Record<ReadList, boolean>> = this.failed;
-    return lists.some((list) => held[list]?.failed ?? others[list]);
+    return lists.some(
+      (list) =>
+        (held[list]?.failed ?? others[list]) ||
+        (list === "trackers" &&
+          this.trackerAccess === "failed" &&
+          this.trackerDefinitions.length === 0)
+    );
   }
 
-  private trackersWithheld = $state(false);
+  /**
+   * Whether the server lets the reader see trackers. The tracker lists do not say: they are empty
+   * for a reader who may not. A failure leaves an earlier answer.
+   */
+  private trackerAccess = $state<"pending" | "failed" | "allowed" | "withheld">("pending");
 
   /**
    * True when the server says the reader may not see this list, so that it is empty whether or not
    * there are rows. The server's answer decides it, never the reader's scopes.
    */
   readRefused(list: RowList | "trackers"): boolean {
-    return list === "trackers" ? this.trackersWithheld : this.lists[list].refused;
+    return list === "trackers" ? this.trackerAccess === "withheld" : this.lists[list].refused;
   }
 
   /**
@@ -313,7 +323,9 @@ export class RealtimeStore {
   awaitsFirstRead(...lists: ReadList[]): boolean {
     if (!this.readsLiveData()) return false;
     return lists.some((list) =>
-      list === "glucose" || list === "therapyState" ? !this.currentReadingLoaded : !this.isReady
+      list === "glucose" || list === "therapyState"
+        ? !this.currentReadingLoaded
+        : !this.isReady || (list === "trackers" && this.trackerAccess === "pending")
     );
   }
 
@@ -834,6 +846,7 @@ export class RealtimeStore {
       for (const list of ["notifications", "trackers", "therapyState"] as const) {
         this.markFailed(list);
       }
+      if (this.trackerAccess === "pending") this.trackerAccess = "failed";
       this.currentReadingLoaded = true;
       this.isReady = true;
     }
@@ -1139,6 +1152,7 @@ export class RealtimeStore {
     } catch (error) {
       if (!isRefusal(error)) {
         console.error("Failed to read legacy fallbacks:", error);
+        if (this.trackerAccess === "pending") this.trackerAccess = "failed";
         return;
       }
       found = { trackersWithheld: true };
@@ -1147,7 +1161,7 @@ export class RealtimeStore {
     this.legacyFallbacksApplied = read;
     this.legacyFallbacks = found.fallbacks ?? [];
     this.legacyCoverage = found.covered ?? [];
-    this.trackersWithheld = found.trackersWithheld ?? false;
+    this.trackerAccess = found.trackersWithheld ? "withheld" : "allowed";
   }
 
   /** A connector sync writes device events in bursts; a pending refresh absorbs the burst. */

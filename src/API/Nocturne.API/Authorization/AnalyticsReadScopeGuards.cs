@@ -609,7 +609,7 @@ internal static class StatisticsReadScopeGuard
             return data;
 
         PeriodStatistics Narrow(PeriodStatistics period) =>
-            StatisticsReadScopeGuard.Narrow(period, WithheldParts(period, glucose, treatments, devices, isShare));
+            StatisticsReadScopeGuard.Narrow(period, WithheldParts(glucose, treatments, devices));
 
         return new MultiPeriodStatistics
         {
@@ -623,21 +623,13 @@ internal static class StatisticsReadScopeGuard
         };
     }
 
-    /// <summary>
-    /// A share may never read the basal schedule, so its basal is whole only when records cover the
-    /// period. <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/> tells that from the
-    /// treatments the share does read.
-    /// </summary>
-    private static List<StatisticsPart> WithheldParts(
-        PeriodStatistics period, bool glucose, bool treatments, bool devices, bool isShare)
+    private static List<StatisticsPart> WithheldParts(bool glucose, bool treatments, bool devices)
     {
         List<StatisticsPart> withheld = [];
         if (!glucose)
             withheld.Add(StatisticsPart.Glucose);
         if (!treatments)
             withheld.Add(StatisticsPart.Treatments);
-        else if (isShare && period.InsulinDelivery is { IsBasalEstimated: true })
-            withheld.Add(StatisticsPart.Basal);
         if (!devices)
             withheld.Add(StatisticsPart.SensorWarmups);
         return withheld;

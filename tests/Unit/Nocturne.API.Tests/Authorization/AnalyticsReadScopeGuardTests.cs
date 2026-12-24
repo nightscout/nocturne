@@ -1412,9 +1412,6 @@ public partial class AnalyticsReadScopeGuardTests
     public void MultiPeriod_AMembersPeriods_NameWhatTheirScopesLeaveOut(string scope, StatisticsPart[] withheld)
     {
         var cached = AllPeriodsWithTreatments();
-        foreach (var period in Periods(cached))
-            period.InsulinDelivery!.IsBasalEstimated = true;
-
         var result = StatisticsReadScopeGuard.Redact(cached, Granted(scope), isShare: false);
 
         Periods(result).Should().OnlyContain(p => p.WithheldParts.SequenceEqual(withheld));
@@ -1483,22 +1480,6 @@ public partial class AnalyticsReadScopeGuardTests
         var empty = StatisticsReadScopeGuard.Redact(WithoutRowsOf(glucose, treatments), Granted(scope), isShare: true);
 
         full.Should().BeEquivalentTo(empty);
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void MultiPeriod_AShareWhoseRecordsDoNotCoverTheBasal_IsToldThatBasalIsWithheld(bool estimated)
-    {
-        var cached = AllPeriodsWithTreatments();
-        cached.LastDay.InsulinDelivery!.IsBasalEstimated = estimated;
-
-        var result = StatisticsReadScopeGuard.Redact(
-            cached, Granted(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.DevicesRead), isShare: true);
-
-        result.LastDay.WithheldParts.Contains(StatisticsPart.Basal).Should().Be(estimated);
-        result.LastWeek.WithheldParts.Should().BeEmpty();
-        cached.LastDay.WithheldParts.Should().BeEmpty();
     }
 
     private static IEnumerable<string> PropertyNames<T>() => typeof(T).GetProperties().Select(p => p.Name);

@@ -148,7 +148,6 @@ public class ProfileControllerNameResolutionTests
     [Theory]
     [InlineData(ProfileDeletionRefusal.DefaultProfile)]
     [InlineData(ProfileDeletionRefusal.DefaultLater)]
-    [InlineData(ProfileDeletionRefusal.NamedByProfileSwitch)]
     [InlineData(ProfileDeletionRefusal.OnlyProfile)]
     public async Task Delete_TranslatesARefusalIntoAConflictNamingTheProfile(ProfileDeletionRefusal refusal)
     {

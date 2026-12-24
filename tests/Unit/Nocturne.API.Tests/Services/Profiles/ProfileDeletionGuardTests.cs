@@ -6,7 +6,6 @@ using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Infrastructure;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -49,8 +48,6 @@ public class ProfileDeletionGuardTests : IDisposable
     private TherapySettingsRepository Settings =>
         new(_factory, _audit, NullLogger<TherapySettingsRepository>.Instance);
 
-    private ProfileActivationRepository Activations => ProfileActivationTestDeps.Repository(_factory);
-
     /// <summary>One service per call, as each request has its own scope.</summary>
     private ProfileDeletionService Service() => new(
         _factory, new ProfileStoreTimelineSource(Settings), _audit, Mock.Of<ILoopClosedLoopStamper>(),
@@ -68,22 +65,6 @@ public class ProfileDeletionGuardTests : IDisposable
                 DocumentDefaultProfile = documentDefault,
             },
             WriteOrigin.Live)).Id;
-
-    private Task SwitchAsync(
-        string profile, int startHours, int? endHours = null,
-        ProfileActivationPhase phase = ProfileActivationPhase.Requested, bool recordedHere = false) =>
-        Activations.CreateAsync(
-            new ProfileActivation
-            {
-                BaseProfileName = profile,
-                StartTimestamp = Now.AddHours(startHours),
-                EndTimestamp = endHours is { } end ? Now.AddHours(end) : null,
-                RequestedDurationMs = endHours is { } until ? (until - startHours) * 3_600_000L : null,
-                Phase = phase,
-                Origin = recordedHere ? ProfileActivationOrigin.User : ProfileActivationOrigin.Uploader,
-                DataSource = recordedHere ? DataSources.ManualEntry : "test-uploader",
-            },
-            WriteOrigin.Live);
 
     private async Task<ProfileStanding> StandingOf(string profile) =>
         (await Service().GetStandingsAsync()).Single(s => s.ProfileName == profile);
@@ -154,55 +135,6 @@ public class ProfileDeletionGuardTests : IDisposable
 
         (await StandingOf("Day")).CanMakeDefault.Should().BeFalse();
         (await RefusalOf("Night")).Should().Be(ProfileDeletionRefusal.None);
-    }
-
-    [Theory]
-    [InlineData(-3, null)]
-    [InlineData(-3, 2)]
-    [InlineData(4, 6)]
-    [InlineData(4, null)]
-    public async Task AProfileThatARunningOrPlannedSwitchNames_IsRefused(int startHours, int? endHours)
-    {
-        await StoreAsync("doc", "Day", -1, isDefault: true);
-        await StoreAsync("doc", "Night", -1);
-        await SwitchAsync("Night", startHours, endHours);
-
-        (await RefusalOf("Night")).Should().Be(ProfileDeletionRefusal.NamedByProfileSwitch);
-    }
-
-    [Fact]
-    public async Task APermanentSwitchUnderATemporaryOne_StillProtectsItsProfile()
-    {
-        await StoreAsync("doc", "Day", -1, isDefault: true);
-        await StoreAsync("doc", "Night", -1);
-        await StoreAsync("doc", "Sport", -1);
-        await SwitchAsync("Night", -10);
-        await SwitchAsync("Sport", -1, 1);
-
-        (await RefusalOf("Night")).Should().Be(ProfileDeletionRefusal.NamedByProfileSwitch);
-        (await RefusalOf("Sport")).Should().Be(ProfileDeletionRefusal.NamedByProfileSwitch);
-    }
-
-    [Fact]
-    public async Task AnEndedSwitch_DoesNotProtectItsProfile()
-    {
-        await StoreAsync("doc", "Day", -1, isDefault: true);
-        await StoreAsync("doc", "Night", -1);
-        await SwitchAsync("Night", -3, -1);
-
-        (await RefusalOf("Night")).Should().Be(ProfileDeletionRefusal.None);
-    }
-
-    [Fact]
-    public async Task ARecordedSwitchThatDoesNotApply_DoesNotProtectItsProfile()
-    {
-        await StoreAsync("doc", "Day", -1, isDefault: true);
-        await StoreAsync("doc", "Night", -1);
-        await SwitchAsync("Day", -10, phase: ProfileActivationPhase.Effective);
-        await SwitchAsync("Night", -3, recordedHere: true);
-
-        (await RefusalOf("Night")).Should().Be(
-            ProfileDeletionRefusal.None, "the pump reports its own profile, so the recorded switch is not read");
     }
 
     [Fact]

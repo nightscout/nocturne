@@ -41,11 +41,10 @@
       {@const basal = delivery?.totalBasalPerDay ?? 0}
       {@const total = delivery?.tdd ?? 0}
       {@const carbs = view?.treatmentSummary?.dailyCarbs ?? 0}
-      {@const lacksBasal = view?.withheldParts?.includes(StatisticsPart.Basal) ?? false}
 
       {#if view?.withheldParts?.includes(StatisticsPart.Treatments)}
         <NotAvailable />
-      {:else if lacksBasal || total > 0 || carbs > 0}
+      {:else if total > 0 || carbs > 0}
         {@const segmentData = [
           { key: "Bolus", value: bolus, color: "var(--iob-bolus)" },
           { key: "Auto", value: auto, color: "var(--iob-temporary)" },
@@ -54,9 +53,7 @@
 
         <div class="flex items-center justify-between gap-4">
           <div class="min-w-0">
-            {#if lacksBasal}
-              <NotAvailable class="py-0 text-left" parts={["Total", "Basal"]} />
-            {:else if total > 0}
+            {#if total > 0}
               <p class="flex items-baseline gap-1">
                 <span class="text-xl font-semibold tabular-nums">{total.toFixed(1)}</span>
                 <span class="text-xs text-muted-foreground">U</span>
@@ -78,7 +75,7 @@
               <dt class="flex items-center gap-1.5 text-muted-foreground">
                 <span class="size-2 rounded-full bg-basal"></span>Basal
               </dt>
-              <dd class="m-0 text-right">{lacksBasal ? "---" : basal.toFixed(1)} U</dd>
+              <dd class="m-0 text-right">{basal.toFixed(1)} U</dd>
               <dt class="flex items-center gap-1.5 text-muted-foreground">
                 <span class="size-2 rounded-full bg-carbs"></span>Carbs
               </dt>
@@ -90,7 +87,7 @@
               {/if}
             </dl>
           </div>
-          {#if total > 0 && !lacksBasal}
+          {#if total > 0}
             <div class="size-16 shrink-0" aria-hidden="true">
               <LateHydration component={TddRing} props={{ segments: segmentData }} />
             </div>
@@ -104,8 +101,14 @@
         />
       {:else}
         <div class="flex flex-col items-center justify-center text-muted-foreground py-4">
-          <p class="text-xs">
-            {showAverage ? "No data for 90-day average" : "No data in the last 24h"}
+          <p class="text-center text-xs">
+            {#if !view?.hasSufficientData && (view?.treatmentCount ?? 0) > 0}
+              There are too few glucose readings to calculate the total daily dose
+            {:else if showAverage}
+              No data for 90-day average
+            {:else}
+              No data in the last 24h
+            {/if}
           </p>
         </div>
       {/if}
