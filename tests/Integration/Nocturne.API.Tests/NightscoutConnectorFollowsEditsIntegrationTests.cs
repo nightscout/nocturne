@@ -297,6 +297,34 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         _upstream.Writes.Should().BeEmpty();
     }
 
+    /// <summary>A corrected clock moves more meals than a sync may delete. Each dose keeps its row, and none is stored twice.</summary>
+    [Fact]
+    public async Task Many_treatments_moved_out_of_the_window_take_their_rows_to_their_new_time()
+    {
+        var newest = DateTimeOffset.UtcNow.AddHours(-3);
+        string[] ids = [.. Enumerable.Range(0, 12).Select(i => AddMeal(newest.AddMinutes(-10 * i)))];
+        AddRecentCarbs();
+        await ImportAsync();
+        await CatchUpAsync();
+        var before = new Dictionary<string, (List<StoredDose> Boluses, List<StoredDose> Carbs, List<StoredDose> TempBasals)>();
+        foreach (var id in ids)
+            before[id] = await DosesAsync(id);
+
+        foreach (var id in ids)
+            _upstream.Edit(id, t => MoveBy(t, TimeSpan.FromHours(-40)));
+        await CatchUpAsync();
+
+        foreach (var id in ids)
+        {
+            var moved = await DosesAsync(id);
+            moved.Boluses.Should().ContainSingle().And.Equal(before[id].Boluses[0] with { At = before[id].Boluses[0].At.AddHours(-40) });
+            moved.Carbs.Should().ContainSingle().And.Equal(before[id].Carbs[0] with { At = before[id].Carbs[0].At.AddHours(-40) });
+        }
+
+        (await BolusesAsync()).Should().HaveCount(ids.Length);
+        _upstream.Writes.Should().BeEmpty();
+    }
+
     /// <summary>One edit moves the meal out of the window and makes its insulin unreadable.</summary>
     [Fact]
     public async Task A_treatment_moved_out_of_the_window_with_a_dose_that_cannot_be_read_keeps_that_dose()
