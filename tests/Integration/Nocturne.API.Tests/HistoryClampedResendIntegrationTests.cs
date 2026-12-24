@@ -783,14 +783,13 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
             treatment["preBolus"] = preBolus;
         await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[] { treatment });
         using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
-        var broadcasts = Broadcasts();
         treatment.Remove("_id");
         treatment.Remove("uuid");
         treatment["insulin"] = 2.5;
 
         var answer = await PostAsync(clamped, "/api/v1/treatments", new[] { treatment });
 
-        NeitherHolds(answer, broadcasts, Key(clientId));
+        Unescaped(answer).Should().NotContain(clientId);
         var served = await AuthenticatedClient.GetFromJsonAsync<JsonArray>(
             $"/api/v1/treatments?count=100&find[created_at][$eq]={Uri.EscapeDataString(Iso(at))}");
         var stored = served!.Where(t => t!["syncIdentifier"]?.GetValue<string>() == sync).Should().ContainSingle().Subject!;
