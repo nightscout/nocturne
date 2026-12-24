@@ -785,6 +785,175 @@
    ]
   },
   {
+   "n": 5189,
+   "title": "Change lower and upper threshold & toggle off comments",
+   "why_first": "A user asks for it now, and the hidden half is small: reports label a person's figures as Target not met although only a care team knows the reason.",
+   "today": "Main time in range uses the target group (70 to 180 mg/dL for most adults; 63 to 140 for pregnancy). Time in tight range, 70 to 140, is already computed but shown only as a stripe inside the bar, in the hourly report and in Glucose distribution (GlucoseConstants.cs, TIRStackedChart.svelte). There is no 63 to 140 figure for other groups. Example: 62% in range shows \"Target: ≥70%\" in the Executive summary, whose insight card says \"Time in range was below its consensus target.\" (insight-messages.svelte.ts). No setting hides these texts.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#5189, range choice and target comments: a user wants to choose TIR (70 to 180), TITR (70 to 140) or TING (63 to 140), and to hide comments that call a figure too low or too high. Today neither can be chosen. Example: 62% in range shows \"Target: ≥70%\", and the card below says \"Time in range below target\". What do you want from this issue?",
+     "header": "Scope",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Both, comments first (Recommended)",
+       "description": "Two pull requests. The switch that hides comments is mostly web work and ships first. The range choice follows, because it also changes the API and many screens."
+      },
+      {
+       "label": "Only hide comments",
+       "description": "Small. People can turn the judging texts off. The issue then closes, and somebody who follows TITR or TING still has no main figure for it."
+      },
+      {
+       "label": "Only the range choice",
+       "description": "Larger. TITR and TING get a place, but every report keeps its target texts for everybody."
+      },
+      {
+       "label": "Close it",
+       "description": "Nothing changes. The nearest answers are the tight range stripe in the bar and choosing your own goals on the Goals page."
+      }
+     ]
+    },
+    {
+     "question": "#5189, how a range choice should look: 80% in 70 to 180 can be 50% in 70 to 140 for the same days. Today the big number is always the first one, and the tight range is a stripe inside the bar. If you build the range choice: what does a person get?",
+     "header": "Range choice",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Choose the main figure (Recommended)",
+       "description": "A setting: TIR, TITR or TING. The big number changes and always shows its name and limits, such as \"TITR, 70 to 140 mg/dL\". Ordinary TIR stays visible in second place."
+      },
+      {
+       "label": "Show all three",
+       "description": "No setting. TITR and TING stand beside TIR for everybody. No risk of mixing them up, but more numbers on each screen."
+      },
+      {
+       "label": "Free limits",
+       "description": "Each person types a lower and an upper limit. Most flexible, but it is close to the own range already in the profile, and results cannot be compared between people."
+      }
+     ]
+    },
+    {
+     "question": "#5189, where a chosen range applies: time in range is on the dashboard tile, the Reports overview, Executive summary, Day in review, calendar, clock faces, year overview, Comparison and in goals. Places you leave out keep plain TIR, and the AGP report always keeps 70 to 180. If you build the range choice: where must it work in the first version?",
+     "header": "Where",
+     "multiSelect": true,
+     "options": [
+      {
+       "label": "Dashboard and main reports (Recommended)",
+       "description": "The Time in range tile, Reports overview, Executive summary and Day in review follow the choice."
+      },
+      {
+       "label": "Comparison, goals, custom reports (Recommended)",
+       "description": "TITR and TING become extra figures there, so somebody can compare two weeks or set a goal on TITR. The API serves them; plain TIR stays."
+      },
+      {
+       "label": "Calendar, clock, year overview",
+       "description": "Small spaces with little room for the name and limits. The daily figures there must be served for the new ranges too."
+      },
+      {
+       "label": "People page",
+       "description": "The review of many people follows it. If each viewer chooses, two staff members can sort the same list by different ranges."
+      }
+     ]
+    },
+    {
+     "question": "#5189, a reading between 63 and 70 mg/dL: TING counts 66 as in range. For most adults the bar and the low episodes treat 66 as low. So with TING chosen, one reading can be both \"in range\" in the number and \"low\" in the bar. If you add TING: what should the bar do?",
+     "header": "TING lows",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Bar stays as it is (Recommended)",
+       "description": "The bar keeps low below 70. Only the TING figure uses 63 to 140, with its limits beside it. Low time never looks smaller because of a display choice."
+      },
+      {
+       "label": "Bar follows the choice",
+       "description": "With TING, the in range part runs from 63 to 140, and 66 is no longer drawn as low. Number and bar agree, but time from 63 to 70 vanishes from the low part."
+      },
+      {
+       "label": "Offer only TIR and TITR",
+       "description": "TITR starts at 70, so it never calls a low reading in range, and its figure is already computed. The TING part of the request is declined."
+      }
+     ]
+    },
+    {
+     "question": "#5189, goals next to another range: \"Target: ≥70%\" belongs to 70 to 180 mg/dL. If somebody makes TITR the main figure and has 50%, that same text would make it look like a miss. If you build the range choice: which target may stand under a TITR or TING figure?",
+     "header": "Range goal",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Only your own goal (Recommended)",
+       "description": "No built-in target there. If the person set a goal for that figure on the Goals page, that goal shows. Goals must then offer TITR and TING as figures."
+      },
+      {
+       "label": "No target at all",
+       "description": "The number stands alone. Smallest build. People who agreed on a TITR goal with their care team cannot see it under the figure."
+      },
+      {
+       "label": "A published target",
+       "description": "You choose the source and the percentage for each range and target group. It adds more of the comments that this issue asks to hide."
+      }
+     ]
+    },
+    {
+     "question": "#5189, what the switch hides: Executive summary shows \"Target not met\", captions like \"Target: ≥70%\", and a card \"What your data is telling us\". The AGP report prints the goals of the AGP standard and \"Each 5% increase gives a clinical benefit.\" Figures, range colors, alerts and the flags on the People page always stay. If you build the switch: what disappears?",
+     "header": "Hides what",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "All, except in AGP (Recommended)",
+       "description": "The marks, the captions and the card go. Goals that the person set stay. AGP keeps its goals because clinics expect that standard page."
+      },
+      {
+       "label": "All, also in AGP",
+       "description": "The same, and the AGP page loses its goal texts and the clinical benefit sentence. Closest to the request, but the page is no longer the standard one."
+      },
+      {
+       "label": "Only verdicts and card",
+       "description": "\"Target met\", \"Target not met\" and the card go. Neutral captions such as \"Target: ≥70%\" stay under the figures."
+      }
+     ]
+    },
+    {
+     "question": "#5189, start state of the comments: your product rule says \"data, not advice\", yet everybody sees \"Target not met\" on the Executive summary today. If you build the switch: what do people see before they touch it?",
+     "header": "Default",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Shown, can be hidden (Recommended)",
+       "description": "Nothing changes on update. Whoever minds the comments turns them off once."
+      },
+      {
+       "label": "Hidden, can be shown",
+       "description": "Everybody loses the marks and captions on update, and can bring them back. Closest to your product rule. The release notes must say it."
+      },
+      {
+       "label": "Remove verdicts for all",
+       "description": "\"Target met\", \"Target not met\" and the insight card are deleted, with no switch for them. Least code to keep. The switch then covers only the target captions."
+      }
+     ]
+    },
+    {
+     "question": "#5189, whose choice it is: glucose units and A1c names are settings of the viewer and follow them to every site. The target group belongs to the person with diabetes, so everybody sees the same. Example: a parent hides comments; does the clinic see them on the same site? If you build either part: who decides?",
+     "header": "Whose choice",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Each viewer, for both (Recommended)",
+       "description": "Both settings go in Appearance. The parent sees no comments; the clinic still does. A public share follows its owner. Two people can see different main figures, so name and limits must always show."
+      },
+      {
+       "label": "The site, for both",
+       "description": "The owner decides for everybody who looks. One shared picture, but a care team cannot bring the targets back for itself."
+      },
+      {
+       "label": "Range site, comments viewer",
+       "description": "Everybody talks about the same main figure, while each person hides comments for themselves. Two places to look for settings."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 63,
    "title": "Dynamic Access Control for OAuth (pause and resume a person's access)",
    "why_first": "A pause cuts off a caregiver, so a wrong rule can silence a low alert or stop an uploader; and today the only ways to stop access cannot be undone in one step.",
@@ -2021,6 +2190,360 @@
       {
        "label": "Only Google",
        "description": "No change. The person must remember which watch sent the night."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 48,
+   "title": "Notes as first class citizens",
+   "why_first": "The issue is empty and a contributor asked what it means; a note typed together with a dose is not tied to that dose, so context gets lost.",
+   "today": "A note is a time, a text of up to 10,000 characters, a type and an announcement mark, in its own table (Note.cs, NoteController.cs). It shows in the Recent treatments list on the dashboard and in the Treatment log, where it can be searched, edited and deleted. The chart data has no notes (ChartDataDtos.cs), and a public share does not get the list of notes. A note uploaded inside a treatment is linked to it. A note typed in Nocturne beside a new 4 U bolus is saved at the same time but without a link, because the note request has no field for it.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#48, notes as first class citizens: the issue has no text. Today you can write, edit, delete and search notes, and see them in the Recent treatments list and the Treatment log. They are missing from the chart and Day in review, a note typed with a dose is not tied to it, and there is no page for them. What did you mean, for a first version?",
+     "header": "Scope",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Show, link and find (Recommended)",
+       "description": "Notes appear on the chart, stay tied to the dose they were typed with, and can be found later. About three pull requests, each useful alone."
+      },
+      {
+       "label": "Only on the chart",
+       "description": "The most visible gap closes with one pull request. Linking and finding stay as they are."
+      },
+      {
+       "label": "A real diary",
+       "description": "All of the first option, and also tags, photos or replies. Large, with new storage and new rules for sharing."
+      },
+      {
+       "label": "Close it",
+       "description": "Notes stay as they are. The missing link between a dose and its note could become its own bug report."
+      }
+     ]
+    },
+    {
+     "question": "#48, where notes show: a note \"started new job, stressed\" at 14:10 is in the Recent treatments list and the Treatment log, but the chart shows nothing at 14:10. Device events and BG checks do get a mark there. If you build it: on which screens should notes appear?",
+     "header": "Where",
+     "multiSelect": true,
+     "options": [
+      {
+       "label": "Dashboard chart (Recommended)",
+       "description": "A small mark at the time of the note; the text opens on hover or tap. The API has to send notes with the chart data."
+      },
+      {
+       "label": "Day in review (Recommended)",
+       "description": "It uses the same chart, so the mark comes along. Its list then shows notes too, so a strange afternoon has its explanation. That list has only boluses and carbs today."
+      },
+      {
+       "label": "Printed reports",
+       "description": "Notes print with Day in review or a similar page for a clinic visit. Private remarks can then end up on paper, so printing needs its own choice."
+      },
+      {
+       "label": "People page",
+       "description": "Someone who follows several people sees the latest note of each. That page has little space, and the note can be private."
+      }
+     ]
+    },
+    {
+     "question": "#48, which notes go on the chart: old apps attach text to doses, so a carb entry with \"pizza\" becomes 45 g plus a linked note. Some apps also upload device messages as announcements, such as \"Pod Fault: 020 OCCLUDED\". If notes go on the chart: which ones get a mark of their own?",
+     "header": "Which notes",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Notes that stand alone (Recommended)",
+       "description": "\"Stressed\" and the pod message get a mark. \"pizza\" appears in the details of its 45 g mark. When #5134 turns pod faults into pump events, those keep only the pump event mark."
+      },
+      {
+       "label": "Every note",
+       "description": "Nothing is left out and it is the simplest rule. Sites whose app adds text to each dose get a crowded chart."
+      },
+      {
+       "label": "Only typed in Nocturne",
+       "description": "No device messages. But notes that people type in their loop app are missing, and those are often the ones that matter."
+      }
+     ]
+    },
+    {
+     "question": "#48, a note beside a dose: in the entry dialog you save 4 U, 45 g and the note \"pizza, half before\" together. The bolus and the carbs are linked. The note is not: open the bolus again and the note is missing there, though it is in the lists. What should happen?",
+     "header": "Linking",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Link new notes (Recommended)",
+       "description": "A note saved in the same dialog joins the group of the dose and opens with it. Old apps see no change. Notes stored earlier stay separate."
+      },
+      {
+       "label": "Also link stored notes",
+       "description": "A one-time job joins old typed notes to a dose at exactly the same time. More history is tidy, but two unrelated entries at one time could be joined."
+      },
+      {
+       "label": "Link to anything",
+       "description": "A person can also attach a note to an older dose, site change or meal by hand. Needs a picker on the note and more screens."
+      },
+      {
+       "label": "Keep them separate",
+       "description": "Nothing changes. A note is always its own record, and somebody who opens the dose has to look for the note in the list."
+      }
+     ]
+    },
+    {
+     "question": "#48, finding an old note: the search box in the Treatment log looks through note text, but only in the date range on screen, at most 366 days. Somebody who wants \"the last time I noted ketones\" has to guess the dates. If you build it: how should people find notes?",
+     "header": "Finding",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "A Notes page (Recommended)",
+       "description": "One list of all notes, newest first, with a search over the whole history. Each note links to its day. Needs a new search in the API."
+      },
+      {
+       "label": "Search all in the log",
+       "description": "The Treatment log gets a switch to search every date. No new page, but the log then also has to handle years of doses."
+      },
+      {
+       "label": "Leave it",
+       "description": "The log search is enough. Nothing to build."
+      }
+     ]
+    },
+    {
+     "question": "#48, notes on public shares: a share link does not get the list of notes, not even when it shows treatments, because a note can hold anything. Example: \"argued with my boss, forgot bolus\". Members of the site with access to treatments do read them. If notes get more visible in the app: what about share links?",
+     "header": "Sharing",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keep them hidden (Recommended)",
+       "description": "The new marks and pages work for members only, and the API leaves notes out of the chart data that a share gets. Whoever should read them becomes a member."
+      },
+      {
+       "label": "Own switch per share",
+       "description": "The owner can add Notes to a share, off by default, also for existing shares. Everything ever written becomes readable for whoever has the link, within its time limit."
+      },
+      {
+       "label": "Mark single notes",
+       "description": "Each note gets a \"show on shares\" box, off by default. Safest way to share some, but one more thing to explain and to get wrong."
+      }
+     ]
+    },
+    {
+     "question": "#48, what a note can hold: today a time, a text and a type. The screens do not show who wrote it, so in a family \"gave 10 g extra\" can be from anybody. If plain text is enough, pick none. Which extras belong in the first version, if you build it?",
+     "header": "Extras",
+     "multiSelect": true,
+     "options": [
+      {
+       "label": "Who wrote it (Recommended)",
+       "description": "The name of the member shows beside the text. Notes from other apps show the name the app sent, if any. Old notes from Nocturne may have no name."
+      },
+      {
+       "label": "Tags",
+       "description": "Short labels such as \"stress\" or \"illness\", to filter the list. Needs storage and a rule for how old apps see them."
+      },
+      {
+       "label": "Start and end",
+       "description": "A note can cover a time, such as three days of flu, and is drawn as a band. This overlaps with activities and other time spans."
+      },
+      {
+       "label": "Photos",
+       "description": "A picture of a meal or a site. Needs file storage, size limits and a place in backups. By far the largest extra."
+      }
+     ]
+    },
+    {
+     "question": "#48, notes marked as announcement: a tick box makes a note an announcement. If it is less than 10 minutes old, connected Nightscout apps with alarm access get its text once. The Nocturne web app shows no message, only the word \"Announcement\" in the Treatment log. What should it do in Nocturne?",
+     "header": "Announcement",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Leave it as it is (Recommended)",
+       "description": "It keeps matching Nightscout for old apps. In Nocturne itself the tick box stays little more than a label."
+      },
+      {
+       "label": "Send a notification",
+       "description": "Members who may read treatments find it in their Nocturne notifications. Device messages uploaded as announcements would then arrive there as well."
+      },
+      {
+       "label": "Pin it on the dashboard",
+       "description": "The text stays on top of the dashboard until somebody closes it. Useful for \"school trip today\", but it needs a rule for who may close it for all."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 40,
+   "title": "Your Week/Month In Review",
+   "why_first": "The channel, the period and the facts are the owner's open choices, and nothing can start before them; no safety risk, so it can wait behind the other two.",
+   "today": "There is no weekly or monthly summary. The pieces exist: Week to week draws one glucose curve per weekday, the Comparison report has the preset \"Last 7 vs prior 7 days\" with about 30 figures and their change, Goals judges set goals every day, and Wrapped tells the story of a year in December and January. Example: Comparison shows 64% in range last week and 66% this week, change +2, but only to somebody who opens it. Notifications have an on/off switch per type for each member (NotificationBell.cs), and jobs can run per site on a schedule (GoalJudgingJob.cs).",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#40, week or month in review: no summary comes to people by itself. Somebody who opens the Comparison report can already see \"in range 64%, now 66%, +2\" for the last 7 days against the 7 before. Your wish was a weekly notification or report with insights. What do you want from it now?",
+     "header": "Scope",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Small first version (Recommended)",
+       "description": "A review page with a few facts and one notification that opens it. It reuses the figures of Comparison, so the numbers agree. One or two pull requests."
+      },
+      {
+       "label": "The full story",
+       "description": "Swipe through slides as in Wrapped, with charts and meals, but only facts and no praise. Nice to look at, but large, and it must work in every language."
+      },
+      {
+       "label": "Later",
+       "description": "Keep the issue open with your answers. The Trends report (#2049) comes first and covers part of the need."
+      },
+      {
+       "label": "Close it",
+       "description": "Comparison, Goals and Wrapped are enough. Nobody gets a reminder to look back."
+      }
+     ]
+    },
+    {
+     "question": "#40, how the review reaches people: Nocturne has notifications in the app, where each member can turn a type off. Alerts can also go out by chat bot or email, but nothing is sent there on a schedule. Browser push does not work today. If you build it: where does the review arrive?",
+     "header": "Channel",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Notification plus page (Recommended)",
+       "description": "A quiet notification in the app opens the review page. People who never open Nocturne will not see it."
+      },
+      {
+       "label": "Page only",
+       "description": "A \"Your week\" page under Reports, with no message. Simplest, but it does not remind anybody."
+      },
+      {
+       "label": "Also chat bot or email",
+       "description": "It is also sent by Discord, Telegram or email. Health figures then go to another company each week, and it needs a schedule, an opt in and a server with the bot or email set up."
+      },
+      {
+       "label": "Dashboard card",
+       "description": "A card on the dashboard on the first days of the week, no notification. Seen by all who look at the dashboard, also on a wall screen."
+      }
+     ]
+    },
+    {
+     "question": "#40, which period: the issue says week or month. A week is 7 days, so one birthday party moves the figures. A month is steadier but comes 12 times a year. If you build it: what should the first version cover?",
+     "header": "Period",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Calendar week (Recommended)",
+       "description": "Ready on the morning after the week ends, compared with the week before. Weeks start on Sunday or Monday, by the person's regional format, as in the sleep report."
+      },
+      {
+       "label": "Calendar month",
+       "description": "Ready on the first of the month, compared with the month before. Fewer messages, and one odd day matters less. Months differ in length, so totals are shown per day."
+      },
+      {
+       "label": "Both",
+       "description": "A week and a month review, each with its own switch. Twice the texts and tests. On some days both arrive."
+      },
+      {
+       "label": "Any last 7 days",
+       "description": "No fixed week: the page always shows the last 7 days up to yesterday. A notification then needs its own chosen weekday."
+      }
+     ]
+    },
+    {
+     "question": "#40, a week with missing data: the sensor was off for three days, so this week has 4 days and the last one 7. Today the People page shows no change in time in range when the earlier period lacks days, and reports show a badge such as \"Based on 4 days of data\". What should the review do then?",
+     "header": "Little data",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Figures, but no change (Recommended)",
+       "description": "The review shows this week's figures and \"4 of 7 days\". It compares only when both weeks have readings on all 7 days, the rule of the People page, so a gap cannot look like progress."
+      },
+      {
+       "label": "Skip that week",
+       "description": "No notification and an empty page with the reason. Clean, but people with frequent gaps rarely get a review."
+      },
+      {
+       "label": "Compare anyway",
+       "description": "The change always shows, with the number of days beside it. A person can still read a sensor gap as a better or worse week."
+      }
+     ]
+    },
+    {
+     "question": "#40, which facts go in: your examples were time in range, the rise after breakfast, early cannula changes, calibrations and insulin per day. The rule \"data, not advice\" allows \"Insulin per day: 35.5 U, 34.1 U the week before\", but not \"Try to calibrate regularly\". Which groups belong in the first version?",
+     "header": "Facts",
+     "multiSelect": true,
+     "options": [
+      {
+       "label": "Glucose (Recommended)",
+       "description": "Time in range, low and high time, average and variability, each with the week before. All are served today by the comparison."
+      },
+      {
+       "label": "Insulin and carbs (Recommended)",
+       "description": "Insulin per day, basal share and carbs per day with the week before. Also served today. Shown only to people who may read treatments."
+      },
+      {
+       "label": "Sites and sensors",
+       "description": "How many site and sensor changes, how many before their planned time, and calibrations. Needs new figures, and a tracker that knows the planned time."
+      },
+      {
+       "label": "Meals",
+       "description": "The rise after breakfast against other weeks. No such weekly figure exists; steady meals are the nearest. It depends on carbs being logged."
+      }
+     ]
+    },
+    {
+     "question": "#40, a changed setting: you wrote \"You adjusted your ISF two weeks ago and saw a 4% increase in time in range since then\". That reads as cause and effect. The profile history already shows neutral figures, \"7 days before\" and \"7 days after\", beside each change. What may the review say?",
+     "header": "Settings",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Name the change only (Recommended)",
+       "description": "\"Your ISF changed on Tuesday\", with a link to the profile history. The before and after figures stay one tap away, and nobody reads a cause into them."
+      },
+      {
+       "label": "Change plus figures",
+       "description": "The line also shows the 7 days before and after, without a word on the cause. Closer to your wish, but the second week is often not complete yet."
+      },
+      {
+       "label": "Leave it out",
+       "description": "No word about settings. Smallest version. Somebody who forgot about the change can puzzle over the figures."
+      }
+     ]
+    },
+    {
+     "question": "#40, the text of the notification: it can say \"Your week is ready\", or already hold figures such as \"66% in range, +2\". Its text is stored and can stay in the list for weeks, while the page always reads current data. A late upload can still change last week. If you send one: what does it say?",
+     "header": "Notice text",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Only that it is ready (Recommended)",
+       "description": "No figures. The page shows what this person may read, always up to date. The notification is less inviting."
+      },
+      {
+       "label": "One figure and change",
+       "description": "People see the result without opening it. The number can later differ from the page, and people who may not read glucose need another text."
+      },
+      {
+       "label": "All facts inside",
+       "description": "No page needed. The text is a snapshot that never changes, long, and hard to show well in a small list."
+      }
+     ]
+    },
+    {
+     "question": "#40, who gets it: a site can have an owner, a co-parent, a grandparent who only follows alerts, and a clinic with many patients. A clinic member of 40 sites could get 40 notifications each Monday. Each member can turn a type off. If you send one: who gets it, and is it on from the start?",
+     "header": "Who",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Owners, on (Recommended)",
+       "description": "Only owners get it, from the first week on, and can turn it off. Other members with access can open the page. No flood for clinics."
+      },
+      {
+       "label": "Owners, off at first",
+       "description": "The same people, but only after they turn it on. Nobody is surprised after an update, but few will find it."
+      },
+      {
+       "label": "Each member can choose",
+       "description": "Off for all; whoever may read reports can turn it on per site. Good for a co-parent who is not an owner. Needs an opt-in switch, which does not exist yet."
       }
      ]
     }
