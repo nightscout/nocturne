@@ -1278,6 +1278,20 @@ public class NightscoutRealtimeListenerTests
         listening.Site.WebSocketRequests.Should().Be(1);
     }
 
+    /// <summary>One tenant's site must not hold the pass that serves every tenant.</summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_SiteThatNeverAnswersTheClose_DoesNotHoldThePass()
+    {
+        await using var listening = await ListeningAsync();
+        listening.Site.IgnoresClose = true;
+
+        listening.Config.Enabled = false;
+        await listening.PassAsync().WaitAsync(Eventually.DefaultPatience);
+
+        listening.Current.Should().BeEmpty();
+        listening.First.Connected.Should().BeFalse();
+    }
+
     /// <summary>A store that is down says nothing about the settings.</summary>
     [Fact]
     public async Task StartRealtimeListenersAsync_StoreDownOnALaterPass_KeepsTheListener()
