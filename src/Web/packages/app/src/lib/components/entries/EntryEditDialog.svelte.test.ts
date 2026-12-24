@@ -1340,10 +1340,11 @@ describe("EntryEditDialog saves", () => {
       await chooseBolusType("Normal");
       await saveButton().click();
       await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+      await page.getByLabelText("Insulin (U)").fill("3");
       await saveButton().click();
 
       await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-      expect(received("bolus.update")).toMatchObject({ request: { insulin: 2 } });
+      expect(received("bolus.update")).toMatchObject({ request: { insulin: 3 } });
       expect(received("bolus.update")).not.toHaveProperty("request.duration");
     });
   });

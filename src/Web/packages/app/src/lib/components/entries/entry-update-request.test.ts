@@ -3,7 +3,7 @@ import { UpdateBolusRequestSchema } from "@nocturne/api-client/schemas";
 import { keepsInsulin, NOT_SENT, toUpdateRequest } from "./entry-update-request";
 import { ENTRY_KINDS, STORED_ENTRIES, storedValues } from "./stored-entry-fixtures";
 
-const requests: Record<(typeof ENTRY_KINDS)[number], object> = {
+const requests: Record<(typeof ENTRY_KINDS)[number], Record<string, unknown>> = {
   bolus: toUpdateRequest.bolus(STORED_ENTRIES.bolus.record.data),
   carbs: toUpdateRequest.carbs(STORED_ENTRIES.carbs.record.data),
   bgCheck: toUpdateRequest.bgCheck(STORED_ENTRIES.bgCheck.record.data),
@@ -21,9 +21,7 @@ describe("the update request of a stored entry", () => {
       Object.keys(schema.shape).sort()
     );
     expect(requests[kind]).toEqual(storedValues(kind));
-    for (const [field, value] of Object.entries(requests[kind])) {
-      expect(value, field).toBeDefined();
-    }
+    expect(Object.values(requests[kind])).not.toContain(undefined);
     expect(schema.safeParse(requests[kind]).success).toBe(true);
   });
 
