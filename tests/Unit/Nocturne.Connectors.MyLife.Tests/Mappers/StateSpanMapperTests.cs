@@ -91,6 +91,18 @@ public class StateSpanMapperTests
         record.Origin.Should().Be(TempBasalOrigin.Scheduled);
     }
 
+    [Theory]
+    [InlineData("\"True\"", TempBasalOrigin.Algorithm)]
+    [InlineData("\"false\"", TempBasalOrigin.Scheduled)]
+    [InlineData("null", TempBasalOrigin.Scheduled)]
+    public void MapTempBasals_TheTemporaryMarkCanBeATextAndMissing(string mark, TempBasalOrigin expected)
+    {
+        var rate = CreateBasalRateEvent(ToMyLifeTicks(new DateTime(2026, 4, 1, 10, 0, 0, DateTimeKind.Utc)), 1);
+        rate.InformationFromDevice = $$"""{"BasalRate": 1, "IsTempBasalRate": {{mark}}}""";
+
+        MyLifeStateSpanMapper.MapTempBasals([rate]).Should().ContainSingle().Which.Origin.Should().Be(expected);
+    }
+
     [Fact]
     public void MapTempBasals_TempBasalRateEvent_SetsOriginToAlgorithm()
     {

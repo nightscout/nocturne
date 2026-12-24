@@ -183,6 +183,16 @@ public class MyLifePercentProgramTests
             .Should().BeEquivalentTo(new (double?, double, double?)[] { (0.5, 0, 30), (0.4, 0, null) });
 
     [Fact]
+    public void AProgramWhoseOwnRateIsNoRateTakesTheReportedOne() =>
+        Shapes(Map(Program("""{"ValueInUperH": -1, "Percentage": 50, "Minutes": 30}"""), Rate("0.4")))
+            .Should().Equal((0.4, 0.0, 30.0));
+
+    [Fact]
+    public void AProgramWithNoReportedRateLeavesTheNextProgramItsRate() =>
+        Shapes(Map(Program(), Program(minutes: 60), Rate("0.4", 60)))
+            .Should().Equal((null, 0.0, 30.0), (0.4, 60.0, 90.0));
+
+    [Fact]
     public void AnUnreadableRateAtTheSameStartIsNotJoined() =>
         Map(Program(), Rate("\"none\"")).Should().HaveCount(2)
             .And.OnlyContain(t => t.Rate == null);

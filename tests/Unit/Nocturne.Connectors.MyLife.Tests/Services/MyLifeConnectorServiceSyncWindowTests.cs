@@ -400,12 +400,58 @@ public class MyLifeConnectorServiceSyncWindowTests
             EventAt(MyLifeEventType.Glucose, from.AddMilliseconds(-1), "110"),
             EventAt(MyLifeEventType.Glucose, from, "120"),
             BolusAt(from.AddMilliseconds(-1)),
-            BolusAt(from));
+            BolusAt(from),
+            TempBasalAt(from.AddMilliseconds(-1)),
+            TempBasalAt(from));
 
-        await fixture.RunAsync(new SyncRequest { From = from, DataTypes = [SyncDataType.Glucose, SyncDataType.Boluses], To = from.AddDays(20) });
+        await fixture.RunAsync(new SyncRequest
+        {
+            From = from,
+            To = from.AddDays(20),
+            DataTypes = [SyncDataType.Glucose, SyncDataType.Boluses, SyncDataType.StateSpans],
+        });
 
         fixture.Readings.Select(r => (r.Timestamp, r.Mgdl)).Should().Equal((from, 120d));
         fixture.Boluses.Select(b => b.Timestamp).Should().Equal(from);
+        fixture.TempBasals.Select(b => b.StartTimestamp).Should().Equal(from);
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task SyncDataAsync_DeletesTheCarbsOfADeletedBolus_OnlyOnceThoseOfItsEntryAreStored(bool stored, int deletes)
+    {
+        var at = new DateTime(2026, 3, 15, 9, 0, 0, DateTimeKind.Utc);
+        var bolus = EventAt(MyLifeEventType.BolusNormal, at, info: "{\"AmountOfBolus\":2.5,\"CalcCarbs\":30}");
+        bolus.Deleted = true;
+        var fixture = new Fixture(bolus, EventAt(MyLifeEventType.CarbCorrection, at.AddMinutes(1), "30")) { StoresCarbs = stored };
+
+        var result = await fixture.RunAsync(new SyncRequest { From = TreatmentWatermark, DataTypes = [.. MealTypes] });
+
+        result.Success.Should().Be(stored);
+        fixture.CarbIntakes.Should().ContainSingle();
+        fixture.Treatments.Verify(t => t.DeleteTreatmentsAsync(
+            It.IsAny<string>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()), Times.Exactly(deletes));
+    }
+
+    /// <summary>Nothing is left to write then, so only the settling of the meal can fail or be announced.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SyncDataAsync_WhenAnEntryIsDeleted_AnnouncesTheSettledMealAndReportsAFailure(bool stored)
+    {
+        var at = new DateTime(2026, 3, 15, 9, 0, 0, DateTimeKind.Utc);
+        var entry = EventAt(MyLifeEventType.CarbCorrection, at.AddMinutes(1), "30");
+        entry.Deleted = true;
+        var fixture = new Fixture(BolusAt(at), entry) { StoresCarbs = stored };
+
+        var result = await fixture.RunAsync(new SyncRequest { From = TreatmentWatermark, DataTypes = [.. MealTypes] });
+
+        result.Success.Should().Be(stored);
+        result.Errors.Should().Equal(stored ? [] : ["CarbIntake publish failed"]);
+        fixture.Treatments.Verify(t => t.PublishMealCarbsAsync(
+            It.IsAny<IEnumerable<CarbIntake>>(), It.IsAny<IReadOnlyList<MealEntry>>(), It.IsAny<string>(),
+            WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -734,6 +780,11 @@ public class MyLifeConnectorServiceSyncWindowTests
 
         public Mock<IMetadataPublisher> Metadata { get; } = new();
 
+        public Mock<ITreatmentPublisher> Treatments { get; } = new();
+
+        /// <summary>Whether the store takes the carbs it is given.</summary>
+        public bool StoresCarbs { get; init; } = true;
+
         public Fixture(params MyLifeEvent[] events)
             : this(GlucoseWatermark, TreatmentWatermark, null, null, events)
         {
@@ -746,26 +797,25 @@ public class MyLifeConnectorServiceSyncWindowTests
             IConnectorPublisher? store = null,
             params MyLifeEvent[] events)
         {
-            var treatments = new Mock<ITreatmentPublisher>();
-            treatments
+            Treatments
                 .Setup(p => p.GetLatestTreatmentTimestampAsync(
                     It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => Boluses.Count > 0 ? Boluses.Max(b => b.Timestamp) : treatmentWatermark);
-            treatments
+            Treatments
                 .Setup(p => p.PublishBolusesAsync(
                     It.IsAny<IEnumerable<Bolus>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(),
                     It.IsAny<CancellationToken>()))
                 .Callback<IEnumerable<Bolus>, string, WriteOrigin, CancellationToken>(
                     (records, _, _, _) => Boluses.AddRange(records))
                 .ReturnsAsync(true);
-            treatments
+            Treatments
                 .Setup(p => p.PublishMealCarbsAsync(
                     It.IsAny<IEnumerable<CarbIntake>>(), It.IsAny<IReadOnlyList<MealEntry>>(),
                     It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                 .Callback<IEnumerable<CarbIntake>, IReadOnlyList<MealEntry>, string, WriteOrigin, CancellationToken>(
                     (records, _, _, _, _) => CarbIntakes.AddRange(records))
-                .ReturnsAsync(true);
-            treatments
+                .ReturnsAsync(() => StoresCarbs);
+            Treatments
                 .Setup(p => p.PublishTempBasalsAsync(
                     It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(),
                     It.IsAny<CancellationToken>(), It.IsAny<IReadOnlySet<string>?>(), It.IsAny<bool>(),
@@ -794,7 +844,7 @@ public class MyLifeConnectorServiceSyncWindowTests
             var publisher = new Mock<IConnectorPublisher>();
             publisher.Setup(p => p.IsAvailable).Returns(true);
             publisher.Setup(p => p.Glucose).Returns(glucose.Object);
-            publisher.Setup(p => p.Treatments).Returns(treatments.Object);
+            publisher.Setup(p => p.Treatments).Returns(Treatments.Object);
             publisher.Setup(p => p.Device).Returns(Mock.Of<IDevicePublisher>());
             publisher.Setup(p => p.Metadata).Returns(Metadata.Object);
 

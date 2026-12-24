@@ -50,6 +50,7 @@ public class MyLifeVendorEventTests
     [InlineData("""{"KEY":"IndicationBasalProfileXChanged","P0":"B","P1":"other"}""", DeviceEventType.ProfileSwitch, "Profile: B")]
     [InlineData("""{"KEY":"IndicationBasalProfileChanged","P0":"other","P1":"B"}""", DeviceEventType.ProfileSwitch, "Profile: B")]
     [InlineData("""{"KEY":"IndicationBasalProfileChanged"}""", DeviceEventType.ProfileSwitch, """{"KEY":"IndicationBasalProfileChanged"}""")]
+    [InlineData("""{"KEY":"IndicationBasalProfileChanged","P1":2}""", DeviceEventType.ProfileSwitch, """{"KEY":"IndicationBasalProfileChanged","P1":2}""")]
     [InlineData("""{"KEY":"IndicationBatteryRemoved"}""", DeviceEventType.PumpBatteryChange, """{"KEY":"IndicationBatteryRemoved"}""")]
     public void AnIndicationOfAProfileOrBatteryChangeIsADeviceEvent(string info, DeviceEventType expected, string notes)
     {
@@ -60,15 +61,33 @@ public class MyLifeVendorEventTests
         records.Notes.Should().BeEmpty();
     }
 
-    [Fact]
-    public void AnyOtherIndicationIsANote()
+    [Theory]
+    [InlineData(14, "Low reservoir")]
+    [InlineData(14, null)]
+    [InlineData(18, """{"KEY":"IndicationReservoirLow"}""")]
+    [InlineData(18, """{"P0":"x"}""")]
+    [InlineData(18, """{"KEY":null}""")]
+    [InlineData(18, """{"KEY":""}""")]
+    [InlineData(18, null)]
+    public void AnAlertOrAnyOtherIndicationIsANoteWithItsTextAndNoAnnouncement(int number, string? info)
     {
-        const string info = """{"KEY":"IndicationReservoirLow"}""";
+        var records = MapOne(number, info);
 
-        var records = MapOne(18, info);
-
-        records.Notes.Should().ContainSingle().Which.Text.Should().Be(info);
+        var note = records.Notes.Should().ContainSingle().Subject;
+        note.Text.Should().Be(info ?? "");
+        note.IsAnnouncement.Should().BeFalse();
         records.DeviceEvents.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(17, """{"BasalRate":0.8}""", null, false)]
+    [InlineData(1, null, "150", true)]
+    [InlineData(1, null, "", false)]
+    public void AnEventThatGivesNoReadingLeavesTheReadingsAfterIt(int number, string? info, string? value, bool deleted)
+    {
+        var events = MyLifeArchives.Events($"[{Json(number, info, value, deleted: deleted)},{Json(1, value: "120", seconds: 300)}]");
+
+        new MyLifeEventProcessor().MapSensorGlucose(events).Select(r => r.Mgdl).Should().Equal(120);
     }
 
     [Theory]
@@ -94,6 +113,19 @@ public class MyLifeVendorEventTests
         calculation.BloodGlucoseInput.Should().Be(180);
         calculation.CarbInput.Should().Be(40);
         calculation.InsulinOnBoard.Should().Be(1.5);
+        new[] { calculation.InsulinRecommendation, calculation.InsulinRecommendationForCarbs }.Should().Contain(4);
+    }
+
+    [Theory]
+    [InlineData("""{"AmountOfBolus":0.8,"SuggestedMealBolus":0.8}""", 1)]
+    [InlineData("""{"AmountOfBolus":0.1,"CalcCarbs":1}""", 1)]
+    [InlineData("""{"AmountOfBolus":1,"BolusIsCalculated":true}""", 0)]
+    public void ACalculationIsStoredWhenTheEventGivesAnyOfItsNumbers(string info, int calculations)
+    {
+        var records = MapOne(5, info);
+
+        records.BolusCalculations.Should().HaveCount(calculations);
+        records.Boluses.Should().ContainSingle();
     }
 
     [Fact]
@@ -156,6 +188,71 @@ public class MyLifeVendorEventTests
     public void ADeletedBolusTakesNoCarbEntry() =>
         Map(Json(5, """{"AmountOfBolus":2}""", deleted: true), Carbs(30, "30"))
             .CarbIntakes.Should().ContainSingle().Which.Carbs.Should().Be(30);
+
+    [Fact]
+    public void AMealOfOneGramIsStoredOnce() =>
+        Map(Json(5, """{"AmountOfBolus":0.1,"CalcCarbs":1}"""), Carbs(30, "1"))
+            .CarbIntakes.Should().ContainSingle().Which.Carbs.Should().Be(1);
+
+    [Fact]
+    public void ABolusAndTheCarbsItNamesAreOneGroup()
+    {
+        var records = Map(Json(5, """{"AmountOfBolus":2,"Carbs":40}"""));
+
+        records.CarbIntakes.Should().ContainSingle().Which.CorrelationId.Should().NotBeNull()
+            .And.Be(records.Boluses.Should().ContainSingle().Subject.CorrelationId);
+    }
+
+    [Fact]
+    public void AReadingNearerToTheBolusDoesNotKeepTheCarbEntryFromIt() =>
+        Map(Bolus(), Json(1, value: "120", seconds: 5), Carbs(60, "30"))
+            .CarbIntakes.Should().ContainSingle().Which.Timestamp.Should().Be(At);
+
+    [Fact]
+    public void TheCorrectionOfADeletedEntryJoinsTheBolus()
+    {
+        var carbs = Map(Bolus(), Json(8, value: "30", seconds: 10, deleted: true), Carbs(60, "40"))
+            .CarbIntakes.Should().ContainSingle().Subject;
+
+        (carbs.Timestamp, carbs.Carbs).Should().Be((At, 40d));
+    }
+
+    [Fact]
+    public void AnEntryJoinsTheLiveBolusAndNotADeletedOneNearerToIt()
+    {
+        var records = Map(
+            Json(5, """{"AmountOfBolus":2}""", deleted: true), Json(5, """{"AmountOfBolus":2}""", seconds: 90), Carbs(10, "30"));
+
+        var carbs = records.CarbIntakes.Should().ContainSingle().Subject;
+        carbs.Timestamp.Should().Be(At.AddSeconds(90));
+        carbs.CorrelationId.Should().Be(records.Boluses.Should().ContainSingle().Subject.CorrelationId);
+    }
+
+    /// <summary>The keys of the events are hashes, so several amounts are tried: one can sort by its key as by its time.</summary>
+    [Fact]
+    public void OfTwoBolusesTheEarlierTakesTheEntryBetweenThem()
+    {
+        foreach (var units in Enumerable.Range(1, 8))
+        {
+            var info = $$"""{"AmountOfBolus":{{units}}}""";
+
+            Map(Json(5, info, seconds: 60), Json(5, info), Carbs(30, "30"))
+                .CarbIntakes.Should().ContainSingle().Which.Timestamp.Should().Be(At);
+        }
+    }
+
+    [Fact]
+    public void EventsOfOneInstantAreJoinedTheSameWayInWhateverOrderTheyAreSent()
+    {
+        string[] twoBoluses = [Bolus(), Json(5, """{"AmountOfBolus":3}"""), Carbs(30, "30")];
+        string[] twoEntries = [Bolus(), Carbs(30, "30"), Carbs(30, "20")];
+
+        foreach (var events in new[] { twoBoluses, twoEntries })
+            Joined(events).Should().BeEquivalentTo(Joined([.. events.Reverse()]));
+
+        static IEnumerable<(string?, DateTime, Guid?)> Joined(string[] events) =>
+            Map(events).CarbIntakes.Select(c => (c.LegacyId, c.Timestamp, c.CorrelationId));
+    }
 
     private static string Bolus() => Json(5, """{"AmountOfBolus":2}""");
 

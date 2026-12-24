@@ -45,6 +45,48 @@ public class MyLifeConnectorServiceTests
         session.PatientId.Should().Be("patient-1");
     }
 
+    [Theory]
+    [InlineData("patient-2")]
+    [InlineData("Second@example.com")]
+    public async Task SyncDataAsync_AsksForTheDataOfThePatientThatIsSet(string setting)
+    {
+        var handler = new SoapStubHandler(loginSucceeds: true)
+        {
+            Patients = """
+                [{"OnlinePatientId":"patient-1","EmailNewPatient":"first@example.com"},
+                 {"OnlinePatientId":"patient-2","EmailNewPatient":"second@example.com"}]
+                """,
+        };
+        using var http = new HttpClient(handler);
+        var (service, _, _) = MyLifeSyncHarness.BuildService(http, Guid.NewGuid());
+        var at = new DateTime(2026, 3, 15, 9, 0, 0, DateTimeKind.Utc);
+
+        await service.SyncDataAsync(
+            new SyncRequest { From = at, To = at.AddHours(1), DataTypes = [SyncDataType.Glucose, SyncDataType.Profiles] },
+            new MyLifeConnectorConfiguration { Username = "user@example.com", Password = "secret", PatientId = setting },
+            CancellationToken.None);
+
+        handler.Asked.Should().Equal(
+            ("SyncEvents", "patient-2", "tok-123"), ("SyncPumpSettings", "patient-2", "tok-123"));
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenThePatientHasNoId_ReportsTheSignInAndAsksForNoData()
+    {
+        var handler = new SoapStubHandler(loginSucceeds: true) { Patients = """[{"EmailNewPatient":"user@example.com"}]""" };
+        using var http = new HttpClient(handler);
+        var (service, _, _) = MyLifeSyncHarness.BuildService(http, Guid.NewGuid());
+
+        var result = await service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] },
+            new MyLifeConnectorConfiguration { Username = "user@example.com", Password = "secret" },
+            CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
+        handler.Asked.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task SyncDataAsync_LoginRefused_ReportsTheProvidersSignInReason()
     {
