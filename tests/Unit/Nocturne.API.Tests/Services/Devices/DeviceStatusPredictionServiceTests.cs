@@ -77,16 +77,14 @@ public class DeviceStatusPredictionServiceTests
     }
 
     [Fact]
-    public async Task OpenApsEventualBg_FallsBackToCurrentBg_ThenUnknown()
+    public async Task OpenApsEventualBg_IsTheReportedOne_AndUnknownWhenTheLoopReportedNone()
     {
-        var withBg = await ServiceFor(Snapshot(AidAlgorithm.OpenAps, 1, 2, bg: 120, eventualBg: null)).GetPredictionsAsync();
-        var withNeither = await ServiceFor(Snapshot(AidAlgorithm.OpenAps, 1, 2, bg: null, eventualBg: null)).GetPredictionsAsync();
+        var reported = await ServiceFor(Snapshot(AidAlgorithm.OpenAps, 1, 2, bg: 120, eventualBg: 150)).GetPredictionsAsync();
+        var unreported = await ServiceFor(Snapshot(AidAlgorithm.OpenAps, 1, 2, bg: 120, eventualBg: null)).GetPredictionsAsync();
 
-        var withBoth = await ServiceFor(Snapshot(AidAlgorithm.OpenAps, 1, 2, bg: 120, eventualBg: 150)).GetPredictionsAsync();
-
-        withBoth.EventualBg.Should().Be(150);
-        withBg.EventualBg.Should().Be(120);
-        withNeither.EventualBg.Should().BeNull();
+        reported.EventualBg.Should().Be(150);
+        unreported.EventualBg.Should().BeNull("the current glucose is not a forecast");
+        unreported.CurrentBg.Should().Be(120);
     }
 
     [Fact]

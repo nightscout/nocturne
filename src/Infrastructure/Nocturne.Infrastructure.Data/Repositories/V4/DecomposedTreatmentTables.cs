@@ -152,6 +152,10 @@ public abstract class DecomposedTreatmentTable(Type model)
     internal abstract Task<IEnumerable<(string Key, bool Live)>> BlockingAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct);
 
+    /// <summary><see cref="IDecomposedTreatmentKeys.GetFreedSyncIdentifiersAsync"/> for this table.</summary>
+    internal abstract Task<IReadOnlyList<(string SyncIdentifier, string LegacyId)>> FreedSyncIdentifiersAsync(
+        NocturneDbContext db, string source, string[] syncIdentifiers, CancellationToken ct);
+
     /// <summary>Stages <paramref name="record"/> as a row already soft-deleted at <paramref name="deletedAt"/>.</summary>
     internal abstract void AddDeleted(NocturneDbContext db, IV4Record record, DateTime deletedAt);
 
@@ -301,6 +305,37 @@ internal sealed class DecomposedTreatmentTable<T>(
     internal override async Task<List<HeldClientIds>> HeldClientIdsAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct)
         => [.. (await db.GetBlockingClientIdsAsync<T>(legacyIds, ct)).Select(row => new HeldClientIds(row.Key, row.Live, row.ClientIds))];
+
+    internal override async Task<IReadOnlyList<(string SyncIdentifier, string LegacyId)>> FreedSyncIdentifiersAsync(
+        NocturneDbContext db, string source, string[] syncIdentifiers, CancellationToken ct)
+    {
+        if (!IsSyncKeyed)
+            return [];
+
+        var rows = await rowsOf(db).IncludingDeleted().AsNoTracking()
+            .Where(e => e.DataSource == source
+                && syncIdentifiers.Contains(EF.Property<string>(e, nameof(ISyncDedupable.SyncIdentifier))))
+            .Select(e => new
+            {
+                SyncIdentifier = EF.Property<string>(e, nameof(ISyncDedupable.SyncIdentifier)),
+                e.LegacyId,
+                e.DeletedAt,
+                Holds = e.DeletedAt == null || EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty),
+            })
+            .ToListAsync(ct);
+        var erased = rows.Count == 0
+            ? new HashSet<string>()
+            : await db.HeldKeysAsync<T>(
+                RecreationBlockKind.SyncKey, syncIdentifiers.Select(id => SoftDeleteDedupExtensions.SyncKey(source, id)!), ct);
+        return
+        [
+            .. rows.GroupBy(r => r.SyncIdentifier, StringComparer.Ordinal)
+                .Where(g => !g.Any(r => r.Holds) && !erased.Contains(SoftDeleteDedupExtensions.SyncKey(source, g.Key)!))
+                .Select(g => (g.Key, g.MaxBy(r => r.DeletedAt)!.LegacyId))
+                .Where(r => r.LegacyId is { Length: > 0 })
+                .Select(r => (r.Key, r.LegacyId!)),
+        ];
+    }
 
     internal override void AddDeleted(NocturneDbContext db, IV4Record record, DateTime deletedAt)
     {

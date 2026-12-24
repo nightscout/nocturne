@@ -697,7 +697,7 @@ public class StateSpanRepository : IStateSpanRepository
         var tenant = db.TenantId;
         var categoryName = category.ToString();
         var chain = db.StateSpans.FromSql(LiveRows.Apply(tenant, $"""
-            SELECT * FROM state_spans WHERE id IN (
+            SELECT * FROM state_spans WHERE id = ANY(ARRAY(
                 WITH RECURSIVE seed AS (
                     SELECT s.id, s.start_timestamp FROM state_spans s
                     WHERE LIVE_ROWS(s) AND s.category = {categoryName}
@@ -720,7 +720,7 @@ public class StateSpanRepository : IStateSpanRepository
                     JOIN state_spans s ON LIVE_ROWS(s) AND s.superseded_by_id = x.id AND s.end_timestamp = c.start_timestamp
                     WHERE s.category = {categoryName}
                       AND s.start_timestamp >= {from}::timestamptz)
-                SELECT id FROM chain)
+                SELECT id FROM chain))
             """,
             // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
             "s"));
@@ -1526,7 +1526,7 @@ public class StateSpanRepository : IStateSpanRepository
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var tenant = db.TenantId;
         var overlapping = db.StateSpans.FromSql(LiveRows.Apply(tenant, $"""
-            SELECT * FROM state_spans WHERE id IN (
+            SELECT * FROM state_spans WHERE id = ANY(ARRAY(
                 SELECT id FROM (
                     SELECT s.id, s.start_timestamp, s.end_timestamp,
                         max(coalesce(s.end_timestamp, 'infinity')) OVER (
@@ -1537,7 +1537,7 @@ public class StateSpanRepository : IStateSpanRepository
                       AND NOT s.is_duplicate AND lower(s.state) = {PumpModeLines.Suspended}
                       AND (s.end_timestamp IS NULL OR s.end_timestamp > s.start_timestamp)) line
                 WHERE line.start_timestamp < line.reached
-                   OR line.next_start < coalesce(line.end_timestamp, 'infinity'))
+                   OR line.next_start < coalesce(line.end_timestamp, 'infinity')))
             """,
             // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
             "s"));
