@@ -79,7 +79,8 @@ public interface ITreatmentPublisher
     /// </param>
     /// <param name="scheduleAsRead">
     /// Whether the <see cref="TempBasal.ScheduledRate"/> of the records is the one in force when the batch was read,
-    /// not when each span ran. The newest span then keeps its rate. An older one that is not stored yet keeps it only
+    /// not when each span ran. The newest span then keeps its rate, however long before the read it ended, so it is
+    /// wrong if the schedule changed in between. An older one that is not stored yet keeps it only
     /// by the rule of <see cref="CompleteTempBasalsAsync"/>, and is otherwise stored with an unknown rate. The batch
     /// must be the whole read, since the rule is judged by the rows stored for it.
     /// </param>

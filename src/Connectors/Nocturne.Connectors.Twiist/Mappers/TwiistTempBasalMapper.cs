@@ -33,8 +33,8 @@ public class TwiistTempBasalMapper(ILogger logger)
     /// absolute rate is unknown.
     /// </summary>
     /// <remarks>
-    /// The package has only the scheduled rate of now, so a rate here is right only if the schedule was the same when
-    /// its interval ran. The publish decides that (<c>scheduleAsRead</c> on
+    /// The package has only the scheduled rate of now. The publish decides which rates are known
+    /// (<c>scheduleAsRead</c> on
     /// <see cref="Nocturne.Connectors.Core.Interfaces.ITreatmentPublisher.PublishTempBasalsAsync"/>).
     /// </remarks>
     public IEnumerable<TempBasal> MapTempBasals(string? insulinDeliveryBlob, double? scheduledRate)

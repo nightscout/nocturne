@@ -238,6 +238,25 @@ public sealed class CompleteTempBasalsTests : IDisposable
     }
 
     [Fact]
+    public async Task The_order_of_the_package_and_of_the_stored_rows_decides_nothing()
+    {
+        await SyncAsync(Package(0.75, 1));
+        await SyncAsync(Package(0.5, 0));
+
+        await SyncAsync(Package(0.75, 3, 1, 2, 0));
+
+        (await RatesAsync()).Should().Equal(0.5, 0.75, 0.75, 0.75);
+    }
+
+    [Fact]
+    public async Task A_newest_interval_the_package_holds_twice_keeps_its_rate()
+    {
+        await SyncAsync(Package(0.5, 0, 1, 1));
+
+        (await RatesAsync()).Should().Equal(null, 0.5);
+    }
+
+    [Fact]
     public async Task With_one_new_interval_in_each_package_every_rate_is_known_across_a_schedule_change()
     {
         double ScheduleAt(int slot) => slot < 6 ? 0.5 : 0.75;

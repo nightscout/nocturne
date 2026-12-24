@@ -230,19 +230,17 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     {
         var scheduled = records
             .Where(record => record is { Origin: not TempBasalOrigin.Suspended, ScheduledRate: not null })
-            .OrderBy(record => record.StartTimestamp)
             .ToList();
-        if (scheduled.Count < 2)
+        if (scheduled.Count == 0)
             return;
+
+        var newest = scheduled.Max(record => record.StartTimestamp);
 
         var stored = await StoredRedate.ReadAsync(
             _repositories.TempBasals, StoredRedate.ByLegacyId(scheduled).Keys, source, cancellationToken);
         var readsTheSameAround = ScheduleAround(stored.Values);
-        foreach (var record in scheduled.SkipLast(1))
+        foreach (var record in scheduled.Where(record => record.StartTimestamp < newest && !readsTheSameAround(record)))
         {
-            if ((record.LegacyId is { } id && stored.ContainsKey(id)) || readsTheSameAround(record))
-                continue;
-
             record.Rate = null;
             record.ScheduledRate = null;
         }
