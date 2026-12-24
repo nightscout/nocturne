@@ -323,7 +323,10 @@ internal class TreatmentReadService : ITreatmentStore
                 {
                     stored?.Add(new StoredTreatment.Deleted(new Treatment
                     {
-                        Id = row.ToString(), EventType = TreatmentTypes.CarbCorrection, Mills = treatments[index].Mills, IsValid = false,
+                        Id = row.ToString(),
+                        EventType = TreatmentTypes.CarbCorrection,
+                        Mills = treatments[index].Mills,
+                        IsValid = false,
                     }));
                 }
             }

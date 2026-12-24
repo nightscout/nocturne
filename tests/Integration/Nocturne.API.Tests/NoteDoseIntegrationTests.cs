@@ -25,7 +25,10 @@ public class NoteDoseIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
     {
         var document = new JsonObject
         {
-            ["_id"] = _id, ["eventType"] = eventType, ["notes"] = notes, ["enteredBy"] = "it",
+            ["_id"] = _id,
+            ["eventType"] = eventType,
+            ["notes"] = notes,
+            ["enteredBy"] = "it",
             ["created_at"] = IsoTimestamp.FromUnixMilliseconds(_at),
         };
         if (insulin is not null)

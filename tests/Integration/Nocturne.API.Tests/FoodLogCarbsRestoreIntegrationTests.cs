@@ -123,6 +123,7 @@ public class FoodLogCarbsRestoreIntegrationTests(ApiIntegrationTestFixture fixtu
     public async Task A_note_stored_on_a_served_entry_goes_with_it(string how)
     {
         await StoreServedAsync();
+        await ExecuteAsync("UPDATE carb_intakes SET utc_offset = 0");
         var served = JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v1/treatments?count=10"))!.AsArray().Single()!.DeepClone();
         served["notes"] = "pizza";
         await SendAsync("v1 PUT", served, 40);

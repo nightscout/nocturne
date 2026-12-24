@@ -164,8 +164,12 @@ public class CarbFoodTypeIntegrationTests : ApiIntegrationTestBase
     {
         var document = new JsonObject
         {
-            ["_id"] = LoopId, ["eventType"] = "Carb Correction", ["carbs"] = carbs, ["created_at"] = At(time),
-            ["enteredBy"] = "loop://iPhone", ["syncIdentifier"] = "food-label",
+            ["_id"] = LoopId,
+            ["eventType"] = "Carb Correction",
+            ["carbs"] = carbs,
+            ["created_at"] = At(time),
+            ["enteredBy"] = "loop://iPhone",
+            ["syncIdentifier"] = "food-label",
         };
         if (foodType is not null)
             document["foodType"] = foodType;
@@ -236,7 +240,10 @@ public class CarbFoodTypeIntegrationTests : ApiIntegrationTestBase
 
         var edited = await AuthenticatedClient.PutAsJsonAsync("/api/v1/treatments", new
         {
-            _id = MongoObjectId.FromGuid(id), eventType = "Carb Correction", carbs = 30, created_at = At(time),
+            _id = MongoObjectId.FromGuid(id),
+            eventType = "Carb Correction",
+            carbs = 30,
+            created_at = At(time),
         });
 
         edited.StatusCode.Should().Be(HttpStatusCode.OK, await edited.Content.ReadAsStringAsync());

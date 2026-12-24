@@ -52,7 +52,10 @@ public class EntryEditIntegrationTests(ApiIntegrationTestFixture fixture, ITestO
                 ? entries.PatchEntryAsync(servedId, JsonSerializer.SerializeToElement(new { sgv = 150 }))
                 : entries.UpdateEntryAsync(servedId, new Entry
                 {
-                    Type = "sgv", Sgv = 150, Mills = new DateTimeOffset(At).ToUnixTimeMilliseconds(), Device = "native",
+                    Type = "sgv",
+                    Sgv = 150,
+                    Mills = new DateTimeOffset(At).ToUnixTimeMilliseconds(),
+                    Device = "native",
                 });
         });
 

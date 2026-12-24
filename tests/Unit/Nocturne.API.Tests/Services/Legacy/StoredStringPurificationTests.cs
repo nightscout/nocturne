@@ -384,7 +384,7 @@ public class StoredStringPurificationTests(ITestOutputHelper output)
         var statuses = new List<DeviceStatus>();
         var statusCollection = new DeviceStatusSocketCollection(DeviceStatuses(statuses), Processing);
         var profiles = new List<Profile>();
-        var profileCollection = new ProfileSocketCollection(Mock.Of<IProfileProjectionService>(), ProfileWriter(profiles), Processing);
+        var profileCollection = new ProfileSocketCollection(Mock.Of<IProfileProjectionService>(), ProfileWriter(profiles), Processing, TimeProvider.System);
 
         await statusCollection.AddAsync(JsonNode.Parse("""{"device":"loop://x","pump":{"model":"@S@"}}""".Replace("@S@", Script))!.AsObject(), CancellationToken.None);
         await profileCollection.AddAsync(JsonNode.Parse("""{"defaultProfile":"Default","store":{"Default":{"timezone":"@S@"}}}""".Replace("@S@", Script))!.AsObject(), CancellationToken.None);
