@@ -178,6 +178,17 @@ internal static class UploadedExtras
         return new Dictionary<string, object?>(stored) { [PumpKey] = pump };
     }
 
+    /// <summary>
+    /// <c>pump.status.timestamp</c> of a status AAPS sent, which only AAPS sends with a <c>pump.extended</c>
+    /// object; null for any other. AAPS puts there when it last had data from the pump, and the time of the upload
+    /// in <c>pump.clock</c>. Other uploaders put the pump's own time in the clock.
+    /// </summary>
+    public static string? AapsPumpContact(Dictionary<string, object?>? stored) =>
+        stored?.Keys.Any(key => key != PumpKey) == true
+        && Unpack(stored, PumpKey, StatusName).Nested[StatusName] is { } status
+            ? TakeString(status, TimestampName)
+            : null;
+
     private static Dictionary<string, JsonElement>? With(
         Dictionary<string, JsonElement>? data,
         params (string Name, object? Value)[] modelled)
