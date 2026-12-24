@@ -459,6 +459,16 @@ describe("RecordList", () => {
       expect(list.gap).toEqual({ fromMs: NOW, toMs: NOW + 30 * MINUTE });
     });
 
+    it("does not open on a list whose reads all answered, when the feed goes silent", async () => {
+      const { list, readAt } = makeList();
+      await readAt(NOW, [row("a", NOW)]);
+
+      list.feedSilent();
+      list.loseFeed();
+
+      expect(list.failed).toBe(false);
+    });
+
     it("has no known start before any read answers", async () => {
       const { list, readAt } = makeList();
 

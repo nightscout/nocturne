@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Bolus, SensorGlucose, TrackerInstanceDto } from "#lib/api/index.js";
+import type { Bolus, CarbIntake, SensorGlucose, TrackerInstanceDto } from "#lib/api/index.js";
 
 type Listener = (...args: unknown[]) => void;
 
@@ -55,6 +55,7 @@ const served = vi.hoisted(() => ({
   definitions: [] as unknown[],
   instances: [] as unknown[],
   reads: 0,
+  offline: false,
 }));
 
 vi.mock("#lib/api/browser-clients.js", () => {
@@ -62,6 +63,7 @@ vi.mock("#lib/api/browser-clients.js", () => {
     <T extends { id?: string; mills?: number }>(rows: () => T[]) =>
     async (from: string | undefined, to: string | undefined, limit: number) => {
       served.reads++;
+      if (served.offline) throw new TypeError("Failed to fetch");
       const [start, end] = [from ? Date.parse(from) : 0, to ? Date.parse(to) : Infinity];
       const data = rows()
         .filter(({ mills = 0 }) => mills >= start && mills <= end)
@@ -92,9 +94,10 @@ vi.mock("#lib/api/browser-clients.js", () => {
 vi.mock("svelte-sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }));
+const closed = vi.hoisted(() => vi.fn());
 vi.mock("./alert-notifications.svelte", () => ({
   raiseAlertNotification: vi.fn(),
-  closeAlertNotification: vi.fn(),
+  closeAlertNotification: closed,
 }));
 const alarm = vi.hoisted(() => ({ trigger: vi.fn(), clear: vi.fn(() => true) }));
 vi.mock("#lib/stores/alarm-state.svelte.js", async (importOriginal) => ({
@@ -147,7 +150,14 @@ const settle = () => vi.advanceTimersByTimeAsync(1_000);
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
-  Object.assign(served, { readings: [], boluses: [], definitions: [], instances: [], reads: 0 });
+  Object.assign(served, {
+    readings: [],
+    boluses: [],
+    definitions: [],
+    instances: [],
+    reads: 0,
+    offline: false,
+  });
   page.visibilityState = "visible";
   vi.stubGlobal("document", page);
   vi.stubGlobal("window", win);
@@ -156,6 +166,7 @@ beforeEach(() => {
     vi.fn(async () => ({ ok: true, json: async () => ({ token: "ticket" }) }))
   );
   vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
 afterEach(() => {
@@ -214,6 +225,22 @@ describe("the glucose a page shows of the bridge's events", () => {
     await settle();
 
     expect(values(store)).toEqual([]);
+  });
+});
+
+describe("the current reading", () => {
+  it("is the newest one, and its age grows while no other comes", async () => {
+    const store = await openPage();
+    expect(store.currentBG).toBe(0);
+
+    socket.receive("create", { colName: "entries", doc: entry("a", 1, 65) });
+    await settle();
+    expect(store.currentBG).toBe(65);
+    const age = store.timeSinceReading;
+    await vi.advanceTimersByTimeAsync(4 * MINUTE);
+
+    expect(store.timeSinceReading).not.toBe(age);
+    expect(store.timeSinceReading).toContain("5");
   });
 });
 
@@ -361,18 +388,35 @@ describe("what else a page does with the bridge's events", () => {
 
     expect(store.trackerDefinitions).toEqual(served.definitions);
     expect(store.trackerInstances).toEqual(served.instances);
+
+    const active = store.trackerActiveRevision;
+    socket.receive("trackerUpdate", { action: "complete", instance: { ...run, isActive: false } });
+    expect(store.trackerInstances).toEqual([served.instances[1]]);
+    expect(store.trackerActiveRevision).toBeGreaterThan(active);
   });
 
-  it("lists a pushed notification, takes its update, and drops it once archived", async () => {
+  it("lists a pushed notification once, takes its update, and drops it once archived", async () => {
     const store = await openPage();
     const notice = { id: "n1", title: "Low", shownInBell: true, raisedOnDevice: false };
 
+    socket.receive("notificationCreated", notice);
     socket.receive("notificationCreated", notice);
     expect(store.inAppNotifications).toEqual([notice]);
     socket.receive("notificationUpdated", { ...notice, title: "Low, read" });
     expect(store.inAppNotifications).toMatchObject([{ id: "n1", title: "Low, read" }]);
     socket.receive("notificationArchived", { notification: notice, archiveReason: "Dismissed" });
     expect(store.inAppNotifications).toEqual([]);
+    expect(closed).toHaveBeenCalledExactlyOnceWith(notice);
+  });
+
+  it("lists an update of a notification it does not hold beside the one it holds", async () => {
+    const store = await openPage();
+    const notice = (id: string) => ({ id, shownInBell: true, raisedOnDevice: false });
+    socket.receive("notificationCreated", notice("n1"));
+
+    socket.receive("notificationUpdated", notice("n2"));
+
+    expect(store.inAppNotifications.map(({ id }) => id)).toEqual(["n2", "n1"]);
   });
 
   it("follows the progress of a connector's sync", async () => {
@@ -416,6 +460,49 @@ describe("a page whose socket went silent", () => {
     expect(values(store)).toEqual([["a", 90]]);
   });
 
+  it("reads again on its own, while in view, what a failed read missed", async () => {
+    const store = await openPage();
+    missed();
+    served.offline = true;
+    socket.drop();
+    socket.connect();
+    await settle();
+    expect(store.readFailed("glucose")).toBe(true);
+
+    served.offline = false;
+    await vi.advanceTimersByTimeAsync(MINUTE);
+
+    expect(values(store)).toEqual([["a", 90]]);
+    expect(store.readFailed("glucose")).toBe(false);
+  });
+
+  it("does not bring back a reading deleted while the socket was down", async () => {
+    const store = await openPage();
+    socket.receive("create", { colName: "entries", doc: entry("a", 10) });
+    await settle();
+    socket.drop();
+    socket.connect();
+    await settle();
+    expect(store.entries).toEqual([]);
+
+    socket.receive("create", { colName: "entries", doc: entry("b", 5) });
+    await settle();
+
+    expect(values(store)).toEqual([["b", 120]]);
+  });
+
+  it("opens a new socket when the reader asks to reconnect, and closes the old one", async () => {
+    const store = await openPage();
+    const old = socket;
+
+    store.reconnect();
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(old.connected).toBe(false);
+    expect(socket).not.toBe(old);
+    expect(store.isConnected).toBe(true);
+  });
+
   it("shows that the connection is gone", async () => {
     const store = await openPage();
 
@@ -425,7 +512,50 @@ describe("a page whose socket went silent", () => {
   });
 });
 
+describe("the treatments behind a marker of the chart", () => {
+  const at = { mills: NOW - 10 * MINUTE };
+
+  it("are the one the marker names, by either id, and those of the same meal", async () => {
+    const store = await openPage();
+    const meal = { id: "b1", legacyId: "m1", correlationId: "meal", ...at } as Bolus;
+    const carbs = { id: "c1", correlationId: "meal", ...at } as CarbIntake;
+    store.boluses = [{ id: "b0", legacyId: "m0", correlationId: "other", ...at } as Bolus, meal];
+    store.carbIntakes = [{ id: "c0", ...at } as CarbIntake, carbs];
+
+    expect(store.findEntryByTreatmentId("m1")).toEqual({ kind: "bolus", data: meal });
+    expect(store.findEntryByTreatmentId("c1")).toEqual({ kind: "carbs", data: carbs });
+    expect(store.findEntryByTreatmentId("none")).toBeUndefined();
+    expect(store.findCorrelatedEntries({ kind: "bolus", data: meal })).toEqual([
+      { kind: "carbs", data: carbs },
+    ]);
+    expect(store.findCorrelatedEntries({ kind: "carbs", data: store.carbIntakes[0] })).toEqual([]);
+  });
+
+  it("are listed as recent for a day", async () => {
+    const store = await openPage();
+    store.boluses = [
+      { id: "b1", mills: NOW - 23 * 60 * MINUTE } as Bolus,
+      { id: "b2", mills: NOW - 25 * 60 * MINUTE } as Bolus,
+    ];
+
+    expect(store.recentEntries.map(({ data }) => data.id)).toEqual(["b1"]);
+  });
+});
+
 describe("a page that is closed", () => {
+  it("hears the bridge again when it is opened again", async () => {
+    const store = await openPage();
+    store.stop();
+
+    const opening = store.initialize();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await opening;
+    socket.receive("create", { colName: "entries", doc: entry("a", 10) });
+    await settle();
+
+    expect(values(store)).toEqual([["a", 120]]);
+  });
+
   it("closes its socket and leaves no timer, listener or read behind", async () => {
     const store = await openPage();
     page.visibilityState = "hidden";
