@@ -132,6 +132,7 @@ public class DecomposerBasePullPlanTests
     [InlineData("the prefix taken before", Prefix, Prefix, null, Uuid, null, Prefix)]
     [InlineData("the uuid taken before", Uuid, Prefix, null, Uuid, null, Uuid)]
     [InlineData("a record with an uploader's id", LegacyId, Prefix, null, Uuid, null, LegacyId)]
+    [InlineData("the uploader's id sent before the uuid", LegacyId, Minted, LegacyId, Minted, Uuid, LegacyId)]
     public async Task OfTwoCopiesUnderTwoNames_TheCurrentOneDecides(
         string because, string? legacyId, string currentId, string? currentIdentifier, string oldId, string? oldIdentifier, string storedUnder)
     {
@@ -170,13 +171,18 @@ public class DecomposerBasePullPlanTests
     /// The document an uploader keeps upstream under the id it gave the record is no copy write-back left, so its edit is
     /// applied although write-back would write onto its own copy.
     /// </summary>
-    [Fact]
-    public async Task TheUploadersOwnDocument_IsNoOldCopy()
+    [Theory]
+    [InlineData(LegacyId, null)]
+    [InlineData("0198c2a4-1f3b-7c2d-9e55-ffffffffffff", null)]
+    [InlineData("0198c2a4-1f3b-7c2d-9e55-ffffffffffff", "0198c2a4-1f3b-7c2d-9e55-ffffffffffff")]
+    [InlineData("0198c2a41f3b7c2d9e55ffff", null)]
+    public async Task TheUploadersOwnDocument_IsNoOldCopy(string legacyId, string? identifier)
     {
-        var pulled = await new OneRecord(LegacyId, Prefix).PullAsync(
-            sentCoerced: true, Document(LegacyId, null, "edited"), Document(Minted, Prefix, "sent"));
+        var pulled = await new OneRecord(legacyId, Prefix).PullAsync(
+            sentCoerced: true, Document(identifier is null ? legacyId : Minted, identifier, "edited"), Document(Minted, Prefix, "sent"));
 
-        pulled.Should().Equal((LegacyId, PulledCopy.UpstreamEdit), (LegacyId, PulledCopy.Echo));
+        pulled[0].Should().Be((legacyId, PulledCopy.UpstreamEdit));
+        pulled[1].Should().Be((legacyId, PulledCopy.Echo));
     }
 
     /// <summary>

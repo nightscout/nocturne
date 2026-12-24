@@ -1822,6 +1822,66 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
         again.Updated.Should().BeEmpty();
     }
 
+    /// <summary>A bolus of 2.5 U created through v4, which has no legacy id, as write-back sent it to <paramref name="upstream"/>.</summary>
+    private async Task<Guid> SentUnkeyedBolusAsync(DateTimeOffset slot, HttpMessageHandler upstream)
+    {
+        var slot = UniqueSlot();
+        var created = await AuthenticatedClient.PostAsJsonAsync("/api/v4/insulin/boluses", new { timestamp = slot, insulin = 2.5 });
+        created.IsSuccessStatusCode.Should().BeTrue();
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await using (var scope = OpenTenantScope())
+        {
+            var treatment = await scope.ServiceProvider.GetRequiredService<ITreatmentService>().GetTreatmentByIdAsync(id.ToString());
+            await WriteBack(upstream, scope.ServiceProvider).OnCreatedAsync([treatment!]);
+        }
+
+        return id;
+    }
+
+    /// <summary>
+    /// A person's edit is saved and written back after a pull planned the copy it read and before it stores it. The edit
+    /// stays, whether the copy was the echo or had been edited upstream, which the edit replaced there.
+    /// </summary>
+    [Theory]
+    [InlineData(2.5)]
+    [InlineData(3.0)]
+    public async Task AnEditWrittenBackBetweenThePlanAndTheWriteOfAPull_Stays(double read)
+    {
+        var slot = UniqueSlot();
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        var id = await SentUnkeyedBolusAsync(slot, upstream);
+        upstream.Documents.Single().Document["insulin"] = read;
+        var pulled = Pulled([
+            .. Copied(upstream),
+            new JsonObject { ["_id"] = MongoObjectId.NewObjectId(), ["eventType"] = "Correction Bolus", ["insulin"] = 1, ["created_at"] = At(slot.AddMinutes(10)) },
+        ]);
+
+        await using (var scope = OpenTenantScope())
+        {
+            var service = ActivatorUtilities.CreateInstance<TreatmentService>(
+                scope.ServiceProvider, (IDataEventSink<Treatment>)WriteBack(upstream, scope.ServiceProvider));
+            TreatmentRepublish selected;
+            using (NightscoutPull.Begin())
+                selected = await service.SelectForRepublishAsync(DataSources.NightscoutConnector, pulled);
+
+            await UpdateAsync(upstream, MongoObjectId.FromGuid(id), new Treatment
+            {
+                Id = MongoObjectId.FromGuid(id), EventType = "Correction Bolus", Insulin = 4, CreatedAt = At(slot),
+            });
+
+            var publisher = ConnectorStoreFailures<ITreatmentPublisher>.Over(
+                ActivatorUtilities.CreateInstance<TreatmentPublisher>(scope.ServiceProvider, (ITreatmentService)service));
+            (await publisher.PublishTreatmentsAsync(
+                [.. selected.Decompose, .. selected.Echoes], DataSources.NightscoutConnector, WriteOrigin.Live)).Should().BeTrue();
+        }
+
+        var row = await BolusRowAsync(id);
+        row.Amount.Should().Be(4);
+        row.DataSource.Should().NotBe(DataSources.NightscoutConnector);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Boluses.CountAsync(b => b.Timestamp == slot.UtcDateTime)).Should().Be(1);
+    }
+
     /// <summary>
     /// v0.2.3 left a copy of a dose under its record's uuid, and the copy write-back keeps current is under that uuid's
     /// prefix. One pull of both follows the current one, in either order: the old one is no edit made upstream.
@@ -1832,15 +1892,8 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
     public async Task ACopyUnderAnOlderNameOfTheRecord_IsNoUpstreamEdit(bool oldFirst)
     {
         var slot = UniqueSlot();
-        var created = await AuthenticatedClient.PostAsJsonAsync("/api/v4/insulin/boluses", new { timestamp = slot, insulin = 2.5 });
-        created.IsSuccessStatusCode.Should().BeTrue();
-        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var upstream = new FakeNightscoutTreatments("15.0.8");
-        await using (var scope = OpenTenantScope())
-        {
-            var treatment = await scope.ServiceProvider.GetRequiredService<ITreatmentService>().GetTreatmentByIdAsync(id.ToString());
-            await WriteBack(upstream, scope.ServiceProvider).OnCreatedAsync([treatment!]);
-        }
+        var id = await SentUnkeyedBolusAsync(slot, upstream);
 
         var current = Held(upstream).Should().ContainSingle().Subject;
         var old = (JsonObject)current.DeepClone();

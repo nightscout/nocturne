@@ -403,7 +403,7 @@ public abstract class DecomposerBase
     /// Of several documents read from Nightscout that name one record by different ids write-back sent, the
     /// current copy decides, whatever the order of reading: the first write-back would look for to write an edit onto,
     /// an <c>identifier</c> before an <c>_id</c> and the form it now sends (<paramref name="sentUnder"/>) before the
-    /// older ones, a uuid's prefix and then a full id. The others are what an earlier write-back left, and are echoes.
+    /// older ones: the prefix of the row's uuid, the legacy id, and that uuid in full. The others are what an earlier write-back left, and are echoes.
     /// </para>
     /// </remarks>
     /// <param name="uploadedNameCanNameRecord">
@@ -545,6 +545,22 @@ public abstract class DecomposerBase
             .GroupBy(KeyOf, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.Min(n => Rank(n, g.Key)), StringComparer.Ordinal);
 
+        // A legacy id with the shape of a uuid or its prefix is the record's own where an earlier pull gave it that id,
+        // else its uploader's.
+        var outranked = !fromNightscout ? [] : named.Values.OfType<RecordName>()
+            .Where(n => !n.IsOwn && n.Name == n.Key && !IsSplitHalf(n)
+                && MongoObjectId.TryGetOwnIdRange(n.Name, out _, out _) && Rank(n, n.Key).CompareTo(current[n.Key]) > 0)
+            .Select(n => n.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        var takenBefore = new HashSet<string>(StringComparer.Ordinal);
+        if (outranked.Count > 0)
+        {
+            foreach (var resolver in tables.SelectMany(t => t.Resolvers).Where(r => r.TakesUuids))
+                takenBefore.UnionWith((await resolver.Resolve(outranked, window ?? default, ct))
+                    .Where(hit => hit.WireId == hit.LegacyId)
+                    .Select(hit => hit.WireId));
+        }
+
         foreach (var document in all)
         {
             if (named[document] is not { } name)
@@ -577,13 +593,15 @@ public abstract class DecomposerBase
 
         (int Place, int Form) Rank(RecordName name, string key) =>
             (name.IsIdentifier ? 0 : 1,
-                name.Name == sentUnder(key) ? 0 : MongoObjectId.IsObjectId(name.Name) ? 1 : 2);
+                name.Name == sentUnder(key) ? 0
+                : name.Name == key ? 2
+                : MongoObjectId.IsObjectId(name.Name) ? 1 : 3);
 
         // The legacy id an uploader gave the record is also what its own document upstream is held under, which
         // is no copy write-back left.
         bool IsSuperseded(RecordName name, string key) =>
             fromNightscout && !IsSplitHalf(name)
-            && (name.Name != key || MongoObjectId.TryGetOwnIdRange(name.Name, out _, out _))
+            && (name.IsOwn || name.Name != key || takenBefore.Contains(key))
             && Rank(name, key).CompareTo(current[key]) > 0;
 
         PlannedIdentity Sent(PlannedIdentity planned, RecordName name, TDocument document)
@@ -657,7 +675,12 @@ public abstract class DecomposerBase
         if (changed.Count > 0 && replan is not null)
         {
             foreach (var (document, applied) in await ApplyStoredIdentitiesAsync(await replan(changed), tables, replan: null, ct))
-                pointed[document] = applied;
+            {
+                // What the document was sent as does not change with an edit of its record.
+                pointed[document] = plans[document].Echo && applied.UpstreamEdit
+                    ? applied with { Echo = true, UpstreamEdit = false }
+                    : applied;
+            }
         }
 
         return pointed;
