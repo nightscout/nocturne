@@ -1073,7 +1073,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// with the history clamp lifted. The unique legacy-id index spans the tenant, so a row the clamp hides
     /// holds its id against an insert as any other row does, and the insert would fail with 23505.
     /// </summary>
-    private static Task<RecreationBlocks<string>> BlockingLegacyIdsAsync(
+    protected static Task<RecreationBlocks<string>> BlockingLegacyIdsAsync(
         NocturneDbContext ctx, IEnumerable<TEntity> incoming, CancellationToken ct) =>
         ctx.WriteWithHistoryClampLiftedAsync(token => ctx.GetBlockingLegacyIdsAsync(incoming, token), ct);
 
@@ -1613,15 +1613,32 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
     /// <summary>
     /// The newest stored record timestamp at or before <paramref name="notAfter"/>, optionally scoped
-    /// to a data source (connector watermark).
+    /// to a data source (connector watermark). A time a person set says nothing of what the source gave, so
+    /// those records are left out.
     /// </summary>
     public async Task<DateTime?> GetLatestTimestampAsync(string? source, DateTime notAfter, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var query = ctx.Set<TEntity>().AsNoTracking().Where(e => e.Timestamp <= notAfter);
         if (source != null) query = query.Where(e => e.DataSource == source);
+        if (IsPersonEdited) query = query.Where(PersonEdits.IsMoved<TEntity>(false));
         return await query.MaxAsync(e => (DateTime?)e.Timestamp, ct);
     }
+
+    /// <inheritdoc cref="IPersonEditedRepository.GetMovedResumePointAsync" />
+    public async Task<DateTime?> GetMovedResumePointAsync(string source, CancellationToken ct = default)
+    {
+        if (!IsPersonEdited)
+            return null;
+
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await ctx.Set<TEntity>().AsNoTracking()
+            .Where(e => e.DataSource == source)
+            .Where(PersonEdits.IsMoved<TEntity>(true))
+            .MinAsync(e => (DateTime?)(e.Timestamp < e.SysCreatedAt ? e.Timestamp : e.SysCreatedAt), ct);
+    }
+
+    private static readonly bool IsPersonEdited = typeof(IPersonEditedEntity).IsAssignableFrom(typeof(TEntity));
 
     /// <summary>Oldest stored record timestamp, optionally scoped to a data source.</summary>
     public async Task<DateTime?> GetOldestTimestampAsync(string? source = null, CancellationToken ct = default)
