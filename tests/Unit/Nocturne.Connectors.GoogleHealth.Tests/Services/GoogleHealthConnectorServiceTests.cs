@@ -612,7 +612,7 @@ public class GoogleHealthConnectorServiceTests
     /// <summary>
     /// A range moves the resume point only when nothing between the point and the range is left unread, and
     /// never past now. With no point stored, the live sync starts at midnight UTC, so a range that starts
-    /// later leaves the hours before it unread.
+    /// later leaves the hours before it unread, and one that ends earlier does not pull the live sync back.
     /// </summary>
     [Theory]
     [InlineData("2026-10-01T04:00:00Z", "2026-10-19T04:00:00Z", "2026-10-20T04:00:00Z", "2026-10-01T04:00:00Z")]
@@ -621,6 +621,8 @@ public class GoogleHealthConnectorServiceTests
     [InlineData("2026-10-01T04:00:00Z", "2026-10-01T04:00:01Z", "2026-10-20T04:00:00Z", "2026-10-01T04:00:00Z")]
     [InlineData("2026-10-01T04:00:00Z", "2026-09-30T04:00:00Z", "2026-10-31T04:00:00Z", "2026-10-21T04:24:59.999Z")]
     [InlineData("2026-10-31T04:00:00Z", "2026-10-20T04:00:00Z", "2026-10-21T04:00:00Z", "2026-10-21T04:00:00Z")]
+    [InlineData("2026-10-31T04:00:00Z", "2015-07-01T00:00:00Z", "2015-07-02T00:00:00Z", "2026-10-31T04:00:00Z")]
+    [InlineData(null, "2015-07-01T00:00:00Z", "2015-07-02T00:00:00Z", null)]
     [InlineData(null, "2026-10-21T00:00:00Z", "2026-10-31T04:00:00Z", "2026-10-21T04:24:59.999Z")]
     [InlineData(null, "2026-10-21T00:00:01Z", "2026-10-21T04:00:00Z", null)]
     public async Task A_range_moves_the_watermark_only_over_what_was_read(
@@ -663,6 +665,9 @@ public class GoogleHealthConnectorServiceTests
         Assert.True(result.Success);
         Assert.Equal(Utc(liveFrom), requestedFrom[0].UtcDateTime);
         Assert.Equal(Utc(storedAfter), fixture.State.Resume[GoogleHealthState.LastSyncedTo]);
+        Assert.Equal(
+            stored != storedAfter,
+            fixture.Log.Entries.Any(entry => entry.Level == LogLevel.Warning && entry.Message.Contains("is in the future")));
     }
 
     [Fact]
@@ -1582,7 +1587,6 @@ public class GoogleHealthConnectorServiceTests
             It.IsAny<CancellationToken>()), Times.Exactly(2));
         fixture.Writer.Verify(value => value.CompleteReconciliationAsync(
             It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
-        Assert.Equal(from.AddDays(1), fixture.State.Resume[GoogleHealthState.LastSyncedTo]);
     }
 
     [Fact]

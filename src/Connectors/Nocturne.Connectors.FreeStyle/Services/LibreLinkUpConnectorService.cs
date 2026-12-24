@@ -236,8 +236,15 @@ public class LibreConnectorService(
 
             var connectionsResponse = await DeserializeResponseAsync<LibreConnectionsResponse>(response);
 
+            if (connectionsResponse?.Data is not { } followed)
+            {
+                _logger.LogWarning("The LibreLinkUp connections answer holds no list");
+                _connectionsFailure = ConnectorSyncReason.AnswerUnreadable;
+                return;
+            }
+
             var connections = ConnectorFaults.NonNullRecords(
-                connectionsResponse?.Data, _logger, ConnectorSource, "LibreLinkUp connection");
+                followed, _logger, ConnectorSource, "LibreLinkUp connection");
             (_selectedConnection, _nobodyChosen) = ChooseConnection(connections, config.PatientId?.Trim() ?? string.Empty);
         }
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
@@ -278,7 +285,7 @@ public class LibreConnectorService(
         string Followed()
         {
             foreach (var person in connections)
-                _logger.LogWarning(
+                _logger.LogInformation(
                     "The LibreLinkUp account follows {PatientName}, patient ID {PatientId}",
                     person.FirstName + " " + person.LastName,
                     person.PatientId);

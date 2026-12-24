@@ -592,6 +592,19 @@ public class LibreConnectorServiceTests
         graphs.Should().Be(1);
     }
 
+    /// <summary>An answer without a list says nothing about whom the account follows.</summary>
+    [Fact]
+    public async Task SyncDataAsync_TheAnswerHoldsNoList_DoesNotBlameThePatientId()
+    {
+        var fixture = new ServiceFixture(connectionsJson: "{\"status\":4,\"data\":null}");
+        fixture.Config.PatientId = "patient-1";
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Reason.Should().Be(ConnectorSyncReason.AnswerUnreadable);
+    }
+
     /// <summary>A list that did not answer after a new sign-in confirms nobody, so nobody is read.</summary>
     [Fact]
     public async Task SyncDataAsync_TheListFailsAfterANewSignIn_NamesItsCauseAndStoresNothing()

@@ -205,11 +205,22 @@ public sealed class GoogleHealthConnectorService(
     }
 
     /// <summary>The resume point, or null when none is stored or the stored one is past <see cref="DeviceClockSkew.LatestCredible"/>.</summary>
-    private async Task<DateTime?> LoadWatermarkAsync(CancellationToken ct) =>
-        AsOffset(await ResumeStampAsync(GoogleHealthState.LastSyncedTo, ct))?.UtcDateTime is { } stored
-        && stored <= DeviceClockSkew.LatestCredible(Clock.GetUtcNow().UtcDateTime)
-            ? stored
-            : null;
+    /// <remarks>
+    ///     Nothing tells how far the live sync had come before a point past now replaced its own. The historical
+    ///     import is not started again to cover those days: it would bring back what a purge keeps out.
+    /// </remarks>
+    private async Task<DateTime?> LoadWatermarkAsync(CancellationToken ct)
+    {
+        if (AsOffset(await ResumeStampAsync(GoogleHealthState.LastSyncedTo, ct))?.UtcDateTime is not { } stored)
+            return null;
+        if (stored <= DeviceClockSkew.LatestCredible(Clock.GetUtcNow().UtcDateTime))
+            return stored;
+
+        logger.LogWarning(
+            "The stored Google Health resume point {LastSyncedTo:O} is in the future and is not used; the days before today can be missing until their range is synced",
+            stored);
+        return null;
+    }
 
     /// <summary>
     ///     Moves the resume point to the end of a window that was read, and no later than <paramref name="now"/>.
@@ -220,8 +231,8 @@ public sealed class GoogleHealthConnectorService(
         DateTimeOffset from, DateTimeOffset to, DateTimeOffset now, CancellationToken ct)
     {
         var reached = TimeBounds.Earlier(to, now).UtcDateTime;
-        var existing = await LoadWatermarkAsync(ct);
-        if (existing >= reached || from.UtcDateTime > (existing ?? FirstLiveFrom(now).UtcDateTime))
+        var point = await LoadWatermarkAsync(ct) ?? FirstLiveFrom(now).UtcDateTime;
+        if (point >= reached || from.UtcDateTime > point)
             return;
         await SetResumeStampAsync(GoogleHealthState.LastSyncedTo, reached, ct);
     }
