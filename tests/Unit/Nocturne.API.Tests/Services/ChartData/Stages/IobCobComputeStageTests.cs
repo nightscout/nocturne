@@ -1371,8 +1371,7 @@ public class IobCobComputeStageTests
             .Returns((List<CarbIntake> _, List<Bolus>? _, List<TempBasal>? _, TherapySnapshot _, Func<TempBasal, long, double?> _, long time, Action<IReadOnlyList<MissingTherapySetting>>? _) =>
                 new CobResult { Cob = time == TestMills + 15 * Minute ? 60 : 0 });
         var context = WindowOf(carbs: [new CarbIntake { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(eaten).UtcDateTime, Carbs = 60 }])
-            with
-        { EndTime = TestMills + 45 * Minute, IntervalMinutes = 15 };
+            with { EndTime = TestMills + 45 * Minute, IntervalMinutes = 15 };
 
         var result = await _stage.ExecuteAsync(context, CancellationToken.None);
 
