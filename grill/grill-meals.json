@@ -2,6 +2,84 @@
   "area": "meals: carbs, meals, food, profiles, targets, overrides, therapy settings, time spans and activities",
   "issues": [
     {
+      "n": 7120,
+      "title": "An app that re-sends carbs of a meal is answered with the id of the bolus, and a delete by it removes the insulin",
+      "why_first": "An app that deletes only its carbs can delete the insulin another person or app gave, so insulin on board is too low.",
+      "today": "An app sends 40 g and is answered with the id of the carbs. A person adds 4 U, and reads then show one Meal Bolus under the id of the bolus. When the app sends the 40 g again by v1 POST or v3 bulk, the answer has the id of the bolus (src/API/Nocturne.API/Services/Treatments/LegacyTreatmentStore.cs:323). A delete by that id removes the 4 U and the 40 g (the same file, 520 and 1086). A v3 POST of one treatment already answers with the carbs' own id since #7122 (src/API/Nocturne.API/Controllers/V3/TreatmentsController.cs:225). A v1 PUT still answers with the whole meal under the id of the bolus (src/API/Nocturne.API/Controllers/V1/TreatmentsController.cs:446).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7120, the id an app gets back when it sends carbs again: An app sends 40 g and gets the carbs' own id. A person adds 4 U, so the two show as one meal under the insulin's id. The app sends the 40 g again by v1 POST or v3 bulk and now gets the insulin's id. If it later deletes by that id, the 4 U go too. A single v3 POST already answers with the carbs' own id. Which id should v1 POST and v3 bulk answer with?",
+          "header": "Resent carbs",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "The carbs' own id (Recommended)",
+              "description": "The app gets the id it got the first time, and its delete takes only the 40 g. The live update still names the meal by the insulin's id, so an app that matches only by id may hold the 40 g twice. App code was not checked. Two tests change."
+            },
+            {
+              "label": "Keep the insulin's id",
+              "description": "Answer, live update and reads all have one id. An app that saves the answered id can still delete insulin it did not send."
+            }
+          ]
+        },
+        {
+          "question": "#7120, the answer to an edit of carbs in a meal: An app's 40 g show as one meal with 4 U that a person added. The app changes its carbs to 50 g by v1 PUT, using the carbs' own id. Only the carbs change, but the answer is the whole meal, 4 U and 50 g, under the insulin's id. An app that saves this id and later deletes by it removes the 4 U too. The issue names only carbs that are sent again. Should the answer to this edit change as well?",
+          "header": "Edited carbs",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Yes, answer the carbs (Recommended)",
+              "description": "The app gets back its own 50 g under the id it used. All answers then follow one rule, and no answer to a write of carbs leads to deleted insulin. A little more work and tests in the same pull request."
+            },
+            {
+              "label": "No, only sent-again carbs",
+              "description": "Smaller change. An app that saves the id from the answer to an edit can still delete the insulin."
+            }
+          ]
+        },
+        {
+          "question": "#7120, apps that already saved the wrong id: Some apps may have saved the insulin's id for their 40 g, from an earlier answer. A new answer does not correct a delete they send by that id: it still removes the 4 U a person added. Nocturne cannot tell this from an app that shows the whole meal and wants to delete all of it. What should a delete by the meal's id do when the app sent only the carbs?",
+          "header": "Saved ids",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Delete the whole meal (Recommended)",
+              "description": "As today, and as in Nightscout, where a delete by an id removes the whole entry. A meal deleted in an app stays deleted. An app with an old saved id can still remove the insulin of such a meal."
+            },
+            {
+              "label": "Delete only its carbs",
+              "description": "Old saved ids can no longer remove insulin of someone else. But a person who deletes the whole meal in that app sees the 4 U stay, and must delete them in Nocturne."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7121,
+      "title": "Realtime: carbs count twice or go missing on clients when a meal takes over carbs, or its carbs have another time",
+      "why_first": "Apps that follow the live updates can count the same carbs twice, so carbs on board are too high until the next full read.",
+      "today": "The Nightscout connection brings 24 g, which clients hold as a Carb Correction. An app then uploads the same 24 g to Nocturne in a meal with 2.35 U. The app's own copy ranks above one that came through another server (src/Infrastructure/Nocturne.Infrastructure.Data/Services/Deduplication/DuplicateMatching.cs:385), so reads show only the meal. The live update sends the meal and no removal, because what the store reports has no field for removed treatments (src/API/Nocturne.API/Services/Treatments/V4ToLegacyProjectionService.cs:429, src/API/Nocturne.API/Services/Treatments/ServedCopies.cs:56), so clients hold 48 g; v3 history already sends a removal for the old carbs (V4ToLegacyProjectionService.cs:1338). The issue names Tidepool and mylife, as the tests do, but those two connectors store their records without any live update to v1 and v3 apps (src/API/Nocturne.API/Services/ConnectorPublishing/TreatmentPublisher.cs:113 and 126). The second case of the issue, a bolus sent again whose carbs have another time, needs no decision.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7121, carbs that count twice in live updates: The Nightscout connection brings 24 g, and apps show a Carb Correction. Then an app uploads the same 24 g to Nocturne in a meal with 2.35 U. Nocturne shows only the meal. The live update sends the meal but does not remove the old entry, so apps count 48 g until their next full read. The v3 history list already sends that removal. A test forbids live removals here, because AAPS marks its own carbs as deleted when it gets one for them. How should apps get back to 24 g?",
+          "header": "Old entry",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Remove the old entry (Recommended)",
+              "description": "Apps drop the old 24 g and get the meal. Sent only when no read shows the entry any more, and never for carbs AAPS itself sent to Nocturne: those are not replaced. Small risk left: AAPS linked its own carbs to the old entry. A test changes."
+            },
+            {
+              "label": "Keep it, send insulin apart",
+              "description": "No removal is sent. Apps hold 24 g and 2.35 U as two entries, while Nocturne shows one meal. Totals are right until an app reads the meal again beside the old entry. Every later update of the meal needs special handling."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "n": 7058,
       "title": "A recorded profile switch keeps the old carb absorption rate and timezone after the profile is edited, and nothing says so",
       "why_first": "Carbs on board and the clock of the basal rate, carb ratio and sensitivity stay on old settings with no message, for as long as a switch without an end runs.",
@@ -81,6 +159,30 @@
             {
               "label": "Leave the text",
               "description": "No new text to translate. People find out from the numbers."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6999,
+      "title": "Meals: an app that resends only its bolus under a new correlation id leaves its own carbs behind",
+      "why_first": "Nightscout can lose the carbs of a meal, while Nocturne still counts them.",
+      "today": "An app stores 4 U and 40 g through v4 with one meal id. It then sends only the 4 U again, with the same sync key and a new meal id. Carbs a person added move with the bolus, but the app's own 40 g stay under the old id (src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/TreatmentGroups.cs:95), so the meal shows as two treatments. A create by sync key, single or bulk, does not report the meal the bolus left; only an edit and a repeat by record id do (src/API/Nocturne.API/Controllers/V4/Base/V4CrudControllerBase.cs:135 and 232). So Nightscout gets the 4 U without carbs, and the 40 g get no entry there until they are next written. The built-in connectors send a stable id, and an app that sends no meal id keeps its meal.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6999, a meal that splits when an app sends its insulin again: An app stores 4 U and 40 g as one meal. It sends only the 4 U again, with a new meal id. Carbs a person added move along, but the app's own 40 g stay behind, because an app may split its own records on purpose. Nocturne then shows two entries. Nightscout gets the 4 U without carbs, and the 40 g are missing there until they are next saved. What should happen to the app's own 40 g?",
+          "header": "Own carbs",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Stay, but reach Nightscout (Recommended)",
+              "description": "Nocturne still shows two entries. Nightscout gets the 40 g as their own entry, so its total is right. Apps can still split a meal. Meals that split before the fix are not repaired: their carbs reach Nightscout when next saved."
+            },
+            {
+              "label": "Move with the insulin",
+              "description": "The meal stays one entry in Nocturne and Nightscout. But an app can no longer split its own meal with two requests: the second one, for the carbs, pulls the insulin along again. A test that protects such a split changes."
             }
           ]
         }
@@ -351,7 +453,7 @@
             },
             {
               "label": "Every field, raw",
-              "description": "A list of names and values as the app sent them. Quick to build and complete, but hard to read: a duration is 3600 and a weekday is 7."
+              "description": "A list of names and values as the app sent them. Quick to build and complete, but hard to read: a switch on Saturday at 08:00 shows as 7 and 28800. Push tokens and fingerprints stay hidden."
             }
           ]
         },
