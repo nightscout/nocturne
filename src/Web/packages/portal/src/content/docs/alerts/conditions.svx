@@ -390,7 +390,9 @@ Whether insulin delivery is suspended.
   of minutes.
 - **Use it for:** a pump left suspended after a shower or a site change.
 - **Good to know:** until the pump reports its state at least once, the
-  condition does not know if it is true, and the rule waits.
+  condition does not know if it is true, and the rule waits. When you disconnect
+  the pump in AAPS, the pump is not suspended. Use [Pump mode](#pump-mode) with
+  the mode Off for that.
 
 ### Override active
 
@@ -410,7 +412,9 @@ Sleep, Exercise, Liberty, Suspended or Off.
 - **Settings:** a mode, whether it is or is not the current mode, and optionally
   how long.
 - **Good to know:** "is not Automatic" is also true when the pump reports no
-  mode at all.
+  mode at all. From AAPS, a closed loop is Automatic, a low glucose suspend is
+  Limited, an open loop is Manual and a disconnected pump is Off. While the loop
+  is suspended or disabled, AAPS reports no mode.
 
 ## State spans
 
