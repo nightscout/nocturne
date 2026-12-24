@@ -189,9 +189,9 @@ public class AlarmHub : TenantAwareHub
                 );
 
                 // Send acknowledgment confirmation back to the client
-                await Clients.Caller.SendAsync(
-                    "ackConfirm",
-                    new
+                await Clients.Caller.SendEventAsync(
+                    HubEvent.AckConfirm,
+                    [new
                     {
                         success = true,
                         level = level,
@@ -199,7 +199,7 @@ public class AlarmHub : TenantAwareHub
                         silenceTime = silenceTime,
                         message = ackResult.Message,
                         timestamp = ackResult.Timestamp,
-                    }
+                    }]
                 );
 
                 // Broadcast to all tenant alarm subscribers that this alarm was acknowledged
@@ -226,16 +226,16 @@ public class AlarmHub : TenantAwareHub
                 );
 
                 // Send error response back to the client
-                await Clients.Caller.SendAsync(
-                    "ackConfirm",
-                    new
+                await Clients.Caller.SendEventAsync(
+                    HubEvent.AckConfirm,
+                    [new
                     {
                         success = false,
                         level = level,
                         group = group,
                         message = ackResult.Message,
                         timestamp = ackResult.Timestamp,
-                    }
+                    }]
                 );
             }
         }
@@ -244,16 +244,16 @@ public class AlarmHub : TenantAwareHub
             _logger.LogError(ex, "Error processing alarm acknowledgment");
 
             // Send error response back to the client
-            await Clients.Caller.SendAsync(
-                "ackConfirm",
-                new
+            await Clients.Caller.SendEventAsync(
+                HubEvent.AckConfirm,
+                [new
                 {
                     success = false,
                     level = level,
                     group = group,
                     message = "Internal error processing acknowledgment",
                     timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                }
+                }]
             );
         }
     }
@@ -268,7 +268,7 @@ public class AlarmHub : TenantAwareHub
         {
             if (await _alarmRelay.HighestAlarmingAsync(Context.ConnectionAborted) is { } alarm)
             {
-                await Clients.Caller.SendCoreAsync(alarm.EventName, [alarm.Notify], Context.ConnectionAborted);
+                await Clients.Caller.SendEventAsync(alarm.Event, [alarm.Notify], Context.ConnectionAborted);
             }
         }
         catch (OperationCanceledException) when (Context.ConnectionAborted.IsCancellationRequested)
