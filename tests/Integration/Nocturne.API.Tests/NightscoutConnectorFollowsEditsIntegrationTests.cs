@@ -481,6 +481,27 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         return [.. (await db.Boluses.AsNoTracking().ToListAsync()).Select(b => (b.LegacyId, b.Timestamp))];
     }
 
+    [Theory]
+    [InlineData("Note")]
+    [InlineData("Announcement")]
+    public async Task The_doses_of_a_note_stored_without_them_come_with_a_sync_of_the_date_range(string eventType)
+    {
+        var id = MongoObjectId.NewObjectId();
+        _upstream.Add(id, _started, t => (t["eventType"], t["notes"], t["insulin"], t["carbs"]) = (eventType, "n", 2, 12));
+        await ImportAsync();
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            await db.Boluses.IgnoreQueryFilters().Where(b => b.LegacyId == id).ExecuteDeleteAsync();
+            await db.CarbIntakes.IgnoreQueryFilters().Where(c => c.LegacyId == id).ExecuteDeleteAsync();
+        }
+
+        await CrawlAsync();
+
+        var (boluses, carbs, _) = await DosesAsync(id);
+        (boluses.Should().ContainSingle().Subject.Amount, carbs.Should().ContainSingle().Subject.Amount).Should().Be((2, 12));
+        (await ServedAtStartAsync()).Should().ContainSingle();
+    }
+
     private sealed record StoredDose(Guid Id, double? Amount, DateTime At, string? Source);
 
     /// <summary>The live bolus, carbs and temp basal rows stored under <paramref name="id"/>.</summary>
