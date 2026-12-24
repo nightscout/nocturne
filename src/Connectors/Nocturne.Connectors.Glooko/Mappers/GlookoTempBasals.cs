@@ -15,4 +15,7 @@ public sealed record GlookoTempBasals(List<TempBasal> Spans, int SkippedRecords)
     ///     them. Glooko still has them, so a span stored under one of these ids is not one it removed.
     /// </summary>
     public IReadOnlySet<string> LeftOutIds { get; init; } = new HashSet<string>();
+
+    /// <summary>The legacy ids of the spans Glooko sent as deleted.</summary>
+    public IReadOnlySet<string> DeletedIds { get; init; } = new HashSet<string>();
 }

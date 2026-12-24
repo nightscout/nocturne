@@ -327,7 +327,7 @@ public class GlookoUnknownDoseTests
             $"[{{\"timestamp\":\"2026-06-20T12:00:00.000Z\",\"guid\":\"a\"{fields}}},null]")!;
         double[] units = stored is { } known ? [known] : [];
 
-        _mapper.MapSsv2ExtendedBoluses(extended).Select(b => b.Insulin).Should().Equal(units);
+        _mapper.MapSsv2ExtendedBoluses(extended).boluses.Select(b => b.Insulin).Should().Equal(units);
         GlookoV4TreatmentMapper.DosesWithoutAmount(extended).Should().Be(counted);
     }
 

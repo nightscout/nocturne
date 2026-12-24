@@ -830,7 +830,39 @@ public class GlookoConnectorService
         landed &= Landed(activeTypes, SyncDataType.TempBasals, tempBasals.Spans,
             await PublishTempBasalsAsync(context, result, activeTypes, tempBasals, basalRead, cancellationToken));
 
+        landed &= await RemoveDeletedAsync(
+            activeTypes, SyncDataType.StateSpans, context.StateSpanMapper.DeletedV2StateSpans(batchData),
+            (publisher, ids) => publisher.Metadata.WithdrawStateSpansAsync(ConnectorSource, ids, cancellationToken));
+        landed &= await RemoveDeletedAsync(
+            activeTypes, SyncDataType.TempBasals, tempBasals.DeletedIds,
+            (publisher, ids) => publisher.Treatments.DeleteTempBasalsAsync(ConnectorSource, ids, cancellationToken),
+            held: context.InsulinHeld);
+
         return landed;
+    }
+
+    /// <summary>
+    ///     Removes the stored rows of basal records Glooko sent as deleted. A windowed read also removes a span it no
+    ///     longer finds, but a read from a cursor holds only what changed, so this is its one way to learn of a deletion.
+    /// </summary>
+    /// <param name="held">Whether the batch changes no stored insulin (<see cref="GlookoSyncContext.InsulinHeld"/>).</param>
+    /// <returns>Whether they were removed, or there was nothing to remove.</returns>
+    private async Task<bool> RemoveDeletedAsync(
+        HashSet<SyncDataType> activeTypes, SyncDataType type, IReadOnlySet<string> deletedIds,
+        Func<IConnectorPublisher, IReadOnlySet<string>, Task<int>> remove, bool held = false)
+    {
+        if (deletedIds.Count == 0 || !activeTypes.Contains(type))
+            return true;
+        if (held || Publisher is not { IsAvailable: true } publisher)
+            return false;
+
+        var removed = 0;
+        foreach (var ids in deletedIds.Chunk(GlookoConstants.Ssv2PageSize))
+            removed += await remove(publisher, ids.ToHashSet());
+        if (removed > 0)
+            _logger.LogInformation(
+                "[{ConnectorSource}] Removed {Count} {Type} records that Glooko deleted", ConnectorSource, removed, type);
+        return true;
     }
 
     /// <summary>A Glooko feed that carries insulin.</summary>
@@ -1518,11 +1550,11 @@ public class GlookoConnectorService
             RecordFetchFailure(result, type, activeTypes, $"Glooko sent only a part of {type}", reason);
     }
 
+    private static readonly string[] BasalFeeds =
+        [GlookoConstants.ScheduledBasalsPath, GlookoConstants.TemporaryBasalsPath, GlookoConstants.SuspendBasalsPath];
+
     private static List<string> ShortBasalFeeds(GlookoSyncContext context) =>
-    [
-        .. new[] { GlookoConstants.ScheduledBasalsPath, GlookoConstants.TemporaryBasalsPath, GlookoConstants.SuspendBasalsPath }
-            .Where(path => !context.FeedsReadInFull.Contains(path)),
-    ];
+        [.. BasalFeeds.Where(path => !context.FeedsReadInFull.Contains(path))];
 
     /// <summary>
     ///     Fetches only the V2 foods endpoint. Used by the V3 sync path to get
@@ -1857,26 +1889,28 @@ public class GlookoConnectorService
         }
 
         // Extended/dual-wave boluses — square (all-extended) or dual (immediate + extended) deliveries
-        // with a duration. Net-new vs the windowed path and the v3 graph (no extended-bolus series).
-        if (activeTypes.Contains(SyncDataType.Boluses))
+        // with a duration, and the carbs entered with them. Net-new vs the windowed path and the v3 graph
+        // (no extended-bolus series).
+        if (activeTypes.Contains(SyncDataType.Boluses) || activeTypes.Contains(SyncDataType.CarbIntake))
         {
             var extended = await FetchSsv2SafelyAsync<GlookoExtendedBolusPage, GlookoExtendedBolus>(
                 context,
                 GlookoConstants.Ssv2ExtendedBolusesPath,
                 result,
                 activeTypes,
-                [SyncDataType.Boluses],
+                [SyncDataType.Boluses, SyncDataType.CarbIntake],
                 p => p.ExtendedBoluses,
                 incremental,
                 batchStart);
-            var extendedBoluses = context.V4TreatmentMapper.MapSsv2ExtendedBoluses(extended);
+            var (extendedBoluses, extendedCarbs) = context.V4TreatmentMapper.MapSsv2ExtendedBoluses(extended);
             CountUnknownDoses(result, activeTypes, SyncDataType.Boluses,
                 GlookoV4TreatmentMapper.DosesWithoutAmount(extended), "extended boluses");
-            await CommitSsv2CursorsAsync(context, result,
-                Landed(activeTypes, SyncDataType.Boluses, extendedBoluses,
-                    await PublishInsulinAsync(context,
-                        () => PublishRecordTypeAsync(result, activeTypes, extendedBoluses, config, cancellationToken))),
-                GlookoConstants.Ssv2ExtendedBolusesPath);
+            var extendedLanded = Landed(activeTypes, SyncDataType.Boluses, extendedBoluses,
+                await PublishInsulinAsync(context,
+                    () => PublishRecordTypeAsync(result, activeTypes, extendedBoluses, config, cancellationToken)));
+            extendedLanded &= Landed(activeTypes, SyncDataType.CarbIntake, extendedCarbs,
+                await PublishRecordTypeAsync(result, activeTypes, extendedCarbs, config, cancellationToken));
+            await CommitSsv2CursorsAsync(context, result, extendedLanded, GlookoConstants.Ssv2ExtendedBolusesPath);
         }
 
         // Standalone carbs — app-logged carb entries not tied to a bolus (v3 carbAll equivalent),
@@ -2311,15 +2345,13 @@ public class GlookoConnectorService
 
     private static string ConstructSsv2Url(string resource, DateTime? startDate, string lastUpdatedAt, string lastGuid)
     {
-        // sendSoftDeleted=false by design: downstream deletion propagation isn't built, so we neither
-        // page through tombstones nor act on them. A record deleted at the source after it was ingested
-        // is removed only by the temp basal reconcile, and only on a complete ranged read (see
-        // PublishTempBasalsAsync); no other record type is removed. Flipping this to true is only safe
-        // once tombstone ingest and downstream soft-delete exist, tracked as a separate SSV2 follow-up.
+        // Only the basal feeds are asked for deleted records, whose stored rows RemoveDeletedAsync removes. No other
+        // record type is removed, so its deleted records would only be paged through.
+        var deleted = BasalFeeds.Contains(resource) ? "true" : "false";
         var url = $"{resource}?lastUpdatedAt={lastUpdatedAt}"
                 + $"&lastGuid={lastGuid}"
                 + $"&limit={GlookoConstants.Ssv2PageSize}"
-                + "&sendSoftDeleted=false&allDevicesFlag=true";
+                + $"&sendSoftDeleted={deleted}&allDevicesFlag=true";
 
         if (startDate.HasValue)
             url += $"&startDate={IsoTimestamp.Format(startDate.Value)}";

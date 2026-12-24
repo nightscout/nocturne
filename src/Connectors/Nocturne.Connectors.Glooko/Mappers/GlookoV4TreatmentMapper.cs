@@ -1244,15 +1244,17 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     }
 
     /// <summary>
-    /// Maps the SSV2 <c>pumps/extended_boluses</c> feed to <see cref="Bolus"/> records. An extended bolus
+    /// Maps the SSV2 <c>pumps/extended_boluses</c> feed to <see cref="Bolus"/> records, and their carbs to
+    /// <see cref="CarbIntake"/> records, also those of a bolus whose dose is not known. An extended bolus
     /// has an immediate portion (<c>initialDelivery</c>) plus a portion delivered over a duration
     /// (<c>extendedDelivery</c> across <c>extendedBolusDuration</c>): Square when all of it is the extended portion, otherwise Dual.
     /// Net-new — the v3 graph has no extended-bolus series. Keyed on the stable Glooko guid (raw-timestamp
-    /// hash fallback); soft-delete aware. (Carbs on an extended meal bolus are not decomposed here yet.)
+    /// hash fallback); soft-delete aware.
     /// </summary>
-    public List<Bolus> MapSsv2ExtendedBoluses(IReadOnlyList<GlookoExtendedBolus> extendedBoluses)
+    public (List<Bolus> boluses, List<CarbIntake> carbs) MapSsv2ExtendedBoluses(IReadOnlyList<GlookoExtendedBolus> extendedBoluses)
     {
         var boluses = new List<Bolus>();
+        var carbs = new List<CarbIntake>();
 
         foreach (var eb in Records(extendedBoluses, "SSV2 extended bolus"))
         {
@@ -1261,20 +1263,41 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                 if (eb.SoftDeleted) continue;
 
                 var (initial, extended) = (KnownUnits(eb.InitialDelivery), KnownUnits(eb.ExtendedDelivery));
-                if (ExtendedUnits(eb) is not (> 0 and var total)) continue;
+                var total = ExtendedUnits(eb) ?? 0;
+                var hasCarbs = eb.CarbsInput > 0;
+                if (total <= 0 && !hasCarbs) continue;
 
                 var rawTimestamp = _timeMapper.GetRawGlookoDate(eb.Timestamp, eb.PumpTimestamp);
                 var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp);
+
+                var legacyId = !string.IsNullOrEmpty(eb.Guid)
+                    ? LegacyIds.Of("extended_bolus", eb.Guid)
+                    : LegacyIds.Hashed("ssv2_extended_bolus", rawTimestamp.Ticks, $"insulin:{total}");
+                Guid? correlationId = total > 0 && hasCarbs ? LegacyIds.GroupOf(legacyId) : null;
+
+                if (hasCarbs)
+                {
+                    var carbLegacyId = !string.IsNullOrEmpty(eb.Guid)
+                        ? LegacyIds.Of("extended_carbs", eb.Guid)
+                        : LegacyIds.Hashed("ssv2_extended_carbs", rawTimestamp.Ticks, $"carbs:{eb.CarbsInput}");
+                    carbs.Add(new CarbIntake
+                    {
+                        Timestamp = correctedTimestamp,
+                        LegacyId = carbLegacyId,
+                        SyncIdentifier = carbLegacyId,
+                        Device = _connectorSource,
+                        Carbs = eb.CarbsInput,
+                        CorrelationId = correlationId,
+                    });
+                }
+
+                if (total <= 0) continue;
 
                 var allExtended = initial is null
                     ? extended is { } part && (total < part || SameUnits(total, part))
                     : initial <= 0;
                 // Known only from both parts, and not from a total with no room for the extended part beside it.
                 var splitKnown = extended <= 0 || (extended > 0 && total > initial && !SameUnits(total, initial.Value));
-
-                var legacyId = !string.IsNullOrEmpty(eb.Guid)
-                    ? LegacyIds.Of("extended_bolus", eb.Guid)
-                    : LegacyIds.Hashed("ssv2_extended_bolus", rawTimestamp.Ticks, $"insulin:{total}");
 
                 boluses.Add(new Bolus
                 {
@@ -1287,6 +1310,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                     Duration = eb.ExtendedBolusDuration > 0 ? eb.ExtendedBolusDuration : null,
                     ImmediateInsulin = !allExtended && splitKnown ? initial : null,
                     Automatic = false,
+                    CorrelationId = correlationId,
                 });
             }
             catch (Exception ex) when (ConnectorFaults.IsMalformedRecord(ex))
@@ -1296,10 +1320,11 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
         }
 
         _logger.LogInformation(
-            "[{ConnectorSource}] Transformed {Count} extended boluses from SSV2 data", _connectorSource, boluses.Count);
+            "[{ConnectorSource}] Transformed {BolusCount} extended boluses and {CarbCount} carb intakes from SSV2 data",
+            _connectorSource, boluses.Count, carbs.Count);
         LogExtendedTotals(extendedBoluses);
 
-        return boluses;
+        return (boluses, carbs);
     }
 
     /// <summary>

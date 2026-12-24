@@ -28,7 +28,7 @@ public class GlookoV4TreatmentMapperSsv2ExtendedBolusTests
     [Fact]
     public void MapSsv2ExtendedBoluses_AllExtended_IsSquare()
     {
-        var boluses = _mapper.MapSsv2ExtendedBoluses([
+        var (boluses, _) = _mapper.MapSsv2ExtendedBoluses([
             new GlookoExtendedBolus
             {
                 PumpTimestamp = "2026-06-20T18:00:00.000Z",
@@ -49,7 +49,7 @@ public class GlookoV4TreatmentMapperSsv2ExtendedBolusTests
     [Fact]
     public void MapSsv2ExtendedBoluses_InitialPlusExtended_IsDual()
     {
-        var boluses = _mapper.MapSsv2ExtendedBoluses([
+        var (boluses, _) = _mapper.MapSsv2ExtendedBoluses([
             new GlookoExtendedBolus
             {
                 PumpTimestamp = "2026-06-20T18:00:00.000Z",
@@ -85,7 +85,7 @@ public class GlookoV4TreatmentMapperSsv2ExtendedBolusTests
                 InsulinDelivered = total, InitialDelivery = initial, ExtendedDelivery = extended,
                 ExtendedBolusDuration = 90, Guid = "e-6",
             }
-        ]).Single();
+        ]).boluses.Single();
 
         (bolus.BolusType, bolus.ImmediateInsulin, bolus.Insulin).Should().Be((type, immediate, total));
     }
@@ -100,7 +100,7 @@ public class GlookoV4TreatmentMapperSsv2ExtendedBolusTests
                 InsulinDelivered = 2.0, InitialDelivery = 2.0, ExtendedDelivery = 0,
                 ExtendedBolusDuration = 90, Guid = "e-5",
             }
-        ]).Single();
+        ]).boluses.Single();
 
         (bolus.BolusType, bolus.ImmediateInsulin, bolus.Insulin).Should().Be((BolusType.Dual, 2.0, 2.0));
     }
@@ -108,7 +108,7 @@ public class GlookoV4TreatmentMapperSsv2ExtendedBolusTests
     [Fact]
     public void MapSsv2ExtendedBoluses_FallsBackToSumWhenInsulinDeliveredMissing()
     {
-        var boluses = _mapper.MapSsv2ExtendedBoluses([
+        var (boluses, _) = _mapper.MapSsv2ExtendedBoluses([
             new GlookoExtendedBolus
             {
                 PumpTimestamp = "2026-06-20T18:00:00.000Z",
@@ -124,7 +124,7 @@ public class GlookoV4TreatmentMapperSsv2ExtendedBolusTests
     [Fact]
     public void MapSsv2ExtendedBoluses_ZeroDuration_LeavesDurationNull()
     {
-        var boluses = _mapper.MapSsv2ExtendedBoluses([
+        var (boluses, _) = _mapper.MapSsv2ExtendedBoluses([
             new GlookoExtendedBolus
             {
                 PumpTimestamp = "2026-06-20T18:00:00.000Z",
@@ -138,11 +138,65 @@ public class GlookoV4TreatmentMapperSsv2ExtendedBolusTests
     [Fact]
     public void MapSsv2ExtendedBoluses_SkipsSoftDeletedAndZeroTotal()
     {
-        var boluses = _mapper.MapSsv2ExtendedBoluses([
+        var (boluses, _) = _mapper.MapSsv2ExtendedBoluses([
             new GlookoExtendedBolus { PumpTimestamp = "2026-06-20T18:00:00.000Z", InsulinDelivered = 0, InitialDelivery = 0, ExtendedDelivery = 0, Guid = "z1" },
             new GlookoExtendedBolus { PumpTimestamp = "2026-06-20T18:00:00.000Z", InsulinDelivered = 5, Guid = "z2", SoftDeleted = true },
         ]);
 
         boluses.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void MapSsv2ExtendedBoluses_KeepsTheCarbsWithTheBolus()
+    {
+        var (boluses, carbs) = _mapper.MapSsv2ExtendedBoluses([
+            new GlookoExtendedBolus
+            {
+                PumpTimestamp = "2026-06-20T18:00:00.000Z", InsulinDelivered = 5, CarbsInput = 45, Guid = "e-7",
+            }
+        ]);
+
+        var intake = carbs.Should().ContainSingle().Subject;
+        intake.Carbs.Should().Be(45);
+        intake.Timestamp.Should().Be(boluses.Single().Timestamp);
+        intake.LegacyId.Should().Be("glooko_extended_carbs_e-7");
+        intake.SyncIdentifier.Should().Be(intake.LegacyId);
+        intake.Device.Should().Be("glooko-connector");
+        intake.CorrelationId.Should().NotBeNull().And.Be(boluses.Single().CorrelationId);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0.0)]
+    public void MapSsv2ExtendedBoluses_KeepsTheCarbsOfABolusWithNoDose(double? units)
+    {
+        var (boluses, carbs) = _mapper.MapSsv2ExtendedBoluses([
+            new GlookoExtendedBolus { PumpTimestamp = "2026-06-20T18:00:00.000Z", InsulinDelivered = units, CarbsInput = 45, Guid = "e-8" }
+        ]);
+
+        boluses.Should().BeEmpty();
+        carbs.Should().ContainSingle().Which.CorrelationId.Should().BeNull();
+    }
+
+    [Fact]
+    public void MapSsv2ExtendedBoluses_WithNoGuid_KeepsTheCarbIdWhenTheDoseBecomesKnown()
+    {
+        string Id(double? units, double carbs) => _mapper.MapSsv2ExtendedBoluses([
+            new GlookoExtendedBolus { PumpTimestamp = "2026-06-20T18:00:00.000Z", InsulinDelivered = units, CarbsInput = carbs }
+        ]).carbs.Single().LegacyId!;
+
+        Id(null, 45).Should().Be(Id(5, 45)).And.NotBe(Id(5, 40));
+    }
+
+    [Fact]
+    public void MapSsv2ExtendedBoluses_ABolusDeletedOrWithNoCarbs_GivesNone()
+    {
+        var (boluses, carbs) = _mapper.MapSsv2ExtendedBoluses([
+            new GlookoExtendedBolus { PumpTimestamp = "2026-06-20T18:00:00.000Z", InsulinDelivered = 5, Guid = "a" },
+            new GlookoExtendedBolus { PumpTimestamp = "2026-06-20T18:00:00.000Z", InsulinDelivered = 5, CarbsInput = 45, Guid = "b", SoftDeleted = true },
+        ]);
+
+        carbs.Should().BeEmpty();
+        boluses.Should().ContainSingle().Which.CorrelationId.Should().BeNull();
     }
 }

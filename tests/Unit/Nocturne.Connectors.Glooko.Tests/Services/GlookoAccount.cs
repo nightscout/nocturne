@@ -138,6 +138,9 @@ internal sealed class GlookoAccount
     public List<(object Record, WriteOrigin? Origin)> Published { get; } = [];
     public List<object> Moved { get; } = [];
 
+    /// <summary>The ids of the rows a sync removed by id.</summary>
+    public List<string> Removed { get; } = [];
+
     public GlookoConnectorConfiguration Config { get; } = new()
     {
         ConnectSource = ConnectSource.Glooko,
@@ -265,6 +268,9 @@ internal sealed class GlookoAccount
                 Keep(records!);
                 return Task.FromResult<IReadOnlyList<ConnectorFoodEntry>>([]);
             }
+
+            if (returned == typeof(Task<int>) && args?.OfType<IReadOnlySet<string>>().FirstOrDefault() is { } ids)
+                _account.Removed.AddRange(ids);
 
             if (returned == typeof(Task<DateTime?>))
                 return Task.FromResult(_account.LatestStored);

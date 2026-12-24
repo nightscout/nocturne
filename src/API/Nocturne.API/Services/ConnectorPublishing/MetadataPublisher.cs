@@ -626,6 +626,21 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         => _stateSpanService.GetOpenFromSourceAsync(source, category, cancellationToken);
 
     /// <inheritdoc />
+    public async Task<int> WithdrawStateSpansAsync(
+        string source, IReadOnlySet<string> originalIds, CancellationToken cancellationToken = default)
+    {
+        var stored = await _stateSpanService.GetStateSpansKeyedAsync(originalIds, cancellationToken);
+        var withdrawn = 0;
+        using (PushSystemAudit())
+        {
+            foreach (var span in stored.Where(span => span.Source == source))
+                withdrawn += (await _stateSpanService.WithdrawStateSpanAsync(span.Id!, WriteOrigin.Live, cancellationToken)).Count;
+        }
+
+        return withdrawn;
+    }
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(
         IReadOnlyCollection<string> originalIds,
         CancellationToken cancellationToken = default)

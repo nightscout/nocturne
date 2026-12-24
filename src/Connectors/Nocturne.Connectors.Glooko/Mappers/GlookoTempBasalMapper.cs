@@ -166,12 +166,13 @@ public class GlookoTempBasalMapper
     {
         var tempBasals = new List<TempBasal>();
         var skipped = 0;
+        var deletedIds = new HashSet<string>();
 
         if (batchData == null)
             return new GlookoTempBasals(tempBasals, skipped);
 
         // TempBasals -> origin=Manual
-        foreach (var span in Read(batchData.TempBasals, "V2 temp basal", ref skipped))
+        foreach (var span in Read(batchData.TempBasals, "V2 temp basal", GlookoTempBasalId.V2Temporary))
         {
             var rate = ReportedBasalRate.Known(span.Record.Rate);
             tempBasals.Add(
@@ -192,7 +193,7 @@ public class GlookoTempBasalMapper
         // ScheduledBasals -> origin=Scheduled. See note on the v3 path above:
         // ScheduledRate is left null so the publisher can resolve it from the user's
         // programmed basal_schedules and reclassify algorithm-driven adjustments.
-        foreach (var span in Read(batchData.ScheduledBasals, "V2 scheduled basal", ref skipped))
+        foreach (var span in Read(batchData.ScheduledBasals, "V2 scheduled basal", GlookoTempBasalId.V2Scheduled))
         {
             var rate = ReportedBasalRate.Known(span.Record.Rate);
             tempBasals.Add(
@@ -211,7 +212,7 @@ public class GlookoTempBasalMapper
         }
 
         // SuspendBasals -> rate=0, origin=Suspended
-        foreach (var span in Read(batchData.SuspendBasals, "V2 suspend basal", ref skipped))
+        foreach (var span in Read(batchData.SuspendBasals, "V2 suspend basal", GlookoTempBasalId.V2Suspend))
         {
             tempBasals.Add(
                 new TempBasal
@@ -239,7 +240,16 @@ public class GlookoTempBasalMapper
             batchData.SuspendBasals?.Length ?? 0
         );
 
-        return new GlookoTempBasals(tempBasals, skipped) { LeftOutIds = leftOutIds };
+        return new GlookoTempBasals(tempBasals, skipped) { LeftOutIds = leftOutIds, DeletedIds = deletedIds };
+
+        IReadOnlyList<GlookoV2Span<T>> Read<T>(T?[]? records, string recordType, GlookoTempBasalId kind)
+            where T : class, IGlookoV2Span
+        {
+            var feed = _v2Spans.Read(records, recordType);
+            skipped += feed.Skipped;
+            deletedIds.UnionWith(feed.Deleted.Select(raw => kind.Of(raw.Ticks)));
+            return feed.Spans;
+        }
     }
 
     /// <summary>
@@ -269,13 +279,5 @@ public class GlookoTempBasalMapper
         var readable = ConnectorFaults.NonNullRecords(records, _logger, _connectorSource, recordType);
         skipped += records.Length - readable.Count;
         return readable;
-    }
-
-    private IReadOnlyList<GlookoV2Span<T>> Read<T>(T?[]? records, string recordType, ref int skipped)
-        where T : class, IGlookoV2Span
-    {
-        var (spans, unreadable) = _v2Spans.Read(records, recordType);
-        skipped += unreadable;
-        return spans;
     }
 }

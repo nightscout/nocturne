@@ -83,6 +83,9 @@ public interface IGlookoV2Span
     /// <summary>In seconds; 0 when the end is not known.</summary>
     int Duration { get; }
 
+    /// <summary>Whether Glooko deleted the record, so its insulin does not count.</summary>
+    bool? SoftDeleted { get; }
+
     /// <summary>The offset of the pump's clock from UTC, where the feed has one.</summary>
     string? PumpTimestampUtcOffset => null;
 }
@@ -103,6 +106,8 @@ public class GlookoBasal : IGlookoV2Span
 
     [JsonPropertyName("pumpTimestampUtcOffset")]
     public string? PumpTimestampUtcOffset { get; set; }
+
+    [JsonPropertyName("softDeleted")] public bool? SoftDeleted { get; set; }
 }
 
 public class GlookoBolus
@@ -149,6 +154,8 @@ public class GlookoSuspendBasal : IGlookoV2Span
     [JsonPropertyName("duration")] public int Duration { get; set; }
 
     [JsonPropertyName("suspendReason")] public string? SuspendReason { get; set; }
+
+    [JsonPropertyName("softDeleted")] public bool? SoftDeleted { get; set; }
 }
 
 public class GlookoTempBasal : IGlookoV2Span
@@ -164,6 +171,8 @@ public class GlookoTempBasal : IGlookoV2Span
     [JsonPropertyName("percent")] public int? Percent { get; set; }
 
     [JsonPropertyName("tempBasalType")] public string? TempBasalType { get; set; }
+
+    [JsonPropertyName("softDeleted")] public bool? SoftDeleted { get; set; }
 }
 
 public class GlookoMeterReading

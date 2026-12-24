@@ -266,6 +266,12 @@ public class GlookoStateSpanMapper
         }
     }
 
+    private static string V2SuspendId(DateTime raw) => LegacyIds.Of("v2_suspend", raw.Ticks);
+
+    /// <summary>The original ids of the suspensions Glooko sent as deleted.</summary>
+    public IReadOnlySet<string> DeletedV2StateSpans(GlookoBatchData batchData) =>
+        _v2Spans.Read(batchData.SuspendBasals, "V2 suspend basal").Deleted.Select(V2SuspendId).ToHashSet();
+
     public List<StateSpan> TransformV2ToStateSpans(GlookoBatchData batchData)
     {
         var stateSpans = new List<StateSpan>();
@@ -278,7 +284,7 @@ public class GlookoStateSpanMapper
             stateSpans.Add(
                 new StateSpan
                 {
-                    OriginalId = LegacyIds.Of("v2_suspend", span.Raw.Ticks) + (span.Again ? GlookoTempBasalId.Again : ""),
+                    OriginalId = V2SuspendId(span.Raw) + (span.Again ? GlookoTempBasalId.Again : ""),
                     Category = StateSpanCategory.PumpMode,
                     State = PumpModeState.Suspended.ToString(),
                     StartTimestamp = span.Start,

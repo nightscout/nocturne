@@ -125,6 +125,16 @@ public interface IMetadataPublisher
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Withdraws the live state spans <paramref name="source"/> stored under <paramref name="originalIds"/>, because the
+    /// source deleted the records that reported them.
+    /// </summary>
+    /// <returns>How many spans were withdrawn.</returns>
+    Task<int> WithdrawStateSpansAsync(
+        string source,
+        IReadOnlySet<string> originalIds,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Upserts the active-program readings a connector reports as effective
     /// <see cref="ProfileActivation"/>s, keyed by their <see cref="ProfileActivation.SyncIdentifier"/>.
     /// </summary>

@@ -292,6 +292,12 @@ public interface ITreatmentPublisher
         IReadOnlySet<string> legacyIds,
         CancellationToken cancellationToken = default);
 
+    /// <summary>As <see cref="DeleteTreatmentsAsync"/>, for the temp basals alone.</summary>
+    Task<int> DeleteTempBasalsAsync(
+        string source,
+        IReadOnlySet<string> legacyIds,
+        CancellationToken cancellationToken = default);
+
     /// <summary>
     /// As <see cref="DeleteTreatmentsAsync"/>, for the boluses and their calculations alone: carbs under the same ids stay.
     /// </summary>

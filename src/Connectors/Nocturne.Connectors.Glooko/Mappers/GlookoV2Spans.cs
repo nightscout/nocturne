@@ -10,6 +10,15 @@ namespace Nocturne.Connectors.Glooko.Mappers;
 /// <param name="Again">Whether <paramref name="Raw"/> is the second showing of a time at whose first showing another span of the feed starts.</param>
 internal sealed record GlookoV2Span<T>(T Record, DateTime Raw, DateTime Start, DateTime? End, bool Again);
 
+/// <summary>What a V2 basal feed holds.</summary>
+/// <param name="Spans">The live records, in the order Glooko sent them.</param>
+/// <param name="Deleted">
+///     The raw starts of the records Glooko deleted and holds no live one at. One of an hour that came twice is left out:
+///     its id can be that of the basal of the other hour.
+/// </param>
+/// <param name="Skipped">How many live records could not be read.</param>
+internal sealed record GlookoV2SpanFeed<T>(IReadOnlyList<GlookoV2Span<T>> Spans, IReadOnlyList<DateTime> Deleted, int Skipped);
+
 /// <summary>
 ///     Reads the times of a V2 basal feed. Glooko sends the pump's wall clock with no zone, so when the clocks go back
 ///     one hour comes twice.
@@ -23,25 +32,40 @@ internal sealed record GlookoV2Span<T>(T Record, DateTime Raw, DateTime Start, D
 /// </remarks>
 internal sealed class GlookoV2Spans(string connectorSource, GlookoTimeMapper timeMapper, ILogger logger)
 {
-    /// <returns>The spans in the order Glooko sent them, and how many records could not be read.</returns>
-    public (IReadOnlyList<GlookoV2Span<T>> Spans, int Skipped) Read<T>(T?[]? records, string recordType)
+    public GlookoV2SpanFeed<T> Read<T>(T?[]? records, string recordType)
         where T : class, IGlookoV2Span
     {
         if (records is null)
-            return ([], 0);
+            return new GlookoV2SpanFeed<T>([], [], 0);
 
         var timed = new List<(T Record, DateTime Raw)>();
+        var deleted = new HashSet<DateTime>();
+        var skipped = records.Count(record => record is null);
         foreach (var record in ConnectorFaults.NonNullRecords(records, logger, connectorSource, recordType))
         {
-            if (DateTime.TryParse(record.Timestamp, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var raw))
+            var read = DateTime.TryParse(
+                record.Timestamp, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var raw);
+            if (record.SoftDeleted == true)
+            {
+                if (read && timeMapper.SecondShowing(raw) is null)
+                    deleted.Add(raw);
+                continue;
+            }
+
+            if (read)
+            {
                 timed.Add((record, raw));
-            else
-                logger.LogWarning(
-                    "[{ConnectorSource}] Skipping {RecordType} with a timestamp that cannot be read: '{Timestamp}'",
-                    connectorSource, recordType, record.Timestamp);
+                continue;
+            }
+
+            skipped++;
+            logger.LogWarning(
+                "[{ConnectorSource}] Skipping {RecordType} with a timestamp that cannot be read: '{Timestamp}'",
+                connectorSource, recordType, record.Timestamp);
         }
 
-        return (Place(timed), records.Length - timed.Count);
+        deleted.ExceptWith(timed.Select(span => span.Raw));
+        return new GlookoV2SpanFeed<T>(Place(timed), [.. deleted], skipped);
     }
 
     private List<GlookoV2Span<T>> Place<T>(List<(T Record, DateTime Raw)> timed) where T : class, IGlookoV2Span
