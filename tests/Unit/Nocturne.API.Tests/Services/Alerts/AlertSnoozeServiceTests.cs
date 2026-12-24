@@ -105,7 +105,8 @@ public class AlertSnoozeServiceTests
         bool inHysteresis = false,
         bool ended = false,
         string? renotify = null,
-        int renotifyCount = 0)
+        int renotifyCount = 0,
+        bool isTest = false)
     {
         await using var db = await _factory.CreateDbContextAsync();
         var rule = new AlertRuleEntity
@@ -140,6 +141,7 @@ public class AlertSnoozeServiceTests
             SnoozedUntil = snoozedUntil ?? (lapsed ? Lapsed : null),
             SnoozeCount = snoozeCount,
             RenotifyCount = renotifyCount,
+            IsTest = isTest,
         };
         db.AlertRules.Add(rule);
         db.AlertExcursions.Add(excursion);
@@ -308,10 +310,12 @@ public class AlertSnoozeServiceTests
         (await InstanceAsync(seeded.InstanceId)).SnoozedUntil.Should().BeNull();
     }
 
-    [Fact]
-    public async Task Snooze_of_resolved_instance_is_refused_without_spending_the_count()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Snooze_of_resolved_instance_is_refused_without_spending_the_count(bool isTest)
     {
-        var seeded = await SeedAsync(ended: true);
+        var seeded = await SeedAsync(ended: true, isTest: isTest);
 
         var outcome = await CreateService().SnoozeAsync(seeded.InstanceId, 15, CancellationToken.None);
 

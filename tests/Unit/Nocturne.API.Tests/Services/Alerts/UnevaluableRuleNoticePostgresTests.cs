@@ -491,6 +491,34 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
         (await run.StandingAsync()).Should().BeEmpty();
     }
 
+    [NativeFact]
+    public async Task A_rule_whose_auto_resolve_and_smart_snooze_read_a_rule_that_is_turned_off_is_not_told()
+    {
+        var run = await SeedAsync();
+        await run.SetEnabledAsync(run.OtherRuleId, false);
+        var reading = run.AutoResolving(Valid, AlertStateTrees.NotFiring(run.OtherRuleId)) with
+        {
+            ClientConfiguration = AlertStateTrees.Snoozing(run.OtherRuleId),
+        };
+
+        await run.CheckAsync(run.Process(), Enabled(reading), CancellationToken.None);
+
+        (await run.StandingAsync()).Should().BeEmpty();
+    }
+
+    [NativeFact]
+    public async Task A_rule_with_auto_resolve_off_is_not_told_of_the_deleted_rule_its_stored_tree_names()
+    {
+        var run = await SeedAsync();
+        var tree = AlertStateTrees.NotFiring(Guid.NewGuid());
+        var resolving = run.AutoResolving(Valid, tree) with { Id = run.OtherRuleId };
+        var off = run.AutoResolving(Valid, tree) with { AutoResolveEnabled = false };
+
+        await run.CheckAsync(run.Process(), Enabled(resolving, off), CancellationToken.None);
+
+        (await run.ExcursionsAsync()).Select(e => e.AlertRuleId).Should().Equal(run.OtherRuleId);
+    }
+
     [Fact]
     public async Task A_rule_whose_repeat_policy_is_refused_is_told_once_that_its_repeat_cannot_run_and_again_after_an_edit()
     {
@@ -588,6 +616,30 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
 
         (await run.StandingAsync()).Should().Equal(notice);
         run.VerifySentPartly(Times.Once());
+        run.Resolution.Verify(h => h.HandleClosedAsync(It.IsAny<ExcursionTransition>(), run.Tenant, It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task Two_rules_with_the_same_broken_snooze_each_keep_their_own_notice()
+    {
+        var run = await SeedAsync();
+        run.SnoozeCannotBeEvaluated(SchemaOneSnooze);
+        run.Validator
+            .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), Valid, true, SchemaOneAutoResolve, SchemaOneSnooze, It.IsAny<AlertRenotify?>()))
+            .Returns([AutoResolveIssue, SnoozeIssue]);
+        var process = run.Process();
+        var snoozeOnly = run.Rule(Valid) with { ClientConfiguration = SchemaOneSnooze };
+        var both = run.AutoResolving(Valid, SchemaOneAutoResolve) with { Id = run.OtherRuleId, ClientConfiguration = SchemaOneSnooze };
+
+        await run.CheckAsync(process, Enabled(both), CancellationToken.None);
+        await run.CheckAsync(process, Enabled(both, snoozeOnly), CancellationToken.None);
+        await run.CheckAsync(process, Enabled(both, snoozeOnly), CancellationToken.None);
+
+        run.VerifySentPartly(Times.Once());
+        (await run.StandingAsync()).Should().HaveCount(2);
+        (await run.ExcursionsAsync()).Should().ContainSingle(e => e.AlertRuleId == run.RuleId)
+            .Which.UnevaluableConditionVersion.Should().Be(UnevaluableRuleNotice.PartsVersionOf(snoozeOnly, [SnoozeIssue]));
         run.Resolution.Verify(h => h.HandleClosedAsync(It.IsAny<ExcursionTransition>(), run.Tenant, It.IsAny<CancellationToken>()),
             Times.Never);
     }
