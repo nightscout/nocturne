@@ -70,6 +70,9 @@ public static class PreBolusSplit
     /// <summary>Whether <see cref="Split(Treatment, Action{Treatment})"/> changes <paramref name="treatment"/> once it has an id.</summary>
     public static bool Applies(Treatment treatment) => CarbsAt(treatment) is not null;
 
+    /// <summary>Whether that change makes the carbs a treatment of their own, and not a move of the meal to their time.</summary>
+    public static bool SplitsOffCarbs(Treatment treatment) => KeepsBolus(treatment) && Applies(treatment);
+
     /// <summary>
     /// <paramref name="treatment"/> as <see cref="Split(Treatment, Action{Treatment})"/> stores the record
     /// that keeps the treatment's id: a copy without carbs when the carbs become a treatment of their

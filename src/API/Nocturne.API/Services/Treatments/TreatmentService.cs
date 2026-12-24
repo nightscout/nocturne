@@ -767,8 +767,8 @@ internal class TreatmentService : ITreatmentService
     /// <inheritdoc />
     /// <remarks>
     /// A treatment <see cref="PreBolusSplit"/> leaves alone takes <see cref="UpdateTreatmentAsync"/>, and
-    /// so does one sent with <c>isValid: false</c>, which deletes the stored record it names rather than
-    /// writing a meal. A meal it splits is written as an edit under the stored record's upsert key, whose bolus half drops any carbs the meal held under that key.
+    /// so does one sent with <c>isValid: false</c> that has no carbs to split off, which deletes the stored record it
+    /// names rather than writing a meal. One with such carbs is split, so they are deleted with their meal. A meal it splits is written as an edit under the stored record's upsert key, whose bolus half drops any carbs the meal held under that key.
     /// A PUT is an edit by id: it claims no stored part.
     /// NIGHTSCOUT-COMPAT: Nightscout's PUT stores the document as sent; a v1 PUT is split as the POST
     /// is, so a re-send cannot double the meal's carbs.
@@ -794,7 +794,7 @@ internal class TreatmentService : ITreatmentService
             && served.DurationOnWire != treatment.DurationOnWire)
             treatment.SettleEditedLength(["duration"]);
 
-        if (treatment.IsValid == false || !PreBolusSplit.Applies(treatment))
+        if (!(treatment.IsValid == false ? PreBolusSplit.SplitsOffCarbs(treatment) : PreBolusSplit.Applies(treatment)))
             return await UpdateAsync(id, treatment, mode, cancellationToken);
 
         return await _store.EditAsync(id, async (stored, ct) =>

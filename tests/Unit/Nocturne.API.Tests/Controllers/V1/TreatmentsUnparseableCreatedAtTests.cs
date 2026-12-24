@@ -23,6 +23,9 @@ public class TreatmentsUnparseableCreatedAtTests
     {
         var service = new Mock<ITreatmentService>();
         service
+            .Setup(s => s.GetSyncIdentifierResendsAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Treatment>());
+        service
             .Setup(s => s.CreateV1TreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<Treatment> sent, WriteOrigin _, bool _, CancellationToken _) =>
             {

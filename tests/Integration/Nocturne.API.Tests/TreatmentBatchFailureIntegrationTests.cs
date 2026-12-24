@@ -128,20 +128,20 @@ public class TreatmentBatchFailureIntegrationTests(ApiIntegrationTestFixture fix
     }
 
     [Theory]
-    [InlineData("Profile Switch", "profile", 60)]
-    [InlineData("Temp Basal", "data_source", 30)]
-    [InlineData("Correction Bolus", "data_source", null)]
+    [InlineData("Profile Switch", "profile", "stored", 60)]
+    [InlineData("Temp Basal", "data_source", null, 30)]
+    [InlineData("Correction Bolus", "data_source", null, null)]
     public async Task A_refused_replacement_is_echoed_with_an_error_and_the_rest_are_stored(
-        string eventType, string refusedField, int? duration)
+        string eventType, string refusedField, string? storedValue, int? duration)
     {
-        Dictionary<string, object?> Sent(string text) => new()
+        Dictionary<string, object?> Sent(string? text) => new()
         {
             ["eventType"] = eventType,
             ["duration"] = duration,
             [refusedField] = text,
             ["created_at"] = "2026-09-30T02:30:00.000Z",
         };
-        (await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", Sent("stored"))).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", Sent(storedValue))).StatusCode.Should().Be(HttpStatusCode.OK);
         var batch = new object[]
         {
             new { eventType = "Note", notes = "before", created_at = "2026-09-30T02:25:00.000Z" },
