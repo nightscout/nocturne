@@ -706,6 +706,24 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task A_prebolus_meal_stored_before_the_window_and_resent_with_its_syncIdentifier_alone_is_stored_once()
+    {
+        var at = ThreeDaysAgo();
+        var (insulin, carbs) = (2 + Random.Shared.Next(1, 999) / 1000.0, 30 + Random.Shared.Next(1, 999) / 1000.0);
+        var meal = JsonSerializer.SerializeToNode(PreBolusMeal(at, insulin, carbs))!.AsObject();
+        meal["syncIdentifier"] = $"sync-{NewLegacyId()}";
+        meal["_id"] = NewLegacyId();
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[] { meal });
+        var storedKey = (await ColumnAsync<string>(LiveCarbKeys, carbs)).Should().ContainSingle().Subject;
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        meal.Remove("_id");
+
+        await PostAsync(clamped, "/api/v1/treatments", new[] { meal });
+
+        (await ColumnAsync<string>(LiveCarbKeys, carbs)).Should().Equal([storedKey]);
+    }
+
+    [Fact]
     public async Task A_resent_prebolus_meal_without_an_id_stored_before_the_window_is_stored_once()
     {
         var at = ThreeDaysAgo();

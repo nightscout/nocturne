@@ -616,6 +616,22 @@ public class TreatmentsPostUpsertTests : IDisposable
         (await StoredAsync()).Select(t => t.Insulin).Should().BeEquivalentTo([1d, 3d, 5d]);
     }
 
+    [Fact]
+    public async Task OnlyTreatmentsThatMayBeStoredUnderAnotherIdAreLookedForByTheirSyncIdentifier()
+    {
+        const string later = "2026-09-30T11:00:00.000Z";
+        await PostAsync(new[] { Synced(2, BothIds), Synced(1, syncIdentifier: "s-own") });
+        static Treatment Of(Dictionary<string, object?> fields) => JsonSerializer.SerializeToElement(fields).Deserialize<Treatment>()!;
+        var resend = Of(Synced(2));
+        var underItsOwn = Of(Synced(1, syncIdentifier: "s-own"));
+        var added = Of(Synced(1, syncIdentifier: "s-new", at: later));
+        var withBothIds = Of(Synced(1, "bbbbbbbbbbbbbbbbbbbbbbbb", "s-both", at: later));
+        var afterBothIds = Of(Synced(1, syncIdentifier: "s-both", at: later));
+
+        (await _service.GetSyncIdentifierResendsAsync([resend, underItsOwn, added, withBothIds, afterBothIds]))
+            .Should().BeEquivalentTo([resend, afterBothIds], options => options.ComparingByValue<Treatment>());
+    }
+
     [Theory]
     [InlineData("s2", "Correction Bolus", At)]
     [InlineData("s1", "Snack Bolus", At)]
