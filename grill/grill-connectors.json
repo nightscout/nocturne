@@ -421,6 +421,99 @@
    ]
   },
   {
+   "n": 6837,
+   "title": "v1 and v3 socket clients are not told of a source purge, a promoted copy or a v4 write of a treatment",
+   "why_first": "AAPS can count wrong insulin until it reads again, and #6852, which it waited for, is merged.",
+   "today": "Since #6852 a delete or a restore of one record through the v4 API is sent to connected v1 and v3 apps by ServedRowChanges.cs, which compares what they held before with what reads serve after. Three paths still say nothing to them: deleting all data of a source (SourceOwnedDataRepository.cs reports only the table names), a new or changed dose through the v4 API or most connectors, and temp basals a connector removes because its source no longer reports them. Example: a person enters 4 U in Nocturne at 12:00. AAPS is connected, gets no event, and does not count the 4 U until it reads the treatment history again. When a connected AAPS does that by itself is not known from this repository.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#6837 is about deleting all data of a source. Example: a person deletes 2 years of Glooko data, 9,000 doses, one of them 5 U from an hour ago. Connected apps are told nothing, so they still count the 5 U. Followers such as LoopFollow read again after an event with only a count, as a large glucose delete already sends. AAPS ignores that event and needs one delete for each dose. What should such a delete send?",
+     "header": "Source purge",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Both kinds (Recommended)",
+       "description": "One count event, so followers read again, and a delete for each dose of the last day or still running, with any copy that takes its place. AAPS keeps older doses until it reads its history. A busy day can mean several hundred events."
+      },
+      {
+       "label": "Last day's doses only",
+       "description": "AAPS is right about insulin that still acts. Followers that read again on any event also do so. If the last day held no dose, nobody is told and old doses stay on their screens."
+      },
+      {
+       "label": "Only the count event",
+       "description": "The smallest change. LoopFollow reads again, but AAPS ignores the event and still counts the 5 U."
+      },
+      {
+       "label": "Every dose, after the answer",
+       "description": "All 9,000 deletes go out slowly in the background, so every app ends up right. Needs a job that survives a restart, and a phone gets thousands of events."
+      }
+     ]
+    },
+    {
+     "question": "#6837 is about deleting all data of a source. That source can be the looping app itself. Example: a person deletes the AAPS data in Nocturne while 3 U from the last two hours still act. A delete event makes AAPS mark its own doses as deleted. It then no longer counts the 3 U and can give more insulin. Its next read of the history already has this effect today, only later. The delete dialog does not mention it. What do you want?",
+     "header": "Own doses",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Send, and warn first (Recommended)",
+       "description": "The dialog says that a connected app such as AAPS then stops counting these doses, also insulin that still acts. Apps and Nocturne agree at once. Costs a sentence in the dialog and its test."
+      },
+      {
+       "label": "Send without a warning",
+       "description": "The same as deleting one dose today. Less text, but a person who tidies up data may not expect that the loop reacts."
+      },
+      {
+       "label": "Keep the last day",
+       "description": "Deleting an app's own source leaves its doses of the last 24 hours, and the dialog says so. The loop stays right. The person must delete again a day later to remove the rest."
+      },
+      {
+       "label": "No event for own source",
+       "description": "AAPS is not told at once, but its next history read still removes the doses. This only delays the effect, and other apps stay wrong meanwhile."
+      }
+     ]
+    },
+    {
+     "question": "#6837 is about doses written through the v4 API. Example: a person enters 4 U in Nocturne, and a Tandem sync stores 12 boluses. v4 screens see both at once. AAPS gets no event for either. LoopFollow reads again already. An event for each dose needs one read before and one after each write, and such writes of one person run one after the other. A first import stays silent in any case. Which writes should send events?",
+     "header": "v4 writes",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "App and connectors (Recommended)",
+       "description": "Every live write is told, as v1 uploads and Nightscout syncs are today. All apps agree with Nocturne. Syncs get somewhat slower, and a sync after a long outage sends many events. The cost must be measured."
+      },
+      {
+       "label": "Connectors: last day only",
+       "description": "All entries of a person are told, and connector doses only if they are from the last day. Fewer events after an outage, but apps miss older doses until they read their history."
+      },
+      {
+       "label": "Only what people enter",
+       "description": "Entries in Nocturne and v4 apps are told. Connector syncs stay as fast as now, but AAPS does not hear of a dose that only a connector brought."
+      }
+     ]
+    },
+    {
+     "question": "#6837 has three silent paths: deleting a whole source, new or changed doses through v4, and temp basals that Glooko or Tandem no longer report. For the last one v4 screens are not told either: a temp basal of 1.8 U/h that the source took back stays on an open dashboard. All use the comparison that #6852 added, but each has its own risk. How should the work be split?",
+     "header": "Split",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Three, daily paths first (Recommended)",
+       "description": "First v4 writes, then temp basals, then the source delete. What happens every day is fixed first, and each part can be reviewed and undone alone. The issue stays open until the third."
+      },
+      {
+       "label": "Three, source delete first",
+       "description": "The source delete goes first, since it can leave the most wrong doses at once. It is rare, so daily entries stay silent for longer."
+      },
+      {
+       "label": "One pull request",
+       "description": "All paths change together with one test that replays every event. One review, but a large one in code that apps use to count insulin."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 7065,
    "title": "mylife: an event that is edited in place is stored a second time, and a month that cannot be unpacked counts as read",
    "why_first": "A mylife answer that cannot be read counts as an empty month, also an error page the cloud may show when it shuts down.",
@@ -554,6 +647,163 @@
       {
        "label": "No, keep failing",
        "description": "A null item may mean the answer is damaged, so nothing from it is stored. Cost: two rules for nearly the same fault, and food can stop for good."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7164,
+   "title": "fix(connectors): every server variable the settings schema names is read",
+   "why_first": "Finished code that waits only for you, and it now conflicts with main.",
+   "today": "For Google Health, Home Assistant and Nocturne Remote the settings page names variables such as CONNECT_NOCTURNE_REMOTE_URL, but ConfigurationExtensions.cs reads names without the second underscore, such as CONNECT_NOCTURNEREMOTE_URL. Only ENABLED is read under both names on main, since #7182. The pull request reads every setting under both names, one setting at a time, and the documented name wins. Example: the old names hold the address of site A and its token, and a forgotten documented variable holds a token of site B. After the upgrade the connector sends the token of B to site A, and A refuses it.",
+   "blocks": [
+    6989
+   ],
+   "questions": [
+    {
+     "question": "#7164 reads three connectors' server variables under an old and a documented name, and the documented one wins. Example: CONNECT_NOCTURNEREMOTE_URL and _ACCESS_TOKEN are for site A. A forgotten CONNECT_NOCTURNE_REMOTE_ACCESS_TOKEN, ignored until now, is for site B. After the upgrade site A gets the token of B, and the sync stops because A refuses it. What should Nocturne do when both names hold different values?",
+     "header": "Two names",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Warn at startup (Recommended)",
+       "description": "The server log names each setting that has two different values, never the values. Whoever runs the server finds the cause of the failed sign-in. A small addition next to the present startup warning. The token is still sent once or more."
+      },
+      {
+       "label": "Keep address and token together",
+       "description": "For Nocturne Remote, the address and the token always come from the same set of names. No token can reach the wrong site. Costs a special rule for one connector, and half a set under the documented names is then not used."
+      },
+      {
+       "label": "Only a release note",
+       "description": "As built. Nothing in the log explains why the sync stopped, so a person has to know the release notes. No more code."
+      }
+     ]
+    },
+    {
+     "question": "#7164 keeps the old variable names of Google Health, Home Assistant and Nocturne Remote working, for example CONNECT_HOMEASSISTANT_ENABLED next to CONNECT_HOME_ASSISTANT_ENABLED. The settings page shows only the documented name. The pull request sets no end date and says nothing to a server that uses only the old names. How long should the old names work?",
+     "header": "Old names",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "For good, silently (Recommended)",
+       "description": "No server breaks and no log line appears. The cost is one extra line in each of three connectors and a test that stays."
+      },
+      {
+       "label": "For good, with a hint",
+       "description": "At startup the log says which new name to use. A server keeps working, but its log shows the line at each start until somebody renames the variable."
+      },
+      {
+       "label": "Remove in a later release",
+       "description": "The log warns now, and a named later release drops the old names. The code gets simpler, but a server that missed the warning loses its connector settings then."
+      }
+     ]
+    },
+    {
+     "question": "#7164 asks you to review it yourself, because it changes how tokens are read from the server's variables. Its checks were green, but it now conflicts with main: #7182 changed the same code to read ENABLED under both names. An agent has to join the two first. Nobody has tried it on a running server. What has to happen before it merges?",
+     "header": "Merge",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Conflict fixed, then you (Recommended)",
+       "description": "An agent joins it with #7182 and gets the checks green, then you read the result. You read it once, in its final form. It waits for you."
+      },
+      {
+       "label": "Agent review is enough",
+       "description": "After the conflict is fixed, a second agent reviews it and it merges on green checks. Faster, but no person has read a change to how credentials are chosen."
+      },
+      {
+       "label": "Try a real server first",
+       "description": "As the first choice, and an agent also starts a server with both sets of names and checks which address and token are used. Finds mistakes that the unit tests cannot show. Takes longer."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 348,
+   "title": "Verify the Gluroo connector in a live environment",
+   "why_first": "Since 23 December a Gluroo account can show a failed sync each time, and nobody has tested the connector yet.",
+   "today": "The Gluroo connector is the Nightscout connector with another name, a required secret and fewer data types. It reads glucose, treatments and profiles, but not foods, so only the profile address matters here. Since #7052 a profile read that answers anything but 404 makes the sync fail (FetchCollectionAsync in NightscoutConnectorService.cs); before, it counted as no profile. Example: Gluroo gives 288 readings but answers the profile read with 400. The readings are stored on time, and the connector still shows an error after every sync. What Gluroo really answers is not known, and no volunteer has reported on the issue.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#348 is about Gluroo, whose connector uses the Nightscout code. A site without a profile address should answer 404, and then the sync is fine. Since #7052 any other failed answer makes the sync fail. Example: 288 readings are stored, the profile read answers 400, and the connector shows an error every time. A person can turn profiles off to stop it. What Gluroo answers is not known. How should Nocturne treat such an answer from Gluroo?",
+     "header": "Profile read",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Fine until first profile (Recommended)",
+       "description": "While Gluroo has never given a profile, a failed profile read is no error. After the first one, a failure shows again, so old basal rates do not go unnoticed. A small rule that uses a mark Nocturne already stores."
+      },
+      {
+       "label": "Always as no profile",
+       "description": "For Gluroo no failed profile read is an error, as before #7052. The simplest rule, but if profiles worked and then stop, basal rates get old and nobody is told."
+      },
+      {
+       "label": "Only 405, 410 and 501",
+       "description": "These answers also mean that the address does not exist, for Nightscout too. All others stay errors. Exact, but no help if Gluroo answers 400, 403 or 500."
+      },
+      {
+       "label": "Leave until a report",
+       "description": "No change before a Gluroo user says what happens. No guess in the code, but such a user sees a failing connector until then."
+      }
+     ]
+    },
+    {
+     "question": "#348 is about Gluroo. If a missing profile is no error, the connector looks fine although Nocturne has no basal rates, carb ratios or targets from it. This is already so for a 404 today. Example: glucose and boluses arrive, but a report that needs the basal program has none, unless the person enters a profile or another source sends one. Should the connector say so?",
+     "header": "No profile",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "A note on the connector (Recommended)",
+       "description": "The Gluroo page says that no profile came and that the person can enter one in Nocturne. It goes away with the first profile. Costs a stored state and one text on the page."
+      },
+      {
+       "label": "Say nothing",
+       "description": "As with a 404 today. No new code, but the person has to find out alone why basal rates are missing."
+      },
+      {
+       "label": "Turn profiles off by default",
+       "description": "Gluroo syncs no profiles until a person turns them on, and the switch says that this is untested. Existing users who do get profiles must keep theirs, which needs care."
+      }
+     ]
+    },
+    {
+     "question": "#348 needs a volunteer to say what Gluroo answers. Today the connector page shows a general sentence, for example that the data could not be read. The number of the answer, such as 400 or 501, is only in the server log, which a person on a hosted site cannot open. So a volunteer there can report that it failed, but not why. What should help them report it?",
+     "header": "Report help",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Show the answer's number (Recommended)",
+       "description": "The connector's error also shows which read failed and its number, for example Profiles, 400. It shows no address, secret or text from Gluroo. Helps for all connectors on this code. A small change to the stored error and the page."
+      },
+      {
+       "label": "Only on admin page",
+       "description": "The number appears on the admin page for connectors only. Ordinary pages stay simple, but a hosted user must ask an admin."
+      },
+      {
+       "label": "Use the server log",
+       "description": "No change. Only volunteers who run their own server can give the number, and there is no volunteer yet."
+      }
+     ]
+    },
+    {
+     "question": "#348 asks for a test with a real Gluroo account. The connector has been in Nocturne since May 2026, the manual test of its pull request was never ticked, and nobody has answered on the issue. The connector list shows Gluroo like the tested ones. Example: a person picks it, sees glucose, and assumes that boluses and profiles were checked too. What should happen until somebody reports?",
+     "header": "Untested",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Mark it as untested (Recommended)",
+       "description": "The setup page says that nobody has confirmed it with a real account yet and links to the issue. This can also bring a volunteer. One full report removes the mark and closes the issue. Costs one text and a flag."
+      },
+      {
+       "label": "Leave it unmarked",
+       "description": "No change in the app. The issue stays open until somebody reports. A person learns of gaps only by finding them."
+      },
+      {
+       "label": "Hide it for new users",
+       "description": "New people cannot pick Gluroo until it is confirmed, and existing connections go on. No false trust, but it also removes the people who could test it."
       }
      ]
     }
