@@ -673,6 +673,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
     }
 
+    /// <summary>Whether the record <paramref name="treatment"/> names is stored under that key, rather than about to take it.</summary>
+    private bool HasItsKey(Treatment treatment) =>
+        _identities.TryGetValue(treatment, out var identity) && !identity.Planned.Adopt;
+
     private List<SecondCopy> CopiesOf(IEnumerable<Treatment> treatments) =>
         [.. treatments.Select(t => _identities.TryGetValue(t, out var identity) ? identity.StoredTwice : null).OfType<SecondCopy>().Distinct()];
 
@@ -5580,6 +5584,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         string source, IReadOnlyList<Treatment> treatments, CancellationToken ct = default)
     {
         var (pulled, echoes) = await PlanForRepublishAsync(treatments, ct);
+        // Echoes alone are not published. One whose record is still to take its key is joined with the publish that gives it.
+        await JoinCopiesAsync(echoes.Where(HasItsKey), WriteOrigin.Live, ct);
         var identified = pulled.Where(t => t.Id is { Length: > 0 }).ToList();
         if (identified.Count == 0)
             return new TreatmentRepublish([], []);
@@ -5785,9 +5791,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             _identities.AddOrUpdate(treatment, new StoredIdentity(planned));
         }
 
-        // A record that is to take the key itself has not taken it yet.
-        await GatherCopiesAsync(
-            treatments.Where(t => _identities.TryGetValue(t, out var identity) && !identity.Planned.Adopt), ct);
+        await GatherCopiesAsync(treatments.Where(HasItsKey), ct);
         var byEcho = treatments.ToLookup(t => _identities.TryGetValue(t, out var identity) && identity.Planned.Echo);
         return ([.. byEcho[false]], [.. byEcho[true]]);
     }

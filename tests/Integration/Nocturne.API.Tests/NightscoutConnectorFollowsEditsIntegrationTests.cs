@@ -18,6 +18,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
@@ -496,11 +497,14 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
 
     private const string NightscoutSource = "nightscout-connector";
 
-    private async Task PublishMealAsync(string id, DateTimeOffset at, string source = NightscoutSource)
+    private Task PublishMealAsync(string id, DateTimeOffset at, string source = NightscoutSource) =>
+        PublishAsync(MealOf(id, at, source));
+
+    private async Task PublishAsync(Treatment treatment)
     {
         await using var scope = OpenScope();
         (await scope.ServiceProvider.GetRequiredService<IConnectorPublisher>().Treatments
-            .PublishTreatmentsAsync([MealOf(id, at, source)], source, WriteOrigin.Live)).Should().BeTrue();
+            .PublishTreatmentsAsync([treatment], treatment.DataSource!, WriteOrigin.Live)).Should().BeTrue();
     }
 
     private static Treatment MealOf(string id, DateTimeOffset at, string source) => new()
@@ -804,6 +808,141 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         var stored = await DosesAsync(id);
         stored.Boluses.Should().ContainSingle();
         stored.Carbs.Should().BeEmpty();
+    }
+
+    /// <summary>Nightscout holds the meal as Nocturne sent it, so the insulin changed in Nocturne since stays.</summary>
+    [Fact]
+    public async Task The_copy_of_a_record_Nocturne_sent_goes_when_only_that_record_is_read_again()
+    {
+        var at = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.AddHours(-1).ToUnixTimeMilliseconds());
+        var changed = MealOf(HashedKey, at, "manual");
+        changed.Insulin = 3;
+        await PublishAsync(changed);
+        await using (var scope = OpenScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IDecomposedTreatmentKeys>().RecordSentAsync(
+                [new WriteBackSentRecord(HashedKey, null, [WriteBackFingerprint.Of(MealOf(HashedKey, at, "manual"))])]);
+        }
+
+        var id = MongoObjectId.NewObjectId();
+        await PublishMealAsync(id, at.AddHours(-5));
+        _upstream.Add(id, at, t =>
+        {
+            t["eventType"] = "Meal Bolus";
+            t["insulin"] = 2;
+            t["carbs"] = 30;
+            t["identifier"] = MongoObjectId.Coerce(HashedKey);
+        });
+
+        await CatchUpAsync();
+
+        var (bolus, _) = await TheMealAsync(id, at.UtcDateTime);
+        bolus.Amount.Should().Be(3);
+    }
+
+    private static Treatment NoteOf(string id, DateTimeOffset at, string notes) => new()
+    {
+        Id = id,
+        EventType = "Note",
+        Notes = notes,
+        CreatedAt = at.ToString("O"),
+        DataSource = NightscoutSource,
+    };
+
+    /// <summary>A note does not mark on its row what a person changed, so that is read from the audit log.</summary>
+    [Fact]
+    public async Task A_note_a_person_corrected_on_the_copy_keeps_the_correction()
+    {
+        var id = MongoObjectId.NewObjectId();
+        var at = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.AddHours(-1).ToUnixTimeMilliseconds());
+        _upstream.Add(id, at, t =>
+        {
+            t["eventType"] = "Note";
+            t["notes"] = "walk";
+            t["identifier"] = MongoObjectId.Coerce(HashedKey);
+        });
+        await PublishAsync(NoteOf(HashedKey, _started, "walk"));
+        await PublishAsync(NoteOf(id, at, "walk"));
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var copy = await db.Notes.AsNoTracking().SingleAsync(n => n.LegacyId == id);
+        using (var client = await SignedInAsync())
+        {
+            (await client.PutAsJsonAsync(
+                    $"/api/v4/observations/notes/{copy.Id}", new { timestamp = copy.Timestamp, text = "walk of an hour", eventType = "Note" }))
+                .IsSuccessStatusCode.Should().BeTrue();
+        }
+
+        await ReadLastHoursAsync();
+
+        (await db.Notes.AsNoTracking().ToListAsync()).Should().ContainSingle().Which.Should().Match<NoteEntity>(
+            n => n.LegacyId == HashedKey && n.Text == "walk of an hour" && n.Timestamp == at.UtcDateTime);
+    }
+
+    [Theory]
+    [InlineData("Temp Basal")]
+    [InlineData("BG Check")]
+    [InlineData("Site Change")]
+    [InlineData("Pump Suspend")]
+    [InlineData("Temporary Override")]
+    [InlineData("Temporary Target")]
+    [InlineData("Profile Switch")]
+    public async Task A_treatment_of_any_kind_stored_twice_is_joined(string eventType)
+    {
+        var id = MongoObjectId.NewObjectId();
+        var at = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.AddHours(-1).ToUnixTimeMilliseconds());
+        _upstream.Add(id, at, t =>
+        {
+            t["eventType"] = eventType;
+            t["duration"] = 30;
+            t["absolute"] = 1.5;
+            t["glucose"] = 100;
+            t["units"] = "mg/dl";
+            t["targetTop"] = 110;
+            t["targetBottom"] = 100;
+            t["profile"] = "Default";
+            t["identifier"] = MongoObjectId.Coerce(HashedKey);
+        });
+        Treatment Stored(string legacyId, DateTimeOffset storedAt) => new()
+        {
+            Id = legacyId,
+            EventType = eventType,
+            Duration = 30,
+            Absolute = 1.5,
+            Glucose = 100,
+            Units = "mg/dl",
+            TargetTop = 110,
+            TargetBottom = 100,
+            Profile = "Default",
+            CreatedAt = storedAt.ToString("O"),
+            DataSource = NightscoutSource,
+        };
+        await PublishAsync(Stored(HashedKey, _started));
+        await PublishAsync(Stored(id, at));
+
+        for (var sync = 0; sync < 2; sync++)
+        {
+            await CatchUpAsync();
+            (await LiveAsync()).Should().Equal((HashedKey, at.UtcDateTime));
+        }
+    }
+
+    /// <summary>The key and time of every live treatment row of the tenant, less the suspension a pump event opened.</summary>
+    private async Task<List<(string? LegacyId, DateTime At)>> LiveAsync()
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var live = new List<(string? LegacyId, DateTime At)>();
+        async Task ReadAsync<T>(IQueryable<T> table) where T : class, IObservationTimestamped, ILegacyIdentified =>
+            live.AddRange((await table.AsNoTracking().ToListAsync()).Select(r => (r.LegacyId, r.Timestamp)));
+        await ReadAsync(db.TempBasals);
+        await ReadAsync(db.BGChecks);
+        await ReadAsync(db.DeviceEvents);
+        await ReadAsync(db.ProfileActivations);
+        live.AddRange((await db.StateSpans.AsNoTracking().ToListAsync())
+            .Where(s => s.LegacyId?.StartsWith(PumpSuspensionSpanKeys.DeviceEventPrefix) != true)
+            .Select(s => (s.LegacyId, s.StartTimestamp)));
+        (await db.StateSpans.AsNoTracking().Where(s => s.Category == nameof(StateSpanCategory.PumpMode)).ToListAsync())
+            .Should().HaveCountLessThan(2, "one suspend opens one suspension");
+        return live;
     }
 
     /// <summary>Every live bolus of the tenant, whatever id it is stored under.</summary>

@@ -55,6 +55,13 @@ internal class DelegatingDecomposedTreatmentKeys(IDecomposedTreatmentKeys keys) 
         string source, IReadOnlyList<ClientIdEquivalent> equivalents, CancellationToken ct = default)
         => keys.RekeyClientIdsAsync(source, equivalents, ct);
 
+    public virtual Task<int> GatherCopiesAsync(IReadOnlyCollection<SecondCopy> copies, CancellationToken ct = default) =>
+        keys.GatherCopiesAsync(copies, ct);
+
+    public virtual Task<IReadOnlyDictionary<Type, IReadOnlyList<Guid>>> MergeCopiesAsync(
+        IReadOnlyCollection<SecondCopy> copies, CancellationToken ct = default) =>
+        keys.MergeCopiesAsync(copies, ct);
+
     public virtual Task<IReadOnlySet<Guid>> HandOverAsync(
         IReadOnlyCollection<LegacyIdHandover> handovers, CancellationToken ct = default)
         => keys.HandOverAsync(handovers, ct);
