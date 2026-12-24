@@ -1865,7 +1865,10 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
 
             await UpdateAsync(upstream, MongoObjectId.FromGuid(id), new Treatment
             {
-                Id = MongoObjectId.FromGuid(id), EventType = "Correction Bolus", Insulin = 4, CreatedAt = At(slot),
+                Id = MongoObjectId.FromGuid(id),
+                EventType = "Correction Bolus",
+                Insulin = 4,
+                CreatedAt = At(slot),
             });
 
             var publisher = ConnectorStoreFailures<ITreatmentPublisher>.Over(

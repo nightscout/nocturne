@@ -121,7 +121,11 @@ public class DecomposerBasePullPlanTests
 
     private static Entry Document(string id, string? identifier, string says) => new()
     {
-        Id = id, UpstreamIdentifier = identifier, Type = "sgv", Mills = 1_780_000_000_000, Notes = says,
+        Id = id,
+        UpstreamIdentifier = identifier,
+        Type = "sgv",
+        Mills = 1_780_000_000_000,
+        Notes = says,
     };
 
     /// <summary>

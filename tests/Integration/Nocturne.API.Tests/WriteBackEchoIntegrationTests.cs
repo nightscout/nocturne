@@ -708,7 +708,10 @@ public class WriteBackEchoIntegrationTests(ApiIntegrationTestFixture fixture, IT
 
             (await AuthenticatedClient.PutAsJsonAsync("/api/v1/treatments", new
             {
-                _id = prefix, eventType = "Correction Bolus", insulin = 4.0, created_at = slot.ToString("O"),
+                _id = prefix,
+                eventType = "Correction Bolus",
+                insulin = 4.0,
+                created_at = slot.ToString("O"),
             })).IsSuccessStatusCode.Should().BeTrue();
             (await BolusAsync(id)).GetProperty("legacyId").GetString().Should().Be(prefix);
 
