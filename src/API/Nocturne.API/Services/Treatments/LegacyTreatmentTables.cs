@@ -1823,12 +1823,19 @@ internal static class LegacyTreatmentTables
             .ToDictionary(g => g.Key, g => g.First().Record);
     }
 
-    /// <summary>Serves on <paramref name="treatment"/>, projected from <paramref name="dose"/>, the parts <paramref name="joined"/> to it.</summary>
+    /// <summary>
+    /// Serves on <paramref name="treatment"/>, projected from <paramref name="dose"/>, the parts <paramref name="joined"/>
+    /// to it. A dose added to an extended bolus since is of another type, and a client that sends it back as that type
+    /// would take the extended part away (<see cref="ExtendedBolusPart.Of"/>).
+    /// </summary>
     private static void WithParts(Treatment treatment, IV4Record dose, DoseParts joined)
     {
         WithCalculation(treatment, dose, joined.Calculations);
-        if (joined.Extended.TryGetValue(dose.Id, out var extended))
-            ExtendedBolusPart.Restore(treatment, extended);
+        if (!joined.Extended.TryGetValue(dose.Id, out var extended))
+            return;
+        ExtendedBolusPart.Restore(treatment, extended);
+        if (!ExtendedBolusPart.IsComboBolus(treatment.EventType))
+            treatment.EventType = TreatmentTypes.ComboBolus;
     }
 
     /// <summary>

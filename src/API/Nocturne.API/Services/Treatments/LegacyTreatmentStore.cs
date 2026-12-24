@@ -229,14 +229,16 @@ internal sealed class LegacyTreatmentStore(
             },
             StringComparer.Ordinal);
 
-        var rekeyed = named.Values.Where(s => s.Record.LegacyId != s.Id).ToList();
+        // An earlier write by the id a record is served under made that id its legacy id. It names the same records still.
+        var rekeyed = named.Values
+            .Where(s => s.Record.LegacyId != s.Id || s.Id == MongoObjectId.FromGuid(s.Record.Id)).ToList();
         var together = await ServedTogetherAsync(rekeyed, ct);
         var keys = new Dictionary<string, KeyedRecords>(StringComparer.Ordinal);
         foreach (var stored in named.Values)
         {
             var key = await KeyedOfAsync(
                 stored, together.GetValueOrDefault(stored) ?? [stored], treatments.Last(t => t.Id == stored.Id).Insulin > 0, ct);
-            if (key.Apart is not null || stored.Record.LegacyId != stored.Id)
+            if (key.Apart is not null || key.ExtendedApart is not null || stored.Record.LegacyId != stored.Id)
                 keys[stored.Id] = key;
         }
 

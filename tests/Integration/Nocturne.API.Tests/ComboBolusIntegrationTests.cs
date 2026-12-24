@@ -9,6 +9,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -337,8 +338,57 @@ public class ComboBolusIntegrationTests(ApiIntegrationTestFixture fixture, ITest
         (served["insulin"]!.GetValue<double>(), served["carbs"]!.GetValue<double>(), served["relative"]!.GetValue<double>())
             .Should().Be((3, 40, 1));
 
+        later["created_at"] = Iso(At.AddHours(2));
+        await UploadAsync("v1", later);
+        (await V4Async("insulin/temp-basals")).Should().ContainSingle("the id is the legacy id of the bolus by now");
+
         await UploadAsync("v1", With(WithCarbs, "_id", Id));
         (await V4Async("insulin/temp-basals")).Should().ContainSingle("the app sends its own again");
+    }
+
+    /// <summary>AAPS sends its extended bolus alone. What a person adds to it is stored as another type of treatment.</summary>
+    [Theory]
+    [InlineData("nutrition/carbs", "patch")]
+    [InlineData("nutrition/carbs", "put")]
+    [InlineData("insulin/boluses", "patch")]
+    [InlineData("insulin/boluses", "put")]
+    public async Task An_edit_of_a_dose_added_to_an_extended_bolus_keeps_the_extended_part(string route, string write)
+    {
+        await UploadAsync("v1", With(Aaps, "_id", Id));
+        var group = (await V4Async("insulin/temp-basals")).Single()["correlationId"]!.GetValue<string>();
+        await SendAsync(HttpMethod.Post, $"/api/v4/{route}", route == "insulin/boluses"
+            ? (object)new { timestamp = Iso(At), insulin = 3, correlationId = group }
+            : new { timestamp = Iso(At), carbs = 30, correlationId = group });
+        var served = (await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Subject;
+        served["eventType"]!.GetValue<string>().Should().Be("Combo Bolus");
+
+        await (write == "patch"
+            ? SendAsync(HttpMethod.Patch, $"/api/v3/treatments/{served["_id"]}", new { notes = "x" })
+            : SendAsync(HttpMethod.Put, "/api/v1/treatments", served));
+
+        var part = (await V4Async("insulin/temp-basals")).Should().ContainSingle().Subject;
+        part["extendedBolusRate"]!.GetValue<double>().Should().Be(1);
+        (part["endMills"]!.GetValue<long>() - part["startMills"]!.GetValue<long>()).Should().Be(90 * 60_000);
+        (await V4Async(route)).Should().ContainSingle();
+    }
+
+    /// <summary>As the carbs another credential sent, the extended part it sent with them stays.</summary>
+    [Fact]
+    public async Task A_bolus_taken_back_leaves_the_extended_part_another_credential_sent()
+    {
+        var meal = await MealWithABolusAddedSinceAsync();
+        await using (var conn = await OpenPostgresAsync())
+        {
+            await conn.PinTenantAsync(Fixture.TenantId);
+            foreach (var table in new[] { "temp_basals", "carb_intakes" })
+                await conn.ExecuteAsync($"UPDATE {table} SET writer_grant_id = @other WHERE tenant_id = @tenant", ("other", Guid.CreateVersion7()), ("tenant", Fixture.TenantId));
+        }
+
+        await UploadAsync("v1", With(meal.ToJsonString(), "isValid", false));
+
+        (await V4Async("insulin/boluses")).Should().BeEmpty();
+        (await V4Async("nutrition/carbs")).Should().ContainSingle();
+        (await V4Async("insulin/temp-basals")).Should().ContainSingle();
     }
 
     [Theory]

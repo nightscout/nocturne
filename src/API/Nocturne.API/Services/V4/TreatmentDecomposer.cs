@@ -2951,13 +2951,47 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 keyedApart.Add(carbs.Record.Id);
         }
 
+        var extended = await ExtendedPartsThatGoAsync(legacyIds, ct);
         using (SystemAttributedBatchWrites(_auditContext))
         {
             var deleted = await DeleteByLegacyIdsAsync(
                 legacyIds, origin, ct, DuplicateDelete.PromoteSurvivor, [.. keyedApart], withSpans: true);
-            await DeleteExtendedPartsAsync(legacyIds, origin);
+            await DeleteExtendedPartsAsync(extended, origin);
             return deleted;
         }
+    }
+
+    /// <summary>
+    /// Those of <paramref name="ids"/> whose extended part (<see cref="ExtendedPartScope"/>) goes when the treatment is
+    /// taken back: one of the writer of its dose or of the caller, as for carbs (<see cref="MealCarbsOwnership"/>), or
+    /// one of carbs named apart, which it was sent with.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> ExtendedPartsThatGoAsync(IReadOnlyList<string> ids, CancellationToken ct)
+    {
+        var go = new List<string>();
+        foreach (var id in ids)
+        {
+            if (ExtendedPartScope.Of(id) is not { CorrelationId: { } group } part)
+                continue;
+            if (MealCarbsApartScope.Of(id) is not null)
+            {
+                go.Add(id);
+                continue;
+            }
+
+            Guid? writer;
+            await using (var db = await _contexts.CreateAsync(ct))
+                writer = await db.TempBasals.Where(t => t.Id == part.Id).Select(t => t.WriterGrantId).FirstOrDefaultAsync(ct);
+            var doses = (await _repositories.Boluses.GetGroupBolusesAsync([group], ct))
+                .Where(b => b.LegacyId == id).Select(b => (b.WriterGrantId, b.DataSource))
+                .Concat((await _repositories.CarbIntakes.GetGroupCarbsAsync([group], ct))
+                    .Where(c => c.Record.LegacyId == id).Select(c => (c.WriterGrantId, c.Record.DataSource)));
+            var ofDoseWriter = doses.Any(d => d.WriterGrantId == writer && (writer is not null || d.DataSource == part.DataSource));
+            if (MealCarbsOwnership.GoWithTheirBolus(writer, _auditContext.WriterGrantId, ofDoseWriter))
+                go.Add(id);
+        }
+
+        return go;
     }
 
     /// <summary>
