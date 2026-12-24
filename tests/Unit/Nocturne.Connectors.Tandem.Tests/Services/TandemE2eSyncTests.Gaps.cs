@@ -293,6 +293,19 @@ public partial class TandemE2eSyncTests
         fixture.Publisher.SensorGlucoses.Select(r => r.Timestamp).Should().Equal(Utc(2026, 5, 20, 12, 0, 0));
     }
 
+    /// <summary>All tenants share the client's circuit, so another tenant's faults can open it.</summary>
+    [Fact]
+    public async Task A_window_the_open_circuit_of_the_client_held_back_is_not_counted()
+    {
+        var fixture = OverThreeWindows(ThreeWindowLog, request =>
+            request.Contains(MiddleWindow) ? throw new Polly.CircuitBreaker.BrokenCircuitException() : null);
+
+        (await fixture.RunAsync()).Reason.Should().Be(ConnectorSyncReason.SourceUnavailable);
+
+        fixture.Publisher.SensorGlucoses.Should().HaveCount(2);
+        PositionOf(fixture).Unanswered.Should().BeNull();
+    }
+
     [Fact]
     public async Task A_fault_that_passes_is_asked_again_in_the_same_run()
     {

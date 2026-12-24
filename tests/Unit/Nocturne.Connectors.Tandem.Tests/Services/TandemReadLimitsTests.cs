@@ -71,9 +71,12 @@ public class TandemReadLimitsTests
     [Theory]
     [InlineData("2026-03-29")]
     [InlineData("2026-03-01", "2026-03-29")]
+    [InlineData("2026-01-01", "2026-02-26", "2026-04-23")]
     public async Task Windows_that_hang_leave_a_scheduled_run_the_time_to_store_what_it_read(params string[] hanging)
     {
         using var stopped = new CancellationTokenSource(ConnectorRunLimits.PerTenantSyncTimeout, _clock);
+        if (hanging.Length == 3)
+            _store.Watermark = _source.First = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         _source.Meets = async (window, cancellationToken) =>
         {
             if (!hanging.Contains(window))
@@ -99,13 +102,16 @@ public class TandemReadLimitsTests
 
     private sealed class Source : HttpMessageHandler
     {
+        /// <summary>The oldest event the pump holds.</summary>
+        public DateTime First { get; set; } = new(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+
         public Func<string, CancellationToken, Task<HttpStatusCode>> Meets { get; set; } = (_, _) => Task.FromResult(HttpStatusCode.OK);
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var url = request.RequestUri!.ToString();
             if (url.Contains("/bff/pumper/", StringComparison.Ordinal))
-                return Of(TandemPumpLogJson.Pumper(Assignment, "2026-05-20T10:00:00", "2026-03-01T00:00:00", "2026-05-20T10:00:00"));
+                return Of(TandemPumpLogJson.Pumper(Assignment, "2026-05-20T10:00:00", $"{First:yyyy-MM-ddTHH:mm:ss}", "2026-05-20T10:00:00"));
 
             var window = url.Split("startDate=")[1][..10];
             var status = await Meets(window, cancellationToken);
