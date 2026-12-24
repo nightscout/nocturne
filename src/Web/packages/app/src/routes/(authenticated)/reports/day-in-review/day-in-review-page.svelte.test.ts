@@ -4,7 +4,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
-const asked = vi.hoisted(() => ({ days: [] as string[], excluded: [] as object[] }));
+const asked = vi.hoisted(() => ({
+  days: [] as string[],
+  excluded: [] as object[],
+  delivery: undefined as object | undefined,
+}));
 vi.mock("./data.remote", () => ({
   getDayInReviewData: (date: string) => {
     asked.days.push(date);
@@ -14,6 +18,7 @@ vi.mock("./data.remote", () => ({
       boluses: [],
       carbIntakes: [],
       apsSnapshots: [],
+      insulinDelivery: asked.delivery,
     }));
   },
 }));
@@ -31,6 +36,7 @@ vi.mock("#lib/components/treatments/TreatmentEditDialog.svelte", () => ({ defaul
 import DayInReview from "./+page.svelte";
 
 beforeEach(() => {
+  asked.delivery = undefined;
   vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 2, 15, 10, 30) });
   pageState.url = new URL("http://localhost/reports/day-in-review") as typeof pageState.url;
   pageState.data = {
@@ -51,4 +57,14 @@ it("opens on the patient's day and says what its figures leave out", async () =>
   expect(asked.excluded).toEqual([
     { startDate: "2026-03-15T10:00:00.000Z", endDate: "2026-03-16T10:00:00.000Z" },
   ]);
+});
+
+it("says that nothing was recorded on a day with no insulin and no carbs, not 0", async () => {
+  asked.delivery = { totalInsulin: 0, manualBolusCount: 0, nothingRecorded: true };
+  await render(DayInReview, {});
+
+  await expect
+    .element(page.getByText("No insulin and no carbs were recorded on this day."))
+    .toBeVisible();
+  await expect.element(page.getByText("Total carbs")).not.toBeInTheDocument();
 });

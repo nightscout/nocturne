@@ -402,7 +402,7 @@
       predictions={predictionOptions}
       onMarkerClick={handleMarkerClick}
       timeHref={chartTimeHref()}
-      omittedTracks={omittedTracks(engine.withheldCategories)}
+      omittedTracks={omittedTracks(engine.withheldCategories, !!page.data.isShareHost)}
     >
       {#snippet belowPlot()}
         {#if engine.glucoseData.length > 0}

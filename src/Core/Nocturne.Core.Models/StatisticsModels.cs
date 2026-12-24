@@ -1691,6 +1691,11 @@ public class SiteChangeImpactSummary
 public class InsulinDeliveryStatistics
 {
     /// <summary>
+    /// No insulin and no carbs were recorded in the period, so its totals of 0 do not say that none was given.
+    /// </summary>
+    public bool NothingRecorded { get; set; }
+
+    /// <summary>
     /// Total bolus insulin in units for the period: <see cref="ManualBolus"/> plus
     /// <see cref="AutomaticBolus"/>.
     /// </summary>
@@ -2244,9 +2249,10 @@ public class InsulinDeliveryPeriodTotal
     public double Units { get; set; }
 
     /// <summary>
-    /// Percentage (0-100) of the daily total
+    /// Percentage (0-100) of the daily total; null when
+    /// <see cref="HourlyInsulinDeliveryResponse.BasalScheduleWithheldHours"/> is above 0
     /// </summary>
-    public double Percent { get; set; }
+    public double? Percent { get; set; }
 }
 
 /// <summary>

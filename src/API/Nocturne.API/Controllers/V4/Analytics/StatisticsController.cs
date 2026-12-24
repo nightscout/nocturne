@@ -710,10 +710,7 @@ public class StatisticsController : ControllerBase
             var filteredCarbs = allCarbs.Where(c => c.Timestamp >= startDate).ToList();
 
             var (basal, recorded) = await _insulinDelivery.DeliverTotalAsync(
-                insulin.Basal,
-                filteredBoluses.Count > 0,
-                algorithmBoluses.Count > 0,
-                filteredCarbs.Count > 0,
+                new InsulinDeliveryRecords(insulin with { ManualBoluses = filteredBoluses, AlgorithmBoluses = algorithmBoluses }, filteredCarbs),
                 startDate,
                 endDate,
                 schedule,
@@ -857,14 +854,10 @@ public class StatisticsController : ControllerBase
 
         var (startDt, endDt) = (window.StartUtc, window.EndUtc);
 
-        var carbTask = _carbIntakeRepository.GetAsync(startDt, endDt, null, null, int.MaxValue, descending: false, ct: cancellationToken);
-
-        var insulin = await _insulinDelivery.ReadRecordsAsync(startDt, endDt, cancellationToken, carbTask);
-        var carbs = (await carbTask).ToList();
-
+        var records = await _insulinDelivery.ReadDeliveryRecordsAsync(startDt, endDt, cancellationToken);
+        var insulin = records.Insulin;
         var (basal, _) = await _insulinDelivery.DeliverTotalAsync(
-            insulin.Basal, insulin.ManualBoluses.Count > 0, insulin.AlgorithmBoluses.Count > 0, carbs.Count > 0,
-            startDt, endDt, _insulinDelivery.ScheduleOver(startDt, endDt), cancellationToken);
+            records, startDt, endDt, _insulinDelivery.ScheduleOver(startDt, endDt), cancellationToken);
         var result = _statisticsService.CalculateDailyBasalBolusRatios(
             insulin.ManualBoluses,
             insulin.AlgorithmBoluses,
@@ -874,7 +867,7 @@ public class StatisticsController : ControllerBase
             UntilMills(endDt),
             tz,
             basal.InjectionsGiven,
-            carbs
+            records.Carbs
         );
         result.IsBasalEstimated = basal.IsEstimated;
         result.BasalScheduleMissingHours = basal.ScheduleMissingHours;
@@ -888,6 +881,12 @@ public class StatisticsController : ControllerBase
         // A clamped caller is served part of yesterday, and nothing in the records says so.
         if (!HttpContext.IsCallerHistoryClamped())
             CompleteDayDose.AddTo(result, insulin, basal, startDt, _timeProvider.GetUtcNow(), tz);
+        result.DailyData.RemoveAll(row =>
+        {
+            var day = DateOnly.ParseExact(row.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+            return !InsulinDeliveryReader.RecordedWithin(
+                records, basal, LocalSlotBinning.DayStartMills(day, tz), LocalSlotBinning.DayStartMills(day.AddDays(1), tz));
+        });
         return Ok(result);
     }
 
@@ -1008,10 +1007,10 @@ public class StatisticsController : ControllerBase
 
         var (startUtc, endUtc, clock) = window;
 
-        var records = await _insulinDelivery.ReadBasalAsync(startUtc, endUtc, cancellationToken);
+        var records = await _insulinDelivery.ReadDeliveryRecordsAsync(startUtc, endUtc, cancellationToken);
         var schedule = _insulinDelivery.ScheduleOver(startUtc, endUtc);
-        await InsulinDeliveryReader.FillMissingScheduledRatesAsync(records.TempBasals, schedule, cancellationToken);
-        var basal = await _insulinDelivery.DeliverAsync(records, startUtc, endUtc, schedule, cancellationToken);
+        await InsulinDeliveryReader.FillMissingScheduledRatesAsync(records.Insulin.TempBasals, schedule, cancellationToken);
+        var (basal, _) = await _insulinDelivery.DeliverTotalAsync(records, startUtc, endUtc, schedule, cancellationToken);
 
         var result = _statisticsService.CalculateBasalAnalysis(
             basal.TempBasals,
@@ -1067,15 +1066,16 @@ public class StatisticsController : ControllerBase
             });
 
         var profileSegmentsTask = _insulinDelivery.ReadProfileBasalSegmentsAsync(startUtc, endUtc, cancellationToken);
-        var insulin = await _insulinDelivery.ReadRecordsAsync(startUtc, endUtc, cancellationToken, profileSegmentsTask);
+        var recordsTask = _insulinDelivery.ReadDeliveryRecordsAsync(startUtc, endUtc, cancellationToken);
+        await Task.WhenAll(profileSegmentsTask, recordsTask);
 
+        var records = await recordsTask;
+        var insulin = records.Insulin;
         var profileSegments = await profileSegmentsTask;
-        var schedule = HttpContext.IsShareAccess()
-            ? BasalScheduleAccess.Withheld
-            : BasalScheduleAccess.From(async ct => new ProfileBasalSchedule(
-                profileSegments,
-                await ScheduledBasal.OverridesAsync(_stateSpanRepository, startUtc.ToMills(), endUtc.ToMills(), ct)));
-        var basal = await _insulinDelivery.DeliverAsync(insulin.Basal, startUtc, endUtc, schedule, cancellationToken);
+        var schedule = _insulinDelivery.ScheduleFrom(async ct => new ProfileBasalSchedule(
+            profileSegments,
+            await ScheduledBasal.OverridesAsync(_stateSpanRepository, startUtc.ToMills(), endUtc.ToMills(), ct)));
+        var (basal, _) = await _insulinDelivery.DeliverTotalAsync(records, startUtc, endUtc, schedule, cancellationToken);
 
         var result = _statisticsService.CalculateHourlyInsulinDelivery(
             basal.TempBasals,
@@ -1092,6 +1092,11 @@ public class StatisticsController : ControllerBase
         result.IsBasalEstimated = basal.IsEstimated;
         result.BasalScheduleMissingHours = basal.ScheduleMissingHours;
         result.BasalScheduleWithheldHours = basal.ScheduleWithheldHours;
+        if (basal.ScheduleWithheldHours > 0)
+        {
+            foreach (var periods in new[] { result.TotalDeliveryPeriods, result.BasalPeriods })
+                periods.Morning.Percent = periods.Afternoon.Percent = periods.EveningNight.Percent = null;
+        }
         return Ok(result);
     }
 

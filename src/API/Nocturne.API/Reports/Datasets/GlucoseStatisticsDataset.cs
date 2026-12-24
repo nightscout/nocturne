@@ -158,17 +158,23 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
     /// </summary>
     internal static readonly ReportField BasalScheduleMissingField = new(
         "basalScheduleMissingHours", "Time without a basal schedule", ReportFieldKind.Number, "h",
-        "Hours whose basal could only come from the basal schedule, where no schedule is set. The insulin figures leave "
-        + "them out. 0 for a token that does not read therapy settings.",
+        "Hours whose basal could only come from the basal schedule, where no schedule is set or a shared link does not "
+        + "show it. The insulin figures leave them out. 0 for a token that does not read therapy settings.",
         Scope.TreatmentsRead,
         Setting: ReportSetting.Profile)
     {
         OnRequest = true,
     };
 
+    /// <summary>
+    /// The value of <see cref="BasalScheduleMissingField"/>. A reader the schedule is withheld from is never told that
+    /// one is missing, so at most one of the two is above 0.
+    /// </summary>
+    internal static double ScheduleMissingHours(double missing, double withheld) => missing + withheld;
+
     /// <summary>What a text that gives an insulin figure adds when the figure leaves time out; empty when it leaves none.</summary>
     internal static string ScheduleMissingNote(object? hours, string? of = null) =>
-        hours is double missing and > 0 ? $" Basal schedule missing for {ReportFacts.Number(missing)} h{of}." : "";
+        hours is double missing and > 0 ? $" Basal schedule not available for {ReportFacts.Number(missing)} h{of}." : "";
 
     /// <summary>
     /// The figures of the comparison report served as fields here, each under its row key there, with that report's
@@ -329,9 +335,9 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
         if (insulinRead)
         {
             row["tdd"] = insulin is null ? null : ScaledRounding.Round(insulin.Tdd, 1);
-            row["basalPercent"] = insulin is null || insulin.TotalInsulin <= 0 ? null : ScaledRounding.Round(insulin.BasalPercent ?? 0, 1);
+            row["basalPercent"] = insulin is { TotalInsulin: > 0, BasalPercent: { } share } ? ScaledRounding.Round(share, 1) : null;
             row[BasalEstimatedField.Name] = insulin?.IsBasalEstimated;
-            row[BasalScheduleMissingField.Name] = insulin?.BasalScheduleMissingHours;
+            row[BasalScheduleMissingField.Name] = insulin is null ? null : ScheduleMissingHours(insulin.BasalScheduleMissingHours, insulin.BasalScheduleWithheldHours);
             row["carbsPerDay"] = insulin is null ? null : ScaledRounding.Round(insulin.CarbsPerDay, 0);
         }
 
@@ -492,7 +498,7 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
         if (row.ContainsKey("tdd"))
             lines.Add(row["tdd"] is null
                 ? "Insulin and carbs: no records in this period."
-                : $"Insulin per day {F("tdd", "0.#")} U, {F("basalPercent", "0")}% of it basal. Carbs per day {F("carbsPerDay", "0")} g."
+                : $"Insulin per day {F("tdd", "0.#")} U{(row.GetValueOrDefault("basalPercent") is null ? "" : $", {F("basalPercent", "0")}% of it basal")}. Carbs per day {F("carbsPerDay", "0")} g."
                     + ScheduleMissingNote(row.GetValueOrDefault(BasalScheduleMissingField.Name)));
         if (omitted is { Count: > 0 })
             lines.Add(ReportOmittedField.Line(omitted));

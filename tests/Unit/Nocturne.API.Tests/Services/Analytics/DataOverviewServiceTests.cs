@@ -236,6 +236,7 @@ public class DataOverviewServiceTests : IDisposable
     public async Task GetGriTimelineAsync_AveragesOverTheDaysThatAreOver(string now, double? expected, double missingHours)
     {
         SeedGriReadings(2024, 6);
+        SeedCarbs(new DateTime(2024, 6, 10, 0, 0, 0, DateTimeKind.Utc));
         await _dbContext.SaveChangesAsync();
 
         var result = await ServiceWithBasalSchedule(time: At(now)).GetGriTimelineAsync(2024);
@@ -374,6 +375,8 @@ public class DataOverviewServiceTests : IDisposable
     {
         SeedGriReadings(2024, 6);
         SeedGriReadings(2024, 7);
+        SeedCarbs(new DateTime(2024, 6, 10, 0, 0, 0, DateTimeKind.Utc));
+        SeedCarbs(new DateTime(2024, 7, 10, 0, 0, 0, DateTimeKind.Utc));
         await _dbContext.SaveChangesAsync();
 
         var result = await ServiceWithBasalSchedule(acrossMonths: true).GetGriTimelineAsync(2024);
@@ -384,6 +387,26 @@ public class DataOverviewServiceTests : IDisposable
 
     private static TimeProvider At(string now) =>
         new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.Parse(now, System.Globalization.CultureInfo.InvariantCulture));
+
+    [Fact]
+    public async Task AMonthAndADayWithNothingRecorded_HaveNoTotal()
+    {
+        SeedGriReadings(2024, 5);
+        SeedGriReadings(2024, 6);
+        SeedCarbs(new DateTime(2024, 6, 1, 12, 0, 0, DateTimeKind.Utc));
+        await _dbContext.SaveChangesAsync();
+        var service = ServiceWithBasalSchedule(allYear: true);
+
+        var months = (await service.GetGriTimelineAsync(2024)).Periods;
+        var days = (await service.GetDailySummaryAsync(2024)).Days.ToDictionary(d => d.Date);
+
+        months.Select(p => p.TotalDailyDose).Should().Equal(null, 24);
+        (days["2024-05-01"].TotalBasalUnits, days["2024-05-01"].TotalDailyDose).Should().Be((null, null));
+        days["2024-06-01"].TotalDailyDose.Should().Be(24);
+    }
+
+    private void SeedCarbs(DateTime at) =>
+        _dbContext.CarbIntakes.Add(new CarbIntakeEntity { Id = Guid.NewGuid(), Timestamp = at, Carbs = 20 });
 
     private void SeedManualBolus(DateTime at) =>
         _dbContext.Boluses.Add(new BolusEntity { Id = Guid.NewGuid(), Timestamp = at, Insulin = 1, BolusKind = "Manual" });

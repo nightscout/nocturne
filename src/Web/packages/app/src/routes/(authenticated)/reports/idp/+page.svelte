@@ -137,7 +137,8 @@
 
   // Derived values from data
   const readingCount = $derived(data.readingCount);
-  const insulinStats = $derived(data.insulinDeliveryStats);
+  const nothingRecorded = $derived(data.insulinDeliveryStats?.nothingRecorded ?? false);
+  const insulinStats = $derived(nothingRecorded ? undefined : data.insulinDeliveryStats);
   const analysis = $derived(data.analysis);
   const aidMetrics = $derived(data.aidSystemMetrics);
   const stats = $derived(analysis?.basicStats ?? {});
@@ -256,8 +257,12 @@
               </div>
             {/if}
             <p class="text-xs text-muted-foreground tabular-nums">
-              Bolus total: manual {(insulinStats?.manualBolus ?? 0).toFixed(1)} U / automatic
-              {(insulinStats?.automaticBolus ?? 0).toFixed(1)} U
+              {#if nothingRecorded}
+                No insulin and no carbs were recorded in this period.
+              {:else}
+                Bolus total: manual {(insulinStats?.manualBolus ?? 0).toFixed(1)} U / automatic
+                {(insulinStats?.automaticBolus ?? 0).toFixed(1)} U
+              {/if}
             </p>
             <BasalScheduleNote
               hours={insulinStats?.basalScheduleMissingHours}

@@ -288,7 +288,13 @@ describe("CalendarDayCell today", () => {
 });
 
 describe("CalendarDayCell insulin and carbs", () => {
-  const figures = { ...dayWithData(70), totalCarbs: 150, totalBolus: 20, totalBasal: 18.5 };
+  const figures = {
+    ...dayWithData(70),
+    totalCarbs: 150,
+    totalInsulin: 38.5,
+    totalBolus: 20,
+    totalBasal: 18.5,
+  };
 
   async function openTooltip(day: PunchCardDay, treatmentsWithheld: boolean) {
     const { container } = await renderCell(day, false, "tir", noop, treatmentsWithheld);
@@ -303,6 +309,15 @@ describe("CalendarDayCell insulin and carbs", () => {
     await expect.element(page.getByText("20.0U")).toBeVisible();
     await expect.element(page.getByText("18.5U")).toBeVisible();
     await expect.element(page.getByText(/Not available/)).not.toBeInTheDocument();
+  });
+
+  it("says that nothing was recorded on a day with no total, not 0", async () => {
+    await openTooltip(dayWithData(70), false);
+
+    await expect
+      .element(page.getByText("No insulin and no carbs were recorded on this day."))
+      .toBeVisible();
+    await expect.element(page.getByText("0.0U")).not.toBeInTheDocument();
   });
 
   it("says that they are not available when the access leaves them out, not 0", async () => {

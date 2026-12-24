@@ -63,7 +63,7 @@ describe("insulin delivery report", () => {
   });
 
   it("gives no total for a period with nothing recorded", async () => {
-    hoisted.delivery = { tdd: 0, insulinEventCount: 0, carbCount: 0 };
+    hoisted.delivery = { tdd: 0, nothingRecorded: true };
     await render(InsulinDeliveryPage);
 
     await expect.element(page.getByText("No insulin data available")).toBeVisible();

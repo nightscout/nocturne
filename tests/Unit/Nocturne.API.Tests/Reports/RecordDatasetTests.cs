@@ -11,6 +11,7 @@ using Nocturne.API.Tests.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Analytics;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -112,7 +113,11 @@ public class RecordDatasetTests
         public (ReportSpecRunner Runner, ReportRunContext Context, ReportReadLog ReadLog) ArrangeClamped(params string[] scopes) =>
             Arrange(true, scopes);
 
-        private (ReportSpecRunner Runner, ReportRunContext Context, ReportReadLog ReadLog) Arrange(bool clamped, string[] scopes)
+        public (ReportSpecRunner Runner, ReportRunContext Context, ReportReadLog ReadLog) ArrangeShare(params string[] scopes) =>
+            Arrange(false, scopes, Mock.Of<ICategoryReadContext>(c => c.IsShare));
+
+        private (ReportSpecRunner Runner, ReportRunContext Context, ReportReadLog ReadLog) Arrange(
+            bool clamped, string[] scopes, ICategoryReadContext? reader = null)
         {
             var services = new ServiceCollection()
                 .AddSingleton(Glucose.Object).AddSingleton(Canonical.Object).AddSingleton(Therapy.Object)
@@ -127,6 +132,7 @@ public class RecordDatasetTests
                 .AddSingleton<IHttpContextAccessor>(new HttpContextAccessor { HttpContext = new DefaultHttpContext() })
                 .AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance)
                 .AddAnalyticsReaders()
+                .AddSingleton(reader ?? new CategoryReadContext())
                 .BuildServiceProvider();
             var readLog = new ReportReadLog();
             return (new ReportSpecRunner(ReportSpecValidatorTests.Registry, new FixedTime(Now)),
@@ -1194,7 +1200,7 @@ public class RecordDatasetTests
 
         panel.Rows.Single()["tdd"].Should().Be(2.0);
         panel.Rows.Single()["basalScheduleMissingHours"].Should().Be(13.0, "a loop's time before its first record is not known to be a pump's");
-        panel.Summary.Should().Contain("Basal schedule missing for 13 h.");
+        panel.Summary.Should().Contain("Basal schedule not available for 13 h.");
     }
 
     [Fact]
@@ -1210,7 +1216,7 @@ public class RecordDatasetTests
         var rows = panel.Rows.ToDictionary(r => (string)r["date"]!, r => r["basalScheduleMissingHours"]);
         rows["2026-10-27"].Should().Be(0.0);
         rows["2026-10-28"].Should().Be(13.0);
-        panel.Summary.Should().Contain("Basal schedule missing for 13 h over 1 day.");
+        panel.Summary.Should().Contain("Basal schedule not available for 13 h over 1 day.");
     }
 
     [Fact]
@@ -1218,6 +1224,7 @@ public class RecordDatasetTests
     {
         var harness = new Harness();
         harness.WithBasalSchedule(1.0);
+        harness.WithCarbs((new DateTimeOffset(2026, 10, 27, 12, 0, 0, TimeSpan.Zero), 20));
         var (runner, context, readLog) = harness.Arrange(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.TherapyRead);
 
         var panel = (await runner.RunAsync(Spec("""
@@ -1228,7 +1235,49 @@ public class RecordDatasetTests
         var rows = panel.Rows.ToDictionary(r => (string)r["date"]!);
         rows["2026-10-27"]["totalBasal"].Should().Be(24.0);
         rows["2026-10-27"]["basalEstimated"].Should().Be(false);
-        readLog.Datasets.Should().Equal("glucose", "profiles");
+        readLog.Datasets.Should().Equal("glucose", "treatments", "profiles");
+    }
+
+    [Fact]
+    public async Task On_a_share_the_insulin_figures_say_how_long_they_leave_out_and_give_no_split()
+    {
+        var harness = new Harness();
+        harness.WithBasalSchedule(1.0);
+        harness.WithBoluses((new DateTimeOffset(2026, 10, 27, 12, 0, 0, TimeSpan.Zero), 10));
+        var (runner, context, _) = harness.ArrangeShare(Scope.GlucoseRead, Scope.TreatmentsRead);
+
+        var panels = (await runner.RunAsync(Spec("""
+            { "version": 1, "range": { "from": "2026-10-27T00:00:00Z", "to": "2026-10-28T00:00:00Z" }, "panels": [
+              { "dataset": { "name": "glucose_statistics" }, "kind": "stat_tiles", "bindings": { "columns": ["tdd", "basalPercent", "basalScheduleMissingHours"] } },
+              { "dataset": { "name": "daily_summary" }, "kind": "table", "bindings": { "columns": ["date", "totalInsulin", "basalScheduleMissingHours"] } } ] }
+            """), context, CancellationToken.None)).Panels;
+
+        var figures = panels[0].Rows.Single();
+        figures["tdd"].Should().Be(10.0);
+        figures["basalPercent"].Should().BeNull();
+        figures["basalScheduleMissingHours"].Should().Be(24.0);
+        panels[0].Summary.Should().Contain("Insulin per day 10 U. Carbs per day 0 g. Basal schedule not available for 24 h.");
+        panels[1].Rows.Single()["basalScheduleMissingHours"].Should().Be(24.0);
+        harness.BasalScheduleReads.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Daily_summary_gives_no_total_to_a_day_with_no_insulin_or_carb_record()
+    {
+        var harness = new Harness();
+        harness.WithBasalSchedule(1.0);
+        harness.WithCarbs((new DateTimeOffset(2026, 10, 27, 12, 0, 0, TimeSpan.Zero), 20));
+        var (runner, context, _) = harness.Arrange(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.TherapyRead);
+
+        var panel = (await runner.RunAsync(Spec("""
+            { "version": 1, "range": { "from": "2026-10-26T00:00:00Z", "to": "2026-10-28T00:00:00Z" }, "panels": [
+              { "dataset": { "name": "daily_summary" }, "kind": "table" } ] }
+            """), context, CancellationToken.None)).Panels.Single();
+
+        panel.Rows.Select(r => (r["date"], r["totalInsulin"], r["totalCarbs"])).Should()
+            .Equal(("2026-10-26", null, null), ("2026-10-27", 24.0, 20.0));
+        panel.Summary.Should().Contain("No insulin or carb records on 1 of 2 days.")
+            .And.Contain("Insulin by day: 24 U on every day with records.");
     }
 
     [Fact]
@@ -1244,7 +1293,7 @@ public class RecordDatasetTests
             """), context, CancellationToken.None)).Panels.Single();
 
         var rows = panel.Rows.ToDictionary(r => (string)r["date"]!);
-        rows["2026-10-27"]["totalBasal"].Should().Be(0.0, "no temp basal is recorded and the schedule is not read");
+        rows["2026-10-27"]["totalBasal"].Should().BeNull("nothing is recorded");
         rows["2026-10-27"]["basalEstimated"].Should().Be(true);
         harness.BasalScheduleReads.Should().Be(0);
         readLog.Datasets.Should().Equal("glucose");

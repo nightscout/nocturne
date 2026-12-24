@@ -603,8 +603,12 @@ public class DeliveredBasalTests
     [InlineData(false, false, true)]
     public async Task ATotal_CountsTheScheduleBesideAnyRecordOfTheWindow(bool manual, bool algorithm, bool carbs)
     {
+        var bolus = new Bolus { Timestamp = Start.AddHours(1), Insulin = 1 };
+        var records = new InsulinDeliveryRecords(
+            new InsulinRecords(manual ? [bolus] : [], algorithm ? [bolus] : [], Records()),
+            carbs ? [new CarbIntake { Timestamp = Start.AddHours(1), Carbs = 20 }] : []);
         var (basal, recorded) = await ReaderAt(1000).DeliverTotalAsync(
-            Records(), manual, algorithm, carbs, Start, Start.AddDays(1), Flat(), CancellationToken.None);
+            records, Start, Start.AddDays(1), Flat(), CancellationToken.None);
 
         recorded.Should().BeTrue();
         Hours(basal.Fill).Should().Equal((0, 24, 1.0));
@@ -614,7 +618,7 @@ public class DeliveredBasalTests
     public async Task ATotal_OfAWindowWithNothingRecorded_HasNoBasal()
     {
         var (basal, recorded) = await ReaderAt(1000).DeliverTotalAsync(
-            Records(48, temps: [Temp(30, 31, 1.0)]), false, false, false, Start, Start.AddDays(1), Flat(), CancellationToken.None);
+            new InsulinDeliveryRecords(new InsulinRecords([], [], Records(48, temps: [Temp(30, 31, 1.0)])), []), Start, Start.AddDays(1), Flat(), CancellationToken.None);
 
         recorded.Should().BeFalse("the temp basal is after the window");
         basal.Pieces.Should().BeEmpty();

@@ -43,6 +43,27 @@ describe("InsulinDeliveryChart", () => {
     await expect.element(page.getByText("Daily total 18.00 U")).toBeVisible();
   });
 
+  it("gives units and no percent when the backend serves none", async () => {
+    const served = delivery(0.6);
+    const { container } = await render(InsulinDeliveryChart, {
+      props: {
+        delivery: {
+          ...served,
+          totalDeliveryPeriods: {
+            morning: { units: 1.25 },
+            afternoon: { units: 2.5 },
+            eveningNight: { units: 3 },
+            dailyTotal: 6.75,
+          },
+        },
+        showStacked: true,
+      },
+    });
+
+    await expect.element(page.getByText("1.25")).toBeVisible();
+    expect(container.querySelector("dl")?.textContent).not.toContain("%");
+  });
+
   it("shows the basal periods in the basal-only variant", async () => {
     await render(InsulinDeliveryChart, { props: { delivery: delivery(0.6), showStacked: false } });
 

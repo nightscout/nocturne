@@ -424,24 +424,30 @@
             hours={delivery?.basalScheduleMissingHours}
             withheldHours={delivery?.basalScheduleWithheldHours}
           />
-          <div class="grid grid-cols-2 gap-x-6 gap-y-2 text-sm w-full">
-            <div>
-              <div class="text-muted-foreground">Total carbs</div>
-              <div class="font-medium tabular-nums">
-                {(summary?.totals?.food?.carbs ?? 0).toFixed(0)}g
+          {#if delivery?.nothingRecorded}
+            <p class="m-0 text-sm text-muted-foreground">
+              No insulin and no carbs were recorded on this day.
+            </p>
+          {:else}
+            <div class="grid grid-cols-2 gap-x-6 gap-y-2 text-sm w-full">
+              <div>
+                <div class="text-muted-foreground">Total carbs</div>
+                <div class="font-medium tabular-nums">
+                  {(summary?.totals?.food?.carbs ?? 0).toFixed(0)}g
+                </div>
+              </div>
+
+              <div>
+                <div class="text-muted-foreground">Manual boluses</div>
+                <div class="font-medium tabular-nums">{delivery?.manualBolusCount ?? 0}</div>
+              </div>
+
+              <div>
+                <div class="text-muted-foreground">Automatic boluses</div>
+                <div class="font-medium tabular-nums">{delivery?.automaticBolusCount ?? 0}</div>
               </div>
             </div>
-
-            <div>
-              <div class="text-muted-foreground">Manual boluses</div>
-              <div class="font-medium tabular-nums">{delivery?.manualBolusCount ?? 0}</div>
-            </div>
-
-            <div>
-              <div class="text-muted-foreground">Automatic boluses</div>
-              <div class="font-medium tabular-nums">{delivery?.automaticBolusCount ?? 0}</div>
-            </div>
-          </div>
+          {/if}
         </Card.Content>
       </Card.Root>
     </div>

@@ -77,14 +77,12 @@ public sealed class PunchCardReader(
         var glucose = (await glucoseTask).ToList();
         var carbs = (await carbTask).ToList();
 
+        var records = new InsulinDeliveryRecords(insulin, carbs);
         var (basal, _) = await insulinDelivery.DeliverTotalAsync(
-            insulin.Basal,
-            insulin.ManualBoluses.Count > 0,
-            insulin.AlgorithmBoluses.Count > 0,
-            carbs.Count > 0,
+            records,
             startUtc,
             endUtc,
-            treatments && schedule ? insulinDelivery.ScheduleOver(startUtc, endUtc) : BasalScheduleAccess.NotReadable,
+            treatments ? insulinDelivery.ScheduleOver(startUtc, endUtc, readable: schedule) : BasalScheduleAccess.NotReadable,
             ct);
 
         var card = statisticsService.CalculatePunchCard(
@@ -110,15 +108,24 @@ public sealed class PunchCardReader(
                 day.BasalScheduleWithheldHours = basal.ScheduleWithheldHoursWithin(day.Timestamp, day.EndTimestamp);
             }
 
+            var recorded = card.Months.SelectMany(m => m.Days)
+                .Where(d => InsulinDeliveryReader.RecordedWithin(records, basal, d.Timestamp, d.EndTimestamp))
+                .ToHashSet();
             var today = LocalSlotBinning.DayStartMills(LocalSlotBinning.LocalDay(timeProvider.GetUtcNow().ToUnixTimeMilliseconds(), timeZone), timeZone);
             foreach (var month in card.Months)
             {
                 if (month.Summary is not { Tdd: not null } summary)
                     continue;
                 var (from, to) = (month.Days.Min(d => d.Timestamp), Math.Min(today, month.Days.Max(d => d.EndTimestamp)));
+                if (!month.Days.Any(d => d.EndTimestamp <= to && recorded.Contains(d)))
+                {
+                    summary.Tdd = null;
+                    continue;
+                }
                 summary.BasalScheduleMissingHours = basal.ScheduleMissingHoursWithin(from, to);
                 summary.BasalScheduleWithheldHours = basal.ScheduleWithheldHoursWithin(from, to);
             }
+            WithoutTotalsOf([.. card.Months.SelectMany(m => m.Days).Where(d => !recorded.Contains(d))]);
         }
         else
         {
@@ -139,8 +146,16 @@ public sealed class PunchCardReader(
             month.MaxCarbs = month.MaxInsulin = month.MaxCarbInsulinDiff = null;
             if (month.Summary is { } summary)
                 summary.Tdd = summary.AvgDailyCarbs = null;
-            foreach (var day in month.Days)
-                day.TotalCarbs = day.TotalInsulin = day.TotalBolus = day.TotalBasal = day.CarbToInsulinRatio = null;
+            WithoutTotalsOf(month.Days);
+        }
+    }
+
+    private static void WithoutTotalsOf(IEnumerable<PunchCardDay> days)
+    {
+        foreach (var day in days)
+        {
+            day.TotalCarbs = day.TotalInsulin = day.TotalBolus = day.TotalBasal = day.CarbToInsulinRatio = null;
+            day.BasalScheduleMissingHours = day.BasalScheduleWithheldHours = 0;
         }
     }
 

@@ -144,10 +144,14 @@
 
     <FigureStrip
       figures={[
-        { label: "Avg rate", value: basalStats.avgRate.toFixed(2), unit: "U/hr" },
+        {
+          label: "Avg rate",
+          value: basalStats.count > 0 ? basalStats.avgRate.toFixed(2) : "--",
+          unit: "U/hr",
+        },
         {
           label: "Total basal",
-          value: basalStats.totalDelivered.toFixed(1),
+          value: basalStats.count > 0 ? basalStats.totalDelivered.toFixed(1) : "--",
           // @wc-include
           unit: "units delivered",
         },

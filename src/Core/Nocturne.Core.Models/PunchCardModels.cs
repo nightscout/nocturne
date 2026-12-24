@@ -64,7 +64,10 @@ public class PunchCardDay
     /// <inheritdoc cref="TimeInRangeMetrics.OutsideSensorRange"/>
     public SensorRangeShare? OutsideSensorRange { get; set; }
 
-    /// <summary>Null, as every insulin and carb figure of the card is, when <see cref="StatisticsPart.Treatments"/> is withheld.</summary>
+    /// <summary>
+    /// Null, as every insulin and carb figure of the card is, when <see cref="StatisticsPart.Treatments"/> is withheld,
+    /// and with the others of this day when no insulin and no carbs were recorded in it.
+    /// </summary>
     public double? TotalCarbs { get; set; }
     public double? TotalInsulin { get; set; }
     public double? TotalBolus { get; set; }

@@ -2861,8 +2861,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 if (to <= from)
                     continue;
                 var share = (double)(to - from) / (end - start);
-                yield return new DeliveredDayPart(
-                    from, split.Basal * share, split.Bolus * share, piece.Device == ScheduledBasalFillDevice);
+                yield return new DeliveredDayPart(from, split.Basal * share, split.Bolus * share);
             }
         }
     }

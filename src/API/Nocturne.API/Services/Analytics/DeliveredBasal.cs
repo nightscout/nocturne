@@ -223,6 +223,7 @@ public sealed class DeliveredBasal
     private readonly BasalRecords _records;
     private readonly IntervalSet _window;
     private readonly IntervalSet _pump;
+    private readonly IntervalSet _recorded;
     private readonly IntervalSet _onInjections;
     private readonly IntervalSet _uncounted;
     private readonly IntervalSet _withoutSchedule;
@@ -251,6 +252,7 @@ public sealed class DeliveredBasal
         _scheduleWithheld = scheduleWithheld;
         _algorithmBoluses = algorithmBoluses;
         _doses = doses;
+        _recorded = BasalRecords.TimeOf(recorded);
         Fill = fill;
         ScheduleRead = scheduleRead;
         TempBasals = [.. records.TempBasals, .. fill];
@@ -322,6 +324,15 @@ public sealed class DeliveredBasal
                 || AnyWithin(_algorithmBoluses, fromMills, toMills)
                 || !AnyWithin(_doses, fromMills, toMills));
     }
+
+    /// <summary>
+    /// Whether <c>[fromMills, toMills)</c> of the window holds a temp basal, a suspension, a basal injection or an
+    /// algorithm bolus, and not only the schedule.
+    /// </summary>
+    internal bool RecordedWithin(long fromMills, long toMills) =>
+        _recorded.Overlaps(fromMills, toMills)
+        || AnyWithin(_doses, fromMills, toMills)
+        || AnyWithin(_algorithmBoluses, fromMills, toMills);
 
     private static bool AnyWithin(long[] ascending, long from, long to)
     {

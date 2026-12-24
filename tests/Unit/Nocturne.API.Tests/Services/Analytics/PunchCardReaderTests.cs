@@ -74,13 +74,13 @@ public class PunchCardReaderTests
             .Setup(r => r.GetForAnalyticsAsync(
                 range.StartUtc, range.EndUtc, null, null, int.MaxValue, 0, false, null, null, It.IsAny<CancellationToken>(), null, GlucoseStreams.Canonical))
             .ReturnsAsync([new SensorGlucose { Timestamp = Window.Start.AddHours(8), Mgdl = 110 }]);
-        ServeTemps(Temp(-2, -1, 1.0), Temp(8, 10, 2.0));
+        ServeTemps(Temp(-2, -1, 1.0), Temp(8, 10, 2.0), Temp(25, 26, 1.0));
 
         var read = await ReaderOver(MockBasalSegments.None(), new FakeTimeProvider(new DateTimeOffset(Window.End.AddHours(6))))
             .ReadAsync(Day, Day.AddDays(1), Zone, treatments: true, schedule: true, excludedDays: false, CancellationToken.None);
 
         var month = read.Card.Months.Should().ContainSingle().Subject;
-        month.Days.Select(d => d.BasalScheduleMissingHours).Should().Equal(22, 6);
+        month.Days.Select(d => d.BasalScheduleMissingHours).Should().Equal(22, 5);
         month.Summary!.BasalScheduleMissingHours.Should().Be(22, "today is in neither");
     }
 

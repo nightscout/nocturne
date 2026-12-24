@@ -122,6 +122,7 @@
       highPercent: day.highPercent ?? 0,
       veryHighPercent: day.veryHighPercent ?? 0,
       totalCarbs: day.totalCarbs,
+      totalInsulin: day.totalInsulin,
       totalBolus: day.totalBolus,
       totalBasal: day.totalBasal,
       basalScheduleMissingHours: day.basalScheduleMissingHours,
@@ -315,6 +316,10 @@
             {#if treatmentsWithheld}
               <span class="col-span-2 text-muted-foreground">
                 {notAvailableText(dayTreatments())}
+              </span>
+            {:else if stats.totalInsulin == null}
+              <span class="col-span-2 text-muted-foreground">
+                No insulin and no carbs were recorded on this day.
               </span>
             {:else}
               <span class="text-muted-foreground">Carbs:</span>

@@ -120,7 +120,7 @@ public partial class StatisticsControllerTests
     }
 
     [Fact]
-    public async Task GetPunchCardData_ReportsAnEmptyDayAsZeroesAndLeavesAMonthWithNoReadingsWithoutSummary()
+    public async Task GetPunchCardData_GivesAnEmptyDayNoTotalAndLeavesAMonthWithNoReadingsWithoutSummary()
     {
         SetupEmptyTreatments();
         SetupPunchCardGlucose(
@@ -137,7 +137,7 @@ public partial class StatisticsControllerTests
         empty.InRangeCount.Should().Be(0);
         empty.InRangePercent.Should().Be(0);
         empty.AverageGlucose.Should().Be(0);
-        empty.TotalInsulin.Should().Be(0);
+        (empty.TotalInsulin, empty.TotalBasal, empty.TotalCarbs).Should().Be((null, null, null));
         empty.Entries.Should().BeEmpty();
         month.Summary!.DayCount.Should().Be(1);
         month.Summary.TotalReadings.Should().Be(2);

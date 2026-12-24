@@ -102,17 +102,12 @@
 
   const insulinStats = $derived(insulinResource.current ?? emptyStats);
 
-  /** The period holds no insulin and no carbs, so a total of 0 would say that none was given. */
-  const nothingRecorded = $derived(
-    !insulinStats.tdd && !insulinStats.insulinEventCount && !insulinStats.carbCount
-  );
-
   const startDate = $derived(insulinResource.date.from);
   const endDate = $derived(insulinResource.date.to);
   const dayCount = $derived(insulinResource.date.dayCount);
 </script>
 
-{#if insulinResource.current && nothingRecorded}
+{#if insulinResource.current?.nothingRecorded}
   <EmptyState
     art="report-pages"
     variant="card"
