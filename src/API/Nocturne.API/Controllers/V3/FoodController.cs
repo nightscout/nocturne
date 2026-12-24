@@ -441,11 +441,14 @@ public class FoodController : BaseV3Controller<Food>
             cancellationToken
         );
 
+        if (createdRecords is { Count: 0, Rejected: [{ Reason: var reason }, ..] })
+            return CreateV3ErrorResponse(400, reason);
+
         _logger.LogDebug("Successfully created {Count} food records", createdRecords.Count());
 
         if (foodData.ValueKind == JsonValueKind.Array)
         {
-            return StatusCode(201, createdRecords.ToArray());
+            return StatusCode(201, createdRecords.Rejected.Count == 0 ? createdRecords.ToArray() : UploadEcho.InSubmittedOrder(createdRecords));
         }
 
         if (createdRecords.Invalidated is [var invalidated])

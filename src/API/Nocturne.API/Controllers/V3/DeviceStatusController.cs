@@ -234,7 +234,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         var projectedResults = await _deviceStatuses.CreateDeviceStatusesAsync(
             recordsList, cancellationToken: cancellationToken);
 
-        if (recordsList.Count == 1 && projectedResults.Rejected is [{ Reason: var reason }])
+        if (projectedResults.Rejected is [{ Reason: var reason }, ..] && (recordsList.Count == 1 || projectedResults.Count == 0))
             return CreateV3ErrorResponse(400, reason);
 
         if (existing != null && projectedResults.Invalidated.Count > 0)
@@ -245,7 +245,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
             return CreatedAtAction(
                 nameof(GetDeviceStatusById),
                 new { id = projectedResults.First().Id },
-                new V3Envelope<object> { Result = projectedResults.Select(ToDocument).ToList() }
+                new V3Envelope<object> { Result = UploadEcho.InSubmittedOrder(projectedResults, ToDocument) }
             );
         }
 

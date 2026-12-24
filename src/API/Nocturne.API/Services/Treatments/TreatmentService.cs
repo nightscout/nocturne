@@ -46,6 +46,7 @@ internal class TreatmentService : ITreatmentService
     private readonly HiddenTreatmentCopies? _hiddenCopies;
     private readonly OverlappingWrites? _overlapping;
     private readonly ServedTreatmentEvents _told;
+    private readonly V4TreatmentChanges? _meals;
     private readonly ServedRowChanges? _rowChanges;
 
     /// <summary>
@@ -62,6 +63,7 @@ internal class TreatmentService : ITreatmentService
     /// <param name="services">The request's services; none in tests that send no history-clamped writer.</param>
     /// <param name="hiddenCopies">Told of the record changes of the service's scope; none in tests that link no copies.</param>
     /// <param name="overlapping">The writes that overlap this scope's; none in tests of one write.</param>
+    /// <param name="meals">Sends the meals that do not go upstream as one document; none in tests that send none.</param>
     /// <param name="rowChanges">Announces the writes that name rows; none in tests that do not look.</param>
     public TreatmentService(
         ITreatmentStore store,
@@ -75,8 +77,10 @@ internal class TreatmentService : ITreatmentService
         IServiceProvider? services = null,
         HiddenTreatmentCopies? hiddenCopies = null,
         OverlappingWrites? overlapping = null,
+        V4TreatmentChanges? meals = null,
         ServedRowChanges? rowChanges = null)
     {
+        _meals = meals;
         _rowChanges = rowChanges;
         _overlapping = overlapping;
         _told = new ServedTreatmentEvents(events, overlapping, rows => store.ReadServedRowsAsync(rows, CancellationToken.None));
@@ -459,14 +463,52 @@ internal class TreatmentService : ITreatmentService
         foreach (var treatment in deleted)
             await _events.OnDeletedAsync(treatment, CancellationToken.None);
 
+        var doseTookCarbs = stored.Any(s => s.Records.Any(r => r is Core.Models.V4.Bolus && s.InsertedRows.Contains(r.Id))
+            && s.Records.Any(r => r is Core.Models.V4.CarbIntake && !s.InsertedRows.Contains(r.Id)));
+        var apart = await SendMealsApartAsync(distinct, linked, byRow: t => doseTookCarbs && LacksItsCarbs(t));
+        inserted.RemoveAll(apart.Contains);
         if (inserted.Count > 0)
             await _events.OnCreatedAsync(inserted, CancellationToken.None);
-        foreach (var reupload in reuploads)
-            await SendUpdatedUpstreamAsync(reupload, CancellationToken.None);
-        if (stored.Any(s => s.Records.Any(r => r is Core.Models.V4.Bolus && s.InsertedRows.Contains(r.Id))
-                && s.Records.Any(r => r is Core.Models.V4.CarbIntake && !s.InsertedRows.Contains(r.Id))))
-            await SendMealsLeftUpstreamAsync(reshaped, distinct.Select(t => t.Id).ToHashSet());
+        foreach (var reupload in reuploads.Where(t => !apart.Contains(t)))
+            await SendUpdatedUpstreamAsync(reupload, linked, [], CancellationToken.None);
+        if (doseTookCarbs)
+            await SendMealsLeftUpstreamAsync(reshaped, linked, distinct.Select(t => t.Id).ToHashSet());
     }
+
+    /// <summary>
+    /// Sends upstream the meals of <paramref name="written"/> that are not one document there
+    /// (<see cref="Treatment.JoinsRecords"/>), what an edit or a delete left of one when it took out a half, and those
+    /// <paramref name="byRow"/> picks, of whose document the treatment alone does not tell. What a connector stores is
+    /// sent as it is announced.
+    /// </summary>
+    /// <returns>Those meals, which no sink is to send again.</returns>
+    private async Task<HashSet<Treatment>> SendMealsApartAsync(
+        IReadOnlyList<Treatment> written, LinkedCopies? copies, IReadOnlyList<V4TreatmentChanges.Row>? gone = null,
+        Func<Treatment, bool>? byRow = null)
+    {
+        var apart = new HashSet<Treatment>(ReferenceEqualityComparer.Instance);
+        if (_meals is null || copies is null || NightscoutPull.IsUnderWay || UpstreamFingerprintScope.IsConnectorPublish)
+            return apart;
+
+        apart.UnionWith(written.Where(t => t.RecordId is not null && (t.JoinsRecords || gone is { Count: > 0 } || byRow?.Invoke(t) == true)));
+        if (apart.Count > 0)
+            await _meals.SendMealsAsync(apart, copies, gone ?? []);
+        return apart;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="dose"/>, a bolus stored with carbs that were there, is served without them: they stay in
+    /// another meal, and may be in the document of their id, which is the bolus's too.
+    /// </summary>
+    private static bool LacksItsCarbs(Treatment dose) => dose is { Insulin: not null, Carbs: null };
+
+    /// <summary>The halves an edit or a delete took out of the meal it left as <paramref name="written"/>, where they had, or may have had, a document of their own.</summary>
+    private static List<V4TreatmentChanges.Row> TakenOutOf(Treatment written, LinkedCopies? copies) =>
+    [
+        .. (copies?.DeletedHalves ?? []).Where(half => !copies!.DeletedCopies.Contains(half.Id)
+            && (half.Key != (written.LegacyId ?? written.RecordId?.ToString())
+                || V4TreatmentChanges.IsOfAConnector(half.DataSource) || V4TreatmentChanges.IsOfAConnector(written.DataSource))),
+    ];
 
     /// <summary>Forgets what earlier writes of the scope did, so <see cref="WrittenCopies"/> answers for the write that follows.</summary>
     /// <returns><see cref="OverlappingWrites.Begin"/>.</returns>
@@ -806,14 +848,27 @@ internal class TreatmentService : ITreatmentService
 
         var inserted = copies?.Inserted.SelectMany(ids => ids).ToHashSet();
         var reshaped = await AnnounceServedAsync(await ServedAfterEditAsync(written, copies), [], copies, began, inserted, inserted);
-        await SendUpdatedUpstreamAsync(written, ct);
-        if (written.RecordId is { } lead && inserted?.Contains(lead) == true)
-            await SendMealsLeftUpstreamAsync(reshaped, new HashSet<string?> { written.Id });
+        var leadInserted = written.RecordId is { } lead && inserted?.Contains(lead) == true;
+        await SendUpdatedUpstreamAsync(
+            written, copies, TakenOutOf(written, copies), ct,
+            byRow: leadInserted && written.EventType != TreatmentTypes.TempBasal && LacksItsCarbs(written));
+        if (leadInserted)
+            await SendMealsLeftUpstreamAsync(reshaped, copies, new HashSet<string?> { written.Id });
     }
 
+    /// <summary>
+    /// Sends upstream a treatment that <paramref name="copies"/> changed: half by half when it is a meal upstream does not
+    /// hold as one document (<see cref="SendMealsApartAsync"/>), else as the document that holds it. <paramref name="gone"/>
+    /// holds the halves the write took out of it (<see cref="TakenOutOf"/>). A connector's that the write only left, and
+    /// one to go <paramref name="byRow"/>, are sent as their rows say, which for a connector's own is not at all.
+    /// </summary>
     /// <remarks>The write has committed, so a failed read sends the treatment as it was written.</remarks>
-    private async Task SendUpdatedUpstreamAsync(Treatment written, CancellationToken ct)
+    private async Task SendUpdatedUpstreamAsync(
+        Treatment written, LinkedCopies? copies, IReadOnlyList<V4TreatmentChanges.Row> gone, CancellationToken ct, bool byRow = false)
     {
+        if (await IsSentApartAsync(written, gone))
+            return;
+
         var document = written;
         try
         {
@@ -825,18 +880,22 @@ internal class TreatmentService : ITreatmentService
             _logger.LogWarning(ex, "The document upstream holds of treatment {Id} could not be read", written.Id);
         }
 
-        if (document is not null)
+        if (document is not null && (ReferenceEquals(document, written) || !await IsSentApartAsync(document, [])))
             await _events.OnUpdatedAsync(document, ct);
+
+        async Task<bool> IsSentApartAsync(Treatment treatment, IReadOnlyList<V4TreatmentChanges.Row> taken) =>
+            (await SendMealsApartAsync([treatment], copies, taken, _ => byRow)).Count > 0;
     }
 
     /// <summary>
     /// Sends upstream the meals a dose that carbs of theirs were sent with changed. Upstream holds such a meal as one
     /// document, and the carbs, which are in the document of the dose now, would count twice.
     /// </summary>
-    private async Task SendMealsLeftUpstreamAsync(ServedReshape reshaped, IReadOnlySet<string?> written)
+    private async Task SendMealsLeftUpstreamAsync(ServedReshape reshaped, LinkedCopies? copies, IReadOnlySet<string?> written)
     {
         foreach (var left in reshaped.Changes.Where(change => !change.Created && !written.Contains(change.Served.Id)))
-            await SendUpdatedUpstreamAsync(left.Served, CancellationToken.None);
+            await SendUpdatedUpstreamAsync(
+                left.Served, copies, [], CancellationToken.None, byRow: V4TreatmentChanges.IsOfAConnector(left.Served.DataSource));
     }
 
     /// <summary>
@@ -904,7 +963,8 @@ internal class TreatmentService : ITreatmentService
         if (await _store.DeleteAsync(id, findUpstreamCopies: true, cancellationToken) is not { } deletion)
             return false;
 
-        await AnnounceServedAsync(ToldChanges.None, deletion.Served is { } gone ? [gone] : [], WrittenCopies(), began);
+        var copies = WrittenCopies();
+        await AnnounceServedAsync(ToldChanges.None, deletion.Served is { } gone ? [gone] : [], copies, began);
         if (deletion.Served is null)
             return true;
 
@@ -913,7 +973,8 @@ internal class TreatmentService : ITreatmentService
             await _upstreamDeletion.DeleteUpstreamAsync(deletion.Served, deletion.UpstreamLegacyIds, cancellationToken);
         // Upstream holds a meal as one document, which has the deleted carbs until it is sent again.
         if (deletion.LeftId is { } leftId && await _store.GetByIdAsync(leftId, cancellationToken) is { } left)
-            await _events.OnUpdatedAsync(left, cancellationToken);
+            await SendUpdatedUpstreamAsync(
+                left, copies, TakenOutOf(left, copies), cancellationToken, byRow: V4TreatmentChanges.IsOfAConnector(left.DataSource));
 
         return true;
     }

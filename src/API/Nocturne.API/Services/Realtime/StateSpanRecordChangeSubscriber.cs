@@ -25,7 +25,7 @@ internal sealed class StateSpanRecordChangeSubscriber(
     {
         foreach (var change in batch.Changes)
         {
-            if (change.Origin != WriteOrigin.Live || !change.HasRecords || change.RecordType != typeof(StateSpan))
+            if (change.Origin != WriteOrigin.Live || change.RecordType != typeof(StateSpan))
                 continue;
 
             if (corrections is null)

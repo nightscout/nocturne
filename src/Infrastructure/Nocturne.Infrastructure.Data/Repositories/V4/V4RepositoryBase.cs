@@ -858,7 +858,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         foreach (var chunk in ranges.Chunk(LegacyWireIdLookups.OwnIdRangesPerQuery))
         {
             foreach (var row in await UnkeyedRows(ctx).Where(LegacyWireIdLookups.IdInAnyRange<TEntity>(chunk)).OrderBy(e => e.Id).ToListAsync(ct))
-                claims.TryAdd(chunk.First(r => row.Id >= r.Low && row.Id <= r.High).Id, row);
+                foreach (var name in LegacyWireIdLookups.NamesOf(row.Id, chunk))
+                    claims.TryAdd(name, row);
         }
 
         if (claims.Count == 0)
@@ -917,7 +918,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         foreach (var chunk in ranges.Chunk(LegacyWireIdLookups.OwnIdRangesPerQuery))
         {
             foreach (var row in await UnkeyedRows(ctx).Where(LegacyWireIdLookups.IdInAnyRange<TEntity>(chunk)).ToListAsync(ct))
-                claims.Add((row, chunk.First(r => row.Id >= r.Low && row.Id <= r.High).Id));
+                claims.Add((row, LegacyWireIdLookups.NamesOf(row.Id, chunk).First()));
         }
 
         return (await AdoptAsync(ctx, claims, ct)).Select(ToDomain).ToList();
@@ -1770,9 +1771,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// so nothing the report starts (an alert evaluation) reads a copy before linking hides it.
     /// A failed link is logged and swallowed, as the write has committed; only a cancellation
     /// propagates, after the report, so it cannot leave a legacy read cache serving the rows as they were.
-    /// A record missed here is never reconciled, which reads only links, but once older than
-    /// <see cref="LinkedRecordTypes.SingletonLinkRetention"/> later records match it as a group of its
-    /// own. Only inserts are linked: a row updated in place was linked when it was first inserted.
+    /// A record missed here is linked by the next <see cref="MissedLinks"/> pass. Only inserts are linked: a row updated in place was linked when it was first inserted.
     /// The write reports again in <see cref="RaiseBroadcastAsync"/>, which the paths without dedup
     /// reach straight from their commit.
     /// </summary>
