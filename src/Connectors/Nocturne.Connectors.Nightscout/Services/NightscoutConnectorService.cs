@@ -179,16 +179,12 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     ];
 
     /// <summary>
-    ///     Each active family's point on an open-ended run; an explicit range reads none. Glucose
-    ///     resumes from its point only on a scheduled run (<see cref="BaseConnectorService{TConfig}.GlucoseFromAsync"/>).
+    ///     Each active family's point, a range's too: what the range leaves out above it is recorded as owed.
     /// </summary>
     protected override IEnumerable<ResumeKey> ResumesFrom(SyncRequest request, TConfig config)
     {
-        if (request.To is not null)
-            yield break;
-
         var activeTypes = ResolveActiveTypes(request, config);
-        if (request.Resume.Scheduled && activeTypes.Contains(SyncDataType.Glucose))
+        if (activeTypes.Contains(SyncDataType.Glucose))
             yield return ResumeFamily.Glucose;
         if (activeTypes.Overlaps(TreatmentTypes))
             yield return ResumeFamily.Treatments;

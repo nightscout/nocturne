@@ -201,7 +201,8 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         _recorrecting = false;
         MovesStoredRecords = false;
         _redatedRecordTypes.Clear();
-        _resumedFrom = null;
+        _resumedFrom.Clear();
+        _historyToCome = null;
         _requestRefusal = null;
         _requestFailure = null;
         var skippedBefore = _publisher?.SkippedDeleted ?? 0;
@@ -213,6 +214,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             result.ItemsSkipped = (_publisher?.SkippedDeleted ?? 0) - skippedBefore;
             result.ItemsRefused = (_publisher?.Refused ?? 0) - refusedBefore;
             result.ItemsHeldByAnotherSource = (_publisher?.HeldByAnotherSource ?? 0) - heldBefore;
+            result.HistoryToCome = _historyToCome;
             if (result.ItemsHeldByAnotherSource > 0)
                 _logger.LogWarning(
                     "[{ConnectorSource}] {Count} records were not written: a stored row of another source holds their legacy id",
@@ -603,8 +605,8 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     /// </summary>
     /// <remarks>
     ///     A null start stays open. The connector declares the family in <see cref="ResumesFrom"/> for every
-    ///     run. A crawl over a long history takes <see cref="ResumeFrom(SyncRequest, Func{DateTime?})"/> instead,
-    ///     which does not read those records.
+    ///     run. A crawl over a long history starts where it was asked to instead, and records those records as
+    ///     owed (<see cref="SkippedBelow"/>).
     /// </remarks>
     protected static DateTime? GaplessWindowStart(SyncRequest request, ResumeKey key) =>
         !request.Resume.Scheduled && request.From is { } from
@@ -619,16 +621,17 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     read only then, so the connector declares its points (<see cref="ResumesFrom"/>) only for one.
     /// </summary>
     protected static DateTime? ResumeFrom(SyncRequest request, Func<DateTime?> resumePoint) =>
-        WidensToResumePoint(request) ? ResumeFrom(request.From, resumePoint()) : request.From;
+        request.To is null ? ResumeFrom(request.From, resumePoint()) : request.From;
 
     /// <summary>
-    ///     <see cref="ResumeFrom(SyncRequest, Func{DateTime?})"/>, over a resume point read
-    ///     asynchronously (<see cref="ResumePointAsync"/>).
+    ///     <see cref="ResumeFrom(SyncRequest, Func{DateTime?})"/>, over the <see cref="ResumePointAsync"/> of a
+    ///     collection that resumes from stored records. It is read for a range too, for <see cref="SkippedBelow"/>.
     /// </summary>
-    protected static async Task<DateTime?> ResumeFromAsync(SyncRequest request, Func<Task<DateTime?>> resumePoint) =>
-        WidensToResumePoint(request) ? ResumeFrom(request.From, await resumePoint()) : request.From;
-
-    private static bool WidensToResumePoint(SyncRequest request) => request.To is null;
+    protected static async Task<DateTime?> ResumeFromAsync(SyncRequest request, Func<Task<DateTime?>> resumePoint)
+    {
+        var point = await resumePoint();
+        return ResumeFrom(request, () => point);
+    }
 
     /// <summary>How far below the newest stored record a catch-up starts, to absorb clock drift.</summary>
     protected static readonly TimeSpan CatchUpOverlap = TimeSpan.FromMinutes(5);
@@ -754,9 +757,12 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     /// </remarks>
     protected HashSet<SyncDataType> ResolveActiveTypes(SyncRequest request, TConfig config)
     {
-        var enabled = config.GetEnabledDataTypes(SupportedDataTypes).ToHashSet();
+        var enabled = EnabledTypes(config);
         return request.DataTypes.Count == 0 ? enabled : [.. request.DataTypes.Where(enabled.Contains)];
     }
+
+    /// <summary>The data types the tenant has switched on, whatever the caller asked for.</summary>
+    protected HashSet<SyncDataType> EnabledTypes(TConfig config) => [.. config.GetEnabledDataTypes(SupportedDataTypes)];
 
     /// <summary>
     ///     The broadcast origin for this run's glucose-family publishes: <see cref="WriteOrigin.Backfill"/>

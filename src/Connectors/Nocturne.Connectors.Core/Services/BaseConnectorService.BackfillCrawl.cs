@@ -45,8 +45,11 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
         public void Dispose() => owner._backfillDeadline = null;
     }
 
-    /// <summary>The run's <see cref="ResumePointAsync"/> of each collection; null until the run asks for one.</summary>
-    private Dictionary<string, DateTime>? _resumedFrom;
+    /// <summary>
+    ///     The run's <see cref="ResumePointAsync"/> of each collection it asked for, null for one that
+    ///     resumes from the start of the source.
+    /// </summary>
+    private readonly Dictionary<string, DateTime?> _resumedFrom = [];
 
     /// <summary>
     ///     A family's resume point: the later of <paramref name="stored"/>, read from what the family
@@ -68,8 +71,7 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
             ReachedThrough(await ResumeStateAsync(cancellationToken), collection),
             collection);
         var point = estimated && reached is not null ? reached : TimeBounds.Later(stored, reached);
-        if (point is { } at)
-            (_resumedFrom ??= [])[collection] = at;
+        _resumedFrom[collection] = point;
         return point;
     }
 
@@ -82,13 +84,35 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
 
     /// <summary>
     ///     The glucose family's lower bound: <see cref="ResumePointAsync"/> over its resume point on a
-    ///     scheduled run, else the caller's <see cref="SyncRequest.From"/> as given.
+    ///     scheduled run, else the caller's <see cref="SyncRequest.From"/> as given. The point is read
+    ///     either way, for <see cref="SkippedBelow"/>.
     /// </summary>
     protected async Task<DateTime?> GlucoseFromAsync(
-        SyncRequest request, string collection, CancellationToken cancellationToken) =>
-        request.Resume.Scheduled
-            ? await ResumePointAsync(collection, request.Resume.Point(ResumeFamily.Glucose), cancellationToken)
-            : request.From;
+        SyncRequest request, string collection, CancellationToken cancellationToken)
+    {
+        var point = await ResumePointAsync(collection, request.Resume.Point(ResumeFamily.Glucose), cancellationToken);
+        return request.Resume.Scheduled ? point : request.From;
+    }
+
+    /// <summary>
+    ///     What a crawl of <paramref name="collection"/> from <paramref name="floor"/> leaves out above the
+    ///     collection's resume point, or null when it starts at or below that point. What the crawl stores
+    ///     moves the point past the stretch, so no later catch-up would ask for it.
+    /// </summary>
+    /// <remarks>
+    ///     Known only for a collection whose <see cref="ResumePointAsync"/> the run read. A connector reads it
+    ///     on every run of a collection that resumes from stored records, and one that resumes from the crawls'
+    ///     own reach mark leaves it unread on a range, which moves no such mark.
+    /// </remarks>
+    private HistoryStretch? SkippedBelow(string collection, DateTime floor) =>
+        _resumedFrom.TryGetValue(collection, out var point) && (point is null || point < floor)
+            ? new(point, floor)
+            : null;
+
+    /// <summary>Tells the person who asked for the run that the scheduled syncs read <paramref name="stretch"/> later.</summary>
+    protected void ReportHistoryToCome(HistoryStretch stretch) => _historyToCome = stretch.Hull(_historyToCome);
+
+    private HistoryStretch? _historyToCome;
 
     /// <summary>
     ///     Crawls a collection newest-first, publishing each page as it lands, then crawls what earlier
@@ -103,7 +127,8 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
     ///             so a raised or stale mark costs only redundant re-fetching, never a skipped region.
     ///         </item>
     ///         <item>
-    ///             The gap (<see cref="Gap"/>): a bounded range a catch-up did not finish. It is kept
+    ///             The gap (<see cref="Gap"/>): a bounded range a catch-up did not finish, or that a
+    ///             person's sync started above (<see cref="SkippedBelow"/>). It is kept
     ///             apart from the mark so a short failed catch-up neither costs a crawl of the whole
     ///             history nor replaces a deeper mark.
     ///         </item>
@@ -153,12 +178,37 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
         if (from is not { } floor)
             return await CrawlFullAsync(collection, to, mark, gap, crawl, reachesNow: to is null);
 
+        // Recorded before the crawl stores anything: another collection of the run can move the same resume point.
+        var skipped = SkippedBelow(collection, floor);
+        if (skipped is { From: { } resumePoint })
+        {
+            gap = new Gap(resumePoint, floor).Hull(gap);
+            await WriteResumeStateAsync(AddGap([], collection, gap), cancellationToken);
+        }
+        else if (skipped is not null)
+        {
+            mark = TimeBounds.Later(floor, mark);
+            await WriteResumeStateAsync(new() { [collection] = mark }, cancellationToken);
+        }
+
         var outcome = await CatchUpAsync(
             collection, floor, to, gap, ReachedThrough(marks, collection), crawl);
 
+        if (skipped is not null)
+        {
+            if (outcome.Count > 0)
+                ReportHistoryToCome(skipped);
+            return outcome;
+        }
+
         // A store that is failing right now shouldn't be hammered with the deep history too.
         if (outcome.Success && gap is not null)
-            outcome = outcome.Plus(await ResumeGapAsync(collection, gap, crawl));
+        {
+            if (gap.From >= floor && (to is null || gap.To <= to))
+                await WriteResumeStateAsync(AddGap([], collection, null), CancellationToken.None);
+            else
+                outcome = outcome.Plus(await ResumeGapAsync(collection, gap, crawl));
+        }
         if (outcome.Success && mark is not null)
             outcome = outcome.Plus(await CrawlFullAsync(collection, mark, mark, null, crawl, reachesNow: false));
 
@@ -240,7 +290,7 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
         var progress = new CrawlProgress();
         var wroteAhead = false;
         var reaches = to is null
-            && from <= TimeBounds.Later(through, _resumedFrom?.TryGetValue(collection, out var point) == true ? point : null);
+            && from <= TimeBounds.Later(through, _resumedFrom.GetValueOrDefault(collection));
 
         async Task WriteAsync(Dictionary<string, DateTime?> changes)
         {

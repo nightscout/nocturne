@@ -75,6 +75,13 @@ public class SyncResult
     /// legacy id. That row is left as it is.
     /// </summary>
     public int ItemsHeldByAnotherSource { get; set; }
+
+    /// <summary>
+    /// The history this run left out between the records stored before it and the start it was asked for,
+    /// which the next scheduled syncs read. Null when it left out none.
+    /// </summary>
+    public HistoryStretch? HistoryToCome { get; set; }
+
     public List<string> Errors { get; init; } = [];
 
     /// <summary>

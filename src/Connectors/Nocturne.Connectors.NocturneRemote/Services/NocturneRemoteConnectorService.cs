@@ -203,26 +203,12 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
     };
 
     /// <summary>
-    ///     Each active type's point on an open-ended run, a treatment type's its own; an explicit range
-    ///     reads none. Glucose resumes from its point only on a scheduled run
-    ///     (<see cref="BaseConnectorService{TConfig}.GlucoseFromAsync"/>).
+    ///     Each active type's point, a treatment type's its own. A range reads them too: what it leaves out
+    ///     above one is recorded as owed.
     /// </summary>
     protected override IEnumerable<ResumeKey> ResumesFrom(
-        SyncRequest request, NocturneRemoteConnectorConfiguration config)
-    {
-        if (request.To is not null)
-            yield break;
-
-        foreach (var type in ResolveActiveTypes(request, config))
-        {
-            if (!WatermarkResumed.TryGetValue(type, out var point))
-                continue;
-            if (type == SyncDataType.Glucose && !request.Resume.Scheduled)
-                continue;
-
-            yield return point;
-        }
-    }
+        SyncRequest request, NocturneRemoteConnectorConfiguration config) =>
+        ResolveActiveTypes(request, config).Where(WatermarkResumed.ContainsKey).Select(type => WatermarkResumed[type]);
 
     protected override async Task<SyncResult> PerformSyncInternalAsync(
         SyncRequest request,
@@ -242,18 +228,20 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
 
         // Glucose resolves its bound through GlucoseFromAsync, and every other type through
         // ResumeFrom from the request and its own resume point, because each is fetched from its
-        // own endpoint. An explicit range (request.To set, as a cursor reset sends) bypasses the
-        // catch-up bounds entirely.
-        Task<DateTime?> BoundAsync(SyncDataType type, Func<DateTime?> resumePoint) =>
-            ResumeFromAsync(request, () => ResumePointAsync(
-                type.ToString(), resumePoint(), cancellationToken, request.Resume.IsEstimate(ResumeKey.Of(type))));
+        // own endpoint. An explicit range (request.To set, as a cursor reset sends) is read as asked.
+        Task<DateTime?> ResumeBoundAsync(SyncDataType type)
+        {
+            if (WatermarkResumed.TryGetValue(type, out var point))
+                return ResumeFromAsync(request, () => ResumePointAsync(
+                    type.ToString(),
+                    point.TreatmentType is { } treatment ? request.Resume.Point(treatment) : request.Resume.Point(point.Family),
+                    cancellationToken, request.Resume.IsEstimate(ResumeKey.Of(type))));
 
-        Task<DateTime?> ResumeBoundAsync(SyncDataType type) =>
-            BoundAsync(type, () => WatermarkResumed.TryGetValue(type, out var point)
-                ? point.TreatmentType is { } treatment
-                    ? request.Resume.Point(treatment)
-                    : request.Resume.Point(point.Family)
-                : null);
+            // A range moves no reach mark, so it leaves no gap above one and has no point to read.
+            return request.To is null
+                ? ResumeFromAsync(request, () => ResumePointAsync(type.ToString(), null, cancellationToken))
+                : Task.FromResult(request.From);
+        }
 
         Task CrawlV4Async<T>(
             SyncDataType type, string endpoint, DateTime? from)

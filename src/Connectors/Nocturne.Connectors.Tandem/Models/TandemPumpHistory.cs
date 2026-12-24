@@ -13,7 +13,22 @@ public sealed record TandemRecords(
     List<DeviceEvent> DeviceEvents,
     List<SystemEvent> SystemEvents,
     List<StateSpan>? ExerciseSpans,
-    List<DeviceStatus>? DeviceStatuses);
+    List<DeviceStatus>? DeviceStatuses)
+{
+    /// <summary>The records that start at or after <paramref name="from"/>.</summary>
+    public TandemRecords Since(DateTime from) => new(
+        SensorGlucose?.FindAll(record => record.Timestamp >= from),
+        Boluses?.Since(from),
+        Basals is { } basals
+            ? new TandemBasalSpans(
+                basals.Spans.FindAll(span => span.StartTimestamp >= from),
+                basals.UnclosedFrom >= from ? basals.UnclosedFrom : null)
+            : null,
+        DeviceEvents.FindAll(record => record.Timestamp >= from),
+        SystemEvents.FindAll(record => record.Mills >= from.ToMills()),
+        ExerciseSpans?.FindAll(span => span.StartTimestamp >= from),
+        DeviceStatuses?.FindAll(status => status.Mills >= from.ToMills()));
+}
 
 /// <summary>A stretch of a pump's log, the clock it was read with, and the records it maps to.</summary>
 /// <param name="Pump">The pump read.</param>
