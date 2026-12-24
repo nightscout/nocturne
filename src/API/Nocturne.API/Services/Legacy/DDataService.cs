@@ -120,6 +120,9 @@ public class DDataService : IDDataService
         frame.Treatments = OldestFirst(frame.Treatments);
         frame.ProfileTreatments = OldestFirst(frame.ProfileTreatments);
         frame.TempBasalTreatments = OldestFirst(frame.TempBasalTreatments);
+        // Nightscout's profile.updateTreatments moves the end of a cut temp basal, and of no other treatment.
+        foreach (var temp in frame.TempBasalTreatments)
+            temp.EndMills = temp.Mills + temp.LengthInMilliseconds;
         frame.TempTargetTreatments = OldestFirst(frame.TempTargetTreatments);
         return frame;
 
@@ -192,7 +195,8 @@ public class DDataService : IDDataService
 
     /// <summary>
     /// Copies of <paramref name="treatments"/> with the fields Nightscout's data loader adds: <c>endmills</c> to one
-    /// that has a length (<c>processRawDataForRuntime</c>), and <c>mgdl</c> to one without a glucose
+    /// with a <c>duration</c>, which Nocturne always serves, unless it has a <c>durationInMilliseconds</c> that is no
+    /// length (<c>processRawDataForRuntime</c>), and <c>mgdl</c> to one without a glucose
     /// (<see cref="GlucoseCurve"/>).
     /// </summary>
     private static List<Treatment> AsLoadedByNightscout(List<Treatment> treatments, List<Entry> sgvs)
@@ -201,7 +205,7 @@ public class DDataService : IDDataService
         return [.. treatments.Select(treatment =>
         {
             var loaded = treatment.ShallowCopy();
-            if (treatment.DurationInMilliseconds is null ? treatment.HasSetDuration : treatment.DurationInMilliseconds > 0)
+            if (treatment.DurationInMilliseconds is null or > 0)
                 loaded.EndMills ??= treatment.Mills + treatment.LengthInMilliseconds;
             if (treatment.Glucose is null)
                 loaded.Mgdl ??= curve.MgdlAt(treatment.Mills);

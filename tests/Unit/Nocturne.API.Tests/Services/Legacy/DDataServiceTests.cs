@@ -210,13 +210,13 @@ public class DDataServiceTests
         var delivered = frame.TempBasalTreatments.Single(t => t.Id == "first");
         Assert.Equal(60, sent.Duration);
         Assert.Equal(10, delivered.Duration);
-        Assert.Equal([at - 40 * Minute, at - 40 * Minute], [sent.EndMills, delivered.EndMills]);
+        Assert.Equal([at - 40 * Minute, at - 90 * Minute], [sent.EndMills, delivered.EndMills]);
         Assert.Equal(60, first.Duration);
         Assert.Null(first.EndMills);
     }
 
     [Fact]
-    public async Task GetDDataFrameAsync_GivesEndmillsToATreatmentWithALength()
+    public async Task GetDDataFrameAsync_GivesEachTreatmentItsEndmills()
     {
         var at = DateTimeOffset.UtcNow.AddHours(-5).ToUnixTimeMilliseconds();
         Treatments(
@@ -229,7 +229,7 @@ public class DDataServiceTests
         var frame = await _ddataService.GetDDataFrameAsync(at, CancellationToken.None);
 
         Assert.Equal(
-            [at - 4 * Minute, at - 8 * Minute + 90_000, at - 7 * Minute, null, null],
+            [at - 4 * Minute, at - 8 * Minute + 90_000, at - 7 * Minute, null, at - 5 * Minute],
             frame.Treatments.Select(t => t.EndMills));
     }
 
