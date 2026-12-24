@@ -1,12 +1,12 @@
 <script lang="ts">
   import { Button } from "@nocturne/ui/ui/button";
   import CheckCheck from "@lucide/svelte/icons/check-check";
-  import type { InAppNotificationDto } from "@nocturne/api-client";
+  import type { InAppNotificationDto, NotificationActionDto } from "@nocturne/api-client";
   import NotificationItem from "@nocturne/app/components/layout/NotificationItem.svelte";
   import { sortNotifications } from "@nocturne/app/components/layout/notification-destinations.ts";
   import type { Nocturne } from "../lib/api";
   import { describeError } from "../lib/errors";
-  import { openServerPage, runNotificationAction } from "../lib/notification-actions";
+  import { runNotificationAction } from "../lib/notification-actions";
 
   let {
     notifications,
@@ -23,11 +23,11 @@
   const sorted = $derived(sortNotifications(notifications.filter((n) => n.shownInBell)));
   const unreadCount = $derived(sorted.filter((n) => !n.readAt).length);
 
-  async function handleAction(notification: InAppNotificationDto, actionId: string) {
+  async function handleAction(notification: InAppNotificationDto, action: NotificationActionDto, event: MouseEvent) {
+    event.preventDefault();
     error = null;
     try {
-      const page = await runNotificationAction(api, notification, actionId, { rendersLinks: true });
-      if (page) await openServerPage(page);
+      await runNotificationAction(api, notification, action);
     } catch (e) {
       error = describeError(e);
     } finally {
@@ -68,7 +68,7 @@
   {:else}
     <div class="max-h-80 overflow-y-auto">
       {#each sorted as notification (notification.id)}
-        <NotificationItem {notification} onAction={(actionId) => handleAction(notification, actionId)} />
+        <NotificationItem {notification} onAction={(action, event) => handleAction(notification, action, event)} />
       {/each}
     </div>
   {/if}

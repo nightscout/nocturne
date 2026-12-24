@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
   InAppNotificationType,
   NotificationActionId,
+  NotificationDestination,
   NotificationLabel,
   NotificationUrgency,
   type InAppNotificationDto,
@@ -144,22 +145,47 @@ describe("toastFor", () => {
     expect(toast?.actions).toEqual([NotificationActionId.Ack, NotificationActionId.Dismiss]);
   });
 
-  it("gives an external notice only the dismiss the server serves", () => {
+  it("gives an external notice its link, in the sender's own words, and its dismiss", () => {
     const toast = toastFor(
       notification({
         type: InAppNotificationType.ExternalApp,
         urgency: NotificationUrgency.Info,
         raisedOnDevice: false,
         title: "From the clinic",
-        actions: [{ actionId: NotificationActionId.Dismiss, label: NotificationLabel.Dismiss }],
+        actions: [
+          {
+            actionId: NotificationActionId.Navigate,
+            label: NotificationLabel.Review,
+            destination: NotificationDestination.ExternalLink,
+          },
+          { actionId: NotificationActionId.Dismiss, label: NotificationLabel.Dismiss },
+        ],
       }),
       DEFAULT_SETTINGS,
       ICON,
       CHROME,
     );
 
-    expect(toast?.options.buttons).toEqual([{ title: "Dismiss" }]);
-    expect(toast?.actions).toEqual([NotificationActionId.Dismiss]);
+    expect(toast?.options.buttons).toEqual([{ title: "review" }, { title: "Dismiss" }]);
+    expect(toast?.actions).toEqual([NotificationActionId.Navigate, NotificationActionId.Dismiss]);
+  });
+
+  it("words a title and subtitle built from values", () => {
+    const toast = toastFor(
+      notification({
+        type: InAppNotificationType.MealMatchingSuggestedMatch,
+        raisedOnDevice: false,
+        title: NotificationLabel.MealMatchSuggested,
+        subtitle: NotificationLabel.MealMatchSuggestedSubtitle,
+        metadata: { foodName: "Toast", mealName: "Breakfast", foodEntryCarbs: 30, carbIntakeMills: Date.now() },
+      }),
+      DEFAULT_SETTINGS,
+      ICON,
+      CHROME,
+    );
+
+    expect(toast?.options.title).toMatch(/^Confirm you ate "Toast" at \d/);
+    expect(toast?.options.message).toBe("Breakfast · 30g carbs · via MyFitnessPal");
   });
 
   it("leaves out the buttons and the stay-on-screen option where the browser has neither", () => {

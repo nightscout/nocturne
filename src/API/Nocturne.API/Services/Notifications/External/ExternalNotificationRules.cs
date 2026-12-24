@@ -52,27 +52,27 @@ public static partial class ExternalNotificationRules
                 $"The key must be 1 to {MaxKeyLength} letters, digits, '.', '_', ':' or '-'.");
         }
 
-        if (!IsPlainText(request.Title, MaxTitleLength, allowLineBreaks: false))
+        if (!IsValidText(request.Title, MaxTitleLength, allowLineBreaks: false))
         {
             return ExternalNotificationRefusal.BadRequest(
                 "invalid_title",
-                $"The title must be 1 to {MaxTitleLength} characters of text on one line.");
+                $"The title must be 1 to {MaxTitleLength} characters of text on one line{InEachLanguage}");
         }
 
-        if (!IsPlainText(request.Body, MaxBodyLength, allowLineBreaks: true))
+        if (!IsValidText(request.Body, MaxBodyLength, allowLineBreaks: true))
         {
             return ExternalNotificationRefusal.BadRequest(
                 "invalid_body",
-                $"The body must be 1 to {MaxBodyLength} characters of text.");
+                $"The body must be 1 to {MaxBodyLength} characters of text{InEachLanguage}");
         }
 
         if (request.Link is { } link)
         {
-            if (!IsPlainText(link.Label, MaxLinkLabelLength, allowLineBreaks: false))
+            if (!IsValidText(link.Label, MaxLinkLabelLength, allowLineBreaks: false))
             {
                 return ExternalNotificationRefusal.BadRequest(
                     "invalid_link",
-                    $"The link label must be 1 to {MaxLinkLabelLength} characters of text on one line.");
+                    $"The link label must be 1 to {MaxLinkLabelLength} characters of text on one line{InEachLanguage}");
             }
 
             if (ParseHttpsUrl(link.Url) is not { } url)
@@ -137,6 +137,23 @@ public static partial class ExternalNotificationRules
 
         return null;
     }
+
+    private const string InEachLanguage =
+        ", or an object with such a text for each language code, such as 'en' or 'de', each code once.";
+
+    [GeneratedRegex(@"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*\z")]
+    private static partial Regex LanguagePattern();
+
+    /// <summary>
+    /// Whether <paramref name="text"/> is a plain text, or has at least one language, each named once by a
+    /// language code, and every text in it obeys <see cref="IsPlainText"/>.
+    /// </summary>
+    private static bool IsValidText(LocalizedText? text, int maxLength, bool allowLineBreaks) =>
+        text is not null
+        && (text.Plain is not null || text.ByLanguage.Count > 0)
+        && text.ByLanguage.All(entry => LanguagePattern().IsMatch(entry.Key))
+        && text.ByLanguage.DistinctBy(entry => entry.Key, StringComparer.OrdinalIgnoreCase).Count() == text.ByLanguage.Count
+        && text.Texts.All(t => IsPlainText(t, maxLength, allowLineBreaks));
 
     /// <summary>
     /// Whether <paramref name="text"/> has 1 to <paramref name="maxLength"/> characters, is not only

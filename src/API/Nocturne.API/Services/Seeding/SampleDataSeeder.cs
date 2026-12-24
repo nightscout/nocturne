@@ -806,7 +806,11 @@ internal sealed class SampleDataSeeder
                 Icon = "bell",
                 Source = SeededNotificationSource,
                 Title = StarterAlertRules.Of(episode.Kind).Name,
-                Subtitle = $"Resolved after {(episode.EndUtc - episode.StartUtc).TotalMinutes:0} minutes",
+                Subtitle = NotificationLabel.AlertResolvedAfterSubtitle.ToWireString(),
+                Metadata = new Dictionary<string, object>
+                {
+                    [NotificationParameters.ResolvedAfterMinutes] = (int)Math.Round((episode.EndUtc - episode.StartUtc).TotalMinutes),
+                },
                 CreatedAt = episode.NotifiedAtUtc!.Value,
                 ReadAt = episode.AcknowledgedAtUtc,
             })

@@ -212,7 +212,7 @@
                 <NotificationItem
                   {notification}
                   profileManager={activeProfileManager}
-                  onAction={(actionId) => actions.handleAction(notification, actionId)}
+                  onAction={(action) => actions.handleAction(notification, action)}
                 />
               {/each}
             </div>
