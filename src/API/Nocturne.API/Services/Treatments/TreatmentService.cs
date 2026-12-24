@@ -34,9 +34,6 @@ namespace Nocturne.API.Services.Treatments;
 /// <seealso cref="CobCalculator"/>
 internal class TreatmentService : ITreatmentService
 {
-    private const int DefaultCount = 100;
-    private const int DefaultFindCount = 1000;
-
     private readonly ITreatmentStore _store;
     private readonly ITreatmentDecomposer _decomposer;
     private readonly ITreatmentCache _cache;
@@ -103,7 +100,7 @@ internal class TreatmentService : ITreatmentService
         var query = new TreatmentQuery
         {
             Find = find,
-            Count = count ?? (string.IsNullOrEmpty(find) ? DefaultCount : DefaultFindCount),
+            Count = count ?? LegacyReadLimits.DefaultTreatmentCount(find),
             Skip = skip ?? 0
         };
 
