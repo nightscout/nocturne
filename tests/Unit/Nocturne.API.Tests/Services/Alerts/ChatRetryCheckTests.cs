@@ -13,7 +13,7 @@ public class ChatRetryCheckTests
     private readonly Mock<IAlertRepository> _repository = new();
     private readonly Mock<IAlertDeliveryService> _deliveries = new();
     private readonly Mock<IDoNotDisturbNow> _dnd = new();
-    private readonly SensorContext _current = new() { LatestValue = 47, LastReadingAt = null };
+    private readonly SensorContext _current = new() { LatestValue = 47, LatestTimestamp = null, TrendRate = null, LastReadingAt = null };
     private int _reads;
 
     private async Task CheckAsync(DndScope[] scopes, params DueChatRetry[] due)

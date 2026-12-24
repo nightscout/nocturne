@@ -89,7 +89,8 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
     },
     [InAppNotificationType.SystemFallbackFailed]: {
       name: "Fallback channel does not work",
-      description: "A fallback channel did not get a message. An alert would not arrive there either.",
+      description:
+        "A fallback channel did not get a message. An alert would not arrive there either.",
     },
     [InAppNotificationType.SystemRelayDiscordNotLinked]: {
       name: "Discord alerts do not arrive",

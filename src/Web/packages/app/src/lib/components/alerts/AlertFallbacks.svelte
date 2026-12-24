@@ -45,8 +45,8 @@
             {name(fallback.channelType)} got this alert because
             {name(fallback.fromChannelType)} uses Nocturne Relay, which did not send it.
           {:else if fallback.fromChannelType}
-            {name(fallback.channelType)} got this alert because
-            {name(fallback.fromChannelType)} did not send it.
+            {name(fallback.channelType)} got this alert because {name(fallback.fromChannelType)} did
+            not send it.
           {:else}
             {name(fallback.channelType)} got this alert because a chat channel did not send it.
           {/if}

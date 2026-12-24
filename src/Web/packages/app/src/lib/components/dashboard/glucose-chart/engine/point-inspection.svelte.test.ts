@@ -323,7 +323,9 @@ describe("createPointInspection IOB reason", () => {
   }
 
   it("says why an unknown IOB is unknown, when the server does", () => {
-    const context = untrack(() => inspect_iob(null, [MissingTherapySetting.InsulinActionTime]).context);
+    const context = untrack(
+      () => inspect_iob(null, [MissingTherapySetting.InsulinActionTime]).context
+    );
 
     expect(context?.iob).toBeUndefined();
     expect(context?.iobMissingSettings).toEqual([MissingTherapySetting.InsulinActionTime]);
@@ -334,7 +336,9 @@ describe("createPointInspection IOB reason", () => {
   });
 
   it("gives no reason beside an IOB that is known, even when another point's is not", () => {
-    const context = untrack(() => inspect_iob(1.5, [MissingTherapySetting.InsulinActionTime]).context);
+    const context = untrack(
+      () => inspect_iob(1.5, [MissingTherapySetting.InsulinActionTime]).context
+    );
 
     expect(context?.iob).toBe(1.5);
     expect(context?.iobMissingSettings).toBeUndefined();

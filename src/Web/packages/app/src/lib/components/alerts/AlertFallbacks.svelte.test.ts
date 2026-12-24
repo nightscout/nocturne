@@ -32,9 +32,7 @@ describe("AlertFallbacks", () => {
     await expect
       .element(page.getByText("Webhook got this alert because Discord channel uses Nocturne Relay"))
       .toBeVisible();
-    await expect
-      .element(page.getByText("No status came back in 60 seconds."))
-      .toBeVisible();
+    await expect.element(page.getByText("No status came back in 60 seconds.")).toBeVisible();
     await expect.element(page.getByText("(Sent)")).toBeVisible();
   });
 

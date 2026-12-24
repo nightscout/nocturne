@@ -17,10 +17,7 @@ describe("the result of a compression low run", () => {
 
   it.each([
     [NightNotJudgedReason.DetectionOff, "1 night not checked: detection is off."],
-    [
-      NightNotJudgedReason.HasSuggestions,
-      "1 night not checked again: it already has suggestions.",
-    ],
+    [NightNotJudgedReason.HasSuggestions, "1 night not checked again: it already has suggestions."],
     [NightNotJudgedReason.TooFewReadings, "1 night not checked: it has too few readings."],
   ])("says why a night was not checked: %s", async (reason, text) => {
     await render(CompressionLowRunResult, {

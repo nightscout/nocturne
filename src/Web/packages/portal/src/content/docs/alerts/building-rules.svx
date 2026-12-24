@@ -132,6 +132,27 @@ recorded in alert history. It does not notify anyone.
 The channels on offer depend on what your site has set up. A chat channel only
 appears once that chat app is connected.
 
+### When a chat channel or email cannot send an alert
+
+If a chat channel or email cannot send an alert, Nocturne sends the alert at once
+to your fallback channels, and to the owners of the site in the app. It does this
+one time for each alert. You set the fallback channels on the **Alerts** page.
+
+Nocturne also tries the channel again: first after 30 seconds, then with more time
+between tries, up to 5 minutes. Each try shows the latest reading. The tries stop
+when the alert arrives, when someone acknowledges or snoozes it, or when it ends.
+They also stop when the chat app refuses the message, for example because the
+person blocked the bot.
+
+A **Critical** alert is tried again also when it is not known if the message
+arrived, so it can arrive more than one time. Other alerts are tried again only
+when it is certain that the message did not arrive.
+
+If your alerts use Nocturne Relay and it stops, your fallback channels get one
+message that tells them about it. They get one more message when it sends alerts
+again. If a fallback channel does not take the message, Nocturne tries again. If it
+still fails, Nocturne tells the owners in the app which channel does not work.
+
 ### When a rule cannot run
 
 If Nocturne cannot evaluate the condition of an enabled rule, the rule cannot
@@ -169,6 +190,17 @@ The other fields are the same for every kind: `RuleName`, `Severity`,
 `AlertType`, `ExcursionId`, `InstanceId`, `TenantId`, `SubjectName` and
 `ActiveExcursionCount`. A receiver that does not know a value of `Kind` must
 not show the message as a glucose alert.
+
+A webhook that is a fallback channel also gets messages about Nocturne Relay.
+They are not about a rule, so they do not have the fields above:
+
+| `Kind` | Meaning |
+|--------|---------|
+| `relay_stopped` | Nocturne Relay does not send alerts. Alerts now come through the fallback channels. `Cause` gives the reason, for example `not_reachable`. |
+| `relay_restored` | Nocturne Relay sends alerts again. |
+
+Both have `Id`, `TenantId`, `Site` (the name of the site) and `Since`, the time
+when Nocturne Relay stopped. A message that is sent again has the same `Id`.
 
 `OutsideSensorRange` is there when glucose was past what the sensor can measure:
 `Below` for LOW and `Above` for HIGH. `GlucoseValue` is then a stand-in, not a

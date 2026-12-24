@@ -102,8 +102,8 @@
           </div>
           {#if type && throughWebApp.has(type)}
             <p class="text-xs text-muted-foreground" data-testid="relay-fallback-web-app">
-              This channel uses the web app of this server. It can fail together with your other chat
-              channels.
+              This channel uses the web app of this server. It can fail together with your other
+              chat channels.
             </p>
           {/if}
           {#if canEdit && type === ChannelType.InApp}
