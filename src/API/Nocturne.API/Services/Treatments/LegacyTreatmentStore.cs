@@ -511,7 +511,7 @@ internal sealed class LegacyTreatmentStore(
 
     /// <summary>
     /// The records of <paramref name="together"/>, those served as one treatment with <paramref name="stored"/>
-    /// (<see cref="ServedTogetherAsync(IReadOnlyList{StoredRecord}, CancellationToken)"/>), that a write by its id reaches. Reads serve a meal under its bolus's id, so an
+    /// (<see cref="ServedTogetherAsync(StoredRecord, CancellationToken)"/>), that a write by its id reaches. Reads serve a meal under its bolus's id, so an
     /// id of its carbs is one the client knows them by alone, and a write by it never reaches the bolus. Carbs the id
     /// names that are under the bolus's legacy id were sent with it as one document, which any id of theirs names. It is
     /// the record the id names that tells, not the copy of another source reads show in its place. The same holds for a

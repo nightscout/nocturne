@@ -314,7 +314,7 @@ public class PredictionService : IPredictionService
     public async Task<MissingTherapySetting?> MissingSettingAsync(CancellationToken cancellationToken = default) =>
         (await ReadForecastSettingsAsync(null, _time.GetUtcNow().ToUnixTimeMilliseconds(), cancellationToken)).Missing;
 
-    /// <summary>The settings every forecast needs, in force at one time.</summary>
+    /// <summary>The settings every forecast needs, in force at the time it is made for.</summary>
     private readonly record struct ForecastSettings(double Dia, double Sensitivity, MissingTherapySetting? Missing);
 
     /// <summary>
