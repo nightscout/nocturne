@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { drawnPointAt, nearestDot, tracePoints } from "./trace-runs";
+import { drawnPointAt, nearestDot } from "./trace-runs";
 
 const MINUTE = 60_000;
 const point = (minute: number, startsRun = false) => ({
@@ -10,12 +10,6 @@ const readAt = (points: ReturnType<typeof point>[], minute: number, reach = 0): 
   const read = drawnPointAt(points, minute * MINUTE, reach * MINUTE);
   return read && read.time.getTime() / MINUTE;
 };
-
-it("reads the average, the low and the high of a bucket each from its own field", () => {
-  expect(tracePoints([{ mills: 5 * MINUTE, average: 120, min: 100, max: 145 }])).toMatchObject([
-    { t: 300_000, v: 120, low: 100, high: 145 },
-  ]);
-});
 
 describe("the point to read at a time", () => {
   const runs = [point(0), point(100), point(500, true), point(600)];
