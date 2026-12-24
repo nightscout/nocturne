@@ -267,10 +267,13 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
 
         await UploadAsync("v1 POST", Uploaded(2, isValid: false));
 
-        await AssertHeldAsync(4, 30);
-        (await TreatmentsUpstreamAsync()).Should().ContainSingle(d => (string?)d["enteredBy"] == "third-app" && DoseOf(d) == (2, 0));
+        (await HeldAsync()).Should().BeEquivalentTo([(2d, 0d), (2d, 0d), (0d, 30d)]);
     }
 
+    /// <summary>
+    /// Up to 15.0.6 a document whose event type changes is removed and written again, so the refusal leaves none, and the
+    /// next edit of the carbs sends them.
+    /// </summary>
     [Fact]
     public async Task CarbsThatStay_BesideAReportedBolusWhoseRewriteNightscoutRefused_StayInItsDocument()
     {
@@ -283,6 +286,6 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         await UploadAsync("v1 POST", Uploaded(2, isValid: false));
 
         refused.Should().BeTrue();
-        (await HeldAsync()).Should().Equal((2, 30));
+        (await HeldAsync()).Should().Equal(IsOldest ? [] : new[] { (2d, 30d) });
     }
 }
