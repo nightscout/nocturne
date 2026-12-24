@@ -879,18 +879,22 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
         var mean = valuesList.Average();
 
+        // CONGA, the lability index, GVI and the fluctuation figures compare readings in time, and would
+        // count the step between two sources' readings of one moment as a change of glucose.
+        var instants = GlucoseCadence.Instants(InTimeOrder(entriesList.Where(e => e.Mills > 0)), Consensus);
+
         var mage = CalculateMAGE(valuesList);
-        var conga = CalculateCONGA(entriesList, hours: 2);
+        var conga = CalculateCONGA(instants, hours: 2);
         var adrr = CalculateADRR(entriesList, timeZone);
-        var labilityIndex = CalculateLabilityIndex(entriesList);
+        var labilityIndex = CalculateLabilityIndex(instants);
         var jIndex = CalculateJIndex(valuesList, mean);
         var hbgi = CalculateHBGI(valuesList);
         var lbgi = CalculateLBGI(valuesList);
-        var gvi = CalculateGVI(entriesList);
+        var gvi = CalculateGVI(instants);
         var pgs = CalculatePGS(CalculateTimeInRange(entriesList).Percentages.Target, gvi, mean);
 
         // Calculate Mean Total Daily Change and Time in Fluctuation
-        var (meanTotalDailyChange, timeInFluctuation) = CalculateFluctuationMetrics(entriesList);
+        var (meanTotalDailyChange, timeInFluctuation) = CalculateFluctuationMetrics(instants);
 
         return new GlycemicVariability
         {
@@ -935,31 +939,23 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// <summary>
     /// Calculate Mean Total Daily Change and Time in Fluctuation metrics
     /// </summary>
-    private (double MeanTotalDailyChange, double TimeInFluctuation) CalculateFluctuationMetrics(
-        IReadOnlyList<SensorGlucose> entries
+    private static (double MeanTotalDailyChange, double TimeInFluctuation) CalculateFluctuationMetrics(
+        List<SensorGlucose> instants
     )
     {
-        if (entries.Count < 2)
-        {
-            return (0, 0);
-        }
-
-        // Sort entries by time
-        var sortedEntries = InTimeOrder(entries.Where(e => e.Mgdl > 0 && e.Mills > 0));
-
-        if (sortedEntries.Count < 2)
+        if (instants.Count < 2)
         {
             return (0, 0);
         }
 
         double totalChange = 0;
         int fluctuationCount = 0;
-        int totalReadings = sortedEntries.Count;
+        int totalReadings = instants.Count;
 
-        for (int i = 1; i < sortedEntries.Count; i++)
+        for (int i = 1; i < instants.Count; i++)
         {
-            var prev = sortedEntries[i - 1];
-            var curr = sortedEntries[i];
+            var prev = instants[i - 1];
+            var curr = instants[i];
 
             var prevGlucose = prev.Mgdl;
             var currGlucose = curr.Mgdl;
@@ -976,8 +972,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         }
 
         // Calculate number of days in dataset
-        var firstTime = sortedEntries.First().Mills;
-        var lastTime = sortedEntries.Last().Mills;
+        var firstTime = instants.First().Mills;
+        var lastTime = instants.Last().Mills;
         var numDays = Math.Max(1, (lastTime - firstTime) / (24.0 * 60 * 60 * 1000));
 
         var meanTotalDailyChange = totalChange / numDays;
@@ -1042,11 +1038,10 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// The partner of a reading is the one nearest to that lag, within half of
     /// <see cref="GlucoseCadence.DefaultCadenceMinutes"/>, so a reading whose partner is lost in a gap is left out.
     /// </summary>
-    private static double CalculateCONGA(IEnumerable<SensorGlucose> entries, int hours)
+    private static double CalculateCONGA(List<SensorGlucose> readings, int hours)
     {
         const double toleranceMs = GlucoseCadence.DefaultCadenceMinutes / 2 * 60_000;
         var lagMs = hours * 3_600_000L;
-        var readings = GlucoseCadence.Instants(InTimeOrder(entries), Consensus);
 
         var differences = new List<double>();
         var partner = 0;
@@ -1105,23 +1100,22 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// <summary>
     /// Calculate Lability Index
     /// </summary>
-    /// <param name="entries">Collection of glucose entries with timestamps</param>
-    /// <returns>Lability Index value, or 0 for fewer than two entries</returns>
-    private double CalculateLabilityIndex(IEnumerable<SensorGlucose> entries)
+    /// <param name="instants">One reading per moment, in time order</param>
+    /// <returns>Lability Index value, or 0 for fewer than two moments</returns>
+    private static double CalculateLabilityIndex(List<SensorGlucose> instants)
     {
-        var entriesList = entries.ToList();
-        if (entriesList.Count < 2)
+        if (instants.Count < 2)
             return 0;
 
         double totalChange = 0;
-        for (int i = 1; i < entriesList.Count; i++)
+        for (int i = 1; i < instants.Count; i++)
         {
-            var prev = entriesList[i - 1].Mgdl;
-            var curr = entriesList[i].Mgdl;
+            var prev = instants[i - 1].Mgdl;
+            var curr = instants[i].Mgdl;
             totalChange += Math.Pow(curr - prev, 2);
         }
 
-        return Math.Sqrt(totalChange / (entriesList.Count - 1));
+        return Math.Sqrt(totalChange / (instants.Count - 1));
     }
 
     /// <summary>
@@ -1202,25 +1196,20 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// Measures the distance traveled by the glucose line if stretched out
     /// GVI = 1.0-1.2: low variability (non-diabetic), GVI = 1.2-1.5: modest variability, GVI > 1.5: high glycemic variability
     /// </summary>
-    /// <param name="entries">Collection of glucose entries with timestamps</param>
-    /// <returns>GVI value, or 1.0 when no pair of entries is close enough together to measure</returns>
-    private double CalculateGVI(IEnumerable<SensorGlucose> entries)
+    /// <param name="instants">One reading per moment, in time order</param>
+    /// <returns>GVI value, or 1.0 when no pair of moments is close enough together to measure</returns>
+    private static double CalculateGVI(List<SensorGlucose> instants)
     {
-        var entriesList = entries.ToList();
-
         double actualDistance = 0;
         double idealTime = 0;
 
-        for (int i = 0; i < entriesList.Count - 1; i++)
+        for (int i = 0; i < instants.Count - 1; i++)
         {
-            var currentEntry = entriesList[i];
-            var nextEntry = entriesList[i + 1];
+            var currentEntry = instants[i];
+            var nextEntry = instants[i + 1];
 
             var currentValue = currentEntry.Mgdl;
             var nextValue = nextEntry.Mgdl;
-
-            if (currentValue <= 0 || nextValue <= 0)
-                continue;
 
             var currentTime = currentEntry.Mills;
             var nextTime = nextEntry.Mills;
