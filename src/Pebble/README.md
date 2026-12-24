@@ -131,7 +131,7 @@ server category, else Prelude's fixed bands), `RangeLow` and `RangeHigh` are its
 band, and its stale window gives `StaleAfter`. `LoopText` carries IOB and COB from a fresh forecast.
 Warning and urgent alerts map to `AlertLevel`. Prelude sends no info alerts and never clears one, so
 an alert leaves the footer when it lapses, ten minutes after it arrived. It is not
-confirmed that Prelude sends `Forget`; until it does, its last reading stays on the face after a
+confirmed that Prelude sends `Forget`; if it does not, its last reading stays on the face after a
 sign-out there. Change the contract on both sides at once.
 
 ## Why not the Rust SDK
