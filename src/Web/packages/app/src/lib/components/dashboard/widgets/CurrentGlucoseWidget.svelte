@@ -177,6 +177,7 @@
       {#if glucose.value === null && !isLoading}
         <GlucoseUnavailable
           class="sr-only"
+          refused={glucose.readRefused}
           failed={glucose.readFailed}
           empty="No glucose reading"
         />

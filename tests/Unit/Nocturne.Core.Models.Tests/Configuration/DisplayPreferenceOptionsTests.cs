@@ -101,7 +101,7 @@ public class DisplayPreferenceOptionsTests
         EnumWireNames.Names(typeof(A1cNamePreference)).Should().Equal("HbA1c", "A1c");
         EnumWireNames.Names(typeof(A1cUnitsPreference)).Should().Equal("percent", "mmol/mol");
         EnumWireNames.Names(typeof(CarbRatioFormatPreference)).Should().Equal("1:x", "g/U", "U/10g");
-        EnumWireNames.Names(typeof(EnergyUnitPreference)).Should().Equal("kJ", "kcal");
+        EnumWireNames.Names(typeof(EnergyUnitPreference)).Should().Equal("", "kJ", "kcal");
         EnumWireNames.Names(typeof(ColorThemePreference)).Should().Equal("nocturne", "trio", "aaps", "classic", "nightscout");
         EnumWireNames.Names(typeof(GlucoseRangePalettePreference)).Should().Equal("theme", "clarity");
         EnumWireNames.Names(typeof(RegionFormatPreference)).Should().Equal(

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.TestDoubles;
@@ -40,7 +41,7 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
         _db = TestDbContextFactory.CreateSqliteWithTenant(Guid.Parse("00000000-0000-0000-0000-000000000001")).WithClock(_clock);
         _context = _db.CreateContext();
         var contexts = new TestNocturneDbContextFactory(_context);
-        var audit = new SystemAuditContext();
+        var audit = new AuditContext { IsSystem = true };
         _spans = new StateSpanRepository(contexts, Mock.Of<IDuplicateLinker>(), audit, NullLogger<StateSpanRepository>.Instance);
         _decomposer = DeviceStatusDecomposerDoubles.Stored(
             contexts, audit,
@@ -299,6 +300,15 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
         _pumpCalls.Select(c => c.Name).Should().NotContain(name =>
             name == nameof(IPumpSnapshotRepository.GetNearestReportingAsync)
             || name == nameof(IPumpSnapshotRepository.GetFirstOfSilenceAsync));
+    }
+
+    /// <summary>A status arrives every few minutes while the pump is suspended, and none looks for an expired suspension.</summary>
+    [Fact]
+    public async Task SuspendedStatusesDuringASuspension_ReadNoReportsAroundAnEnd()
+    {
+        await UploadAsync([Said(0, true), Unsaid(5), Said(10, true), Unsaid(15), Said(20, true)], oneUpload: false);
+
+        _pumpCalls.Select(c => c.Name).Should().NotContain(nameof(IPumpSnapshotRepository.GetReportsAsync));
     }
 
     /// <summary>Loop sends the value as <c>pump.suspended</c>, and leaves it out when it does not know.</summary>

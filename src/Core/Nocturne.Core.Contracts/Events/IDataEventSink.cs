@@ -17,13 +17,11 @@ public interface IDataEventSink<in T>
     /// <summary>
     /// Called after one or more records of type <typeparamref name="T"/> have been created.
     /// </summary>
-    /// <param name="items">The newly created records.</param>
     Task OnCreatedAsync(IReadOnlyList<T> items, CancellationToken ct = default) => Task.CompletedTask;
 
     /// <summary>
     /// Called after a single record of type <typeparamref name="T"/> has been created.
     /// </summary>
-    /// <param name="item">The newly created record.</param>
     Task OnCreatedAsync(T item, CancellationToken ct = default) => Task.CompletedTask;
 
     /// <summary>
@@ -44,9 +42,9 @@ public interface IDataEventSink<in T>
         Task.CompletedTask;
 
     /// <summary>
-    /// Called after a record has been deleted.
+    /// Called after a record has been deleted. <paramref name="item"/> is null when the record was not
+    /// available.
     /// </summary>
-    /// <param name="item">The deleted record, or <c>null</c> if it was not available.</param>
     Task OnDeletedAsync(T? item, CancellationToken ct = default) => Task.CompletedTask;
 
     /// <summary>

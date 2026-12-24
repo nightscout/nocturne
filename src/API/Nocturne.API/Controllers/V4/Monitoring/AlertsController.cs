@@ -67,12 +67,6 @@ public class AlertsController : ControllerBase
     /// <summary>
     /// Initializes a new instance of <see cref="AlertsController"/>.
     /// </summary>
-    /// <param name="contextFactory">Tenant-scoped factory for creating <see cref="NocturneDbContext"/> instances.</param>
-    /// <param name="acknowledgementService">Service for acknowledging alert excursions.</param>
-    /// <param name="deliveryService">Service for marking alert delivery outcomes.</param>
-    /// <param name="snoozeService">Service for snoozing alert instances.</param>
-    /// <param name="tenantAccessor">Accessor for the current request tenant context.</param>
-    /// <param name="logger">Logger instance.</param>
     public AlertsController(
         INocturneDbContextFactory contextFactory,
         IAlertAcknowledgementService acknowledgementService,

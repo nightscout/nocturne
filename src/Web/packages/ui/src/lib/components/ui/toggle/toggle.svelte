@@ -1,11 +1,7 @@
 <script lang="ts">
   import { Toggle as TogglePrimitive } from "bits-ui";
   import { cn } from "../../../utils";
-  import {
-    toggleVariants,
-    type ToggleVariant,
-    type ToggleSize,
-  } from "./index.js";
+  import { toggleVariants, type ToggleVariant, type ToggleSize } from "./index.js";
 
   let {
     ref = $bindable(null),

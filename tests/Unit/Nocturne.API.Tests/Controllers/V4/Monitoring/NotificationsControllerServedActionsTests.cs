@@ -18,6 +18,10 @@ public class NotificationsControllerServedActionsTests
 {
     private static readonly Guid Subject = NotificationActionHarness.Subject;
 
+    private static readonly string RuleId = Guid.CreateVersion7().ToString();
+
+    private static readonly string TeamId = Guid.CreateVersion7().ToString();
+
     private readonly NotificationActionHarness _harness = new();
 
     private static readonly InAppNotificationDto[] Stored =
@@ -26,9 +30,19 @@ public class NotificationsControllerServedActionsTests
         Notification("meal_matching.suggested_match", "accept", "review", "dismiss"),
         Notification("external.app", "navigate", "dismiss"),
         Notification("glucose.compression_low_review", "review"),
-        Notification("api_key.rotation", "manage-keys"),
+        Notification("api-key-rotation", "manage-keys"),
         Notification("system.release_installed", "release_notes", "dismiss"),
+        Notification("glucose.compression_low_review", "open_platform_settings", "dismiss"),
+        Naming("alerts.channelNotSending", NotificationDestinations.AlertRuleIdKey, RuleId),
+        Naming("team.staff_waiting", NotificationDestinations.TeamIdKey, TeamId),
     ];
+
+    private static InAppNotificationDto Naming(string type, string key, string id)
+    {
+        var notification = Notification(type);
+        notification.Metadata = new Dictionary<string, object> { [key] = id };
+        return notification;
+    }
 
     private static InAppNotificationDto Notification(string type, params string[] actionIds) => new()
     {
@@ -72,8 +86,6 @@ public class NotificationsControllerServedActionsTests
     private static List<InAppNotificationDto> Listed(ActionResult<List<InAppNotificationDto>> result) =>
         (List<InAppNotificationDto>)result.Result.Should().BeOfType<OkObjectResult>().Subject.Value!;
 
-    private static bool OnlyOpensPage(string actionId) => actionId.ParseNotificationActionId()?.OnlyOpensPage() == true;
-
     [Theory]
     [MemberData(nameof(Credentials))]
     public async Task EveryServedActionTheServerRunsSucceeds(string[] scopes)
@@ -83,7 +95,7 @@ public class NotificationsControllerServedActionsTests
         var served = Listed(await controller.GetNotifications());
 
         var runs = served
-            .SelectMany(n => n.Actions.Where(a => !OnlyOpensPage(a.ActionId)).Select(a => (n.Id, a.ActionId)))
+            .SelectMany(n => n.Actions.Where(a => a.Destination is null).Select(a => (n.Id, a.ActionId)))
             .ToList();
         runs.Should().NotBeEmpty();
         foreach (var (id, actionId) in runs)
@@ -100,8 +112,9 @@ public class NotificationsControllerServedActionsTests
 
         var served = Listed(await controller.GetNotifications());
 
-        served.SelectMany(n => n.Actions).Should().OnlyContain(a => OnlyOpensPage(a.ActionId));
-        served.SelectMany(n => n.Actions).Select(a => a.ActionId).Should().Equal("review", "review", "release_notes");
+        served.SelectMany(n => n.Actions).Should().OnlyContain(a => a.Destination != null);
+        served.SelectMany(n => n.Actions).Select(a => a.ActionId).Should().Equal(
+            "review", "navigate", "review", "manage-keys", "release_notes", "open_rule", "open_team");
     }
 
     [Theory]
@@ -141,11 +154,49 @@ public class NotificationsControllerServedActionsTests
         served.Select(n => string.Join(',', n.Actions.Select(a => $"{a.ActionId}:{a.Label}"))).Should().Equal(
             "ack:mute_for_me,dismiss:dismiss",
             "review:review,dismiss:dismiss",
-            "dismiss:dismiss",
+            "navigate:navigate,dismiss:dismiss",
             "review:review",
-            "",
-            "release_notes:release_notes,dismiss:dismiss");
+            "manage-keys:manage-keys",
+            "release_notes:release_notes,dismiss:dismiss",
+            "dismiss:dismiss",
+            "open_rule:edit_alert",
+            "open_team:open_team");
         (await controller.ExecuteAction(Stored[1].Id, "accept")).ShouldBeScopeRefusal(Scope.AlertsReadWrite);
+    }
+
+    /// <summary>A page-only action on a type whose table names no page for it runs on the server, so only a caller the server admits is served it.</summary>
+    [Fact]
+    public async Task AnActionWithNoPageOnItsTypeIsServedOnlyToACallerWhoCanRunIt()
+    {
+        var stray = Stored.Single(n => n.Actions.Any(a => a.ActionId == "open_platform_settings"));
+
+        var refused = Listed(await CreateController(new HashSet<string> { Scope.AlertsRead, Scope.DeviceNotify }).GetNotifications());
+        var admitted = Listed(await CreateController(new HashSet<string> { Scope.AlertsReadWrite }).GetNotifications());
+
+        refused.Single(n => n.Id == stray.Id).Actions.Select(a => a.ActionId).Should().Equal("dismiss");
+        admitted.Single(n => n.Id == stray.Id).Actions.Should().Contain(
+            a => a.ActionId == "open_platform_settings" && a.Destination == null);
+    }
+
+    [Fact]
+    public async Task ACallerWhoCannotReadAlertsIsServedNoLinkToTheRule()
+    {
+        var served = Listed(await CreateController(new HashSet<string> { Scope.DeviceNotify }).GetNotifications());
+
+        served.SelectMany(n => n.Actions).Select(a => a.ActionId).Should().Contain("open_team").And.NotContain("open_rule");
+    }
+
+    [Fact]
+    public async Task ADestinationAStoredActionNamesIsNotTrusted()
+    {
+        var controller = CreateController(new HashSet<string> { Scope.AlertsReadWrite });
+        var stored = Notification("alert.firing", "ack");
+        stored.Actions[0].Destination = NotificationDestination.ExternalLink;
+        _harness.Service
+            .Setup(s => s.GetActiveNotificationsAsync(Subject.ToString(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([stored]);
+
+        Listed(await controller.GetNotifications()).Single().Actions.Single().Destination.Should().BeNull();
     }
 
     [Fact]
@@ -172,7 +223,8 @@ public class NotificationsControllerServedActionsTests
     [InlineData("integration_test")]
     [InlineData("MealMatchingSuggestedMatch")]
     [InlineData("Meal_Matching.Suggested_Match")]
-    public async Task ACreateOfATypeThatIsNotAWireNameIsRefusedWithoutCreatingAnything(string type)
+    [InlineData("membership.requested")]
+    public async Task ACreateOfATypeThatIsNotAWireNameOrNamesAPersonIsRefusedWithoutCreatingAnything(string type)
     {
         var controller = CreateController(new HashSet<string> { Scope.AlertsReadWrite });
 
@@ -188,5 +240,23 @@ public class NotificationsControllerServedActionsTests
                 It.IsAny<string?>(), It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task AFailureOfTheServiceThatIsNoRefusalReachesTheErrorHandler()
+    {
+        _harness.Service
+            .Setup(s => s.CreateNotificationAsync(
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(), It.IsAny<NotificationCategory?>(),
+                It.IsAny<NotificationUrgency?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<string?>(), It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
+                It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ArgumentException("a defect"));
+        var controller = CreateController(new HashSet<string> { Scope.AlertsReadWrite });
+
+        var act = () => controller.CreateNotification(
+            new CreateNotificationRequest { Type = "alert.firing", Title = "t" }, CancellationToken.None);
+
+        await act.Should().ThrowAsync<ArgumentException>();
     }
 }

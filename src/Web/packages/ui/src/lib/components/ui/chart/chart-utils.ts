@@ -26,7 +26,9 @@ function stringAt(source: unknown, key: string): string | undefined {
 
 /** The colour a config entry takes under `theme`, one of the keys of {@link THEMES}. */
 export function themeColor(itemConfig: ChartConfig[string], theme: string): string | undefined {
-  const themed = itemConfig.theme ? new Map(Object.entries(itemConfig.theme)).get(theme) : undefined;
+  const themed = itemConfig.theme
+    ? new Map(Object.entries(itemConfig.theme)).get(theme)
+    : undefined;
   return themed || itemConfig.color;
 }
 

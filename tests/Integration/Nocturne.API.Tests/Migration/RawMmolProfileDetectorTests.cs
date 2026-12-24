@@ -3,6 +3,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Integration.Infrastructure;
@@ -340,7 +341,7 @@ public class RawMmolProfileDetectorTests : IClassFixture<RawMmolProfileStoresFix
 
     private static ProfileDecomposer DecomposerOver(INocturneDbContextFactory contexts)
     {
-        var audit = SystemAuditContext.ForService("test");
+        var audit = new AuditContext { IsSystem = true };
         return new ProfileDecomposer(
             new TherapySettingsRepository(contexts, audit, NullLogger<TherapySettingsRepository>.Instance),
             new BasalScheduleRepository(contexts, audit, NullLogger<BasalScheduleRepository>.Instance),

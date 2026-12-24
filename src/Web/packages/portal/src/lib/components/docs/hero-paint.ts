@@ -1,6 +1,6 @@
-import type { EngineHost } from 'water-ui';
+import type { EngineHost } from "water-ui";
 
-type Engine = Pick<EngineHost, 'ready' | 'booting' | 'warmWhenIdle' | 'whenNotBooting'>;
+type Engine = Pick<EngineHost, "ready" | "booting" | "warmWhenIdle" | "whenNotBooting">;
 
 export interface HeroPaintOptions {
   engine: Engine;
@@ -22,7 +22,11 @@ export interface HeroPaintOptions {
  * It is due at once when the engine is already up (a client-side navigation) or under reduced
  * motion, where the artwork draws its finished still and there is no reveal to wait for.
  */
-export function heroPaintWhenDue(element: Element, due: () => void, options: HeroPaintOptions): () => void {
+export function heroPaintWhenDue(
+  element: Element,
+  due: () => void,
+  options: HeroPaintOptions
+): () => void {
   const { engine, reducedMotion, whenSeen = observeSeen } = options;
   if (reducedMotion || (engine.ready && !engine.booting)) {
     due();

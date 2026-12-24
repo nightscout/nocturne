@@ -36,6 +36,19 @@ public static class FoodLogCarbs
     public static string Held(Guid entryId) => KeyOf(entryId) + HeldSuffix;
 
     /// <summary>
+    /// The sync identifiers that name the same record as <paramref name="syncIdentifier"/>: both forms of a food
+    /// log's, which is one meal whichever it is stored under, and for any other record its own alone.
+    /// </summary>
+    public static IReadOnlyList<string> FormsOf(string syncIdentifier) =>
+        LogKeyOf(syncIdentifier) is { } log ? [log + LiveSuffix, log + HeldSuffix] : [syncIdentifier];
+
+    private static string? LogKeyOf(string syncIdentifier) =>
+        !syncIdentifier.StartsWith(SyncIdentifierPrefix, StringComparison.Ordinal) ? null
+        : syncIdentifier.EndsWith(LiveSuffix, StringComparison.Ordinal) ? syncIdentifier[..^LiveSuffix.Length]
+        : syncIdentifier.EndsWith(HeldSuffix, StringComparison.Ordinal) ? syncIdentifier[..^HeldSuffix.Length]
+        : null;
+
+    /// <summary>
     /// Whether the legacy treatment API may serve a carb intake stored under <paramref name="syncIdentifier"/>:
     /// any intake that is not a food log's, and a food log's only when it is <see cref="Live"/>.
     /// </summary>

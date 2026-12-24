@@ -17,7 +17,8 @@ namespace Nocturne.Tests.Shared.Connectors;
 ///     key has nothing to skip on and is listed in <see cref="Unkeyed"/>. A record type with none of
 ///     the four (entries and profiles, for example) is only counted in <see cref="NotDeduplicated"/>,
 ///     because its real key is not modelled. A state span is upserted on its key, as the store writes
-///     a span again with what it is given, so a span that ends later replaces the open one held. A
+///     a span again with what it is given, so a span that ends later replaces the open one held. A bolus or
+///     carb intake that carries a sync identifier is upserted too, as the store writes it onto the row that holds it. A
 ///     device status is keyed on its <see cref="DeviceStatus.Id"/>. A repeat of
 ///     that id through <see cref="PublishDeviceStatusAsync"/> replaces the stored one, the way the store
 ///     updates it, and through <see cref="PublishRecentDeviceStatusAsync"/> is skipped, as the store
@@ -207,7 +208,7 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
                     _unkeyed.Add(record!);
                 else if (_stored.TryAdd((typeof(T).Name, key), record!))
                     added++;
-                else if (replaceHeld)
+                else if (replaceHeld || record is Bolus { SyncIdentifier.Length: > 0 } or CarbIntake { SyncIdentifier.Length: > 0 })
                     _stored[(typeof(T).Name, key)] = record!;
                 else if (record is IV4Record { CorrelationId: { } group } && _stored[(typeof(T).Name, key)] is IV4Record held)
                     held.CorrelationId = group;
@@ -304,14 +305,14 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<IReadOnlyList<StoredTreatmentKey>> GetClosedSpanTreatmentsAsync(string source, DateTime from, DateTime before, StoredTreatmentKey? after, int limit, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<StoredTreatmentKey>>([]);
     public Task<IReadOnlyDictionary<string, DateTime>> GetStoredTreatmentIdsAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>());
     public Task<IReadOnlyDictionary<Treatment, StoredTreatmentKey>> GetKeptDosesAsync(string source, IReadOnlyCollection<Treatment> treatments, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<Treatment, StoredTreatmentKey>>(new Dictionary<Treatment, StoredTreatmentKey>());
-    public Task<IReadOnlyDictionary<string, Guid>> GetStoredCarbIntakeIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyDictionary<string, CarbIntake>> GetStoredCarbIntakesAsync(IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default) => Held<CarbIntake>(legacyIds);
+    public Task<IReadOnlyDictionary<string, Bolus>> GetStoredBolusesAsync(string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default) => Held<Bolus>(legacyIds);
+
+    private Task<IReadOnlyDictionary<string, T>> Held<T>(IReadOnlyCollection<string> legacyIds) where T : class
     {
         lock (_gate)
-            return Task.FromResult<IReadOnlyDictionary<string, Guid>>(
-                legacyIds
-                    .Select(id => _stored.TryGetValue((nameof(CarbIntake), id), out var stored) ? (Id: id, Stored: stored as CarbIntake) : default)
-                    .Where(found => found.Stored is not null)
-                    .ToDictionary(found => found.Id, found => found.Stored!.Id));
+            return Task.FromResult<IReadOnlyDictionary<string, T>>(
+                legacyIds.Where(id => _stored.ContainsKey((typeof(T).Name, id))).ToDictionary(id => id, id => (T)_stored[(typeof(T).Name, id)]));
     }
     public Task<int?> PublishRecentTreatmentsAsync(IEnumerable<Treatment> treatments, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => KeepCounting(treatments);
     public Task<int> DeleteTreatmentsAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Remove(key => key.Type != nameof(SensorGlucose) && legacyIds.Contains(key.Key));

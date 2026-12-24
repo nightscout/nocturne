@@ -357,16 +357,16 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
     }
 
     /// <summary>
-    /// The source with more records in the 32 hours read ranks first. A shorter or a longer window ranks the mirror first.
+    /// The source with more records in the 48 hours read ranks first. A shorter or a longer window ranks the mirror first.
     /// </summary>
     [Fact]
     public async Task AClock_RanksTwoSources_OverTheWindowTheSummaryReads()
     {
         foreach (var (device, start, end, rate) in new[]
                  {
-                     ("pump", 25, 20, 0.7), ("pump", 30 * 60, -29 * 60, 0.6), ("pump", 31 * 60, -30 * 60, 0.6),
+                     ("pump", 25, 20, 0.7), ("pump", 46 * 60, -45 * 60, 0.6), ("pump", 47 * 60, -46 * 60, 0.6),
                      ("mirror", 30, 20, 2.1), ("mirror", 50, -30, 2.1),
-                     ("mirror", 33 * 60, -32 * 60, 2.1), ("mirror", 34 * 60, -33 * 60, 2.1),
+                     ("mirror", 49 * 60, -48 * 60, 2.1), ("mirror", 50 * 60, -49 * 60, 2.1),
                  })
         {
             var temp = Temp(start, end, rate);
@@ -573,6 +573,30 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
 
         basal.ScheduledRate.Should().Be(0.8);
         basal.HoldsUntilMills.Should().Be(NowMills + 2 * Minute);
+    }
+
+    [Fact]
+    public async Task ABasal_HoldsNoLongerThanTheFirstOfTwoSteps()
+    {
+        _patient.Setup(r => r.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new PatientRecord { Timezone = "UTC" });
+        ScheduleAtSeconds("Default", (0, 0.8), (12 * 3600 + 120, 1.0), (12 * 3600 + 600, 1.2));
+
+        (await SummaryAsync()).Basal!.HoldsUntilMills.Should().Be(NowMills + 2 * Minute);
+    }
+
+    [Fact]
+    public async Task ABasal_HoldsNoLongerThanASwitchToAnotherProfile_OfTheSameRate()
+    {
+        Schedule("Default", (0, 0.8));
+        Schedule("Weekend", (0, 0.8));
+        _activeProfile
+            .Setup(a => a.GetProfileSpansForRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((long from, long to, CancellationToken _) =>
+                [new ProfileSpan("Default", from, NowMills + 10 * Minute, null), new ProfileSpan("Weekend", NowMills + 10 * Minute, to, null)]);
+
+        var basal = (await SummaryAsync()).Basal!;
+
+        (basal.ProfileName, basal.HoldsUntilMills).Should().Be(("Default", NowMills + 10 * Minute));
     }
 
     [Fact]
@@ -785,6 +809,29 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
     }
 
     [Fact]
+    public async Task ATempBasalRecordOlderThanADay_GivesWayToAnEnactedCommand()
+    {
+        Schedule("Default", (0, 0.8));
+        _temps.Add(Temp(28 * 60, -27 * 60, 2.0));
+        _cycles.Add(Cycle(5, enacted: true, rate: 1.4, duration: 30));
+
+        var basal = (await SummaryAsync()).Basal!;
+
+        (basal.Rate, basal.Origin).Should().Be((1.4, BasalDeliveryOrigin.Algorithm));
+    }
+
+    [Fact]
+    public async Task ACycleStampedInTheFuture_DoesNotGiveTheRunningCommand()
+    {
+        Schedule("Default", (0, 0.8));
+        _cycles.Add(Cycle(8, enacted: true, rate: 1.4, duration: 30));
+        _cycles.Add(Cycle(3));
+        _cycles.Add(Cycle(-180, enacted: true, rate: 3.0, duration: 30));
+
+        (await SummaryAsync()).Basal!.Rate.Should().Be(1.4);
+    }
+
+    [Fact]
     public async Task ATempBasalRecordOfTheLastDay_OutranksAnEnactedCommand()
     {
         Schedule("Default", (0, 0.8));
@@ -930,6 +977,14 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
             Device = "phone",
             HoldsUntilMills = NowMills + 7 * Minute,
         });
+    }
+
+    [Fact]
+    public async Task ADevicesCob_HoldsAsLongAsTheDeviceRuleSays()
+    {
+        _cob = new CobResult { Cob = 12, ReportedByDevice = true, DeviceHoldsUntil = NowMills + 2 * Minute };
+
+        (await SummaryAsync()).CobDetail!.HoldsUntilMills.Should().Be(NowMills + 2 * Minute);
     }
 
     [Fact]

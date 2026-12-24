@@ -179,7 +179,7 @@ public class HomeAssistantHub(HomeAssistantConnections connections) : TenantAwar
                 var payload = JsonSerializer.Deserialize<AlertPayload>(delivery.Payload);
                 if (payload is not null)
                 {
-                    await Clients.Caller.SendCoreAsync("alert_dispatch", new object[] { payload }, ct);
+                    await Clients.Caller.SendEventAsync(HubEvent.AlertDispatch, new object[] { payload }, ct);
 
                     // Mark as delivered
                     delivery.Status = "delivered";

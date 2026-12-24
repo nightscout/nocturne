@@ -96,7 +96,7 @@ ENV PORT=5173
 ENV BODY_SIZE_LIMIT=44M
 EXPOSE 5173
 
-# Compose NOCTURNE_POSTGRES_URI from the nocturne_web role pieces the chart sets;
+# Compose NOCTURNE_POSTGRES_URI from the web role pieces the chart sets;
 # entrypoint.sh honors a directly-provided URI (Aspire/compose) otherwise.
 COPY --from=builder /app/packages/app/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh

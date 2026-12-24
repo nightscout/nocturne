@@ -116,13 +116,13 @@
 
   /**
    * The delivered basal as steps hanging from the top of its lane, each rate held to the next point
-   * or the window's end.
+   * or the end of the series.
    */
   function basalSteps(xScale: (d: Date) => number): { path: string; fill: string }[] {
     const steps: { path: string; fill: string }[] = [];
     if (maxRate === null) return steps;
     for (const [i, point] of basal.entries()) {
-      const until = basal[i + 1]?.timestamp ?? domain[1].getTime();
+      const until = basal[i + 1]?.timestamp ?? view.basalUntil;
       const x0 = xScale(new Date(point.timestamp ?? 0));
       const x1 = xScale(new Date(until));
       for (const { from, to, fillColor } of basalLayers(point)) {

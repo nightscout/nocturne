@@ -1,4 +1,5 @@
 using System.IdentityModel.Tokens.Jwt;
+using System.Net;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
@@ -45,6 +46,12 @@ public class LibreConnectorService(
 
     /// <summary>Why the last connections lookup failed; null when it was answered.</summary>
     private ConnectorSyncReason? _connectionsFailure;
+
+    /// <summary>Whether the last connections lookup was refused with a 401, LibreLinkUp's answer to a session it ended.</summary>
+    private bool _connectionsRefusedSession;
+
+    /// <summary>Whether the run has replaced a refused session; see <see cref="SignInAgainAsync"/>.</summary>
+    private bool _signedInAgain;
 
     private Dictionary<string, string>? RequestHeaders
     {
@@ -119,15 +126,7 @@ public class LibreConnectorService(
 
         var result = await ExecuteWithRetryAsync(
             async () => await FetchSensorGlucoseCoreAsync(url, since, cancellationToken),
-            async () =>
-            {
-                _selectedConnection = null;
-                if (!await session.ReauthenticateAsync())
-                    return false;
-
-                await ApplyTokenAsync(config, session.Token, cancellationToken);
-                return true;
-            },
+            () => SignInAgainAsync(config, session, cancellationToken),
             maxRetries: config.MaxRetryAttempts,
             operationName: "FetchSensorGlucoseData",
             cancellationToken: cancellationToken
@@ -136,12 +135,35 @@ public class LibreConnectorService(
         return result;
     }
 
+    /// <summary>
+    ///     Replaces a session LibreLinkUp refused, whichever request it refused, once in a run: a
+    ///     refusal of the new session is not about the session.
+    /// </summary>
+    /// <returns>Whether the sign-in was accepted.</returns>
+    /// <exception cref="SourceRefusedAccessException">The run had already signed in again.</exception>
+    private async Task<bool> SignInAgainAsync(
+        LibreLinkUpConnectorConfiguration config, TokenSession session, CancellationToken cancellationToken)
+    {
+        if (_signedInAgain)
+            throw new SourceRefusedAccessException(
+                AccessRefusedMessage,
+                new HttpRequestException("LibreLinkUp refused a new session", null, HttpStatusCode.Unauthorized));
+
+        _signedInAgain = true;
+        _selectedConnection = null;
+        if (!await session.ReauthenticateAsync())
+            return false;
+
+        await ApplyTokenAsync(config, session.Token, cancellationToken);
+        return true;
+    }
+
     /// <inheritdoc />
     protected override bool NeedsSignIn(SyncRequest request, LibreLinkUpConnectorConfiguration config) =>
         WantsSensorGraph(ResolveActiveTypes(request, config));
 
     protected override IEnumerable<ResumeKey> ResumesFrom(SyncRequest request, LibreLinkUpConnectorConfiguration config) =>
-        WindowResumesFrom(request, ResumeFamily.Glucose);
+        [ResumeFamily.Glucose];
 
     // The sensor arrives with the glucose graph, so a run wanting only device events still fetches it.
     private static bool WantsSensorGraph(HashSet<SyncDataType> activeTypes) =>
@@ -164,16 +186,20 @@ public class LibreConnectorService(
             return result;
         }
 
+        _signedInAgain = false;
         if (session.Token != _bearerToken || _selectedConnection == null)
         {
             _logger.LogInformation("Token renewed or missing connection, loading the account's connections");
             await ApplyTokenAsync(config, session.Token, cancellationToken);
+
+            if (_connectionsRefusedSession && !await SignInAgainAsync(config, session, cancellationToken))
+                return AuthenticationFailedResult();
         }
 
         try
         {
             var sensorGlucose = await FetchSensorGlucoseAsync(
-                config, session, WindowStart(request, ResumeFamily.Glucose), cancellationToken);
+                config, session, GaplessWindowStart(request, ResumeFamily.Glucose), cancellationToken);
 
             if (sensorGlucose == null)
             {
@@ -201,6 +227,7 @@ public class LibreConnectorService(
         LibreLinkUpConnectorConfiguration config, CancellationToken cancellationToken)
     {
         _connectionsFailure = null;
+        _connectionsRefusedSession = false;
         try
         {
             var response = await GetWithHeadersAsync(
@@ -212,6 +239,7 @@ public class LibreConnectorService(
             {
                 _logger.LogWarning("Failed to load LibreLinkUp connections: {StatusCode}", response.StatusCode);
                 _connectionsFailure = ConnectorFaults.ReasonOf(response.StatusCode);
+                _connectionsRefusedSession = response.StatusCode == HttpStatusCode.Unauthorized;
                 return;
             }
 

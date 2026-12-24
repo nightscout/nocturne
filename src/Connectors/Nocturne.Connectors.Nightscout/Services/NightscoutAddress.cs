@@ -8,10 +8,9 @@ namespace Nocturne.Connectors.Nightscout.Services;
 ///     Nightscout serves under it. Every request to a site is built through this one model.
 /// </summary>
 /// <remarks>
-///     <see cref="Origin"/>, <see cref="ShownBase"/> and <see cref="ShownRequest"/> are free of
-///     credentials. <see cref="Base"/>, <see cref="SocketIoPath"/>,
-///     <see cref="Query"/>, <see cref="Token"/> and <see cref="BaseUri"/> may each carry one: the path,
-///     the query, or both.
+///     <see cref="Origin"/> and <see cref="ShownRequest"/> are free of credentials.
+///     <see cref="Base"/>, <see cref="SocketIoPath"/>, <see cref="Query"/>,
+///     <see cref="Token"/> and <see cref="BaseUri"/> may each carry one: the path, the query, or both.
 /// </remarks>
 public sealed class NightscoutAddress
 {
@@ -49,9 +48,6 @@ public sealed class NightscoutAddress
     /// <inheritdoc cref="ConnectorAddress.Query"/>
     public string? Query => _address.Query;
 
-    /// <inheritdoc cref="ConnectorAddress.ShownBase"/>
-    public string ShownBase => _address.ShownBase;
-
     /// <summary>The Socket.IO endpoint path, under the site's own path.</summary>
     public string SocketIoPath { get; }
 
@@ -76,24 +72,6 @@ public sealed class NightscoutAddress
     ///     slash, with the URL's own query after any it carries.
     /// </summary>
     public string For(string pathAndQuery) => WithQuery($"{Base}/{pathAndQuery.TrimStart('/')}");
-
-    /// <summary>
-    ///     <see cref="For"/> for a path a caller supplied. False when <paramref name="pathAndQuery"/>
-    ///     resolves anywhere but under <see cref="Base"/>: an absolute URL, or one climbing out with
-    ///     <c>..</c>.
-    /// </summary>
-    public bool TryFor(string pathAndQuery, [NotNullWhen(true)] out Uri? resolved)
-    {
-        var site = new Uri(Base + "/");
-        if (Uri.TryCreate(site, pathAndQuery.TrimStart('/'), out var candidate) && site.IsBaseOf(candidate))
-        {
-            resolved = new Uri(WithQuery(candidate.GetLeftPart(UriPartial.Query)));
-            return true;
-        }
-
-        resolved = null;
-        return false;
-    }
 
     /// <summary>
     ///     A request to a Nightscout as a telemetry span carries it: <see cref="Origin"/>, then

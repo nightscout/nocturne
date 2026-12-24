@@ -14,6 +14,13 @@ describe("MealsWidget", () => {
     expect(page.getByText("No recent meals").elements()).toHaveLength(0);
   });
 
+  it("says the meals are not available, not that there are none, when they are not shared", async () => {
+    await render(Harness, { refused: true });
+
+    await expect.element(page.getByText("Not available with your access")).toBeVisible();
+    expect(page.getByText("No recent meals").elements()).toHaveLength(0);
+  });
+
   it("totals every meal in the window and shows three badges", async () => {
     await render(Harness, { grams: [10, 10, 10, 10, 10] });
 

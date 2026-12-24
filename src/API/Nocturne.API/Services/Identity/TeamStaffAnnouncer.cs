@@ -49,7 +49,7 @@ public sealed partial class TeamStaffAnnouncer(
     public const string TeamKey = "team";
 
     /// <summary>The team's id, which the web links to.</summary>
-    public const string TeamIdKey = "teamId";
+    public const string TeamIdKey = NotificationDestinations.TeamIdKey;
 
     /// <summary>How many of the team's staff wait at the site.</summary>
     public const string CountKey = "count";

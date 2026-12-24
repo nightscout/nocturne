@@ -43,6 +43,7 @@
     channelStateOf,
     conditionBody,
     currentChannelState,
+    isDestinationWithheld,
     isStoredChannel,
     type ChannelDef,
     type ConditionNode,
@@ -291,6 +292,7 @@
 
   function recipientLabel(ch: ChannelDef): string {
     if (cannotReceive(ch)) return ch.destination ? "Unavailable member" : "No recipient";
+    if (isDestinationWithheld(ch)) return ch.goesToCaller ? "Me" : "Member";
     if (recipientValue(ch) === SAVER) return "Me";
     return (
       others.find((r) => r.subjectId === ch.destination)?.name ?? ch.recipient?.name ?? "Member"
@@ -451,7 +453,7 @@
             {/if}
           </div>
         {:else}
-          {#if opt && needsDestination(ch.channelType)}
+          {#if opt && needsDestination(ch.channelType) && !isDestinationWithheld(ch)}
             {@const error = destinationError(opt, ch.destination)}
             {@const helper = channelDestinationHelper(opt.type)}
             <div class="space-y-1.5">
@@ -523,7 +525,9 @@
               <p id="channel-secret-helper-{i}" class="text-xs text-muted-foreground">
                 Set this to have Nocturne sign each request with an
                 <code>X-Nocturne-Signature</code> header your receiver can verify. Leave blank if
-                your receiver does not check signatures.{#if ch.hasSecret}
+                your receiver does not check signatures.{#if
+                  ch.hasSecret && !isDestinationWithheld(ch)
+                }
                   Changing the URL above does not carry the saved secret over. Enter it again.
                 {/if}
               </p>

@@ -12,9 +12,7 @@ describe("fitFailureError", () => {
   it("cuts a longer message to the backend's limit, which the request schema then accepts", () => {
     const fitted = fitFailureError("x".repeat(max + 500));
     expect(fitted).toHaveLength(max);
-    expect(MarkFailedRequestSchema.safeParse({ error: fitted }).success).toBe(
-      true,
-    );
+    expect(MarkFailedRequestSchema.safeParse({ error: fitted }).success).toBe(true);
   });
 
   it("does not leave half a surrogate pair at the cut", () => {
