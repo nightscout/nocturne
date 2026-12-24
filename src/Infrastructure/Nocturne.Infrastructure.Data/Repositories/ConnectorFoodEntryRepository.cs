@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models;
@@ -177,6 +178,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
     {
         await using var db = await _contexts.CreateAsync(ct);
         var results = new List<(ConnectorFoodEntryEntity Entry, FoodEntity? Food)>(imports.Count);
+        var otherSizes = new List<(ConnectorFoodEntryEntity Entry, FoodEntity Food, ConnectorFoodEntryImport Import)>();
 
         // Matching sees an entry only when there is something new to match on: created, restored
         // from a withdrawal, or its consumed time moved. Connectors re-read their whole lookback
@@ -358,6 +360,9 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
                 entryEntity.ServingDescription = import.ServingDescription;
             }
 
+            if (foodEntity is not null && import.Food is { IsLoggedSize: true } loggedFood && !HasSizeOf(foodEntity, loggedFood))
+                otherSizes.Add((entryEntity, foodEntity, import));
+
             results.Add((entryEntity, foodEntity));
         }
 
@@ -365,6 +370,10 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
         {
             return new ConnectorFoodEntryUpsert([], idsForMatching, recorrected);
         }
+
+        // Only now: a later import of the batch can correct what a portion of the stored size holds.
+        foreach (var (entry, food, import) in otherSizes)
+            entry.Servings = PortionsOfStoredSize(food, import);
 
         var foods = db.ChangeTracker.Entries<FoodEntity>().ToList();
         foreach (var food in foods)
@@ -540,7 +549,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             Category = food.BrandName ?? string.Empty,
             Subcategory = string.Empty,
             Portion = (double)food.Portion,
-            Unit = string.IsNullOrWhiteSpace(food.Unit) ? "g" : food.Unit,
+            Unit = UnitOf(food),
             Carbs = (double)food.Carbs,
             Protein = (double)food.Protein,
             Fat = (double)food.Fat,
@@ -555,12 +564,49 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
     {
         entity.Name = food.Name;
         entity.Category = food.BrandName ?? string.Empty;
+
+        // A stored portion of 0 or less is no size to keep.
+        if (food.IsLoggedSize && entity.Portion > 0 && !HasSizeOf(entity, food))
+            return;
+
         entity.Portion = (double)food.Portion;
         entity.Unit = string.IsNullOrWhiteSpace(food.Unit) ? entity.Unit : food.Unit;
         entity.Carbs = (double)food.Carbs;
         entity.Protein = (double)food.Protein;
         entity.Fat = (double)food.Fat;
         entity.Energy = (double)food.Energy;
+    }
+
+    private static string UnitOf(ConnectorFoodImport food) => string.IsNullOrWhiteSpace(food.Unit) ? "g" : food.Unit;
+
+    private static bool HasSizeOf(FoodEntity stored, ConnectorFoodImport food) =>
+        stored.Portion == (double)food.Portion
+        && string.Equals(
+            stored.Unit, ColumnText.Fit(UnitOf(food), ColumnLengths.Food.Unit), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// How many portions of <paramref name="stored"/> hold what <paramref name="import"/> has eaten of the same food
+    /// in another size (<see cref="ConnectorFoodImport.IsLoggedSize"/>). The carbs decide, since they also compare
+    /// a cup with grams; a food with none is compared by its energy, fat or protein, and last by its size.
+    /// </summary>
+    private static decimal PortionsOfStoredSize(FoodEntity stored, ConnectorFoodEntryImport import)
+    {
+        var logged = import.Food!;
+        foreach (var (held, wanted) in new[]
+                 {
+                     (stored.Carbs, logged.Carbs),
+                     (stored.Energy, logged.Energy),
+                     (stored.Fat, logged.Fat),
+                     (stored.Protein, logged.Protein),
+                 })
+        {
+            if (held > 0 && wanted > 0)
+                return FoodPortions.Scale(import.Servings, held.ToDecimal(), wanted);
+        }
+
+        return string.Equals(stored.Unit, logged.Unit, StringComparison.OrdinalIgnoreCase)
+            ? FoodPortions.Scale(import.Servings, stored.Portion.ToDecimal(), logged.Portion)
+            : import.Servings;
     }
 
     private static ConnectorFoodEntry MapToDomain(ConnectorFoodEntryEntity entity) =>

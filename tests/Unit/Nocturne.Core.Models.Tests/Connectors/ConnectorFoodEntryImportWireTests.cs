@@ -22,4 +22,15 @@ public class ConnectorFoodEntryImportWireTests
         JsonSerializer.Serialize(new ConnectorFoodEntryImport { StoredMealName = "Dinner" }, options)
             .Should().NotContain("Dinner");
     }
+
+    [Fact]
+    public void WhetherAFoodIsInTheLoggedSizeIsNeitherReadNorWritten()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+
+        JsonSerializer.Deserialize<ConnectorFoodImport>("""{"isLoggedSize":true}""", options)!
+            .IsLoggedSize.Should().BeFalse();
+        JsonSerializer.Serialize(new ConnectorFoodImport { IsLoggedSize = true }, options)
+            .Should().NotContain("sLoggedSize");
+    }
 }

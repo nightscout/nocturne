@@ -124,11 +124,12 @@ public class GlookoCursorAccountSyncTests
     }
 
     [Theory]
-    [InlineData("2", 2, "2 x 150 g")]
-    [InlineData("0.5", 0.5, "0.5 x 150 g")]
-    [InlineData("0", 1, "150 g")]
-    [InlineData("null", 1, "150 g")]
-    public async Task The_portions_of_a_food_are_its_servings_and_not_their_grams(string sent, double portions, string description)
+    [InlineData("2", 2, "2 x 150 g", 30, 10, 2.5)]
+    [InlineData("0.5", 0.5, "0.5 x 150 g", 120, 40, 10)]
+    [InlineData("0", 1, "150 g", 60, 20, 5)]
+    [InlineData("null", 1, "150 g", 60, 20, 5)]
+    public async Task The_portions_of_a_food_are_its_servings_and_not_their_grams(
+        string sent, double portions, string description, double carbs, double protein, double fat)
     {
         var account = Account("Australia/Brisbane");
         account.Answers["/api/v2/foods"] = account.Answers["/api/v2/foods"]
@@ -139,7 +140,25 @@ public class GlookoCursorAccountSyncTests
         var food = account.Of<ConnectorFoodEntryImport>().Should().ContainSingle().Which;
         food.Servings.Should().Be((decimal)portions);
         food.ServingDescription.Should().Be(description);
-        food.Food!.Portion.Should().Be(150);
+        food.Carbs.Should().Be(60);
+        food.Food.Should().BeEquivalentTo(new
+        {
+            Portion = 150m, Carbs = (decimal)carbs, Protein = (decimal)protein, Fat = (decimal)fat, IsLoggedSize = true,
+        });
+        account.Of<CarbIntake>().Should().Contain(c => c.Carbs == 60);
+    }
+
+    [Fact]
+    public async Task A_serving_of_0_is_an_unknown_size()
+    {
+        var account = Account("Australia/Brisbane");
+        account.Answers["/api/v2/foods"] = account.Answers["/api/v2/foods"].Replace("\"servingQuantity\":150", "\"servingQuantity\":0");
+
+        await account.SyncAsync();
+
+        var food = account.Of<ConnectorFoodEntryImport>().Should().ContainSingle().Which;
+        food.Food!.Portion.Should().Be(1);
+        food.ServingDescription.Should().Be("g");
     }
 
     [Theory]

@@ -299,6 +299,15 @@ public class ConnectorFoodImport
     /// <summary>Unit of measurement for the portion (e.g., "g", "ml", "oz")</summary>
     [JsonPropertyName("unit")]
     public string? Unit { get; set; }
+
+    /// <summary>
+    /// Whether the source describes the food in the serving last logged, and not always in the same one. A stored
+    /// food then keeps the size it was first stored with, since the food lines of earlier meals count portions of
+    /// that size; an entry of another size counts portions of the stored one, and only an import of the stored size
+    /// corrects its values.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsLoggedSize { get; set; }
 }
 
 /// <summary>One nutrient amount a connector reported for a food entry.</summary>

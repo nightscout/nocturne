@@ -1,0 +1,24 @@
+namespace Nocturne.Core.Models;
+
+/// <summary>
+/// Arithmetic of the portions of a catalog food. A number of portions times what one portion of the food holds
+/// is what was eaten: the fat and protein totals and an edit of a food line multiply the two.
+/// </summary>
+public static class FoodPortions
+{
+    // Fine enough that a small part of a large food keeps its fat and protein.
+    private const int Digits = 4;
+
+    /// <summary>What one portion holds of an <paramref name="amount"/> that is for <paramref name="portions"/> of them.</summary>
+    public static decimal PerPortion(decimal amount, decimal portions) =>
+        portions == 1 ? amount : Round(amount / portions);
+
+    /// <summary>
+    /// <paramref name="portions"/>, which hold <paramref name="held"/>, scaled to hold <paramref name="wanted"/>.
+    /// They stay as they are when nothing tells what they hold.
+    /// </summary>
+    public static decimal Scale(decimal portions, decimal held, decimal wanted) =>
+        held > 0 && held != wanted ? Round(portions * wanted / held) : portions;
+
+    private static decimal Round(decimal value) => Math.Round(value, Digits, MidpointRounding.AwayFromZero);
+}

@@ -484,7 +484,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                         Energy = ToKilojoules(food.Calories),
                         Servings = PortionsEaten(food.NumberOfServings),
                         ServingDescription = ServingDescriptionOf(food.ServingQuantity, food.ServingUnit, food.NumberOfServings),
-                        Food = BuildFoodImport(food, externalFoodId, carbValue),
+                        Food = BuildFoodImport(food, externalFoodId, carbValue, PortionsEaten(food.NumberOfServings)),
                     },
                     FoodCarbIntakeLegacyId(food.Guid, foodDate, carbValue, occurrence)));
             }
@@ -498,9 +498,11 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     }
 
     /// <summary>
-    /// Builds a ConnectorFoodImport for upserting the food catalog record.
+    /// Builds a ConnectorFoodImport for upserting the food catalog record. The values Glooko sends are for the
+    /// <paramref name="portions"/> eaten together, and the record holds one.
     /// </summary>
-    private static ConnectorFoodImport? BuildFoodImport(GlookoFood food, string externalFoodId, double carbValue)
+    private static ConnectorFoodImport? BuildFoodImport(
+        GlookoFood food, string externalFoodId, double carbValue, decimal portions)
     {
         if (string.IsNullOrEmpty(externalFoodId) && string.IsNullOrEmpty(food.Name))
             return null;
@@ -510,12 +512,13 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             ExternalId = externalFoodId,
             Name = food.Name ?? food.Description ?? string.Empty,
             BrandName = food.Brand,
-            Carbs = carbValue.ToDecimal(),
-            Protein = (food.Protein ?? 0).ToDecimal(),
-            Fat = (food.Fat ?? 0).ToDecimal(),
-            Energy = ToKilojoules(food.Calories),
-            Portion = (food.ServingQuantity ?? 1).ToDecimal(),
+            Carbs = FoodPortions.PerPortion(carbValue.ToDecimal(), portions),
+            Protein = FoodPortions.PerPortion((food.Protein ?? 0).ToDecimal(), portions),
+            Fat = FoodPortions.PerPortion((food.Fat ?? 0).ToDecimal(), portions),
+            Energy = FoodPortions.PerPortion(ToKilojoules(food.Calories), portions),
+            Portion = (Known(food.ServingQuantity) ?? 1).ToDecimal(),
             Unit = food.ServingUnit,
+            IsLoggedSize = true,
         };
     }
 
@@ -523,8 +526,26 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     /// How many portions of the catalog food were eaten. One portion is a whole serving, of the serving quantity
     /// (<see cref="ConnectorFoodImport.Portion"/>), and not one unit of it.
     /// </summary>
-    private static decimal PortionsEaten(double? numberOfServings) =>
-        numberOfServings is > 0 and var servings ? servings.ToDecimal() : 1;
+    private static decimal PortionsEaten(double? numberOfServings) => (Known(numberOfServings) ?? 1).ToDecimal();
+
+    /// <summary>A size or a count of servings, or null for one that is not above 0, which says nothing.</summary>
+    private static double? Known(double? amount) => amount is > 0 ? amount : null;
+
+    /// <summary>
+    /// Whether the total of <paramref name="meal"/> shows that the values of its foods are for one serving each,
+    /// and not for all the servings eaten: its carbs are the sum of the first and not of the second. Half a gram
+    /// is the rounding of the total.
+    /// </summary>
+    private static bool ValuesAreForOneServing(GlookoV3HistoryMeal meal, IReadOnlyList<GlookoV3HistoryFood> liveFoods)
+    {
+        if (meal.Carbs is not { } total)
+            return false;
+
+        return !IsTotal(liveFoods.Sum(f => f.Carbs ?? 0))
+            && IsTotal(liveFoods.Sum(f => (f.Carbs ?? 0) * (Known(f.NumberOfServings) ?? 1)));
+
+        bool IsTotal(double sum) => Math.Abs(sum - total) <= 0.5;
+    }
 
     private static decimal ToKilojoules(double? kilocalories) =>
         ((kilocalories ?? 0) * NutritionConstants.KilojoulesPerKilocalorie).ToDecimal();
@@ -532,6 +553,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     /// <summary>The whole amount logged, such as "150 g" or "2 x 150 g" (<see cref="ConnectorFoodEntry.ServingDescription"/>).</summary>
     private static string? ServingDescriptionOf(double? quantity, string? unit, double? numberOfServings)
     {
+        quantity = Known(quantity);
         if (quantity == null && string.IsNullOrEmpty(unit)) return null;
 
         var serving = string.Join(" ", new[] { quantity?.ToString("G"), unit }.Where(part => !string.IsNullOrEmpty(part)));
@@ -829,6 +851,13 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                     f => string.IsNullOrEmpty(f.Guid) ? V3FoodEntryExternalId(null, meal.Guid, f.Name) : null,
                     TiebreakV3Foods);
 
+                var valuesAreForOneServing = ValuesAreForOneServing(meal, liveFoods);
+                if (valuesAreForOneServing)
+                    _logger.LogWarning(
+                        "[{ConnectorSource}] The total of a V3 history meal counts the carbs of its foods once for each serving; "
+                        + "kept those foods with the values sent, for one serving",
+                        _connectorSource);
+
                 for (var foodIndex = 0; foodIndex < liveFoods.Count; foodIndex++)
                 {
                     var food = liveFoods[foodIndex];
@@ -861,7 +890,9 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                                 Energy = ToKilojoules(food.Calories),
                                 Servings = PortionsEaten(food.NumberOfServings),
                                 ServingDescription = ServingDescriptionOf(food.ServingQuantity, food.ServingUnit, food.NumberOfServings),
-                                Food = BuildMergedFoodImport(food, v2Match, externalFoodId, carbValue),
+                                Food = BuildMergedFoodImport(
+                                    food, v2Match, externalFoodId, carbValue,
+                                    valuesAreForOneServing ? 1 : PortionsEaten(food.NumberOfServings)),
                             },
                             mealCarbLegacyId));
                     }
@@ -888,10 +919,11 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 
     /// <summary>
     /// Builds a ConnectorFoodImport for the food catalog, merging V3 history food data
-    /// with V2 food metadata (externalId, brand) when available.
+    /// with V2 food metadata (externalId, brand) when available. The values are for
+    /// <paramref name="portions"/> together, and the record holds one.
     /// </summary>
     private static ConnectorFoodImport? BuildMergedFoodImport(
-        GlookoV3HistoryFood food, GlookoFood? v2Match, string externalFoodId, double carbValue)
+        GlookoV3HistoryFood food, GlookoFood? v2Match, string externalFoodId, double carbValue, decimal portions)
     {
         if (string.IsNullOrEmpty(food.Name))
             return null;
@@ -901,12 +933,13 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             ExternalId = externalFoodId,
             Name = food.Name,
             BrandName = v2Match?.Brand ?? food.Brand,
-            Carbs = carbValue.ToDecimal(),
-            Protein = (food.Protein ?? 0).ToDecimal(),
-            Fat = (food.Fat ?? 0).ToDecimal(),
-            Energy = ToKilojoules(food.Calories),
-            Portion = (food.ServingQuantity ?? 1).ToDecimal(),
+            Carbs = FoodPortions.PerPortion(carbValue.ToDecimal(), portions),
+            Protein = FoodPortions.PerPortion((food.Protein ?? 0).ToDecimal(), portions),
+            Fat = FoodPortions.PerPortion((food.Fat ?? 0).ToDecimal(), portions),
+            Energy = FoodPortions.PerPortion(ToKilojoules(food.Calories), portions),
+            Portion = (Known(food.ServingQuantity) ?? 1).ToDecimal(),
             Unit = food.ServingUnit,
+            IsLoggedSize = true,
         };
     }
 

@@ -98,6 +98,38 @@ public class MealMatchLinkerTests
     }
 
     [Theory]
+    [InlineData(40, 2, 40, 2)]
+    [InlineData(40, 2, 20, 1)]
+    [InlineData(40, 2, 60, 3)]
+    [InlineData(40, 2, 0, 0)]
+    [InlineData(30, 1, 10, 0.3333)]
+    [InlineData(0, 2, 10, 2)]
+    [InlineData(40, 0, 20, 0)]
+    public async Task LinkAsync_CountsThePortionsThatHoldTheAcceptedCarbs(
+        double entryCarbs, double servings, double accepted, double portions)
+    {
+        var foodEntryId = Guid.NewGuid();
+        var carbIntakeId = Guid.CreateVersion7();
+        var entry = Entry(foodEntryId);
+        entry.Carbs = (decimal)entryCarbs;
+        entry.Servings = (decimal)servings;
+        _foodEntryRepository.Setup(r => r.GetByIdAsync(foodEntryId, It.IsAny<CancellationToken>())).ReturnsAsync(entry);
+        _carbIntakeRepository
+            .Setup(r => r.GetByIdAsync(carbIntakeId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CarbIntake { Id = carbIntakeId, Carbs = 30 });
+        TreatmentFood? written = null;
+        _foodEntryRepository
+            .Setup(r => r.AcceptMatchAsync(foodEntryId, It.IsAny<TreatmentFood>(), It.IsAny<CancellationToken>()))
+            .Callback((Guid _, TreatmentFood line, CancellationToken _) => written = line)
+            .ReturnsAsync(AcceptMatchOutcome.Linked);
+
+        await NewLinker().LinkAsync(foodEntryId, carbIntakeId, (decimal)accepted, 0);
+
+        written!.Portions.Should().Be((decimal)portions);
+        written.Carbs.Should().Be((decimal)accepted);
+    }
+
+    [Theory]
     [InlineData(AcceptMatchOutcome.AlreadyLinked)]
     [InlineData(AcceptMatchOutcome.AlreadyResolved)]
     [InlineData(AcceptMatchOutcome.NotFound)]

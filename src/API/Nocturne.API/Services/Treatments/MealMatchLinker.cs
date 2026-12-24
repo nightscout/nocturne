@@ -38,16 +38,17 @@ internal class MealMatchLinker(
             return AcceptMatchOutcome.NotFound;
         }
 
+        var portions = FoodPortions.Scale(foodEntry.Servings, foodEntry.Carbs, carbs);
         var treatmentFood = new TreatmentFood
         {
             Id = Guid.CreateVersion7(),
             CarbIntakeId = carbIntakeId,
             FoodId = foodEntry.FoodId,
-            Portions = foodEntry.Servings,
+            Portions = portions,
             Carbs = carbs,
             TimeOffsetMinutes = timeOffsetMinutes,
             FoodName = foodEntry.Food?.Name ?? foodEntry.MealName,
-            CarbsPerPortion = foodEntry.Servings > 0 ? carbs / foodEntry.Servings : null,
+            CarbsPerPortion = portions > 0 ? carbs / portions : null,
         };
 
         var outcome = await foodEntryRepository.AcceptMatchAsync(foodEntryId, treatmentFood, ct);
