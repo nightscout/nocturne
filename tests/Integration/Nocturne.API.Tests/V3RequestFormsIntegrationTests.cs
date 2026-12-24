@@ -368,6 +368,21 @@ public class V3RequestFormsIntegrationTests(ApiIntegrationTestFixture fixture, I
     }
 
     [Fact]
+    public async Task A_device_status_that_loses_its_last_field_keeps_its_device()
+    {
+        var at = NewTime();
+        var stored = await SendAsync(HttpMethod.Post, "/api/v1/devicestatus", new { device = "it-rig", created_at = at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"), mmtune = new { x = 1 } });
+        stored.IsSuccessStatusCode.Should().BeTrue(await stored.Content.ReadAsStringAsync());
+        var found = await AuthenticatedClient.GetFromJsonAsync<JsonElement>($"/api/v3/devicestatus?date$eq={at.ToUnixTimeMilliseconds()}");
+        var id = found.GetProperty("result").EnumerateArray().Should().ContainSingle().Subject.GetProperty("identifier").GetString()!;
+
+        var patched = await SendAsync(HttpMethod.Patch, $"/api/v3/devicestatus/{id}", new { mmtune = (object?)null });
+
+        patched.StatusCode.Should().Be(HttpStatusCode.OK, await patched.Content.ReadAsStringAsync());
+        (await ReadAsync("devicestatus", id)).GetProperty("device").GetString().Should().Be("it-rig");
+    }
+
+    [Fact]
     public async Task A_settings_create_is_stored_under_its_identifier_and_sent_again_replaces_it()
     {
         var id = $"it-{Guid.NewGuid():N}";

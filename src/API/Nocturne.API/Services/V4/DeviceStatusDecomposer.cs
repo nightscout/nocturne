@@ -454,7 +454,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// <returns>The spans withdrawn, without the copies that went with them.</returns>
     private async Task<IReadOnlyList<StateSpan>> RetractOverrideAsync(StoredGroup group, WriteOrigin origin, CancellationToken ct)
     {
-        // It holds no device, so a span that names none would pass for its own
+        // One stored before its device was kept names none, so a span that names none would pass for its own
         if (group.Alone is not null)
             return [];
 
@@ -1371,7 +1371,10 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             if (group.Alone is { } alone && apsList.Count + pumpList.Count + uploaderList.Count == 0)
             {
                 var replacement = extrasList.SingleOrDefault()
-                    ?? new V4Models.DeviceStatusExtras { CorrelationId = alone.CorrelationId, Timestamp = alone.Timestamp };
+                    ?? new V4Models.DeviceStatusExtras
+                    {
+                        CorrelationId = alone.CorrelationId, Timestamp = alone.Timestamp, Device = alone.Device, UtcOffset = alone.UtcOffset,
+                    };
                 replacement.Id = alone.Id;
                 if (await _extrasRepo.UpdateAsync(replacement, ct) is { } updated)
                     result.UpdatedRecords.Add(updated);
