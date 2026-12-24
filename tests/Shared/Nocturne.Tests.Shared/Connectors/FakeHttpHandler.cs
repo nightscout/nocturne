@@ -69,7 +69,8 @@ public sealed class FakeHttpHandler : HttpMessageHandler
         Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? answer;
         lock (_gate)
         {
-            _requests.Add(new RecordedRequest(request.Method, request.RequestUri, url, body));
+            _requests.Add(new RecordedRequest(
+                request.Method, request.RequestUri, url, body, request.Headers.Authorization?.ToString()));
             var route = _routes.FirstOrDefault(r => r.Matches(request.Method, url));
             answer = route?.Next() ?? (Otherwise is null ? null : Completed(Otherwise));
         }
@@ -119,4 +120,4 @@ public sealed class FakeHttpHandler : HttpMessageHandler
     }
 }
 
-public sealed record RecordedRequest(HttpMethod Method, Uri? Uri, string Url, string Body);
+public sealed record RecordedRequest(HttpMethod Method, Uri? Uri, string Url, string Body, string? Authorization = null);

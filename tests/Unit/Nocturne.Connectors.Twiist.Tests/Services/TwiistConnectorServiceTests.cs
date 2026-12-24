@@ -105,6 +105,28 @@ public class TwiistConnectorServiceTests
     }
 
     [Fact]
+    public async Task SyncDataAsync_ReadsTheVendorsListOfFollowedPeople_AndPassesOverOneWithoutAnId()
+    {
+        var fixture = new ServiceFixture(responses: new()
+        {
+            [TwiistConstants.OverviewsPath] = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    $$"""[{"pwdId":null,"pwdNickname":"Sam"},{"pwdId":"{{PwdId.ToUpperInvariant()}}","pwdNickname":"Pat"}]""",
+                    Encoding.UTF8, "application/json")
+            },
+            ["/package"] = Json(new TwiistPackage { PwdId = PwdId, Status = new TwiistStatus() })
+        });
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        fixture.RequestedPaths.Should().HaveCount(2).And.Contain(p => p.EndsWith($"/pwd/{PwdId}/package"));
+        fixture.Authorizations.Should().OnlyContain(a => a == "Bearer valid-token");
+    }
+
+    [Fact]
     public async Task SyncDataAsync_ConfiguredPatientId_SkipsOverviewDiscovery()
     {
         var fixture = new ServiceFixture(
@@ -477,6 +499,8 @@ public class TwiistConnectorServiceTests
         public TwiistConnectorService Service { get; }
         public TwiistConnectorConfiguration Config { get; }
         public IReadOnlyList<string> RequestedPaths => [.. _handler.Requests.Select(r => r.Uri!.PathAndQuery)];
+
+        public IReadOnlyList<string?> Authorizations => [.. _handler.Requests.Select(r => r.Authorization)];
 
         private readonly FakeHttpHandler _handler = new();
 

@@ -56,6 +56,10 @@ public class TwiistDoseAndMealMapperTests
     public void MapMeals_AMealWithoutCarbs_IsLeftOut() =>
         Meals(new TwiistMeal { StartDate = At, Grams = 0m }, new TwiistMeal { StartDate = At }).Should().BeEmpty();
 
+    [Fact]
+    public void MapMeals_LessThanAGram_IsStillAMeal() =>
+        Meals(new TwiistMeal { StartDate = At, Grams = 0.5m }).Should().ContainSingle().Which.Carbs.Should().Be(0.5);
+
     private static List<Bolus> Boluses(params TwiistInsulinDose[] doses) =>
         [.. new TwiistInsulinMapper(NullLogger.Instance).MapBoluses([.. doses])];
 
