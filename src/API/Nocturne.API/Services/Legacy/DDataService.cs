@@ -368,12 +368,14 @@ public class DDataService : IDDataService
                 baseT.Duration.HasValue
                 && baseT.Duration > 0
                 && baseT.Mills < endT.Mills
-                && baseT.Mills + (baseT.Duration * 60000) > endT.Mills
-            ) // Duration in minutes, convert to ms
+                && baseT.LengthInMilliseconds > endT.Mills - baseT.Mills
+            )
             {
                 var newDurationMs = endT.Mills - baseT.Mills;
                 var newDurationMins = newDurationMs / 60000.0; // Convert back to minutes
                 baseT.Duration = newDurationMins;
+                if (baseT.DurationInMilliseconds is not null)
+                    baseT.DurationInMilliseconds = newDurationMs;
 
                 if (!string.IsNullOrEmpty(endT.Profile))
                 {

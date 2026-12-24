@@ -44,7 +44,7 @@ public sealed record AuthAuditActor(Guid? SubjectId, string? Credential)
     /// </summary>
     /// <remarks>
     /// A credential with no subject of its own is always worth naming, since it can never be the
-    /// subject the event happened to: <see cref="From"/> identifies it by its fingerprint, or by
+    /// subject the event happened to: <see cref="From(AuthContext?)"/> identifies it by its fingerprint, or by
     /// the grant it authenticated with when it has no fingerprint (a guest session). Only an
     /// unauthenticated request has no caller to name — a login carries
     /// <see cref="AuthContext.Unauthenticated"/> until it succeeds — so it yields null and leaves
@@ -100,11 +100,11 @@ public interface IAuthAuditService
         Guid? tenantId = null);
 
     /// <summary>
-    /// Logs an event that belongs to the instance and to no tenant, with no tenant id whatever
-    /// tenant the request is pinned to. Its details say <see cref="AuthAuditKind.Global"/>.
+    /// Logs an event that belongs to the instance and to no tenant, with no tenant id whatever tenant the
+    /// request is pinned to. Its details say <see cref="AuthAuditKind.Global"/>.
+    /// <paramref name="eventType"/> is one of the <see cref="AuthAuditEventType"/> constants, and
+    /// <paramref name="actor"/> is as for <see cref="LogAsync"/>.
     /// </summary>
-    /// <param name="eventType">One of the <see cref="AuthAuditEventType"/> constants.</param>
-    /// <param name="actor">Who performed the action; as for <see cref="LogAsync"/>.</param>
     Task LogInstanceWideAsync(string eventType, bool success,
         string? ipAddress = null, string? userAgent = null,
         string? errorMessage = null, string? detailsJson = null,
@@ -113,8 +113,9 @@ public interface IAuthAuditService
     /// <summary>
     /// Logs a role given to or taken from a subject across every tenant, as a row of
     /// <see cref="AuthAuditKind.Global"/>, whatever tenant the request is pinned to.
+    /// <paramref name="eventType"/> is <see cref="AuthAuditEventType.RoleAssigned"/> or
+    /// <see cref="AuthAuditEventType.RoleRemoved"/>, and <paramref name="actor"/> is as for
+    /// <see cref="LogAsync"/>.
     /// </summary>
-    /// <param name="eventType"><see cref="AuthAuditEventType.RoleAssigned"/> or <see cref="AuthAuditEventType.RoleRemoved"/>.</param>
-    /// <param name="actor">As for <see cref="LogAsync"/>.</param>
     Task LogGlobalRoleChangeAsync(string eventType, Guid subjectId, string role, AuthAuditActor? actor = null);
 }

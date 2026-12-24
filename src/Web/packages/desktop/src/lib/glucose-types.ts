@@ -4,7 +4,10 @@ export type Reading = {
   sgvMgdl: number;
   deltaMgdl: number | null;
   direction: string | null;
-  /** The side of the sensor's range glucose was past, so `sgvMgdl` is a stand-in; null for a measurement. */
+  /**
+   * The side of the sensor's range glucose was past, so `sgvMgdl` is a stand-in; null for a
+   * measurement.
+   */
   outsideSensorRange: string | null;
   mills: number;
   /** The server's `GlucoseStatus`; see `glucoseTileVariant`. */

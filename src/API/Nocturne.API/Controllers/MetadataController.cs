@@ -134,6 +134,21 @@ public class MetadataController : ControllerBase
     }
 
     /// <summary>
+    /// Exists solely so NSwag generates the enums an OAuth client compares with: the token endpoint's
+    /// error codes, its grant types and the token type hints.
+    /// </summary>
+    [HttpGet("oauth-vocabulary")]
+    [ApiExplorerSettings(IgnoreApi = false)]
+    [ProducesResponseType(typeof(OAuthVocabularyMetadata), 200)]
+    public ActionResult<OAuthVocabularyMetadata> GetOAuthVocabulary() => Ok(new OAuthVocabularyMetadata());
+
+    /// <summary>Exists solely so NSwag generates <see cref="HubEvent"/>, which every SignalR client listens by.</summary>
+    [HttpGet("hub-events")]
+    [ApiExplorerSettings(IgnoreApi = false)]
+    [ProducesResponseType(typeof(HubEventsMetadata), 200)]
+    public ActionResult<HubEventsMetadata> GetHubEvents() => Ok(new HubEventsMetadata());
+
+    /// <summary>
     /// Exists solely so NSwag generates the TypeScript enums of the <c>reason</c> parameter, which the
     /// login and setup pages compare it to.
     /// </summary>
@@ -370,6 +385,22 @@ public class AuthErrorCodesMetadata
     /// Description of the auth error codes
     /// </summary>
     public string Description { get; set; } = string.Empty;
+}
+
+/// <summary>The names an OAuth client sends to the token endpoint and reads from its errors.</summary>
+public class OAuthVocabularyMetadata
+{
+    public OAuthErrorCode[] ErrorCodes { get; set; } = Enum.GetValues<OAuthErrorCode>();
+
+    public OAuthTokenGrantType[] GrantTypes { get; set; } = Enum.GetValues<OAuthTokenGrantType>();
+
+    public OAuthTokenTypeHint[] TokenTypeHints { get; set; } = Enum.GetValues<OAuthTokenTypeHint>();
+}
+
+/// <summary>The client method names the SignalR hubs send.</summary>
+public class HubEventsMetadata
+{
+    public HubEvent[] Events { get; set; } = Enum.GetValues<HubEvent>();
 }
 
 /// <summary>The names the <c>reason</c> parameter of a refused sign-in's redirect can hold.</summary>

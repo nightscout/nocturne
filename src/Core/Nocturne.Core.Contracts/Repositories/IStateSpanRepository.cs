@@ -294,6 +294,18 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The <see cref="StateSpanCategory.Override"/> spans a person deleted that an override reported from
+    /// <paramref name="from"/> through <paramref name="through"/> can repeat: those that overlap that time, and of
+    /// each of <paramref name="sources"/> the last <paramref name="around"/> that start before it and the first
+    /// <paramref name="around"/> that start after it. One that a live span of its source follows before
+    /// <paramref name="from"/> is left out.
+    /// </summary>
+    /// <remarks>Reads past the caller's history clamp, as <see cref="GetDeletedPumpSuspensionsAsync"/> does.</remarks>
+    Task<IReadOnlyList<StateSpan>> GetDeletedOverridesAsync(
+        IReadOnlyCollection<string?> sources, DateTime from, DateTime through, int around,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Those of <paramref name="originalIds"/> that no other span may be keyed to: a live span has the key, or a
     /// span a person deleted had it, whose record then reports nothing. Each is returned as it is stored.
     /// </summary>
@@ -564,9 +576,9 @@ public interface IStateSpanRepository
     /// <summary>
     /// Returns the latest <c>StartTimestamp</c> across activity-category state spans written by
     /// <paramref name="source"/> (a connector's resume watermark), or <c>null</c> when that source
-    /// has written no activity span at or before <paramref name="notAfter"/>.
+    /// has written no activity span at or before <paramref name="notAfter"/>
+    /// (<see cref="DeviceClockSkew.LatestCredible"/>).
     /// </summary>
-    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     Task<DateTime?> GetLatestActivityTimestampAsync(
         string source,
         DateTime notAfter,
@@ -575,11 +587,11 @@ public interface IStateSpanRepository
     /// <summary>
     /// Returns the latest <c>StartTimestamp</c> across the state spans written by
     /// <paramref name="source"/> outside the activity categories, or <c>null</c> when that source
-    /// has written none at or before <paramref name="notAfter"/>. Activity spans are left out because they
+    /// has written none at or before <paramref name="notAfter"/>
+    /// (<see cref="DeviceClockSkew.LatestCredible"/>). Activity spans are left out because they
     /// carry their own watermark (<see cref="GetLatestActivityTimestampAsync"/>) and would otherwise
     /// advance this one.
     /// </summary>
-    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     Task<DateTime?> GetLatestNonActivityTimestampAsync(
         string source,
         DateTime notAfter,

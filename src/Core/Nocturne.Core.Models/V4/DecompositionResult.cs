@@ -55,6 +55,12 @@ public class DecompositionResult
     public int SkippedUnsupported { get; set; }
 
     /// <summary>
+    /// Legacy records refused before the write because an identity or a unit in them is longer than its column. An
+    /// import counts each as failed.
+    /// </summary>
+    public int RefusedAlone { get; set; }
+
+    /// <summary>
     /// Doses read from a Nightscout site that name neither insulin nor carbohydrates and nothing else to store.
     /// </summary>
     public int SkippedEmptyDoses { get; set; }

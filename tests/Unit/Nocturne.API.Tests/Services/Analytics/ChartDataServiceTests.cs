@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.ChartData;
@@ -1693,7 +1694,51 @@ public class ChartDataServiceTests
                 .GetBasalSeriesWithAxisAsync(Start, End);
 
             response.MaxBasalRate.Should().Be(0);
-            response.Points.Should().OnlyContain(p => p.Rate == null);
+            response.Points.Should().BeEmpty("nothing shows a pump, so no rate is missing");
+        }
+
+        public static TheoryData<string> PumpSigns => new() { "temp basal", "algorithm bolus", "suspension", "status" };
+
+        [Theory]
+        [MemberData(nameof(PumpSigns))]
+        public async Task ASeriesWithNoKnownRate_IsOneGapForAPersonWithASignOfAPump_OnBothCharts(string sign)
+        {
+            var at = DateTimeOffset.FromUnixTimeMilliseconds(Start).UtcDateTime.AddHours(-60);
+            var temps = new Mock<ITempBasalRepository>();
+            temps
+                .Setup(r => r.GetAsync(
+                    It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                    It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((DateTime? from, DateTime? _, string? _, string? _, int _, int _, bool _, CancellationToken _) =>
+                    sign == "temp basal" && from <= at ? [new TempBasal { StartTimestamp = at, EndTimestamp = at.AddMinutes(30), Rate = 1 }] : []);
+            var boluses = new Mock<IBolusRepository>();
+            boluses
+                .Setup(r => r.GetAsync(
+                    It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                    It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), BolusKind.Algorithm, It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync(sign == "algorithm bolus" ? [new Bolus { Timestamp = at, Insulin = 0.2, Automatic = true }] : []);
+            var statuses = new Mock<IPumpSnapshotRepository>();
+            statuses
+                .Setup(r => r.GetLatestFromPumpAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(sign == "status" ? new PumpSnapshot { Timestamp = at } : null);
+            var spans = sign == "suspension"
+                ? MockStateSpans.With(MockStateSpans.Suspension(at.ToMills(), at.ToMills() + 30 * Minute))
+                : MockStateSpans.Empty();
+            var assembler = new Mock<IChartDataAssembler>();
+            assembler.Setup(a => a.Assemble(It.IsAny<ChartDataContext>())).Returns(() => new DashboardChartData
+            {
+                BasalSeries = [new BasalPoint { Timestamp = Start, Origin = BasalDeliveryOrigin.Unknown }],
+            });
+            var service = Service(
+                temps.Object, TimeProvider.System, stateSpans: spans.Object, boluses: boluses.Object, pumpSnapshots: statuses.Object,
+                assembler: assembler.Object);
+
+            (await service.GetBasalSeriesWithAxisAsync(Start, End)).Points.Should().ContainSingle()
+                .Which.Origin.Should().Be(BasalDeliveryOrigin.Unknown);
+            (await service.GetDashboardChartDataAsync(Start, End, 5, false)).BasalSeries.Should().ContainSingle();
+            (await Service(Mock.Of<ITempBasalRepository>(), TimeProvider.System, assembler: assembler.Object)
+                .GetDashboardChartDataAsync(Start, End, 5, false)).BasalSeries.Should().BeEmpty("nothing shows a pump");
         }
 
         [Fact]
@@ -1724,15 +1769,18 @@ public class ChartDataServiceTests
             TimeProvider timeProvider,
             IBasalSegmentService? segments = null,
             IStateSpanRepository? stateSpans = null,
-            IBolusRepository? boluses = null)
+            IBolusRepository? boluses = null,
+            IPumpSnapshotRepository? pumpSnapshots = null,
+            IChartDataAssembler? assembler = null)
         {
             return new ChartDataService(
                 [],
-                Mock.Of<IChartDataAssembler>(),
+                assembler ?? Mock.Of<IChartDataAssembler>(),
                 new BasalSeriesBuilder(segments ?? MockBasalSegments.None().Object, NullLogger<BasalSeriesBuilder>.Instance),
                 repository,
                 boluses ?? Mock.Of<IBolusRepository>(),
                 stateSpans ?? NoOverrides(),
+                InsulinDeliveryReaders.Over(repository, boluses: boluses, stateSpans: stateSpans, pumpSnapshots: pumpSnapshots),
                 timeProvider,
                 NullLogger<ChartDataService>.Instance);
         }
@@ -1783,6 +1831,7 @@ public class ChartDataServiceTests
                 repository.Object,
                 Mock.Of<IBolusRepository>(),
                 NoOverrides(),
+                InsulinDeliveryReaders.Over(),
                 new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(End)),
                 NullLogger<ChartDataService>.Instance);
 

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.TestDoubles;
@@ -40,7 +41,7 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
         _db = TestDbContextFactory.CreateSqliteWithTenant(Guid.Parse("00000000-0000-0000-0000-000000000001")).WithClock(_clock);
         _context = _db.CreateContext();
         var contexts = new TestNocturneDbContextFactory(_context);
-        var audit = new SystemAuditContext();
+        var audit = new AuditContext { IsSystem = true };
         _spans = new StateSpanRepository(contexts, Mock.Of<IDuplicateLinker>(), audit, NullLogger<StateSpanRepository>.Instance);
         _decomposer = DeviceStatusDecomposerDoubles.Stored(
             contexts, audit,

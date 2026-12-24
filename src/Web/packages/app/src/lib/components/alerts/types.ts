@@ -26,6 +26,7 @@ import {
   renotifyStepsSentence,
 } from "./renotifyText.svelte";
 import {
+  channelAddressNotSentMessage,
   deviceKindMissingMessage,
   wholeNumberBetweenMessage,
   wholeNumberOfMinutesMessage,
@@ -1223,14 +1224,24 @@ export function toChannelDef(c: AlertRuleChannelResponse): ChannelDef {
     id: c.id,
     _uid: newUid(),
     channelType: c.channelType ?? ChannelType.InApp,
-    destination: c.destination ?? "",
-    storedDestination: c.destination ?? "",
+    destination: c.destination ?? undefined,
+    storedDestination: c.destination ?? undefined,
+    sameDestinationId: c.sameDestinationId,
+    goesToCaller: c.goesToCaller,
     destinationLabel: c.destinationLabel ?? "",
     metadata: parseChannelMetadata(c.metadata),
     hasSecret: c.hasSecret ?? false,
     recipient: c.recipient ?? null,
     fromLevel: c.fromLevel ?? 0,
   };
+}
+
+/**
+ * Whether the API kept the channel's destination from this reader; see
+ * {@link ChannelDef.destination}.
+ */
+export function isDestinationWithheld(channel: Pick<ChannelDef, "destination">): boolean {
+  return channel.destination === undefined;
 }
 
 /**
@@ -1266,6 +1277,9 @@ export function applyChannelDestination(channel: ChannelDef, destination: string
  */
 export function validateChannels(channels: ChannelDef[]): string | null {
   for (const c of channels) {
+    // Sent without its destination, an in-app channel would go to whoever saves the rule. A person
+    // allowed to change rules while the page was open still has the channels a reader was sent.
+    if (isDestinationWithheld(c)) return channelAddressNotSentMessage();
     if (c.channelType === ChannelType.DeviceAction && !c.destination) {
       return deviceKindMissingMessage();
     }
@@ -1338,9 +1352,18 @@ export interface ChannelDef extends ChannelState {
   id?: string;
   _uid?: string;
   channelType: ChannelType;
-  destination: string;
+  /**
+   * Where the channel goes. Empty when none is given yet, which for an in-app channel is whoever
+   * saves the rule; undefined when the API did not send it, as to a reader who cannot change
+   * rules.
+   */
+  destination: string | undefined;
   /** The destination the API judged; see {@link isStoredChannel}. Unset for a new channel. */
   storedDestination?: string;
+  /** Equal on two channels of one type and destination. Set when `destination` was not sent. */
+  sameDestinationId?: string;
+  /** Whether an in-app channel goes to the reader. Set when `destination` was not sent. */
+  goesToCaller?: boolean;
   destinationLabel?: string | null;
   /**
    * Channel-specific config persisted as JSONB on the wire. For <c>device_action</c> channels this

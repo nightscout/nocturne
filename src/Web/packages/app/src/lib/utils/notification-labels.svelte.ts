@@ -1,6 +1,16 @@
-import { NotificationLabel } from "@nocturne/api-client";
+import {
+  InAppNotificationType,
+  NotificationActionId,
+  NotificationLabel,
+  type InAppNotificationDto,
+  type NotificationActionDto,
+} from "@nocturne/api-client";
+import { parseDate } from "@internationalized/date";
+import { formatClockTime, type ChartFormat } from "@nocturne/charts/core";
 import { canChangeAlertRules } from "#lib/authorization/alert-rules.js";
 import { satisfiesScope } from "#lib/authorization/scopes.js";
+import { toDayString } from "./date-range.js";
+import { metadataNumber, metadataText } from "./notification-metadata.js";
 
 // Some notifications are created by the backend with i18n keys for their title,
 // subtitle, and action labels (the backend has no copy layer; per project
@@ -74,7 +84,7 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
   [NotificationLabel.DeclaredZoneChanged]: "Timezone updated from your connected account",
   [NotificationLabel.RejectedUploads]: "Some uploads could not be stored",
   [NotificationLabel.RejectedUploadsSubtitle]:
-    "An uploader sent a record Nocturne could not store. Most uploaders treat it as saved, so it is kept under Data Quality for you to review or export.",
+    "An uploader sent a record Nocturne could not store. Most uploaders show it as saved, but it is not in your data. Open Rejected uploads to see the cause.",
   [NotificationLabel.RawMmolProfileValues]: "Some profile values look like mmol/L",
   [NotificationLabel.RawMmolProfileValuesSubtitle]:
     "Some target or ISF values look like mmol/L values stored as mg/dL. These values change insulin and alert calculations. Go to your profile settings to check and correct them.",
@@ -87,7 +97,87 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
   [NotificationLabel.MembershipDenied]: "Your membership request was denied",
   [NotificationLabel.DeclaredZoneChangedSubtitle]:
     "Your connected account now reports a different timezone, so a matching entry was added to your timezone timeline. You can review or edit it in settings.",
+  [NotificationLabel.MembershipRequested]: "You have a membership request",
+  [NotificationLabel.MealMatchSuggested]: "Confirm a meal",
+  [NotificationLabel.MealMatchSuggestedSubtitle]: "Via MyFitnessPal",
+  [NotificationLabel.AlertResolvedAfterSubtitle]: "Resolved",
+  [NotificationLabel.EditAlert]: "Edit this alert",
+  [NotificationLabel.OpenTeam]: "Open the team",
 });
+
+type Metadata = InAppNotificationDto["metadata"];
+
+/**
+ * What a label is worded with. The reader's format is given rather than read from the preferences
+ * (`chartFormat`), because the browser extension words labels in a service worker, where the
+ * preference store cannot load.
+ */
+interface LabelValues {
+  metadata: Metadata;
+  format: ChartFormat;
+}
+
+function mealMatchText({ metadata, format }: LabelValues): string | undefined {
+  const food = metadataText(metadata, "foodName");
+  const mills = metadataNumber(metadata, "carbIntakeMills");
+  if (!food || mills === undefined) return undefined;
+
+  const day = toDayString(mills);
+  const at = formatClockTime(mills, format);
+  const today = parseDate(toDayString());
+  if (day === today.toString()) return `Confirm you ate "${food}" at ${at}`;
+  if (day === today.subtract({ days: 1 }).toString())
+    return `Confirm you ate "${food}" yesterday at ${at}`;
+  const date = new Date(mills).toLocaleDateString(format.locale, {
+    month: "short",
+    day: "numeric",
+  });
+  return `Confirm you ate "${food}" on ${date} at ${at}`;
+}
+
+/**
+ * The text of a label that is worded with values from the notification's metadata, or undefined
+ * when the label takes none or a value is missing.
+ */
+function labelTextWithValues(label: string, values: LabelValues): string | undefined {
+  const { metadata, format } = values;
+  switch (label) {
+    case NotificationLabel.UpdateAvailable: {
+      const version = metadataText(metadata, "Version");
+      return version && `Nocturne ${version} is available`;
+    }
+    case NotificationLabel.ReleaseInstalled: {
+      const version = metadataText(metadata, "Version");
+      return version && `Nocturne is now on version ${version}`;
+    }
+    case NotificationLabel.TeamRenamed: {
+      const from = metadataText(metadata, "oldName");
+      const to = metadataText(metadata, "newName");
+      return from && to && `The team ${from} is now named ${to}.`;
+    }
+    case NotificationLabel.MembershipRequested: {
+      const requester = metadataText(metadata, "requesterName");
+      return requester && `Membership request from ${requester}`;
+    }
+    case NotificationLabel.MealMatchSuggested:
+      return mealMatchText(values);
+    case NotificationLabel.MealMatchSuggestedSubtitle: {
+      const meal = metadataText(metadata, "mealName");
+      const grams = metadataNumber(metadata, "foodEntryCarbs");
+      if (!meal || grams === undefined) return undefined;
+      const carbs = grams.toLocaleString(format.locale, { maximumFractionDigits: 0 });
+      return `${meal} · ${carbs}g carbs · via MyFitnessPal`;
+    }
+    case NotificationLabel.AlertResolvedAfterSubtitle: {
+      const minutes = metadataNumber(metadata, "resolvedAfterMinutes");
+      return minutes === undefined
+        ? undefined
+        : `Resolved after ${minutes.toLocaleString(format.locale)} min`;
+    }
+    default:
+      return undefined;
+  }
+}
 
 const checkSettings = () => "Open the rule, check its settings, and save it.";
 
@@ -124,16 +214,64 @@ function ruleInstruction(label: string, granted: readonly string[]): string | un
 /**
  * Resolve a notification title/subtitle/action label, mapping known i18n keys to human text and
  * passing through anything already human-readable. A notice about an alert rule also says what to
- * do when the reader's `granted` scopes let them do it; unknown scopes read as none.
+ * do when the reader's `granted` scopes let them do it; unknown scopes read as none. A label that
+ * is worded with values has its general text without them.
  */
 export function resolveNotificationLabel(
   value: string | undefined | null,
-  granted: readonly string[] = []
+  granted: readonly string[] = [],
+  values?: LabelValues
 ): string {
   if (!value) return "";
   const texts: Readonly<Record<string, string>> = labelTexts();
   if (!Object.hasOwn(texts, value)) return value;
-  const text = texts[value] ?? value;
+  const text = (values && labelTextWithValues(value, values)) ?? texts[value] ?? value;
   const instruction = ruleInstruction(value, granted);
   return instruction ? `${text} ${instruction}` : text;
+}
+
+/**
+ * Whether the notification comes from outside Nocturne: its title, body and link label are the
+ * sender's own text, shown as written even when they look like a label.
+ */
+export function isExternalNotice(notification: InAppNotificationDto): boolean {
+  return (
+    notification.type === InAppNotificationType.ExternalOperator ||
+    notification.type === InAppNotificationType.ExternalApp
+  );
+}
+
+/** The title a reader sees, with its values in the reader's `format`. */
+export function notificationTitle(notification: InAppNotificationDto, format: ChartFormat): string {
+  if (isExternalNotice(notification)) return notification.title ?? "";
+  return (
+    resolveNotificationLabel(notification.title, [], { metadata: notification.metadata, format }) ||
+    "Notification"
+  );
+}
+
+/**
+ * The subtitle a reader with the `granted` scopes sees, as {@link resolveNotificationLabel} takes
+ * them.
+ */
+export function notificationSubtitle(
+  notification: InAppNotificationDto,
+  format: ChartFormat,
+  granted?: readonly string[]
+): string {
+  if (isExternalNotice(notification)) return notification.subtitle ?? "";
+  return resolveNotificationLabel(notification.subtitle, granted, {
+    metadata: notification.metadata,
+    format,
+  });
+}
+
+/** The label of an action's button. The link of a notice from outside has its sender's own words. */
+export function notificationActionLabel(
+  notification: InAppNotificationDto,
+  action: NotificationActionDto
+): string {
+  return isExternalNotice(notification) && action.actionId === NotificationActionId.Navigate
+    ? (action.label ?? "")
+    : resolveNotificationLabel(action.label);
 }

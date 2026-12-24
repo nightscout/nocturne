@@ -9,7 +9,7 @@ const logger = createLogger();
  */
 export function settled<A extends unknown[]>(
   name: string,
-  handler: (...args: A) => Promise<void>,
+  handler: (...args: A) => Promise<void>
 ): (...args: A) => Promise<void> {
   return async (...args) => {
     try {

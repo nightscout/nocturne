@@ -131,7 +131,6 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
         delivery.Status.Should().Be("failed");
         delivery.DeliveredAt.Should().BeNull();
         delivery.LastError.Should().NotBeNullOrWhiteSpace();
-        _broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_push", It.IsAny<object>()), Times.Never);
     }
 
     [Fact]
@@ -377,7 +376,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
         await service.DispatchAsync(instanceId, channels, Payload(instanceId), CancellationToken.None);
         await service.DispatchAsync(instanceId, channels, Payload(instanceId), CancellationToken.None);
 
-        _broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_dispatch", It.IsAny<object>()), Times.Once);
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(HubEvent.AlertDispatch, It.IsAny<object>()), Times.Once);
         alarmRelay.Verify(r => r.RaiseAsync(It.IsAny<AlertPayload>(), It.IsAny<CancellationToken>()), Times.Once);
         (await SingleDeliveryAsync()).Status.Should().Be(hasChannel ? "delivered" : "failed");
     }
@@ -449,7 +448,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
             Payload(instanceId) with { Kind = AlertPayloadKind.Unevaluable, GlucoseValue = null },
             CancellationToken.None);
 
-        _broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_dispatch", It.IsAny<object>()), Times.Never);
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(HubEvent.AlertDispatch, It.IsAny<object>()), Times.Never);
         (await SingleDeliveryAsync()).ChannelType.Should().Be(ChannelType.InApp);
     }
 

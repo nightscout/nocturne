@@ -1505,7 +1505,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         await tenant.SweepAsync(process, AfterLease);
 
         tenant.Sends.Should().Be(1, "the channel was delivered; a re-run sends only what is still owed");
-        tenant.Broadcasts.Verify(b => b.BroadcastAlertEventAsync("alert_dispatch", It.IsAny<object>()), Times.Once,
+        tenant.Broadcasts.Verify(b => b.BroadcastAlertEventAsync(HubEvent.AlertDispatch, It.IsAny<object>()), Times.Once,
             "the web app has shown the alert");
         tenant.Alarms.Verify(a => a.RaiseAsync(It.IsAny<AlertPayload>(), It.IsAny<CancellationToken>()), Times.Once);
         (await tenant.DeliveriesAsync(excursion)).Should().ContainSingle().Which.Status.Should().Be("delivered");
@@ -1962,7 +1962,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
     {
         var closing = true;
         tenant.Broadcasts
-            .Setup(b => b.BroadcastAlertEventAsync("alert_dispatch", It.IsAny<object>()))
+            .Setup(b => b.BroadcastAlertEventAsync(HubEvent.AlertDispatch, It.IsAny<object>()))
             .Returns(async () =>
             {
                 if (!closing) return;

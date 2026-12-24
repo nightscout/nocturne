@@ -47,6 +47,19 @@ public class ChartDataControllerTests
     }
 
     [Fact]
+    public async Task GetBasalSeries_without_the_devices_scope_serves_no_series_that_only_shows_a_pump()
+    {
+        _service
+            .Setup(s => s.GetBasalSeriesWithAxisAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BasalSeriesResponse { Points = [new BasalPoint { Timestamp = Start }] });
+
+        var result = await _controller.GetBasalSeries(Start, AtCap);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<BasalSeriesResponse>()
+            .Which.Points.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task GetDashboardChartData_at_the_cap_is_accepted()
     {
         var result = await _controller.GetDashboardChartData(Start, AtCap);

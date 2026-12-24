@@ -183,11 +183,10 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
 
         // 4. One query: which input records are already linked?
         var inputIds = records.Select(r => r.RecordId).ToList();
-        var alreadyLinked = (await db.LinkedRecords
+        var alreadyLinked = await db.LinkedRecords
             .Where(lr => lr.RecordType == recordTypeStr && inputIds.Contains(lr.RecordId))
-            .Select(lr => lr.RecordId)
-            .ToListAsync(ct))
-            .ToHashSet();
+            .Select(lr => new { lr.RecordId, lr.IsPrimary })
+            .ToDictionaryAsync(lr => lr.RecordId, lr => lr.IsPrimary, ct);
 
         // 5. Pre-compute structures so the per-record loop is O(log M + window) instead of O(N*(M+N)):
         //    - sortedMatches: timestamp-sorted, sliced via binary search
@@ -242,7 +241,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
 
         foreach (var record in records)
         {
-            if (alreadyLinked.Contains(record.RecordId))
+            if (alreadyLinked.ContainsKey(record.RecordId))
                 continue;
 
             var windowStart = record.Mills - MatchingWindowMillis;
@@ -493,7 +492,13 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             RecordsLinked: newLinks.Count - restoredLinks,
             DuplicateGroups: duplicateGroups)
         {
-            Hidden = [.. newLinks.Where(l => !l.IsPrimary).Select(l => l.RecordId).Union(repicked.Demoted).Except(repicked.Live)],
+            // A copy a MissedLinks pass linked before its own write did is hidden for that write's clients too.
+            Hidden =
+            [
+                .. newLinks.Where(l => !l.IsPrimary).Select(l => l.RecordId)
+                    .Union(alreadyLinked.Where(l => !l.Value).Select(l => l.Key))
+                    .Union(repicked.Demoted).Except(repicked.Live),
+            ],
             Promoted = [.. repicked.Live.Union(tells).Except(inputIds)],
             Joined = joined,
         };
