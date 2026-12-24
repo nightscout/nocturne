@@ -639,6 +639,152 @@
    ]
   },
   {
+   "n": 68,
+   "title": "Backfill-aware gap detection",
+   "why_first": "Reports show glucose as if it had been there all along, although nobody could see it and no alert could use it at the time.",
+   "today": "Each reading keeps the time it reached Nocturne (sys_created_at, served as CreatedAt), but StatisticsService.AssessDataQuality looks only at the times of the readings. Example: the phone is offline from 01:00 to 04:00 and sends its 36 readings at 04:05. The night then counts as fully covered and has no gap. The gaps that are computed are returned by the API, but no page lists them. The alert replay already tells late readings from imported history (ImportedHistory): a reading dated before its connection's first arrival is imported.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#68, late readings look live: a phone is offline from 01:00 to 04:00 and sends its 36 readings at 04:05. Nocturne knows when each one arrived, but every report uses only the time of the reading. So the night shows full coverage and no gap, although nobody could see the glucose and no alert could use it. What do you want?",
+     "header": "Goal",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Build a page for it (Recommended)",
+       "description": "The data quality reports get a page with coverage at the time, coverage now, and each stretch that was filled in later. It also works for past data, because arrival times are stored."
+      },
+      {
+       "label": "Only the two numbers",
+       "description": "Coverage 'on time' beside 'CGM active', with no list of stretches. Much smaller. It shows that something came late, but not when."
+      },
+      {
+       "label": "Later",
+       "description": "Reports stay as they are. Arrival times are still stored, so nothing is lost by waiting."
+      },
+      {
+       "label": "Close it",
+       "description": "Reports describe the glucose, not the connection. Alert replay stays the only place that takes arrival into account."
+      }
+     ]
+    },
+    {
+     "question": "#68, when a reading is late: readings always need some time to arrive. A connector asks every 5 minutes by default, some people set 60, and services like Tidepool can be hours behind. By default, alert rules treat glucose as out of date after 12 minutes. A triage note suggests to allow for the usual delay of each source. Example: a reading of 08:00 arrives at 08:20. If you build it: what makes a reading late?",
+     "header": "Late after",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "More than 12 minutes (Recommended)",
+       "description": "The same default as for alerts, so 'late' means 'too late for an alert'. One rule for all. A source that is always hours behind shows as always late, which is true."
+      },
+      {
+       "label": "Later than usual per source",
+       "description": "Each source gets its normal delay plus some room. Few false marks, but a source that is always 3 hours late counts as on time."
+      },
+      {
+       "label": "A limit the person sets",
+       "description": "A setting with 12 minutes as its start value. Fits every setup, but two people's numbers cannot be compared."
+      }
+     ]
+    },
+    {
+     "question": "#68, imported history: a triage note says that a first import must not count as filled in later. Alert replay has a rule for this: a reading from before its connection's first arrival is imported. Example: a connector starts on 1 May and loads April; the report covers 20 April to 10 May. Nobody knows what was on time in April. If you build it: what does the report show for April?",
+     "header": "Imports",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Leave April out, say so (Recommended)",
+       "description": "'On time' covers 1 to 10 May only, with a line that says from when it is known. No made-up number. With only old data there is no figure at all."
+      },
+      {
+       "label": "Count April as on time",
+       "description": "One figure for the whole range. It looks complete, but claims something nobody knows, which is what this issue complains about."
+      }
+     ]
+    },
+    {
+     "question": "#68, two sources for one sensor: some people send the same readings twice, for example through xDrip+ and Dexcom Share. Reports use one copy of each reading. Example: the phone is offline for 3 hours and fills in later, while Dexcom Share delivered every reading on time. If you build it: was that stretch on time?",
+     "header": "Two sources",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Yes, any copy counts (Recommended)",
+       "description": "The earliest copy decides. It answers the question that matters: could somebody see the glucose at the time? The failure of the phone does not show."
+      },
+      {
+       "label": "No, judge the shown copy",
+       "description": "Simple, but the answer depends on which copy the reports prefer, which the person does not see."
+      },
+      {
+       "label": "Both: overall and per source",
+       "description": "Overall as in the first choice, plus one line for each source with its own figure. Helps to find a weak link; more to build and to read."
+      }
+     ]
+    },
+    {
+     "question": "#68, which late stretches to list: today a gap is a hole longer than three reading intervals, so more than 15 minutes with a 5-minute sensor. A hole that was filled later is not a gap any more and is not listed. Example: one night has 3 single late readings and one filled 3-hour hole. If you build it: what does the list show?",
+     "header": "List",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Same size as gaps (Recommended)",
+       "description": "Only the 3-hour hole, with start, end and when it was filled. Holes that are still open stand in the same list. The single readings count in the percentage only."
+      },
+      {
+       "label": "Every late reading",
+       "description": "Nothing is hidden, but a weak connection gives hundreds of rows in two weeks."
+      },
+      {
+       "label": "Only 30 minutes and more",
+       "description": "A short list of real outages. A 20-minute hole appears as a gap while it is open, and vanishes once it is filled."
+      }
+     ]
+    },
+    {
+     "question": "#68, where to show it: the executive summary and the AGP report show 'CGM active' from the times of the readings. The Data quality section has pages for compression lows, signal integrity and others, but none for gaps. The time in range figures stay as they are in any case. If you build it, and you can pick several: where should the late data be visible?",
+     "header": "Where",
+     "multiSelect": true,
+     "options": [
+      {
+       "label": "New Data quality page (Recommended)",
+       "description": "A page 'Gaps and late data' with both coverage figures and the list. The place where people look when they doubt the data."
+      },
+      {
+       "label": "Beside CGM active (Recommended)",
+       "description": "One more small line in the executive summary, for example 'on time 88%', only when it differs. The AGP page stays in its standard form."
+      },
+      {
+       "label": "On the day chart",
+       "description": "Day in review shades the stretches that arrived late. Very clear for one night, but the chart has much on it already."
+      },
+      {
+       "label": "In custom reports",
+       "description": "The figure can be picked in the report builder. For people who build their own pages."
+      }
+     ]
+    },
+    {
+     "question": "#68, only glucose, or other data too: pump and loop data also arrive late. Example: after a 3-hour outage a pump connector stores six doses at once, and the report shows them as if everybody had seen them. Arrival times are kept for these records as well, but they come irregularly, so there is no 'coverage' for them. If you build it: what does version one cover?",
+     "header": "Which data",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Glucose only (Recommended)",
+       "description": "It has a steady rhythm, so 'on time' has a clear meaning. This is what the coverage figures are about. Other data can follow in its own issue."
+      },
+      {
+       "label": "Glucose and loop status",
+       "description": "Loop status also comes every 5 minutes. It shows when followers saw an old loop state. More work, and it needs its own limit for late."
+      },
+      {
+       "label": "Glucose, loop and doses",
+       "description": "Doses are marked late one by one. The full picture, but pump connectors deliver late by nature, so most doses would carry a mark."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 63,
    "title": "Dynamic Access Control for OAuth (pause and resume a person's access)",
    "why_first": "A pause cuts off a caregiver, so a wrong rule can silence a low alert or stop an uploader; and today the only ways to stop access cannot be undone in one step.",
@@ -1191,6 +1337,261 @@
       {
        "label": "Repeats never use them",
        "description": "Outside the 24 hours only the first message of each alert goes to WhatsApp. Saves many, but a person who sleeps through the first one gets no second one there."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 5145,
+   "title": "Site rotation: record where infusion sets, sensors and injections go",
+   "why_first": "Five open issues wait on it, and body sites that AAPS already sends are being stored without ever being closed or shown.",
+   "today": "When AAPS sends a Site Change or Sensor Change with a body zone, TreatmentDecomposer.WriteSitePlacementsAsync stores a placement, and v1, v3 and write-back send it back. No v4 endpoint, page or picker uses it, and nothing sets its removal time (the model has RemovedAt, but no code fills it). Example: a set in the left abdomen on 20 December and one in the right thigh on 23 December are both stored as still worn. The scope, the order of the work, the model, the API rules, closing rules and rest periods are decided in the issues; the questions below are what those texts leave open.",
+   "blocks": [
+    5147,
+    5148,
+    5149,
+    5150,
+    5151
+   ],
+   "questions": [
+    {
+     "question": "#5145, site rotation (#5148), who draws the body map: it needs one original neutral figure, front and back, with 30 flat zone shapes. Nothing of it is in the repo, and AAPS drawings must not be copied. You sign it off against the AAPS maps before it is wired up, so the drawing is the one step that code cannot replace. Who makes the first version?",
+     "header": "Artwork",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "An agent drafts it (Recommended)",
+       "description": "You get a comparison page with an SVG draft beside the AAPS zones, and you comment until it is right. No cost; it may take several rounds."
+      },
+      {
+       "label": "You draw or supply it",
+       "description": "You deliver the figure and its zones. It looks the way you want from the start, but #5148 waits for your time."
+      },
+      {
+       "label": "A designer makes it",
+       "description": "Best quality. It costs money or a volunteer, and the rights must allow use in this repo."
+      }
+     ]
+    },
+    {
+     "question": "#5145, site rotation (#5147), sites already stored: AAPS zones have been kept since #6113, but nothing sets their removal time. Example: sets on 20, 22 and 24 December are all 'still worn'. The planned closing runs when a change event is saved. So the first set would end at the next change after the update, perhaps weeks too late, and its rest period would be wrong. What happens to these rows?",
+     "header": "Stored rows",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Close them once, right dates (Recommended)",
+       "description": "A one-time pass applies the new closing rules to stored changes in time order: the set of 20 December ends on 22 December. A bit more work in the second API PR."
+      },
+      {
+       "label": "Next change closes them",
+       "description": "No extra code. The wear times of these first weeks are too long, and rest periods start too late. Old sites with no linked device can stay open until somebody ends them by hand."
+      }
+     ]
+    },
+    {
+     "question": "#5145, site rotation (#5147), finishing a tracker by hand: pressing Complete on a default sensor tracker writes no device event. Starting the next one by hand writes 'Sensor start', which closes the old site only after the sensor's rated life. Example: a sensor rated for 10 days fails on day 5 and is replaced through the tracker. By the planned rules its zone stays 'in use'. Should ending the run by hand close the site?",
+     "header": "Tracker end",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Yes, close the linked site (Recommended)",
+       "description": "When a person completes or replaces a run by hand, its linked site ends at the same time. A Sensor Start that arrives after a Sensor Change still closes nothing, as decided: that is one sensor."
+      },
+      {
+       "label": "Ask in the dialog",
+       "description": "A switch 'I removed it from my body', on by default. Exact, but one more thing to read at each change."
+      },
+      {
+       "label": "No, events only",
+       "description": "The rules stay as written. A person who works only with trackers has to end the site by hand on the page."
+      }
+     ]
+    },
+    {
+     "question": "#5145, site rotation (#5149), what the picker shows at first: the picker offers a suggested zone, but the issue does not say if that zone is already selected. Example: a person changes a set, the suggestion is the right thigh, they put it in the left arm and press Save without looking. What is selected when the form opens?",
+     "header": "Preselect",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Nothing, suggestion is marked (Recommended)",
+       "description": "One tap takes the suggestion. Whoever ignores the picker records no site, so no wrong site is stored."
+      },
+      {
+       "label": "The suggested zone",
+       "description": "The fastest when the person follows the suggestion. In the example a wrong site is stored, and the next suggestions build on it."
+      },
+      {
+       "label": "The zone used last",
+       "description": "Fast for people who stay in one area. It makes repeating the same place the easiest choice."
+      }
+     ]
+    },
+    {
+     "question": "#5145, site rotation (#5149), colors on the body map: the backend reports per zone when it was last used, until when it rests, and if it is in use. The issue says the map is colored from that, but not how. Example: left abdomen in use, right abdomen removed 3 days ago, right thigh removed 40 days ago, with a rest of 14 days. How should the map show this?",
+     "header": "Map colors",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Four states (Recommended)",
+       "description": "In use, resting, rested, not used. Three clear colors and one empty shape in the example. Easy to name in a key and to tell apart for color-blind people."
+      },
+      {
+       "label": "Shade by days since use",
+       "description": "The more recent, the stronger. More detail and close to AAPS, but the reader cannot see where the rest period ends."
+      },
+      {
+       "label": "States, and days as text",
+       "description": "Four states, and each used zone also shows its number of days. The most information, but 30 small shapes leave little room on a phone."
+      }
+     ]
+    },
+    {
+     "question": "#5145, site rotation (#5149), a site with no event: the design allows a placement without a change event, for example a sensor put in a day early to settle. But the listed ways to record a site all hang on something else: an event form, a tracker, a dose, or the pill of a running tracker. While the old sensor is still worn, the web app offers no way to enter the early one. Should the page get its own way to add one?",
+     "header": "Early sensor",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Add button on the page (Recommended)",
+       "description": "Choose kind, zone, time and device. The next change of that device within 48 hours takes the site over, as already decided."
+      },
+      {
+       "label": "Only through the API",
+       "description": "Apps can do it, the web app cannot. The early sensor has to wait until it is started. Less to build."
+      }
+     ]
+    },
+    {
+     "question": "#5145, site rotation (#5149), notes on a site: it is decided that a person can edit zone, direction, time and notes. A placement has no field for notes. The change event has its own notes, which AAPS and Nightscout also show. Example: 'skin was red after two days'. Where does such a note go?",
+     "header": "Notes",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "A field on the site (Recommended)",
+       "description": "The note stays in Nocturne with the site, also for a site without an event. Needs one new column. Other apps do not see it."
+      },
+      {
+       "label": "The note of the event",
+       "description": "No new column, and other apps see the text. A site without an event cannot have a note, and an old event note shows up there."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 5132,
+   "title": "Store the AAPS configuration (APS, sensitivity, insulin, smoothing plugins) as a queryable history",
+   "why_first": "AAPS 4.0 overwrites its one configuration document on each write, so every day without a history loses the earlier configuration for good.",
+   "today": "AAPS 3.4 puts a configuration object on some device statuses; Nocturne keeps it as untyped leftover JSON (DeviceStatusDecomposer.BuildExtras, table device_status_extras) and no page or endpoint reads it as data. AAPS 4.0 sends it as one settings document named aaps, and each write replaces the one before (SettingsRepository.ReplaceAsync); the audit log records that the document changed, but shows its content only as [redacted]. Example: a person changes from the OpenAPS AMA to the OpenAPS SMB plugin on 3 March and to another smoothing plugin on 9 March. With AAPS 4.0 only the state of 9 March is left, and nobody can see what ran on 5 March.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#5132, history of the AAPS configuration: AAPS 4.0 keeps its setup in one settings document. Nocturne stores it, but each write replaces the one before. Example: SMB is turned on 3 March and the smoothing plugin changes 9 March; after that, nothing shows what ran on 5 March. AAPS 3.4 setups are kept inside device statuses, but nothing can query them. What do you want?",
+     "header": "Goal",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Build the full history (Recommended)",
+       "description": "A table with one row per change, filled from AAPS 3.4 and 4.0, a read-only v4 endpoint, and a fill from the stored 3.4 statuses. Answers 'what ran then' for both versions."
+      },
+      {
+       "label": "Only stop the loss",
+       "description": "Keep each changed copy of the 4.0 document from now on, with no typed columns and no endpoint. Small, and nothing more is lost, but nobody can use it until a second step."
+      },
+      {
+       "label": "Later",
+       "description": "Nothing changes now. The 3.4 history stays recoverable from stored statuses; each 4.0 setup is lost when AAPS writes the next one."
+      },
+      {
+       "label": "Close it",
+       "description": "AAPS setups stay raw data in Nocturne. Reports cannot tell two setups apart."
+      }
+     ]
+    },
+    {
+     "question": "#5132, which settings to keep: the AAPS 4.0 document holds all preferences that AAPS syncs, not only the running plugins. Example: beside active_plugin_aps it may hold screen preferences, and the document also lists paired clients. Nocturne keeps that document as it came, but only the newest copy. If you build the history: which parts does a row keep, given that each change to a kept part starts a new row?",
+     "header": "Fields",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Named list of therapy settings (Recommended)",
+       "description": "Plugins, version, pump, and a reviewed list of dosing settings, such as limits and SMB switches. A new AAPS setting is missing until it is on the list, and its past values cannot be added."
+      },
+      {
+       "label": "Plugins, version and pump only",
+       "description": "The smallest and safest row. It says that SMB ran, but not with which limits. Later additions cannot be filled in for the past."
+      },
+      {
+       "label": "Everything AAPS sends",
+       "description": "Nothing is lost, but the history also keeps preferences that no report needs, perhaps private ones, for years. A change of a screen preference also makes a row."
+      }
+     ]
+    },
+    {
+     "question": "#5132, where people see the history: the issue asks only for a read-only v4 endpoint. No page shows an AAPS setup today; the Loop analysis report shows what the loop did, not which plugins ran. Example: a clinic compares March with April and cannot see that SMB was turned on between them. If you build the history: where does the first version show it?",
+     "header": "On screen",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Loop analysis lists the changes (Recommended)",
+       "description": "The report lists the setup at the start of the range and each change in it, as plain facts with dates. Needs a second, small web PR."
+      },
+      {
+       "label": "Endpoint only",
+       "description": "Only apps and scripts can read it. The quickest version; people in Nocturne see nothing new yet."
+      },
+      {
+       "label": "Loop analysis and Comparison",
+       "description": "As the first choice, and the comparison also shows the setup of each period side by side. Best for clinics, and the most web work."
+      }
+     ]
+    },
+    {
+     "question": "#5132, AAPS 4.0 behind a Nightscout site: some people let AAPS upload to Nightscout, and Nocturne pulls from there. The connector reads the v1 API with the API secret and never asks for settings. So device statuses from AAPS 3.4 bring their setup along, but an AAPS 4.0 setup never reaches Nocturne that way. If you build the history: what about these people?",
+     "header": "Via NS",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Direct uploads first (Recommended)",
+       "description": "Version one covers AAPS 4.0 only where it uploads straight to Nocturne. The endpoint says when a setup is unknown. A follow-up issue holds the pull."
+      },
+      {
+       "label": "Connector also pulls it",
+       "description": "Each sync also reads the aaps document over v3. It covers everyone, but may need an access token that the connector has no field for, and changes between two syncs are missed."
+      }
+     ]
+    },
+    {
+     "question": "#5132, who may read the history: a device status, with an AAPS 3.4 setup inside, needs the devices permission, and a public share can be given that. One settings document, as AAPS 4.0 sends it, needs the therapy permission, which a share link can never get. Example: a school has a share link with device data. If you build the history: who sees it?",
+     "header": "Access",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Therapy permission, never shares (Recommended)",
+       "description": "It sits with profiles, because it holds dosing limits. A share link never shows it. A follower needs the therapy permission."
+      },
+      {
+       "label": "Devices permission, shares too",
+       "description": "The same rule as device statuses. The school's link would show which algorithm runs and with which limits."
+      },
+      {
+       "label": "Devices permission, never shares",
+       "description": "Members who see pump and phone status see it. Share links do not."
+      }
+     ]
+    },
+    {
+     "question": "#5132, the insulin of an AAPS 4.0 setup: AAPS 3.4 names its insulin plugin in the configuration. For AAPS 4.0 the issue lists the plugins for algorithm, sensitivity and smoothing, but none for insulin. A 4.0 dose can carry its own insulin data (name, action time, peak), which Nocturne already reads per dose. If you build the history: what does the insulin column hold for 4.0?",
+     "header": "Insulin",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Empty for AAPS 4.0 (Recommended)",
+       "description": "The row says only what the document said. Who wants the insulin reads it from the doses. No guess can end up in a clinic report."
+      },
+      {
+       "label": "Fill it from the doses",
+       "description": "The column shows the insulin of the doses in that period. It is complete, but it mixes two sources, and a change of insulin needs its own row and date rule."
       }
      ]
     }
