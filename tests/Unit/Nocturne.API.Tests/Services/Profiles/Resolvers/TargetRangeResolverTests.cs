@@ -363,6 +363,15 @@ public class TargetRangeResolverTests : IDisposable
         (await _sut.BGTargetHoldsUntilAsync(Utc(at))).Should().Be(Utc(until), because);
     }
 
+    [Fact]
+    public async Task ASwitchesRangeHoldsUntilTheNextBoundaryInItsOwnTimezone()
+    {
+        var targets = MakeSchedule((0, 70.0, 180.0), (7 * 3600, 90.0, 180.0)).Entries;
+        Spans(new ProfileSpan("Default", 0, null, null, new ProfileActivationSnapshot { Targets = targets, Timezone = Sydney }));
+
+        (await _sut.BGTargetHoldsUntilAsync(Utc("2026-06-10T18:00Z"))).Should().Be(Utc("2026-06-10T21:00Z"), "07:00 in Sydney");
+    }
+
     /// <summary>
     /// The instant is the first at which the entry the resolver finds is another: every minute before it
     /// finds the same one, across days with a gap and a fold, with and without a timeshift.
@@ -411,6 +420,10 @@ public class TargetRangeResolverTests : IDisposable
         var ends = noon.AddMinutes(90);
         Spans(new ProfileSpan("Default", NoonMills, ends.ToMills(), null), new ProfileSpan("Default", ends.ToMills(), null, null));
         (await _sut.BGTargetHoldsUntilAsync(noon)).Should().Be(ends, "a temporary switch ends then");
+        var early = new CircadianAdjustment(100, -2 * 3_600_000);
+        var changing = MakeSchedule((0, 80.0, 120.0), (12 * 3600, 100.0, 140.0));
+        Spans(new ProfileSpan("Default", NoonMills, ends.ToMills(), early, new ProfileActivationSnapshot { Targets = changing.Entries }));
+        (await _sut.BGTargetHoldsUntilAsync(noon)).Should().Be(ends, "its timeshift does not move its end");
 
         Spans(new ProfileSpan("Default", NoonMills, null, null, new ProfileActivationSnapshot { Targets = first.Entries }));
         (await _sut.BGTargetHoldsUntilAsync(noon)).Should().Be(noon.AddDays(1), "a snapshot reads no stored version");
