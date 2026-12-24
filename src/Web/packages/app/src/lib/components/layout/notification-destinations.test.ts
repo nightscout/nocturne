@@ -30,7 +30,12 @@ function plan(
   });
 }
 
-const METADATA = { alertRuleId: "r1", teamId: "t1", linkUrl: "https://app.example.com/plan" };
+const METADATA = {
+  alertRuleId: "r1",
+  teamId: "t1",
+  connectorId: "mylife",
+  linkUrl: "https://app.example.com/plan",
+};
 
 const opened = (href: string): NotificationActionPlan => ({
   opens: { kind: "page", href },
@@ -50,6 +55,7 @@ const PLANS: Record<NotificationDestination, NotificationActionPlan> = {
   [NotificationDestination.RejectedUploads]: opened("/reports/data-quality/rejected-uploads"),
   [NotificationDestination.TherapyProfile]: opened("/settings/profile"),
   [NotificationDestination.Connectors]: opened("/settings/connectors"),
+  [NotificationDestination.Connector]: opened("/settings/connectors/mylife"),
   [NotificationDestination.Alerts]: opened("/alerts"),
   [NotificationDestination.PlatformSettings]: opened("/settings/admin?tab=integrations"),
   [NotificationDestination.ApiKeys]: {

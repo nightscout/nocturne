@@ -167,5 +167,9 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
       name: "Timezone changed",
       description: "Your connected account sends a different timezone.",
     },
+    [InAppNotificationType.ConnectorSourceEnding]: {
+      name: "Connected service ends",
+      description: "A service that a connector of this site uses ends soon.",
+    },
   };
 }

@@ -11,7 +11,8 @@ public class NotificationLabelWireFormatTests
     [
         "compression_low_detected", "compression_low_detected_subtitle", "review", "release_notes",
         "update_available", "instance_key_changed", "instance_key_changed_platform", "key_ring_unencrypted",
-        "key_ring_unencrypted_subtitle", "open_connectors",
+        "key_ring_unencrypted_subtitle", "open_connectors", "open_connector",
+        "mylife_cloud_ending", "mylife_cloud_ending_subtitle",
         "open_alerts", "alert_unevaluable_subtitle", "alert_partly_unevaluable_subtitle",
         "alert_repeat_unevaluable_subtitle", "alert_no_level_zero_channel_subtitle",
         "alert_held_subtitle", "alert_held_closed_subtitle", "alert_forecast_off_subtitle", "alert_channel_stopped",
@@ -36,7 +37,7 @@ public class NotificationLabelWireFormatTests
         "profile.raw_mmol_values", "meal_matching.suggested_match", "glucose.compression_low_review",
         "external.operator", "external.app", "membership.requested",
         "membership.approved", "membership.denied", "sharing.link_rotated", "api-key-rotation",
-        "alerts.deviceClockAhead", "connector.deviceClockDeviation", "connector.declaredZoneChanged",
+        "alerts.deviceClockAhead", "connector.deviceClockDeviation", "connector.declaredZoneChanged", "connector.sourceEnding",
     ];
 
     [Fact]

@@ -51,6 +51,7 @@ public class NotificationTypeGuardTests
         "api-key-rotation",
         "connector.declaredZoneChanged",
         "connector.deviceClockDeviation",
+        "connector.sourceEnding",
         "data.rejected_uploads",
         "external.app",
         "external.operator",

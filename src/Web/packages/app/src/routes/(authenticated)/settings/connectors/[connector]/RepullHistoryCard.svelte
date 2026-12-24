@@ -31,17 +31,14 @@
   import { syncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
   import { SkippedRecordsNote } from "#lib/components/shared/index.js";
   import SyncedTotal from "#lib/components/connectors/SyncedTotal.svelte";
+  import { canRepullHistory, REPULL_HISTORY_ID } from "./repull-history.js";
 
   let { connectorId }: { connectorId: string } = $props();
 
   const FALLBACK_ERROR = "We could not start the re-download. Try again.";
 
   const effectivePermissions: string[] = $derived(page.data.effectivePermissions ?? []);
-  // The endpoint behind this card is [RequireAdmin]. Gating on the same permissions keeps an
-  // ordinary member from being offered a button that can only 403.
-  const canRepull = $derived(
-    effectivePermissions.includes("*") || effectivePermissions.includes("admin")
-  );
+  const canRepull = $derived(canRepullHistory(effectivePermissions));
 
   const allDataTypes: SyncDataType[] = Object.values(SyncDataType);
   const capabilities = $derived(getConnectorCapabilities(connectorId).current ?? null);
@@ -111,7 +108,7 @@
 </script>
 
 {#if canRepull}
-  <Card data-testid="repull-history">
+  <Card id={REPULL_HISTORY_ID} data-testid="repull-history" class="scroll-mt-20">
     <CardHeader>
       <CardTitle class="flex items-center gap-2">
         <History class="h-5 w-5" />
@@ -216,7 +213,7 @@
                 Nothing new was found for that range.
               {/if}
             {:else}
-              {syncReasonText(result.reason)}
+              {syncReasonText(result.reason, result.sourceEnd)}
               <SyncedTotal items={result.itemsSynced} />
             {/if}
             <SkippedRecordsNote

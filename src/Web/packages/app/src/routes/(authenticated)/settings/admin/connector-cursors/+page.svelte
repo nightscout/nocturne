@@ -408,10 +408,10 @@
                 </div>
               </div>
               {#if c.lastErrorReason || c.status === ConnectionStatus.Error}
-                <p class="mt-1 text-xs text-destructive">{syncReasonText(c.lastErrorReason)}</p>
+                <p class="mt-1 text-xs text-destructive">{syncReasonText(c.lastErrorReason, c.sourceEnd)}</p>
               {/if}
               {#if progress?.reason}
-                <p class="mt-1 text-xs">{syncReasonText(progress.reason)}</p>
+                <p class="mt-1 text-xs">{syncReasonText(progress.reason, progress.result?.sourceEnd)}</p>
               {/if}
             </div>
           {/each}

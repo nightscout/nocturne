@@ -6,6 +6,8 @@ import {
   ConnectionDirection,
   ConnectionKind,
   ConnectionStatus,
+  ConnectorSourceEnd,
+  ConnectorSyncReason,
   ConnectorTimeZoneSource,
   type Connection,
 } from "@nocturne/api-client";
@@ -223,6 +225,22 @@ describe("ConnectionDetailDialog", () => {
     await expect.element(page.getByText("Dexcom").first()).toBeVisible();
     expect(page.getByRole("link", { name: "Configure" }).elements()).toHaveLength(0);
     expect(page.getByRole("button", { name: "Sync now" }).elements()).toHaveLength(0);
+  });
+
+  it("says that the source ended beside why the sync failed", async () => {
+    await renderDialog(
+      {
+        ...dexcom,
+        status: ConnectionStatus.Error,
+        errorReason: ConnectorSyncReason.SourceUnreachable,
+        sourceEnd: ConnectorSourceEnd.MyLifeCloud,
+      },
+      SETTINGS
+    );
+
+    await expect
+      .element(page.getByText(/The service did not answer.*mylife Cloud ends/))
+      .toBeVisible();
   });
 
   it("says a stopped connector syncs but brings no readings", async () => {

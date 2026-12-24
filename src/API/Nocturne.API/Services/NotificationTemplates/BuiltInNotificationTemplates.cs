@@ -300,6 +300,16 @@ public static class BuiltInNotificationTemplates
 
         registry.Register(new NotificationTemplate
         {
+            Type = InAppNotificationType.ConnectorSourceEnding,
+            Category = NotificationCategory.ActionRequired,
+            NamesSubject = false,
+            DefaultUrgency = NotificationUrgency.Warn,
+            Icon = "cloud-off",
+            Source = MyLifeEndingNoticeJob.Source
+        });
+
+        registry.Register(new NotificationTemplate
+        {
             Type = InAppNotificationType.DataRejectedUploads,
             Category = NotificationCategory.Informational,
             NamesSubject = false

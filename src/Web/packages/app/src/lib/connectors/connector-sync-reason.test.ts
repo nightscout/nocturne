@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ConnectorSyncReason } from "#lib/api/index.js";
+import { ConnectorSourceEnd, ConnectorSyncReason } from "#lib/api/index.js";
 import { knownSyncReasonText, syncReasonText } from "./connector-sync-reason.svelte";
 
 const generic = "The last sync failed. Try again, or check the connector settings.";
@@ -78,6 +78,25 @@ describe("connector sync reasons", () => {
   it("tells a person to start later only for a sync that was cut short", () => {
     expect(syncReasonText(ConnectorSyncReason.SyncCutShort)).toContain("Try a later start date");
     expect(syncReasonText(ConnectorSyncReason.ReimportCutShort)).not.toContain("start date");
+  });
+
+  it("adds the end of the source to the reason, and not in place of it", () => {
+    const refused = syncReasonText(ConnectorSyncReason.SignInCredentialsRefused);
+    const text = syncReasonText(
+      ConnectorSyncReason.SignInCredentialsRefused,
+      ConnectorSourceEnd.MyLifeCloud
+    );
+
+    expect(text).toContain(refused);
+    expect(text).toContain("mylife Cloud ends");
+    expect(text).toContain("already in Nocturne stays");
+    expect(text).toContain("use the Glooko connector");
+  });
+
+  it.each([null, undefined, "NotAnEnd" as ConnectorSourceEnd])("adds nothing for %j", (end) => {
+    expect(syncReasonText(ConnectorSyncReason.FetchFailed, end)).toBe(
+      syncReasonText(ConnectorSyncReason.FetchFailed)
+    );
   });
 
   it("does not echo text the server did not tag as a reason", () => {

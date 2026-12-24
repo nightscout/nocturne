@@ -88,7 +88,7 @@ public class ConnectorAdminControllerTests
             var statuses = new Mock<IConnectorHealthService>();
             statuses.Setup(s => s.GetConnectorStatusesAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => provider.GetRequiredService<ITenantAccessor>().TenantId == _targetTenantId
-                    ? [new ConnectorStatusDto { Id = "nightscout", Name = "nightscout", Status = ConnectionStatus.Quiet }]
+                    ? [new ConnectorStatusDto { Id = "nightscout", Name = "nightscout", Status = ConnectionStatus.Quiet, SourceEnd = ConnectorSourceEnd.MyLifeCloud }]
                     : []);
             return statuses.Object;
         });
@@ -253,10 +253,12 @@ public class ConnectorAdminControllerTests
         var payload = ok.Value.Should().BeOfType<TenantConnectorsDto>().Subject;
         payload.TenantSlug.Should().Be("erik");
         payload.Connectors.Should().HaveCount(2);
-        payload.Connectors.Single(c => c.ConnectorName == "nightscout").Status.Should().Be(ConnectionStatus.Quiet);
+        payload.Connectors.Single(c => c.ConnectorName == "nightscout").Should()
+            .Match<TenantConnectorSummary>(c => c.Status == ConnectionStatus.Quiet && c.SourceEnd == ConnectorSourceEnd.MyLifeCloud);
         var unlisted = payload.Connectors.Single(c => c.ConnectorName == "dexcom");
         unlisted.Status.Should().Be(ConnectionStatus.Disabled);
         unlisted.LastErrorReason.Should().Be(ConnectorSyncReason.Failed);
+        unlisted.SourceEnd.Should().BeNull();
     }
 
     [Fact]

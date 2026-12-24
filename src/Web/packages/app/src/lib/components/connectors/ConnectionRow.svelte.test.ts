@@ -5,6 +5,8 @@ import {
   ConnectionDirection,
   ConnectionKind,
   ConnectionStatus,
+  ConnectorSourceEnd,
+  ConnectorSyncReason,
   type Connection,
 } from "@nocturne/api-client";
 import ConnectionRow from "./ConnectionRow.svelte";
@@ -39,5 +41,22 @@ describe("ConnectionRow", () => {
     expect(statusItem).not.toBe(textColumn);
     expect(textColumn!.contains(status)).toBe(false);
     expect(statusItem!.nextElementSibling?.classList.contains("lucide-chevron-right")).toBe(true);
+  });
+
+  it("says that the source ended beside why the sync failed", async () => {
+    await render(ConnectionRow, {
+      connection: {
+        ...connection,
+        status: ConnectionStatus.Error,
+        errorReason: ConnectorSyncReason.SourceUnreachable,
+        sourceEnd: ConnectorSourceEnd.MyLifeCloud,
+      },
+      windowDays: 30,
+      onclick: () => {},
+    });
+
+    await expect
+      .element(page.getByText(/The service did not answer.*mylife Cloud ends/))
+      .toBeVisible();
   });
 });

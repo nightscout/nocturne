@@ -1,4 +1,4 @@
-import { ConnectorSyncReason } from "#lib/api/index.js";
+import { ConnectorSourceEnd, ConnectorSyncReason } from "#lib/api/index.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect } from "vitest";
@@ -67,6 +67,20 @@ describe("ManualSyncDialog", () => {
       .toBeVisible();
     expect(page.getByText("raw vendor text").elements()).toHaveLength(0);
     await expect.element(page.getByText(/\dms$/)).not.toBeInTheDocument();
+  });
+
+  it("says that the source ended beside why the sync failed", async () => {
+    await renderDialog({
+      dexcom: {
+        success: false,
+        reason: ConnectorSyncReason.SourceUnreachable,
+        sourceEnd: ConnectorSourceEnd.MyLifeCloud,
+      },
+    });
+
+    await expect
+      .element(page.getByText(/The service did not answer.*mylife Cloud ends/))
+      .toBeVisible();
   });
 
   it("reports a partial outcome with the failed connector's message", async () => {

@@ -30,6 +30,10 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
   [NotificationLabel.KeyRingUnencryptedSubtitle]:
     "The keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key are not encrypted in the database. A person with a copy of the database can read them. Set DATA_PROTECTION_KEY on the server. Then start Nocturne again.",
   [NotificationLabel.OpenConnectors]: "Open connectors",
+  [NotificationLabel.OpenConnector]: "Open the connector",
+  [NotificationLabel.MyLifeCloudEnding]: "mylife Cloud ends",
+  [NotificationLabel.MyLifeCloudEndingSubtitle]:
+    "The end date is December 31, 2026 in Australia and Canada, and soon in other countries. Open the mylife connector to copy your older history before the end. The page also tells you how to get new data through Glooko.",
   [NotificationLabel.OpenAlerts]: "Open alerts",
   [NotificationLabel.AlertUnevaluableSubtitle]:
     "This rule cannot run as set, so it sends no alerts.",

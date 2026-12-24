@@ -1,4 +1,4 @@
-import { ConnectorSyncReason } from "#lib/api/index.js";
+import { ConnectorSourceEnd, ConnectorSyncReason } from "#lib/api/index.js";
 import { ownMessage } from "#lib/utils/own-message.js";
 
 const reasonMessages: Record<ConnectorSyncReason, string> = {
@@ -141,12 +141,22 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "Google Health is connected, but Nocturne could not finish the set-up. Imports continue. Check the server log if this message stays.",
 };
 
+const sourceEndMessages: Record<ConnectorSourceEnd, string> = {
+  [ConnectorSourceEnd.MyLifeCloud]:
+    "mylife Cloud ends, so mylife syncs can fail permanently. The data that is already in Nocturne stays. To get new data from CamAPS FX, use the Glooko connector.",
+};
+
 /**
  * The sentence for a reason the server stored, or the generic failed line for none or an unknown
- * one.
+ * one. A `sourceEnd` that the server serves beside the reason adds its own sentences.
  */
-export function syncReasonText(reason: ConnectorSyncReason | string | null | undefined): string {
-  return knownSyncReasonText(reason) ?? reasonMessages[ConnectorSyncReason.Failed];
+export function syncReasonText(
+  reason: ConnectorSyncReason | string | null | undefined,
+  sourceEnd?: ConnectorSourceEnd | null
+): string {
+  const text = knownSyncReasonText(reason) ?? reasonMessages[ConnectorSyncReason.Failed];
+  const end = ownMessage(sourceEndMessages, sourceEnd);
+  return end ? `${text} ${end}` : text;
 }
 
 export function knownSyncReasonText(

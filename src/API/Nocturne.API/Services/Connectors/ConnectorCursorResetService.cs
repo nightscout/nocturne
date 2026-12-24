@@ -67,12 +67,14 @@ public record TenantConnectorNames(Guid TenantId, string TenantSlug, IReadOnlyLi
 /// <param name="LastSuccessfulSync">When the connector last completed a successful sync.</param>
 /// <param name="LastSyncAttempt">When the connector last attempted a sync.</param>
 /// <param name="LastErrorReason">Why the most recent sync failed, if it did.</param>
+/// <param name="SourceEnd">The shutdown of the source that can be behind the failure, if any.</param>
 public record TenantConnectorSummary(
     string ConnectorName,
     ConnectionStatus Status,
     DateTime? LastSuccessfulSync,
     DateTime? LastSyncAttempt,
-    ConnectorSyncReason? LastErrorReason);
+    ConnectorSyncReason? LastErrorReason,
+    ConnectorSourceEnd? SourceEnd);
 
 /// <summary>A tenant and the connectors it has configured.</summary>
 /// <param name="TenantId">The tenant id.</param>
@@ -165,16 +167,17 @@ public class ConnectorCursorResetService : IConnectorCursorResetService
             _scope, TenantReader.Of(_scope).ForTenant(target), "service:connector-admin");
         var statuses = (await scope.ServiceProvider.GetRequiredService<IConnectorHealthService>()
                 .GetConnectorStatusesAsync(ct))
-            .ToDictionary(s => s.Id, s => s.Status, StringComparer.OrdinalIgnoreCase);
+            .ToDictionary(s => s.Id, StringComparer.OrdinalIgnoreCase);
 
         var connectors = configurations
             .Select(c => new TenantConnectorSummary(
                 c.ConnectorName,
                 // A connector this build no longer has does not sync.
-                statuses.GetValueOrDefault(c.ConnectorName, ConnectionStatus.Disabled),
+                statuses.GetValueOrDefault(c.ConnectorName)?.Status ?? ConnectionStatus.Disabled,
                 c.LastSuccessfulSync,
                 c.LastSyncAttempt,
-                c.LastErrorReason))
+                c.LastErrorReason,
+                statuses.GetValueOrDefault(c.ConnectorName)?.SourceEnd))
             .ToList();
 
         return new TenantConnectorsDto(tenant.Id, tenant.Slug, connectors);

@@ -123,6 +123,7 @@ vi.mock("#lib/api/generated/services.generated.remote.js", async () => {
         availableConnectors: [
           { id: "nightscout", name: "Nightscout" },
           { id: "carelink", name: "CareLink" },
+          { id: "mylife", name: "MyLife" },
         ],
       })),
     getConnectorCapabilities: () =>
@@ -764,5 +765,40 @@ describe("ConnectorSetup", () => {
 
     await expect.element(page.getByRole("textbox").first()).toBeVisible();
     expect(page.getByTestId("sign-in-gate").elements()).toHaveLength(0);
+  });
+
+  describe("the end of mylife Cloud", () => {
+    const setup = (props: { connectorId: string; historyHref?: string }) =>
+      render(ConnectorSetup, { props: { primaryAction: "save-only", ...props } });
+
+    it("is on the mylife page, with the link to the missing history and the way on", async () => {
+      await setup({ connectorId: "mylife", historyHref: "#history" });
+
+      const notice = page.getByTestId("mylife-ending");
+      await expect.element(notice).toMatchTextContent(/December 31, 2026/);
+      await expect.element(notice).toMatchTextContent(/use the Glooko connector/);
+      await expect.element(notice).toMatchTextContent(/about 2 hours late/);
+      await expect.element(notice).toMatchTextContent(/the reservoir or the pump battery/);
+      await expect.element(notice).toMatchTextContent(/Include CGM backfill/);
+      await expect
+        .element(notice.getByRole("link", { name: "Fill in missing history" }))
+        .toHaveAttribute("href", "#history");
+    });
+
+    it("names the history without a link where the page has no such card", async () => {
+      await setup({ connectorId: "mylife" });
+
+      const notice = page.getByTestId("mylife-ending");
+      await expect.element(notice).toMatchTextContent(/"Fill in missing history"/);
+      expect(notice.getByRole("link").elements()).toHaveLength(0);
+      await expect.element(page.getByRole("textbox").first()).toBeVisible();
+    });
+
+    it("is on no other connector", async () => {
+      await setup({ connectorId: "nightscout", historyHref: "#history" });
+
+      await expect.element(page.getByRole("textbox").first()).toBeVisible();
+      expect(page.getByTestId("mylife-ending").elements()).toHaveLength(0);
+    });
   });
 });

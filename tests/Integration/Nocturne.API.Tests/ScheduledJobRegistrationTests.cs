@@ -58,6 +58,7 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
         ("relay-ending", JobEnrolment.Platform),
         ("relay-outage", JobEnrolment.Platform),
         ("release-notices", JobEnrolment.Platform),
+        ("mylife-ending-notice", JobEnrolment.Platform),
         ("repair-batch-correlation-ids", JobEnrolment.OnRequest),
         ("restore-cut-treatment-overrides", JobEnrolment.PerTenant),
         ("retire-invalid-treatments", JobEnrolment.OnRequest),

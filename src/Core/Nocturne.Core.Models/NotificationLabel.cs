@@ -54,6 +54,15 @@ public enum NotificationLabel
     [EnumMember(Value = "open_connectors"), JsonStringEnumMemberName("open_connectors")]
     OpenConnectors,
 
+    [EnumMember(Value = "open_connector"), JsonStringEnumMemberName("open_connector")]
+    OpenConnector,
+
+    [EnumMember(Value = "mylife_cloud_ending"), JsonStringEnumMemberName("mylife_cloud_ending")]
+    MyLifeCloudEnding,
+
+    [EnumMember(Value = "mylife_cloud_ending_subtitle"), JsonStringEnumMemberName("mylife_cloud_ending_subtitle")]
+    MyLifeCloudEndingSubtitle,
+
     [EnumMember(Value = "open_alerts"), JsonStringEnumMemberName("open_alerts")]
     OpenAlerts,
 

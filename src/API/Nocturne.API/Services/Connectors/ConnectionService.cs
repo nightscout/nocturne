@@ -331,7 +331,7 @@ public class ConnectionService(
             Status = status.Status,
         };
         if (connection.Status == ConnectionStatus.Error)
-            connection.ErrorReason = status.StateReason;
+            (connection.ErrorReason, connection.SourceEnd) = (status.StateReason, status.SourceEnd);
 
         ApplyRecords(connection, buckets, androidApsDevices);
         foreach (var stream in connection.Streams)

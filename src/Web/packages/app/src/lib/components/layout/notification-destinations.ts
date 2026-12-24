@@ -73,6 +73,12 @@ const DESTINATIONS: Record<
     page(resolve("reports/data-quality/rejected-uploads")),
   [NotificationDestination.TherapyProfile]: () => page(resolve("settings/profile")),
   [NotificationDestination.Connectors]: () => page(resolve("settings/connectors")),
+  [NotificationDestination.Connector]: (metadata) => {
+    const connectorId = metadataText(metadata, "connectorId");
+    return page(
+      connectorId ? resolve(`settings/connectors/${connectorId}`) : resolve("settings/connectors")
+    );
+  },
   [NotificationDestination.Alerts]: () => page(resolve("alerts")),
   [NotificationDestination.PlatformSettings]: () =>
     page(resolve("settings/admin?tab=integrations")),
