@@ -79,8 +79,12 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
             }
 
             var recordOf = new Dictionary<string, Earlier>(StringComparer.Ordinal);
-            foreach (var record in earlier)
-                TryAssign(record, new HashSet<string>(StringComparer.Ordinal));
+            // Entries to cover come first: a record that is deleted instead takes the foods linked to it along.
+            foreach (var last in (Settled[])[Settled.Covered, Settled.Gone])
+            {
+                foreach (var record in earlier.Except(recordOf.Values).ToList())
+                    TryAssign(record, last, new HashSet<string>(StringComparer.Ordinal));
+            }
 
             foreach (var (entryId, (bolus, held, isLive)) in recordOf)
             {
@@ -94,16 +98,16 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
                 places[entryId] = new Place(isLive ? (bolus.LegacyId, held.Edited) : null, !isLive);
             }
 
-            bool TryAssign(Earlier record, HashSet<string> tried)
+            bool TryAssign(Earlier record, Settled last, HashSet<string> tried)
             {
                 var fitting = entries
-                    .Where(entry => Fits(record, entry))
+                    .Where(entry => outcomes[entry.LegacyId] <= last && Fits(record, entry))
                     .OrderBy(entry => outcomes[entry.LegacyId])
                     .ThenBy(entry => entry.Boluses.TakeWhile(other => other != record.Bolus).Count())
                     .Select(entry => entry.LegacyId)
                     .ToList();
                 var given = fitting.Find(id => !recordOf.ContainsKey(id))
-                    ?? fitting.Find(id => tried.Add(id) && TryAssign(recordOf[id], tried));
+                    ?? fitting.Find(id => tried.Add(id) && TryAssign(recordOf[id], last, tried));
                 if (given is null)
                     return false;
 
@@ -114,8 +118,7 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
             bool Fits(Earlier record, MealEntry entry) =>
                 entry.Boluses.Contains(record.Bolus)
                 && (record.Held.Edited || record.Held.Carbs is null || record.Held.Carbs == entry.Carbs)
-                && (outcomes[entry.LegacyId] is Settled.Covered
-                    || (outcomes[entry.LegacyId] is not null && record is { IsLive: true, Held.Edited: false }));
+                && (outcomes[entry.LegacyId] is Settled.Covered || record is { IsLive: true, Held.Edited: false });
         }
 
         Settled? OutcomeOf(MealEntry entry) => places[entry.LegacyId] switch

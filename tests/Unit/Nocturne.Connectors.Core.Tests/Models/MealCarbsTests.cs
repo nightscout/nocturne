@@ -336,4 +336,14 @@ public class MealCarbsTests
         _live["b"] = _live["b2"] = new HeldCarbs(30, false);
         Expect("n", "b2");
     }
+
+    [Fact]
+    public void A_record_moves_on_to_let_another_cover_an_entry_before_that_one_goes_as_a_copy()
+    {
+        Entry("e1", 30, Plain, Plain2);
+        Entry("e2", 30, Plain);
+        Entry("e3", 30, Plain2);
+        _live["e3"] = _live["b"] = _live["b2"] = new HeldCarbs(30, false);
+        Expect("e3", "");
+    }
 }
