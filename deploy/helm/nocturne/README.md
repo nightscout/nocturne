@@ -70,9 +70,11 @@ databaseRoles:
   web: nocturne-web
 ```
 
+The passwords go into a connection string and a URI as they are, so use letters and digits only (Crunchy PGO: `password.type: AlphaNumeric`).
+
 The bootstrap Job creates the roles under these names, and the API and the web app connect as them. The API checks at startup that the role in its migrator connection string owns the tables. If you run `bootstrap-roles.sql` yourself, replace the names in it first.
 
-Choose the names before the first install. To change them later, stop the API and the web app, rename each role as a superuser (`ALTER ROLE nocturne_migrator RENAME TO "nocturne-migrator";`), then run `helm upgrade` with the new values. A renamed role keeps its tables and privileges. If you change only the values, the API refuses to start, because the old migrator role still owns the tables.
+Choose the names before the first install. To change them later, stop the API and the web app, rename each role as a superuser (`ALTER ROLE nocturne_migrator RENAME TO "nocturne-migrator";`), then run `helm upgrade` with the new values. A renamed role keeps its tables and privileges, but PostgreSQL clears an MD5 password on a rename: if you run without the bootstrap Job, set each password again. If you change only the values, the API refuses to start, because the old migrator role still owns the tables.
 
 ## Quickstart (external Postgres, bootstrap Job enabled)
 

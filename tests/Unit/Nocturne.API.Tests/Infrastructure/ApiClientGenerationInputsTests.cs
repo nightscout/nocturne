@@ -59,7 +59,7 @@ public class ApiClientGenerationInputsTests
     }
 
     [Theory]
-    [InlineData(ClientStep, ClientStamp, "$(TargetRefPath)", "nswag.json", "$(_NSwagVersionFile)")]
+    [InlineData(ClientStep, ClientStamp, "$(TargetRefPath)", "nswag.json", "$(_NSwagVersionFile)", "@(_CredentialListFile)")]
     [InlineData(ZodStep, ZodStamp, ClientStamp, "@(_ZodGeneratorFile)")]
     [InlineData(ConstantsStep, ConstantsStamp, ClientStamp, "@(_ApiConstantsGeneratorFile)")]
     [InlineData(RemoteStep, RemoteStamp, ClientStamp, "$(_RemoteCodegenConfigFile)", "$(_RemoteCodegenVersionFile)")]
@@ -97,6 +97,19 @@ public class ApiClientGenerationInputsTests
             .Should().Be("openapi-remote-codegen");
         package.GetProperty("devDependencies").GetProperty("openapi-remote-codegen").GetString()
             .Should().MatchRegex(@"^\d+\.\d+\.\d+$", "a range would let the version change with no change here");
+    }
+
+    [Fact]
+    public void TheClientStepReadsTheFilesWhoseValuesTheDocumentLists()
+    {
+        var files = Files(Project.Descendants("_CredentialListFile").Single(), "Include");
+
+        files.Should().Equal(
+            "Configuration/CredentialPages.cs",
+            "Configuration/CredentialPathRedactor.cs",
+            "$(IntermediateOutputPath)page-route-ids.txt");
+        files.Take(2).Should().AllSatisfy(file => File.Exists(Path.Combine(ProjectDirectory, file)).Should().BeTrue());
+        Project.Descendants("_PageRouteIdsFile").Single().Value.Should().Be(files[2]);
     }
 
     [Fact]

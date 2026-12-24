@@ -33,7 +33,6 @@ public sealed class CredentialRoutesDocumentProcessor(IActionDescriptorCollectio
                         RoutePatternFactory.Parse(action.AttributeRouteInfo!.Template!),
                         (System.Reflection.MethodInfo?)action.MethodInfo))))
                 .DistinctBy(route => route.Prefix, StringComparer.OrdinalIgnoreCase)
-                // A path below two of them holds the credentials of the longer one.
                 .OrderByDescending(route => route.PrefixLength)
                 .ThenBy(route => route.Prefix, StringComparer.Ordinal)
                 .Select(route => new Dictionary<string, object> { ["path"] = route.Prefix, ["except"] = route.Except })

@@ -338,7 +338,7 @@ public partial class CredentialPathRedactionTests
 
     [Theory]
     [InlineData("/api/v2/authorization//other/sample")]
-    [InlineData("/api/v2//authorization/request/sample/extra")]
+    [InlineData("/api/v2//authorization/request")]
     public void DoubledSlash_LeavesAPathOfNoCredentialRouteAlone(string input)
     {
         _factory.Services.GetRequiredService<CredentialPathRedactor>().TryRedact(input, out _).Should().BeFalse();
@@ -357,7 +357,27 @@ public partial class CredentialPathRedactionTests
     }
 
     [Theory]
+    [InlineData("/api/v2/authorization/request/sample/extra", "/api/v2/authorization/request/{accessToken}/extra")]
+    [InlineData("/api/v4/clockfaces/sample/no/route", "/api/v4/clockfaces/{id}/no/route")]
+    [InlineData("/wrapped-link/sample/card.png", "/wrapped-link/{token}/card.png")]
+    public void A_path_below_a_credential_is_redacted_where_no_route_answers_it(string input, string expected)
+    {
+        _factory.Services.GetRequiredService<CredentialPathRedactor>().Redact(input).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("/api/v4/clockfaces/sample", true)]
+    [InlineData("/api/v4/clockfaces/sample/no/route", false)]
+    [InlineData("/clock/bgclock", false)]
+    [InlineData("/guest/sample", false)]
+    public void Only_an_api_credential_route_keeps_a_request_from_another_host(string path, bool carries)
+    {
+        _factory.Services.GetRequiredService<CredentialPathRedactor>().CarriesCredentialRoute(path).Should().Be(carries);
+    }
+
+    [Theory]
     [InlineData("/api/v4/clockfaces/starter")]
+    [InlineData("/api/v4/member-invites/members/sample/effective-permissions")]
     [InlineData("/api/v4/clockfaces/%73tarter")]
     [InlineData("/clock/config")]
     [InlineData("/dashboard")]
@@ -377,6 +397,7 @@ public partial class CredentialPathRedactionTests
         "?returnUrl=https%3A%2F%2Fsecret-1.share.example.com%2Fclock%2Fsecret-1%3Fx%3D1",
         "?returnUrl=https%3A%2F%2F%7Btoken%7D.share.example.com%2Fclock%2F%7Bid%7D%3Fx%3D1")]
     [InlineData("?returnUrl=%2Fauth%2Flogin%3Fnext%3D%252Fguest%252Fsecret-1", "?returnUrl=%2Fauth%2Flogin%3Fnext%3D%252Fguest%252F%257Bcode%257D")]
+    [InlineData("?returnUrl=%2F%2Fsecret-1.share.example.com%2Fx", "?returnUrl=%2F%2F%7Btoken%7D.share.example.com%2Fx")]
     [InlineData("?code=secret-1&state=secret-1", "?code={code}&state={state}")]
     [InlineData("?user_code=secret-1&claim=secret-1", "?user_code={user_code}&claim={claim}")]
     [InlineData("?returnUrl=%2Fdashboard%3Fdays%3D7", null)]

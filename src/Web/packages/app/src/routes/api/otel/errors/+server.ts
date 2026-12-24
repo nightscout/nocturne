@@ -2,7 +2,7 @@ import { json } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
 import { trace, SpanStatusCode } from "@opentelemetry/api";
 import { randomUUID } from "crypto";
-import { redactShareHosts } from "#lib/server/telemetry-redaction.js";
+import { redactCapabilityText, redactShareHosts } from "#lib/server/telemetry-redaction.js";
 
 const tracer = trace.getTracer("nocturne-web-client", "1.0.0");
 
@@ -19,6 +19,13 @@ const ROUTE_ID = /^\/[\w()[\]=.\-/]*$/;
  */
 const clampField = (value: unknown): string =>
   typeof value === "string" ? value.slice(0, MAX_FIELD_LENGTH) : "";
+
+/**
+ * A reported text without the credential of any address in it: the URL of a script in a stack trace
+ * has the token of a share host in it. Redacted before the clamp, which could cut a host in two.
+ */
+const redactedField = (value: unknown): string =>
+  typeof value === "string" ? clampField(redactCapabilityText(value)) : "";
 
 /**
  * A SvelteKit route id, which names a page without any value in it, else empty. The report's own
@@ -151,13 +158,13 @@ export const POST: RequestHandler = async ({ request }) => {
   }
 
   const errorId = UUID_RE.test(body.errorId) ? body.errorId : randomUUID();
-  const message = clampField(body.message);
+  const message = redactedField(body.message);
 
   const span = tracer.startSpan("client-error", {
     attributes: {
       "error.id": errorId,
       "error.message": message,
-      "error.stack": clampField(body.stack),
+      "error.stack": redactedField(body.stack),
       "error.route": routeId(body.route),
       "http.user_agent": clampField(
         body.userAgent ?? request.headers.get("user-agent") ?? undefined

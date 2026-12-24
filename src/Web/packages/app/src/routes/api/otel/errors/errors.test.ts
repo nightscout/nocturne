@@ -284,6 +284,26 @@ describe("POST /api/otel/errors", () => {
       expect(attributes()).not.toHaveProperty("csp.document_uri");
     });
 
+    it("replaces the token of the share host in a script's address, also where the clamp cuts", async () => {
+      const script = "https://tok123.share.nocturne.run/_app/immutable/chunks/a.js:1:2";
+      const frame = `Error: x\n    at f (${script})\n`;
+      await post(
+        request(
+          JSON.stringify({
+            ...REPORT,
+            message: `Failed to fetch dynamically imported module: ${script}`,
+            stack: `${frame.padEnd(4096 - "https://tok123.sh".length, "z")}${script}`,
+          })
+        )
+      );
+
+      const sent = JSON.stringify(startSpan.mock.calls);
+      expect(sent).not.toContain("tok123");
+      expect(sent).toContain(
+        "at f (https://{token}.share.nocturne.run/_app/immutable/chunks/a.js:1:2)"
+      );
+    });
+
     it("replaces the token of another share host and keeps other origins whole", async () => {
       await post(
         cspRequest({

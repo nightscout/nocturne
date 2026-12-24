@@ -1429,6 +1429,20 @@ describe("hooks: handleError", () => {
     expect(outcome).toMatchObject({ message: "Not Found", errorId: expect.any(String) });
   });
 
+  it("logs SvelteKit's own message without the credential in its path", async () => {
+    quiet();
+    await handleError({
+      kind: "framework",
+      error: { status: 404, message: "Not found: /clock/secret-1/typo" },
+      event,
+    });
+
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringMatching(/^Error ID: /),
+      "Not found: /clock/{id}/typo"
+    );
+  });
+
   it("logs the address without the credential of a capability link", async () => {
     quiet();
     await handleError({

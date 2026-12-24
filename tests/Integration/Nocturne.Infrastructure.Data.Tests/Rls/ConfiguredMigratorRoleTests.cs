@@ -63,6 +63,18 @@ public sealed class ConfiguredMigratorRoleTests() : MigratedDatabase("configured
             .Which.Message.Should().Contain($"ALTER DEFAULT PRIVILEGES FOR ROLE \"{_role}\"");
     }
 
+    [Fact]
+    public async Task TheStartupCheckTakesTheRoleFromTheMigratorConnectionString()
+    {
+        await using var provider = TestContexts.BuildProvider(AppConnectionString);
+        var migrator = new NpgsqlConnectionStringBuilder(MigratorConnectionString) { Username = _role };
+
+        var validate = () => provider.ValidateDatabaseConfigurationAsync(migrator.ConnectionString);
+
+        (await validate.Should().ThrowAsync<InvalidOperationException>("only one table is this role's"))
+            .Which.Message.Should().Contain($"must be owned by '{_role}'").And.NotContain($"{Table} (");
+    }
+
     private Func<Task> Verify(string migratorRole) => async () =>
     {
         await using var connection = new NpgsqlConnection(AppConnectionString);

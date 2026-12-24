@@ -15,7 +15,8 @@ namespace Nocturne.API.Configuration;
 /// </summary>
 /// <remarks>
 /// Paths are matched against the routes themselves rather than the matched endpoint, because the
-/// hosting log scope and request lines capture the path before routing runs. A parameter segment
+/// hosting log scope and request lines capture the path before routing runs. A path below a
+/// credential is redacted whether or not a route answers it. A parameter segment
 /// matches any value and constraints are ignored, so a path that also fits another route, such as
 /// <c>DELETE api/v4/alert-invites/{id:guid}</c>, is redacted too. The routes are read in
 /// <see cref="Load"/>, once every endpoint is mapped.
@@ -45,18 +46,19 @@ public sealed partial class CredentialPathRedactor : IRequestPathRedactor
 
     private static readonly Uri ResolutionBase = new("http://localhost/");
 
-    private volatile IReadOnlyList<CredentialRoute> _routes = CredentialPages.Routes;
+    private volatile IReadOnlyList<CredentialRoute> _apiRoutes = [];
 
     public void Load(IEnumerable<Endpoint> endpoints)
     {
-        _routes =
+        _apiRoutes =
         [
             .. CredentialRoute.From(endpoints
-                .OfType<RouteEndpoint>()
-                .Select(endpoint => (
-                    endpoint.RoutePattern,
-                    endpoint.Metadata.GetMetadata<ControllerActionDescriptor>()?.MethodInfo))),
-            .. CredentialPages.Routes,
+                    .OfType<RouteEndpoint>()
+                    .Select(endpoint => (
+                        endpoint.RoutePattern,
+                        endpoint.Metadata.GetMetadata<ControllerActionDescriptor>()?.MethodInfo)))
+                // A path below two of them holds the credentials of the longer one.
+                .OrderByDescending(route => route.PrefixLength),
         ];
     }
 
@@ -125,7 +127,7 @@ public sealed partial class CredentialPathRedactor : IRequestPathRedactor
     /// </summary>
     public bool CarriesCredentialRoute(string pathAndQuery) =>
         !Uri.TryCreate(ResolutionBase, pathAndQuery.TrimStart('/'), out var resolved)
-        || MatchingRoute(Segments(resolved.AbsolutePath)) is not null;
+        || _apiRoutes.Any(route => route.Matches(Segments(resolved.AbsolutePath)));
 
     /// <summary>
     /// The segments a route is matched against: a doubled, leading or trailing slash adds none, as
@@ -144,25 +146,10 @@ public sealed partial class CredentialPathRedactor : IRequestPathRedactor
 
     private string? RedactRoute(string path)
     {
-        if (MatchingRoute(Segments(path)) is not { } route)
-        {
-            return null;
-        }
-
-        return route.Redact(path.Split('/'));
-    }
-
-    private CredentialRoute? MatchingRoute(string[] segments)
-    {
-        foreach (var route in _routes)
-        {
-            if (route.Matches(segments))
-            {
-                return route;
-            }
-        }
-
-        return null;
+        var segments = Segments(path);
+        return _apiRoutes.Concat(CredentialPages.Routes)
+            .FirstOrDefault(route => route.HoldsCredential(segments))
+            ?.Redact(path.Split('/'));
     }
 
     /// <summary>
@@ -227,11 +214,8 @@ public sealed partial class CredentialPathRedactor : IRequestPathRedactor
     private string? RedactAddress(string address, int depth)
     {
         var origin = Origin().Match(address).Length;
-        var redactedPath = RedactTarget(address[origin..], depth);
-        var redactedOrigin = TryRedactHost(address[..origin], out var host) ? host : null;
-        return redactedPath is null && redactedOrigin is null
-            ? null
-            : (redactedOrigin ?? address[..origin]) + (redactedPath ?? address[origin..]);
+        var redacted = RedactTarget(address[origin..], depth) is { } target ? address[..origin] + target : null;
+        return TryRedactHost(redacted ?? address, out var hostRedacted) ? hostRedacted : redacted;
     }
 
     private static string Unescape(ReadOnlySpan<char> encoded) =>

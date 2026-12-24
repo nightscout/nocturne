@@ -274,6 +274,9 @@ render --set postgresql.enabled=true --set externalDatabase.host= "${named[@]}" 
 grep -A1 -- '- name: APP_USER$' "$work/bundled.yaml" | grep -qF 'value: "nocturne-app"' \
   || fail "role names: the wait for the bootstrap does not use the app role"
 
+render --set databaseRoles=null --show-only templates/api-deployment.yaml > "$work/unset.yaml"
+grep -qF 'Username=nocturne_migrator;' "$work/unset.yaml" || fail "role names: values without databaseRoles do not use the defaults"
+
 for refused in 'app=a;Host=evil' 'app=a b' 'app=' 'web=nocturne_app' 'migrator=NOCTURNE_APP'; do
   if render --set-string "databaseRoles.$refused" >/dev/null 2>"$work/err"; then
     fail "role names: databaseRoles.$refused rendered"

@@ -374,9 +374,10 @@ public static class DatabaseInitializationExtensions
             throw new InvalidOperationException(
                 $"""
                 The PostgreSQL role '{csb.Username}' does not exist in database '{csb.Database}'.
-                Nocturne requires two separate non-privileged roles: nocturne_migrator and
-                nocturne_app. Create them by running docs/postgres/bootstrap-roles.sql
-                against your database as a superuser, then restart Nocturne.
+                Nocturne requires two separate non-privileged roles, by default nocturne_migrator
+                and nocturne_app. Create them by running docs/postgres/bootstrap-roles.sql
+                against your database as a superuser, then restart Nocturne. If your connection
+                strings name other roles, use those names in the script.
 
                 For Aspire and self-hosted docker-compose deployments this is done
                 automatically via the Postgres container's init script. For bring-your-own
@@ -875,7 +876,7 @@ public static class DatabaseInitializationExtensions
     /// </summary>
     public static async Task ValidateDatabaseConfigurationAsync(
         this IServiceProvider serviceProvider,
-        string migratorRole,
+        string migratorConnectionString,
         CancellationToken cancellationToken = default)
     {
         var contexts = serviceProvider.GetRequiredService<ContextDataSource>().Source;
@@ -891,7 +892,7 @@ public static class DatabaseInitializationExtensions
         await VerifyRlsAsync(
             context.Database.GetDbConnection(),
             ShareRlsPolicy.TenantScopedTableNames(context.Model),
-            migratorRole,
+            MigratorRole(migratorConnectionString),
             logger,
             cancellationToken);
     }

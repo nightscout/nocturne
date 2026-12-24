@@ -49,16 +49,24 @@ public sealed record CredentialRoute(string?[] Segments, string?[] CredentialNam
 
     public int PrefixLength => LastCredential + 1;
 
+    /// <summary>
+    /// Whether the path starts with the route up to its last credential, and so holds one there, whether
+    /// or not a route answers the rest of it.
+    /// </summary>
     /// <param name="segments">The path's segments, decoded, with the empty ones dropped.</param>
-    public bool Matches(string[] segments)
-    {
-        if (segments.Length != Segments.Length
-            || Except.Contains(segments[LastCredential], StringComparer.OrdinalIgnoreCase))
-        {
-            return false;
-        }
+    public bool HoldsCredential(string[] segments) =>
+        segments.Length >= PrefixLength
+        && StartsWith(segments, PrefixLength)
+        && !Except.Contains(segments[LastCredential], StringComparer.OrdinalIgnoreCase);
 
-        for (var i = 0; i < segments.Length; i++)
+    /// <summary>Whether the path is this route's, in every segment.</summary>
+    /// <param name="segments"><inheritdoc cref="HoldsCredential" path="/param[@name='segments']"/></param>
+    public bool Matches(string[] segments) =>
+        segments.Length == Segments.Length && StartsWith(segments, segments.Length);
+
+    private bool StartsWith(string[] segments, int count)
+    {
+        for (var i = 0; i < count; i++)
         {
             if (Segments[i] is { } literal && !segments[i].Equals(literal, StringComparison.OrdinalIgnoreCase))
             {
@@ -73,7 +81,7 @@ public sealed record CredentialRoute(string?[] Segments, string?[] CredentialNam
     public string Redact(string[] parts)
     {
         var index = 0;
-        for (var i = 0; i < parts.Length; i++)
+        for (var i = 0; i < parts.Length && index < PrefixLength; i++)
         {
             if (parts[i].Length == 0)
             {

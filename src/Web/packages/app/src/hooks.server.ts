@@ -42,7 +42,7 @@ import {
 import { isWrappedHost } from "#lib/wrapped-host.js";
 import { WRAPPED_HOST_ATTRIBUTE } from "#lib/wrapped-host-document.js";
 import { wrappedHostAllows } from "#lib/server/wrapped-host-gate.js";
-import { redactCapabilityUrl } from "#lib/server/telemetry-redaction.js";
+import { redactCapabilityText, redactCapabilityUrl } from "#lib/server/telemetry-redaction.js";
 
 import {
   STATIC_ASSET_PREFIXES,
@@ -577,7 +577,9 @@ export const handleError: HandleServerError = async ({ kind, error, event }) => 
   if (kind === "app" || kind === "validation") return;
 
   const errorId = randomUUID();
-  console.error(`Error ID: ${errorId}`, error);
+  // SvelteKit's own message names the path.
+  const logged = kind === "framework" ? redactCapabilityText(error.message) : error;
+  console.error(`Error ID: ${errorId}`, logged);
   const { method, url } = event.request;
   console.log(`Error occurred during request: ${method} ${redactCapabilityUrl(url) ?? url}`);
 

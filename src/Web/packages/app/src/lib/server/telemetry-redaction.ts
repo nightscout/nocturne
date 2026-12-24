@@ -169,8 +169,17 @@ function redactTarget(target: string, depth: number): string | undefined {
 function redactAddress(address: string, depth: number): string | undefined {
   const origin = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i.exec(address)?.[0] ?? "";
   const rest = address.slice(origin.length);
-  const redacted = redactShareHosts(origin) + (redactTarget(rest, depth) ?? rest);
+  const redacted = redactShareHosts(origin + (redactTarget(rest, depth) ?? rest));
   return redacted === address ? undefined : redacted;
+}
+
+/** A message or a stack trace with the credentials of every address in it replaced. */
+export function redactCapabilityText(text: string): string {
+  const redacted = text.replace(
+    /(?:https?:\/)?\/[^\s"'`<>()]+/gi,
+    (address) => redactAddress(address, 0) ?? address
+  );
+  return redactShareHosts(redacted);
 }
 
 /**

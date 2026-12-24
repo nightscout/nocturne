@@ -5,6 +5,7 @@ import {
   incomingSpanAttributes,
   redactCapabilityPath,
   redactCapabilityTarget,
+  redactCapabilityText,
   redactCapabilityUrl,
   redactShareHosts,
   capabilityRedactingInstrumentations,
@@ -295,6 +296,20 @@ describe("a public share's host", () => {
       "http.target": "/api/v4/status?x=1",
       "server.address": REDACTED,
     });
+  });
+});
+
+describe("redactCapabilityText", () => {
+  it("replaces the credentials of every address in a text and keeps the rest", () => {
+    expect(
+      redactCapabilityText(
+        "Not found: /clock/s1/typo\n at f (https://s1.share.example.com/_app/a.js:1:2), " +
+          "GET 'http://api:8080/api/v4/clockfaces/s1/data?token=s1' then src/lib/a.ts and s1.share.example.com"
+      )
+    ).toBe(
+      "Not found: /clock/{id}/typo\n at f (https://{token}.share.example.com/_app/a.js:1:2), " +
+        "GET 'http://api:8080/api/v4/clockfaces/{id}/data?token={token}' then src/lib/a.ts and {token}.share.example.com"
+    );
   });
 });
 
