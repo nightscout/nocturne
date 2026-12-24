@@ -333,6 +333,15 @@ describe("what the panel shows", () => {
     expect(panel().getByRole("img", { name: /flat/i }).elements()).toHaveLength(0);
   });
 
+  it("states a change of 0, which is not an unknown change", async () => {
+    const steady = makePerson({ slug: "amy" });
+    steady.latest = { ...steady.latest!, delta: 0 };
+    response.data = makeDetail(steady);
+    await openAt("?person=amy", [steady, bob, ...others]);
+
+    await expect.element(panel().getByTestId("bg-delta")).toMatchTextContent(/^[+]?0\s+mg\/dL$/);
+  });
+
   it("lists the reasons the person is flagged", async () => {
     const flagged = makePerson({
       slug: "amy",
@@ -376,6 +385,44 @@ describe("what the panel shows", () => {
     await expect.element(line).toMatchTextContent("1.50 U");
     await expect.element(line).not.toMatchTextContent("COB");
     await expect.element(line).not.toMatchTextContent("Reservoir");
+  });
+
+  it("omits an insulin on board of 0 that the server says is not known", async () => {
+    const unknown = makePerson({
+      slug: "amy",
+      therapy: { iob: 0, iobKnown: false, cob: 20, cobKnown: true },
+    });
+    response.data = makeDetail(unknown);
+    await openAt("?person=amy", [unknown, bob, ...others]);
+
+    const line = panel().getByTestId("person-status-line");
+    await expect.element(line).toMatchTextContent("20 g");
+    await expect.element(line).not.toMatchTextContent("IOB");
+  });
+
+  it("states how long ago the pump gave the reservoir amount", async () => {
+    const pumping = makePerson({
+      slug: "amy",
+      devices: { reservoirUnits: 120, snapshotAt: minutesAgo(200) },
+    });
+    response.data = makeDetail(pumping);
+    await openAt("?person=amy", [pumping, bob, ...others]);
+
+    await expect
+      .element(panel().getByTestId("person-status-line"))
+      .toMatchTextContent(/120 U\s*· 3h ago/);
+  });
+
+  it("states a bolus of 0 U, which is not a missing amount", async () => {
+    response.data = makeDetail(amy, {
+      entries: [{ kind: TenantPersonEntryKind.Bolus, timestamp: minutesAgo(30), units: 0 }],
+    });
+    await openAt("?person=amy");
+
+    await panel()
+      .getByRole("button", { name: /Recent entries/ })
+      .click();
+    await expect.element(panel().getByTestId("person-entries")).toMatchTextContent("0.00 U");
   });
 
   it("lists each entry with its kind, its amount with a unit and its age", async () => {
@@ -459,8 +506,11 @@ describe("what the panel shows", () => {
       .toBeVisible();
   });
 
-  it("says treatments are not accessible when the entries are null", async () => {
-    response.data = makeDetail(amy, { entries: undefined });
+  it.each([
+    ["null, as the API sends them", null as unknown as undefined],
+    ["absent", undefined],
+  ])("says treatments are not accessible when the entries are %s", async (_name, entries) => {
+    response.data = makeDetail(amy, { entries });
     await openAt("?person=amy");
 
     await expect

@@ -730,7 +730,14 @@ describe("ChannelsSection", () => {
 
       it.each([
         ["new", {}],
-        ["stored", { id: "stored", state: AlertChannelState.Active }],
+        [
+          "stored",
+          {
+            id: "stored",
+            storedDestination: "someone@example.com",
+            state: AlertChannelState.Active,
+          },
+        ],
       ])("says that a %s channel delivers nothing", async (_kind, over) => {
         const channels = $state<ChannelDef[]>([
           {
@@ -883,6 +890,21 @@ describe("ChannelsSection", () => {
           .element(page.getByTestId("channel-state"))
           .toHaveTextContent(`This channel stops on ${date}.`);
       });
+    });
+
+    it("stops saying that a webhook's secret is saved once its URL changes", async () => {
+      await showing(webhook({ hasSecret: true }));
+      const secret = page.getByLabelText("Signing secret (optional)");
+      const remove = page.getByRole("button", { name: "Remove", exact: true });
+      await expect.element(secret).toHaveAttribute("placeholder", "Saved. Type to replace");
+      await expect.element(remove).toBeVisible();
+
+      await page
+        .getByRole("textbox", { name: "Webhook URL" })
+        .fill("https://other.example.test/hook");
+
+      await expect.element(secret).toHaveAttribute("placeholder", "Shared with your receiver");
+      expect(remove.elements()).toHaveLength(0);
     });
 
     it("says nothing of the stored recipient once another member is picked", async () => {
@@ -1080,6 +1102,26 @@ describe("ChannelsSection", () => {
       await expect
         .element(page.getByRole("menuitem", { name: /Post to a Discord channel/i }))
         .toHaveAttribute("aria-disabled", "true");
+    });
+
+    it("goes back to the strictest need when the rule changes and the server cannot say more", async () => {
+      classifyRelayChannelRequirement
+        .mockResolvedValueOnce({ requirement: "none" })
+        .mockRejectedValueOnce(new Error("offline"));
+      const line = page.getByTestId("relay-non-relay-first");
+      const { rerender } = await render(ChannelsSection, {
+        channels: [discord()],
+        severity: AlertRuleSeverity.Info,
+        condition: defaultPayload("threshold"),
+      });
+      await expect.poll(() => classifyRelayChannelRequirement.mock.calls.length).toBe(1);
+      await expect.element(line).not.toBeInTheDocument();
+
+      await rerender({ severity: AlertRuleSeverity.Critical });
+
+      await expect.element(line).toBeVisible();
+      await expect.poll(() => classifyRelayChannelRequirement.mock.calls.length).toBe(2);
+      await expect.element(line).toBeVisible();
     });
 
     it("uses the requirement it is given without asking the server", async () => {

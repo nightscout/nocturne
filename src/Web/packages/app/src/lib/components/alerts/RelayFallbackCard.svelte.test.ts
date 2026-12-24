@@ -5,6 +5,9 @@ import { ChannelType } from "@nocturne/api-client";
 import type { RelayFallbackChannelsResponse } from "@nocturne/api-client";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
+const ALEX = "0199a1b2-0000-7000-8000-00000000000a";
+const SAM = "0199a1b2-0000-7000-8000-00000000000b";
+
 let fallback: RelayFallbackChannelsResponse;
 const saved = vi.fn();
 
@@ -15,11 +18,15 @@ vi.mock("#lib/api/generated/tenantAlertSettings.generated.remote.js", () => ({
 
 vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
   getInAppRecipients: () =>
-    remoteQuery(() => [{ subjectId: "0199a1b2-0000-7000-8000-00000000000a", name: "Alex" }]),
+    remoteQuery(() => [
+      { subjectId: ALEX, name: "Alex" },
+      { subjectId: SAM, name: "Sam" },
+    ]),
 }));
 
 vi.mock("svelte-sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
+import { toast } from "svelte-sonner";
 import RelayFallbackCard from "./RelayFallbackCard.svelte";
 
 describe("RelayFallbackCard", () => {
@@ -78,5 +85,60 @@ describe("RelayFallbackCard", () => {
       .toEqual({
         channels: [{ channelType: ChannelType.Webhook, destination: "https://example.test/hook" }],
       });
+  });
+
+  it("removes the channel whose Remove button was pressed", async () => {
+    const first = { channelType: ChannelType.Webhook, destination: "https://one.example.test" };
+    const second = { channelType: ChannelType.Webhook, destination: "https://two.example.test" };
+    fallback = { ...fallback, channels: [first, second] };
+    await render(RelayFallbackCard, { canEdit: true });
+
+    await page.getByRole("button", { name: "Remove fallback channel" }).nth(1).click();
+
+    await expect.element(page.getByRole("textbox")).toHaveValue("https://one.example.test");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect.poll(() => saved.mock.calls[0]?.[0]).toEqual({ channels: [first] });
+  });
+
+  it("sets the member picked on the channel it was picked for", async () => {
+    fallback = {
+      ...fallback,
+      channels: [
+        { channelType: ChannelType.InApp, destination: ALEX },
+        { channelType: ChannelType.InApp, destination: ALEX },
+      ],
+    };
+    await render(RelayFallbackCard, { canEdit: true });
+
+    await page.getByLabelText("Recipient").nth(1).click();
+    await page.getByRole("option", { name: "Sam" }).click();
+
+    await expect.element(page.getByLabelText("Recipient").nth(1)).toHaveTextContent("Sam");
+    await expect.element(page.getByLabelText("Recipient").nth(0)).toHaveTextContent("Alex");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect
+      .poll(() => saved.mock.calls[0]?.[0])
+      .toEqual({
+        channels: [
+          { channelType: ChannelType.InApp, destination: ALEX },
+          { channelType: ChannelType.InApp, destination: SAM },
+        ],
+      });
+  });
+
+  it("says that a save failed, and keeps what was typed", async () => {
+    saved.mockRejectedValueOnce(new Error("offline"));
+    await render(RelayFallbackCard, { canEdit: true });
+    await page.getByRole("button", { name: "Webhook" }).click();
+    await page.getByRole("textbox").fill("https://example.test/hook");
+
+    await page.getByRole("button", { name: "Save" }).click();
+
+    await expect
+      .poll(() => vi.mocked(toast.error).mock.calls)
+      .toEqual([["Could not save the fallback channels. Try again."]]);
+    expect(toast.success).not.toHaveBeenCalled();
+    await expect.element(page.getByRole("textbox")).toHaveValue("https://example.test/hook");
+    await expect.element(page.getByRole("button", { name: "Save" })).toBeEnabled();
   });
 });
