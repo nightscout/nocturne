@@ -3,7 +3,11 @@ import { getRequestEvent, query, form } from "$app/server";
 import { z } from "zod";
 import { error, invalid, redirect } from "@sveltejs/kit";
 import { deviceApprove } from "#lib/api/generated/oAuths.generated.remote.js";
-import { describeSubmitError } from "#lib/forms/submit-error.js";
+import {
+  deviceAnswerRetryMessage,
+  deviceCodeRetryMessage,
+} from "#lib/components/auth/redeem-retry.svelte.js";
+import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
 import {
   appNotLoaded,
   authorizationInvalid,
@@ -35,7 +39,9 @@ export const getDeviceInfo = query(
   async ({ userCode }) => {
     try {
       return await fetchDeviceInfo(userCode);
-    } catch {
+    } catch (err) {
+      const unchecked = deviceCodeRetryMessage(err);
+      if (unchecked) throw error(errorStatus(err) ?? 503, unchecked);
       throw error(400, deviceCodeInvalid());
     }
   }
@@ -72,14 +78,18 @@ const deviceLookupSchema = z.object({
 export const lookupDeviceForm = form(deviceLookupSchema, async (data, issue) => {
   try {
     return { deviceInfo: await fetchDeviceInfo(data.user_code) };
-  } catch {
-    invalid(issue.user_code(deviceCodeInvalid()));
+  } catch (err) {
+    invalid(issue.user_code(deviceCodeRetryMessage(err) ?? deviceCodeInvalid()));
   }
 });
 
 const deviceApproveSchema = z.object({
   user_code: z.string().min(1, { error: () => deviceCodeMissing() }),
 });
+
+function describeUndecided(err: unknown): string {
+  return deviceAnswerRetryMessage(err) ?? describeSubmitError(err, deviceCodeInvalid());
+}
 
 /** Form handler to approve a device authorization request */
 export const approveDeviceForm = form(deviceApproveSchema, async (data, issue) => {
@@ -88,7 +98,7 @@ export const approveDeviceForm = form(deviceApproveSchema, async (data, issue) =
     return { success: true };
   } catch (err) {
     console.error("Error approving device:", err);
-    invalid(issue.user_code(describeSubmitError(err, deviceCodeInvalid())));
+    invalid(issue.user_code(describeUndecided(err)));
   }
 });
 
@@ -99,7 +109,7 @@ export const denyDeviceForm = form(deviceApproveSchema, async (data, issue) => {
     return { denied: true };
   } catch (err) {
     console.error("Error denying device:", err);
-    invalid(issue.user_code(describeSubmitError(err, deviceCodeInvalid())));
+    invalid(issue.user_code(describeUndecided(err)));
   }
 });
 

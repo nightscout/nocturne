@@ -51,6 +51,25 @@ public class CareLinkAuthTokenProviderTests
     }
 
     /// <summary>
+    /// CareLink replaces a refresh token on each use. The pasted one stays in the settings and is spent, so the
+    /// stored replacement is the one to send.
+    /// </summary>
+    [Fact]
+    public async Task AcquireToken_SendsTheRotatedRefreshToken_NotThePastedOneItReplaced()
+    {
+        var handler = new CareLinkFakeHandler();
+        var provider = CreateProvider(handler);
+        provider.InitializeFromSecrets("rotated", CareLinkFakeHandler.ClientId, CareLinkFakeHandler.TokenUrl, audience: null);
+
+        await provider.GetValidTokenAsync(
+            new CareLinkConnectorConfiguration { Username = "user@example.com", Server = "EU", RefreshToken = "pasted" },
+            CancellationToken.None);
+
+        handler.Requests.Should().ContainSingle(r => r.Url == CareLinkFakeHandler.TokenUrl)
+            .Which.Body.Should().Contain("refresh_token=rotated").And.NotContain("pasted");
+    }
+
+    /// <summary>
     /// With neither a refresh token nor a password there is nothing to authenticate with, so the
     /// provider must fail without reaching for discovery.
     /// </summary>

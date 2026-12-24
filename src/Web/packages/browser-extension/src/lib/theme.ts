@@ -4,7 +4,10 @@ import {
 } from "@nocturne/app/stores/appearance-store.svelte";
 import { writeTileColours, type Display, type TileColours } from "./settings";
 
-/** Puts the person's colour theme, range palette and the system's dark mode on the page, as the app does. */
+/**
+ * Puts the person's colour theme, range palette and the system's dark mode on the page, as the app
+ * does.
+ */
 export function applyTheme(display: Display): void {
   const root = document.documentElement;
   for (const [name, className] of Object.entries(THEME_ROOT_CLASS)) {
@@ -15,8 +18,8 @@ export function applyTheme(display: Display): void {
 }
 
 /**
- * Reads the tile colours of the theme on this page (the classes `applyTheme` set) and stores
- * them for the service worker's toolbar icon. A neutral tile is the muted surface, as
+ * Reads the tile colours of the theme on this page (the classes `applyTheme` set) and stores them
+ * for the service worker's toolbar icon. A neutral tile is the muted surface, as
  * `GlucoseValueIndicator` draws it.
  */
 export async function storeTileColours(): Promise<void> {

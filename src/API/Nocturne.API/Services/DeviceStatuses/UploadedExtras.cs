@@ -20,11 +20,11 @@ namespace Nocturne.API.Services.DeviceStatuses;
 internal static class UploadedExtras
 {
     private const string OpenApsKey = ApsStoredColumns.OpenApsExtrasKey;
-    private const string PumpKey = "uploaded:pump";
+    private const string PumpKey = PumpStoredColumns.PumpExtrasKey;
     private const string UploaderStringKey = "uploaded:uploader-string";
     private const string IobName = ApsStoredColumns.IobName;
     private const string BatteryName = "battery";
-    private const string StatusName = "status";
+    private const string StatusName = PumpStoredColumns.StatusName;
     private const string SerialName = "serial";
     private const string SuspendedName = PumpStatus.SuspendedKey;
     private const string ActivityName = ApsStoredColumns.ActivityName;

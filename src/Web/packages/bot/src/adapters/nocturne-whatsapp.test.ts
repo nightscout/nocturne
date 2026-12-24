@@ -14,7 +14,12 @@ const PHONE_NUMBER_ID = "1000";
 const WA_ID = "61400000000";
 const THREAD = `whatsapp:${PHONE_NUMBER_ID}:${WA_ID}`;
 const HOUR = 60 * 60 * 1000;
-const SENT = { deliveryId: "delivery-1", tenantSlug: "acme", threadId: THREAD, sentAt: Date.now() - 60_000 };
+const SENT = {
+  deliveryId: "delivery-1",
+  tenantSlug: "acme",
+  threadId: THREAD,
+  sentAt: Date.now() - 60_000,
+};
 
 const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), child: vi.fn() };
 
@@ -52,7 +57,7 @@ async function setup() {
   const markDelivered = vi.fn().mockResolvedValue(undefined);
   const getDeliveryPayload = vi.fn().mockResolvedValue(PAYLOAD);
   const scopedApiFactory = vi.fn(
-    () => ({ alerts: { markFailed, markDelivered, getDeliveryPayload } }) as unknown as BotApiClient,
+    () => ({ alerts: { markFailed, markDelivered, getDeliveryPayload } }) as unknown as BotApiClient
   );
   const context = {
     unscopedApi: {} as BotApiClient,
@@ -62,7 +67,9 @@ async function setup() {
   };
   const post = (body: unknown, signed = true) => {
     const text = JSON.stringify(body);
-    const signature = `sha256=${createHmac("sha256", signed ? APP_SECRET : "a-guess").update(text).digest("hex")}`;
+    const signature = `sha256=${createHmac("sha256", signed ? APP_SECRET : "a-guess")
+      .update(text)
+      .digest("hex")}`;
     const request = new Request("https://nocturne.test/api/v4/webhooks/whatsapp", {
       method: "POST",
       headers: { "x-hub-signature-256": signature },
@@ -91,7 +98,11 @@ const change = (value: Record<string, unknown>) => ({
       changes: [
         {
           field: "messages",
-          value: { messaging_product: "whatsapp", metadata: { phone_number_id: PHONE_NUMBER_ID }, ...value },
+          value: {
+            messaging_product: "whatsapp",
+            metadata: { phone_number_id: PHONE_NUMBER_ID },
+            ...value,
+          },
         },
       ],
     },
@@ -101,14 +112,23 @@ const change = (value: Record<string, unknown>) => ({
 const messageFrom = (waId: string, sentAt: Date, content: Record<string, unknown>) =>
   change({
     contacts: [{ wa_id: waId, profile: { name: "Alex" } }],
-    messages: [{ from: waId, id: "wamid.in", timestamp: String(Math.floor(sentAt.getTime() / 1000)), ...content }],
+    messages: [
+      {
+        from: waId,
+        id: "wamid.in",
+        timestamp: String(Math.floor(sentAt.getTime() / 1000)),
+        ...content,
+      },
+    ],
   });
 
 const textFrom = (waId: string, sentAt: Date) =>
   messageFrom(waId, sentAt, { type: "text", text: { body: "/status" } });
 
 const status = (messageId: string, state: string) =>
-  change({ statuses: [{ id: messageId, status: state, timestamp: "1700000000", recipient_id: WA_ID }] });
+  change({
+    statuses: [{ id: messageId, status: state, timestamp: "1700000000", recipient_id: WA_ID }],
+  });
 
 const failedStatus = (messageId: string, code: number, title: string) =>
   change({
@@ -150,8 +170,17 @@ describe("NocturneWhatsAppAdapter", () => {
 
   it.each([
     ["a voice note", { type: "audio", audio: { id: "media-1", mime_type: "audio/ogg" } }],
-    ["a press of a card's button", { type: "interactive", interactive: { type: "button_reply", button_reply: { id: "ack", title: "Acknowledge" } } }],
-    ["a template's quick reply", { type: "button", button: { payload: "Acknowledge", text: "Acknowledge" } }],
+    [
+      "a press of a card's button",
+      {
+        type: "interactive",
+        interactive: { type: "button_reply", button_reply: { id: "ack", title: "Acknowledge" } },
+      },
+    ],
+    [
+      "a template's quick reply",
+      { type: "button", button: { payload: "Acknowledge", text: "Acknowledge" } },
+    ],
   ])("takes %s as a message that opens the window", async (_what, content) => {
     await bits.window.recordInbound(THREAD, Date.now() - 30 * HOUR);
 
@@ -163,7 +192,12 @@ describe("NocturneWhatsAppAdapter", () => {
   it("does not take a reaction as a message, since Meta does not open the window for one", async () => {
     await bits.window.recordInbound(THREAD, Date.now() - 30 * HOUR);
 
-    await bits.post(messageFrom(WA_ID, new Date(), { type: "reaction", reaction: { message_id: "wamid.alert", emoji: "\u{1F44D}" } }));
+    await bits.post(
+      messageFrom(WA_ID, new Date(), {
+        type: "reaction",
+        reaction: { message_id: "wamid.alert", emoji: "\u{1F44D}" },
+      })
+    );
 
     await expect(bits.window.isClosed(THREAD, Date.now())).resolves.toBe(true);
   });
@@ -178,7 +212,10 @@ describe("NocturneWhatsAppAdapter", () => {
   it("reports no failure an unsigned request claims", async () => {
     await bits.window.rememberSent("wamid.alert", SENT);
 
-    const response = await bits.post(failedStatus("wamid.alert", 131026, "Message undeliverable"), false);
+    const response = await bits.post(
+      failedStatus("wamid.alert", 131026, "Message undeliverable"),
+      false
+    );
 
     expect(response.status).toBe(401);
     expect(bits.markFailed).not.toHaveBeenCalled();
@@ -199,7 +236,8 @@ describe("NocturneWhatsAppAdapter", () => {
     const set = botState.set.bind(botState);
     vi.spyOn(botState, "set").mockImplementation(async (key, value, ttl) => {
       await set(key, value, ttl);
-      if (key.includes("early-failure")) await set("nocturne:whatsapp:alert-sent:wamid.alert", SENT, HOUR);
+      if (key.includes("early-failure"))
+        await set("nocturne:whatsapp:alert-sent:wamid.alert", SENT, HOUR);
     });
 
     await bits.post(failedStatus("wamid.alert", 131026, "Message undeliverable"));
@@ -279,7 +317,10 @@ describe("NocturneWhatsAppAdapter", () => {
     });
 
     expect(response.status).toBe(500);
-    expect(bits.markFailed).toHaveBeenLastCalledWith("delivery-2", expect.objectContaining({ platformMessageId: "wamid.second" }));
+    expect(bits.markFailed).toHaveBeenLastCalledWith(
+      "delivery-2",
+      expect.objectContaining({ platformMessageId: "wamid.second" })
+    );
   });
 
   it("keeps a window opened in the second of the send, since Meta stamps a message to the second", async () => {
@@ -331,7 +372,9 @@ describe("NocturneWhatsAppAdapter", () => {
 
   it("answers 500 when the API refuses the report for a reason that can pass, such as an auth refusal during a deploy", async () => {
     await bits.window.rememberSent("wamid.alert", SENT);
-    bits.markFailed.mockRejectedValueOnce(Object.assign(new Error("Unauthorized"), { status: 401 }));
+    bits.markFailed.mockRejectedValueOnce(
+      Object.assign(new Error("Unauthorized"), { status: 401 })
+    );
 
     const response = await bits.post(failedStatus("wamid.alert", 131047, "Re-engagement message"));
 
@@ -359,13 +402,19 @@ describe("NocturneWhatsAppAdapter", () => {
     it("is asked for again for an hour from the bot's first try, however old Meta's status is", async () => {
       vi.useFakeTimers({ toFake: ["Date"] });
       await bits.window.rememberSent("wamid.alert", SENT);
-      bits.markFailed.mockRejectedValue(Object.assign(new Error("Service Unavailable"), { status: 503 }));
+      bits.markFailed.mockRejectedValue(
+        Object.assign(new Error("Service Unavailable"), { status: 503 })
+      );
 
       const first = await bits.post(failedStatus("wamid.alert", 131047, "Re-engagement message"));
       vi.advanceTimersByTime(59 * 60 * 1000);
-      const withinTheHour = await bits.post(failedStatus("wamid.alert", 131047, "Re-engagement message"));
+      const withinTheHour = await bits.post(
+        failedStatus("wamid.alert", 131047, "Re-engagement message")
+      );
       vi.advanceTimersByTime(2 * 60 * 1000);
-      const pastTheHour = await bits.post(failedStatus("wamid.alert", 131047, "Re-engagement message"));
+      const pastTheHour = await bits.post(
+        failedStatus("wamid.alert", 131047, "Re-engagement message")
+      );
 
       expect([first.status, withinTheHour.status, pastTheHour.status]).toEqual([500, 500, 200]);
       await expect(bits.window.sentAlert("wamid.alert")).resolves.toBeNull();
@@ -373,7 +422,9 @@ describe("NocturneWhatsAppAdapter", () => {
   });
 
   it("sends a card Meta failed for the window again as the template, built from the payload the API holds", async () => {
-    const sendTemplate = vi.fn().mockResolvedValue({ id: "wamid.template", threadId: THREAD, raw: {} });
+    const sendTemplate = vi
+      .fn()
+      .mockResolvedValue({ id: "wamid.template", threadId: THREAD, raw: {} });
     bits.adapter.sendTemplate = sendTemplate as never;
     await bits.window.rememberSent("wamid.alert", { ...SENT, fallback: true });
 
@@ -383,16 +434,22 @@ describe("NocturneWhatsAppAdapter", () => {
     expect(bits.getDeliveryPayload).toHaveBeenCalledExactlyOnceWith("delivery-1");
     expect(sendTemplate).toHaveBeenCalledExactlyOnceWith(
       THREAD,
-      expect.objectContaining({ name: "nocturne_alert", language: "en" }),
+      expect.objectContaining({ name: "nocturne_alert", language: "en" })
     );
-    expect(bits.markDelivered).toHaveBeenCalledExactlyOnceWith("delivery-1", { platformMessageId: "wamid.template" });
+    expect(bits.markDelivered).toHaveBeenCalledExactlyOnceWith("delivery-1", {
+      platformMessageId: "wamid.template",
+    });
     expect(bits.markFailed).not.toHaveBeenCalled();
     await expect(bits.window.sentAlert("wamid.alert")).resolves.toBeNull();
-    await expect(bits.window.sentAlert("wamid.template")).resolves.toMatchObject({ deliveryId: "delivery-1" });
+    await expect(bits.window.sentAlert("wamid.template")).resolves.toMatchObject({
+      deliveryId: "delivery-1",
+    });
   });
 
   it("marks the alert failed with Meta's reason when Meta refuses the template as well", async () => {
-    const refused = Object.assign(new Error("Template name does not exist in the translation"), { status: 400 });
+    const refused = Object.assign(new Error("Template name does not exist in the translation"), {
+      status: 400,
+    });
     bits.adapter.sendTemplate = vi.fn().mockRejectedValue(refused) as never;
     await bits.window.rememberSent("wamid.alert", { ...SENT, fallback: true });
 
@@ -410,7 +467,9 @@ describe("NocturneWhatsAppAdapter", () => {
     const refused = new WhatsAppApiError(
       "Template name does not exist in the translation",
       400,
-      JSON.stringify({ error: { code: 132001, message: "Template name does not exist in the translation" } }),
+      JSON.stringify({
+        error: { code: 132001, message: "Template name does not exist in the translation" },
+      })
     );
     const sendTemplate = vi.fn().mockRejectedValue(refused);
     bits.adapter.sendTemplate = sendTemplate as never;
@@ -432,21 +491,27 @@ describe("NocturneWhatsAppAdapter", () => {
     ["a lost connection", new Error("fetch failed: socket hang up")],
     ["a server error of Meta's", new WhatsAppApiError("WhatsApp API error", 500, "{}")],
     ["an answer that could not be read", new WhatsAppApiError("WhatsApp API error", 200, "{}")],
-  ])("does not try the template again after %s, which can follow a sent message", async (_what, error) => {
-    const sendTemplate = vi.fn().mockRejectedValue(error);
-    bits.adapter.sendTemplate = sendTemplate as never;
-    bits.markFailed.mockRejectedValueOnce(new Error("API restarting"));
-    await bits.window.rememberSent("wamid.alert", { ...SENT, fallback: true });
+  ])(
+    "does not try the template again after %s, which can follow a sent message",
+    async (_what, error) => {
+      const sendTemplate = vi.fn().mockRejectedValue(error);
+      bits.adapter.sendTemplate = sendTemplate as never;
+      bits.markFailed.mockRejectedValueOnce(new Error("API restarting"));
+      await bits.window.rememberSent("wamid.alert", { ...SENT, fallback: true });
 
-    await bits.post(failedStatus("wamid.alert", 131047, "Re-engagement message"));
-    await bits.post(failedStatus("wamid.alert", 131047, "Re-engagement message"));
+      await bits.post(failedStatus("wamid.alert", 131047, "Re-engagement message"));
+      await bits.post(failedStatus("wamid.alert", 131047, "Re-engagement message"));
 
-    expect(sendTemplate).toHaveBeenCalledOnce();
-  });
+      expect(sendTemplate).toHaveBeenCalledOnce();
+    }
+  );
 
   it("marks the alert failed when Meta failed the template before it was remembered", async () => {
     bits.adapter.sendTemplate = vi.fn(async () => {
-      await bits.window.rememberEarlyFailure("wamid.template", { reason: "Message undeliverable", windowClosed: false });
+      await bits.window.rememberEarlyFailure("wamid.template", {
+        reason: "Message undeliverable",
+        windowClosed: false,
+      });
       return { id: "wamid.template", threadId: THREAD, raw: {} };
     }) as never;
     await bits.window.rememberSent("wamid.alert", { ...SENT, fallback: true });
@@ -461,7 +526,9 @@ describe("NocturneWhatsAppAdapter", () => {
   });
 
   it("does not send the template twice when recording it as sent fails", async () => {
-    const sendTemplate = vi.fn().mockResolvedValue({ id: "wamid.template", threadId: THREAD, raw: {} });
+    const sendTemplate = vi
+      .fn()
+      .mockResolvedValue({ id: "wamid.template", threadId: THREAD, raw: {} });
     bits.adapter.sendTemplate = sendTemplate as never;
     bits.markDelivered.mockRejectedValueOnce(new Error("API restarting"));
     await bits.window.rememberSent("wamid.alert", { ...SENT, fallback: true });
@@ -537,15 +604,22 @@ describe("NocturneWhatsAppAdapter", () => {
             id: "wamid.reply",
             timestamp: String(Math.floor(Date.now() / 1000)),
             type: "button",
-            button: { payload: templatePayload("ack_alert", "tenant:excursion"), text: "Acknowledge" },
+            button: {
+              payload: templatePayload("ack_alert", "tenant:excursion"),
+              text: "Acknowledge",
+            },
           },
         ],
-      }),
+      })
     );
 
     expect(bits.chat.processAction).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ actionId: "ack_alert", value: "tenant:excursion", threadId: THREAD }),
-      undefined,
+      expect.objectContaining({
+        actionId: "ack_alert",
+        value: "tenant:excursion",
+        threadId: THREAD,
+      }),
+      undefined
     );
   });
 
@@ -559,7 +633,7 @@ describe("NocturneWhatsAppAdapter", () => {
         vi.fn(async (_url: string, init: RequestInit) => {
           sent.push(JSON.parse(String(init.body)));
           return new Response(JSON.stringify({ messages: [{ id: "wamid.out" }] }));
-        }),
+        })
       );
     });
 
@@ -580,7 +654,9 @@ describe("NocturneWhatsAppAdapter", () => {
     });
 
     it("sends to the number the stored route holds when the user changed number", async () => {
-      await bits.chat.getState().set(`whatsapp:identity:route:${PHONE_NUMBER_ID}:${WA_ID}`, { phone: "61400000111" });
+      await bits.chat
+        .getState()
+        .set(`whatsapp:identity:route:${PHONE_NUMBER_ID}:${WA_ID}`, { phone: "61400000111" });
 
       await bits.adapter.postMessage(THREAD, "Hello");
 
@@ -589,10 +665,14 @@ describe("NocturneWhatsAppAdapter", () => {
     });
 
     it("refuses the send, rather than use the thread's number, when the stored route cannot be read", async () => {
-      await bits.chat.getState().set(`whatsapp:identity:route:${PHONE_NUMBER_ID}:${WA_ID}`, { phone: "61400000111" });
+      await bits.chat
+        .getState()
+        .set(`whatsapp:identity:route:${PHONE_NUMBER_ID}:${WA_ID}`, { phone: "61400000111" });
       vi.spyOn(bits.chat.getState(), "get").mockRejectedValue(new Error("state connection lost"));
 
-      await expect(bits.adapter.postMessage(THREAD, "Hello")).rejects.toThrow("state connection lost");
+      await expect(bits.adapter.postMessage(THREAD, "Hello")).rejects.toThrow(
+        "state connection lost"
+      );
 
       expect(sent).toEqual([]);
     });

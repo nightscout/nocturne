@@ -149,7 +149,10 @@ public enum TrackerCompletionOutcome
     AlreadyCompleted,
 }
 
-/// <param name="Completed">The completed run, when <paramref name="Outcome"/> is Completed.</param>
+/// <summary>
+/// What a completion came to; <paramref name="Completed"/> is the completed run, when <paramref name="Outcome"/> is
+/// Completed.
+/// </summary>
 public sealed record TrackerCompletion(TrackerCompletionOutcome Outcome, TrackerInstance? Completed = null);
 
 /// <summary>How a correction of a run ended. Only <see cref="Corrected"/> stores anything.</summary>
@@ -170,13 +173,17 @@ public enum TrackerCorrectionOutcome
 }
 
 /// <summary>A run's definition and notes as a person set them. Blank notes clear the stored ones.</summary>
+/// <param name="DefinitionId">The tracker the run belongs to; another one than the run has moves the run there.</param>
 /// <param name="CompletedAt">
 /// When the run they read was completed, null for a running one: an edit of the running run knows
 /// nothing of the notes its completion has since stored, and would clear them.
 /// </param>
+/// <param name="StartNotes">The notes on the start of the run.</param>
+/// <param name="CompletionNotes">The notes on its completion, which a running run cannot have.</param>
 public sealed record TrackerRunEdit(
     Guid DefinitionId, DateTime? CompletedAt, string? StartNotes, string? CompletionNotes);
 
+/// <param name="Outcome">Whether the edit was stored, and if not, why.</param>
 /// <param name="Corrected">The run as stored, when <paramref name="Outcome"/> is Corrected.</param>
 /// <param name="Invalid">Why the definition was refused, when <paramref name="Outcome"/> is CannotMove.</param>
 public sealed record TrackerCorrection(

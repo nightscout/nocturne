@@ -149,7 +149,7 @@ public class AlertDeliveryServiceTestFireTests
         else
             await service.TestFireDryRunAsync([], payload, CancellationToken.None);
 
-        broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_test_fire", payload), Times.Once);
+        broadcast.Verify(b => b.BroadcastAlertEventAsync(HubEvent.AlertTestFire, payload), Times.Once);
         broadcast.VerifyNoOtherCalls();
     }
 }

@@ -47,7 +47,7 @@ public class EngineAlarmRelayTests
     {
         var alarm = EngineAlarmRelay.Map(Payload(AlertRuleSeverity.Critical), useMmol: false, At);
 
-        alarm!.EventName.Should().Be(EngineAlarmEvents.UrgentAlarm);
+        alarm!.Event.Should().Be(HubEvent.EngineUrgentAlarm);
         alarm.Notify.Level.Should().Be(2);
         alarm.Notify.Group.Should().Be("0192a3b4-0000-7000-8000-000000000001");
         alarm.Notify.Plugin.Should().Be("signal_loss");
@@ -81,7 +81,7 @@ public class EngineAlarmRelayTests
     {
         var alarm = EngineAlarmRelay.Map(Payload(AlertRuleSeverity.Warning), useMmol: false, At);
 
-        alarm!.EventName.Should().Be(EngineAlarmEvents.Alarm);
+        alarm!.Event.Should().Be(HubEvent.EngineAlarm);
         alarm.Notify.Level.Should().Be(1);
     }
 
@@ -251,7 +251,7 @@ public class EngineAlarmRelayTests
 
         var alarm = await _tenant.Relay().HighestAlarmingAsync(CancellationToken.None);
 
-        alarm!.EventName.Should().Be(EngineAlarmEvents.UrgentAlarm);
+        alarm!.Event.Should().Be(HubEvent.EngineUrgentAlarm);
         alarm.Notify.Group.Should().Be(newest.ExcursionId.ToString());
         alarm.Notify.Title.Should().Be("Urgent low");
         alarm.Notify.Message.Should().Be("BG Now: 50 mg/dL");
@@ -278,7 +278,7 @@ public class EngineAlarmRelayTests
 
         var alarm = await _tenant.Relay().HighestAlarmingAsync(CancellationToken.None);
 
-        alarm!.EventName.Should().Be(EngineAlarmEvents.UrgentAlarm);
+        alarm!.Event.Should().Be(HubEvent.EngineUrgentAlarm);
         alarm.Notify.Group.Should().Be(unreadable.ExcursionId.ToString(), "both read as critical, so the newer one leads");
     }
 
@@ -451,7 +451,7 @@ public class EngineAlarmRelayTests
         var closing = await _tenant.SeedAsync(AlertRuleSeverity.Warning, "High");
         await _tenant.ResolveAsync(closing.ExcursionId);
         _tenant.Broadcast
-            .Setup(b => b.BroadcastEngineAlarmAsync(EngineAlarmEvents.ClearAlarm, It.IsAny<NotificationBase>()))
+            .Setup(b => b.BroadcastEngineAlarmAsync(HubEvent.EngineClearAlarm, It.IsAny<NotificationBase>()))
             .ThrowsAsync(defect);
 
         var clear = () => _tenant.Relay().ClearIfQuietAsync([closing.ExcursionId], CancellationToken.None);

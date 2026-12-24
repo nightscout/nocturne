@@ -3,7 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
-using Nocturne.Connectors.Nightscout.Configurations;
+using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Xunit;
 
 namespace Nocturne.API.Tests.Connectors;
@@ -137,24 +137,24 @@ public class TenantUrlConnectorInstallerTests
     }
 
     /// <summary>
-    /// Nightscout is the one subclass with a registration ahead of the enablement check: its
-    /// compatibility proxy stack injects the startup configuration directly rather than through
-    /// <see cref="IConnectorRegistration{TConfig}"/>, so that singleton has to be there whether or
-    /// not anyone turned the connector on.
+    /// Nightscout is the one subclass with a registration ahead of the enablement check: the
+    /// transition status endpoint takes the write-back breaker and its pauses whether or not anyone
+    /// turned the connector on.
     /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Nightscout_RegistersItsStartupConfigurationDirectly(bool enabled)
+    public void Nightscout_RegistersItsWriteBackBreaker(bool enabled)
     {
         var installer = InstallerNamed("Nightscout");
 
         var services = new ServiceCollection();
         installer.Install(services, Configuration("Nightscout", enabled));
 
-        services.Should().ContainSingle(
-            d => d.ServiceType == typeof(NightscoutConnectorConfiguration),
-            "the compatibility proxy stack resolves it directly, enabled or not");
+        using var provider = services.BuildServiceProvider();
+        var breaker = provider.GetRequiredService<NightscoutCircuitBreaker>();
+        provider.GetRequiredService<IConnectorWriteBackBreaker>().Should().BeSameAs(breaker);
+        provider.GetServices<IConnectorWriteBackPauses>().Should().ContainSingle().Which.Should().BeSameAs(breaker);
     }
 
     /// <summary>

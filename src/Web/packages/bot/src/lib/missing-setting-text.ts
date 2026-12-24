@@ -17,9 +17,13 @@ export const MISSING_SETTING_PHRASES: Record<MissingTherapySetting, string> = {
   [MissingTherapySetting.Targets]: "no target range",
 };
 
-/** What to set and where, for a recipient with full access and a profile that was entered in Nocturne. */
+/**
+ * What to set and where, for a recipient with full access and a profile that was entered in
+ * Nocturne.
+ */
 export const MISSING_SETTING_HELP: Record<MissingTherapySetting, string> = {
-  [MissingTherapySetting.InsulinActionTime]: "Set a rapid-acting insulin and its action time in Devices.",
+  [MissingTherapySetting.InsulinActionTime]:
+    "Set a rapid-acting insulin and its action time in Devices.",
   [MissingTherapySetting.CarbRatio]: "Set a carb ratio in the therapy profile.",
   [MissingTherapySetting.AbsorptionRate]: "Set the carbs absorbed per hour in the patient record.",
   [MissingTherapySetting.Sensitivity]: "Set the insulin sensitivity in the therapy profile.",
@@ -27,7 +31,10 @@ export const MISSING_SETTING_HELP: Record<MissingTherapySetting, string> = {
   [MissingTherapySetting.Targets]: "Set the target range in the therapy profile.",
 };
 
-/** Devices is a guided setup page, which opens only for full access; the patient record opens for any writer. */
+/**
+ * Devices is a guided setup page, which opens only for full access; the patient record opens for
+ * any writer.
+ */
 const INSULIN_HELP_WITHOUT_FULL_ACCESS =
   "Set a rapid-acting insulin and its action time in the patient record.";
 
@@ -43,7 +50,11 @@ const PROFILE_SETTING_OBJECTS: Partial<Record<MissingTherapySetting, string>> = 
  * What to do about a setting of the therapy profile, which a person sets in Nocturne only when they
  * entered the profile there. An unknown source promises nothing about who sets it.
  */
-function profileHelp(setting: MissingTherapySetting, object: string, recipient: AlertRecipient): string {
+function profileHelp(
+  setting: MissingTherapySetting,
+  object: string,
+  recipient: AlertRecipient
+): string {
   const app = recipient.profileApp;
   switch (recipient.profileSource) {
     case TherapySource.Entered:
@@ -73,13 +84,15 @@ const isKnownSetting = (setting: string): setting is MissingTherapySetting =>
   Object.hasOwn(MISSING_SETTING_PHRASES, setting);
 
 /**
- * What a forecast-off card says: the missing setting when the payload names one this table has, else
- * the generic line. Only a recipient who can set it is told what to do, and the generic line sends
- * them to the rule only when they can change that too.
+ * What a forecast-off card says: the missing setting when the payload names one this table has,
+ * else the generic line. Only a recipient who can set it is told what to do, and the generic line
+ * sends them to the rule only when they can change that too.
  */
 export function forecastOffText(setting: string | undefined, recipient: AlertRecipient): string {
   if (setting === undefined || !isKnownSetting(setting)) {
-    return recipient.canSetTherapy ? ruleNoticeText("forecastOff", recipient) : CARD_TEXT.forecastOff;
+    return recipient.canSetTherapy
+      ? ruleNoticeText("forecastOff", recipient)
+      : CARD_TEXT.forecastOff;
   }
   const missing = `This rule uses the glucose forecast. Forecast off: ${MISSING_SETTING_PHRASES[setting]} set.`;
   return recipient.canSetTherapy ? `${missing} ${helpFor(setting, recipient)}` : missing;

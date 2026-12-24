@@ -226,7 +226,7 @@ public class AlertSnoozeServiceTests
         _repository.Verify(r => r.ExpirePendingDeliveriesAsync(
             It.Is<IReadOnlyList<Guid>>(ids => ids.SequenceEqual(new[] { seeded.InstanceId })),
             It.IsAny<CancellationToken>()), Times.Once);
-        _broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_snoozed", It.IsAny<object>()), Times.Once);
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(HubEvent.AlertSnoozed, It.IsAny<object>()), Times.Once);
     }
 
     [Fact]
@@ -367,7 +367,7 @@ public class AlertSnoozeServiceTests
             It.IsAny<AlertActor>(), Now, It.IsAny<CancellationToken>()),
             Times.Exactly(3), "each attempt decides again from a fresh read");
         _repository.Verify(r => r.ExpirePendingDeliveriesAsync(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
-        _broadcast.Verify(b => b.BroadcastAlertEventAsync(It.IsAny<string>(), It.IsAny<object>()), Times.Never);
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(It.IsAny<HubEvent>(), It.IsAny<object>()), Times.Never);
         _alarmRelay.Verify(
             r => r.ClearIfQuietAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
     }

@@ -202,6 +202,57 @@ public class StatisticsServiceHourlyDeliveryTests
         result.Hours.Should().OnlyContain(h => Math.Abs(h.Total) < 1e-9);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExtendedBolus_IsSpreadOverTheHoursItWasGivenIn(bool automatic)
+    {
+        var square = MakeBolus(4.0, Utc(2024, 1, 1, 10, 30));
+        square.BolusType = Nocturne.Core.Models.V4.BolusType.Square;
+        square.Duration = 120;
+        var dual = MakeBolus(5.0, Utc(2024, 1, 1, 18, 0));
+        dual.BolusType = Nocturne.Core.Models.V4.BolusType.Dual;
+        dual.ImmediateInsulin = 3.0;
+        dual.Duration = 120;
+        Bolus[] boluses = [square, dual];
+
+        var result = _sut.CalculateHourlyInsulinDelivery(
+            [], PumpSuspensions.None, automatic ? [] : boluses, automatic ? boluses : [], StartDate, EndDate, Mills(EndDate), TimeZoneInfo.Utc);
+
+        double Bolus(int hour) => automatic ? result.Hours[hour].AutomaticBolus : result.Hours[hour].ManualBolus;
+        Enumerable.Range(0, 24).Where(h => Bolus(h) > 0).Should().Equal(10, 11, 12, 18, 19);
+        new[] { Bolus(10), Bolus(11), Bolus(12), Bolus(18), Bolus(19) }.Should().Equal(1.0, 2.0, 1.0, 4.0, 1.0);
+        result.Hours.Where(h => h.Count > 0).Select(h => (h.Hour, h.Count)).Should().Equal((10, 1), (18, 1));
+    }
+
+    [Fact]
+    public void ExtendedBolus_ThatCrossesMidnightOrTheWindowsEnd_CountsWholeOnTheDayItStarts()
+    {
+        var square = MakeBolus(4.0, EndDate.AddHours(-1));
+        square.BolusType = Nocturne.Core.Models.V4.BolusType.Square;
+        square.Duration = 240;
+
+        var result = _sut.CalculateHourlyInsulinDelivery(
+            [], PumpSuspensions.None, [square], [], StartDate, EndDate, Mills(EndDate), TimeZoneInfo.Utc);
+
+        result.Hours.Where(h => h.ManualBolus > 0).Select(h => (h.Hour, h.ManualBolus)).Should()
+            .Equal((0, 1.0), (1, 1.0), (2, 1.0), (23, 1.0));
+        result.DaysWithData.Should().Be(1);
+        result.TotalDeliveryPeriods.DailyTotal.Should().Be(4.0);
+    }
+
+    [Fact]
+    public void ExtendedBolus_OfUnknownLength_CountsWhereItStarts()
+    {
+        var square = MakeBolus(4.0, Utc(2024, 1, 1, 10, 30));
+        square.BolusType = Nocturne.Core.Models.V4.BolusType.Square;
+
+        var result = _sut.CalculateHourlyInsulinDelivery(
+            [], PumpSuspensions.None, [square], [], StartDate, EndDate, Mills(EndDate), TimeZoneInfo.Utc);
+
+        result.Hours[10].ManualBolus.Should().Be(4.0);
+    }
+
     [Fact]
     public void PeriodBlocks_OverADeliverySpanningMidnight_SumTheHourlyAveragesIntoTheirShares()
     {

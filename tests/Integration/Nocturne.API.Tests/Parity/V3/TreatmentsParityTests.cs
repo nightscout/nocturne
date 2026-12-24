@@ -322,13 +322,33 @@ public class TreatmentsParityTests : ParityTestBase
     #region UPDATE - PUT /api/v3/treatments/{id}
 
     [Fact]
+    public async Task Create_Repeated_ReturnsSameShape()
+    {
+        foreach (var amount in new[] { 100, 101 })
+        {
+            await AssertPostParityAsync("/api/v3/treatments", new
+            {
+                eventType = "Correction Bolus",
+                insulin = amount,
+                date = TestTimeProvider.GetTestTime().ToUnixTimeMilliseconds(),
+                utcOffset = 0,
+                app = "test",
+            });
+        }
+
+        await AssertGetParityAsync("/api/v3/treatments");
+    }
+
+    [Fact]
     public async Task Update_NotFound_ReturnsSameShape()
     {
         var treatment = new
         {
             eventType = "Correction Bolus",
             insulin = 3.0,
-            created_at = TestTimeProvider.GetTestTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ")
+            date = TestTimeProvider.GetTestTime().ToUnixTimeMilliseconds(),
+            utcOffset = 0,
+            app = "test"
         };
 
         await AssertPutParityAsync("/api/v3/treatments/nonexistent123456789012", treatment);

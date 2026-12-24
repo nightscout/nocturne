@@ -15,6 +15,7 @@ public interface IConnectionService
     /// Whether the caller may remove the expiry of a device credential, as each such credential's
     /// <c>CanKeep</c> says.
     /// </param>
+    /// <param name="ct">Stops the read.</param>
     Task<ConnectionsOverview> GetConnectionsAsync(
         Guid? viewerSubjectId, bool viewerMayKeep, CancellationToken ct = default);
 

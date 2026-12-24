@@ -3,7 +3,7 @@ import { page } from "vitest/browser";
 import { describe, it, expect } from "vitest";
 import { AlertRuleSeverity, ChannelType, type AlertRuleResponse } from "@nocturne/api-client";
 import SupersedesSection from "./SupersedesSection.svelte";
-import type { ChannelDef } from "./types";
+import { toChannelDef, type ChannelDef } from "./types";
 
 const low: AlertRuleResponse = {
   id: "low",
@@ -66,6 +66,40 @@ describe("SupersedesSection", () => {
 
     await expect.element(page.getByRole("checkbox", { name: "Low" })).toBeChecked();
     expect(page.getByTestId("alert-supersedes-channels").elements()).toHaveLength(0);
+  });
+
+  describe("for a reader who was not sent the destinations", () => {
+    const webhook = (sameDestinationId: string) =>
+      toChannelDef({ channelType: ChannelType.Webhook, sameDestinationId });
+    const replaced: AlertRuleResponse = {
+      ...low,
+      channels: [{ channelType: ChannelType.Webhook, sameDestinationId: "place-a" }],
+    };
+
+    it("warns when the replaced alert uses another channel of the same type", async () => {
+      await render(SupersedesSection, {
+        supersedes: ["low"],
+        rules: [replaced],
+        channels: [webhook("place-b")],
+        severity,
+      });
+
+      await expect
+        .element(page.getByTestId("alert-supersedes-channels"))
+        .toMatchTextContent("Webhook");
+    });
+
+    it("gives no warning when both alerts use the same channel", async () => {
+      await render(SupersedesSection, {
+        supersedes: ["low"],
+        rules: [replaced],
+        channels: [webhook("place-b"), webhook("place-a")],
+        severity,
+      });
+
+      await expect.element(page.getByRole("checkbox", { name: "Low" })).toBeChecked();
+      expect(page.getByTestId("alert-supersedes-channels").elements()).toHaveLength(0);
+    });
   });
 
   it("disables an alert this alert cannot replace and says why", async () => {

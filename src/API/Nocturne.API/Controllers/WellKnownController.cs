@@ -74,12 +74,7 @@ public class WellKnownController : ControllerBase
     {
         public static readonly string[] ResponseTypes = ["code"];
 
-        public static readonly string[] GrantTypes =
-        [
-            "authorization_code",
-            "refresh_token",
-            "urn:ietf:params:oauth:grant-type:device_code",
-        ];
+        public static readonly OAuthTokenGrantType[] GrantTypes = Enum.GetValues<OAuthTokenGrantType>();
 
         /// <summary>Every client is public, so the token endpoint authenticates none.</summary>
         public static readonly string[] TokenEndpointAuthMethods = ["none"];
@@ -271,7 +266,7 @@ public class OpenIdConfiguration
     public string[] ResponseModesSupported { get; set; } = Array.Empty<string>();
 
     [JsonPropertyName("grant_types_supported")]
-    public string[] GrantTypesSupported { get; set; } = Array.Empty<string>();
+    public OAuthTokenGrantType[] GrantTypesSupported { get; set; } = [];
 
     [JsonPropertyName("subject_types_supported")]
     public string[] SubjectTypesSupported { get; set; } = Array.Empty<string>();
@@ -360,7 +355,7 @@ public class OAuthAuthorizationServerMetadata
     public string[] ResponseModesSupported { get; set; } = Array.Empty<string>();
 
     [JsonPropertyName("grant_types_supported")]
-    public string[] GrantTypesSupported { get; set; } = Array.Empty<string>();
+    public OAuthTokenGrantType[] GrantTypesSupported { get; set; } = [];
 
     [JsonPropertyName("token_endpoint_auth_methods_supported")]
     public string[] TokenEndpointAuthMethodsSupported { get; set; } = Array.Empty<string>();

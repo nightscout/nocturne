@@ -245,7 +245,7 @@ public class OAuthControllerSubjectGuardTests
             Guid.CreateVersion7(), new UpdateGrantRequest { Scopes = [Scope.GlucoseRead] });
 
         var error = result.Result.Should().BeOfType<BadRequestObjectResult>().Subject.Value.Should().BeOfType<OAuthError>().Subject;
-        error.Error.Should().Be("invalid_scope");
+        error.Error.Should().Be(OAuthErrorCode.InvalidScope);
         error.ErrorDescription.Should().Be("A scope is not valid for this grant, or the grant has none.");
         error.ErrorDescription.Should().NotContain("s3cret-fragment");
     }
@@ -264,7 +264,7 @@ public class OAuthControllerSubjectGuardTests
         var unauthorized = result.Should().BeOfType<UnauthorizedObjectResult>(
             "{0} refuses a caller it cannot resolve to a subject", endpoint).Subject;
         var error = unauthorized.Value.Should().BeOfType<OAuthError>().Subject;
-        error.Error.Should().Be("access_denied");
+        error.Error.Should().Be(OAuthErrorCode.AccessDenied);
         return error;
     }
 

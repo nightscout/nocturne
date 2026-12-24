@@ -3,7 +3,12 @@ import { Chat, toCardElement, type CardElement } from "chat";
 import { createMemoryState } from "@chat-adapter/state-memory";
 import { encodeDiscordCustomId } from "@chat-adapter/discord";
 import type { RelayDiscordSendRequest, RelayDiscordSendResult } from "@nocturne/api-client";
-import { RelayDiscordAdapter, RelayDiscordError, parseRelayInbound, type RelayInbound } from "./relay-discord.js";
+import {
+  RelayDiscordAdapter,
+  RelayDiscordError,
+  parseRelayInbound,
+  type RelayInbound,
+} from "./relay-discord.js";
 import { AlertCard } from "../cards/alert.js";
 import { withAlertAccent } from "../lib/severity.js";
 import { withAlertSend } from "../lib/alert-send.js";
@@ -11,7 +16,13 @@ import { registerAlertCommands } from "../commands/alerts.js";
 import { runWithContext, type BotRequestContext } from "../lib/request-context.js";
 import type { AlertPayload, BotApiClient } from "../types.js";
 
-const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), child: () => logger };
+const logger = {
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
+  debug: vi.fn(),
+  child: () => logger,
+};
 
 const CRITICAL_RGB = 0xe7000b;
 
@@ -28,7 +39,7 @@ const card = (): CardElement =>
         readingTimestamp: "2026-01-01T00:00:00.000Z",
         severity: "critical",
       } as unknown as AlertPayload,
-    }),
+    })
   )!;
 
 describe("RelayDiscordAdapter", () => {
@@ -58,14 +69,24 @@ describe("RelayDiscordAdapter", () => {
     const relay = adapter();
     const thread = await relay.openDM("123456789012345678");
 
-    const message = await withAlertSend(() => withAlertAccent("critical", () => relay.postMessage(thread, card())));
+    const message = await withAlertSend(() =>
+      withAlertAccent("critical", () => relay.postMessage(thread, card()))
+    );
 
     expect(thread).toBe("discord:@me:relay-user-123456789012345678");
     expect(message.id).toBe("900");
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ op: "message.create", to: { user: "123456789012345678" }, priority: "alert" });
+    expect(sent[0]).toMatchObject({
+      op: "message.create",
+      to: { user: "123456789012345678" },
+      priority: "alert",
+    });
     expect(Object.keys(sent[0]!.message)).toEqual(expect.arrayContaining(["embeds"]));
-    expect(Object.keys(sent[0]!.message).every((k) => ["content", "embeds", "components", "allowed_mentions"].includes(k))).toBe(true);
+    expect(
+      Object.keys(sent[0]!.message).every((k) =>
+        ["content", "embeds", "components", "allowed_mentions"].includes(k)
+      )
+    ).toBe(true);
     expect(sent[0]!.message.embeds[0].color).toBe(CRITICAL_RGB);
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -73,7 +94,12 @@ describe("RelayDiscordAdapter", () => {
   it("sends every other message to a channel as a command", async () => {
     await adapter().postMessage("discord:42:555", "5.4 mmol/L");
 
-    expect(sent[0]).toMatchObject({ op: "message.create", to: { channel: "555" }, priority: "command", message: { content: "5.4 mmol/L" } });
+    expect(sent[0]).toMatchObject({
+      op: "message.create",
+      to: { channel: "555" },
+      priority: "command",
+      message: { content: "5.4 mmol/L" },
+    });
   });
 
   it("edits and deletes a message by its id", async () => {
@@ -91,16 +117,26 @@ describe("RelayDiscordAdapter", () => {
   it("reports what the relay refused, and whether the relay is at fault", async () => {
     answer = () => ({ ok: false, error: "discord_unavailable", relayFault: true });
 
-    const error = await adapter().postMessage("discord:42:555", "hi").catch((e: unknown) => e);
+    const error = await adapter()
+      .postMessage("discord:42:555", "hi")
+      .catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(RelayDiscordError);
     expect(error).toMatchObject({ code: "discord_unavailable", relayFault: true });
   });
 
   it("names Discord's own refusal without calling it the relay's fault", async () => {
-    answer = () => ({ ok: false, error: "discord_refused", status: 403, code: 50007, relayFault: false });
+    answer = () => ({
+      ok: false,
+      error: "discord_refused",
+      status: 403,
+      code: 50007,
+      relayFault: false,
+    });
 
-    const error = await adapter().postMessage("discord:@me:relay-user-1", "hi").catch((e: unknown) => e);
+    const error = await adapter()
+      .postMessage("discord:@me:relay-user-1", "hi")
+      .catch((e: unknown) => e);
 
     expect(error).toMatchObject({ code: "discord_refused", relayFault: false });
     expect(String(error)).toContain("50007");
@@ -112,7 +148,10 @@ describe("RelayDiscordAdapter", () => {
 
   it("refuses the Discord webhook, which only the relay hears", async () => {
     const response = await adapter().handleWebhook(
-      new Request("https://nocturne.test/api/v4/bot/webhook/discord", { method: "POST", body: "{}" }),
+      new Request("https://nocturne.test/api/v4/bot/webhook/discord", {
+        method: "POST",
+        body: "{}",
+      })
     );
 
     expect(response.status).toBe(401);
@@ -131,7 +170,12 @@ describe("RelayDiscordAdapter", () => {
 
     async function botWith(register: (bot: Chat) => void) {
       const relay = adapter();
-      const bot = new Chat({ userName: "nocturne", adapters: { discord: relay }, state: createMemoryState(), logger });
+      const bot = new Chat({
+        userName: "nocturne",
+        adapters: { discord: relay },
+        state: createMemoryState(),
+        logger,
+      });
       register(bot);
       await bot.initialize();
       return relay;
@@ -148,31 +192,59 @@ describe("RelayDiscordAdapter", () => {
         bot.onSlashCommand("/bg", async (event) => {
           seen.push({ text: event.text, channel: event.channel.id, user: event.user.userId });
           await event.channel.post("5.4 mmol/L");
-        }),
+        })
       );
 
       relay.handleInbound(inbound({ command: { name: "bg", options: { label: "lily" } } }));
       await until(() => sent.length === 1);
 
-      expect(seen).toEqual([{ text: "lily", channel: "discord:@me:relay-user-123456789012345678", user: "123456789012345678" }]);
-      expect(sent[0]).toMatchObject({ op: "interaction.reply", interaction: "ref-1", ephemeral: false, message: { content: "5.4 mmol/L" } });
+      expect(seen).toEqual([
+        {
+          text: "lily",
+          channel: "discord:@me:relay-user-123456789012345678",
+          user: "123456789012345678",
+        },
+      ]);
+      expect(sent[0]).toMatchObject({
+        op: "interaction.reply",
+        interaction: "ref-1",
+        ephemeral: false,
+        message: { content: "5.4 mmol/L" },
+      });
     });
 
     it("answers privately with an ephemeral reply", async () => {
       const relay = await botWith((bot) =>
         bot.onSlashCommand("/status", async (event) => {
           await event.channel.postEphemeral(event.user, "Linked to Lily.", { fallbackToDM: true });
-        }),
+        })
       );
 
-      relay.handleInbound(inbound({ channel: { id: "555", guildId: "42", dm: false }, command: { name: "status", options: {} } }));
+      relay.handleInbound(
+        inbound({
+          channel: { id: "555", guildId: "42", dm: false },
+          command: { name: "status", options: {} },
+        })
+      );
       await until(() => sent.length === 1);
 
-      expect(sent[0]).toMatchObject({ op: "interaction.reply", interaction: "ref-1", ephemeral: true, message: { content: "Linked to Lily." } });
+      expect(sent[0]).toMatchObject({
+        op: "interaction.reply",
+        interaction: "ref-1",
+        ephemeral: true,
+        message: { content: "Linked to Lily." },
+      });
     });
 
     const press = () =>
-      inbound({ kind: "component", command: undefined, component: { customId: encodeDiscordCustomId("ack_alert", "excursion-1"), messageId: "900" } });
+      inbound({
+        kind: "component",
+        command: undefined,
+        component: {
+          customId: encodeDiscordCustomId("ack_alert", "excursion-1"),
+          messageId: "900",
+        },
+      });
 
     it("answers a button press with a public follow-up to its interaction, never an edit of the card", async () => {
       const actions: { value?: string; messageId: string }[] = [];
@@ -180,21 +252,28 @@ describe("RelayDiscordAdapter", () => {
         bot.onAction("ack_alert", async (event) => {
           actions.push({ value: event.value, messageId: event.messageId });
           await event.thread?.post("Acknowledged.");
-        }),
+        })
       );
 
       relay.handleInbound(press());
       await until(() => sent.length === 1);
 
       expect(actions).toEqual([{ value: "excursion-1", messageId: "900" }]);
-      expect(sent[0]).toMatchObject({ op: "interaction.reply", interaction: "ref-1", ephemeral: false, message: { content: "Acknowledged." } });
+      expect(sent[0]).toMatchObject({
+        op: "interaction.reply",
+        interaction: "ref-1",
+        ephemeral: false,
+        message: { content: "Acknowledged." },
+      });
       expect(sent.some((s) => s.op === "message.edit")).toBe(false);
     });
 
     it("answers a press from a person with no link privately, never with a public reply", async () => {
       const relay = await botWith(registerAlertCommands);
       const context: BotRequestContext = {
-        unscopedApi: { directory: { resolve: vi.fn().mockResolvedValue([]) } } as unknown as BotApiClient,
+        unscopedApi: {
+          directory: { resolve: vi.fn().mockResolvedValue([]) },
+        } as unknown as BotApiClient,
         scopedApiFactory: vi.fn(),
         resolvedTenantSlug: null,
         resolvedLink: null,
@@ -205,7 +284,11 @@ describe("RelayDiscordAdapter", () => {
       await new Promise((r) => setTimeout(r, 50));
 
       expect(sent).toHaveLength(1);
-      expect(sent[0]).toMatchObject({ op: "interaction.reply", interaction: "ref-1", ephemeral: true });
+      expect(sent[0]).toMatchObject({
+        op: "interaction.reply",
+        interaction: "ref-1",
+        ephemeral: true,
+      });
       expect(sent[0]!.message.content).toContain("/connect");
       expect(context.scopedApiFactory).not.toHaveBeenCalled();
     });
@@ -237,7 +320,11 @@ describe("parseRelayInbound", () => {
   it("reads a button press", () => {
     const { command: _command, ...rest } = frame;
     expect(
-      parseRelayInbound({ ...rest, kind: "component", component: { custom_id: "ack_alert:1", message_id: "900" } })?.component,
+      parseRelayInbound({
+        ...rest,
+        kind: "component",
+        component: { custom_id: "ack_alert:1", message_id: "900" },
+      })?.component
     ).toEqual({ customId: "ack_alert:1", messageId: "900" });
   });
 

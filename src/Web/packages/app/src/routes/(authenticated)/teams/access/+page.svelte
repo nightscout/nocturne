@@ -22,6 +22,8 @@
   import { goToTenant } from "#lib/utils/tenant-host.js";
   import { teamAccessProblemMessages } from "#lib/teams/problem-messages.svelte.js";
   import TeamsUnavailable from "#lib/components/teams/TeamsUnavailable.svelte";
+  import { linkRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
+  import RetryLinkButton from "#lib/components/auth/RetryLinkButton.svelte";
   import AccessApprovalForm from "#lib/components/teams/AccessApprovalForm.svelte";
   import type { ApproveTeamAccessRequest } from "@nocturne/api-client";
 
@@ -34,10 +36,13 @@
 
   const notValid = () => "This link is not valid. Ask the manager who sent it for a new link.";
 
+  const retryReason = $derived(linkRetryMessage(linkQuery?.error));
+
   const unusableReason = $derived.by(() => {
     if (!token) return "This link has no access token. Check the link that you were given.";
     const err = linkQuery?.error;
     if (!err) return null;
+    if (retryReason) return retryReason;
     if (errorStatus(err) === 404) return notValid();
     if (errorStatus(err) === 403 && !isSignInRequired(err))
       return "Your sign-in cannot give a team access.";
@@ -199,15 +204,22 @@
         </Card.Content>
       </div>
     {:else if unusableReason}
-      <Card.Header class="space-y-1 text-center">
+      <Card.Header class="space-y-1 text-center" aria-live="polite">
         <div
           class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10"
         >
           <AlertTriangle class="h-6 w-6 text-destructive" />
         </div>
-        <Card.Title class="text-2xl font-bold">Link unavailable</Card.Title>
+        <Card.Title class="text-2xl font-bold">
+          {retryReason ? "Could not open the link" : "Link unavailable"}
+        </Card.Title>
         <Card.Description>{unusableReason}</Card.Description>
       </Card.Header>
+      {#if retryReason}
+        <Card.Content>
+          <RetryLinkButton query={linkQuery} class="w-full" size="lg" />
+        </Card.Content>
+      {/if}
     {:else}
       <Card.Header class="space-y-1 text-center">
         <div

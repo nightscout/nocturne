@@ -1,45 +1,42 @@
-import {
-  NotificationActionId,
-  type InAppNotificationDto,
-  type NotificationsClient,
+import type {
+  InAppNotificationDto,
+  NotificationActionDto,
+  NotificationsClient,
 } from "@nocturne/api-client";
-import { notificationDestination } from "@nocturne/app/components/layout/notification-destinations.ts";
+import { notificationActionPlan } from "@nocturne/app/components/layout/notification-destinations.ts";
 import { resolve } from "./sveltekit/app-paths";
 
 /**
- * Runs an in-app notification's action the way the app does (`notificationDestination`) and
- * answers with the page of the linked server to open, if any. The app's dialogs live on its
- * notifications page, so an action that opens one there opens that page here. The server serves
- * only the actions this credential can run, so any other action runs on the server.
+ * Runs an in-app notification's action the way the app does (`notificationActionPlan`) and opens
+ * its page, if any. The app's dialogs live on its notifications page, so an action that opens one
+ * there opens that page here.
  *
- * `rendersLinks` is true where `NotificationItem` draws the action, whose link button has
- * already opened the page of a `link` action.
+ * The page is opened after the request: a new tab closes the popup, which would drop a request
+ * still waiting for its token. It opens as well when marking the notification read or archived
+ * fails.
  */
 export async function runNotificationAction(
-  api: { notifications: Pick<NotificationsClient, "dismissNotification" | "executeAction" | "markAsRead"> },
+  api: {
+    notifications: Pick<
+      NotificationsClient,
+      "dismissNotification" | "executeAction" | "markAsRead"
+    >;
+  },
   notification: InAppNotificationDto,
-  actionId: string,
-  { rendersLinks = false }: { rendersLinks?: boolean } = {},
-): Promise<string | null> {
+  action: NotificationActionDto
+): Promise<void> {
   const id = notification.id;
-  if (!id) return null;
+  if (!id || !action.actionId) return;
 
-  const destination = notificationDestination(notification, actionId);
-  if (!destination) {
-    // An external notice's link button, which the item draws whatever the server serves, has opened
-    // its page; what is left is the archive, which needs no scope.
-    if (actionId === NotificationActionId.Navigate) {
-      await api.notifications.dismissNotification(id);
-      return null;
-    }
-    await api.notifications.executeAction(id, actionId);
-    return null;
+  const { opens, then } = notificationActionPlan(notification, action);
+  const page = opens?.kind === "dialog" ? resolve("notifications") : opens?.href;
+  try {
+    if (then === "run") await api.notifications.executeAction(id, action.actionId);
+    else if (then === "archive") await api.notifications.dismissNotification(id);
+    else if (then === "read") await api.notifications.markAsRead(id);
+  } finally {
+    if (page) await openServerPage(page);
   }
-
-  const markRead = destination.kind !== "dialog" || destination.dialog === "release-notes";
-  if (markRead) await api.notifications.markAsRead(id);
-  if (destination.kind === "link" && rendersLinks) return null;
-  return destination.kind === "dialog" ? resolve("notifications") : destination.href;
 }
 
 /**
