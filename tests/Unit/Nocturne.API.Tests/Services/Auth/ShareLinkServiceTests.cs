@@ -370,9 +370,7 @@ public sealed class ShareLinkServiceTests : IDisposable
         member.DirectPermissions = [Scope.GlucoseRead];
         _db.TenantMemberRoles.Add(new TenantMemberRoleEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantMemberId = member.Id,
-            TenantRoleId = clinician.Id,
+            Id = Guid.CreateVersion7(), TenantMemberId = member.Id, TenantRoleId = clinician.Id,
         });
         await _db.SaveChangesAsync();
         _db.ChangeTracker.Clear();

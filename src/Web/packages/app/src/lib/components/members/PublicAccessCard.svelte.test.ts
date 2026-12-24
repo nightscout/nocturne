@@ -135,9 +135,9 @@ let revealResult: ShareState = { ...enabledShare, url: PLAIN_URL, canReveal: tru
 const revealShareLink = vi.fn(async () => revealResult);
 
 /** Another tab makes a new link, of which this card has read nothing yet. */
-function replaceElsewhere() {
-  madeElsewhere = newerShare;
-  revealResult = { ...newerShare, url: NEW_URL };
+function replaceElsewhere(made: ShareState = newerShare) {
+  madeElsewhere = made;
+  revealResult = { ...made, url: NEW_URL };
 }
 
 /**
@@ -309,6 +309,53 @@ describe("PublicAccessCard", () => {
     await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(NEW_URL);
   });
 
+  it.each([
+    { when: "later", linkCreatedAt: newerShare.linkCreatedAt },
+    { when: "by a server whose clock is behind", linkCreatedAt: "2026-12-01T07:00:00.000Z" },
+  ])(
+    "says what the link it copies shares when another tab made that link $when",
+    async ({ linkCreatedAt }) => {
+      const copied = stubClipboard();
+      await render(PublicAccessCard);
+      await expect.element(browser.getByText("the last 24 hours", { exact: true })).toBeVisible();
+      replaceElsewhere({ ...enabledShare, linkCreatedAt, fullHistory: true });
+
+      await browser.getByRole("button", { name: "Copy" }).click();
+
+      await vi.waitFor(() => expect(copied).toEqual([NEW_URL]));
+      await expect.element(browser.getByText("your entire history", { exact: true })).toBeVisible();
+      await browser.getByRole("button", { name: "Show the link" }).click();
+      await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(NEW_URL);
+    }
+  );
+
+  it("copies nothing, and says so, when the link it was given was replaced meanwhile", async () => {
+    const copied = stubClipboard();
+    await render(PublicAccessCard);
+    madeElsewhere = newerShare;
+    await browser.getByRole("radio", { name: "All history" }).click();
+
+    await browser.getByRole("button", { name: "Copy" }).click();
+
+    await expect.element(browser.getByText("Could not copy the link. Try again.")).toBeVisible();
+    expect(copied).toEqual([]);
+  });
+
+  it("does not show the old link while it turns on a link that was turned off elsewhere", async () => {
+    await render(PublicAccessCard);
+    await browser.getByRole("button", { name: "Show the link" }).click();
+    await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(PLAIN_URL);
+    madeElsewhere = disabledShare;
+    await browser.getByRole("radio", { name: "All history" }).click();
+    await expect.element(browser.getByTestId("public-access-toggle")).not.toBeChecked();
+    rotateShareLink.mockImplementationOnce(() => new Promise(() => {}));
+
+    await browser.getByTestId("public-access-toggle").click();
+
+    await expect.element(browser.getByTestId("public-access-toggle")).toBeChecked();
+    expect(document.body.textContent).not.toContain(PLAIN_URL);
+  });
+
   it("takes a link off the screen once it reads that another tab replaced it", async () => {
     await render(PublicAccessCard);
     await browser.getByRole("button", { name: "Show the link" }).click();
@@ -473,7 +520,6 @@ describe("PublicAccessCard", () => {
     await expect
       .element(browser.getByTestId("public-access-url-redacted"))
       .toMatchTextContent(REDACTED_URL);
-    // The link can be replaced elsewhere while it is hidden, so showing it again asks again.
     await browser.getByTestId("public-access-reveal").click();
     await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(PLAIN_URL);
     expect(revealShareLink).toHaveBeenCalledTimes(2);

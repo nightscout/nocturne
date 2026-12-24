@@ -157,6 +157,8 @@
     pendingEnabled = on;
     try {
       if (on) {
+        held = null;
+        plainVisible = false;
         await mint({ replace: false });
         onEnabled?.();
       } else {
@@ -230,6 +232,12 @@
         return null;
       }
       hold(link);
+      const madeAt = linkTime(link);
+      // Another link than the card describes, which can share more than the card says.
+      if (!Number.isNaN(madeAt) && madeAt !== linkTime(share)) {
+        await shareQuery?.refresh().catch(() => {});
+      }
+      if (link.url && !revealedUrl) errorMessage = fallback;
       return revealedUrl;
     } catch (err) {
       confirmIdentity.askAfterRefusal(err);

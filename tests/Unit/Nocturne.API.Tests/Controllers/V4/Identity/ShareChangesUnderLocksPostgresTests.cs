@@ -491,6 +491,7 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
             s, s.Public, async () => first = await RunAsync(Act.TurnOn, firstRequest), () => RunAsync(Act.TurnOn, secondRequest));
 
         (await Tokens(s).ResolveByTokenAsync(TokenOf(LinkOf(first!)))).Should().NotBeNull();
+        (await Shares(s).GetAsync(s.Tenant, Ct)).LinkCreatedAt.Should().Be(LinkOf(first!).LinkCreatedAt);
         ShareLinkControllerTests.ShouldSayTheLinkIsOn(second);
     }
 
