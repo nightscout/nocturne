@@ -235,7 +235,7 @@ public class OAuthGrantRepositoryTests : IDisposable
         {
             await new OAuthGrantRepository(unit).RevokeAsync([target], Now, CancellationToken.None);
             await new OAuthTokenRepository(unit).RevokeRefreshTokensOfGrantsAsync([target], Now, CancellationToken.None);
-            (await tokens.DeleteExpiredAsync(_tenant, Now.AddHours(-1), CancellationToken.None)).RefreshTokens.Should().Be(1);
+            (await tokens.DeleteExpiredRefreshTokensAsync(_tenant, Now.AddHours(-1), batchSize: 10, CancellationToken.None)).Should().Be(1);
 
             await unit.CommitAsync(token => unit.Context.SaveChangesAsync(token), CancellationToken.None);
         }

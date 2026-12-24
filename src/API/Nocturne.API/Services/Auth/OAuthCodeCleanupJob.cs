@@ -24,6 +24,8 @@ public class OAuthCodeCleanupJob(ILogger<OAuthCodeCleanupJob> logger) : ISchedul
 {
     internal const string JobName = "oauth-code-cleanup";
 
+    internal const int RefreshTokenBatchSize = 10_000;
+
     internal static readonly TimeSpan Interval = TimeSpan.FromHours(1);
 
     /// <summary>
@@ -47,10 +49,21 @@ public class OAuthCodeCleanupJob(ILogger<OAuthCodeCleanupJob> logger) : ISchedul
         var tenantId = run.RequiredTenant.TenantId;
         var now = run.StartedAt.UtcDateTime;
 
-        var (deviceCodes, authorizationCodes, refreshTokens) = await run.Services.GetRequiredService<IOAuthTokenRepository>()
-            .DeleteExpiredAsync(tenantId, now - RetentionBuffer, ct);
+        var cutoff = now - RetentionBuffer;
+        var tokens = run.Services.GetRequiredService<IOAuthTokenRepository>();
+
+        var (deviceCodes, authorizationCodes) = await tokens.DeleteExpiredCodesAsync(tenantId, cutoff, ct);
         var clients = await run.Services.GetRequiredService<IOAuthClientRepository>()
             .DeleteUnreferencedAsync(tenantId, now - UnusedClientRetention, ScalarAuthProvider.ScalarSoftwareId, ct);
+
+        var refreshTokens = 0;
+        int batch;
+        do
+        {
+            batch = await tokens.DeleteExpiredRefreshTokensAsync(tenantId, cutoff, RefreshTokenBatchSize, ct);
+            refreshTokens += batch;
+        }
+        while (batch == RefreshTokenBatchSize);
 
         if (deviceCodes > 0 || authorizationCodes > 0 || refreshTokens > 0 || clients > 0)
         {

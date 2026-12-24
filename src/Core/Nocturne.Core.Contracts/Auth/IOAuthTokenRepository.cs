@@ -9,9 +9,9 @@ namespace Nocturne.Core.Contracts.Auth;
 /// token pair. First-party session tokens are on <see cref="IFirstPartyTokenRepository"/>.
 /// </summary>
 /// <remarks>
-/// Every method runs as the scope's reader on its tenant, except <see cref="DeleteExpiredAsync"/>,
-/// which pins the tenant it is given, and <see cref="RevokeRefreshTokensOfGrantsAsync"/>, which runs
-/// only on a caller's unit of work. A <c>Try</c> method is one conditional statement and
+/// Every method runs as the scope's reader on its tenant, except <see cref="DeleteExpiredCodesAsync"/>
+/// and <see cref="DeleteExpiredRefreshTokensAsync"/>, which pin the tenant they are given, and
+/// <see cref="RevokeRefreshTokensOfGrantsAsync"/>, which runs only on a caller's unit of work. A <c>Try</c> method is one conditional statement and
 /// returns whether this caller's statement changed the row; a lookup returns null for a row the
 /// reader cannot see; any other write returning <c>bool</c> says whether it found a row to change.
 /// </remarks>
@@ -123,13 +123,19 @@ public interface IOAuthTokenRepository
     Task DeleteDeviceCodeAsync(Guid id, CancellationToken ct);
 
     /// <summary>
-    /// Deletes the device codes, authorization codes and refresh tokens of <paramref name="tenantId"/>
-    /// that expired before <paramref name="cutoff"/>.
+    /// Deletes the device codes and authorization codes of <paramref name="tenantId"/> that
+    /// expired before <paramref name="cutoff"/>.
+    /// </summary>
+    Task<ExpiredCodeDeletion> DeleteExpiredCodesAsync(Guid tenantId, DateTime cutoff, CancellationToken ct);
+
+    /// <summary>
+    /// Deletes up to <paramref name="batchSize"/> refresh tokens of <paramref name="tenantId"/> that
+    /// expired before <paramref name="cutoff"/>, oldest first, in one transaction, and returns how many.
     /// </summary>
     /// <remarks>
     /// A rotated or revoked refresh token stays until it has expired too: until then, only its row tells
     /// reuse from a lost answer (<see cref="RefreshTokenStanding"/>). Its replacements expire after it, so
     /// none of them goes first.
     /// </remarks>
-    Task<ExpiredTokenDeletion> DeleteExpiredAsync(Guid tenantId, DateTime cutoff, CancellationToken ct);
+    Task<int> DeleteExpiredRefreshTokensAsync(Guid tenantId, DateTime cutoff, int batchSize, CancellationToken ct);
 }

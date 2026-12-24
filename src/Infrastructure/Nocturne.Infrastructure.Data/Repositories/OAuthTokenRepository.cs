@@ -323,7 +323,7 @@ public class OAuthTokenRepository : IOAuthTokenRepository
     /// context: the two save together, so no token is revoked under a grant that stays live, and the
     /// grants' <c>RevokedAt</c>, unsaved at this point, cannot be in the predicate. The token's own
     /// <c>RevokedAt</c> is, so a rotation that won meanwhile keeps its stamp. An expired token is left
-    /// out, since <see cref="DeleteExpiredAsync"/> may delete it before the save, which would fail the
+    /// out, since <see cref="DeleteExpiredRefreshTokensAsync"/> may delete it before the save, which would fail the
     /// revocation of the grant. Tracked rows rather
     /// than a bulk update: the callers' tests run on the EF InMemory provider, which has no
     /// <c>ExecuteUpdate</c>.
@@ -467,7 +467,7 @@ public class OAuthTokenRepository : IOAuthTokenRepository
     /// Pinned because the sweep runs from a hosted service, whose root-resolved factory reads as no
     /// tenant and under FORCE ROW LEVEL SECURITY would see none of the rows.
     /// </remarks>
-    public virtual async Task<ExpiredTokenDeletion> DeleteExpiredAsync(
+    public virtual async Task<ExpiredCodeDeletion> DeleteExpiredCodesAsync(
         Guid tenantId, DateTime cutoff, CancellationToken ct)
     {
         await using var db = await OpenForTenantAsync(tenantId, ct);
@@ -477,10 +477,46 @@ public class OAuthTokenRepository : IOAuthTokenRepository
         var authorizationCodes = await db.OAuthAuthorizationCodes
             .Where(c => c.ExpiresAt < cutoff)
             .ExecuteDeleteAsync(ct);
-        var refreshTokens = await db.OAuthRefreshTokens
-            .Where(t => t.ExpiresAt < cutoff)
-            .ExecuteDeleteAsync(ct);
-        return new ExpiredTokenDeletion(deviceCodes, authorizationCodes, refreshTokens);
+        return new ExpiredCodeDeletion(deviceCodes, authorizationCodes);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Pinned as <see cref="DeleteExpiredCodesAsync"/> is. A token another transaction holds is skipped,
+    /// and so is its successor: the delete of a successor clears <c>replaced_by_id</c> of the token it
+    /// replaced, which would wait for the held row and then leave a rotated token that reads as signed
+    /// out, not as reused. So the statement waits for no other transaction.
+    /// </remarks>
+    public virtual async Task<int> DeleteExpiredRefreshTokensAsync(
+        Guid tenantId, DateTime cutoff, int batchSize, CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
+
+        await using var db = await OpenForTenantAsync(tenantId, ct);
+        if (!db.Database.IsNpgsql())
+        {
+            return await db.OAuthRefreshTokens
+                .Where(t => t.ExpiresAt < cutoff)
+                .OrderBy(t => t.ExpiresAt).ThenBy(t => t.Id)
+                .Take(batchSize)
+                .ExecuteDeleteAsync(ct);
+        }
+
+        return await db.Database.ExecuteSqlAsync(
+            $"""
+            WITH unheld AS (
+                SELECT id FROM oauth_refresh_tokens
+                WHERE tenant_id = {tenantId} AND expires_at < {cutoff}
+                ORDER BY expires_at, id
+                LIMIT {batchSize}
+                FOR UPDATE SKIP LOCKED)
+            DELETE FROM oauth_refresh_tokens t USING unheld u
+            WHERE t.id = u.id
+              AND NOT EXISTS (SELECT 1 FROM oauth_refresh_tokens replaced
+                              WHERE replaced.replaced_by_id = t.id
+                                AND replaced.id NOT IN (SELECT id FROM unheld))
+            """,
+            ct);
     }
 
     private static IQueryable<OAuthRefreshTokenEntity> TokensWithGrant(NocturneDbContext db) =>

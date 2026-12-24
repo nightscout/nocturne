@@ -124,5 +124,5 @@ public sealed record DeviceCodeRecord(
     public bool IsDenied => DeniedAt.HasValue;
 }
 
-/// <summary>How many expired rows of each kind a sweep deleted.</summary>
-public sealed record ExpiredTokenDeletion(int DeviceCodes, int AuthorizationCodes, int RefreshTokens);
+/// <summary>How many expired codes of each kind a sweep deleted.</summary>
+public sealed record ExpiredCodeDeletion(int DeviceCodes, int AuthorizationCodes);
