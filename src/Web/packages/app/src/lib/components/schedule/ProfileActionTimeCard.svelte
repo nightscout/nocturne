@@ -136,9 +136,9 @@
     {#if editor.open}
       <ProfileSaveNote>
         {#if isSet}
-          The new value applies from now. Earlier dates keep the value they had.
+          The profile has the new value from now. Earlier dates keep the value they had.
         {:else}
-          The value applies from now. Earlier dates stay without a value.
+          The profile has the value from now. Earlier dates stay without a value.
         {/if}
         A profile switch that an app sent can keep its own insulin action time until it ends.
       </ProfileSaveNote>
