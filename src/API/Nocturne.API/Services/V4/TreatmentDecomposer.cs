@@ -3850,7 +3850,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         List<(Guid Id, V4Models.CarbIntake Sent)> byRow = [];
         foreach (var (stored, sent) in models.MealCarbsByRow)
         {
-            if (stored.Hidden || !await HoldEditedFoodLogAsync(stored.Record, sent, result, origin, ct))
+            if (stored.Hidden || !await HoldEditedFoodLogAsync(stored.Record, sent, result, treatmentOf, origin, ct))
                 byRow.Add((stored.Record.Id, sent));
         }
 
@@ -4806,17 +4806,18 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             if (!OfRejected(record, treatmentOf, result)
                 && StoredUnder(storedRows, record.LegacyId) is { } served
-                && await HoldEditedFoodLogAsync(served, record, result, origin, ct))
+                && await HoldEditedFoodLogAsync(served, record, result, treatmentOf, origin, ct))
                 carbs.Remove(record);
         }
     }
 
     /// <summary>
     /// Whether <paramref name="record"/>, sent for <paramref name="served"/>, was an edit of a served food log and is
-    /// stored as its held copy. Otherwise it is still to be written, with what it omitted of a served food log.
+    /// stored as its held copy, or rejected when another write overtook it. Otherwise it is still to be written, with what it omitted of a served food log.
     /// </summary>
     private async Task<bool> HoldEditedFoodLogAsync(
-        V4Models.CarbIntake served, V4Models.CarbIntake record, TreatmentDecomposition result, WriteOrigin origin, CancellationToken ct)
+        V4Models.CarbIntake served, V4Models.CarbIntake record, TreatmentDecomposition result,
+        Func<V4Models.IV4Record, int?> treatmentOf, WriteOrigin origin, CancellationToken ct)
     {
         static bool Echoes(double? incoming, double? projected) =>
             projected is { } grams && (incoming == grams || incoming == Math.Round(grams));
@@ -4841,8 +4842,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         if (await _foodLogHolds.HoldAsync(served, record, origin, ct) is { } held)
             result.UpdatedRecords.Add(held);
-        else
-            result.SkippedDeleted++;
+        else if (treatmentOf(record) is { } index)
+            result.Reject(index, RecreationBlockedException.ForSyncKey(nameof(V4Models.CarbIntake), served.DataSource!, served.SyncIdentifier!));
         return true;
     }
 

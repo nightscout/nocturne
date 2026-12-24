@@ -247,35 +247,32 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
             DuplicateDelete.PromoteSurvivor, origin, ct);
     }
 
-    /// <inheritdoc />
-    protected override async Task<IReadOnlySet<string>> KeysGovernedByALiveRowAsync(
-        NocturneDbContext ctx, IReadOnlyCollection<CarbIntakeEntity> entities, CancellationToken ct)
-    {
-        var forms = entities
-            .Select(e => (Entity: e, Others: FoodLogCarbs.FormsOf(e.SyncIdentifier!).Where(form => form != e.SyncIdentifier).ToList()))
-            .Where(e => e.Others.Count > 0)
-            .ToList();
-        if (forms.Count == 0)
-            return new HashSet<string>();
-
-        var wanted = forms.SelectMany(f => f.Others).Distinct().ToList();
-        var live = (await ctx.CarbIntakes.AsNoTracking()
-                .Where(e => wanted.Contains(e.SyncIdentifier!))
-                .Select(e => new { e.DataSource, e.SyncIdentifier })
-                .ToListAsync(ct))
-            .Select(e => (e.DataSource, e.SyncIdentifier!))
-            .ToHashSet();
-        return forms.Where(f => f.Others.Any(form => live.Contains((f.Entity.DataSource, form))))
-            .Select(f => f.Entity.SyncKey()!)
-            .ToHashSet(StringComparer.Ordinal);
-    }
+    /// <remarks>
+    /// A new food log is refused beside a live one in its other form, which no index would refuse
+    /// (<see cref="FoodLogForms"/>).
+    /// </remarks>
+    protected override Task<int> SaveWriteAsync(
+        NocturneDbContext ctx, CarbIntakeEntity written, DateTime? vacatedAt, List<Guid> promoted, CancellationToken ct) =>
+        ctx.Entry(written).State != EntityState.Added || !FoodLogForms.Has(written.SyncIdentifier)
+            ? base.SaveWriteAsync(ctx, written, vacatedAt, promoted, ct)
+            : ctx.ExecuteInTransactionJudgedByCommitAsync(
+                async token =>
+                {
+                    await ctx.LockFoodLogsAsync(token);
+                    var forms = FoodLogCarbs.FormsOf(written.SyncIdentifier!);
+                    if (await ctx.CarbIntakes.AnyAsync(e => e.DataSource == written.DataSource && forms.Contains(e.SyncIdentifier!), token))
+                        throw RecreationBlockedException.ForSyncKey(nameof(CarbIntake), written.DataSource!, written.SyncIdentifier!);
+                    return await base.SaveWriteAsync(ctx, written, vacatedAt, promoted, token);
+                },
+                standsWithoutCheck: _ => false,
+                ct: ct);
 
     /// <inheritdoc />
     public async Task<CarbIntake?> HoldFoodLogAsync(
         Guid servedId, CarbIntake held, WriteOrigin origin, CancellationToken ct = default)
     {
         var written = await AgainAfterAnEditAsync(() => MoveHereAsync(
-            held, onto: null, [new FoodLogRetirement(Retirement(servedId, "food_log_held"), servedId, held)], origin, ct));
+            held, onto: null, [new FoodLogRetirement(Retirement(servedId, $"food_log_held;id={servedId}"), servedId, held)], origin, ct));
         if (written.Count == 0)
             return null;
         await ReportWrittenAsync([typeof(TreatmentFood)]);
@@ -285,7 +282,19 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
     /// <summary>The retirement of a served food log's row, with what hangs on it handed to the held row.</summary>
     private sealed class FoodLogRetirement(RecordRetirement row, Guid servedId, CarbIntake held) : RecordRetirement
     {
-        public override Task<bool> LockAsync(NocturneDbContext ctx, CancellationToken ct) => row.LockAsync(ctx, ct);
+        /// <remarks>
+        /// A served row that is not live any more was deleted or already replaced, and what the caller read of it is
+        /// old. A live one says the log is not deleted, so an earlier delete of its held form no longer holds its key.
+        /// </remarks>
+        public override async Task<bool> LockAsync(NocturneDbContext ctx, CancellationToken ct)
+        {
+            await DuplicateGroupPrimaries.LockGroupsOfAsync(ctx, RecordType.CarbIntake, [servedId], ct);
+            if (!await row.LockAsync(ctx, ct) || !await ctx.CarbIntakes.AnyAsync(e => e.Id == servedId, ct))
+                return false;
+
+            await ctx.ReleaseFoodLogKeysAsync([(held.DataSource!, held.SyncIdentifier!)], ct);
+            return true;
+        }
 
         public override async Task<DateTime?> RetireAsync(NocturneDbContext ctx, CancellationToken ct)
         {

@@ -577,6 +577,28 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
         (await EntriesAsync()).Single().MatchedCarbIntakeId.Should().Be(held.Id);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_restored_served_entry_is_written_again_when_meals_count_as_carbs_again(bool edited)
+    {
+        var writer = Writer();
+        var (restored, _) = await RestoredServedEntryAsync(writer);
+        if (edited)
+        {
+            var served = (await Intakes().GetByIdAsync(restored))!;
+            var edit = FoodLogCarbHolds.CopyOf(served);
+            edit.Carbs = 50;
+            await Holds().HoldAsync(served, edit, WriteOrigin.Live, default);
+            _db.ChangeTracker.Clear();
+        }
+
+        await writer.SwitchAsync(asCarbs: false, default);
+        await writer.WriteAsync(Day[..1], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
+
+        (await IntakesAsync()).Should().ContainSingle();
+    }
+
     [Fact]
     public async Task Stopping_meals_to_the_loop_holds_a_restored_served_entry_though_a_person_deleted_the_held_copy_before()
     {

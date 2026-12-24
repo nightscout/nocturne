@@ -172,9 +172,9 @@ public interface ICarbIntakeRepository
     /// (<see cref="Nocturne.Core.Constants.FoodLogCarbs.Held"/>), in place of the served one
     /// <paramref name="servedId"/>, in one transaction: the served row is deleted as the system, and its food lines
     /// and the food entries matched to it go to the held one. A held intake a person deleted before does not refuse
-    /// it, since the served one is the log's live record.
+    /// it, since the log is live.
     /// </summary>
-    /// <returns>The held intake, or null with nothing written when the log has no live intake any more.</returns>
+    /// <returns>The held intake, or null with nothing written when the served one is not live any more: deleted, or held by another edit.</returns>
     Task<CarbIntake?> HoldFoodLogAsync(Guid servedId, CarbIntake held, WriteOrigin origin, CancellationToken ct = default);
 }
 

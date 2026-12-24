@@ -2306,7 +2306,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     }
 
     /// <summary>
-    /// <see cref="IMovableRecordRepository{T}.MoveHereAsync"/>, which only the readings' repositories declare.
+    /// <see cref="IMovableRecordRepository{T}.MoveHereAsync"/>, which only the readings' repositories declare, and a
+    /// food log's move to its held form (<see cref="ICarbIntakeRepository.HoldFoodLogAsync"/>).
     /// </summary>
     /// <remarks>
     /// Every row moved from is locked first, after the stream lock when either type is glucose
@@ -2466,8 +2467,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         }
 
         /// <remarks>
-        /// The audit context is left out, which makes the delete the system's whoever's edit moved the reading: the
-        /// write in its new table is the edit's trail.
+        /// The audit context is left out, which makes the delete the system's whoever's edit moved the record: the
+        /// write in its new place is the edit's trail.
         /// </remarks>
         public override async Task<DateTime?> RetireAsync(NocturneDbContext ctx, CancellationToken ct)
         {

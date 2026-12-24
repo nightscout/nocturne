@@ -40,7 +40,7 @@ public class FoodLogCarbsRestoreIntegrationTests(ApiIntegrationTestFixture fixtu
         (await LiveAsync()).Should().Equal((held, 45d));
     }
 
-    /// <summary>What a legacy write answers for an entry it takes out of what it serves is not pinned here.</summary>
+    /// <summary>What a v1 PUT answers for an entry it takes out of what v1 serves is not pinned here.</summary>
     [Theory]
     [InlineData("v4")]
     [InlineData("v1")]
@@ -62,6 +62,8 @@ public class FoodLogCarbsRestoreIntegrationTests(ApiIntegrationTestFixture fixtu
             using var edit = api == "v1"
                 ? await AuthenticatedClient.PutAsJsonAsync("/api/v1/treatments", served)
                 : await AuthenticatedClient.PatchAsJsonAsync($"/api/v3/treatments/{served["_id"]}", new { carbs = 50 });
+            if (api == "v3")
+                edit.StatusCode.Should().Be(HttpStatusCode.OK);
         }
 
         var live = (await LiveAsync()).Should().ContainSingle().Subject;
@@ -136,6 +138,26 @@ public class FoodLogCarbsRestoreIntegrationTests(ApiIntegrationTestFixture fixtu
         (await first).Should().Be(HttpStatusCode.OK);
         (await second).Should().Be(HttpStatusCode.Conflict);
         (await LiveAsync()).Should().Equal((_served, 40d));
+    }
+
+    /// <summary>The lock on the served row stops the first edit; the second read the row as live before it is replaced.</summary>
+    [Fact]
+    public async Task Of_two_edits_at_once_one_is_stored_and_the_other_is_refused()
+    {
+        await StoreServedAsync();
+        await using var blocker = await TenantConnectionAsync();
+        await using var transaction = await blocker.BeginTransactionAsync();
+        await blocker.QueryAsync("SELECT id FROM carb_intakes WHERE id = @served FOR UPDATE", r => r.GetGuid(0), ("served", _served));
+
+        var first = PutAsync(45);
+        await PostgresLockWaits.UntilWaitingAsync(Fixture.AppConnectionString, 1, first);
+        var second = PutAsync(50);
+        await PostgresLockWaits.UntilWaitingAsync(Fixture.AppConnectionString, 2, first, second);
+        await transaction.RollbackAsync();
+
+        HttpStatusCode[] answers = [(await first).StatusCode, (await second).StatusCode];
+        answers.Should().BeEquivalentTo([HttpStatusCode.OK, HttpStatusCode.Conflict]);
+        (await LiveAsync()).Should().ContainSingle().Which.Carbs.Should().Be(answers[0] == HttpStatusCode.OK ? 45 : 50);
     }
 
     private Task StoreServedAsync() => ExecuteAsync(
