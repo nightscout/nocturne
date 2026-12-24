@@ -48,6 +48,7 @@ public class NotificationBellTests
         [InAppNotificationType.ApiKeyRotation] = (null, false, true),
         [InAppNotificationType.ConnectorDeviceClockDeviation] = (null, false, true),
         [InAppNotificationType.ConnectorDeclaredZoneChanged] = (null, false, true),
+        [InAppNotificationType.ConnectorInsulinUnread] = (null, false, true),
     };
 
     private static readonly NotificationTemplateRegistry Templates = new NotificationTemplateRegistry().AddBuiltInTemplates();

@@ -196,6 +196,17 @@ public class ConnectorUnreadRecordsTests
     }
 
     [Fact]
+    public async Task TheNotificationsEndWithTheConfigurationOfTheConnector()
+    {
+        await SyncAsync([Dose("a")]);
+        await _store.ApplyAsync("glooko", [], ["a"]);
+
+        await Records().UpdateNotificationsAsync("Glooko");
+
+        _standing.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ADoseIsToldOnceTheTenantHasAnOwner()
     {
         _owners.Clear();

@@ -22,6 +22,12 @@ public interface IConnectorUnreadRecords
     /// <paramref name="through"/>, and the owners' notifications with it.
     /// </summary>
     Task DismissAsync(string connectorName, DateTime through, CancellationToken ct = default);
+
+    /// <summary>
+    /// Brings the owners' notifications in line with what <paramref name="connectorName"/> still has to read, which is
+    /// nothing once its configuration is deleted.
+    /// </summary>
+    Task UpdateNotificationsAsync(string connectorName, CancellationToken ct = default);
 }
 
 /// <inheritdoc cref="IConnectorUnreadRecords"/>
@@ -78,7 +84,7 @@ public sealed class ConnectorUnreadRecords(
             return;
         }
 
-        await NotifyAsync(connector, cancellationToken);
+        await UpdateNotificationsAsync(connector, cancellationToken);
     }
 
     public async Task<IReadOnlyDictionary<string, ConnectorUnreadRecordsDto>> GetNotesAsync(CancellationToken ct = default) =>
@@ -89,7 +95,7 @@ public sealed class ConnectorUnreadRecords(
     public async Task DismissAsync(string connectorName, DateTime through, CancellationToken ct = default)
     {
         if (await records.DismissAsync(connectorName, through, ct) > 0)
-            await NotifyAsync(ConnectorNames.Canonical(connectorName), ct);
+            await UpdateNotificationsAsync(connectorName, ct);
     }
 
     private static ConnectorUnreadRecordsDto NoteOf(IEnumerable<StandingUnreadRecord> connector)
@@ -110,8 +116,9 @@ public sealed class ConnectorUnreadRecords(
         };
     }
 
-    private async Task NotifyAsync(string connector, CancellationToken ct)
+    public async Task UpdateNotificationsAsync(string connectorName, CancellationToken ct = default)
     {
+        var connector = ConnectorNames.Canonical(connectorName);
         var shown = (await records.GetAsync(connector, ct)).Where(r => r.DismissedAt is null).ToList();
         var ownerIds = await owners.GetOwnerSubjectIdsAsync(tenant.TenantId, ct);
         if (ownerIds.Count == 0)

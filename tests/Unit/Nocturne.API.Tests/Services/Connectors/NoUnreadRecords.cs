@@ -12,4 +12,6 @@ internal sealed class NoUnreadRecords : IConnectorUnreadRecords
         Task.FromResult<IReadOnlyDictionary<string, ConnectorUnreadRecordsDto>>(new Dictionary<string, ConnectorUnreadRecordsDto>());
 
     public Task DismissAsync(string connectorName, DateTime through, CancellationToken ct = default) => Task.CompletedTask;
+
+    public Task UpdateNotificationsAsync(string connectorName, CancellationToken ct = default) => Task.CompletedTask;
 }

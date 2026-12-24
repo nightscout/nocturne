@@ -217,6 +217,7 @@ public class DataPassPinTests
         compression_low_suggestions: 125fc8da34725ccf
         connector_configurations: 6c72035b79ebfe6b
         connector_food_entries: bd3ae9621307ff72
+        connector_unread_records: 42e24d38ee59621c
         data_source_metadata: c3f0f973ee2f8b22
         dedup_reconcile_state: 612cca15d5bd24a2
         device_clock_observations: 13d67443d11d9486
