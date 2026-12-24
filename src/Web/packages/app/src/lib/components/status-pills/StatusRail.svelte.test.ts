@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { LegacyConsumableKind, RailItemId } from "@nocturne/api-client";
 
-const { now, store, settings } = vi.hoisted(() => {
+const { now, store, settings, pillsAt } = vi.hoisted(() => {
   const now = Date.UTC(2026, 5, 14, 9, 30, 0);
   return {
     now,
@@ -28,6 +28,8 @@ const { now, store, settings } = vi.hoisted(() => {
       readFailed: () => false,
     },
     settings: { features: { trackerPills: { enabled: true } } },
+    /** The IOB pill at a time by the store's clock; none unless a test gives one. */
+    pillsAt: { iob: (_at: number): { display: string } | null => null },
   };
 });
 
@@ -37,7 +39,13 @@ vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
 }));
 
 vi.mock("#lib/stores/status-pills.svelte.js", () => ({
-  statusPills: () => ({ cob: null, basal: null, iob: null, loop: null, cobMissingSettings: [] }),
+  statusPills: (_source: unknown, at: number) => ({
+    cob: null,
+    basal: null,
+    iob: pillsAt.iob(at),
+    loop: null,
+    cobMissingSettings: [],
+  }),
 }));
 
 vi.mock("#lib/api/ui-settings.remote.js", () => ({
@@ -109,6 +117,7 @@ describe("StatusRail", () => {
     store.trackerInstances = [];
     store.trackerDefinitions = [];
     store.legacyFallbacks = [];
+    pillsAt.iob = () => null;
     hiddenLegacyFallbacks.presentFrom({});
     localStorage.removeItem(HIDDEN_STORAGE_KEY);
   });
@@ -206,6 +215,23 @@ describe("StatusRail", () => {
     expect(railItems(DESKTOP)).not.toContain(Reservoir);
   });
 
+  it("shows a nearly empty reservoir", async () => {
+    store.currentReservoir = 3;
+    await render(CurrentBGDisplay);
+
+    await expect.element(page.getByTestId(DESKTOP).getByText("3.0 U")).toBeVisible();
+  });
+
+  it("shows an IOB only while it holds by the store's clock", async () => {
+    pillsAt.iob = (at) => (at < now ? { display: "1.50U" } : null);
+    await render(CurrentBGDisplay);
+
+    await expect
+      .element(page.getByTestId(DESKTOP).getByText("---U", { exact: true }))
+      .toBeVisible();
+    expect(page.getByText("1.50U").elements()).toHaveLength(0);
+  });
+
   it("shows the link battery after the reservoir once a voltage is reported", async () => {
     store.currentLinkBatteryVoltage = 2.93;
     await render(CurrentBGDisplay);
@@ -279,6 +305,21 @@ describe("StatusRail", () => {
 
     const mobile = page.getByTestId(MOBILE);
     await expect.element(mobile.getByRole("button", { name: /Sensor/ })).toBeVisible();
+    await expect.element(mobile.getByText("Reservoir level")).not.toBeVisible();
+  });
+
+  it("shows trackers in front on a phone while a legacy age is past its warning", async () => {
+    await page.viewport(400, 900);
+    store.legacyFallbacks = [
+      {
+        ...SITE_FALLBACK,
+        schedule: [{ urgency: "Warn", firesAt: new Date(now - 3600_000).toISOString() }],
+      },
+    ];
+    await render(CurrentBGDisplay);
+
+    const mobile = page.getByTestId(MOBILE);
+    await expect.element(mobile.getByRole("button", { name: /Infusion site/ })).toBeVisible();
     await expect.element(mobile.getByText("Reservoir level")).not.toBeVisible();
   });
 

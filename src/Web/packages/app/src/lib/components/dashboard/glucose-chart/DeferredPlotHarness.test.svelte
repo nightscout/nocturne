@@ -3,7 +3,7 @@
   // turns on `deferDrawing` alone.
   import { createTestRealtimeStore } from "#lib/test-stubs/test-realtime-store.js";
   import { transformChartData } from "@nocturne/charts/core";
-  import type { MealPeriod } from "#lib/api/index.js";
+  import type { BasalDeliveryOrigin, MealPeriod } from "#lib/api/index.js";
   import type { PredictionData } from "#lib/api/predictions.remote.js";
   import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import GlucoseChartCard from "./GlucoseChartCard.svelte";
@@ -19,7 +19,15 @@
     carbMarkers?: { time: number; carbs: number; mealPeriod?: MealPeriod }[];
     bgCheckMarkers?: { time: number; glucose: number }[];
     bolusMarkers?: { time: number; insulin: number }[];
-    basalSeries?: { timestamp: number; rate: number; scheduledRate: number }[];
+    basalSeries?: {
+      timestamp: number;
+      rate: number;
+      scheduledRate: number;
+      origin?: BasalDeliveryOrigin;
+    }[];
+    iobSeries?: { timestamp: number; value: number }[];
+    cobSeries?: { timestamp: number; value: number }[];
+    lastPumpSyncMills?: number;
     /** The person's own cuts, as the server sends them. */
     thresholds?: { veryLow: number; low: number; high: number; veryHigh: number };
     /** The readings in the window; none leaves a plot with nothing for the pointer to find. */
@@ -29,6 +37,8 @@
       direction?: string;
       outsideSensorRange?: string;
     }[];
+    /** The readings the sensor marked invalid. */
+    invalidGlucoseData?: { time: number; sgv: number }[];
     plotSnapshot?: string;
     /** Hands the test the setter for `deferDrawing`. */
     onready: (setDeferred: (deferred: boolean) => void) => void;
@@ -44,11 +54,15 @@
     bgCheckMarkers = [],
     bolusMarkers = [],
     basalSeries = [],
+    iobSeries = [],
+    cobSeries = [],
+    lastPumpSyncMills,
     thresholds,
     glucoseData = [
       { time: Date.now() - 10 * 60 * 1000, sgv: 110 },
       { time: Date.now() - 5 * 60 * 1000, sgv: 120 },
     ],
+    invalidGlucoseData = [],
     plotSnapshot,
     onready,
   }: Props = $props();
@@ -60,14 +74,18 @@
     readAt: 0,
     ...transformChartData({
       maxBasalRate: Math.max(0, ...basalSeries.map((point) => point.rate)),
-      maxIob: 0,
+      maxIob: Math.max(0, ...iobSeries.map((point) => point.value)),
       minIob: 0,
-      maxCob: 0,
+      maxCob: Math.max(0, ...cobSeries.map((point) => point.value)),
       glucoseData,
+      invalidGlucoseData,
       bolusMarkers,
       carbMarkers,
       bgCheckMarkers,
       basalSeries,
+      iobSeries,
+      cobSeries,
+      lastPumpSyncMills,
       thresholds,
     }),
   };

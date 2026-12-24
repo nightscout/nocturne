@@ -12,7 +12,7 @@ vi.mock("#lib/api/predictions.remote.js", () => ({
   getPredictionStatus: vi.fn(() => remoteQuery(() => ({ available: false }))),
 }));
 
-import { Direction, MealPeriod } from "#lib/api/index.js";
+import { BasalDeliveryOrigin, Direction, MealPeriod } from "#lib/api/index.js";
 import { colorTheme, glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import Harness from "./DeferredPlotHarness.test.svelte";
 
@@ -417,6 +417,84 @@ describe("GlucoseChartCard fingerstick reading", () => {
       expect(tooltip.textContent).toContain("45");
       expect(tooltip.textContent).not.toContain("Glucose");
     });
+  });
+});
+
+describe("GlucoseChartCard details of the clicked point", () => {
+  const ago = (minutes: number) => Date.now() - minutes * 60 * 1000;
+
+  /** Clicks the point nearest the right edge and opens one of the views the picker offers. */
+  async function openView(name: "Glucose" | "Delivery" | "Treatment", props: object) {
+    await render(Harness, {
+      props: { initiallyDeferred: false, glucoseUnits: "mg/dl", onready: () => {}, ...props },
+    });
+    const plot = page.getByTestId("glucose-plot");
+    await vi.waitFor(() => expect(plot.element().querySelector("svg")).not.toBeNull());
+    const box = plot.element().getBoundingClientRect();
+    await userEvent.hover(plot, { position: { x: box.width - 60, y: box.height / 2 } });
+    const point = await vi.waitFor(() => {
+      const circle = plot.element().querySelector<SVGCircleElement>(".lc-highlight-point");
+      expect(circle).not.toBeNull();
+      return circle!;
+    });
+    await userEvent.click(point);
+    await page.getByRole("dialog").getByText(name, { exact: true }).click();
+    return page.getByRole("dialog");
+  }
+
+  const looping = {
+    basalSeries: [
+      {
+        timestamp: ago(60),
+        rate: 2,
+        scheduledRate: 0.8,
+        origin: BasalDeliveryOrigin.Algorithm,
+      },
+    ],
+    iobSeries: [{ timestamp: ago(60), value: 2 }],
+    cobSeries: [{ timestamp: ago(60), value: 30 }],
+  };
+
+  it.each([
+    ["with a notice after the last pump sync", 60, 1],
+    ["with no notice while the pump syncs", 1, 0],
+  ])(
+    "gives the delivered and the scheduled rate in the delivery details, %s",
+    async (_, synced, notices) => {
+      const dialog = await openView("Delivery", { ...looping, lastPumpSyncMills: ago(synced) });
+
+      await expect.element(dialog.getByRole("heading")).toMatchTextContent(/2\.00 U\/hr/);
+      await expect.element(dialog.getByText("Scheduled: 0.80 U/hr")).toBeVisible();
+      expect(dialog.getByText(/possibly out of date/).elements()).toHaveLength(notices);
+    }
+  );
+
+  it("gives the insulin and the carbs on board each its own amount in the glucose details", async () => {
+    const dialog = await openView("Glucose", looping);
+
+    await expect.element(dialog).toMatchTextContent(/IOB\s*2\.0 U/);
+    await expect.element(dialog).toMatchTextContent(/COB\s*30 g/);
+  });
+
+  const sensorError = {
+    glucoseData: [{ time: ago(90), sgv: 110 }],
+    invalidGlucoseData: [{ time: ago(10), sgv: 41 }],
+    carbMarkers: [{ time: ago(8), carbs: 40 }],
+  };
+
+  it("opens a reading the sensor marked invalid as a sensor error, in no range", async () => {
+    const dialog = await openView("Glucose", sensorError);
+
+    await expect
+      .element(dialog.getByRole("heading"))
+      .toMatchTextContent(/^\s*41\s*mg\/dL\s*Sensor error\s*$/);
+  });
+
+  it("gives no glucose beside a treatment at a reading the sensor marked invalid", async () => {
+    const dialog = await openView("Treatment", sensorError);
+
+    await expect.element(dialog.getByRole("heading")).toMatchTextContent(/40g/);
+    expect(dialog.getByText("BG at time").elements()).toHaveLength(0);
   });
 });
 

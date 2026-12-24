@@ -126,6 +126,77 @@ describe("the chart tooltip's labels", () => {
   });
 });
 
+describe("the chart tooltip's amounts", () => {
+  const over = async (data: Data) => {
+    await render(GlucoseChart, {
+      ...shared(),
+      legend: createLegendState(),
+      xDomain: range,
+      data: chartData({ maxBasalRate: 3, maxIob: 5, minIob: -2, maxCob: 60, ...data }),
+    });
+    return (await tooltipAtMiddle()).textContent!;
+  };
+  const onBoard = (iob: number | null, cob: number) => ({
+    iobSeries: [{ timestamp: start, value: iob }],
+    cobSeries: [{ timestamp: start, value: cob }],
+  });
+
+  it("gives the insulin and the carbs on board, and a meal, each its own amount and unit", async () => {
+    const text = await over({ ...onBoard(2.5, 30), carbMarkers: [{ time: middle, carbs: 40 }] });
+
+    expect(text).toMatch(/IOB:?\s*2\.50/);
+    expect(text).toMatch(/COB:?\s*30g/);
+    expect(text).toMatch(/Carbs:?\s*40g/);
+  });
+
+  it.each([
+    [0, /IOB:?\s*0\.00/],
+    [-0.8, /IOB:?\s*[-\u2212]0\.80/],
+  ])("shows an IOB of %s", async (iob, row) => {
+    expect(await over(onBoard(iob, 30))).toMatch(row);
+  });
+
+  it("shows no IOB while it is not known", async () => {
+    const text = await over(onBoard(null, 30));
+
+    expect(text).toContain("COB");
+    expect(text).not.toContain("IOB");
+  });
+
+  it("gives a temp basal's own rate, and the schedule's beside it", async () => {
+    const text = await over({
+      basalSeries: [
+        { timestamp: start, rate: 2, scheduledRate: 0.8, origin: BasalDeliveryOrigin.Algorithm },
+      ],
+    });
+
+    expect(text).toMatch(/Auto basal:?\s*2\.00/);
+    expect(text).toMatch(/Scheduled:?\s*0\.80/);
+  });
+
+  it("names a suspended pump's basal suspended", async () => {
+    const text = await over({
+      basalSeries: [
+        { timestamp: start, rate: 0, scheduledRate: 0.8, origin: BasalDeliveryOrigin.Suspended },
+      ],
+    });
+
+    expect(text).toMatch(/Suspended:?\s*0\.00/);
+    expect(text).not.toMatch(/basal/i);
+  });
+
+  it.each([
+    ["both ends of a range", 80, 120, /Temporary target:?\s*80\D120 mg\/dL/],
+    ["a single value once", 100, 100, /Temporary target:?\s*100 mg\/dL/],
+  ])("gives %s as the temporary target", async (_, low, high, row) => {
+    const text = await over({
+      temporaryTargetSpans: [{ id: "t", startMills: start, endMills: start + HOUR, low, high }],
+    });
+
+    expect(text).toMatch(row);
+  });
+});
+
 describe("the chart tooltip over a temp basal set as a percentage", () => {
   const span = { id: "t", startMills: start, endMills: start + HOUR };
   const over = async (data: Data) => {
