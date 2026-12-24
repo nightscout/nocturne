@@ -51,6 +51,8 @@ const refusal = vi.hoisted(() => ({
   remove: (): Promise<unknown> => Promise.reject(refusal.error),
 }));
 
+const relay = vi.hoisted(() => ({ requirement: "none" }));
+
 vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
   getRules: () => remoteQuery(() => rules),
   getRule: (id: string) =>
@@ -68,7 +70,9 @@ vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
   suggestAutoResolve: remoteCommand(() => Promise.resolve({ condition: null })),
   checkAutoResolveOverlap: remoteCommand(() => Promise.resolve({ overlaps: false })),
   classifyForecastUse: remoteCommand(() => Promise.resolve({ forecastUse: "none" })),
-  classifyRelayChannelRequirement: remoteCommand(() => Promise.resolve({ requirement: "none" })),
+  classifyRelayChannelRequirement: remoteCommand(() =>
+    Promise.resolve({ requirement: relay.requirement })
+  ),
 }));
 
 vi.mock("#lib/api/generated/alerts.generated.remote.js", () => ({
@@ -90,7 +94,10 @@ vi.mock("#lib/api/generated/linkedPlatforms.generated.remote.js", () => ({
 vi.mock("#lib/api/generated/systems.generated.remote.js", () => ({
   getChannelStatuses: () =>
     remoteQuery(() => ({
-      channels: [{ channelType: "webhook", offered: true, requiresDestination: true }],
+      channels: [
+        { channelType: "webhook", offered: true, requiresDestination: true },
+        { channelType: "discord_channel", offered: true, viaRelay: true },
+      ],
     })),
 }));
 
@@ -119,6 +126,7 @@ describe("alert rule editor", () => {
   beforeEach(async () => {
     await page.viewport(1280, 900);
     refusal.error = new Error("network down");
+    relay.requirement = "none";
     refusal.testSends = false;
     refusal.notSent = [];
     refusal.search = null;
@@ -289,6 +297,31 @@ describe("alert rule editor", () => {
     await expect
       .element(row.getByRole("button", { name: "Comparison" }))
       .toMatchTextContent("less than");
+  });
+
+  it("warns that an urgent low sends its first alert only through the relay", async () => {
+    relay.requirement = "non_relay_first";
+    rule = {
+      ...original,
+      severity: "critical",
+      renotify: { intervalMinutes: 10, steps: [{ after: 1, level: 1 }] },
+      channels: [
+        { id: "c1", channelType: "discord_channel", destination: "1234567890123456789" },
+        {
+          id: "c2",
+          channelType: "webhook",
+          destination: "https://example.test/hook",
+          fromLevel: 1,
+        },
+      ],
+    } as unknown as AlertRuleResponse;
+    openRule(RULE_ID);
+
+    await render(RuleEditorPage, {});
+
+    await expect
+      .element(page.getByTestId("relay-non-relay-first"))
+      .toMatchTextContent("An urgent low alert needs a channel that does not use Nocturne Relay.");
   });
 
   describe("a save refused over the repeat interval", () => {
