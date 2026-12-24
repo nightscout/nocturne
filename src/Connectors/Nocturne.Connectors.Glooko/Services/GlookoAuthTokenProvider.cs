@@ -231,6 +231,16 @@ public class GlookoAuthTokenProvider(
             return (null, null, shouldRetry);
         }
 
+        var responseJson = await GlookoHttpHelper.ReadResponseAsync(response, cancellationToken);
+
+        // Asked before the cookie is used: Glooko sets one here too, but it only serves to send the code.
+        if (AsksForSecondFactor(responseJson))
+        {
+            _logger.LogError("Glooko asks for a two-factor code, which the connector cannot give");
+            RecordLoginAnswer(ConnectorSyncReason.GlookoTwoFactorRequired);
+            return (null, null, false);
+        }
+
         // Extract session cookie from response headers
         string? sessionCookie = null;
         if (response.Headers.TryGetValues("Set-Cookie", out var cookies))
@@ -241,16 +251,6 @@ public class GlookoAuthTokenProvider(
                     _logger.LogInformation("Session cookie extracted successfully");
                     break;
                 }
-
-        var responseJson = await GlookoHttpHelper.ReadResponseAsync(response, cancellationToken);
-
-        // Asked before the cookie is used: Glooko sets one here too, but it only serves to send the code.
-        if (AsksForSecondFactor(responseJson))
-        {
-            _logger.LogError("Glooko asks for a two-factor code, which the connector cannot give");
-            RecordLoginAnswer(ConnectorSyncReason.GlookoTwoFactorRequired);
-            return (null, null, false);
-        }
 
         // Parse user data from sign-in response (V2 only: V3 sign-in returns { success, two_fa_required })
         GlookoUserData? userData = null;
@@ -328,15 +328,21 @@ public class GlookoAuthTokenProvider(
         return (sessionCookie, metadata, false);
     }
 
-    /// <summary>Whether a sign-in answer is <c>{ "two_fa_required": true }</c>.</summary>
+    /// <summary>
+    ///     The names the open-source client GlookoServiceKit reads the request for a two-factor code under.
+    /// </summary>
+    private static readonly string[] SecondFactorProperties = ["two_fa_required", "twoFaRequired", "twoFactorRequired"];
+
+    /// <summary>Whether a sign-in answer asks for a two-factor code.</summary>
     private static bool AsksForSecondFactor(string signInAnswer)
     {
         try
         {
             using var document = JsonDocument.Parse(signInAnswer);
-            return document.RootElement.ValueKind == JsonValueKind.Object
-                   && document.RootElement.TryGetProperty("two_fa_required", out var required)
-                   && required.ValueKind == JsonValueKind.True;
+            var answer = document.RootElement;
+            return answer.ValueKind == JsonValueKind.Object
+                   && SecondFactorProperties.Any(name =>
+                       answer.TryGetProperty(name, out var required) && required.ValueKind == JsonValueKind.True);
         }
         catch (JsonException)
         {
