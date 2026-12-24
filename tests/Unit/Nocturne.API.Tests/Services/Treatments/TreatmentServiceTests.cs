@@ -419,9 +419,9 @@ public class TreatmentServiceTests
     private void StoreEditsWith(string id, Treatment? stored) =>
         _mockStore
             .Setup(x => x.EditAsync(
-                id, It.IsAny<Func<Treatment, CancellationToken, Task<TreatmentEdit>>>(), It.IsAny<CancellationToken>()))
-            .Returns<string, Func<Treatment, CancellationToken, Task<TreatmentEdit>>, CancellationToken>(
-                async (_, write, ct) => stored is null ? null : (await write(stored, ct)).Served);
+                id, It.IsAny<Func<Treatment, CancellationToken, Task<TreatmentEdit>>>(), TreatmentWriteMode.Edit, It.IsAny<CancellationToken>()))
+            .Returns<string, Func<Treatment, CancellationToken, Task<TreatmentEdit>>, TreatmentWriteMode, CancellationToken>(
+                async (_, write, _, ct) => stored is null ? null : (await write(stored, ct)).Served);
 
     [Fact]
     public async Task PatchTreatmentAsync_WhenExists_AppliesPatchAndDecomposes()
@@ -446,7 +446,7 @@ public class TreatmentServiceTests
         result.Should().BeSameAs(served, "the response carries the id reads serve, not the upsert key");
         _mockDecomposer.Verify(x => x.DecomposeAsync(It.IsAny<Treatment>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
         _mockEvents.Verify(x => x.OnUpdatedAsync(served, It.IsAny<CancellationToken>()), Times.Once);
-        _mockStore.Verify(x => x.EditAsync(It.IsAny<string>(), It.IsAny<Func<Treatment, CancellationToken, Task<TreatmentEdit>>>(), It.IsAny<CancellationToken>()), Times.Once);
+        _mockStore.Verify(x => x.EditAsync(It.IsAny<string>(), It.IsAny<Func<Treatment, CancellationToken, Task<TreatmentEdit>>>(), It.IsAny<TreatmentWriteMode>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -513,7 +513,7 @@ public class TreatmentServiceTests
             Notes = "second",
         };
 
-        var id = await _treatmentService.FindSameEventIdAsync(resend);
+        var id = await _treatmentService.FindSameEventIdAsync(resend, upload: false);
 
         id.Should().Be("split");
     }

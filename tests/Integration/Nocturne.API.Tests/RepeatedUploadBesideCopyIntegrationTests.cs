@@ -269,7 +269,7 @@ public class RepeatedUploadBesideCopyIntegrationTests(ApiIntegrationTestFixture 
         if (write == "dbUpdate")
             await SocketAsync(id, new JsonObject { ["isValid"] = false });
         else if (write == "v3 post")
-            await PostV3Async(invalid, HttpStatusCode.Created);
+            await PostV3Async(invalid, HttpStatusCode.OK);
         else if (write == "v1 post")
             await PostV1Async(invalid);
         else

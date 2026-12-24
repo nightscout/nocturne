@@ -130,6 +130,9 @@ internal interface IV4ToLegacyProjectionService
     Task<StoredUpload?> GetUploadAsync(
         IReadOnlyCollection<Nocturne.Core.Models.V4.IV4Record> records, CancellationToken ct = default);
 
+    /// <summary>Whether a live record of another source is linked to one of <paramref name="rows"/> as a copy.</summary>
+    Task<bool> HaveOtherCopiesAsync(IReadOnlyCollection<StoredTreatmentRow> rows, CancellationToken ct = default);
+
     /// <summary>
     /// The treatment the span that <paramref name="id"/> names was written from, under the id its duplicate group is
     /// served by, or null when it was written from none or no span has the id.

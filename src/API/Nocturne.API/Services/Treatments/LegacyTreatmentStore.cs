@@ -122,6 +122,9 @@ internal abstract record LegacyResolvedTreatment
     /// </param>
     /// <param name="ct">Cancels the operation.</param>
     internal abstract Task<TreatmentDeletion?> DeleteAsync(bool findUpstreamCopies, CancellationToken ct);
+
+    /// <inheritdoc cref="ITreatmentStore.TakeBackAsync"/>
+    internal abstract Task<TreatmentDeletion?> TakeBackAsync(CancellationToken ct);
 }
 
 /// <summary>
@@ -1114,6 +1117,28 @@ internal sealed class LegacyTreatmentStore(
                 };
         }
 
+        internal override async Task<TreatmentDeletion?> TakeBackAsync(CancellationToken ct)
+        {
+            var own = Uploaded();
+            var together = await Store.ServedTogetherAsync(own, ct);
+            var named = NamedOf(own, together);
+            if (!await Store._projection.HaveOtherCopiesAsync(
+                    [.. named.Select(r => new StoredTreatmentRow(r.Table.Model, r.Record.Id))], ct))
+                return await DeleteAsync(findUpstreamCopies: true, ct);
+
+            var served = await Store.ProjectDeletedAsync(Invalidated(), ct) ?? await Store.ProjectDeletedAsync(own, ct);
+            var upstream = await Store.UpstreamCopiesMayBeDeletedAsync(named, ct);
+            await Store.KeyedAsync(own, withInsulin: false, async key =>
+            {
+                await Store._decomposer.TakeBackAsync(key, WriteOrigin.Live, ct);
+                return true;
+            }, ct);
+            return new TreatmentDeletion(served, [.. upstream])
+            {
+                LeftId = named.Count < together.Count ? together[0].Record.Id.ToString() : null,
+            };
+        }
+
         /// <param name="served">The treatment the deleted record was served as, which the deletion carries.</param>
         /// <param name="upstream">The legacy ids whose upstream copy may be deleted, from <see cref="UpstreamCopiesMayBeDeletedAsync"/>.</param>
         /// <param name="findUpstreamCopies">As <see cref="DeleteAsync"/> is asked, for a span the legacy id also names.</param>
@@ -1197,6 +1222,19 @@ internal sealed class LegacyTreatmentStore(
 
             return await Store._projection.GetProjectedStateSpanTreatmentAsync(servedId, ct)
                 ?? throw ReadBackFailed(Id);
+        }
+
+        internal override async Task<TreatmentDeletion?> TakeBackAsync(CancellationToken ct)
+        {
+            var own = await UploadedAsync(ct);
+            if (own is not { UploadedKey: { } key, Served.RecordId: { } row }
+                || !await Store._projection.HaveOtherCopiesAsync([new StoredTreatmentRow(typeof(StateSpan), row)], ct))
+                return await DeleteAsync(findUpstreamCopies: true, ct);
+
+            var sent = (await Store._sentRecords.GetSentRowsAsync([row], ct)).Contains(row);
+            return await Store._decomposer.TakeBackAsync(key, WriteOrigin.Live, ct) > 0
+                ? new TreatmentDeletion(own.Served, sent ? [key] : [])
+                : null;
         }
 
         internal override Task<TreatmentDeletion?> DeleteAsync(bool findUpstreamCopies, CancellationToken ct) =>

@@ -467,6 +467,10 @@ internal class TreatmentReadService : ITreatmentStore
         await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.DeleteAsync(findUpstreamCopies, ct) : null;
 
     /// <inheritdoc />
+    public async Task<TreatmentDeletion?> TakeBackAsync(string id, CancellationToken ct = default) =>
+        await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.TakeBackAsync(ct) : null;
+
+    /// <inheritdoc />
     public async Task<Treatment?> EditAsync(
         string id, Func<Treatment, CancellationToken, Task<TreatmentEdit>> write,
         TreatmentWriteMode mode = TreatmentWriteMode.Edit, CancellationToken ct = default) =>

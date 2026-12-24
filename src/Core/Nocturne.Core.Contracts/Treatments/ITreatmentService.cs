@@ -352,6 +352,14 @@ public interface ITreatmentService
     Task<bool> DeleteTreatmentAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// <see cref="DeleteTreatmentAsync"/> for a person who deleted the treatment in the app that uploaded it, which the app
+    /// sends as a change to <c>isValid: false</c>. When another source reported the same dose, only the app's own record
+    /// goes, and the other is served.
+    /// </summary>
+    /// <returns>Whether anything was stored under the id.</returns>
+    Task<bool> TakeBackTreatmentAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The stored Pump Suspend and Pump Resume events dated from <paramref name="from"/> on, those dated
     /// ahead of now included, that the suspension fold of their treatments' decomposition read,
     /// deduplication's copies included, as

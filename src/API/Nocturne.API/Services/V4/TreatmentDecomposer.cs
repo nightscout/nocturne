@@ -2885,11 +2885,18 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return await InvalidateAsync(ids, stored, stored.CorrelationIds(), origin, ct);
     }
 
+    /// <inheritdoc />
+    public async Task<int> TakeBackAsync(string legacyId, WriteOrigin origin, CancellationToken ct = default)
+    {
+        var stored = await LoadStoredAsync([legacyId], ct);
+        return await InvalidateAsync([legacyId], stored, stored.CorrelationIds(), origin, ct, asWriter: true);
+    }
+
     /// <summary>
     /// Deletes the live treatments under <paramref name="legacyIds"/>, which their client re-sent with
     /// <c>isValid: false</c>, with their state spans and a meal's carbs keyed apart from its bolus, in
-    /// one transaction. The delete is the system's, so an upload of the id without <c>isValid</c>
-    /// brings the treatment back. It takes only the client's rows: a copy another source reported of the
+    /// one transaction. The delete is the system's unless <paramref name="asWriter"/>, so an upload of the id without
+    /// <c>isValid</c> brings the treatment back. It takes only the client's rows: a copy another source reported of the
     /// same dose is promoted in place of a deleted primary (<see cref="DuplicateDelete.PromoteSurvivor"/>),
     /// since that source still reports the dose as given. Of the carbs keyed apart, a pull's
     /// <paramref name="keepsCarbs"/> names those that stay, by the meal's legacy id, and is asked before anything is
@@ -2897,7 +2904,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// </summary>
     private async Task<int> InvalidateAsync(
         string[] legacyIds, StoredRows stored, IReadOnlyDictionary<string, Guid> storedCorrelations,
-        WriteOrigin origin, CancellationToken ct, Func<string, V4Models.CarbIntake, Task<bool>>? keepsCarbs = null)
+        WriteOrigin origin, CancellationToken ct, Func<string, V4Models.CarbIntake, Task<bool>>? keepsCarbs = null,
+        bool asWriter = false)
     {
         var sender = _auditContext.WriterGrantId;
         var mealCarbs = await LoadMealCarbsAsync(
@@ -2910,7 +2918,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 keyedApart.Add(carbs.Record.Id);
         }
 
-        using (SystemAttributedBatchWrites(_auditContext))
+        using (asWriter ? null : SystemAttributedBatchWrites(_auditContext))
         {
             return await DeleteByLegacyIdsAsync(
                 legacyIds, origin, ct, DuplicateDelete.PromoteSurvivor, [.. keyedApart], withSpans: true);

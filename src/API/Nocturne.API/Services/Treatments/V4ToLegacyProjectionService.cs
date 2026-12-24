@@ -185,6 +185,22 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     }
 
     /// <inheritdoc />
+    public async Task<bool> HaveOtherCopiesAsync(IReadOnlyCollection<StoredTreatmentRow> rows, CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        foreach (var model in rows.GroupBy(row => row.Model))
+        {
+            foreach (var table in LegacyTreatmentTables.All.Where(table => table.Model == model.Key))
+            {
+                if ((await table.CopiesAsync(db, [.. model.Select(row => row.Id)], new HashSet<Guid>(), ct)).Count > 0)
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <inheritdoc />
     public async Task<Treatment?> GetUploadedStateSpanTreatmentAsync(string id, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);

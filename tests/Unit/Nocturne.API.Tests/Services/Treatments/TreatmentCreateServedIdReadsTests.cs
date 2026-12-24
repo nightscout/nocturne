@@ -63,22 +63,20 @@ public class TreatmentCreateServedIdReadsTests
     }
 
     [Fact]
-    public async Task AResendOfIdsDuplicateGroupsAreServedUnderLooksUpTheirPrimariesOnceForTheBatch()
+    public async Task AResendOfIdsDuplicateGroupsAreServedUnderIsWrittenOntoTheRecordsNamed()
     {
         var one = await ResendGroupIdsAsync(1);
         var fifty = await ResendGroupIdsAsync(50);
 
-        fifty.Lookups.Should().Be(one.Lookups);
         fifty.BolusReads.Should().Be(one.BolusReads);
-        one.Lookups.Should().Be(1, "the primaries of every group named are looked up together");
-        fifty.Keys.Should().Equal(fifty.PrimaryKeys, "each treatment is written onto the primary its id reaches");
+        fifty.Keys.Should().Equal(fifty.NamedKeys, "an upload is of the record its app stored, not of the copy reads show");
     }
 
     /// <returns>
-    /// The lookups of the primaries the ids reach, the bolus reads, which find the named records and
-    /// then their primaries, the keys the treatments were decomposed under, and the primaries' keys.
+    /// The bolus reads, which find the named records, the keys the treatments were decomposed under, and the named
+    /// records' keys.
     /// </returns>
-    private async Task<(int Lookups, int BolusReads, List<string?> Keys, List<string?> PrimaryKeys)> ResendGroupIdsAsync(int count)
+    private async Task<(int BolusReads, List<string?> Keys, List<string?> NamedKeys)> ResendGroupIdsAsync(int count)
     {
         var named = Enumerable.Range(0, count)
             .Select(i => new Bolus { Id = Guid.CreateVersion7(), LegacyId = $"relay-{i}", Insulin = 1, Timestamp = DateTime.UnixEpoch.AddMilliseconds(1_780_000_000_000 + i) })
@@ -96,14 +94,12 @@ public class TreatmentCreateServedIdReadsTests
             return new DecompositionResult();
         }, boluses: [.. named, .. primaries.Values], primaryOf: primaries.ToDictionary(p => p.Key, p => p.Value.Id));
 
-        return (Calls(nameof(IV4ToLegacyProjectionService.GetServedPrimaryIdsAsync)),
+        return (
             _bolusReads!.Invocations.Count(i => i.Method.Name == nameof(IBolusRepository.GetByServedIdsAsync)),
-            keys, [.. named.Select(b => primaries[b.Id].LegacyId)]);
+            keys, [.. named.Select(b => b.LegacyId)]);
     }
 
     private Mock<IBolusRepository>? _bolusReads;
-
-    private int Calls(string method) => _stores.Sum(s => s.Invocations.Count(i => i.Method.Name == method));
 
     private async Task<int> ReadsAsync(int count)
     {

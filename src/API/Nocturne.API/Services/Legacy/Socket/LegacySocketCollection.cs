@@ -72,7 +72,7 @@ public interface ILegacySocketDocument
     /// </summary>
     Task<bool> ChangeAsync(JsonObject set, IReadOnlyCollection<string> unset, CancellationToken cancellationToken);
 
-    /// <summary><see cref="ILegacySocketCollection.RemoveAsync"/> of this document.</summary>
+    /// <summary>Deletes this document, which a change marked <c>isValid: false</c>, as a user delete.</summary>
     Task RemoveAsync(CancellationToken cancellationToken);
 }
 
@@ -98,6 +98,9 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
     protected abstract Task<bool> UpdateAsync(string id, T record, CancellationToken cancellationToken);
 
     protected abstract Task DeleteAsync(string id, CancellationToken cancellationToken);
+
+    /// <summary>Deletes the document a change marked <c>isValid: false</c>, which its app took back.</summary>
+    protected virtual Task TakeBackAsync(string id, CancellationToken cancellationToken) => DeleteAsync(id, cancellationToken);
 
     protected abstract void SetId(T record, string id);
 
@@ -242,6 +245,6 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
             JsonObject set, IReadOnlyCollection<string> unset, CancellationToken cancellationToken) =>
             collection.ChangeAsync(id, record, set, unset, cancellationToken);
 
-        public Task RemoveAsync(CancellationToken cancellationToken) => collection.DeleteAsync(id, cancellationToken);
+        public Task RemoveAsync(CancellationToken cancellationToken) => collection.TakeBackAsync(id, cancellationToken);
     }
 }

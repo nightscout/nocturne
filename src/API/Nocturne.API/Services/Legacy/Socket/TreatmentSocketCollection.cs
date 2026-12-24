@@ -94,6 +94,9 @@ public sealed class TreatmentSocketCollection(
     protected override Task DeleteAsync(string id, CancellationToken cancellationToken) =>
         treatments.DeleteTreatmentAsync(id, cancellationToken);
 
+    protected override Task TakeBackAsync(string id, CancellationToken cancellationToken) =>
+        treatments.TakeBackTreatmentAsync(id, cancellationToken);
+
     protected override void SetId(Treatment record, string id) => record.Id = id;
 
     /// <summary>

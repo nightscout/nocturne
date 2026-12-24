@@ -227,7 +227,7 @@ public class TreatmentsSaveTests
         var replaced = new Treatment { Id = sameEvent, EventType = "Note", Notes = "edited" };
         _service
             .Setup(s => s.FindSameEventIdAsync(
-                It.Is<Treatment>(t => t.Mills == mills && t.EventType == "Note"), It.IsAny<CancellationToken>()))
+                It.Is<Treatment>(t => t.Mills == mills && t.EventType == "Note"), false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(sameEvent);
         _service
             .Setup(s => s.UpdateV1TreatmentAsync(sameEvent, It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
@@ -246,7 +246,7 @@ public class TreatmentsSaveTests
     public async Task Put_WithoutAnId_CreatesWhenNothingIsStoredAtThatTimeWithThatEventType()
     {
         _service
-            .Setup(s => s.FindSameEventIdAsync(It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.FindSameEventIdAsync(It.IsAny<Treatment>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string?)null);
 
         var result = await _controller.SaveTreatments(

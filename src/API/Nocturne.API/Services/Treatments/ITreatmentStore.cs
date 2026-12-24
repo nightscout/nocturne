@@ -173,6 +173,10 @@ internal interface ITreatmentStore
     /// <returns>What was deleted, or <c>null</c> when nothing is stored under the id.</returns>
     Task<TreatmentDeletion?> DeleteAsync(string id, bool findUpstreamCopies, CancellationToken ct = default);
 
+    /// <inheritdoc cref="ITreatmentService.TakeBackTreatmentAsync"/>
+    /// <returns>What was deleted, or <c>null</c> when nothing is stored under the id.</returns>
+    Task<TreatmentDeletion?> TakeBackAsync(string id, CancellationToken ct = default);
+
     /// <summary>
     /// Counts treatments matching the optional find filter, summing across all V4 treatment repositories.
     /// </summary>

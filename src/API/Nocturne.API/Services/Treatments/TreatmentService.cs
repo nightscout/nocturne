@@ -999,14 +999,20 @@ internal class TreatmentService : ITreatmentService
 
     /// <inheritdoc />
     /// <remarks>
-    /// The only delete that removes the upstream copy (<see cref="ITreatmentUpstreamDeletion"/>): a bulk
-    /// delete would send one request per record.
+    /// It and <see cref="TakeBackTreatmentAsync"/> are the only deletes that remove the upstream copy
+    /// (<see cref="ITreatmentUpstreamDeletion"/>): a bulk delete would send one request per record.
     /// </remarks>
-    public async Task<bool> DeleteTreatmentAsync(
-        string id, CancellationToken cancellationToken = default)
+    public Task<bool> DeleteTreatmentAsync(string id, CancellationToken cancellationToken = default) =>
+        DeleteAsync(() => _store.DeleteAsync(id, findUpstreamCopies: true, cancellationToken), cancellationToken);
+
+    /// <inheritdoc />
+    public Task<bool> TakeBackTreatmentAsync(string id, CancellationToken cancellationToken = default) =>
+        DeleteAsync(() => _store.TakeBackAsync(id, cancellationToken), cancellationToken);
+
+    private async Task<bool> DeleteAsync(Func<Task<TreatmentDeletion?>> delete, CancellationToken cancellationToken)
     {
         var began = BeginAnnouncedWrite();
-        if (await _store.DeleteAsync(id, findUpstreamCopies: true, cancellationToken) is not { } deletion)
+        if (await delete() is not { } deletion)
             return false;
 
         var copies = WrittenCopies();
