@@ -841,7 +841,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         var resolutionHandler = sweep.Services.GetRequiredService<IExcursionResolutionHandler>();
         foreach (var notice in due)
         {
-            var transition = await tracker.ForceCloseAsync(notice.AlertRuleId, ExcursionCloseReason.HoldBound, ct);
+            var transition = await tracker.CloseUnreadableAsync(notice.AlertRuleId, ct);
             await resolutionHandler.HandleClosedAsync(transition, sweep.TenantId, ct);
         }
     }

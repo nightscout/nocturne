@@ -5,7 +5,7 @@
   import { dayInReviewHref } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
   import { page } from "$app/state";
   import { canChangeAlertRules } from "#lib/authorization/alert-rules.js";
-  import { beforeNavigate, goto } from "$app/navigation";
+  import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { untrack } from "svelte";
   import {
@@ -21,11 +21,14 @@
   import {
     conditionIssuesMessage,
     renotifyIntervalRefusal,
-    storedConditionIssuesMessage,
   } from "#lib/components/alerts/conditionIssues.svelte.js";
-  import { reviewReasonsMessage } from "#lib/components/alerts/reviewReason.svelte.js";
+  import {
+    reviewAllowsUnchangedSave,
+    ruleReviewMessage,
+  } from "#lib/components/alerts/ruleReview.js";
   import { holdFactLines, holdSinceText } from "#lib/components/alerts/holdText.svelte.js";
   import Hourglass from "@lucide/svelte/icons/hourglass";
+  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { getAlertHistory } from "#lib/api/generated/alerts.generated.remote.js";
   import { z } from "zod";
   import { AlertRuleSeverity } from "@nocturne/api-client";
@@ -91,6 +94,7 @@
     validateChannels,
     type RuleEditorState,
   } from "#lib/components/alerts/types.js";
+  import UnsavedGuard from "#lib/components/shared/UnsavedGuard.svelte";
 
   // ---- Page state ------------------------------------------------------
   let ruleId = $derived(page.params.id ?? "");
@@ -142,6 +146,13 @@
   // below has already read the loaded one (#1751).
   const loading = $derived(rulesQuery.current === undefined || seededId !== ruleId);
 
+  // The list holds the same rule, for when the template has the query that never starts.
+  const storedRule = $derived(
+    ruleQuery.current ?? rulesQuery.current?.find((r) => r.id === ruleId)
+  );
+  const review = $derived(ruleReviewMessage(storedRule, canChange, settingOptionsQuery.current));
+  const canSave = $derived(isDirty || reviewAllowsUnchangedSave(storedRule));
+
   // Replay dialog state — opened either by the "Test alert" button (no preset)
   // or by clicking a historic firing (preset to that day).
   let replayOpen = $state(false);
@@ -166,19 +177,6 @@
       error = null;
     });
   });
-
-  const attention = $derived(
-    [
-      reviewReasonsMessage(ruleQuery.current?.reviewReasons, canChange),
-      storedConditionIssuesMessage(
-        ruleQuery.current?.conditionIssues,
-        canChange,
-        settingOptionsQuery.current
-      ),
-    ]
-      .filter((message) => message !== null)
-      .join(" ")
-  );
 
   // ---- Save ------------------------------------------------------------
 
@@ -326,14 +324,6 @@
       body.clearGlucoseFreshness,
     ]);
   });
-
-  beforeNavigate((navigation) => {
-    if (loading || deleting || !isDirty || navigation.shallow) return;
-    // A reload or a closed tab cannot show a prompt of ours; cancelling shows the browser's.
-    if (navigation.willUnload || !confirm("Leave without saving your changes?")) {
-      navigation.cancel();
-    }
-  });
 </script>
 
 <svelte:head>
@@ -380,7 +370,7 @@
           {/if}
           Delete
         </Button>
-        <Button type="button" onclick={requestSave} disabled={saving || loading || !isDirty}>
+        <Button type="button" onclick={requestSave} disabled={saving || loading || !canSave}>
           {#if saving}
             <Loader2 class="h-4 w-4 mr-2 animate-spin" />
           {:else}
@@ -413,13 +403,18 @@
     </div>
   {/if}
 
-  {#if attention}
-    <p
-      class="mb-4 rounded-md border px-4 py-3 text-sm {severity('warning', 'strip')}"
-      data-testid="rule-attention"
+  {#if review}
+    <section
+      class="mb-4 flex items-start gap-3 rounded-lg border px-4 py-3 {severity('warning', 'strip')}"
+      aria-labelledby="rule-review-heading"
+      data-testid="rule-review"
     >
-      {attention}
-    </p>
+      <TriangleAlert class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+      <div class="min-w-0 text-sm">
+        <h2 id="rule-review-heading" class="font-medium">Needs review</h2>
+        <p>{review}</p>
+      </div>
+    </section>
   {/if}
 
   {#if ruleQuery.current?.hold}
@@ -898,3 +893,5 @@
   </Dialog.Content>
   <!-- eslint-enable shadcn/no-restyle -->
 </Dialog.Root>
+
+<UnsavedGuard dirty={!loading && !deleting && isDirty} />

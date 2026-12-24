@@ -289,7 +289,11 @@ public class MealCarbsOwnerIntegrationTests(ApiIntegrationTestFixture fixture, I
         var carbsId = (await ShownCarbsAsync()).Should().ContainSingle().Subject.Id.ToString("N")[..24];
         var invalid = new JsonObject
         {
-            ["_id"] = carbsId, ["eventType"] = "Carb Correction", ["carbs"] = 30, ["created_at"] = Iso(_at), ["isValid"] = false,
+            ["_id"] = carbsId,
+            ["eventType"] = "Carb Correction",
+            ["carbs"] = 30,
+            ["created_at"] = Iso(_at),
+            ["isValid"] = false,
         };
 
         await PostAsync(AuthenticatedClient, "/api/v1/treatments", besideTheMeal ? [Bolus(bolus, carbs: 30), invalid] : [invalid]);
@@ -399,7 +403,11 @@ public class MealCarbsOwnerIntegrationTests(ApiIntegrationTestFixture fixture, I
         var valid = Bolus(await ServedIdAsync(), carbs: 30);
         var invalid = new JsonObject
         {
-            ["_id"] = carbsKey, ["eventType"] = "Carb Correction", ["carbs"] = 30, ["created_at"] = Iso(_at), ["isValid"] = false,
+            ["_id"] = carbsKey,
+            ["eventType"] = "Carb Correction",
+            ["carbs"] = 30,
+            ["created_at"] = Iso(_at),
+            ["isValid"] = false,
         };
 
         if (inOneBatch)
@@ -464,14 +472,17 @@ public class MealCarbsOwnerIntegrationTests(ApiIntegrationTestFixture fixture, I
     [InlineData("own", "v3 put")]
     [InlineData("own", "v3 patch")]
     [InlineData("own", "v1 post")]
+    [InlineData("own", "v3 post")]
     [InlineData("record", "v1 put")]
     [InlineData("record", "v3 put")]
     [InlineData("record", "v3 patch")]
     [InlineData("record", "v1 post")]
+    [InlineData("record", "v3 post")]
     [InlineData("unkeyed", "v1 put")]
     [InlineData("unkeyed", "v3 put")]
     [InlineData("unkeyed", "v3 patch")]
     [InlineData("unkeyed", "v1 post")]
+    [InlineData("unkeyed", "v3 post")]
     public async Task An_edit_by_an_id_of_the_carbs_leaves_the_bolus(string named, string write)
     {
         var (bolus, id) = await MealNamedByItsCarbsAsync(named);
@@ -488,6 +499,23 @@ public class MealCarbsOwnerIntegrationTests(ApiIntegrationTestFixture fixture, I
 
         await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, isValid: false));
         (await ShownCarbsAsync()).Should().ContainSingle("the edit did not make the carbs the bolus's");
+    }
+
+    /// <summary>A v3 client deletes by the id its write was answered with.</summary>
+    [Theory]
+    [InlineData("own")]
+    [InlineData("record")]
+    [InlineData("unkeyed")]
+    public async Task A_v3_post_of_the_carbs_answers_an_id_that_leaves_the_bolus(string named)
+    {
+        var (_, id) = await MealNamedByItsCarbsAsync(named);
+        var response = await AuthenticatedClient.PostAsJsonAsync("/api/v3/treatments", Carbs(id, 40));
+        var answered = JsonNode.Parse(await response.Content.ReadAsStringAsync())!["identifier"]!.GetValue<string>();
+
+        (await AuthenticatedClient.DeleteAsync($"/api/v3/treatments/{answered}")).IsSuccessStatusCode.Should().BeTrue();
+
+        (await InsulinAsync()).Should().Equal(2);
+        (await ShownCarbsAsync()).Should().BeEmpty();
     }
 
     [Theory]
@@ -520,17 +548,26 @@ public class MealCarbsOwnerIntegrationTests(ApiIntegrationTestFixture fixture, I
     [InlineData("record", "post", 1)]
     [InlineData("unkeyed", "put", 3)]
     [InlineData("unkeyed", "post", 3)]
+    [InlineData("own", "v3 post", 3)]
+    [InlineData("record", "v3 post", 1)]
+    [InlineData("unkeyed", "v3 post", 3)]
     public async Task Insulin_sent_with_the_carbs_is_a_dose_beside_the_one_stored(string named, string write, double insulin)
     {
         var (_, id) = await MealNamedByItsCarbsAsync(named);
         var sent = Bolus(id, carbs: 40);
         sent["insulin"] = insulin;
+        // A v3 write may not change the type
+        if (write == "v3 post")
+            sent["eventType"] = "Carb Correction";
 
         for (var time = 0; time < 2; time++)
         {
-            await SendAsync(
-                AuthenticatedClient, write == "put" ? HttpMethod.Put : HttpMethod.Post, "/api/v1/treatments",
-                write == "put" ? sent.DeepClone() : new JsonArray(sent.DeepClone()));
+            await (write switch
+            {
+                "put" => SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/treatments", sent.DeepClone()),
+                "post" => PostAsync(AuthenticatedClient, "/api/v1/treatments", sent.DeepClone().AsObject()),
+                _ => SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v3/treatments", sent.DeepClone()),
+            });
 
             (await InsulinAsync()).Should().BeEquivalentTo([2, insulin]);
             (await ShownCarbsAsync()).Select(c => c.Carbs).Should().Equal(40);
@@ -640,7 +677,10 @@ public class MealCarbsOwnerIntegrationTests(ApiIntegrationTestFixture fixture, I
     {
         var treatment = new JsonObject
         {
-            ["_id"] = id, ["eventType"] = "Carb Correction", ["carbs"] = carbs, ["created_at"] = Iso(_at),
+            ["_id"] = id,
+            ["eventType"] = "Carb Correction",
+            ["carbs"] = carbs,
+            ["created_at"] = Iso(_at),
         };
         if (isValid is not null)
             treatment["isValid"] = isValid;
@@ -656,6 +696,7 @@ public class MealCarbsOwnerIntegrationTests(ApiIntegrationTestFixture fixture, I
         {
             "v1 put" => SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/treatments", sent),
             "v1 post" => PostAsync(AuthenticatedClient, "/api/v1/treatments", sent),
+            "v3 post" => SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v3/treatments", sent),
             "v3 put" => SendAsync(AuthenticatedClient, HttpMethod.Put, $"/api/v3/treatments/{id}", sent),
             _ => SendAsync(AuthenticatedClient, HttpMethod.Patch, $"/api/v3/treatments/{id}", new JsonObject { ["carbs"] = carbs }),
         };
@@ -668,7 +709,11 @@ public class MealCarbsOwnerIntegrationTests(ApiIntegrationTestFixture fixture, I
     {
         var treatment = new JsonObject
         {
-            ["_id"] = id, ["eventType"] = "Meal Bolus", ["insulin"] = 2.0, ["created_at"] = Iso(at ?? _at), ["enteredBy"] = "loop",
+            ["_id"] = id,
+            ["eventType"] = "Meal Bolus",
+            ["insulin"] = 2.0,
+            ["created_at"] = Iso(at ?? _at),
+            ["enteredBy"] = "loop",
         };
         if (carbs is not null)
             treatment["carbs"] = carbs;

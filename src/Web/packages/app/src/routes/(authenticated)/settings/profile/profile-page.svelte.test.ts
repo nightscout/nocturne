@@ -24,6 +24,8 @@ interface TherapyFixture {
 }
 
 let therapySettings: TherapyFixture[] = [];
+/** The insulin action time the server says is in use. */
+let actionTime: { source: string; hours?: number; primaryInsulinName?: string } | undefined;
 /** What the server names as the default, when it is not the marked profile. */
 let namedDefault: { name?: string } | undefined;
 const deleted: string[] = [];
@@ -34,6 +36,7 @@ vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
   getProfileSummary: () =>
     remoteQuery(() => ({
       therapySettings,
+      actionTime,
       origins: therapySettings.map(
         ({ profileName, source = "Entered", updatedRecently, enteredBy, sentOverBy }) => ({
           profileName,
@@ -92,6 +95,7 @@ const deleteButton = () => page.getByRole("button", { name: "Delete", exact: tru
 beforeEach(() => {
   therapySettings = [];
   namedDefault = undefined;
+  actionTime = undefined;
   deleted.length = 0;
   (appState.url as URL).search = "";
   (appState.data as { dataSourceLabels?: unknown }).dataSourceLabels = [];
@@ -106,13 +110,13 @@ const CHANGES = /^(Edit |Set (a|the) (carb ratio|insulin|basal|target))/;
 const copyButton = () => page.getByRole("button", { name: "Copy to my own profile" });
 
 describe("settings/profile editing", () => {
-  it("offers all four values of a hand-entered profile, and no copy", async () => {
+  it("offers every value of a hand-entered profile, and no copy", async () => {
     therapySettings = [therapy({ profileName: "Mine", isDefault: true })];
 
     await render(ProfilePage, {});
 
     await expect.element(page.getByRole("button", { name: "Set a carb ratio" })).toBeVisible();
-    expect(page.getByRole("button", { name: CHANGES }).elements()).toHaveLength(4);
+    expect(page.getByRole("button", { name: CHANGES }).elements()).toHaveLength(5);
     expect(copyButton().elements()).toHaveLength(0);
     expect(page.getByTestId("profile-read-only").elements()).toHaveLength(0);
   });
@@ -171,6 +175,17 @@ describe("settings/profile editing", () => {
     await render(ProfilePage, {});
     await expect.element(page.getByText("No carb ratio set")).toBeVisible();
     expect(page.getByRole("button", { name: CHANGES }).elements()).toHaveLength(0);
+  });
+
+  it("shows the profile's insulin action time beside the one of the primary insulin in use", async () => {
+    therapySettings = [therapy({ profileName: "Mine", isDefault: true, dia: 4 })];
+    actionTime = { source: "PrimaryInsulin", hours: 5.5, primaryInsulinName: "Fiasp" };
+
+    await render(ProfilePage, {});
+
+    const card = page.getByTestId("profile-action-time");
+    await expect.element(card).toMatchTextContent(/4 hours/);
+    await expect.element(card).toMatchTextContent(/action time of Fiasp, 5\.5 hours/);
   });
 
   it("opens one editor at a time, so a save cannot make the person's other edit out of date", async () => {

@@ -133,6 +133,15 @@ public class DeviceCatalogTests
             .Should().OnlyContain(c => c.LifespanHours > 0 && c.ResetBy.Count > 0);
     }
 
+    [Theory]
+    [InlineData("omnipod-5", "pod", new[] { DeviceEventType.SiteChange, DeviceEventType.PodChange, DeviceEventType.PodActivated })]
+    [InlineData("tandem-tslim-x2", "infusion-set", new[] { DeviceEventType.SiteChange, DeviceEventType.CannulaChange })]
+    [InlineData("tandem-tslim-x2", "reservoir", new[] { DeviceEventType.InsulinChange, DeviceEventType.ReservoirChange })]
+    public void APart_IsReplacedByTheEventsOfItsOwnKindOfPump(string id, string key, DeviceEventType[] resets)
+    {
+        DeviceCatalog.GetById(id)!.Pump!.Components.Single(c => c.Key == key).ResetBy.Should().BeEquivalentTo(resets);
+    }
+
     [Fact]
     public void ComponentKeys_AreUniqueWithinEachPump()
     {

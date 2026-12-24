@@ -30,6 +30,15 @@ public class SentDurationTests
         SentDuration.EndOf(Start, double.MaxValue).Should().BeNull();
     }
 
+    [Fact]
+    public void EndOf_ATreatment_CountsItsMillisecondsFirst()
+    {
+        SentDuration.EndOf(new Treatment { Mills = Start, Duration = 20, DurationInMilliseconds = 1_204_300 })
+            .Should().Be((Start + 1_204_300).ToUtcDateTime());
+        SentDuration.EndOf(new Treatment { Mills = Start, Duration = 20, DurationInMilliseconds = 9007199254740991 })
+            .Should().BeNull();
+    }
+
     [Theory]
     [InlineData(null, false)]
     [InlineData(0d, false)]
@@ -37,4 +46,13 @@ public class SentDurationTests
     [InlineData(AapsNoEnd, false)]
     public void Ends_IsForALengthThatEndsAtADate(double? minutes, bool ends) =>
         SentDuration.Ends(new Treatment { Mills = Start, Duration = minutes }).Should().Be(ends);
+
+    [Theory]
+    [InlineData(1_204_300, 20, false)]
+    [InlineData(1_200_000, 45, true)]
+    [InlineData(9007199254740991, AapsNoEnd, false)]
+    [InlineData(9007199254740991, 20, true)]
+    [InlineData(1_200_000, AapsNoEnd, true)]
+    public void Disagree_IsForLengthsAMinuteApart_ButNotForTwoWithNoEnd(long exact, double minutes, bool expected) =>
+        UploadedLength.Disagree(exact, minutes).Should().Be(expected);
 }

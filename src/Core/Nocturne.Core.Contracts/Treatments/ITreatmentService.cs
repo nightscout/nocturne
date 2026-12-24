@@ -194,7 +194,8 @@ public interface ITreatmentService
     /// <summary>
     /// The legacy ids of <paramref name="source"/>'s live records, including the state spans its
     /// Profile Switches, overrides and temporary targets were stored as, whose event time falls in
-    /// [<paramref name="from"/>, <paramref name="to"/>], each with that event time.
+    /// [<paramref name="from"/>, <paramref name="to"/>], each with that event time. A record whose time a person
+    /// changed goes by the time the source gave it.
     /// </summary>
     Task<IReadOnlyDictionary<string, DateTime>> GetStoredIdsFromSourceAsync(
         string source, DateTime from, DateTime to, CancellationToken cancellationToken = default);
@@ -293,6 +294,16 @@ public interface ITreatmentService
     /// stored record <paramref name="id"/> names, so a re-send replaces both halves. Returns the bolus.
     /// </summary>
     Task<Treatment?> UpdateV1TreatmentAsync(
+        string id,
+        Treatment treatment,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// <see cref="UpdateTreatmentAsync"/> for a v3 POST that replaces a stored treatment: an upload, so it claims as
+    /// <see cref="ReplaceV1TreatmentAsync"/> does.
+    /// </summary>
+    Task<Treatment?> ReplaceTreatmentAsync(
         string id,
         Treatment treatment,
         CancellationToken cancellationToken = default

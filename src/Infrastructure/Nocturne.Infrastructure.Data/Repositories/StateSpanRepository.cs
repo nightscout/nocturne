@@ -1976,6 +1976,31 @@ public class StateSpanRepository : IStateSpanRepository
             cancellationToken);
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<StateSpan>> GetDeletedOverridesAsync(
+        IReadOnlyCollection<string?> sources, DateTime from, DateTime through, int around,
+        CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var live = FoldRows(db, StateSpanCategory.Override);
+        var deleted = FoldRows(db, StateSpanCategory.Override, db.UserTombstones<StateSpanEntity>());
+        var unfollowed = deleted.Where(s => !live.Any(l =>
+            l.Source == s.Source && l.StartTimestamp > s.StartTimestamp && l.StartTimestamp <= from));
+        var query = unfollowed.OverlapsWindow(
+            s => s.StartTimestamp, s => s.EndTimestamp, from, through, open: OpenSpanRule.AlwaysRead);
+        foreach (var source in sources.Select(StateSpan.StoredSource).Distinct())
+        {
+            query = query
+                .Concat(unfollowed.Where(s => s.Source == source && s.StartTimestamp <= from)
+                    .OrderByDescending(s => s.StartTimestamp).ThenBy(s => s.Id).Take(around))
+                .Concat(deleted.Where(s => s.Source == source && s.StartTimestamp > through)
+                    .OrderBy(s => s.StartTimestamp).ThenBy(s => s.Id).Take(around));
+        }
+
+        var rows = await db.WriteWithHistoryClampLiftedAsync(token => query.ToListAsync(token), cancellationToken);
+        return [.. rows.DistinctBy(s => s.Id).Select(StateSpanMapper.ToDomainModel)];
+    }
+
     /// <summary>Those of <paramref name="keys"/> a person's delete holds, of a row or of one since erased.</summary>
     private static async Task<IReadOnlySet<string>> UserDeletedKeysAsync(
         NocturneDbContext db, IReadOnlyCollection<string> keys, CancellationToken ct)
@@ -2204,13 +2229,43 @@ public class StateSpanRepository : IStateSpanRepository
             return await RunningTargetAtAsync(db, state, at, cancellationToken);
 
         var categoryString = category.ToString();
-        var entity = await Readable(db)
+        var active = Readable(db)
             .Where(s => s.Category == categoryString && (state == null || s.State == state))
-            .ActiveAt(s => s.StartTimestamp, s => s.EndTimestamp, at)
+            .ActiveAt(s => s.StartTimestamp, s => s.EndTimestamp, at);
+        if (StateSpanLongestRun.Of(category) is { } longest)
+        {
+            var oldestOpen = at - longest;
+            active = active.Where(s => s.EndTimestamp != null || s.StartTimestamp >= oldestOpen);
+        }
+
+        var entity = await active
             .ExcludeDuplicates()
             .OrderByDescending(s => s.StartTimestamp)
             .FirstOrDefaultAsync(cancellationToken);
         return entity is null ? null : Served(db, entity);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> IsOverrunAtAsync(
+        StateSpanCategory category,
+        string? state,
+        DateTime at,
+        CancellationToken cancellationToken = default)
+    {
+        if (StateSpanLongestRun.Of(category) is not { } longest)
+            return false;
+
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var categoryString = category.ToString();
+        var oldestOpen = at - longest;
+        var started = Readable(db)
+            .Where(s => s.Category == categoryString && s.StartTimestamp <= at)
+            .ExcludeDuplicates();
+        return await started
+            .Where(s => s.StartTimestamp == started.Max(n => (DateTime?)n.StartTimestamp))
+            .AnyAsync(
+                s => s.EndTimestamp == null && s.StartTimestamp < oldestOpen && (state == null || s.State == state),
+                cancellationToken);
     }
 
     /// <summary>

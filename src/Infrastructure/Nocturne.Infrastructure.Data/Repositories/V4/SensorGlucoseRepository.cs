@@ -446,6 +446,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
                 Direction = SensorGlucoseMapper.ParseDirection(e.Direction),
                 TrendRate = e.TrendRate,
                 Noise = e.Noise,
+                OutsideSensorRange = SensorGlucoseWireFields.ParseRangeSide(e.OutsideSensorRange),
             })
             .ToListAsync(ct);
     }

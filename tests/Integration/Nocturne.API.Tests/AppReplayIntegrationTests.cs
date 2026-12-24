@@ -41,6 +41,8 @@ public class AppReplayIntegrationTests : ApiIntegrationTestBase
         var identifier = (await post.Content.ReadFromJsonAsync<JsonObject>())!["identifier"]!.GetValue<string>();
 
         (await DurationAsync(client, identifier)).Should().Be(NoEndMinutes);
+        (await GetAsync(client, $"/api/v3/treatments/{identifier}"))["result"]!["durationInMilliseconds"]!
+            .GetValue<long>().Should().Be(NoEndMilliseconds);
 
         var put = await client.PutAsJsonAsync($"/api/v3/treatments/{identifier}", Body(20, 1_200_000));
         put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());

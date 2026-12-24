@@ -49,10 +49,16 @@ public class DeviceAgeService : IDeviceAgeService
         _logger = logger;
     }
 
+    // NIGHTSCOUT-COMPAT: upstream takes no change dated after now. One within DeviceClockSkew counts here, since a
+    // phone whose clock runs ahead stamps a change made just now.
+    private Task<DeviceEvent?> LatestAsync(DeviceEventType[] eventTypes, Guid? patientDeviceId, CancellationToken ct) =>
+        _repository.GetLatestByEventTypesAsync(
+            eventTypes, patientDeviceId, DeviceClockSkew.LatestCredible(_time.GetUtcNow().UtcDateTime), ct);
+
     public async Task<DeviceAgeInfo> GetCannulaAgeAsync(DeviceAgePreferences prefs, Guid? patientDeviceId = null, CancellationToken ct = default)
     {
         var effectivePrefs = MergePreferences(prefs, DefaultCannulaPrefs);
-        var latestEvent = await _repository.GetLatestByEventTypesAsync(CannulaEventTypes, patientDeviceId, ct);
+        var latestEvent = await LatestAsync(CannulaEventTypes, patientDeviceId, ct);
         return CreateDeviceAgeInfo(latestEvent, effectivePrefs, "CAGE", "Cannula");
     }
 
@@ -60,8 +66,8 @@ public class DeviceAgeService : IDeviceAgeService
     {
         var effectivePrefs = MergePreferences(prefs, DefaultSensorPrefs);
 
-        var sensorStartEvent = await _repository.GetLatestByEventTypesAsync(SensorStartEventTypes, patientDeviceId, ct);
-        var sensorChangeEvent = await _repository.GetLatestByEventTypesAsync(SensorChangeEventTypes, patientDeviceId, ct);
+        var sensorStartEvent = await LatestAsync(SensorStartEventTypes, patientDeviceId, ct);
+        var sensorChangeEvent = await LatestAsync(SensorChangeEventTypes, patientDeviceId, ct);
 
         var sensorStart = CreateDeviceAgeInfo(sensorStartEvent, effectivePrefs, "SAGE", "Sensor");
         var sensorChange = CreateDeviceAgeInfo(sensorChangeEvent, effectivePrefs, "SAGE", "Sensor");
@@ -93,14 +99,14 @@ public class DeviceAgeService : IDeviceAgeService
     public async Task<DeviceAgeInfo> GetInsulinAgeAsync(DeviceAgePreferences prefs, Guid? patientDeviceId = null, CancellationToken ct = default)
     {
         var effectivePrefs = MergePreferences(prefs, DefaultInsulinPrefs);
-        var latestEvent = await _repository.GetLatestByEventTypesAsync(InsulinEventTypes, patientDeviceId, ct);
+        var latestEvent = await LatestAsync(InsulinEventTypes, patientDeviceId, ct);
         return CreateDeviceAgeInfo(latestEvent, effectivePrefs, "IAGE", "Insulin reservoir");
     }
 
     public async Task<DeviceAgeInfo> GetBatteryAgeAsync(DeviceAgePreferences prefs, Guid? patientDeviceId = null, CancellationToken ct = default)
     {
         var effectivePrefs = MergePreferences(prefs, DefaultBatteryPrefs);
-        var latestEvent = await _repository.GetLatestByEventTypesAsync(BatteryEventTypes, patientDeviceId, ct);
+        var latestEvent = await LatestAsync(BatteryEventTypes, patientDeviceId, ct);
         return CreateDeviceAgeInfo(latestEvent, effectivePrefs, "BAGE", "Pump battery");
     }
 

@@ -387,20 +387,31 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     }
 
     /// <summary>
-    /// Settles the device link a write left on <paramref name="written"/>: one that named no device takes
-    /// <paramref name="stored"/>, and <see cref="PatientDeviceIds.None"/> becomes no link.
+    /// Settles the device links a write left on <paramref name="written"/>: one that named no device takes
+    /// the one of <paramref name="stored"/>, and <see cref="PatientDeviceIds.None"/> becomes no link.
     /// </summary>
-    protected static void SettleDeviceLink(TEntity written, Guid? stored = null)
+    protected static void SettleDeviceLinks(TEntity written, DeviceLinks stored = default)
     {
+        if (written is IDeviceLinkedEntity device)
+            device.DeviceId ??= stored.DeviceId;
+
         if (written is not IPatientDeviceLinkedEntity linked)
             return;
 
-        var link = linked.PatientDeviceId ?? stored;
+        var link = linked.PatientDeviceId ?? stored.PatientDeviceId;
         linked.PatientDeviceId = link == PatientDeviceIds.None ? null : link;
     }
 
-    /// <summary>The device link <paramref name="stored"/> holds; null for a type without one.</summary>
-    protected static Guid? DeviceLinkOf(TEntity stored) => (stored as IPatientDeviceLinkedEntity)?.PatientDeviceId;
+    /// <summary>The devices a row links to; null for a link its type does not have.</summary>
+    protected readonly record struct DeviceLinks(Guid? DeviceId, Guid? PatientDeviceId)
+    {
+        internal static DeviceLinks Of(TEntity row) =>
+            new((row as IDeviceLinkedEntity)?.DeviceId, (row as IPatientDeviceLinkedEntity)?.PatientDeviceId);
+
+        /// <summary>These links, with each one they lack taken from <paramref name="earlier"/>.</summary>
+        internal DeviceLinks Or(DeviceLinks earlier) =>
+            new(DeviceId ?? earlier.DeviceId, PatientDeviceId ?? earlier.PatientDeviceId);
+    }
 
     /// <inheritdoc cref="Core.Contracts.V4.Repositories.IV4Repository{T}.GetAsync" />
     /// <remarks>Reads through <see cref="PagedRead"/>, so it hides the non-primary copies of duplicate groups.</remarks>
@@ -1031,7 +1042,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             throw new RecreationBlockedException(typeof(TModel).Name, RecreationBlockedException.LegacyIdIdentity(entity.LegacyId));
         }
 
-        SettleDeviceLink(entity);
+        SettleDeviceLinks(entity);
         ctx.Set<TEntity>().Add(entity);
         List<Guid> promoted = [];
         await SaveWriteAsync(ctx, entity, null, promoted, ct);
@@ -1169,7 +1180,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     protected TModel AsSent(TEntity sent, TEntity written)
     {
         sent.Id = written.Id;
-        SettleDeviceLink(sent);
+        SettleDeviceLinks(sent);
         return ToDomain(sent);
     }
 
@@ -1220,8 +1231,10 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         var entity = await ctx.Set<TEntity>().FindAsync([id], ct)
             ?? throw new KeyNotFoundException($"{typeof(TModel).Name} {id} not found");
         var before = ToDomain(entity);
+        // A null patient device clears that link here, and no writer has a way to say the same of the other.
+        var stored = DeviceLinks.Of(entity) with { PatientDeviceId = null };
         WriteOnto(entity, () => entity.EditKeepingSyncKey(() => ApplyUpdate(entity, model)));
-        SettleDeviceLink(entity);
+        SettleDeviceLinks(entity, stored);
         ctx.CutToStored(ctx.Entry(entity));
         var materiallyChanged = HasMaterialChange(ctx, entity);
         List<Guid> promoted = [];
@@ -2032,7 +2045,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
         var split = await SplitUpsertsAsync(
             ctx, legacy.ToInsert, legacy.UpdatedInPlace.Concat(legacy.Unchanged).Select(e => e.Id).ToHashSet(), token);
-        split.ToInsert.ForEach(entity => SettleDeviceLink(entity));
+        split.ToInsert.ForEach(entity => SettleDeviceLinks(entity));
 
         // The entity overload, not the key set: each legacy id's first candidate is both the one
         // InsertUnblockedAsync keeps and the one whose client id the tombstone exemption reads.
@@ -2179,7 +2192,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// lose them.
     /// </summary>
     /// <remarks>
-    /// A re-send that resolved no device keeps the row's link (<see cref="SettleDeviceLink"/>).
+    /// A re-send that resolved no device keeps the row's links (<see cref="SettleDeviceLinks"/>).
     /// A row the history clamp hides keeps its correlation id, and so does one whose record comes
     /// with none (<see cref="KeepCorrelationId"/>).
     /// A row keeps its sync key unless the match claims it (<see cref="StoredDataSourceExtensions"/>), and a
@@ -2231,10 +2244,10 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             record.Id = entity.Id;
             var before = ToDomain(entity);
             var storedCorrelationId = entity.CorrelationId;
-            var storedDeviceLink = DeviceLinkOf(entity);
+            var storedDeviceLinks = DeviceLinks.Of(entity);
             var storedSyncKey = (entity.DataSource, (entity as ISyncDedupable)?.SyncIdentifier);
             WriteOnto(entity, () => entity.UpsertKeepingSyncKey(() => ApplyUpdate(entity, record)));
-            SettleDeviceLink(entity, storedDeviceLink);
+            SettleDeviceLinks(entity, storedDeviceLinks);
             if (sent is not null || entity.CorrelationId is null)
                 KeepCorrelationId(entity, storedCorrelationId);
             applied.Add((entity, before, sent, storedSyncKey));
@@ -2308,7 +2321,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     }
 
     /// <summary>
-    /// <see cref="IMovableRecordRepository{T}.MoveHereAsync"/>, which only the readings' repositories declare.
+    /// <see cref="IMovableRecordRepository{T}.MoveHereAsync"/>, which only the readings' repositories declare, and a
+    /// food log's move to its held form (<see cref="ICarbIntakeRepository.HoldFoodLogAsync"/>).
     /// </summary>
     /// <remarks>
     /// Every row moved from is locked first, after the stream lock when either type is glucose
@@ -2442,12 +2456,13 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     }
 
     /// <inheritdoc cref="IMovableRecordRepository{T}.Retirement"/>
-    public IRecordRetirement Retirement(Guid id) => new RowRetirement(this, id);
+    public IRecordRetirement Retirement(Guid id) => Retirement(id, "entry_type_changed");
 
-    private sealed class RowRetirement(V4RepositoryBase<TModel, TEntity> repository, Guid id) : RecordRetirement
+    /// <summary>The retirement of the row <paramref name="id"/>, audited as a delete for <paramref name="scope"/>.</summary>
+    private protected RecordRetirement Retirement(Guid id, string scope) => new RowRetirement(this, id, scope);
+
+    private sealed class RowRetirement(V4RepositoryBase<TModel, TEntity> repository, Guid id, string scope) : RecordRetirement
     {
-        private const string Scope = "entry_type_changed";
-
         private AuditedSoftDeleteResult<TEntity>? _retired;
 
         public override async Task<bool> LockAsync(NocturneDbContext ctx, CancellationToken ct)
@@ -2467,19 +2482,20 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         }
 
         /// <remarks>
-        /// The audit context is left out, which makes the delete the system's whoever's edit moved the reading: the
-        /// write in its new table is the edit's trail.
+        /// The audit context is left out, which makes the delete the system's whoever's edit moved the record: the
+        /// write in its new place is the edit's trail.
         /// </remarks>
         public override async Task<DateTime?> RetireAsync(NocturneDbContext ctx, CancellationToken ct)
         {
             var row = ctx.Set<TEntity>().Where(e => e.Id == id);
-            var result = await ctx.AuditedSoftDeleteWithEntitiesAsync(row, auditContext: null, Scope, DuplicateDelete.PromoteSurvivor, ct);
+            var result = await ctx.AuditedSoftDeleteWithEntitiesAsync(row, auditContext: null, scope, DuplicateDelete.PromoteSurvivor, ct);
             if (result.Count == 0)
                 return null;
 
             _retired = result;
             var deleted = ctx.Set<TEntity>().IncludingDeleted().Where(e => e.Id == id);
-            await deleted.ExecuteUpdateAsync(s => s.SetProperty(e => EF.Property<bool>(e, nameof(IMovedRow.Moved)), true), ct);
+            if (typeof(IMovedRow).IsAssignableFrom(typeof(TEntity)))
+                await deleted.ExecuteUpdateAsync(s => s.SetProperty(e => EF.Property<bool>(e, nameof(IMovedRow.Moved)), true), ct);
             return await deleted.Select(e => e.SysUpdatedAt).SingleAsync(ct);
         }
 
