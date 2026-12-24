@@ -329,6 +329,76 @@
       ]
     },
     {
+      "n": 7026,
+      "title": "Food lines: the number of portions does not fit the catalogue food for Glooko foods, scaled matches and older MyFitnessPal lines",
+      "why_first": "Fat and protein totals can be 100 times too high, and a change of the portions can store 2,020 g of carbs for a 20 g food.",
+      "today": "A food line keeps carbs and a number of portions; fat and protein are portions times the food's values (StatisticsService.cs:2105-2110, LegacyTreatmentTables.cs:2082-2095) and an edit in portions sets the line's carbs to portions times the food's carbs (NutritionController.cs:412-416). #7150 fixed new Glooko entries (GlookoV4TreatmentMapper.cs:526), but not lines already matched: 20 g of carbs from one 100 g serving still stand as 100 portions of a 20 g food, so 3 g of fat count as 300 g. A match accepted with other carbs keeps all servings (MealMatchLinker.cs:46): 40 g in 2 servings, accepted as 20 g, stays 2 portions. For two Glooko servings, the food holds the carbs of both and the line has 2 portions (GlookoV4TreatmentMapper.cs:485, 513), so fat and protein count twice. Every read of a Glooko entry, also a repeated read of an old one, writes its size and values over the catalogue food (ConnectorFoodEntryRepository.cs, UpdateFoodEntity).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7026, food lines that are already stored: Glooko once saved one 100 g serving with 20 g of carbs as 100 portions of a 20 g food. New one-serving entries are right since #7150, but old lines still say 100, so 3 g of fat count as 300 g. If a person changes 100 to 101, the line becomes 2,020 g of carbs. Older MyFitnessPal lines can be wrong too. A line does not keep the food size it was made from, but its carbs are right if nobody edited it, so the portions can be worked out from today's food: 20 g / 20 g = 1. What should happen to these lines?",
+          "header": "Stored lines",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Correct Glooko and MyFitnessPal (Recommended)",
+              "description": "Portions become the line's carbs divided by the food's carbs. Carbs do not change. If the food's values were changed since, fat and protein are an estimate. Lines already edited to 2,020 g are not found."
+            },
+            {
+              "label": "Only the clear cases",
+              "description": "Only Glooko lines where the portions equal the serving size, such as 100 for a 100 g food. Hardly any right line can change, but MyFitnessPal lines and foods with a new size stay wrong."
+            },
+            {
+              "label": "Correct every line",
+              "description": "Also lines a person added by hand. If someone later corrected the food in the catalogue, the portions they typed change too."
+            },
+            {
+              "label": "Leave them",
+              "description": "Nothing stored changes, and the release notes say so. Old fat and protein totals stay wrong, and an edit can still store far too many carbs."
+            }
+          ]
+        },
+        {
+          "question": "#7026, Glooko entries with more than one serving: say Glooko sends 60 g of carbs and 2 servings of 150 g. The code reads the 60 g as the total eaten, but also saves the food as 60 g for one serving. The line then has 2 portions, so fat and protein count twice, and a change from 2 to 3 portions stores 180 g of carbs. If 60 g is the total, a person who later picks 1 portion of this food gets 60 g instead of 30 g. Nobody has checked with a real account if Glooko's carbs are for one serving or for all. How should Nocturne read them?",
+          "header": "Servings",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "As the total (Recommended)",
+              "description": "The meal stays 60 g, and the food becomes 30 g for one 150 g serving. If Glooko means one serving, the meal stays too low as today, and the food and its fat become too low as well."
+            },
+            {
+              "label": "Check a real entry first",
+              "description": "Nothing changes until someone with a Glooko account compares one entry of two servings with Nocturne. Surest, but the food can hold twice its carbs until then."
+            },
+            {
+              "label": "As one serving",
+              "description": "The food stays 60 g, and a meal with no total from Glooko becomes 120 g. This raises the carbs of stored meals. If the guess is wrong, carbs count twice."
+            }
+          ]
+        },
+        {
+          "question": "#7026, a Glooko food eaten in two sizes: on Monday a person logs 150 g of rice with 60 g of carbs, on Thursday 75 g with 30 g. If Glooko gives both the same food id, or only the same name, they share one food in the catalogue. Each read of an entry, also a repeated read of an old one, overwrites that food. If Thursday is read last, the food is 75 g with 30 g. Monday's line still says 60 g and 1 portion, so it counts half of its fat and protein. For MyFitnessPal the food keeps one fixed serving. What should Glooko foods do?",
+          "header": "Food size",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Keep the stored size (Recommended)",
+              "description": "Thursday counts as 0.5 portions of the 150 g food, and Monday stays right. Later corrections in Glooko do not reach the food, so foods stored wrong from two servings must be corrected once first."
+            },
+            {
+              "label": "Line keeps its own values",
+              "description": "Each line stores the fat and protein of its meal, so no change of a food can alter old meals. Exact for every source, but it needs new database columns and is more work."
+            },
+            {
+              "label": "Last read wins",
+              "description": "As today. The catalogue shows the size that was read last, which can be an old one. Fat and protein totals of old meals can move, and corrected lines can go wrong again."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "n": 7265,
       "title": "Deleting a profile that a profile switch uses, or that becomes the default for a time, is not refused",
       "why_first": "A delete can change the basal rate, carb ratio and sensitivity behind today's insulin figures without a word, also while the pump still runs the old profile.",
@@ -704,6 +774,180 @@
       ]
     },
     {
+      "n": 3692,
+      "title": "The web app does not offer restore for a deleted carb intake",
+      "why_first": "A meal or dose deleted by mistake on the treatments report is gone for the person, and the page wrongly says that this cannot be undone.",
+      "today": "The undo of #7084 is merged, but only in the entry dialog: 'Deleted 4 U and 45 g' with Undo for 10 seconds (src/Web/packages/app/src/lib/components/entries/entry-deletion.svelte.ts:188-245). The treatments report deletes one or many rows without Undo and says 'This action cannot be undone' (routes/(authenticated)/reports/treatments/+page.svelte:507, 592-594), and the bolus delete on the Meals page has no Undo either (components/meals/MealBolusDialog.svelte:146-157). The API can list and restore deleted rows (V4CrudControllerBase.cs:291-378), but no page lists them. A restore is refused only when a live entry holds the same id, or the same source and sync id (SoftDeleteRestoreExtensions.cs, FindLiveKeyClashesAsync): 4 U deleted and entered again by hand would count as 8 U after a restore. Deleted boluses, carbs, notes and temp basals are kept until the person erases them; long-acting injections are erased for good after 30 days by default (V3CollectionTables.cs:23-31, SoftDeleteRetentionPolicy.cs).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#3692, bringing back a deleted meal or dose: the entry dialog now shows \"Deleted 4 U and 45 g\" with Undo for 10 seconds. The treatments report does not: a person who deletes 12 rows there is told \"This action cannot be undone\", although all 12 are still stored and the API can restore them. The bolus delete on the Meals page has no Undo either. After those 10 seconds no page lists what was deleted. Where should a person be able to restore?",
+          "header": "Where",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Undo first, then view (Recommended)",
+              "description": "Two pull requests. First the same Undo on the report and the Meals page. Then a Deleted view on the treatments report, for older deletes and for temp basals."
+            },
+            {
+              "label": "Deleted view only",
+              "description": "One place for every type at any time. A person who made a slip must find the view first. The report and the Meals page get no Undo."
+            },
+            {
+              "label": "Undo only",
+              "description": "Small and quick. After 10 seconds an entry can be restored only through the API. Temp basals stay without restore, because no page deletes them."
+            }
+          ]
+        },
+        {
+          "question": "#3692, the list of deleted entries: if the treatments report gets a Deleted view, the API behind it returns every deleted row: rows a person deleted, rows an app such as AAPS or Trio deleted, and rows Nocturne removed by itself, for example in a cleanup. It does not say which is which, or when it happened. No page can delete a single temp basal, so those rows come from apps, the API, or a delete of all data of one source. Whose deletes should the view show?",
+          "header": "Whose",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "People and apps (Recommended)",
+              "description": "Temp basals can be restored. Nocturne's cleanups stay hidden. The API must also send who deleted a row and when. Some app deletes are stored like Nocturne's own: old ones stay hidden, new ones need a mark."
+            },
+            {
+              "label": "People only",
+              "description": "A short list of a person's own mistakes. It needs a look into the audit log for each row. Temp basals that an app deleted never show, so they still have no restore, which the issue asks for."
+            },
+            {
+              "label": "Everything, with a label",
+              "description": "Nothing is hidden, and each row says who removed it. The list can be long and can offer duplicates that Nocturne removed on purpose."
+            }
+          ]
+        },
+        {
+          "question": "#3692, how far back the deleted list goes: deleted boluses, carbs, notes and temp basals are kept until the person erases them, so a carb entry deleted in March can still be restored in December. Long-acting injections are different: they are erased for good 30 days after the delete, unless a setting gives another time. The API gives the newest deletes first, in pages, with no filter by date. Which deleted entries should the Deleted view offer?",
+          "header": "How far back",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "All, newest delete first (Recommended)",
+              "description": "Nothing that can be restored is hidden, and today's mistake is at the top even if the meal is months old. The view says that injections are erased after a time."
+            },
+            {
+              "label": "Last 30 days",
+              "description": "One simple rule for every type, and a short list. Older deletes are still stored but can be restored only through the API."
+            },
+            {
+              "label": "Dates of the report",
+              "description": "Follows the date range already chosen on the page. A person must know the day of the meal, not of the delete. The API needs a new date filter."
+            }
+          ]
+        },
+        {
+          "question": "#3692, restoring a meal made of several entries: a meal of 4 U and 45 g is stored as two entries that share one id. Undo in the entry dialog restores all that one Delete took. On the treatments report a person can also delete only the 45 g. In a Deleted view the two entries would be two rows. If a person restores only the 45 g of a recent meal, the 4 U stay out of insulin on board, and a calculator or a loop can suggest insulin for that meal again. How should the view restore a meal?",
+          "header": "Meals",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Together, with a choice (Recommended)",
+              "description": "Entries of one meal deleted within a short time show as one row, \"4 U and 45 g\", and come back together. The row can be opened to restore only one of them."
+            },
+            {
+              "label": "Each row alone",
+              "description": "Simplest to build and exact. A person must see that two rows belong together and restore both, or the insulin or the carbs on board are wrong."
+            },
+            {
+              "label": "Always the whole meal",
+              "description": "One tap brings back everything that is deleted from that meal, also a part that was deleted on purpose at another time. That part then counts again."
+            }
+          ]
+        },
+        {
+          "question": "#3692, restoring something that was entered again: a person deletes 4 U, then enters the same 4 U by hand. Or an app corrects a dose by deleting it and sending a new one. The API refuses a restore only if a live entry has the same id. Here the ids differ, so both entries stand: 8 U count in insulin on board, or 90 g instead of 45 g, and apps that read Nocturne get both. Nothing on screen warns of it. What should the Deleted view do when a similar entry is there?",
+          "header": "Counts twice",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Show it and ask (Recommended)",
+              "description": "If a live entry of the same type is within some minutes, the view shows both and asks first: \"This will count as 8 U.\" Needs one more read of the entries near that time."
+            },
+            {
+              "label": "Always ask",
+              "description": "Every restore says that the 4 U will count again. No search for a similar entry, so the person must remember that it was entered again."
+            },
+            {
+              "label": "Refuse it",
+              "description": "No dose can count twice by a restore. Two real doses close together also look alike, so a true one could then come back only through the API."
+            },
+            {
+              "label": "Restore at once",
+              "description": "As the API does now. Fastest, but a dose or carbs can count twice, and the person does not see it."
+            }
+          ]
+        },
+        {
+          "question": "#3692, the question before a delete: on the treatments report, Delete first asks \"Are you sure you want to delete this record? This action cannot be undone.\" In the entry dialog, Delete asks nothing, deletes at once and offers Undo for 10 seconds. If the report gets the same Undo, its text is wrong and a person meets two different ways to delete the same 45 g. What should the report do?",
+          "header": "Confirm",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Ask, with true text (Recommended)",
+              "description": "Both the question and the Undo. The text no longer says that a delete is final. One more tap than in the entry dialog, but a table row is easy to hit by mistake."
+            },
+            {
+              "label": "Ask only for many",
+              "description": "One row is deleted at once with Undo, as in the entry dialog. Two or more selected rows still ask first."
+            },
+            {
+              "label": "Never ask",
+              "description": "The same as the entry dialog everywhere, and the fastest. A slip on 200 selected rows is saved only by an Undo that is gone after 10 seconds."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6747,
+      "title": "A long-acting injection saved with a meal is not shown when the meal is opened",
+      "why_first": "A person who does not see the injection can think it was not stored and enter it, or inject it, again.",
+      "today": "The live store holds boluses, carbs, BG checks, notes and device events, but no long-acting injections (src/Web/packages/app/src/lib/stores/realtime-store.svelte.ts:201-222), so findCorrelatedEntries (1421) cannot find one, and getEntryByTreatmentId (lib/api/entries.remote.ts) does not look for one. Example: 4 U, 45 g and 18 U of long-acting insulin are saved together; opening the 4 U on the dashboard shows only 4 U and 45 g. The dialog itself can show, save and delete an injection, and its delete message names it since #7084 (entry-deletion.svelte.ts, phrase). The store starts with the last 24 hours (window-list.svelte.ts:241), so for an older meal opened from the chart in Day in Review not even the carbs are linked.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6747, meals older than a day: a person saves 4 U, 45 g and 18 U of long-acting insulin together. The dashboard looks for the linked entries only in a list in the browser that starts with the last 24 hours, and that list has no injections. The chart in Day in Review and the Readings report uses the same list. So a tap on last week's 4 U opens the bolus alone: the injection is missing, and the 45 g too. The person can add them again, and Delete takes only the 4 U. How should the dialog find what belongs together?",
+          "header": "Older meals",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Ask the server (Recommended)",
+              "description": "Every linked entry shows at any age, in all charts. The dialog waits a moment, and must say so if the read fails. It needs a new read in the API for all entries of one meal."
+            },
+            {
+              "label": "Add to the browser list",
+              "description": "Smallest, and what the issue names. The injection shows for meals of about the last day. Older meals still open without injection and carbs."
+            },
+            {
+              "label": "List first, then server",
+              "description": "Recent meals open at once, and older ones ask the server. Best to use, but there are two ways to find entries, and both need tests."
+            }
+          ]
+        },
+        {
+          "question": "#6747, opening a long-acting injection by itself: the issue wants the meal to show when the injection is opened. On the dashboard nothing opens an injection today. The chart draws 18 U as a mark, but a tap on it does nothing, and the recent treatments card does not list it. Only the treatments report can open it. Where should a person be able to open one?",
+          "header": "Open it",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Chart and recent list (Recommended)",
+              "description": "The mark opens the dialog like a bolus mark, and the card lists \"18 U\" as its own row. A person can check at a glance that it was stored. It takes one of the five rows of the card."
+            },
+            {
+              "label": "Chart mark only",
+              "description": "The card stays as it is. A person must find the mark on the chart to check or correct the injection."
+            },
+            {
+              "label": "Only with its meal",
+              "description": "The injection shows inside the meal's dialog. An injection saved alone can still be opened only on the treatments report."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "n": 7073,
       "title": "The Time spans page cuts its days in the viewer's time zone, not the patient's",
       "why_first": "A caregiver in another time zone sees other days here than in the reports for the same dates.",
@@ -875,6 +1119,83 @@
             {
               "label": "Hide the values",
               "description": "The row says only that no profile is stored. The insulin figures for that time still use the values, but the page no longer shows them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 5204,
+      "title": "Actogram draws a daily step total stamped at midnight as one burst at 00:00",
+      "why_first": "The step report shows thousands of steps at midnight next to that night's glucose, and it flattens the real bars.",
+      "today": "ActogramReportService.cs:118-125 turns every step record into a bar at its own time, and the steps page draws each as a 3 pixel bar scaled to the largest record (routes/(authenticated)/reports/steps/+page.svelte:41-46, 116-135). A HealthAutoExport record of 9,000 steps stamped 22:00 UTC (00:00 in Berlin) is one bar at midnight, and a real 300-step bar next to it is 3 percent as high. The row label already shows the day's total beside the row (StepDayTotals, +page.svelte:104-112). Oura imports are also one record a day, usually at 04:00 (OuraExportArchive.cs:204-232), and so are Glooko daily activities (GlookoStepCountMapper.cs:9-13).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#5204, how to recognise a daily step total: HealthAutoExport sends one record a day, for example 9,000 steps stamped 00:00 local time. The step report draws it as one bar at midnight. The record says nothing about how long it covers. A watch that sends steps every 15 minutes can also have a record at exactly 00:00, and that one is a real walk. How should Nocturne tell a daily total from such a record?",
+          "header": "Recognise",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "One a day, at midnight (Recommended)",
+              "description": "If all records of a sender in the shown days are at local midnight, one a day, they are totals. Works for stored data. If a sender changes to short records, days shown together with those keep the bar."
+            },
+            {
+              "label": "Every record at midnight",
+              "description": "Simple and also works for stored data. A real 40-step walk that starts at 00:00 loses its bar, for every sender."
+            },
+            {
+              "label": "The sender must say so",
+              "description": "A new optional field for the length of a record. Exact, but stored records stay a burst, and it helps only if HealthAutoExport can send the field, which is not known."
+            }
+          ]
+        },
+        {
+          "question": "#5204, daily totals that are not at midnight: the issue is about HealthAutoExport, but two of Nocturne's own imports also store one record a day. An Oura import puts 9,123 steps at the start of Oura's day, usually 04:00. Glooko daily activities can sit at other times too. The step report draws each as one bar at that time, so a midnight rule does not catch them. Should the fix cover them?",
+          "header": "Oura, Glooko",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Yes, all daily totals (Recommended)",
+              "description": "Nocturne knows that these two sources send only day totals, so they are recognised by source. No false burst is left from its own imports. Little extra work."
+            },
+            {
+              "label": "Only midnight totals",
+              "description": "Exactly what the issue asks. People with an Oura import still see a burst at 04:00 each day."
+            }
+          ]
+        },
+        {
+          "question": "#5204, how the step report shows a day with only a total: the text beside each row already gives the day's steps, for example \"9,000 steps\", and it counts daily totals correctly. The bar at midnight repeats that number at a wrong time. It also sets the scale, so a real bar of 300 steps next to it is almost flat. What should the row show once a daily total is recognised?",
+          "header": "Show",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Only the number (Recommended)",
+              "description": "No bar. The number beside the row stays, and a line under the chart says that this source sends only day totals. Such a row shows glucose without steps."
+            },
+            {
+              "label": "A flat band",
+              "description": "A pale band over the whole day, with the total on hover. It shows that there is data, but it can look like steady walking, and it needs its own entry in the legend."
+            },
+            {
+              "label": "Spread over the day",
+              "description": "9,000 steps become 375 in each hour. The chart looks full, but it shows steps at 03:00 that nobody walked."
+            }
+          ]
+        },
+        {
+          "question": "#5204, the same burst in custom reports: the report builder has a Steps chart that adds steps up in slots of 15 minutes or more. A daily total of 9,000 steps lands in the slot at 00:00 there too, and the text says that the most steps in one slot were 9,000, from midnight. The issue names only the actogram. Should this pull request fix both?",
+          "header": "Scope",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Both (Recommended)",
+              "description": "One rule in both places. In the report builder, daily totals count in sums and in charts by day. A chart with shorter slots leaves them out and says so, so with only daily totals it is empty."
+            },
+            {
+              "label": "Actogram only",
+              "description": "Smaller, and exactly what the issue asks. The report builder keeps the midnight bar and its wrong sentence until a second issue is done."
             }
           ]
         }
