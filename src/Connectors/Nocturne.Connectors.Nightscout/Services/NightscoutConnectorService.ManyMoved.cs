@@ -41,12 +41,12 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         GoneUpstream gone, IReadOnlyCollection<(string Id, DateTime At)> missing, ISet<string> held, CancellationToken cancellationToken)
     {
         var now = Clock.GetUtcNow().UtcDateTime;
-        if (_movedFinds.Left <= TimeSpan.Zero || LookedUpRecently(MovesCutOff(gone.Collection), now))
+        if (LookedUpRecently(MovesCutOff(gone.Collection), now))
             return;
 
         try
         {
-            await FindWithinAsync(_movedFinds, async limited =>
+            await FindMovedWithinAsync(async limited =>
             {
                 foreach (var asked in Due(AskedInList).Chunk(ValuesPerList).Take(ListsPerSync))
                 {
@@ -67,12 +67,12 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             string[] alone =
             [
                 .. Due(AskedAlone)
-                    .Where(id => MongoObjectId.IsObjectIdAnyCase(id) && !held.Contains(id) && LookedUpRecently(AskedInList(id), now))
+                    .Where(id => MongoObjectId.IsObjectIdAnyCase(id) && LookedUpRecently(AskedInList(id), now))
                     .Take(SingleFindsPerSync),
             ];
-            if (alone.Length > 0 && _movedFinds.Left > TimeSpan.Zero)
+            if (alone.Length > 0)
             {
-                await FindWithinAsync(_movedFinds, async limited =>
+                await FindMovedWithinAsync(async limited =>
                 {
                     foreach (var id in alone)
                     {
@@ -109,15 +109,9 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         {
             // A release that matches an ObjectId and its string form alike can serve two documents for one id.
             var path = $"/api/v1/{gone.Collection}.json?count={asked.Length * 2}{find}";
-            foreach (var document in await gone.FindOnceAsync(path, limited))
-            {
-                string[] named = [.. asked.Where(id => Names(document, id))];
-                if (named.Length == 0)
-                    continue;
-
-                gone.Found.Add(document);
-                held.UnionWith(named);
-            }
+            var documents = await gone.FindOnceAsync(path, limited);
+            gone.Found.AddRange(documents);
+            held.UnionWith(asked.Where(id => documents.Any(document => Names(document, id))));
         }
 
         void NotFound(string[] asked, Func<string, string> askedAs)

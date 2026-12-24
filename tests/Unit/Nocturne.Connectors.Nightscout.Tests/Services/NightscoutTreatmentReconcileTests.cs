@@ -455,7 +455,7 @@ public class NightscoutTreatmentReconcileTests
         var result = await harness.SyncAsync();
 
         result.Success.Should().BeTrue();
-        harness.Lookups.Should().ContainSingle("they are searched for as moved, in one list")
+        harness.Lookups.Should().ContainSingle("they are searched for as moved, in one find")
             .Which.Should().StartWith("find[_id][$in]=");
         harness.Deleted.Should().BeEmpty();
     }

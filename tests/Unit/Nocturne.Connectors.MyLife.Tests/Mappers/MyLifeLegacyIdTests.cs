@@ -57,7 +57,10 @@ public class MyLifeLegacyIdTests
     {
         var readout = new MyLifePumpSettingsReadout
         {
-            Id = "r1", UploadDateTime = At, ActiveBasalProgramName = "Morning", DeviceSerialNumber = "SN-1",
+            Id = "r1",
+            UploadDateTime = At,
+            ActiveBasalProgramName = "Morning",
+            DeviceSerialNumber = "SN-1",
         };
 
         MyLifePumpSettingsMapper.MapToProfileActivations([readout])

@@ -624,7 +624,12 @@ public class NightscoutWriteBackSinkTests
 
     private static Treatment Edit(string? legacyId) => new()
     {
-        Id = RecordUuid, LegacyId = legacyId, RecordId = Guid.Parse(RecordUuid), EventType = "Correction Bolus", Insulin = 2, DataSource = "nocturne",
+        Id = RecordUuid,
+        LegacyId = legacyId,
+        RecordId = Guid.Parse(RecordUuid),
+        EventType = "Correction Bolus",
+        Insulin = 2,
+        DataSource = "nocturne",
     };
 
     /// <summary>The last body sent: the one document of a POST, or the document a PUT sent.</summary>

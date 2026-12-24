@@ -290,6 +290,27 @@ public class NightscoutMovedEntryTests
         harness.Upstream.IdReads.Should().HaveCount(requests);
     }
 
+    /// <summary>A sync asks in at most five lists, and asks for no record alone that no list has asked for.</summary>
+    [Fact]
+    public async Task More_moved_records_than_one_sync_asks_for_move_over_the_next_ones()
+    {
+        var harness = new Harness("sgv");
+        var moved = Ids('d', 130);
+        foreach (var id in moved)
+        {
+            harness.AddBoth(id);
+            harness.Move(id, StoredAt.AddDays(-10));
+        }
+
+        await harness.SyncAsync();
+        harness.Republished.Should().BeEquivalentTo(moved[..100]);
+        harness.Upstream.IdReads.Should().HaveCount(5);
+
+        await harness.SyncAsync();
+        harness.Republished.Should().BeEquivalentTo(moved);
+        harness.Upstream.IdReads.Should().HaveCount(7);
+    }
+
     /// <summary>
     /// The older rows are really gone, and an hour passes between two syncs, so the first ones may be asked for again
     /// before the moved ones had their turn.

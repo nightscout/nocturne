@@ -554,7 +554,7 @@ public class NightscoutBackfillReconcileTests
         (await harness.SyncAsync(SyncDataType.DeviceStatus)).Success.Should().BeTrue();
 
         harness.DeletedStatuses.Should().BeEmpty();
-        harness.Lookups.Should().BeEmpty();
+        harness.Lookups.Should().HaveCount(10, "the oldest are searched for as moved, which deletes none");
     }
 
     [Fact]
