@@ -48,6 +48,8 @@
 
   beforeNavigate((navigation) => {
     if (!dirty || leaving) return;
+    // A shallow change keeps the page. Going back is shallow by how its target entry was made, and leaves.
+    if (navigation.shallow && navigation.type !== "popstate") return;
     if (survivesNavigation && !navigation.willUnload) return;
     if (navigation.type === "leave") {
       navigation.cancel();
