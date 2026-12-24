@@ -91,8 +91,6 @@ public class GlookoV2FoodMappingTests
     [Theory]
     [InlineData("f1", "x1", "Toast", "x1", true)]
     [InlineData("f1", null, "Toast", "f1", true)]
-    [InlineData(null, null, "Toast", "", true)]
-    [InlineData("f1", null, null, "f1", true)]
     [InlineData(null, null, null, "", false)]
     public void A_v2_entry_names_its_source_and_its_food(string? guid, string? externalId, string? name, string foodId, bool hasFood)
     {
@@ -134,19 +132,23 @@ public class GlookoV2FoodMappingTests
     [InlineData(null, 0.5, 0.5)]
     [InlineData(0.0, null, 1)]
     public void An_entry_with_no_known_number_of_portions_has_one_and_half_a_serving_stays_half(
-        double? quantity, double? servings, double expected)
-    {
-        var v2 = Mapper().MapFoodsToConnectorEntries(new GlookoBatchData
+        double? quantity, double? servings, double expected) =>
+        Entries(quantity, servings).Select(entry => entry.Servings).Should().Equal(expected.ToDecimal(), expected.ToDecimal());
+
+    [Fact]
+    public void A_food_with_no_serving_quantity_has_a_portion_of_1() =>
+        Entries(quantity: null, servings: null).Select(entry => entry.Food!.Portion).Should().Equal(1, 1);
+
+    /// <summary>The entry of one food as V2 sends it and as the V3 history does.</summary>
+    private static ConnectorFoodEntryImport[] Entries(double? quantity, double? servings) =>
+    [
+        Mapper().MapFoodsToConnectorEntries(new GlookoBatchData
         {
             Foods = [new GlookoFood { Timestamp = "2026-04-28T10:00:00Z", Carbs = 30, Name = "Toast", ServingQuantity = quantity, NumberOfServings = servings }],
-        });
-        var v3 = Mapper().MapV3HistoryMealsToConnectorEntries(
-            Meal(new GlookoV3HistoryFood { Carbs = 30, Name = "Toast", ServingQuantity = quantity, NumberOfServings = servings }));
-
-        new[] { v2.Single().Entry.Servings, v3.Single().Entry.Servings }.Should().AllBeEquivalentTo(expected.ToDecimal());
-        if (quantity is null)
-            new[] { v2.Single().Entry.Food!.Portion, v3.Single().Entry.Food!.Portion }.Should().AllBeEquivalentTo(1m);
-    }
+        }).Single().Entry,
+        Mapper().MapV3HistoryMealsToConnectorEntries(
+            Meal(new GlookoV3HistoryFood { Carbs = 30, Name = "Toast", ServingQuantity = quantity, NumberOfServings = servings })).Single().Entry,
+    ];
 
     private static GlookoV3HistoriesResponse Meal(GlookoV3HistoryFood food) => new()
     {

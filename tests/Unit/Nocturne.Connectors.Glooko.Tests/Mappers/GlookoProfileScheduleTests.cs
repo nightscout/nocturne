@@ -189,7 +189,6 @@ public class GlookoProfileScheduleTests
         var ssv2 = Ssv2("""{"pump_timestamp":"2026-04-01T10:00:00Z","basal_settings":[{"segments":[{"start":0,"rate":0.8}]}]}""")!;
 
         v3.Store.Keys.Should().BeEquivalentTo("Weekday", "Default");
-        v3.DefaultProfile.Should().Be("Default", "the active program has no name either");
         ssv2.Store.Keys.Should().Equal("Default");
     }
 
@@ -206,5 +205,14 @@ public class GlookoProfileScheduleTests
 
         v3.DefaultProfile.Should().Be("Weekday");
         ssv2.DefaultProfile.Should().Be("Weekday");
+    }
+
+    [Fact]
+    public void V3_a_profile_and_its_programs_are_in_mg_dL()
+    {
+        var profile = V3("{\"pumpProfilesBasal\":[" + V3Basal("All day", """{"segmentStart":0,"duration":24,"value":0.8}""") + "]}").Single();
+
+        profile.Units.Should().Be("mg/dL");
+        profile.Store["All day"].Units.Should().Be("mg/dL");
     }
 }

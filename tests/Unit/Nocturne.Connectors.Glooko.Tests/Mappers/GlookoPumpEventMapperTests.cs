@@ -74,22 +74,6 @@ public class GlookoPumpEventMapperTests
     }
 
     [Fact]
-    public void SkipsUnrecognisedAndSoftDeletedEvents()
-    {
-        var input = new[]
-        {
-            Evt("reservoir_change", guid: "keep"),
-            Evt("some_future_event_kind", guid: "unknown"),
-            Evt("reservoir_change", guid: "deleted", softDeleted: true),
-            Evt(null, guid: "nulltype"),
-        };
-
-        var result = Mapper().TransformPumpEventsToDeviceEvents(input).ToList();
-
-        result.Should().ContainSingle().Which.SyncIdentifier.Should().Be("glooko_event_keep");
-    }
-
-    [Fact]
     public void NullCollection_ReturnsEmpty()
     {
         Mapper().TransformPumpEventsToDeviceEvents(null).Should().BeEmpty();

@@ -101,35 +101,12 @@ public class GlookoDeviceMapperTests
     }
 
     [Fact]
-    public void SkipsSoftDeletedDevices()
-    {
-        var input = new[]
-        {
-            Pump(guid: "keep"),
-            Pump(guid: "deleted", softDeleted: true),
-        };
-
-        var result = Mapper().TransformPumpsToPatientDevices(input);
-
-        result.Should().HaveCount(1);
-        result.Single().Id.Should().Be(DeriveId(DeviceCategory.InsulinPump, "keep"));
-    }
-
-    [Fact]
     public void ADeviceWithOnlyASerial_IsKeptWithEmptyTexts()
     {
         var device = Mapper().TransformPumpsToPatientDevices([Pump(guid: null, serial: "S1", brand: null, model: null, pumpModel: null)])
             .Should().ContainSingle().Subject;
 
         (device.SerialNumber, device.Manufacturer, device.Model).Should().Be(("S1", "", ""));
-    }
-
-    [Fact]
-    public void SkipsDevicesWithNeitherGuidNorSerial()
-    {
-        var result = Mapper().TransformPumpsToPatientDevices([Pump(guid: null, serial: null)]);
-
-        result.Should().BeEmpty();
     }
 
     [Fact]

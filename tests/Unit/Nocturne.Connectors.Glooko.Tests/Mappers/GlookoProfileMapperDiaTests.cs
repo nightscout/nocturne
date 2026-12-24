@@ -60,13 +60,4 @@ public class GlookoProfileMapperDiaTests
         profiles.Single().Store["A"].Dia.Should().Be(4.5);
         profiles.Single().IsExternallyManaged.Should().BeTrue("else the primary insulin of the person sets the DIA");
     }
-
-    [Fact]
-    public void AProfile_IsInMgDl()
-    {
-        var profile = _mapper.TransformDeviceSettingsToProfiles(Settings(null)).Single();
-
-        profile.Units.Should().Be("mg/dL");
-        profile.Store["A"].Units.Should().Be("mg/dL");
-    }
 }

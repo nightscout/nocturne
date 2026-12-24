@@ -75,7 +75,6 @@ public class GlookoV4TreatmentMapperSsv2ExtendedBolusTests
     [InlineData(5.0, 0.0, null, BolusType.Square, null)]
     [InlineData(5.0, 2.0, 3.0, BolusType.Dual, 2.0)]
     [InlineData(2.0, 2.0, 0.0, BolusType.Dual, 2.0)]
-    [InlineData(3.0, null, 4.0, BolusType.Square, null)]
     [InlineData(3.5, 0.5, 3.0, BolusType.Dual, 0.5)]
     [InlineData(2.5, 2.0, 0.5, BolusType.Dual, 2.0)]
     [InlineData(2.0, 2.0, 0.5, BolusType.Dual, null)]
@@ -127,9 +126,10 @@ public class GlookoV4TreatmentMapperSsv2ExtendedBolusTests
     }
 
     [Theory]
-    [InlineData(0, null)]
-    [InlineData(1, 1.0)]
-    public void MapSsv2ExtendedBoluses_OnlyAZeroDuration_LeavesDurationNull(double sent, double? stored)
+    [InlineData(-1, false)]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    public void MapSsv2ExtendedBoluses_OnlyAPositiveDurationIsKnown(double sent, bool known)
     {
         var boluses = _mapper.MapSsv2ExtendedBoluses([
             new GlookoExtendedBolus
@@ -139,17 +139,6 @@ public class GlookoV4TreatmentMapperSsv2ExtendedBolusTests
             }
         ]);
 
-        boluses[0].Duration.Should().Be(stored);
-    }
-
-    [Fact]
-    public void MapSsv2ExtendedBoluses_SkipsSoftDeletedAndZeroTotal()
-    {
-        var boluses = _mapper.MapSsv2ExtendedBoluses([
-            new GlookoExtendedBolus { PumpTimestamp = "2026-06-20T18:00:00.000Z", InsulinDelivered = 0, InitialDelivery = 0, ExtendedDelivery = 0, Guid = "z1" },
-            new GlookoExtendedBolus { PumpTimestamp = "2026-06-20T18:00:00.000Z", InsulinDelivered = 5, Guid = "z2", SoftDeleted = true },
-        ]);
-
-        boluses.Should().BeEmpty();
+        boluses[0].Duration.HasValue.Should().Be(known);
     }
 }

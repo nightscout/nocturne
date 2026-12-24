@@ -17,11 +17,11 @@ public class GlookoLeftOutRecordTests
     private const string Source = "glooko-connector";
 
     /// <summary>
-    /// One record to keep for each feed. An amount is half a unit or one gram, the least a person logs.
+    /// One record to keep for each feed, with a small amount: 0.05 U from a pump, 0.5 U from a pen or a log, or 1 g.
     /// </summary>
     private static readonly Dictionary<string, string> Kept = new()
     {
-        ["normalBoluses"] = """{"timestamp":"2026-12-03T10:00:00Z","insulinDelivered":0.5}""",
+        ["normalBoluses"] = """{"timestamp":"2026-12-03T10:00:00Z","insulinDelivered":0.05}""",
         ["carbs of normalBoluses"] = """{"timestamp":"2026-12-03T10:00:00Z","carbsInput":1}""",
         ["carbs of deliveredBolus"] = """{"x":1764756000,"data":{"carbsInput":1}}""",
         ["foods"] = """{"timestamp":"2026-12-03T10:00:00Z","carbs":1}""",
@@ -34,7 +34,7 @@ public class GlookoLeftOutRecordTests
         ["injection_boluses"] = """{"timestamp":"2026-12-03T10:00:00Z","insulinDelivered":0.5}""",
         ["insulin_events"] = """{"display_time":"2026-12-03T10:00:00Z","insulin":0.5}""",
         ["carbs_events"] = """{"timestamp":"2026-12-03T10:00:00Z","carbs":1}""",
-        ["extended_boluses"] = """{"timestamp":"2026-12-03T10:00:00Z","insulinDelivered":0.5}""",
+        ["extended_boluses"] = """{"timestamp":"2026-12-03T10:00:00Z","insulinDelivered":0.05}""",
         ["suspendBasals"] = """{"timestamp":"2026-12-03T10:00:00Z","duration":600}""",
         ["pumpCamapsNoPumpConnectivityMode"] = """{"x":1764756000,"duration":600}""",
         ["pump events"] = """{"type":"site_change","pumpTimestamp":"2026-12-03T10:00:00Z"}""",
@@ -105,7 +105,7 @@ public class GlookoLeftOutRecordTests
     [InlineData("insulin_events")]
     [InlineData("carbs_events")]
     [InlineData("extended_boluses")]
-    public void Half_a_unit_or_one_gram_is_stored(string feed) =>
+    public void A_small_dose_and_one_gram_are_stored(string feed) =>
         Stored(feed, Kept[feed]).Should().ContainSingle();
 
     [Theory]
@@ -126,13 +126,15 @@ public class GlookoLeftOutRecordTests
     [InlineData("injection_boluses", """{"timestamp":"2026-12-03T09:00:00Z","insulinDelivered":5,"softDeleted":true}""")]
     [InlineData("insulin_events", """{"display_time":"2026-12-03T09:00:00Z","insulin":0}""")]
     [InlineData("carbs_events", """{"timestamp":"2026-12-03T09:00:00Z","carbs":0}""")]
+    [InlineData("carbs_events", """{"timestamp":"2026-12-03T09:00:00Z","carbs":25,"softDeleted":true}""")]
     [InlineData("extended_boluses", """{"timestamp":"2026-12-03T09:00:00Z","insulinDelivered":5,"softDeleted":true}""")]
-    [InlineData("extended_boluses", """{"timestamp":"2026-12-03T09:00:00Z","insulinDelivered":0}""")]
+    [InlineData("extended_boluses", """{"timestamp":"2026-12-03T09:00:00Z","insulinDelivered":0,"initialDelivery":0,"extendedDelivery":0}""")]
     [InlineData("suspendBasals", """{"timestamp":"","duration":600}""")]
     [InlineData("suspendBasals", """{"timestamp":"not a time","duration":600}""")]
     [InlineData("pumpCamapsNoPumpConnectivityMode", """{"x":1764752400,"duration":600,"interpolated":true}""")]
     [InlineData("pump events", """{"type":"site_change","pumpTimestamp":"2026-12-03T09:00:00Z","softDeleted":true}""")]
     [InlineData("pump events", """{"type":"some_future_event_kind","pumpTimestamp":"2026-12-03T09:00:00Z"}""")]
+    [InlineData("pump events", """{"pumpTimestamp":"2026-12-03T09:00:00Z"}""")]
     [InlineData("pump events", """{"type":"site_change","pumpTimestamp":""}""")]
     [InlineData("pump events", """{"type":"site_change","pumpTimestamp":"not a time"}""")]
     [InlineData("alarms", """{"value":"occlusion","pump_timestamp":"2026-12-03T09:00:00Z","soft_deleted":true}""")]
