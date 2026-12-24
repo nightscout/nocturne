@@ -353,12 +353,13 @@ public class PredictionService : IPredictionService
 
         try
         {
-            var settings = await ReadForecastSettingsAsync(profileId, nowMills, cancellationToken) switch
+            var settings = await ReadForecastSettingsAsync(profileId, nowMills, cancellationToken);
+            if (settings.Missing is { } missing)
             {
-                { Missing: { } missing } => throw new NoForecastException(
-                    missing, $"No forecast: {EnumWireNames<MissingTherapySetting>.Of(missing)} is not set."),
-                var read => read,
-            };
+                throw new NoForecastException(
+                    missing, $"No forecast: {EnumWireNames<MissingTherapySetting>.Of(missing)} is not set.");
+            }
+
             var basal = await _basalRate.GetBasalRateAsync(nowMills, profileId, cancellationToken);
 
             var orefProfile = new OrefModels.OrefProfile

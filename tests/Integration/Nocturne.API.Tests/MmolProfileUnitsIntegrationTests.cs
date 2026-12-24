@@ -289,6 +289,6 @@ public class MmolProfileUnitsIntegrationTests : ApiIntegrationTestBase
             await services.GetRequiredService<ISensitivityResolver>().FindSensitivityAsync(now),
             await services.GetRequiredService<ITargetRangeResolver>().FindBGTargetRangeAsync(now)));
         sensitivity.Should().Be(63);
-        targets.Should().Be((90, 99));
+        targets.Should().Be((90d, 99d));
     }
 }
