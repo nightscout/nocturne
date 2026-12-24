@@ -42,11 +42,14 @@
   }: Props = $props();
 
   /** Where the cancelled navigation went, while the dialog asks. */
-  let pending = $state<{ url: URL; unloads: boolean } | null>(null);
+  let pending = $state<{ url: URL; unloads: boolean; delta?: number } | null>(null);
   /** Set while the navigation the member confirmed runs, so it is not asked about again. */
   let leaving = false;
 
   beforeNavigate((navigation) => {
+    if (leaving && navigation.type === "popstate") {
+      navigation.complete.then(stopLeaving, stopLeaving);
+    }
     if (!dirty || leaving) return;
     // A shallow change keeps the page. Going back is shallow by how its target entry was made, and leaves.
     if (navigation.shallow && navigation.type !== "popstate") return;
@@ -61,8 +64,13 @@
     pending = {
       url: to,
       unloads: navigation.willUnload || to.origin !== window.location.origin,
+      delta: navigation.type === "popstate" ? navigation.delta : undefined,
     };
   });
+
+  function stopLeaving() {
+    leaving = false;
+  }
 
   async function leave() {
     const to = pending;
@@ -70,6 +78,12 @@
     if (!to) return;
     leaving = true;
     onLeave?.();
+    if (to.delta !== undefined) {
+      // Only a traversal opens the entry itself: `goto` adds another one, without its state and
+      // scroll position. It runs later, so the guard clears `leaving` when it has passed.
+      history.go(to.delta);
+      return;
+    }
     if (to.unloads) {
       // `leaving` stays set: the page's beforeunload event can come after this returns.
       hardNavigate(to.url.href);
@@ -79,7 +93,7 @@
       // eslint-disable-next-line svelte/no-navigation-without-resolve -- the URL of a navigation SvelteKit already resolved
       await goto(to.url);
     } finally {
-      leaving = false;
+      stopLeaving();
     }
   }
 </script>

@@ -76,6 +76,13 @@ export default defineConfig({
       "$app/navigation": fileURLToPath(
         new URL("./src/lib/test-stubs/app-navigation.ts", import.meta.url)
       ),
+      // Before `$app/paths`, for the test that runs Kit's own router.
+      "$app/paths/internal/client": fileURLToPath(
+        new URL(
+          "./node_modules/@sveltejs/kit/src/runtime/app/paths/internal/client.js",
+          import.meta.url
+        )
+      ),
       "$app/paths": fileURLToPath(new URL("./src/lib/test-stubs/app-paths.ts", import.meta.url)),
       "$app/server": fileURLToPath(new URL("./src/lib/test-stubs/app-server.ts", import.meta.url)),
       "$app/state": fileURLToPath(new URL("./src/lib/test-stubs/app-state.ts", import.meta.url)),

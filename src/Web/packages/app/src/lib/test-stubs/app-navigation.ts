@@ -33,7 +33,13 @@ export function beforeNavigate(callback: (navigation: BeforeNavigate) => void) {
  */
 export function tryToLeave(
   to: string | null,
-  { type = to === null ? "leave" : "link", shallow = false, willUnload = to === null } = {}
+  {
+    type = to === null ? "leave" : "link",
+    shallow = false,
+    willUnload = to === null,
+    delta = undefined as number | undefined,
+    complete = Promise.resolve(),
+  } = {}
 ): boolean {
   let cancelled = false;
   const navigation = {
@@ -42,7 +48,8 @@ export function tryToLeave(
     to: to === null ? null : { url: new URL(to, window.location.href) },
     shallow,
     willUnload,
-    complete: Promise.resolve(),
+    delta,
+    complete,
     cancel: () => (cancelled = true),
   } as unknown as BeforeNavigate;
   for (const guard of guards) guard(navigation);
