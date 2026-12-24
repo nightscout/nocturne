@@ -12,7 +12,7 @@ public sealed class UnreadableLogs
     private readonly List<UnreadRecord> records = [];
     private readonly List<string> keys = [];
 
-    /// <summary>The logs that could not be read. One with no resource name is known by its text.</summary>
+    /// <summary>The logs that could not be read. One with no resource name is known by a digest of its text.</summary>
     public IReadOnlyList<UnreadRecord> Records => records;
 
     /// <summary>The keys of the unreadable logs that have a resource name.</summary>
@@ -20,7 +20,7 @@ public sealed class UnreadableLogs
 
     internal void Add(string type, string? key, DateTime? at, string text)
     {
-        records.Add(new UnreadRecord(UnreadRecordKind.Record, key ?? UnreadRecord.KeyOf(type, text), at));
+        records.Add(new UnreadRecord(UnreadRecordKind.Record, key ?? UnreadRecord.KeyOf(type, UnreadRecord.DigestOf(text)), at));
         if (key is not null) keys.Add(key);
     }
 }

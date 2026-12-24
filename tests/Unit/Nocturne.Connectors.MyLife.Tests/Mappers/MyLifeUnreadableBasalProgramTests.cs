@@ -110,6 +110,39 @@ public class MyLifeUnreadableBasalProgramTests
         Map([Readout(1, "Day", Program("Day", "x")), Readout(0, "Day", Program("Day", "0.8"))])
             .Unreadable.Should().Equal(new UnreadableBasalProgram("Day", true, true));
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("Renamed")]
+    public void TheProgramThatBecomesTheDefaultCountsAsActive(string? named)
+    {
+        var (last, unreadable) = Map([Readout(0, named!, Program("Day", "x"), Program("Sick", "x"))]);
+
+        last.DefaultProfile.Should().Be("Day");
+        unreadable.Should().Equal(new UnreadableBasalProgram("Day", false, true), new UnreadableBasalProgram("Sick", false, false));
+    }
+
+    [Fact]
+    public void ALaterReadoutWithoutProgramsLeavesTheProgramUnreadable()
+    {
+        MyLifePumpSettingsReadout[] readouts = [Readout(0, "Day", Program("Day", "x")), Readout(1, "Day")];
+        var unreadable = new List<UnreadRecord>();
+
+        MyLifePumpSettingsMapper.MapToProfiles(readouts, [], unreadable);
+
+        unreadable.Should().ContainSingle().Which.Name.Should().Be("Day");
+        MyLifePumpSettingsMapper.NewestWithPrograms([readouts[1]]).Should().BeNull();
+    }
+
+    [Fact]
+    public void TheKeyHoldsNoRateNameOrSerial()
+    {
+        var unreadable = new List<UnreadRecord>();
+        MyLifePumpSettingsMapper.MapToProfiles([Readout(0, "Day", Program("Day", "0.85", "x"))], [], unreadable);
+
+        unreadable.Single().Key.Should().MatchRegex("^program:True:[0-9a-f]{64}$");
+    }
+
     [Fact]
     public void AVersionStoredUnderTheSameReadoutStaysInUse() =>
         Rates(Map([Readout(1, "Day", Program("Day", "0.5", "x"))], Stored(1, "Day", 0.8, 0.9)).Last, "Day")

@@ -194,7 +194,9 @@ public class MyLifeConnectorService(
                         var records = eventProcessor.MapRecords(treatmentEvents, treatmentContext);
 
                         if (activeTypes.Contains(SyncDataType.Boluses)
-                            && Unread.Take(UnreadRecordKind.Insulin, records.BolusEvents) is > 0 and var withoutAmount)
+                            && Unread.Take(
+                                UnreadRecordKind.Insulin,
+                                [.. records.BolusEvents, .. BolusHandler.DeletedRecordsOf(batch.Events)]) is > 0 and var withoutAmount)
                             _logger.LogWarning(
                                 "[{ConnectorSource}] Left out {Count} boluses of {Month} with no amount that can be read",
                                 ConnectorSource, withoutAmount, batch.Month);
@@ -273,7 +275,7 @@ public class MyLifeConnectorService(
                 var unreadablePrograms = new List<UnreadRecord>();
                 var profiles = MyLifePumpSettingsMapper.MapToProfiles(readouts, storedVersions, unreadablePrograms);
                 unreadablePrograms.ForEach(Unread.AddLeftOut);
-                if (readouts.Count > 0)
+                if (MyLifePumpSettingsMapper.NewestWithPrograms(readouts) is not null)
                     Unread.AddReadAll(UnreadRecordKind.BasalProgram);
                 if (unreadableNames.Count > 0)
                     _logger.LogWarning(

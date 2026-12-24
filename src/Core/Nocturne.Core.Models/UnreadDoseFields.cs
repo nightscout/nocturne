@@ -14,6 +14,18 @@ public static class UnreadDoseFields
         | (treatment.Carbs is null && Given(document, "carbs") is not null ? UnreadDoses.Carbs : UnreadDoses.None)
         | (HoldsUnreadRate(document, treatment) ? UnreadDoses.Rate : UnreadDoses.None);
 
+    /// <summary>The doses a <paramref name="document"/> holds that no treatment could be read from at all, one of 0 left out.</summary>
+    public static UnreadDoses HeldBy(JsonElement document)
+    {
+        if (document.ValueKind != JsonValueKind.Object)
+            return UnreadDoses.None;
+
+        bool Holds(string name) => Given(document, name) is { } value && !IsZero(value);
+        return (Holds("insulin") || Holds("amount") ? UnreadDoses.Insulin : UnreadDoses.None)
+            | (Holds("carbs") ? UnreadDoses.Carbs : UnreadDoses.None)
+            | (Holds("absolute") || Holds("rate") || Holds("percent") ? UnreadDoses.Rate : UnreadDoses.None);
+    }
+
     /// <summary>Whether a temp basal read with no rate and no percent was sent one, or the insulin to work it out from, that is no number.</summary>
     public static bool LacksSentRate(JsonElement document, Treatment treatment) =>
         TreatmentTypes.IsTempBasal(treatment.EventType) && treatment.Rate is null && treatment.Percent is null

@@ -79,6 +79,13 @@ public class MyFitnessPalReimportTests
             new SyncRequest { DataTypes = [SyncDataType.Food] }, fixture.Config, CancellationToken.None);
     }
 
+    private Task<SyncResult> SyncFromAsync(DateTimeOffset from, params MyFitnessPalDiaryEntry[] entries)
+    {
+        var fixture = Fixture(MyFitnessPalDiary.Of(entries));
+        return fixture.Service.SyncDataAsync(
+            new SyncRequest { From = from.UtcDateTime, DataTypes = [SyncDataType.Food] }, fixture.Config, CancellationToken.None);
+    }
+
     private void Stored(params string[] ids)
     {
         foreach (var id in ids)
@@ -212,6 +219,31 @@ public class MyFitnessPalReimportTests
         await ScheduledAsync(MyFitnessPalDiary.Of(
             [Entry("fixed"), Entry("deleted", deleted: true), Entry("same") with { Carbs = false }]));
         _unread.Standing.Keys.Should().Equal("entry:same");
+    }
+
+    [Fact]
+    public async Task An_entry_the_whole_diary_no_longer_holds_does_not_stand()
+    {
+        await ScheduledAsync(MyFitnessPalDiary.Of([Entry("gone") with { Carbs = false }, Entry("same") with { Carbs = false }]));
+
+        _state.Resume.Clear();
+        await ScheduledAsync(MyFitnessPalDiary.Of([Entry("same") with { Carbs = false }]));
+
+        _unread.Standing.Keys.Should().Equal("entry:same");
+    }
+
+    [Fact]
+    public async Task A_corrected_entry_before_the_window_still_stands_because_it_is_not_sent()
+    {
+        var at = Now.AddDays(-5);
+        MyFitnessPalDiaryEntry Dated(bool carbs) => new("old", at.ToString("yyyy-MM-dd"), "12:00:00") { Carbs = carbs };
+        await SyncFromAsync(Now.AddDays(-10), Dated(false));
+        _unread.Standing.Keys.Should().Equal("entry:old");
+
+        await SyncFromAsync(Now.AddDays(-1), Dated(true));
+
+        _imported.Should().BeEmpty();
+        _unread.Standing.Keys.Should().Equal("entry:old");
     }
 
     [Fact]

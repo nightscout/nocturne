@@ -209,7 +209,8 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         var heldBefore = _publisher?.HeldByAnotherSource ?? 0;
         try
         {
-            Unread = new UnreadRecordLog(await StandingUnreadAsync(cancellationToken));
+            var keeper = UnreadKeeper;
+            Unread = new UnreadRecordLog(await StandingUnreadAsync(keeper, cancellationToken));
             SyncResult result;
             try
             {
@@ -217,7 +218,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             }
             finally
             {
-                await KeepUnreadAsync();
+                await KeepUnreadAsync(keeper);
             }
 
             CountUnread(result);

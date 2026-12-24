@@ -17,9 +17,10 @@ public abstract partial class BaseConnectorService<TConfig>
 
     private IUnreadRecordKeeper? UnreadKeeper => _publisher is { IsAvailable: true } p ? p.Unread : null;
 
-    private async Task<IReadOnlyDictionary<string, UnreadRecordKind>?> StandingUnreadAsync(CancellationToken cancellationToken)
+    private async Task<IReadOnlyDictionary<string, UnreadRecordKind>?> StandingUnreadAsync(
+        IUnreadRecordKeeper? keeper, CancellationToken cancellationToken)
     {
-        if (UnreadKeeper is not { } keeper)
+        if (keeper is null)
             return null;
 
         try
@@ -35,11 +36,12 @@ public abstract partial class BaseConnectorService<TConfig>
 
     /// <remarks>
     ///     Also after a run that failed or was cancelled, and with no cancellation: the run may have moved its resume
-    ///     point past a record it left out, so no later run would report that record.
+    ///     point past a record it left out, so no later run would report that record. And also when there is nothing to
+    ///     keep: the store then repairs a notification that an earlier run or a dismissal could not bring in line.
     /// </remarks>
-    private async Task KeepUnreadAsync()
+    private async Task KeepUnreadAsync(IUnreadRecordKeeper? keeper)
     {
-        if ((Unread.LeftOut.Count == 0 && Unread.Read.Count == 0) || UnreadKeeper is not { } keeper)
+        if (keeper is null)
             return;
 
         try

@@ -11,7 +11,10 @@ public interface IUnreadRecordKeeper
     /// <summary>The kind of each record the source still has to read, by <see cref="UnreadRecord.Key"/>.</summary>
     Task<IReadOnlyDictionary<string, UnreadRecordKind>> StandingAsync(string source, CancellationToken cancellationToken = default);
 
-    /// <summary>Takes what one run of the source left out, and the keys of the standing records it read.</summary>
+    /// <summary>
+    ///     Takes what one run of the source left out, and the keys of the standing records it read. Every run calls it,
+    ///     also with nothing of either.
+    /// </summary>
     Task KeepAsync(
         string source, IReadOnlyCollection<UnreadRecord> leftOut, IReadOnlyCollection<string> read,
         CancellationToken cancellationToken = default);

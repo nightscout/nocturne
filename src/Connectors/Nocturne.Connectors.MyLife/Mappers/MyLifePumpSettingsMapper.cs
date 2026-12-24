@@ -48,9 +48,7 @@ internal static class MyLifePumpSettingsMapper
             var uploadMills = MyLifeMapperHelpers.ToUnixMilliseconds(readout.UploadDateTime);
             var uploadDate = DateTimeOffset.FromUnixTimeMilliseconds(uploadMills);
 
-            var defaultProfile = programs.Any(p => p.BasalProgramName == readout.ActiveBasalProgramName)
-                ? readout.ActiveBasalProgramName!
-                : programs[0].BasalProgramName!;
+            var defaultProfile = ProgramInUse(readout, programs);
 
             var store = new Dictionary<string, ProfileData>();
             foreach (var program in programs)
@@ -77,7 +75,7 @@ internal static class MyLifePumpSettingsMapper
             });
         }
 
-        if (readouts.MaxBy(readout => readout.UploadDateTime) is { } newest)
+        if (NewestWithPrograms(readouts) is { } newest)
         {
             foreach (var program in NamedPrograms(newest).Where(p => !IsReadable(p)).DistinctBy(p => p.BasalProgramName, StringComparer.Ordinal))
                 unreadable?.Add(UnreadProgram(newest, program, versions.LastBefore(newest, program.BasalProgramName!) is not null));
@@ -87,16 +85,17 @@ internal static class MyLifePumpSettingsMapper
     }
 
     /// <remarks>
-    /// The key holds the entries as the pump sent them, so a program that changed is another record while a readout that
+    /// The key stands for the entries as the pump sent them, so a program that changed is another record while a readout that
     /// repeats it is not, and whether it is active, so a program a person knows of is told of again once the pump runs it.
     /// </remarks>
     private static UnreadRecord UnreadProgram(MyLifePumpSettingsReadout readout, MyLifeBasalProgram program, bool keepsEarlierVersion)
     {
-        var isActive = program.BasalProgramName == readout.ActiveBasalProgramName;
+        var isActive = program.BasalProgramName == ProgramInUse(readout, [.. NamedPrograms(readout)]);
         var entries = (program.BasalProgramEntries ?? []).Select(e => $"{e.Hour}:{e.Minute}={e.BasalRateUnitsPerHour}");
         return new UnreadRecord(
             UnreadRecordKind.BasalProgram,
-            UnreadRecord.KeyOf("program", DeviceOf(readout), program.BasalProgramName, isActive, string.Join(' ', entries)),
+            UnreadRecord.KeyOf(
+                "program", isActive, UnreadRecord.DigestOf($"{DeviceOf(readout)}\n{program.BasalProgramName}\n{string.Join(' ', entries)}")),
             MyLifeMapperHelpers.ToUnixMilliseconds(readout.UploadDateTime).ToUtcDateTime())
         {
             Name = program.BasalProgramName,
@@ -184,6 +183,16 @@ internal static class MyLifePumpSettingsMapper
         private static bool IsSame(BasalSchedule schedule, List<TimeValue> entries) =>
             schedule.Entries.Select(e => (e.TimeAsSeconds, e.Value)).SequenceEqual(entries.Select(e => (e.TimeAsSeconds, e.Value)));
     }
+
+    /// <summary>The newest readout that has basal programs: one without them changes no stored program.</summary>
+    internal static MyLifePumpSettingsReadout? NewestWithPrograms(IReadOnlyList<MyLifePumpSettingsReadout> readouts) =>
+        readouts.Where(readout => NamedPrograms(readout).Any()).MaxBy(readout => readout.UploadDateTime);
+
+    /// <summary>The program a readout puts in use: the one it names as active, or its first when it names none it has.</summary>
+    private static string ProgramInUse(MyLifePumpSettingsReadout readout, List<MyLifeBasalProgram> programs) =>
+        programs.Any(p => p.BasalProgramName == readout.ActiveBasalProgramName)
+            ? readout.ActiveBasalProgramName!
+            : programs[0].BasalProgramName!;
 
     private static string DeviceOf(MyLifePumpSettingsReadout readout) => readout.DeviceSerialNumber ?? string.Empty;
 

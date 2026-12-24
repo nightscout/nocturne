@@ -291,6 +291,19 @@ public class GlookoUnknownDoseTests
         _mapper.DoseRecords("pen", doses).Count(d => d.IsUnread).Should().Be(counted);
     }
 
+    [Theory]
+    [InlineData("", true)]
+    [InlineData(",\"softDeleted\":true", false)]
+    public void A_dose_with_an_amount_and_no_readable_time_is_left_out_and_counted(string fields, bool counted)
+    {
+        var doses = JsonSerializer.Deserialize<GlookoInjectionInsulin[]>(
+            $"[{{\"timestamp\":\"someday\",\"guid\":\"a\",\"insulinDelivered\":3{fields}}}]")!;
+
+        _mapper.MapSsv2InjectionInsulin(doses, []).basalInjections.Should().BeEmpty();
+        var dose = _mapper.DoseRecords("pen", doses).Should().ContainSingle().Subject;
+        (dose.IsUnread, dose.At).Should().Be((counted, null));
+    }
+
     [Fact]
     public void An_ssv2_logged_dose_with_no_amount_is_left_out_and_counted_by_its_type()
     {

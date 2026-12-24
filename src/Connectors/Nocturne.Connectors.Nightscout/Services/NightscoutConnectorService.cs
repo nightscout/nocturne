@@ -1149,6 +1149,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         CountUnreadDoses([.. foundTreatments.Where(t => t.UnreadDoses != UnreadDoses.None)], "FollowMovedTreatments");
         var readable = foundTreatments.Where(t => t.UnreadDoses == UnreadDoses.None)
             .Select(t => LegacyIdCase.Stored(t.Id)!).ToHashSet(StringComparer.Ordinal);
+        foreach (var treatment in foundTreatments.Where(t => t.UnreadDoses == UnreadDoses.None && t.Id is not null))
+            Unread.AddRead(UnreadKeyOf<Treatment>(treatment.Id!));
         var pointed = PointAtHashedRows(foundTreatments, named);
         var followed = await PublishRecentAsync(found, config, cancellationToken);
         var left = recent is RecentRecords<Treatment> read

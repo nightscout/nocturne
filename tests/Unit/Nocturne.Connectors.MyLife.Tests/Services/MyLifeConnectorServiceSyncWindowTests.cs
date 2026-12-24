@@ -375,6 +375,11 @@ public class MyLifeConnectorServiceSyncWindowTests
         active.IsActive.Should().BeTrue();
         active.Key.Should().NotBe(first.Key, "a program a person knows of is told of again once the pump runs it");
 
+        var empty = new Fixture(GlucoseWatermark, TreatmentWatermark, null, store);
+        empty.Readouts.Add(new MyLifePumpSettingsReadout { Id = "empty", UploadDateTime = new DateTimeOffset(TreatmentWatermark.AddDays(4)).ToUnixTimeMilliseconds() * 10_000 });
+        await empty.RunAsync(new SyncRequest { From = TreatmentWatermark, DataTypes = [SyncDataType.Profiles] });
+        store.Unread.Standing.Should().ContainSingle("settings without programs change none");
+
         await SyncAsync(4, "Day", "0.8", SyncDataType.Boluses);
         store.Unread.Standing.Should().ContainSingle("a run without the profiles reads no program");
 

@@ -20,7 +20,7 @@ vi.mock(
   () => import("#lib/test-stubs/google-health.js")
 );
 vi.mock("#lib/api/generated/connectorStatus.generated.remote.js", () => ({
-  getStatus: () => ({ current: connectorStatuses.value }),
+  getStatus: () => ({ current: connectorStatuses.value, refresh: () => Promise.resolve() }),
   dismissUnread: vi.fn(),
 }));
 const connectorStatuses = vi.hoisted(() => ({ value: [] as ConnectorStatusDto[] }));

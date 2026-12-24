@@ -39,6 +39,8 @@ public class ConnectorUnreadRecordsTests
             .ReturnsAsync((string owner, InAppNotificationType _, string title, string sourceId, NotificationCategory? _, string? _,
                 string? _, Dictionary<string, object>? metadata, CancellationToken _) =>
             {
+                if (_notificationsFail)
+                    throw new InvalidOperationException("down");
                 if (!_standing.TryAdd((owner, sourceId), metadata!))
                     return false;
                 _created.Add((owner, sourceId, title));
@@ -58,7 +60,7 @@ public class ConnectorUnreadRecordsTests
                 It.IsAny<string>(), InAppNotificationType.ConnectorInsulinUnread, It.IsAny<string>(),
                 NotificationArchiveReason.ConditionMet, It.IsAny<CancellationToken>()))
             .ReturnsAsync((string owner, InAppNotificationType _, string sourceId, NotificationArchiveReason _, CancellationToken _) =>
-                _standing.Remove((owner, sourceId)));
+                _notificationsFail ? throw new InvalidOperationException("down") : _standing.Remove((owner, sourceId)));
     }
 
     private ConnectorUnreadRecords Records()
@@ -218,24 +220,36 @@ public class ConnectorUnreadRecordsTests
         _created.Should().ContainSingle().Which.Owner.Should().Be("parent-1");
     }
 
-    [Fact]
-    public async Task ADoseIsToldByTheNextSyncWhenTheFirstNotificationFailed()
+    private bool _notificationsFail;
+
+    private async Task SyncWithFailingNotificationsAsync(IReadOnlyCollection<UnreadRecord> leftOut, params string[] read)
     {
-        _notifications.SetupSequence(n => n.CreateNotificationUnlessActiveAsync(
-                "parent-1", InAppNotificationType.ConnectorInsulinUnread, It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("down"))
-            .ReturnsAsync(true);
+        _notificationsFail = true;
+        await FluentActions.Awaiting(() => SyncAsync(leftOut, read)).Should().ThrowAsync<InvalidOperationException>();
+        _notificationsFail = false;
+    }
 
-        await FluentActions.Awaiting(() => SyncAsync([Dose("a")])).Should().ThrowAsync<InvalidOperationException>();
+    [Fact]
+    public async Task ADoseThatNoLaterSyncIsSentAgainIsStillTold_WhenTheFirstNotificationFailed()
+    {
+        await SyncWithFailingNotificationsAsync([Dose("a")]);
+        _created.Should().BeEmpty();
+
+        await SyncAsync([]);
+
+        _created.Select(c => c.Owner).Should().BeEquivalentTo("parent-1", "parent-2");
+    }
+
+    [Fact]
+    public async Task ANotificationThatCouldNotBeEndedEndsWithTheNextSync()
+    {
         await SyncAsync([Dose("a")]);
+        await SyncWithFailingNotificationsAsync([], "a");
+        _standing.Should().NotBeEmpty();
 
-        _created.Should().ContainSingle().Which.Owner.Should().Be("parent-2");
-        _notifications.Verify(n => n.CreateNotificationUnlessActiveAsync(
-            "parent-1", InAppNotificationType.ConnectorInsulinUnread, It.IsAny<string>(), It.IsAny<string>(),
-            It.IsAny<NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-            It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+        await SyncAsync([]);
+
+        _standing.Should().BeEmpty();
     }
 
     [Fact]

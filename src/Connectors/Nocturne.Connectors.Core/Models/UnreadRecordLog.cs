@@ -42,11 +42,13 @@ public sealed class UnreadRecordLog(IReadOnlyDictionary<string, UnreadRecordKind
     ///     Records that the run saw all there is of <paramref name="kind"/>, so a standing record of it that the run
     ///     did not leave out is over.
     /// </summary>
-    public void AddReadAll(UnreadRecordKind kind)
+    /// <param name="kind">The kind the run saw all of.</param>
+    /// <param name="held">The keys the source still holds, which stand although the run did not judge them.</param>
+    public void AddReadAll(UnreadRecordKind kind, IReadOnlySet<string>? held = null)
     {
         foreach (var (key, standingKind) in _standing)
         {
-            if (standingKind == kind && !_leftOut.ContainsKey(key))
+            if (standingKind == kind && !_leftOut.ContainsKey(key) && held?.Contains(key) != true)
                 _read.Add(key);
         }
     }

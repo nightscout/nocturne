@@ -69,12 +69,19 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             Unread.AddRead(UnreadKeyOf<T>(id));
         foreach (var document in served.Unreadable)
             Unread.AddLeftOut(new UnreadRecord(
-                UnreadRecordKind.Record, UnreadKeyOf<T>(UpstreamText.Of(document, "_id") ?? document.GetRawText()), TimeOf(document)));
+                typeof(T) == typeof(Treatment) ? KindOf(UnreadDoseFields.HeldBy(document)) : UnreadRecordKind.Record,
+                UnreadKeyOf<T>(UpstreamText.Of(document, "_id") ?? UnreadRecord.DigestOf(document.GetRawText())),
+                TimeOf(document)));
 
         CountUnreadDoses([.. served.Documents.OfType<Treatment>().Where(t => t.UnreadDoses != UnreadDoses.None)], operation);
     }
 
-    /// <summary>The key of a document of a collection (<see cref="UnreadRecord.Key"/>), by its <c>_id</c>, or its text when it has none.</summary>
+    private static UnreadRecordKind KindOf(UnreadDoses unread) =>
+        (unread & (UnreadDoses.Insulin | UnreadDoses.Rate)) != UnreadDoses.None ? UnreadRecordKind.Insulin
+        : unread != UnreadDoses.None ? UnreadRecordKind.Carbs
+        : UnreadRecordKind.Record;
+
+    /// <summary>The key of a document of a collection (<see cref="UnreadRecord.Key"/>), by its <c>_id</c>, or a digest of it when it has none.</summary>
     private static string UnreadKeyOf<T>(string document) => UnreadRecord.KeyOf(typeof(T).Name, document);
 
     /// <summary>When a document that could not be read is from, as far as the fields Nightscout dates one by tell.</summary>
@@ -97,9 +104,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
 
         foreach (var treatment in treatments)
             Unread.AddLeftOut(new UnreadRecord(
-                (treatment.UnreadDoses & (UnreadDoses.Insulin | UnreadDoses.Rate)) != UnreadDoses.None
-                    ? UnreadRecordKind.Insulin
-                    : UnreadRecordKind.Carbs,
+                KindOf(treatment.UnreadDoses),
                 UnreadKeyOf<Treatment>(treatment.Id ?? $"{treatment.CreatedAt} {treatment.EventType}"),
                 ParseCreatedAt(treatment.CreatedAt)?.UtcDateTime));
 

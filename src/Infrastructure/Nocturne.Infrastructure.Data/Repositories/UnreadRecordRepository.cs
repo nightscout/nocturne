@@ -31,13 +31,12 @@ public class UnreadRecordRepository(INocturneDbContextFactory contexts, TimeProv
         var name = ConnectorNames.Canonical(connectorName);
         var now = time.GetUtcNow().UtcDateTime;
         await using var db = await contexts.CreateAsync(ct);
-        return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        return await db.ExecuteInTransactionAsync(async token =>
         {
-            await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            await db.PlanForEachArrayAsync(Math.Max(leftOut.Count, read.Count), ct);
+            await db.PlanForEachArrayAsync(Math.Max(leftOut.Count, read.Count), token);
 
             var configuration = await db.ConnectorConfigurations
-                .Where(c => c.ConnectorName == name).Select(c => (Guid?)c.Id).FirstOrDefaultAsync(ct);
+                .Where(c => c.ConnectorName == name).Select(c => (Guid?)c.Id).FirstOrDefaultAsync(token);
             if (configuration is not { } configurationId)
                 return false;
 
@@ -46,15 +45,14 @@ public class UnreadRecordRepository(INocturneDbContextFactory contexts, TimeProv
                 string[] keys = [.. read];
                 await db.ConnectorUnreadRecords
                     .Where(r => r.ConnectorConfigurationId == configurationId && keys.Contains(r.RecordKey))
-                    .ExecuteDeleteAsync(ct);
+                    .ExecuteDeleteAsync(token);
             }
 
             if (leftOut.Count > 0)
-                await KeepAsync(db, configurationId, [.. leftOut.OrderBy(r => r.Key, StringComparer.Ordinal)], now, ct);
+                await KeepAsync(db, configurationId, [.. leftOut.OrderBy(r => r.Key, StringComparer.Ordinal)], now, token);
 
-            await transaction.CommitAsync(ct);
             return true;
-        });
+        }, ct: ct);
     }
 
     private static Task KeepAsync(

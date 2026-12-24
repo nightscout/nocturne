@@ -150,7 +150,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     public IReadOnlyList<FeedRecord> FoodRecords(GlookoBatchData batchData) =>
     [
         .. (batchData.Foods ?? []).OfType<GlookoFood>().Select(f => Served(
-            "food", f.Guid, f.PumpTimestamp, f.Timestamp, f is { SoftDeleted: not true, Carbs: null, CarbohydrateGrams: null })),
+            "food", f.Guid, f.PumpTimestamp, f.Timestamp, f.SoftDeleted != true, f is { Carbs: null, CarbohydrateGrams: null })),
     ];
 
     /// <summary>
@@ -171,7 +171,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     public IReadOnlyList<FeedRecord> DoseRecords(GlookoBatchData batchData) =>
     [
         .. (batchData.NormalBoluses ?? []).OfType<GlookoBolus>().Select(b => Served(
-            "bolus", null, b.PumpTimestamp, b.Timestamp, !b.SoftDeleted && KnownUnits(b.InsulinDelivered) is null)),
+            "bolus", null, b.PumpTimestamp, b.Timestamp, !b.SoftDeleted, KnownUnits(b.InsulinDelivered) is null)),
     ];
 
     /// <summary>The boluses of the series <see cref="MapV3Boluses"/> reads. It leaves out the insulin of one with no known dose.</summary>
@@ -196,7 +196,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     public IReadOnlyList<FeedRecord> DoseRecords(string feed, IReadOnlyList<GlookoInjectionInsulin?> doses) =>
     [
         .. doses.OfType<GlookoInjectionInsulin>().Select(d => Served(
-            feed, d.Guid, d.PumpTimestamp, d.Timestamp, !d.SoftDeleted && KnownUnits(d.InsulinDelivered) is null)),
+            feed, d.Guid, d.PumpTimestamp, d.Timestamp, !d.SoftDeleted, KnownUnits(d.InsulinDelivered) is null)),
     ];
 
     /// <summary>
@@ -209,7 +209,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
         var byType = events.OfType<GlookoSsv2InsulinEvent>().ToLookup(
             e => IsLongActingInsulinType(e.InsulinType),
             e => Served(
-                "insulin_event", e.Guid, e.DisplayTime, e.EventTime, !e.SoftDeleted && KnownUnits(e.Insulin) is null));
+                "insulin_event", e.Guid, e.DisplayTime, e.EventTime, !e.SoftDeleted, KnownUnits(e.Insulin) is null));
         return ([.. byType[true]], [.. byType[false]]);
     }
 
@@ -220,33 +220,32 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     public IReadOnlyList<FeedRecord> DoseRecords(IReadOnlyList<GlookoExtendedBolus?> boluses) =>
     [
         .. boluses.OfType<GlookoExtendedBolus>().Select(b => Served(
-            "extended_bolus", b.Guid, b.PumpTimestamp, b.Timestamp, !b.SoftDeleted && ExtendedUnits(b) is null)),
+            "extended_bolus", b.Guid, b.PumpTimestamp, b.Timestamp, !b.SoftDeleted, ExtendedUnits(b) is null)),
     ];
 
     private FeedRecord Served(string feed, long unixSeconds, bool isUnread) =>
         new(UnreadRecord.KeyOf(feed, unixSeconds), isUnread ? _timeMapper.GetCorrectedGlookoTime(unixSeconds) : null, isUnread);
 
+    /// <summary>A live record is left out for <paramref name="isUnread"/>, and also when it has no time that can be read.</summary>
     /// <remarks>
     /// Without a guid the time Glooko sent names the record, which neither a corrected amount nor an edit of the time
     /// zone history moves.
     /// </remarks>
-    private FeedRecord Served(string feed, string? guid, string? pumpTime, string? time, bool isUnread)
+    private FeedRecord Served(string feed, string? guid, string? pumpTime, string? time, bool isLive, bool isUnread)
     {
-        var sent = string.IsNullOrWhiteSpace(pumpTime) ? time : pumpTime;
         DateTime? at = null;
-        if (isUnread)
+        try
         {
-            try
-            {
-                at = _timeMapper.GetCorrectedGlookoTime(_timeMapper.GetRawGlookoDate(time ?? "", pumpTime));
-            }
-            catch (Exception ex) when (ConnectorFaults.IsMalformedRecord(ex))
-            {
-                _logger.LogDebug(ex, "[{ConnectorSource}] A record that is left out has no time that can be read", _connectorSource);
-            }
+            at = _timeMapper.GetCorrectedGlookoTime(_timeMapper.GetRawGlookoDate(time ?? "", pumpTime));
+        }
+        catch (Exception ex) when (ConnectorFaults.IsMalformedRecord(ex))
+        {
+            _logger.LogDebug(ex, "[{ConnectorSource}] A record of {Feed} has no time that can be read", _connectorSource, feed);
         }
 
-        return new FeedRecord(UnreadRecord.KeyOf(feed, string.IsNullOrEmpty(guid) ? sent : guid), at, isUnread);
+        var sent = string.IsNullOrWhiteSpace(pumpTime) ? time : pumpTime;
+        return new FeedRecord(
+            UnreadRecord.KeyOf(feed, string.IsNullOrEmpty(guid) ? sent : guid), at, isLive && (isUnread || at is null));
     }
 
     /// <summary>

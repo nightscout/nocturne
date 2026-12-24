@@ -83,6 +83,16 @@ public class UnreadRecordLogTests
         log.Read.Should().Equal("gone");
     }
 
+    [Fact]
+    public void ReadingAllOfAKindLeavesWhatTheSourceStillHolds()
+    {
+        var log = Log(("gone", UnreadRecordKind.Record), ("held", UnreadRecordKind.Record));
+
+        log.AddReadAll(UnreadRecordKind.Record, new HashSet<string> { "held" });
+
+        log.Read.Should().Equal("gone");
+    }
+
     [Theory]
     [InlineData("short", "bolus:short")]
     [InlineData("day\u0000", null)]

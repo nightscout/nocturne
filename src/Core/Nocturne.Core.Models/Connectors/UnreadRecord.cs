@@ -23,8 +23,8 @@ public enum UnreadRecordKind
 /// <summary>A record a source holds in a form the connector could not read, so the sync left it out.</summary>
 /// <param name="Kind">What could not be read.</param>
 /// <param name="Key">
-/// Which record of the connector it is (<see cref="KeyOf"/>). It never holds the value that could not be read, since
-/// the record has to keep it when the value is corrected.
+/// Which record of the connector it is (<see cref="KeyOf"/>). It never holds a value of the record as it was sent
+/// (<see cref="DigestOf"/>).
 /// </param>
 /// <param name="At">The time of the record in UTC, or null when that is not known either.</param>
 public sealed record UnreadRecord(UnreadRecordKind Kind, string Key, DateTime? At)
@@ -53,8 +53,12 @@ public sealed record UnreadRecord(UnreadRecordKind Kind, string Key, DateTime? A
         var key = string.Join(':', texts);
         return key.Length <= KeyMaxLength && key.All(c => c is >= ' ' and <= '~')
             ? key
-            : Convert.ToHexStringLower(SHA256.HashData(Encoding.Unicode.GetBytes(key)));
+            : DigestOf(key);
     }
+
+    /// <summary>Stands in a key for the content of a record, when nothing else tells the record apart.</summary>
+    public static string DigestOf(string content) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.Unicode.GetBytes(content)));
 }
 
 /// <summary>An <see cref="UnreadRecord"/> a connector still has to read.</summary>

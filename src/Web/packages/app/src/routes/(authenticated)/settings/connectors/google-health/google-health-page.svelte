@@ -112,6 +112,7 @@
   }
 
   async function refresh() {
+    void connectorStatuses.refresh();
     status = await fresh(getGoogleHealth());
     selected = status.configured ? (status.selectedTypes ?? []) : selected;
     historyDays = status.historyDays ?? 7;

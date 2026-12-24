@@ -112,6 +112,10 @@ internal sealed class BolusHandler : IMyLifeHandler
         MyLifeMapperHelpers.ToUnixMilliseconds(ev.EventDateTime).ToUtcDateTime(),
         IsUnread: !ev.Deleted && AmountOf(ev) is null);
 
+    /// <summary>The boluses mylife marks as deleted, of any age, which are no longer missing.</summary>
+    internal static IEnumerable<FeedRecord> DeletedRecordsOf(IEnumerable<MyLifeEvent> events) =>
+        events.Where(ev => ev.Deleted && IsBolus(ev)).Select(ServedRecordOf);
+
     private static BolusCalculation? CreateBolusCalculation(
         MyLifeEvent ev,
         JsonElement info,

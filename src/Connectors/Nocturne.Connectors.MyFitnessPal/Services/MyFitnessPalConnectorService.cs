@@ -135,8 +135,10 @@ public class MyFitnessPalConnectorService
         var foodEntryImports = _mapper.Map(
             entries, clock, from, to, mealNames,
             stored?.ToDictionary(e => e.Key, e => e.Value.MealName, StringComparer.Ordinal), withoutCarbs);
-        foreach (var id in read.InFull)
+        foreach (var id in foodEntryImports.Select(import => import.ExternalEntryId).Concat(read.Deleted))
             Unread.AddRead(MyFitnessPalFoodEntryMapper.KeyOf(id));
+        if (read.CoversDiary)
+            Unread.AddReadAll(UnreadRecordKind.Record, read.Present.Select(MyFitnessPalFoodEntryMapper.KeyOf).ToHashSet());
 
         if (stored is not null)
         {
@@ -430,9 +432,8 @@ public class MyFitnessPalConnectorService
         /// </summary>
         public IEnumerable<string> Present => Entries.Select(e => e.Id).Concat(Undated);
 
-        /// <summary>The entries that hold nothing Nocturne could not read, those the source reports as deleted included.</summary>
-        public IEnumerable<string> InFull =>
-            Ids.Except(Undated).Except(Entries.Where(e => e.ConsumedNutrientSet?.Carbs is null).Select(e => e.Id));
+        /// <summary>The entries the source reports as deleted.</summary>
+        public IEnumerable<string> Deleted => Ids.Except(Present);
 
         /// <summary>Whether the read reached the first entry of a diary that has any.</summary>
         public bool CoversDiary => WalkedEntireDiary && Ids.Count > 0;

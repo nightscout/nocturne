@@ -149,6 +149,34 @@ public class NightscoutTreatmentReconcileTests
         unread.Standing.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("\"insulin\":5", UnreadRecordKind.Insulin)]
+    [InlineData("\"insulin\":0,\"carbs\":20", UnreadRecordKind.Carbs)]
+    [InlineData("\"eventType\":\"Temp Basal\",\"absolute\":1.2", UnreadRecordKind.Insulin)]
+    [InlineData("\"eventType\":\"Temp Basal\",\"absolute\":0", UnreadRecordKind.Record)]
+    [InlineData("\"notes\":\"x\"", UnreadRecordKind.Record)]
+    public async Task A_treatment_that_cannot_be_read_at_all_is_reported_by_the_dose_it_holds(string fields, UnreadRecordKind kind)
+    {
+        var harness = new Harness
+        {
+            Upstream = [Loop(LoopKept, Now.AddMinutes(-2)), Unreadable(LoopGone, Now.AddMinutes(-3)).Replace("\"boluscalc\"", fields + ",\"boluscalc\"")],
+        };
+
+        await harness.SyncAsync();
+
+        harness.Unread.Standing.Values.Should().ContainSingle().Which.Kind.Should().Be(kind);
+    }
+
+    [Fact]
+    public async Task The_key_of_a_document_without_an_id_holds_nothing_of_it()
+    {
+        var harness = new Harness { Upstream = [Loop(LoopKept, Now.AddMinutes(-2)), Unreadable(null, Now.AddMinutes(-3))] };
+
+        await harness.SyncAsync();
+
+        harness.Unread.Standing.Keys.Should().ContainSingle().Which.Should().MatchRegex("^Treatment:[0-9a-f]{64}$");
+    }
+
     /// <summary>The nth of a set of ids in the shape Mongo mints.</summary>
     private static string KeptId(int n) => $"ccccccccccccccccccccccc{n}";
 

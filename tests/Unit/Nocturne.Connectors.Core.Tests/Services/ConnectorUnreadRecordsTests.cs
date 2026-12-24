@@ -92,11 +92,13 @@ public class ConnectorUnreadRecordsTests
     }
 
     [Fact]
-    public async Task ARunWithNothingToKeepWritesNothing()
+    public async Task ARunWithNothingToKeepStillCallsTheKeeper_WhichRepairsAnEarlierNotification()
     {
         await RunAsync(log => log.AddRead("other"));
 
-        _kept.Should().BeEmpty();
+        var kept = _kept.Should().ContainSingle().Subject;
+        kept.LeftOut.Should().BeEmpty();
+        kept.Read.Should().BeEmpty();
     }
 
     [Fact]
@@ -159,6 +161,6 @@ public class ConnectorUnreadRecordsTests
         var second = await probe.SyncDataAsync(new TestConfig { Enabled = true });
 
         second.DosesUnreadable.Should().Be(0);
-        _kept.Should().ContainSingle();
+        _kept.Select(run => run.LeftOut.Length).Should().Equal(1, 0);
     }
 }

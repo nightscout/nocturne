@@ -73,7 +73,7 @@ public class ConnectorStatusController : ControllerBase
     public async Task<IActionResult> DismissUnread(
         string connectorId, [FromBody] DismissUnreadRecordsRequest request, CancellationToken cancellationToken)
     {
-        await _unreadRecords.DismissAsync(connectorId, request.Through, cancellationToken);
+        await _unreadRecords.DismissAsync(connectorId, request.Through.UtcDateTime, cancellationToken);
         return NoContent();
     }
 }

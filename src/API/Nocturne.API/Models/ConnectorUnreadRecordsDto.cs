@@ -31,5 +31,5 @@ public class ConnectorUnreadRecordsDto
 public class DismissUnreadRecordsRequest
 {
     /// <summary><see cref="ConnectorUnreadRecordsDto.Through"/> of the note.</summary>
-    public DateTime Through { get; set; }
+    public DateTimeOffset Through { get; set; }
 }

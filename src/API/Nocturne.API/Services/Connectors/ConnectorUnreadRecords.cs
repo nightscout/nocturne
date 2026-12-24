@@ -40,7 +40,11 @@ public interface IConnectorUnreadRecords
 /// <para>
 /// An owner has at most one of each at a time. The first record creates it and later ones only raise its number. An
 /// owner who dismissed it gets another only for a record that no owner was told of
-/// (<see cref="StandingUnreadRecord.AnnouncedAt"/>).
+/// (<see cref="StandingUnreadRecord.AnnouncedAt"/>), and so does a person who becomes an owner later.
+/// </para>
+/// <para>
+/// The records and the notifications are not written together, so every run brings the notifications in line again
+/// (<see cref="UpdateNotificationsAsync"/>). That repairs one a failure or a dismissal during a run left behind.
 /// </para>
 /// </remarks>
 public sealed class ConnectorUnreadRecords(
@@ -78,7 +82,7 @@ public sealed class ConnectorUnreadRecords(
         if (ConnectorOf(source) is not { } connector)
             return;
 
-        if (!await records.ApplyAsync(connector, leftOut, read, cancellationToken))
+        if ((leftOut.Count > 0 || read.Count > 0) && !await records.ApplyAsync(connector, leftOut, read, cancellationToken))
         {
             logger.LogWarning("No connector configuration found for {Source}; what it could not read is not kept", source);
             return;
@@ -94,8 +98,8 @@ public sealed class ConnectorUnreadRecords(
 
     public async Task DismissAsync(string connectorName, DateTime through, CancellationToken ct = default)
     {
-        if (await records.DismissAsync(connectorName, through, ct) > 0)
-            await UpdateNotificationsAsync(connectorName, ct);
+        await records.DismissAsync(connectorName, through, ct);
+        await UpdateNotificationsAsync(connectorName, ct);
     }
 
     private static ConnectorUnreadRecordsDto NoteOf(IEnumerable<StandingUnreadRecord> connector)

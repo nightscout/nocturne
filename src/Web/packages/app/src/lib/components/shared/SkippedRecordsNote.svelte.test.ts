@@ -13,13 +13,11 @@ describe("SkippedRecordsNote", () => {
     });
 
     await expect
-      .element(
-        page.getByText(/active basal program "Weekday".* and the pump possibly runs other rates\./)
-      )
-      .toBeVisible();
+      .element(page.getByText('active basal program "Weekday" and did not update it.'))
+      .toMatchTextContent("stays in use, and the pump possibly runs other rates.");
     await expect
-      .element(page.getByText(/active basal program "Sick" and has no earlier version of it\./))
-      .toBeVisible();
+      .element(page.getByText('active basal program "Sick" and has no earlier version of it.'))
+      .toMatchTextContent("There is no basal rate for this program.");
   });
 
   it("names each basal program it could not read, and says what is in use", async () => {
