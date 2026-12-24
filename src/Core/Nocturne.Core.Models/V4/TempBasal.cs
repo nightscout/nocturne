@@ -155,8 +155,8 @@ public class TempBasal : IV4Record, IDeviceAttributed, IInsulinContextHolder, IS
     private long? _recordEndMills;
 
     /// <summary>
-    /// Whether the stored record this is, or is a piece of, says it ran for less than a minute. A connector stores a
-    /// delivery at its true length, so the rate of one that took a second is a peak no pump is set to, and neither
+    /// Whether the record this is, or is a piece of, says it ran for less than a minute. A connector can store a
+    /// delivery at its true length, so the rate of one that took a second can be a peak no pump is set to: it neither
     /// scales a chart nor is a highest rate. A longer record that clipping cut this short is not one.
     /// </summary>
     [JsonIgnore]

@@ -3082,7 +3082,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             }
         }
 
-        var heldRates = ConcurrentRates([.. tempBasalList.Where(tb => !tb.IsMomentary)], injectionPieces).Select(s => s.Rate);
+        var heldRates = ConcurrentRates([.. tempBasalList.Where(tb => !tb.IsMomentary || tb.Device == ScheduledBasalFillDevice)], injectionPieces).Select(s => s.Rate);
         var maxRate = heldRates.DefaultIfEmpty().Max() is > 0 and var held ? held : allRates.DefaultIfEmpty().Max();
 
         var basalStats = new BasalStats

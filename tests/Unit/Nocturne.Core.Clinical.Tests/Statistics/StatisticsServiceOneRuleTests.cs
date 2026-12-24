@@ -95,6 +95,19 @@ public class StatisticsServiceOneRuleTests
     }
 
     [Fact]
+    public void BasalAnalysis_MaxRate_CountsTheScheduleReadIntoAShortGap()
+    {
+        var start = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var end = start.AddDays(1);
+        var fill = TempBasalAt(2.0, start.AddHours(1), start.AddHours(1).AddSeconds(40));
+        (fill.Device, fill.Origin) = (StatisticsService.ScheduledBasalFillDevice, TempBasalOrigin.Scheduled);
+
+        _sut.CalculateBasalAnalysis(
+                [TempBasalAt(0.5, start, start.AddHours(1)), fill], PumpSuspensions.None, start, end, Mills(end))
+            .Stats.MaxRate.Should().Be(2.0);
+    }
+
+    [Fact]
     public void BasalAnalysis_MaxRate_WithNoOtherRate_IsTheMomentaryOne()
     {
         var start = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
