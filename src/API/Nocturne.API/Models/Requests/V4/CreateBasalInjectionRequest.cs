@@ -26,7 +26,8 @@ public class CreateBasalInjectionRequest : IBulkUpsertRequest, IRepeatableCreate
     public DateTimeOffset Timestamp { get; set; }
 
     /// <summary>
-    /// UTC offset in minutes at the time of the event, for local-time display.
+    /// UTC offset in minutes at the time of the event. It gives the local day of the injection, which is
+    /// compared with the active dates of the insulin.
     /// </summary>
     public int? UtcOffset { get; set; }
 
@@ -58,12 +59,11 @@ public class CreateBasalInjectionRequest : IBulkUpsertRequest, IRepeatableCreate
     /// <c>400 Bad Request</c> otherwise. When omitted, no insulin is resolved and the stored
     /// record's <see cref="BasalInjection.InsulinContext"/> stays <c>null</c> — the shape uploader
     /// clients produce when they know nothing about the patient's insulin catalog.
-    /// </summary>
-    /// <remarks>
+    /// A create that is sent again for a stored injection keeps the stored snapshot, as an update does.
     /// The start and end dates of the insulin are local calendar days, and both are included. The day of the injection
     /// is found with <see cref="UtcOffset"/>, else with the offset in <see cref="Timestamp"/> when it is not zero, else
     /// with the time zone of the person.
-    /// </remarks>
+    /// </summary>
     public Guid? PatientInsulinId { get; set; }
 
     /// <summary>

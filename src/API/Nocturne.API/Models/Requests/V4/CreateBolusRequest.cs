@@ -112,7 +112,8 @@ public class CreateBolusRequest : IBulkUpsertRequest, IRepeatableCreateRequest
     /// <summary>
     /// Optional reference to a <see cref="PatientInsulin"/>. When provided, the server
     /// resolves it to a <see cref="TreatmentInsulinContext"/> snapshot and overwrites
-    /// <see cref="InsulinType"/> with the insulin's name.
+    /// <see cref="InsulinType"/> with the insulin's name. A create that is sent again for a stored bolus keeps the
+    /// stored snapshot when it names the same insulin, or one that is not found.
     /// </summary>
     public Guid? PatientInsulinId { get; set; }
 

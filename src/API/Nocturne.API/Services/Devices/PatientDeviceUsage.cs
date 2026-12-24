@@ -12,11 +12,19 @@ internal static class PatientDeviceUsage
     private const int MaxUtcOffsetMinutes = 14 * 60;
 
     /// <summary>
-    /// The local date of <paramref name="utc"/>: shifted by the record's own offset when it has a possible
-    /// one, else placed by <paramref name="clock"/>.
+    /// <paramref name="utcOffsetMinutes"/> when a place can have it, else null: the record then needs a
+    /// <see cref="DeviceDateClock"/>.
+    /// </summary>
+    public static int? PossibleOffset(int? utcOffsetMinutes) =>
+        utcOffsetMinutes is >= -MaxUtcOffsetMinutes and <= MaxUtcOffsetMinutes ? utcOffsetMinutes : null;
+
+    /// <summary>
+    /// The local date of <paramref name="utc"/>: shifted by the record's own offset when it has a
+    /// <see cref="PossibleOffset"/>, else placed by <paramref name="clock"/>.
     /// </summary>
     public static DateOnly LocalDate(DateTime utc, int? utcOffsetMinutes, DeviceDateClock? clock) =>
-        utcOffsetMinutes is >= -MaxUtcOffsetMinutes and <= MaxUtcOffsetMinutes and var offset
+        utc.Date == DateTime.MinValue ? DateOnly.MinValue // The day before it cannot be written.
+        : PossibleOffset(utcOffsetMinutes) is { } offset
             ? DateOnly.FromDateTime(utc.AddMinutes(offset))
             : clock?.LocalDate(utc) ?? DateOnly.FromDateTime(utc);
 

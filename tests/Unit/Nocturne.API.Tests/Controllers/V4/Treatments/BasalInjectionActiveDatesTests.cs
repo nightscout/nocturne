@@ -74,8 +74,9 @@ public class BasalInjectionActiveDatesTests
             cases.Add(write, "2025-12-11T04:00:00Z", 0, LosAngeles, false);
             cases.Add(write, "2025-12-10T23:59:59Z", null, null, true);
             cases.Add(write, "2025-12-11T00:00:00Z", null, null, false);
-            // An offset no place has.
-            cases.Add(write, "2025-12-10T12:00:00Z", int.MinValue, null, true);
+            // An offset no place has counts as none.
+            cases.Add(write, "2025-12-11T04:00:00Z", -28800, LosAngeles, true);
+            cases.Add(write, "2025-12-10T20:00:00-08:00", int.MinValue, null, true);
         }
         return cases;
     }
@@ -92,6 +93,9 @@ public class BasalInjectionActiveDatesTests
             cases.Add(write, "2025-12-09T11:00:00Z", null, Auckland, true);
             cases.Add(write, "2025-12-09T10:59:59Z", null, Auckland, false);
             cases.Add(write, "2025-12-10T07:59:59Z", null, LosAngeles, false);
+            // The first day a date can hold.
+            cases.Add(write, "0001-01-01T00:00:01Z", -480, null, false);
+            cases.Add(write, "0001-01-01T00:00:01Z", null, LosAngeles, false);
         }
         return cases;
     }
@@ -126,6 +130,38 @@ public class BasalInjectionActiveDatesTests
         ]);
 
         AssertRefused(result.Result);
+    }
+
+    [Theory]
+    [InlineData(Write.Create)]
+    [InlineData(Write.Bulk)]
+    public async Task An_injection_sent_again_keeps_the_stored_snapshot_of_an_insulin_that_was_deleted(Write write)
+    {
+        var again = Request("2025-12-10T12:00:00Z", null);
+        again.PatientInsulinId = Guid.NewGuid();
+        var context = new TreatmentInsulinContext { PatientInsulinId = again.PatientInsulinId.Value, InsulinName = "Lantus", Dia = 24 };
+        var stored = new BasalInjection { Id = Guid.NewGuid(), Timestamp = new DateTime(2025, 12, 10, 11, 0, 0, DateTimeKind.Utc), InsulinContext = context };
+        ActionResult? result;
+        if (write == Write.Create)
+        {
+            again.RecordId = stored.Id;
+            again.IsRepeat = true;
+            _injections.Setup(r => r.GetByIdAsync(stored.Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+            _injections
+                .Setup(r => r.CreateOnceAsync(It.IsAny<BasalInjection>(), true, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((BasalInjection b, bool _, WriteOrigin _, CancellationToken _) => b);
+            result = (await Controller(null).Create(again)).Result;
+        }
+        else
+        {
+            _injections
+                .Setup(r => r.FindUpsertTargetsAsync(It.IsAny<IReadOnlyCollection<BasalInjection>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IReadOnlyCollection<BasalInjection> sent, CancellationToken _) => [(sent.Single(), stored)]);
+            result = (await Controller(null).CreateBulk([again])).Result;
+        }
+
+        var value = result.Should().BeAssignableTo<ObjectResult>().Subject.Value;
+        (value as BasalInjection ?? ((BasalInjection[])value!).Single()).InsulinContext.Should().Be(context);
     }
 
     private async Task AssertWriteAsync(Write write, string timestamp, int? utcOffset, string? zone, bool taken)

@@ -15,7 +15,8 @@ public class UpdateBasalInjectionRequest : IV4RecordHeader
     public DateTimeOffset Timestamp { get; set; }
 
     /// <summary>
-    /// UTC offset in minutes at the time of the event, for local-time display.
+    /// UTC offset in minutes at the time of the event. It gives the local day of the injection, which is
+    /// compared with the active dates of the insulin.
     /// </summary>
     public int? UtcOffset { get; set; }
 
@@ -46,12 +47,10 @@ public class UpdateBasalInjectionRequest : IV4RecordHeader
     /// insulin is resolved and the record's
     /// <see cref="BasalInjection.InsulinContext"/> is cleared to <c>null</c> — the shape uploader
     /// clients produce when they know nothing about the patient's insulin catalog.
-    /// </summary>
-    /// <remarks>
     /// The start and end dates of the insulin are local calendar days, and both are included. The day of the injection
     /// is found with <see cref="UtcOffset"/>, else with the offset in <see cref="Timestamp"/> when it is not zero, else
     /// with the time zone of the person.
-    /// </remarks>
+    /// </summary>
     public Guid? PatientInsulinId { get; set; }
 
     /// <summary>
