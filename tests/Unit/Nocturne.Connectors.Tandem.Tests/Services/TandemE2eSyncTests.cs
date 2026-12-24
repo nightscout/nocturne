@@ -1948,12 +1948,13 @@ public partial class TandemE2eSyncTests
         bool honoursEventCodes = false,
         string? leavesUnanswered = null,
         HttpStatusCode? unansweredWith = null,
-        Func<Task>? beforeUnanswered = null)
+        Action? beforeAnswer = null)
         : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            await Task.CompletedTask;
             var pathAndQuery = request.RequestUri?.PathAndQuery ?? string.Empty;
             requests.Add(new CapturedRequest(
                 pathAndQuery,
@@ -1975,13 +1976,14 @@ public partial class TandemE2eSyncTests
                     if (leavesUnanswered is not null && key.Contains("pump-logs", StringComparison.Ordinal)
                         && pathAndQuery.Contains(leavesUnanswered, StringComparison.Ordinal))
                     {
-                        if (beforeUnanswered is not null)
-                            await beforeUnanswered();
+                        if (beforeAnswer is null)
+                            return new HttpResponseMessage(unansweredWith ?? HttpStatusCode.OK)
+                            {
+                                Content = new StringContent("null", Encoding.UTF8, "application/json"),
+                            };
+
+                        beforeAnswer();
                         cancellationToken.ThrowIfCancellationRequested();
-                        return new HttpResponseMessage(unansweredWith ?? HttpStatusCode.OK)
-                        {
-                            Content = new StringContent("null", Encoding.UTF8, "application/json"),
-                        };
                     }
 
                     var body = key.Contains("pump-logs", StringComparison.Ordinal) && !servesEveryWindow
@@ -2102,7 +2104,7 @@ public partial class TandemE2eSyncTests
 
         /// <summary>The ids each batch of <see cref="TempBasalBatches"/> was told to keep besides its own.</summary>
         public List<IReadOnlySet<string>?> TempBasalsKept { get; } = [];
-        
+
         /// <summary>The store refuses a glucose batch that holds a reading from before this time.</summary>
         public DateTime? FailGlucoseBefore { get; set; }
 
@@ -2421,7 +2423,7 @@ public partial class TandemE2eSyncTests
             bool ignoreZeroUnitBasal = false,
             SyncDataType[]? only = null,
             HttpStatusCode? unansweredWith = null,
-            Func<Task>? beforeUnanswered = null)
+            Action? beforeAnswer = null)
         {
             _cancellation = cancellation;
             // Default watermarks put the catch-up start just before the pump's available range so
@@ -2466,7 +2468,7 @@ public partial class TandemE2eSyncTests
             };
             var handler = new CapturingHandler(
                 _responses, Requests, servesEveryWindow, timesOutOn, cancellation, honoursEventCodes, leavesUnanswered,
-                unansweredWith, beforeUnanswered);
+                unansweredWith, beforeAnswer);
 
             _service = new TandemConnectorService(
                 new HttpClient(handler),

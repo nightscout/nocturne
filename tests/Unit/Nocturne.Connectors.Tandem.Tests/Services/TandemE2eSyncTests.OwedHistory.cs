@@ -19,7 +19,7 @@ public partial class TandemE2eSyncTests
     private static Fixture ReadingsSinceJanuary(
         DateTime storedUpTo, TimeProvider? clock = null, string? leavesUnanswered = null, SyncDataType[]? only = null,
         Action<CancellationToken>? stateOnWrite = null, HttpStatusCode? unansweredWith = null,
-        Func<Task>? beforeUnanswered = null) => new(
+        Action? beforeAnswer = null) => new(
         PumperUpTo("2026-05-20T10:00:00", first: "2026-01-01T00:00:00"),
         PumpLogsOf([
             .. ReadingDays.Select((day, i) => Logs.Cgm(1000 + (10 * i), $"{day}T08:00:00", $"{day}T08:00:00", 120)),
@@ -29,7 +29,7 @@ public partial class TandemE2eSyncTests
         ]),
         latestEntry: storedUpTo, latestTreatment: storedUpTo, clock: clock ?? At(5, 20, 15),
         watermarksFollowPublishes: true, leavesUnanswered: leavesUnanswered, only: only, stateOnWrite: stateOnWrite,
-        unansweredWith: unansweredWith, beforeUnanswered: beforeUnanswered);
+        unansweredWith: unansweredWith, beforeAnswer: beforeAnswer);
 
     private static string[] ReadingDays =>
         [.. Enumerable.Range(0, 14).Select(i => new DateTime(2026, 1, 5).AddDays(10 * i).ToString("yyyy-MM-dd"))];
@@ -173,23 +173,27 @@ public partial class TandemE2eSyncTests
         Read(fixture).Should().Contain("2026-04-05");
     }
 
-    [Fact]
-    public async Task Owed_days_that_do_not_come_within_the_backfill_budget_leave_the_sync_successful()
+    /// <summary>
+    /// The window of the owed days would be answered, but later than the run has time for. When the main read used up
+    /// that time, they are not asked for, and no failed sync is counted.
+    /// </summary>
+    [Theory]
+    [InlineData("startDate=2026-04-14", 2, 1)]
+    [InlineData("startDate=2026-05-15", 1, null)]
+    public async Task Owed_days_get_only_the_time_the_backfill_budget_leaves(string slow, int requests, int? unanswered)
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(SyncedAt));
         var fixture = ReadingsSinceJanuary(
-            Utc(2026, 1, 1, 12, 0, 0), clock, leavesUnanswered: "startDate=2026-04-14",
-            beforeUnanswered: () =>
-            {
-                clock.Advance(TimeSpan.FromMinutes(2));
-                return Task.CompletedTask;
-            });
+            Utc(2026, 1, 1, 12, 0, 0), clock, leavesUnanswered: slow, beforeAnswer: () => clock.Advance(TimeSpan.FromMinutes(2)));
         await fixture.RunAsync(FromMayTenth);
+        fixture.Requests.Clear();
 
         (await fixture.RunScheduledAsync()).Success.Should().BeTrue();
 
-        Owed(fixture)!.Unanswered!.Count.Should().Be(1);
+        PumpLogReads(fixture).Should().HaveCount(requests);
         Owed(fixture)!.To.Should().Be(Utc(2026, 5, 10, 0, 0, 0));
+        Owed(fixture)!.Unanswered?.Count.Should().Be(unanswered);
+        (Owed(fixture)!.Unanswered is null).Should().Be(unanswered is null);
     }
 
     [Fact]

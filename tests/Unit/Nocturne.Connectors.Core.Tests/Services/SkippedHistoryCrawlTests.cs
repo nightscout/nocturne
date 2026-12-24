@@ -187,6 +187,17 @@ public class SkippedHistoryCrawlTests
     }
 
     [Fact]
+    public async Task A_sync_that_ends_inside_the_stretch_leaves_it_owed()
+    {
+        await StoredUpToMayFirstAsync();
+        await RunAsync(May(15), May(20));
+
+        await RunAsync(May(1) - Overlap, May(10));
+
+        _state.Resume[GapTo].Should().Be(May(15));
+    }
+
+    [Fact]
     public async Task A_sync_over_a_part_of_the_stretch_leaves_none_of_it_unread()
     {
         await StoredUpToMayFirstAsync();
