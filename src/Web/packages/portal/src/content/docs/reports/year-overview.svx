@@ -93,7 +93,7 @@ To change the color scale:
   Type a value in **Dim outside** to set how much they fade.
 - Select **Color boundary** to add a point to the scale. Move the point to
   change where the colors change.
-- Select the color square next to the low or high value, or next to a point,
+- Select the color circle next to the low or high value, or next to a point,
   to choose a different color for it.
 - Move the dots at the two ends of the color bar, or type the low and high
   values under it, to set the color range. This does not change the focus

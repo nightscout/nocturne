@@ -160,6 +160,15 @@ describe("year overview page color focus integration", () => {
     expect(collectPreferences().yearOverviewColors ?? {}).toEqual({});
   });
 
+  it("removes a saved boundary while a dose metric has no data", async () => {
+    applyPreferences({ yearOverviewColors: { tddBoundaries: [{ value: 20, position: 0.5 }] } });
+    yearOverviewMocks.days.mockResolvedValue({ days: [] });
+    await render(YearOverviewPage);
+    await selectMetric("TDD");
+    await page.getByRole("button", { name: "Remove TDD color boundary 1" }).click();
+    expect(stored()).toEqual({});
+  });
+
   it("colors each metric in its own theme color, with no palette or advanced mode", async () => {
     await render(YearOverviewPage);
     await expect.element(cell("2026-01-01")).toMatchTextContent(getGlucoseHeatmapFill(120));

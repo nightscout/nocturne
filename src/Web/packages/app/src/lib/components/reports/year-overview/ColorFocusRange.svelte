@@ -51,7 +51,10 @@
     glucose?: boolean;
     units?: GlucoseUnits;
     unit?: string;
-    /** False locks the window, the color range and the boundaries; the end colors stay free. */
+    /**
+     * False locks what is placed on the axis: the window, the color range, and adding or moving a
+     * boundary. Colors and removing a boundary stay free.
+     */
     editable?: boolean;
     onWindowChange: (window: ColorFocusRange | null) => void;
     /** Moves the ramp's ends, apart from the dimming window. */

@@ -245,7 +245,6 @@
   }
 
   function setScaleBoundaries(boundaries: ColorBoundary[] | null) {
-    if (!scaleEditable) return;
     saveColorPreferences((next) => {
       if (boundaries?.length) next[scaleKeys.boundaries] = boundaries.map((b) => ({ ...b }));
       else delete next[scaleKeys.boundaries];
