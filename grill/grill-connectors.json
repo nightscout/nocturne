@@ -132,6 +132,336 @@
    ]
   },
   {
+   "n": 7229,
+   "title": "Tidepool: a finger-stick reading is stored as a sensor reading",
+   "why_first": "Finger sticks change time in range, the current reading and alerts today, and the fix gets harder with every row stored.",
+   "today": "TidepoolSensorGlucoseMapper turns every glucose record from Tidepool into a sensor reading and never looks at its type. A finger stick (Tidepool calls it smbg) of 120 mg/dL at 08:00 is stored as sensor reading tidepool_s1, so it counts in time in range and averages, and can become the current reading that alerts judge. Glooko and mylife store a finger stick as a blood glucose check, which the chart shows as its own marker and alerts ignore. Nothing in a stored row says that it came from a finger, so old ones can only be found by asking Tidepool again.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7229 Tidepool finger sticks: a stick of 120 mg/dL is stored as a sensor reading today and counts in time in range. Nocturne has two other places for it. A blood glucose check is what Glooko and mylife write. A meter reading is what an uploader's mbg entry becomes, and the year overview adds it to the sensor's daily average. Where should a Tidepool finger stick go?",
+     "header": "Stored as",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Blood glucose check (Recommended)",
+       "description": "As Glooko and mylife. It is a marker on the chart and a BG Check treatment for older apps, and leaves their list of sensor readings. It is in no average and no time in range."
+      },
+      {
+       "label": "Meter reading",
+       "description": "Older apps get an mbg entry. It still counts in the year overview. Connectors have no way to write this type yet, so it is more work, and it differs from Glooko and mylife."
+      }
+     ]
+    },
+    {
+     "question": "#7229 Tidepool finger sticks: some people have no sensor and send only a meter to Tidepool. Their 4 sticks a day show today as the current reading, fill time in range and can set off a low alert. As blood glucose checks they do none of that: alerts ignore checks. What should happen for a person without a sensor?",
+     "header": "Meter only",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Same rule for everyone (Recommended)",
+       "description": "Their reports and current reading become empty, and glucose alerts stop for them. The chart still shows the sticks. The release notes must say so. Time in range from 4 sticks a day says little."
+      },
+      {
+       "label": "Keep sensor-style when no sensor",
+       "description": "Nothing changes for them. The connector must decide who has a sensor, and the same stick changes its kind when they start one. More code and tests."
+      },
+      {
+       "label": "Same rule, plus a notice",
+       "description": "As the first option, and the Tidepool page tells a person with only finger sticks that alerts and time in range need a sensor. Adds text to translate."
+      }
+     ]
+    },
+    {
+     "question": "#7229 Tidepool finger sticks: old sticks sit among the sensor readings with no mark. Tidepool can name them: when it sends stick s1 again, the sensor reading with that id can be replaced by a check. Every 3 hours the connector already reads the sticks of the last 30 days again, so those would fix themselves. What about older ones?",
+     "header": "Old rows",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Read all sticks once (Recommended)",
+       "description": "After the update each Tidepool connection asks once for all its finger sticks and replaces the old rows. Old reports change a little. Needs a one-time step that can resume if it fails."
+      },
+      {
+       "label": "Last 30 days only",
+       "description": "No extra step. Older rows stay in time in range until the person syncs that range by hand, which replaces them too. The release notes must say so."
+      },
+      {
+       "label": "Leave old rows",
+       "description": "Only new sticks are checks. The last 30 days must then be guarded, or each is stored a second time. Fails the issue's second checkbox."
+      }
+     ]
+    },
+    {
+     "question": "#7229 Tidepool finger sticks: the Tidepool settings have one Glucose switch for sensor readings and sticks together. Glooko and mylife have a separate switch for manual glucose, on by default. If Tidepool gets one too, a person who turned Glucose off would start to receive sticks. How should the setting work?",
+     "header": "Switch",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Own switch, keep old choice (Recommended)",
+       "description": "Finger sticks get their own switch. Whoever has Glucose off now starts with it off. Needs a small step that copies the choice for existing connections."
+      },
+      {
+       "label": "Own switch, on for all",
+       "description": "Same as the other connectors with no extra step. People with Glucose off get finger sticks after the update until they turn the new switch off."
+      },
+      {
+       "label": "Stay under Glucose",
+       "description": "No new switch. A person cannot take sensor readings from one source and only sticks from Tidepool."
+      }
+     ]
+    },
+    {
+     "question": "#7229 Tidepool finger sticks: Tidepool's documentation says that one stick can come twice, from the meter and from the pump it was sent to (marked linked). Example: 120 at 08:00:00 and 120 at 08:00:04. As sensor readings Nocturne can merge the two. Blood glucose checks of one source are always kept apart, so both would show. What should happen?",
+     "header": "Meter + pump",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Merge linked copies (Recommended)",
+       "description": "A stick marked linked is hidden when another with the same value lies close in time. Two real tests in a row still show. Needs its own rule and tests."
+      },
+      {
+       "label": "Show both",
+       "description": "No extra code. A person who uploads meter and pump sees some sticks twice on the chart and in the treatment list. No insulin or time in range figure changes."
+      },
+      {
+       "label": "Merge any equal pair",
+       "description": "Also catches copies without the mark, but a real second test with the same value a few seconds later disappears."
+      }
+     ]
+    },
+    {
+     "question": "#7229 Tidepool finger sticks: the smbg type has a subtype with the values manual, linked and scanned. Tidepool's documentation does not explain scanned. It may be a scan of a FreeStyle Libre sensor, which is no finger stick, but this is not known. Today it is stored as a sensor reading like the rest. How should a scanned record be stored?",
+     "header": "Scanned",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Check marked as sensor (Recommended)",
+       "description": "A blood glucose check can say Finger or Sensor. It leaves time in range, and the page about wrong sensor readings does not treat it as a finger test. If the guess is wrong, only the mark is wrong."
+      },
+      {
+       "label": "Stay a sensor reading",
+       "description": "Nothing changes for these records. If scanned means a finger test after all, those still count in time in range."
+      },
+      {
+       "label": "Check marked as finger",
+       "description": "One simple rule for all smbg. If it was a sensor scan, Nocturne would use it as proof about that same sensor."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7228,
+   "title": "Tidepool: carbs entered in the bolus calculator of a pump are never read",
+   "why_first": "For a pump uploaded to Tidepool, meals can be missing without any message.",
+   "today": "TidepoolConnectorService asks Tidepool for sensor readings, finger sticks, boluses and food, and never for the bolus calculator records (Tidepool calls them wizard). Tidepool's documentation says that such a record holds the carbs typed into the pump and points to the bolus it led to. Example: 45 g typed at 12:00 with a bolus of 5 U is stored as 5 U and no carbs. A food record is joined to a bolus only when both have exactly the same time. No real answer from Tidepool has been captured, so which pumps send this is unknown.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7228 Tidepool calculator carbs: 45 g typed into a pump is not read today. The issue wants a live account to show first where the carbs are, and nobody has offered one yet (#347). Tidepool's public documentation already names the record, the carb field and the link to the bolus. Should this be built before a live check?",
+     "header": "Start now",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Build now, check later (Recommended)",
+       "description": "Built and tested from the documentation. If a pump never sends the record, nothing is stored and nothing breaks. #7228 stays open for the live check. One more request per sync."
+      },
+      {
+       "label": "Wait for a live answer",
+       "description": "No work on a guess. Carbs of uploaded pumps stay missing until a volunteer appears, with no date."
+      }
+     ]
+    },
+    {
+     "question": "#7228 Tidepool calculator carbs: one meal can come twice, as 45 g in the pump at 12:00 and as a food record. Two Tidepool entries within 30 seconds and 1 g of each other already show as one. Food at 12:03 would count too, 90 g or more. For Glooko, the carbs named by the bolus win over food entries beside it. Which rule for Tidepool?",
+     "header": "Same meal",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Same grams, few minutes (Recommended)",
+       "description": "45 g in the pump and 45 g of food at 12:03 count once. 45 and 50 both count, since that may be a second snack. A small rule on top of the 30 seconds."
+      },
+      {
+       "label": "Calculator wins nearby",
+       "description": "The Glooko rule: food within a few minutes of the bolus is left out. 45 g is stored. A real extra snack logged beside the bolus is lost. More code, since Tidepool gives no link between the two."
+      },
+      {
+       "label": "Food wins nearby",
+       "description": "The food record may be the more careful one. But the stored 45 g has to be removed when the food arrives later, and the carbs no longer match the dose."
+      }
+     ]
+    },
+    {
+     "question": "#7228 Tidepool calculator carbs: the calculator record can hold more than carbs: the glucose typed in, insulin on board, the carb ratio and the dose the pump advised. For Tandem and mylife, Nocturne stores this as a bolus calculation beside the bolus. For Tidepool nothing of it is stored. What should the first version store?",
+     "header": "How much",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Carbs and calculation (Recommended)",
+       "description": "Both come from the same record in one request. A person sees why 5 U was given, as with Tandem. Adds a switch in the Tidepool settings and more tests."
+      },
+      {
+       "label": "Carbs only",
+       "description": "The smallest fix for the missing meals. The rest can follow, but then the older records must be read a second time to fill it in."
+      }
+     ]
+    },
+    {
+     "question": "#7228 Tidepool calculator carbs: Tidepool's documentation says that the carb amount can be in grams or in exchanges. An exchange is a portion, often 10, 12 or 15 g depending on the country and the person. If 3 exchanges were stored as they are, it would read as 3 g. What should happen with exchanges?",
+     "header": "Exchanges",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Leave out and say so (Recommended)",
+       "description": "The bolus is stored, the carbs are not, and the sync result says that carbs in exchanges were not read. No wrong number reaches carbs on board."
+      },
+      {
+       "label": "Count 15 g each",
+       "description": "Carbs appear for everyone, 45 g in the example. For a person who uses 10 g it is half too much, and nothing shows that it was a guess."
+      },
+      {
+       "label": "Add a setting",
+       "description": "The person enters grams per exchange. Correct for all, but one more setting and text for a case that may be rare. How often it happens is unknown."
+      }
+     ]
+    },
+    {
+     "question": "#7228 Tidepool calculator carbs: boluses and food of the last 30 days are read again every 3 hours. If calculator records join that read, the missing carbs of the last 30 days appear by themselves after the update. Meals before that stay missing, and old reports keep showing boluses without carbs. How should older meals come in?",
+     "header": "Old meals",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "By a manual sync (Recommended)",
+       "description": "The release notes tell people to sync the range they want. No extra code. Many will not do it, so their older reports stay without these carbs."
+      },
+      {
+       "label": "Once for everyone",
+       "description": "After the update each Tidepool connection reads its whole history of calculator records once. Old reports change by themselves. A large read for long histories, and it must be able to resume."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7230,
+   "title": "Tidepool and twiist: a changed amount is never corrected",
+   "why_first": "A stopped bolus can leave too much insulin on board for good.",
+   "today": "Both connectors save through ConnectorPublisherBase, which skips every record whose id is stored already. Example: a bolus of 5 U is read, the person stops it after 2 U, and Tidepool then says 2 U delivered and 5 U expected. If the id stayed the same, Nocturne keeps 5 U, so insulin on board is 3 U too high. For twiist meals this is certain, because twiist gives a meal no id and TwiistMealMapper builds one from the start time: 45 g changed to 30 g stays 45 g. For the boluses of both, and for Tidepool food, it is not known if the id stays.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7230 Changed amounts: a stored bolus of 5 U is never lowered when the source later says 2 U. The issue first wants to know if Tidepool and twiist keep the id of a changed record, which needs a live account. For twiist meals the code already shows that the id stays. Should the update be built before that is known?",
+     "header": "Start now",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Build for all now (Recommended)",
+       "description": "If the id stays, 5 U becomes 2 U. If a vendor gives a new id, the update never runs and does no harm. The live check stays open for that case."
+      },
+      {
+       "label": "Twiist meals now",
+       "description": "Fixes only what is certain: 45 g changed to 30 g. The more serious case, a stopped bolus, waits for a volunteer."
+      },
+      {
+       "label": "Wait for live answers",
+       "description": "No code on a guess. Wrong doses and meals stay until somebody with each account looks."
+      }
+     ]
+    },
+    {
+     "question": "#7230 Changed amounts: when a stored record comes again and differs, the update can take over one or more fields. A stopped extended bolus of 2 U now and 3 U over 2 hours changes its amount and its length. Values a person edited in Nocturne are always kept, that rule exists already. What should follow the source?",
+     "header": "Which fields",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "All the source sends (Recommended)",
+       "description": "Amount, length and type, and any time the source changed. Insulin on board uses the length too, so it is only right with all of them. The rule for connectors that send edits already works this way."
+      },
+      {
+       "label": "The amount only",
+       "description": "Smaller change. 5 U becomes 2 U, but a bolus stopped after 10 minutes would still be spread over 2 hours."
+      }
+     ]
+    },
+    {
+     "question": "#7230 Changed amounts: a scheduled Tidepool sync starts 5 minutes before the newest stored bolus. The last 30 days are read again only every 3 hours. So a bolus stopped at 12:06, with a newer bolus at 12:20, could show 3 U too much until about 15:00. twiist sends its last hours each time and has no such delay. How far back should each Tidepool sync look?",
+     "header": "How soon",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Always the last 6 hours (Recommended)",
+       "description": "Boluses and food of the last 6 hours are read on every sync. A correction shows as soon as Tidepool has it. The answers are a little larger, the number of requests stays the same."
+      },
+      {
+       "label": "Keep the 3-hour read",
+       "description": "No extra load. A wrong dose can stay in insulin on board for up to 3 hours, which is most of the time it matters."
+      },
+      {
+       "label": "Read 30 days hourly",
+       "description": "Also catches old edits sooner. Much more data from Tidepool for every person, and a new dose still can be wrong for an hour."
+      }
+     ]
+    },
+    {
+     "question": "#7230 Changed amounts: a person can cancel a bolus before any insulin flows. Tidepool's documentation then allows 0 U delivered and 5 U expected. Nocturne skips a bolus of 0 U while reading, so an earlier stored 5 U would stay even after amounts are corrected. What should happen to the stored 5 U?",
+     "header": "Zero left",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Remove the bolus (Recommended)",
+       "description": "The row is deleted as the source's change, and older apps get a delete. Insulin on board is right. A bolus that a person edited in Nocturne stays."
+      },
+      {
+       "label": "Set it to 0 U",
+       "description": "The canceled bolus stays visible as 0 U. Lists and older apps show a dose of nothing, and a new 0 U bolus is still skipped, so the two cases differ."
+      },
+      {
+       "label": "Leave it",
+       "description": "Rare, and no extra code. But 5 U that were never given stay in insulin on board."
+      }
+     ]
+    },
+    {
+     "question": "#7230 Changed amounts: if a vendor gives a changed record a new id, or a person moves a twiist meal from 12:00 to 12:15, the new one is stored and the old one stays: 5 U and 2 U make 7 U. Nocturne could remove a stored record that the source no longer sends. An answer with a part missing would then delete real doses. What now?",
+     "header": "Vanished",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Separate issue, check first (Recommended)",
+       "description": "Nothing is removed in this work. A new issue records the case and what a live account must show. Until then a moved twiist meal counts twice, as today."
+      },
+      {
+       "label": "Remove twiist meals only",
+       "description": "Each twiist answer holds all meals of its last hours, so a missing one can go. Fixes moved and deleted meals. Needs a guard against an answer with an empty list."
+      },
+      {
+       "label": "Remove for both",
+       "description": "Also covers Tidepool boluses and food in the range that was read. The most complete, and the largest harm if an answer comes back incomplete."
+      }
+     ]
+    },
+    {
+     "question": "#7230 Changed amounts: twiist meals have no id, so two meals that start at 12:00 are told apart by their grams. Stored: 45 g and 20 g. Now twiist sends 30 g and 20 g. The 20 g matches, so the 30 g gets the id of the 45 g. Today that id is skipped. With updates on, should the 45 g row become 30 g?",
+     "header": "Same time",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Update when counts match (Recommended)",
+       "description": "Two stored and two sent: the one left over is the edited one, so 45 becomes 30. When the counts differ, nothing is overwritten and a new meal is only added."
+      },
+      {
+       "label": "Never update such meals",
+       "description": "Only a meal alone at its start time is corrected. Simple and safe, but an edit of one of two meals at 12:00 stays wrong."
+      },
+      {
+       "label": "Always update",
+       "description": "Least code. When one meal was deleted and another added at the same time, the wrong row can be overwritten, with any foods linked to it."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 6943,
    "title": "Connectors: what a scheduled sync could not read is only in the log",
    "why_first": "A dose can be missing, which makes insulin on board too low, while the connector looks healthy.",
@@ -836,6 +1166,133 @@
       {
        "label": "Keep open for capture",
        "description": "Nothing changes until somebody sends one. Cost: once the cloud is gone, the issue can never be settled."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 1583,
+   "title": "Discussion: live-account integration tests for connectors",
+   "why_first": "It decides how vendor questions such as #7228 and #7230 get answered without risk to volunteers.",
+   "today": "The connector tests use answers written into the test code, so a change at a vendor shows only when a person reports it. If Dexcom renamed a field tomorrow, every test would still pass. TandemE2eSyncTests is the closest thing to a full replay, with real pump events that were cleaned first. An operator can already record a few real answers of one connection in ConnectorCaptureAdminController, which removes sign-in data but keeps glucose and times. No workflow in the repository signs in to a vendor.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#1583 Live tests for connectors: nothing of the plan is built. It has two parts. Replay tests run saved, cleaned answers on every pull request and catch our own mistakes. Live tests sign in to a vendor on a schedule and catch vendor changes. Which part should become work now?",
+     "header": "First step",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Replay tests only (Recommended)",
+       "description": "One shared way to run a saved answer through a whole sync, one connector per pull request. No accounts, no legal work. A vendor change is still seen first by users."
+      },
+      {
+       "label": "Replay, then no-volunteer live",
+       "description": "As the first, then a scheduled run against Nightscout and Nocturne test sites the project hosts. Proves the live setup, but those two change least."
+      },
+      {
+       "label": "Both with follower accounts",
+       "description": "Also LibreLinkUp, Tidepool, CareLink, Eversense and twiist through a project account that a volunteer invites. Needs consent text, a legal check and somebody to run it."
+      },
+      {
+       "label": "Close the idea",
+       "description": "Keep tests as they are and rely on reports and on the volunteer issues #343 to #350."
+      }
+     ]
+    },
+    {
+     "question": "#1583 Live tests for connectors: Dexcom Share, Glooko, Tandem, mylife and MyFitnessPal probably need the account owner's own password. Too many sign-ins can lock a Dexcom Share account that gives a parent the night alerts, and most vendors forbid sharing a password. Should the project ever ask volunteers for these?",
+     "header": "Passwords",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "No, never (Recommended)",
+       "description": "The question is closed and no legal work is needed. These five are covered by replay tests and bug reports, so a vendor change is found by a user first."
+      },
+      {
+       "label": "Spare accounts only",
+       "description": "Only an account made for testing that nobody relies on. Safe from lockouts, but often empty, so it mostly proves the sign-in. It can still break a vendor's terms."
+      },
+      {
+       "label": "Yes, with written consent",
+       "description": "The best early warning. Needs an agreement, a legal check, an end date, a stop switch and people who answer when something leaks."
+      }
+     ]
+    },
+    {
+     "question": "#1583 Live tests for connectors: people already sync with real accounts on nocturne.run every few minutes. If a vendor changes its answers, many of those syncs fail at once. ConnectorSyncMetrics already records how syncs run. A warning to the operator could catch a vendor change with no test account. Should that be part of this plan?",
+     "header": "Drift watch",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Yes, before live accounts (Recommended)",
+       "description": "A warning when syncs of one connector fail for many people at once. Uses no new passwords and covers every connector in use. Does not see a field that goes missing without an error."
+      },
+      {
+       "label": "Yes, beside live accounts",
+       "description": "Both. The live run also checks that fields are filled. Two systems to look after."
+      },
+      {
+       "label": "No, tests only",
+       "description": "The hosted site stays out of this plan. Vendor changes are found by a live run, or by users where there is none."
+      }
+     ]
+    },
+    {
+     "question": "#1583 Live tests for connectors: if any live run is built, it needs a home. The logs of GitHub Actions on this repository are public. GitHub hides passwords in them, but not a glucose value that a failing test prints. Where should a live run take place?",
+     "header": "Home",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Private repository (Recommended)",
+       "description": "Logs and saved answers are never public, and a pull request from outside cannot reach it. It reports only pass or fail to the public issue list. One more repository to look after."
+      },
+      {
+       "label": "Protected job here",
+       "description": "One place for all tests, with approval before each run. Every message must be written so that it prints no value, and one mistake is public."
+      },
+      {
+       "label": "The operator's own server",
+       "description": "Runs beside the hosted site, with no secrets at GitHub. Contributors cannot see or repeat a failure."
+      }
+     ]
+    },
+    {
+     "question": "#1583 Live tests for connectors: the issue asks who may hold access to the live test environment. That person can read the passwords of test accounts and the health data behind them, and must react when a volunteer withdraws. No such environment exists yet. Who should have access?",
+     "header": "Access",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Two named maintainers (Recommended)",
+       "description": "You and one more, written down in the repository. Work goes on when one is away, and each volunteer knows who can see the data. You must find the second person."
+      },
+      {
+       "label": "Only you",
+       "description": "The smallest circle and nothing to agree. If you are away, a failing or locked account waits for you."
+      },
+      {
+       "label": "People named by the Foundation",
+       "description": "The Foundation holds the accounts and names the people. Clear responsibility toward volunteers, but it has to agree first, so it takes the longest."
+      }
+     ]
+    },
+    {
+     "question": "#1583 Live tests for connectors: replay tests need saved answers. The capture tool removes passwords, names and email addresses it knows, but keeps glucose, doses and times on purpose. A cleaned copy of a real day could still point to a person. What may be committed to this public repository?",
+     "header": "Test data",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Real shape, invented values (Recommended)",
+       "description": "Field names and structure come from a capture, and every value, time and id is made up. No health data is published. Odd real combinations can be lost."
+      },
+      {
+       "label": "Real data, changed",
+       "description": "Times moved, values altered, ids removed, with consent. Closer to life, but one missed serial number is public for good, and each file needs a careful review."
+      },
+      {
+       "label": "Invented only",
+       "description": "No capture is used at all. Safest, but the tests then only know what we already believe a vendor sends."
       }
      ]
     }
