@@ -2,6 +2,1065 @@
  "area": "Large feature requests and ideas with no direction yet, in every part of the product",
  "issues": [
   {
+   "n": 6603,
+   "title": "A client cannot tell that the server was restored from a backup, or send a record back without overwriting one",
+   "why_first": "Lost data: after a restore, a phone that keeps its own copy can delete the only copy left of a dose, a tracker run or an alert rule.",
+   "today": "Nothing in a v4 answer says that the database went back in time. Example: a dose of 4.0 U was stored yesterday at 18:10, the server is restored from last week's backup, and the list a phone reads no longer has the dose. A phone that reads \"missing\" as \"deleted\" removes its own copy too. Sending it back is not safe either: a create with a known source and sync identifier updates the stored record (SyncUpsertRepositoryBase.UpsertStoredAsync). Pull request #7102 is merged and makes one create safe to send twice, but only for records that a person enters, without a sync identifier and not in a batch.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#6603, what to build after a restore: a restored server looks the same as before, so a phone that keeps copies can delete a dose of 4.0 U that only the phone still has. No app in this repository keeps such a copy, so this is for outside apps, such as a phone app that follows. The two parts are a sign that the server went back, and a create that never overwrites. What do you want?",
+     "header": "Goal",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Build both parts (Recommended)",
+       "description": "Two pull requests. An app can see that the server went back, keep its copies, and send them back safely. The sign needs a write counter, which is the larger part."
+      },
+      {
+       "label": "Only the safe create",
+       "description": "Small. An app can send records back without harm, but it still does not know that it should. It can still delete its copies first."
+      },
+      {
+       "label": "Only the sign",
+       "description": "Apps stop and ask the person. To put records back they must look first, and can still overwrite a correction made in between."
+      },
+      {
+       "label": "Later, write docs now",
+       "description": "Nothing in the server changes. The docs tell app makers never to read \"missing\" as \"deleted\". The issue waits until an app needs it."
+      }
+     ]
+    },
+    {
+     "question": "#6603, how an app learns that the server went back: today it can only compare lists. Deleted doses and carbs stay on the server in a list of deleted records, but a deleted alert rule or tracker run is erased, and only the change log knows of it. If you build the sign: which way should it work?",
+     "header": "Method",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Automatic history mark (Recommended)",
+       "description": "Each start stores a random id and the write count. An app sends back the last pair it saw. It works without anybody remembering anything. A database swapped under a running server is only seen by a lower count."
+      },
+      {
+       "label": "A command after restore",
+       "description": "The restore guide tells the owner to run one command, which gives the server a new id. Very small, and no counter. If the owner forgets it, apps delete as today."
+      },
+      {
+       "label": "Apps trust deletion lists",
+       "description": "A record is gone only if the server lists it as deleted. Rules and tracker runs need such a list too, and apps that only read must be allowed to see it. An alert limit that went back to its old value is still not noticed."
+      }
+     ]
+    },
+    {
+     "question": "#6603, which writes the history mark counts: say the backup is from 12:00 and a low alert rule is added at 12:01, before the next glucose reading. If only doses and glucose are counted, the rule does not raise the count, and an app that last asked at 12:02 loses the rule without a sign. If you build the automatic mark: what should count as a write?",
+     "header": "What counts",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "All that apps can list (Recommended)",
+       "description": "Glucose, doses, carbs, notes, device data, trackers, alert rules and therapy settings. A new table must be added to the count, and a test must fail when somebody forgets it."
+      },
+      {
+       "label": "Health records only",
+       "description": "Glucose and treatments. Less to build and to keep correct. A lost alert rule or tracker run goes unnoticed if nothing else was written after the backup."
+      },
+      {
+       "label": "Every write of any kind",
+       "description": "No list to maintain, but sign-ins and background jobs count too. The count rises all the time, also when nothing a person cares about changed."
+      }
+     ]
+    },
+    {
+     "question": "#6603, how exact the write count is: a site with a CGM, a loop and a phone stores several records each minute, some of them at the same moment. An exact count means that each write also updates one number of that person, so two uploads at the same moment wait for each other briefly. If you build the automatic mark: how exact must it be?",
+     "header": "Exactness",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Exact, with each write (Recommended)",
+       "description": "The count is stored together with the record, so a backup always holds a matching pair and even one lost dose is noticed. Cost: writes wait for each other. A large import can hold up a new reading until its batch is stored, so this must be measured."
+      },
+      {
+       "label": "One mark per minute",
+       "description": "Much cheaper. At most once a minute a new mark is stored if something changed. A dose stored in the last seconds before the problem can be lost without a sign."
+      },
+      {
+       "label": "Fast database counter",
+       "description": "Nearly free and no waiting. But a backup can hold a counter value that is newer than the records in it, so a loss around the time of the backup can go unnoticed."
+      }
+     ]
+    },
+    {
+     "question": "#6603, where the mark is in an answer: dose lists have a wrapper with page details, but the lists of alert rules and tracker runs are plain lists with no place for extra fields. The v1 to v3 answers stay as Nightscout sends them. If you build the automatic mark: where in v4 should apps read it?",
+     "header": "Where",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Header on v4 lists (Recommended)",
+       "description": "Works for each list, also the plain ones, and an app that does not know the header sees nothing new. App makers have to look at headers, which the docs must say."
+      },
+      {
+       "label": "Own small endpoint",
+       "description": "Simple to document and to test. An app must ask before and after it reads a list, or it can miss a restore in between."
+      },
+      {
+       "label": "Field in the answer",
+       "description": "Easy to find in the generated client. The plain lists of rules and trackers have to change their shape, which breaks apps that read them today."
+      }
+     ]
+    },
+    {
+     "question": "#6603, what the server does when an app sends a mark that is newer than its own: say a phone saw write 5210 and the restored server is at 4890. If you build the sign: should the phone still get its data?",
+     "header": "Mismatch",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Send data and a warning (Recommended)",
+       "description": "The answer is normal and also says that the history went back. Glucose keeps coming, also on a follower's phone. An app that ignores the warning can still delete its copies."
+      },
+      {
+       "label": "Refuse until confirmed",
+       "description": "The list is refused until the app confirms that it saw the message. No app can miss it, but a phone with a weak app shows no new glucose until somebody updates it."
+      }
+     ]
+    },
+    {
+     "question": "#6603, who is told that data is gone: a low alert rule added after the backup is missing on the restored server, and nobody is told. The server cannot see this alone, only when an app sends a newer mark. If you build the sign: should the owner of the site hear of it too?",
+     "header": "Tell owner",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "One notice in Nocturne (Recommended)",
+       "description": "The first signed-in app that reports a newer mark causes one in-app notice to the owner: records since then can be missing, check your alert rules. An app with a fault can cause a false notice."
+      },
+      {
+       "label": "Only the app is told",
+       "description": "Smaller. The app asks its own user. If that is a follower and not the owner, the owner can go on without the low rule and not know it."
+      }
+     ]
+    },
+    {
+     "question": "#6603, which records can be sent back safely: a create that refuses to overwrite needs a key that the app knows. Doses, carbs, notes, BG checks and CGM readings can have one. Tracker runs and alert rules always get a new id from the server, so an app that sends a lost rule twice makes two rules. If you build the safe create: how far should it go?",
+     "header": "Safe create",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Records with a key first (Recommended)",
+       "description": "Covers the types that update by sync identifier today, one by one and in a batch. Rules and tracker runs follow in an issue of their own. Until then an app asks the person to add them again."
+      },
+      {
+       "label": "Rules and trackers too",
+       "description": "All that the issue names can be put back in one go. Larger: rules and tracker runs must accept an id from the app, and a rule can point to another rule or tracker that is gone too."
+      },
+      {
+       "label": "Doses and carbs only",
+       "description": "The smallest step, for the records that change insulin on board. Notes, BG checks and CGM readings keep the risk that an old copy overwrites a correction."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 3578,
+   "title": "CGM transmitter battery and sensor life left have no home outside the device status extras",
+   "why_first": "A 780G user's transmitter battery and sensor life arrive every few minutes and are shown nowhere, so a follower cannot see that the CGM will soon stop.",
+   "today": "The CareLink connector reads the transmitter battery in percent and the minutes of sensor life left (CareLinkDeviceStatusMapper.cs). For example 71 % and 6266 minutes, which is 4 days and 8 hours. DeviceStatusDecomposer puts both in the leftover JSON of the device status, and only the old Nightscout device status answer reads them back. The transmitter battery that Nocturne does know (TransmitterStatus, the transmitter_battery alert) is the voltage that xDrip+ sends for Dexcom. It has no percent, and no page shows it.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#3578, transmitter battery and sensor life: CareLink sends, for example, 71 % transmitter battery and 4 days 8 hours of sensor life left every few minutes. Nocturne stores both in leftover data that no page and no alert reads. What do you want from it?",
+     "header": "Goal",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Show both (Recommended)",
+       "description": "A 780G user and their followers see both values in the app, and v4 serves them. One new place in the database and one screen change. Alerts are a question of their own."
+      },
+      {
+       "label": "Only the transmitter battery",
+       "description": "The one value with no other sign in Nocturne. Smaller, and no question about what to show when the sensor tracker says something else. Sensor life stays in the leftover data."
+      },
+      {
+       "label": "Later",
+       "description": "The values stay in the leftover data and are not lost. Nothing is shown. The issue stays open at low priority."
+      },
+      {
+       "label": "Close it",
+       "description": "CareLink users look at their pump for these values. The stored values stay where they are."
+      }
+     ]
+    },
+    {
+     "question": "#3578, where to store the two values: the issue recommends the table for phone status, as a second type beside the xDrip+ transmitter voltage. But the code expects one phone row for each device status, and CareLink's status already has one with the phone battery. The sensor state (ok, warming up, expired) of the same upload already has its own table. If you build it: where do the values go?",
+     "header": "Storage",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "With the sensor state (Recommended)",
+       "description": "Two new columns beside the state of the same sensor and time. One row per upload, and deletes already work. An upload with a battery but no state must not replace the last known state, as alert rules read it."
+      },
+      {
+       "label": "As a second phone row",
+       "description": "As the issue says. The existing transmitter lookup is reused, but the code that replaces and deletes a device status must learn that there can be two rows."
+      },
+      {
+       "label": "A new CGM status table",
+       "description": "The cleanest name, with room for signal strength and calibration later. Most work: a new table with its access rules, deletes and counts."
+      }
+     ]
+    },
+    {
+     "question": "#3578, which uploads count: CareLink is the only connector that fills these fields. Lookout, Logger and xdrip-js send two transmitter voltages for Dexcom G5 and G6 in another part of the status, and those are not read either. An app can also send the same battery and life fields itself. If you build it: which ones should the first version read?",
+     "header": "Sources",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Any app's same fields (Recommended)",
+       "description": "CareLink works, and so does any other app that sends the percent and the minutes in the same place. No extra work. Values that cannot be true, such as 140 %, are left out."
+      },
+      {
+       "label": "Also xdrip-js voltages",
+       "description": "Lookout and Logger users can see their voltage and use the transmitter alert that exists. More work, and real uploads are needed to test it."
+      },
+      {
+       "label": "CareLink only",
+       "description": "The narrowest reading, for the one source that is known to send them. Another app that sends the same fields still sees nothing."
+      }
+     ]
+    },
+    {
+     "question": "#3578, how old a value may be: the xDrip+ transmitter voltage counts however old it is, because xDrip+ sends it only when it changes. CareLink sends its percent with every status. If the phone loses the pump on Monday at 71 %, the app could still show 71 % on Thursday. The age is only true if the status time is, which #4793 doubts for CareLink. If you build it: when does a value stop being current?",
+     "header": "Age limit",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Show age after 10 minutes (Recommended)",
+       "description": "Works as the reservoir pill does: the last value stays visible as \"71 % and 3 days ago\". Nothing disappears, and nobody takes it for a new value."
+      },
+      {
+       "label": "Hide after 30 minutes",
+       "description": "The same limit as the current battery status in the API. An old value can never mislead, but it also vanishes during each longer gap in the connection."
+      },
+      {
+       "label": "Keep for one day",
+       "description": "Fits a battery that falls slowly. After a day it is gone. Within the day an old value looks current unless the screen also shows its time."
+      }
+     ]
+    },
+    {
+     "question": "#3578, where a person sees the values: the dashboard has small pills for reservoir, link battery and trackers. The battery report shows phones and pumps over days. If you build it: where should the transmitter battery and the sensor life left appear?",
+     "header": "Screen",
+     "multiSelect": true,
+     "options": [
+      {
+       "label": "Sensor tracker details (Recommended)",
+       "description": "The details of the sensor pill get two lines, \"Sensor life left 4d 8h\" and \"Transmitter 71 %\". No new pill, so the dashboard stays calm. Without a sensor tracker there is no place for it."
+      },
+      {
+       "label": "Own dashboard pill",
+       "description": "The battery is always visible, as the link battery pill is. A person can hide it. One more pill for everybody who has the value."
+      },
+      {
+       "label": "Battery report",
+       "description": "Shows how the percent falls over the week beside the phone and the pump. It needs each value stored, not only the latest one."
+      }
+     ]
+    },
+    {
+     "question": "#3578, when the device and the tracker disagree: the sensor tracker counts from the last sensor start that Nocturne knows. Say that start was missed: the tracker says 9 days and overdue, and the pump says 4 days 8 hours left. The issue recommends to leave the tracker alone. If you show sensor life left: what should a person see?",
+     "header": "Disagreement",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Both, with their source (Recommended)",
+       "description": "\"Reported by the sensor: 4d 8h left\" beside the tracker's own age. Nothing is changed behind the person's back, and they see that a sensor start is missing."
+      },
+      {
+       "label": "Device value wins",
+       "description": "The tracker shows the time left that the device reports, and its reminders use it. Closer to the truth here, but a wrong device value then moves reminders."
+      },
+      {
+       "label": "Offer to correct it",
+       "description": "Both are shown, and one tap adds the missing sensor start. The most helpful and the most work, as the start time must be computed from the device's value."
+      }
+     ]
+    },
+    {
+     "question": "#3578, alerts on these values: the transmitter alert knows voltage A, voltage B, resistance and age, all for xDrip+. A CareLink user cannot set \"tell me below 20 %\". CareLink may also stamp a status with the current time while the pump is out of reach (#4793, not proven, it waits for a real upload), so an old percent can look new. What should happen with alerts?",
+     "header": "Alerts",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "After #4793, own issue (Recommended)",
+       "description": "First show the values. Then add the percent to the transmitter alert, once it is known that old values are not stamped as new. No date for this: #4793 waits until a CareLink user sends an upload."
+      },
+      {
+       "label": "Battery percent now",
+       "description": "A 780G user can be warned now. If #4793 is true, a pump out of reach can keep 71 % looking current, and the low battery alert stays silent."
+      },
+      {
+       "label": "Percent and sensor life now",
+       "description": "Also \"sensor life below 12 hours\". That is a new kind of condition in both engines, beside the sensor age rule that exists. It has the same risk with old values."
+      },
+      {
+       "label": "No alerts",
+       "description": "The values are only shown. The pump gives its own warnings. The rule builder does not change."
+      }
+     ]
+    },
+    {
+     "question": "#3578, values that are already stored: CareLink statuses already keep their transmitter percent and sensor life in the leftover data. If you build it: should the update copy those older values to the new place?",
+     "header": "Old data",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "No, start with new ones (Recommended)",
+       "description": "The first new status fills the screen within minutes. The older values stay in the leftover data and can still be copied later. No long job after the update."
+      },
+      {
+       "label": "Copy the last 30 days",
+       "description": "Useful if the battery report shows the percent over time. A background job has to read the old device statuses once for each site."
+      },
+      {
+       "label": "Copy all of it",
+       "description": "The history is complete from the start. The job is long on large sites, for values that few people look back at."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 75,
+   "title": "Implement ketones as first-class entities",
+   "why_first": "A ketone value has no home today: an upload can be dropped without a sign, or be stored as a glucose value.",
+   "today": "Nothing in the server knows ketones. A v1 treatment {eventType: \"Ketone Check\", ketone: 1.2} without notes and without insulin or carbs is answered as a success and not stored (TreatmentDecomposer). With notes it becomes a note that keeps the number as an unread extra field. A BG Check with glucose 1.2 and units \"ketone\" is stored as a glucose check of 1.2 mg/dL, as an unknown unit counts as mg/dL (GlucoseUnits.Parse, BGCheck.Mgdl), and it is drawn on the glucose chart. A v1 entry of type \"ketone\" is skipped with only a line in the server log (EntryDecomposer).",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#75, ketones: Nocturne has no place for a ketone value, so a person with 1.2 mmol/L on a meter can only type it in a note. Your issue asks for ketone checks and for ketone sensors, with tables for both. Which part do you want first?",
+     "header": "Goal",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Meter checks first (Recommended)",
+       "description": "A person can enter a blood ketone value and see it. The sensor table follows when a sensor can be read. No connector here reads one today, so a sensor table would stay empty."
+      },
+      {
+       "label": "Checks and sensors together",
+       "description": "As the issue says. The API is ready for the first sensor app. About twice the work, and the sensor part cannot be tested with real data yet."
+      },
+      {
+       "label": "Only the v4 API",
+       "description": "Other apps can store and read ketones. The web app shows nothing for now. Small, but no person gains from it until an app uses it."
+      },
+      {
+       "label": "Later",
+       "description": "Ketones stay in notes. The issue stays open until a sensor or an app sends values."
+      }
+     ]
+    },
+    {
+     "question": "#75, typed values and meter uploads: for glucose, a value that a person types is a BG check, and a value that a meter sends is a meter reading, in another table. If a meter sends the value that somebody also typed, there are two records of one test. If you build ketone checks: one table or two?",
+     "header": "Checks table",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "One table for both (Recommended)",
+       "description": "Each row says if it was typed or came from a meter. One list and one marker on the chart, and the check for duplicates can join two records of one test. It differs from how glucose is split."
+      },
+      {
+       "label": "Two, as for glucose",
+       "description": "Same shape as glucose, so the code is familiar. Each screen and report must read both tables, and one test can be stored twice, as it can for glucose today."
+      }
+     ]
+    },
+    {
+     "question": "#75, blood and urine: a blood meter gives a number such as 1.2 mmol/L. A urine strip gives a step such as \"small\" or \"++\", and it measures another ketone (acetoacetate, not beta-hydroxybutyrate), so it does not give a blood value. If you build ketone checks: which kinds can a person enter?",
+     "header": "Kinds",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Blood only (Recommended)",
+       "description": "One number in mmol/L. Simple to chart and to compare. A person with urine strips keeps using a note, and no strip step is ever shown as a blood value."
+      },
+      {
+       "label": "Blood and urine steps",
+       "description": "Also none, trace, small, moderate and large. Helps people without a blood meter. The form, the chart and the reports then need two ways to show ketones."
+      },
+      {
+       "label": "Blood, urine and breath",
+       "description": "Covers each kind of device. The most work, and breath devices use units of their own that differ by maker."
+      }
+     ]
+    },
+    {
+     "question": "#75, where a ketone value is visible: a BG check appears as a marker on the glucose chart, in the treatment log and as a signal in custom reports. If you build ketone checks: where should they appear in the first version, always marked so that they cannot be taken for glucose?",
+     "header": "Screens",
+     "multiSelect": true,
+     "options": [
+      {
+       "label": "Chart marker (Recommended)",
+       "description": "A marker of its own with \"1.2 mmol/L ketones\", not drawn at a glucose height. A follower sees it at once."
+      },
+      {
+       "label": "Treatment log (Recommended)",
+       "description": "The value is in the list with its time, and a person can correct or delete it there. Without this a typing error is hard to repair."
+      },
+      {
+       "label": "Custom report signal",
+       "description": "Ketones over time beside glucose and insulin. Good for a clinic visit, and it can follow in a second pull request."
+      },
+      {
+       "label": "Dashboard pill",
+       "description": "The last value and its age, always in sight. It needs a rule for when an old value disappears."
+      }
+     ]
+    },
+    {
+     "question": "#75, a high ketone value on screen: many guidelines read a blood value below 0.6 mmol/L as normal and 3.0 or more as urgent. Nocturne's rule is \"Data, not advice\", but a plain 3.4 looks the same as a plain 0.2. If you show ketones: should the value have a color or a level?",
+     "header": "Levels",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Number only (Recommended)",
+       "description": "3.4 mmol/L in the same color as each other value. Nocturne claims nothing. A follower must know the numbers."
+      },
+      {
+       "label": "Limits the person sets",
+       "description": "Colored only after the person or their clinic enters limits, as with the glucose range. Off until then. It needs one more setting."
+      },
+      {
+       "label": "Fixed standard levels",
+       "description": "Works at once for everybody. Nocturne then judges the value itself, and the limits can differ from what a person's clinic says."
+      }
+     ]
+    },
+    {
+     "question": "#75, ketone alerts: a parent at work would want to know that a child entered 2.1 mmol/L. An alert needs a new condition in both alert engines, in the rule builder and in the shared test cases. The issue notes put alerts outside the first version. When should they come?",
+     "header": "Alerts",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Own issue, right after (Recommended)",
+       "description": "First store and show the values. Then a rule such as \"ketones at or above 1.5\" gets its own work and tests. Until then nobody is told of a high value."
+      },
+      {
+       "label": "In the first version",
+       "description": "A follower can be warned from day one. The first version gets much larger and later, as both engines must agree."
+      },
+      {
+       "label": "Only for sensors",
+       "description": "A typed value is known to the person who typed it. Alerts wait for ketone sensors. A parent far away is not told of a typed value."
+      }
+     ]
+    },
+    {
+     "question": "#75, who can see ketones: a share link or an app gets access by group, such as glucose, treatments or heart rate. A link that shows only glucose also shows BG checks. If you build ketones: which access should they need?",
+     "header": "Access",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Together with glucose (Recommended)",
+       "description": "Whoever sees glucose sees ketones, as with BG checks. No new switch, and no parent misses a value because of a switch. Links that exist now will also show ketones."
+      },
+      {
+       "label": "Their own switch",
+       "description": "Off for links and apps that exist today, so nobody shows more than before. One more switch on each share, role and app, and followers see nothing until it is on."
+      },
+      {
+       "label": "Together with treatments",
+       "description": "A person who shares only glucose keeps ketones private. A follower with glucose access alone does not see a high ketone value."
+      }
+     ]
+    },
+    {
+     "question": "#75, ketones that older apps send to the Nightscout address: a treatment \"Ketone Check\" with 1.2 and no note is answered as a success and not stored. A BG Check with 1.2 and the unit \"ketone\" is stored as 1.2 mg/dL glucose. We have no real upload that shows how an app writes ketones, and we know of no ketone type in Nightscout (not checked in its source). What should Nocturne do with them?",
+     "header": "Old uploads",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Read only known formats (Recommended)",
+       "description": "A format is added when a real upload shows it, as with sensor states. A BG Check with the unit \"ketone\" is kept as a note with its number, not as glucose. What happens to unknown event types in general is decided in #6897."
+      },
+      {
+       "label": "Define a format now",
+       "description": "Nocturne documents one form, event type \"Ketone Check\" with a mmol/L value, and stores it. App makers can use it at once. Another spelling is still missed."
+      },
+      {
+       "label": "Accept many spellings",
+       "description": "Each field that looks like a ketone value is read. More uploads work, but a wrong guess of the unit stores a wrong value."
+      },
+      {
+       "label": "v4 only",
+       "description": "The Nightscout address does not change at all. Apps that want ketones use v4. A unit of \"ketone\" still becomes glucose."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 2886,
+   "title": "Calendar days follow the tenant zone, not where the patient was, on travel days",
+   "why_first": "Every figure of a calendar cell (time in range, mean, insulin) covers the wrong hours for a person away from home; you asked for this in #2863.",
+   "today": "PunchCardDayWindow.For cuts each calendar day at midnight in one time zone, the one set for the patient now. CalculateDailyBasalBolusRatios groups insulin by the same zone. A person from Sydney spends 10 to 24 November in Los Angeles: each of those cells runs from about 05:00 to 05:00 on their own clock, so one night is split over two cells. A list of past zones exists (the Timezone history page) and already places device dates, but the calendar does not read it.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#2886, calendar days on travel days: every cell is cut at midnight in one time zone, the one set for the patient. A person from Sydney is two weeks in Los Angeles and leaves that setting alone: each cell then runs from 05:00 to 05:00 on their clock. You asked in #2863 for travel days as a follow-up. What do you want from it?",
+     "header": "Goal",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Build it (Recommended)",
+       "description": "Each cell runs from midnight to midnight where the person was, by the Timezone history. Time in range, mean, insulin and the small line all follow. A large change with many tests."
+      },
+      {
+       "label": "Only mark travel days",
+       "description": "The figures stay as they are. A cell gets a note that the time zone changed. Small change, but the cells abroad stay cut at 05:00."
+      },
+      {
+       "label": "Later",
+       "description": "The issue stays open with your other answers written in it. Nothing changes for a person who travels."
+      },
+      {
+       "label": "Close it",
+       "description": "The calendar always uses the one zone set for the patient. The docs say so for people who travel."
+      }
+     ]
+    },
+    {
+     "question": "#2886, calendar days on travel days: CareLink or Glooko can write a first line in the Timezone history, such as \"Berlin, from the beginning\". A person who later moves to New York and changes the patient time zone gets no new line there. If the calendar then trusts the history, all days shift to Berlin midnights, 18:00 in New York. If you build it: when does the history win over the patient time zone?",
+     "header": "Which zone",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Once a dated line exists (Recommended)",
+       "description": "With only the automatic first line, the patient time zone counts, as today. Once a person or Glooko adds a dated line, the whole history counts. The calendar then has another rule than device dates."
+      },
+      {
+       "label": "The history always wins",
+       "description": "One simple rule, as for device dates today, and the plain reading of the issue. A person who moved and has only the old automatic line sees all days shift until they correct the history."
+      },
+      {
+       "label": "Keep the two in step",
+       "description": "When a person changes the patient time zone, Nocturne asks from which date and writes the line. The two can no longer differ. More work: a new step on the patient page and a check of old data."
+      }
+     ]
+    },
+    {
+     "question": "#2886, calendar days on travel days: a person leaves Los Angeles on 10 November and lands in Sydney on 12 November at 08:00. Landing is 13:00 on 11 November in Los Angeles. Device dates today look up the zone at each midnight, which would make 11 November 24 hours and 12 November 5 hours, starting at 19:00 in Sydney. If you build it: where does the old day end?",
+     "header": "Zone change",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "At the landing (Recommended)",
+       "description": "11 November has 13 hours and 12 November has 16, from landing to midnight. A breakfast in Sydney at 09:00 stands under 12 November. Needs a new rule beside the one for device dates."
+      },
+      {
+       "label": "As device dates do",
+       "description": "11 November has 24 hours and 12 November has 5, always from midnight to midnight, as the issue text says. One rule and less code, but the first 11 hours in Sydney stand under the day before."
+      }
+     ]
+    },
+    {
+     "question": "#2886, calendar days on travel days: a person flies from Sydney to Los Angeles on 10 November and lands on the same date. Their clock goes back 19 hours, so from midnight in Sydney to the next midnight in Los Angeles is 43 hours. The calendar has one cell for each date. If you build it: what does the cell of 10 November show?",
+     "header": "Double date",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "One long day (Recommended)",
+       "description": "One cell of 43 hours, as the issue proposes. Time in range, mean and insulin cover all of it. The month average counts it as one date, as it does today. No reading is lost or counted twice."
+      },
+      {
+       "label": "Two cells for the date",
+       "description": "Both parts of 10 November are shown apart. The month grid, the link to a day and the daily report must all learn that a date can come twice."
+      }
+     ]
+    },
+    {
+     "question": "#2886, calendar days on travel days: a cell says nothing about its length. A day of 43 hours with 70 units would look like a day with very much insulin, and a day of 13 hours like one with very little. People with a public share link can open the calendar too. If you build it: how does a person see that the day was longer or shorter?",
+     "header": "Mark on cell",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Mark and text (Recommended)",
+       "description": "A small icon on the cell, and in its popup: \"This day has 43 hours. The time zone changed.\" No place is named, because a share shows it too."
+      },
+      {
+       "label": "Text in popup only",
+       "description": "The grid stays quiet. A person who only looks at the month can still misread the cell."
+      },
+      {
+       "label": "Mark with the places",
+       "description": "The popup also says \"Sydney to Los Angeles\". Clearer for the person, but everybody with the share link reads where they were."
+      },
+      {
+       "label": "No mark",
+       "description": "Least work. Long and short days look like normal days."
+      }
+     ]
+    },
+    {
+     "question": "#2886, calendar days on travel days: a click on a cell opens Day in Review for that date. That page works out its own midnights in the web app from the patient time zone. After the change, a cell of 43 hours would open a page of 24 hours with another time in range and another insulin total. If you build it: what happens with that page?",
+     "header": "Day page",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Same change (Recommended)",
+       "description": "The backend gives the start and end of the day, and Day in Review uses them. The cell and the page always agree. More to build and test in one go."
+      },
+      {
+       "label": "A second PR",
+       "description": "The calendar comes first and the page follows. Until then, the two show different figures for a travel day."
+      },
+      {
+       "label": "Leave it",
+       "description": "Day in Review keeps the patient time zone for good, with a line that says so on travel days."
+      }
+     ]
+    },
+    {
+     "question": "#2886, calendar days on travel days: a trip counts only when it is on the Timezone history page. That page tells people to fill it in for sources that record local clock time. A person with Loop or AAPS has no reason to do so, and usually has no line there. Glooko can add a line by itself when its account changes zone. If you build it: how do trips get in?",
+     "header": "Trip entry",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "New text on the page (Recommended)",
+       "description": "The page also says that the calendar uses these lines, and the calendar links to it. People must still enter each trip by hand."
+      },
+      {
+       "label": "Suggest a trip",
+       "description": "When uploads arrive with another clock offset for a day or more, a notice offers to add the line. Helps many more people, but needs rules for phones with a wrong clock."
+      },
+      {
+       "label": "Add it without asking",
+       "description": "The calendar follows the uploads by itself. No work for people, but a phone with a wrong zone changes the calendar silently."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 63,
+   "title": "Dynamic Access Control for OAuth (pause and resume a person's access)",
+   "why_first": "A pause cuts off a caregiver, so a wrong rule can silence a low alert or stop an uploader; and today the only ways to stop access cannot be undone in one step.",
+   "today": "A member manager can remove a person or set the last day of their access (MemberInviteController.cs). There is no pause: the end must be in the future, and removal deletes the person's own tokens and links. Example: Alex has custody from Monday to Friday and wants Robin's access off in that time. Alex must remove Robin on Monday and invite Robin again on Friday; Robin then links Telegram and signs in the apps again. An end date also shortens what Robin made, such as guest links, and a later date does not lengthen them again (MemberCreations.cs).",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#63, switching a person's access off and on again: today you can remove Robin or set a last day, but not pause. After a removal on Monday, Robin needs a new invite on Friday, and must link Telegram and sign in the apps again. A pause would keep roles, limits and links, and could be switched by a phone automation on custody days. What do you want?",
+     "header": "Goal",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "API and buttons (Recommended)",
+       "description": "Pause and resume as two simple calls, plus 'Pause' and 'Resume' on the member's row. Useful also for people with no automation. A little more to build and test than the calls alone."
+      },
+      {
+       "label": "API only",
+       "description": "Two calls for Tasker, Shortcuts or n8n. The member list only shows who is paused. Someone whose phone is lost must call the API to resume."
+      },
+      {
+       "label": "Later",
+       "description": "Keep the issue open. Until then, removing and inviting again is the way."
+      },
+      {
+       "label": "Close it",
+       "description": "Say that Nocturne has end dates and removal, and that is enough. Families with custody days keep doing it by hand."
+      }
+     ]
+    },
+    {
+     "question": "#63, a person who also comes in through a team: a member can hold access directly, through a team such as a diabetes camp, or both. An owner can already stop and allow again one person's access through all teams. That stop does not touch direct access. Example: Robin is a member and also camp staff. If you build it: what does pausing Robin stop?",
+     "header": "Teams",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Everything on this site (Recommended)",
+       "description": "Robin sees nothing, whichever way the access comes. One switch, no surprise. Only owners may pause someone who also comes through a team, as only they decide about teams today."
+      },
+      {
+       "label": "Only direct access",
+       "description": "Robin still reads everything as camp staff. The member list must say so, or the pause looks like it works when it does not."
+      }
+     ]
+    },
+    {
+     "question": "#63, links and keys the paused person made: Robin's own sign-in, apps and API tokens stop with a pause, as they need live access. Three things do not depend on Robin: guest links and public year review links they handed out, and upload keys they made for the site's own devices. If you build it: which of these should also stop while Robin is paused, and work again after?",
+     "header": "Made by them",
+     "multiSelect": true,
+     "options": [
+      {
+       "label": "Guest links (Recommended)",
+       "description": "A link Robin gave to a new partner stops too, so the pause cannot be walked around. A teacher who got one from Robin also sees nothing in that time."
+      },
+      {
+       "label": "Year review links (Recommended)",
+       "description": "Public year review pages that Robin shared answer 'not found' until the resume. They show totals of a past year, not today's glucose."
+      },
+      {
+       "label": "Device upload keys",
+       "description": "If Robin set up the child's phone, new glucose stops arriving and so do all glucose alerts for everybody. Choose this only if that is really wanted."
+      }
+     ]
+    },
+    {
+     "question": "#63, alert addresses the paused person typed: alerts to Robin in the app or in a linked chat stop when access stops. A webhook or email address that Robin typed into a rule does not: it sends until its own stop date. Today such an address even goes on after Robin is removed, if Robin had no end date. If you build it: what does a pause do to it?",
+     "header": "Typed alerts",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keep sending, show it (Recommended)",
+       "description": "It may be the family's only alert, so it goes on. The reply to the pause call and the member row say which typed addresses still send. Robin may go on getting alerts by email."
+      },
+      {
+       "label": "Stop while paused",
+       "description": "No alert leaves through anything Robin typed, and it works again after the resume. If that was the only low alert, nobody is warned of a low."
+      }
+     ]
+    },
+    {
+     "question": "#63, when a pause leaves an alert with nobody: each alert channel that does not send gives every owner a notice today, within minutes. With a pause every custody week, owners would get and lose the same notices each time. Example: the rule 'Urgent low' goes only to Robin, who is paused on Monday. If you build it: what should owners hear?",
+     "header": "Alert notice",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Only if nobody is left (Recommended)",
+       "description": "No notice for each quiet channel of a paused person. But if an enabled rule then reaches nobody at all, owners are told by name of the rule. The pause still happens."
+      },
+      {
+       "label": "Every quiet channel",
+       "description": "As today. Nothing new to build, but it is noise twice a week, and owners may learn to ignore the notice that matters."
+      },
+      {
+       "label": "Refuse the pause",
+       "description": "The call fails while Robin is the only one a rule reaches. Safest for alerts, but a phone automation does not see the error, and Robin keeps access."
+      }
+     ]
+    },
+    {
+     "question": "#63, a pause that nobody ends: an automation can fail. Example: the phone that should resume Robin on Friday at 17:00 is off, so Robin has no data and no alerts all weekend with the child. If you build it: should a pause be able to end by itself?",
+     "header": "Auto resume",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Optional end time (Recommended)",
+       "description": "A call without a body pauses until somebody resumes. A caller can add 'until Friday 17:00', and then access returns with no second call. The member list shows the time."
+      },
+      {
+       "label": "Only by a resume",
+       "description": "Simplest: off until somebody switches it on. A failed automation leaves Robin out until a person notices."
+      },
+      {
+       "label": "Always with an end",
+       "description": "Every pause must have a time, at most 30 days. Nobody is forgotten, but the simplest tools must work out a date."
+      }
+     ]
+    },
+    {
+     "question": "#63, which key the automation uses: managing members cannot be chosen for an API token. So only a token with full access could pause somebody, and only a person with full access, normally an owner, can make one. That token sits in a phone app and can also read, change and delete all data and give access to others. If you build it: what should an automation use?",
+     "header": "Token",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "A new pause-only right (Recommended)",
+       "description": "A token that can list members, pause and resume, and nothing else. Only a person who may manage members can make it. If it leaks, someone could at worst switch people off or on."
+      },
+      {
+       "label": "Allow 'manage members'",
+       "description": "The right that exists becomes choosable. Less to build, but a leaked token can also remove members and give roles."
+      },
+      {
+       "label": "Full access token",
+       "description": "No change. The guide says to guard it well. A leaked token opens everything on the site."
+      }
+     ]
+    },
+    {
+     "question": "#63, pausing one app instead of a person: the issue first asked for switching an OAuth client off and on. Today a person can revoke their own app, which then has to be connected again. A manager cannot touch the apps of another member. Example: Robin's watch app reads data all day, also at school. If you build it: should a first version pause a single app too?",
+     "header": "Apps",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "People only (Recommended)",
+       "description": "A paused person's apps all stop with them, which covers custody and school days. Smaller first version. A single app can still be revoked."
+      },
+      {
+       "label": "Your own apps too",
+       "description": "You can also pause and resume an app that you connected yourself, without connecting it again. More screens and rules."
+      },
+      {
+       "label": "Any member's apps",
+       "description": "A manager can pause Robin's watch app and leave Robin's own access. This shows managers the read-only apps of others, which their list of connections leaves out today."
+      }
+     ]
+    },
+    {
+     "question": "#63, what a paused person sees: a person whose access has ended is told at sign-in that Nocturne has no member with this sign-in, and to ask the owner for an invite link. For a paused person that is not true, and a new invite would not help. But 'paused' also tells them that somebody did it on purpose. If you build it: what should they read?",
+     "header": "Message",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Say it is paused (Recommended)",
+       "description": "'Your access to this site is paused.' With the end time if there is one, and no name of who did it. Clear for Robin, who then knows that alerts do not come either."
+      },
+      {
+       "label": "A neutral message",
+       "description": "'You have no access to this site at the moment.' Avoids a quarrel, but Robin may think it is a fault and search for it."
+      },
+      {
+       "label": "The message of today",
+       "description": "Nothing to build. Robin reads that there is no such member and asks for an invite that cannot help."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 4852,
+   "title": "Cross-server following: follow a person whose site is on another Nocturne server (tracker)",
+   "why_first": "The base is on main but nobody can use it, and eight slices wait. Two answers decide if a follower's low alert stops at night when another server is down.",
+   "today": "Two servers can already prove who they are to each other: each publishes its public keys at /.well-known/nocturne-peer, and an operator can review, suspend, reinstate and block another server through an API without pages (PeerDirectory.cs, PeerAdminController.cs). An account kind for a person from another server exists and can only hold data roles (RemoteAccountEntity, MembershipReasons.cs). But no button or endpoint links two servers: outside tests nothing calls PinAsync or FindOrCreateAsync. Example: a clinic on clinic.example wants to follow Sam, whose site is on home.example. Today each staff member must make an account on home.example and be let in there.",
+   "blocks": [
+    4845,
+    4846,
+    4847,
+    4848,
+    4849,
+    4850,
+    4851,
+    4874
+   ],
+   "questions": [
+    {
+     "question": "#4852, following a person whose site is on another Nocturne server: two servers can already prove who they are to each other, and an account kind for a follower from another server exists. No button uses either yet. Eight slices are open: link, People page, sign-in, live rows, clinic links, alerts, caregivers, operator pages. What do you want from this now?",
+     "header": "Goal",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Clinic first, as planned (Recommended)",
+       "description": "Next is the link between a clinic and a site (#4845), then People rows and sign-in. Families of a clinic gain first. A single parent waits until those three are done."
+      },
+      {
+       "label": "One caregiver first",
+       "description": "A smaller start: one person follows one site, with no team to copy across. Families gain sooner. The clinic's team, groups and staff rules come later as a second step."
+      },
+      {
+       "label": "Later",
+       "description": "The code stays asleep on main and costs only upkeep. Followers keep making an account on each server."
+      },
+      {
+       "label": "Close it",
+       "description": "Say no to following across servers. The finished code and its operator settings are then removed again, in a separate change."
+      }
+     ]
+    },
+    {
+     "question": "#4852, when people first see it: if you build it: after the link slice (#4845) alone, a clinic can be approved, but its staff cannot open the person and see no row for them. That needs the People rows (#4846) and the sign-in (#4847). Example: an owner approves clinic.example on Monday, and nothing visible happens for its nurses. When should the link button appear for users?",
+     "header": "Release",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "After link, rows, sign-in (Recommended)",
+       "description": "The slices land on main one by one with the buttons hidden. The first release that shows them works from start to end, and its notes explain the operator setting."
+      },
+      {
+       "label": "After link and sign-in",
+       "description": "Sooner: staff open the person from a plain list of names, which is a small extra page to build. Glucose rows on the People page come in a later release."
+      },
+      {
+       "label": "With each slice",
+       "description": "Every release shows what is ready. Early users can test, but an approved link does nothing useful at first."
+      }
+     ]
+    },
+    {
+     "question": "#4852, a server that comes back with a new key: a server is known by its address and its key. If clinic.example is reinstalled and shows a new, unannounced key, it is suspended for all sites here, say 40 families, at the next refresh. Only this server's operator can review the new key and lift that. The issue leaves open if each site owner must also agree. Who accepts the changed key?",
+     "header": "Changed key",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Operator only (Recommended)",
+       "description": "As built. The operator checks once and all 40 links work again. Owners are told. Families depend on how fast their operator acts."
+      },
+      {
+       "label": "Operator, then each owner",
+       "description": "After the operator accepts, every owner confirms their own link again. Safest against a taken-over address, but 40 families must act before the clinic can see them."
+      },
+      {
+       "label": "Each owner alone",
+       "description": "An owner accepts the new key for their own link without the operator. Accepted keys are then stored per link, and every signed request is checked against them. More work."
+      }
+     ]
+    },
+    {
+     "question": "#4852, staff who are already in when their server is stopped: a server is suspended by the operator, or by itself when it shows a new unannounced key, for example after a reinstall. The operator can also block it. Then all its requests are refused, but nothing says what happens to its staff who already have access here. Example: a nurse opened Sam's site at 14:00, and her server is suspended at 15:00. If you build it: what happens to her access and alerts?",
+     "header": "Suspended",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Depends on who stops it (Recommended)",
+       "description": "A block or suspension by the operator ends access and alerts at once. An automatic one only refuses renewals, so access ends some hours later and a harmless reinstall does not silence a follower's low alert at once."
+      },
+      {
+       "label": "Always stop at once",
+       "description": "Any suspension or block stops requests, sign-ins and alerts of all accounts from that server until it is reinstated. Strictest, but one reinstall silences every follower's alerts until an operator acts."
+      },
+      {
+       "label": "Access runs out",
+       "description": "Nobody is thrown out. Access ends by itself some hours later, also after a block. After a stolen key that is hours too long."
+      }
+     ]
+    },
+    {
+     "question": "#4852, new staff of a clinic on another server: inside one server an owner picks one of three rules for a team's staff: they approve each person, the team decides and owners are told and can decline, or the team is fully trusted. If they pick nothing, it is 'team decides'. For a clinic elsewhere this server cannot check who the staff are. Which rule should the approval screen preselect there?",
+     "header": "Staff rule",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Owner approves each (Recommended)",
+       "description": "A new nurse waits until an owner says yes. The owner can choose a looser rule. With a big clinic this means more taps and waiting."
+      },
+      {
+       "label": "Team decides",
+       "description": "The same as inside one server. A new nurse sees data at once, owners get a notice and can decline."
+      },
+      {
+       "label": "No preselection",
+       "description": "The owner must pick one of the three before they can approve. One more choice on a screen that already asks a lot."
+      }
+     ]
+    },
+    {
+     "question": "#4852, how long access lasts without a renewal: access from another server is planned to end after 'a few hours' unless the follower's server renews it. Example with 6 hours: clinic.example goes down at 22:00, its staff lose access to Sam's site by 04:00. Short means a dead or stolen server loses access soon. Long means a night of maintenance does not cut anybody off. How long?",
+     "header": "Lease",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "12 hours, renewed hourly (Recommended)",
+       "description": "Longer than the 'few hours' in the plan. A night outage cuts off nobody. A server that is gone for good loses access within half a day. A removed nurse still goes at once while both servers are up."
+      },
+      {
+       "label": "4 hours, renewed hourly",
+       "description": "Closer to the plan and stricter. A server that is down for an evening costs its followers their access until it is back."
+      },
+      {
+       "label": "24 hours, renewed hourly",
+       "description": "A full day of trouble is survived. If the clinic removes a nurse while the servers cannot talk, that nurse can read for up to a day."
+      }
+     ]
+    },
+    {
+     "question": "#4852, alerts when the follower's server goes quiet: a follower gets alerts straight from the person's server, for example by Telegram. The plan ties alerts to access, and access ends some hours after the follower's server stops renewing it. Example with 6 hours: Sam's grandmother follows from family.example. That server crashes at 20:00, her access ends by 02:00, and Sam's low at 07:00 is never sent to her. What should happen to alerts?",
+     "header": "Quiet server",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Alerts last 24 hours longer (Recommended)",
+       "description": "Reading stops, but alerts run on for a day, and she and the owners are told. If her server says her access has ended, alerts stop at once. If it cannot say so, a removed follower can get a day of alerts."
+      },
+      {
+       "label": "Stop, with a warning",
+       "description": "Alerts stop with her access. She gets one last message that says so, and owners see the notice that a channel does not send. A low after that reaches only others."
+      },
+      {
+       "label": "Stop with access",
+       "description": "Simplest, and the same as other access. Only the site owners are told, by the notice that exists today for a channel that does not send."
+      }
+     ]
+    },
+    {
+     "question": "#4852, people who cannot be reached, under 'Flagged only': on the People page, people whose rules are still being worked out do not appear under 'Flagged only'. They are only counted as still waiting. Soon a person's server can be slow or down. Example: 12 people, 2 flagged, and 3 on a server that does not answer. If you build it: what does 'Flagged only' show for those 3?",
+     "header": "Flagged only",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Show them below (Recommended)",
+       "description": "The 2 flagged people come first, then the 3 with 'not reachable' and the time of last contact. Nobody can take silence for 'all is well'. The list is longer during an outage."
+      },
+      {
+       "label": "Count them in a line",
+       "description": "As with waiting people today: the list shows 2, and one line says that 3 people could not be checked. Shorter, but easier to miss."
+      }
+     ]
+    },
+    {
+     "question": "#4852, which keys prove a sign-in from another server: one click on a person will sign the follower in on that person's server. For this the follower's server signs a short statement. The issue leaves open where the other side finds the key to check it. Every server already publishes such keys, and the other side stored them when the link was approved. What should it use?",
+     "header": "Sign-in keys",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "The stored keys (Recommended)",
+       "description": "One source of trust, with the same check as every other request: a suspended or blocked server cannot sign anybody in. The sign-in code reads our own document, not a standard OpenID one."
+      },
+      {
+       "label": "A new OpenID document",
+       "description": "A separate standard document for other servers. Closer to off-the-shelf sign-in code, but a second list of keys that must always agree with the first."
+      },
+      {
+       "label": "Change the existing document",
+       "description": "Turn today's OpenID document into a real one. It names the issuer of every token apps hold now, so changing it can sign out or break connected apps."
+      }
+     ]
+    },
+    {
+     "question": "#4852, how a server learns another server's new key: today a server reads another's keys again only when an operator asks for it, or at a new approval. Example: clinic.example changes its key in March, and home.example last looked in January. Its renewals are then refused as signed by an unknown key, so access ends and alerts stop within hours. When should a server look again?",
+     "header": "Key refresh",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Daily and on unknown key (Recommended)",
+       "description": "Looks once a day, and also when a request names a key it does not know, at most once an hour per server. A planned key change is not noticed by anybody."
+      },
+      {
+       "label": "Daily only",
+       "description": "Simpler, and nobody outside can trigger a request. A change must be announced at least a day before the new key is used, or followers are cut off for hours."
+      },
+      {
+       "label": "Only when asked",
+       "description": "As today. Operators must tell each other about every key change. A forgotten one cuts off all followers of that server."
+      }
+     ]
+    },
+    {
+     "question": "#4852, when the operator forgets another server: a server that is gone for good, or that filled its 256 key slots, must be removable (#4874). The database refuses that while accounts from it still exist here, and they stay after a link ends. Example: nurse Kim from clinic.example logged a bolus of 3 units on Sam's site last year. What should 'Forget this server' do?",
+     "header": "Forgetting",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Drop keys, keep names (Recommended)",
+       "description": "Links end and all its keys go. The address and accounts stay, so the history still says 'Kim, clinic.example'. If an owner approves it again, it starts with the keys it shows then."
+      },
+      {
+       "label": "Delete accounts too",
+       "description": "Everything about the server goes after a warning that shows how many accounts. The bolus stays and the audit log keeps the name Kim as plain text, but not her server, and the member history loses her."
+      },
+      {
+       "label": "Refuse while accounts exist",
+       "description": "Safest for the history. But accounts are never removed by themselves, so in practice a used server could never be forgotten."
+      }
+     ]
+    },
+    {
+     "question": "#4852, what the feature is called on screen: 'Connection' already means a data source such as Dexcom, and code says 'peer', which means nothing to a family. An owner will read this word on the page that shows who follows from elsewhere, for example with clinic.example and 4 staff. Which words should the screens use?",
+     "header": "Name",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Linked servers (Recommended)",
+       "description": "'clinic.example is a linked server.' Short, and it matches 'link', the word the issues use for the approval. 'Server' can be a strange word for a parent."
+      },
+      {
+       "label": "Followers from other servers",
+       "description": "'Followers from other Nocturne servers.' Says exactly what it is, but is long on buttons and in the menu."
+      },
+      {
+       "label": "Outside access",
+       "description": "'Outside access: clinic.example.' Speaks about what it means for the owner. It can be mixed up with public links and guest links."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 137,
    "title": "Text messages (SMS) through Twilio: alerts and replies on any phone",
    "why_first": "A text reaches a phone without mobile data or an app, but a wrong reply rule can silence the wrong alert and an open limit can cost real money.",
@@ -309,6 +1368,158 @@
    ]
   },
   {
+   "n": 6021,
+   "title": "Anonymous usage metrics a server can opt in to share with the project; today's usage analytics collects nothing",
+   "why_first": "The project does not know how many servers run, on which version, or with which connectors; it also touches the privacy promise, so nothing may start before you decide.",
+   "today": "/api/v4/analytics looks like usage analytics, but AnalyticsService is made new for each request, so its counts are always empty: a PUT that changes its settings is forgotten when the request ends. Page counts do work: off by default, one row such as \"2026-11-27, AGP report, 140\", kept 400 days in the server's own database and sent nowhere. The privacy page in the app promises that a later analytics feature is opt-in, off by default, and holds no health data. Issue 24 asks for the same as this one.",
+   "blocks": [
+    24
+   ],
+   "questions": [
+    {
+     "question": "#6021, anonymous usage metrics: nothing leaves a server today. You cannot see if 50 or 5,000 servers run, or if anybody still uses an old version. The privacy page promises that a feature like this is opt-in and explained. What do you want from it?",
+     "header": "Goal",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Build a small report (Recommended)",
+       "description": "A server that opts in sends a short description of itself, such as version and connectors. Needs a receiving service, a new privacy text and docs. Your answers here stand in for the design session that the issue asks for."
+      },
+      {
+       "label": "Local counts only",
+       "description": "Nothing is sent. Page counts get a screen for the operator. You learn about your hosted service, but nothing about other servers."
+      },
+      {
+       "label": "Later",
+       "description": "The issue stays open with your answers. The project goes on without figures."
+      },
+      {
+       "label": "Close it",
+       "description": "Nocturne never collects usage. The privacy page can then promise that without \"in the future\"."
+      }
+     ]
+    },
+    {
+     "question": "#6021, anonymous usage metrics: Trio sends its version, platform, pump and CGM model, and which integrations are on. Nocturne could describe the server in the same way. Glucose, doses, names and addresses are never part of it. If you build the report, pick all that you want: what may it hold?",
+     "header": "Contents",
+     "multiSelect": true,
+     "options": [
+      {
+       "label": "Version and install type (Recommended)",
+       "description": "Such as \"version 2.4.0, Docker\". Tells you which versions and ways to install still need support."
+      },
+      {
+       "label": "Connectors in use (Recommended)",
+       "description": "Yes or no for each connector, such as \"Dexcom: yes\". Tells you which ones matter most. On a server with one person it shows which CGM or pump service they use."
+      },
+      {
+       "label": "Size as a band (Recommended)",
+       "description": "The number of sites as a band, never the exact number. Proposed bands: \"1\", \"2 to 10\", \"more than 10\"."
+      },
+      {
+       "label": "Page counts",
+       "description": "Views of each page, such as \"AGP report: 140\". Tells you which reports are used, but this is behavior. On a server with one person it is that person's behavior."
+      }
+     ]
+    },
+    {
+     "question": "#6021, anonymous usage metrics: one server can hold one family or hundreds of sites. An operator can already turn page counts on for all sites with one line in the settings file, and the app tells nobody on those sites. If you build the report: who can turn it on, and who is told?",
+     "header": "Who opts in",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Operator, owners can see (Recommended)",
+       "description": "An admin page has one switch, off at first, with the exact report below it. Each site owner can see that it is on and what is sent. Fits a report that describes only the server."
+      },
+      {
+       "label": "Operator alone",
+       "description": "One line in the settings file, as for page counts, and no notice in the app. Least work. Few operators will find it, and site owners learn of it only if told."
+      },
+      {
+       "label": "Operator and each owner",
+       "description": "A site is counted only when its owner agrees too. The strongest consent, but connectors and size then cover only a part of the server."
+      }
+     ]
+    },
+    {
+     "question": "#6021, anonymous usage metrics: to count servers, the reports of one server must be told apart from those of another. Trio sends a random install ID that stays. Nocturne's old code writes such an ID to a file, but never sends it. If you build the report: which ID does it carry?",
+     "header": "Server ID",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "New random ID monthly (Recommended)",
+       "description": "You can count the active servers of each month, and it is hard to follow one server for longer. You cannot see how long a server stays."
+      },
+      {
+       "label": "One lasting random ID",
+       "description": "You also see updates and servers that stop. The operator gets a button for a new ID. One server's history can be followed until then."
+      },
+      {
+       "label": "No ID",
+       "description": "The most private. A server that sends twice counts twice, so the number of servers is only a rough guess."
+      }
+     ]
+    },
+    {
+     "question": "#6021, anonymous usage metrics: a report needs a service that receives it, and that service sees the sender's internet address while it does so. nocturne.run already receives support requests that other servers pass on. Trio has its own receiver, nightscout/trio-telemetry. If you build the report: where does it go?",
+     "header": "Receiver",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "nocturne.run (Recommended)",
+       "description": "A new endpoint beside the one for support requests, and you run it. Proposal: the address only limits floods and is not stored, and reports are deleted after 400 days, as page counts are."
+      },
+      {
+       "label": "Nightscout Foundation",
+       "description": "The Foundation hosts and owns the data. More trust from outside, but it needs their agreement and somebody there to run it."
+      },
+      {
+       "label": "Trio's receiver",
+       "description": "Less to build if it fits. Nocturne then depends on another project's format, rules and privacy text."
+      }
+     ]
+    },
+    {
+     "question": "#6021, anonymous usage metrics: an operator who opts in will ask who reads the reports, and the privacy text must say it. A rare connector used by three servers can point to people who know each other, also without names. If you build the report: who can see the results?",
+     "header": "Who sees it",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Public, small groups hidden (Recommended)",
+       "description": "A public page with totals only. Small groups are not shown as a number: the proposed limit is fewer than 10 servers. Operators see what their report is good for. One more page to build."
+      },
+      {
+       "label": "Maintainers only",
+       "description": "Only the project team sees the figures. Less to build, less to explain, and less reason for an operator to take part."
+      },
+      {
+       "label": "Public in full",
+       "description": "All totals, also \"3 servers\". The most open, but small groups can be recognized."
+      }
+     ]
+    },
+    {
+     "question": "#6021, anonymous usage metrics: /api/v4/analytics answers with empty figures, no page reads it, and its own privacy text lists data it does not collect. One of its calls takes free text, so health data could end up in it. What happens with it?",
+     "header": "Old code",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Remove it now (Recommended)",
+       "description": "A small PR of its own, before the new report. No page of ours calls it, an outside client gets 404, and the client libraries lose the call. The API no longer promises something false."
+      },
+      {
+       "label": "Remove with the build",
+       "description": "One change swaps old for new. Until then the empty endpoint stays in the API and its docs."
+      },
+      {
+       "label": "Repair and reuse",
+       "description": "The same address gets working code. Most of it must be rewritten, and the free text call must go anyway."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 180,
    "title": "More chat platforms: Microsoft Teams, Google Chat (#179) and iMessage (#178)",
    "why_first": "Three empty wishes stay open without a decision; each new platform is one more path on which an alert can fail, so a clear yes or no saves work.",
@@ -418,6 +1629,201 @@
       {
        "label": "Unit tests are enough",
        "description": "It ships like any other change, with no mark. The quickest way, and faults show up only in use."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 112,
+   "title": "n8n",
+   "why_first": "The issue has no text, so nobody can build it; and its first example, a webhook that switches a lamp or calls someone, never learns today that an alert has ended.",
+   "today": "Nothing in Nocturne names n8n (a tool that joins services into workflows), but it can already be used by hand. An alert rule can send JSON to a web address, signed if you set a secret (WebhookRequestSender.cs, WebhookSignature.cs), and any tool can read data with an API token (guide-authentication.md). Example: a low of 62 mg/dL opens the rule 'Low', and n8n gets Kind 'excursion', RuleName 'Low' and GlucoseValue 62. The portal docs list these fields, but not how to check the signature. No message follows when glucose recovers.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#112, using Nocturne from n8n: the issue is a title with no text. By hand it works today: an alert rule can send a message to an n8n web address, and n8n can read glucose with an API token. What is missing is a guide, or a ready Nocturne block inside n8n that people pick from a list. What do you want?",
+     "header": "Goal",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "A guide only (Recommended)",
+       "description": "One docs page with two worked examples: act on an alert, and read the latest glucose. Small. It also helps people with other tools, as webhooks and tokens are the same."
+      },
+      {
+       "label": "Guide, then a block",
+       "description": "The guide first, then an n8n package in this repository: an alert trigger and a 'latest glucose' action. It logs no insulin or carbs at first, as a retry could log a dose twice. One more package to keep up with n8n."
+      },
+      {
+       "label": "Later",
+       "description": "Keep the issue open with a note that it already works by hand."
+      },
+      {
+       "label": "Close it",
+       "description": "Webhooks and the API are enough. No page and no package."
+      }
+     ]
+    },
+    {
+     "question": "#112, how n8n signs in to read data: the notes in the issue ask for an OAuth token, but our own docs say a script or home automation should use an API token: one long text, made in Settings, with only the rights you tick. With OAuth, n8n must first be registered by a separate call for each site, and it gets a new refresh token each time and must store it. If you want a guide or a block: what should it use?",
+     "header": "Sign-in",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "API token, read only (Recommended)",
+       "description": "Copy one token into n8n and it works. The guide ticks only the glucose right. The token does not expire, so the guide also shows how to revoke it."
+      },
+      {
+       "label": "OAuth",
+       "description": "Follows the notes. People approve on a Nocturne page and see n8n in their list of apps. More steps, and if n8n goes back to an old saved token, they must approve again."
+      },
+      {
+       "label": "Show both",
+       "description": "API token first, OAuth as a second part for people who run n8n for others. Twice the text to keep correct."
+      }
+     ]
+    },
+    {
+     "question": "#112, knowing that an alert is over: a webhook gets a message when an alert opens and each time it repeats, but none when glucose recovers or somebody acknowledges it. Example: n8n turns a lamp red at 62 mg/dL. When glucose is back at 95, nothing tells n8n, so the lamp stays red. Home Assistant does get such a message. Should webhooks get one too?",
+     "header": "Alert ended",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Yes, if switched on (Recommended)",
+       "description": "A switch on the webhook: 'Also send when the alert ends or is acknowledged'. Off for every webhook that exists, so a receiver that phones somebody does not phone for good news."
+      },
+      {
+       "label": "Yes, for every webhook",
+       "description": "No switch. Our docs tell receivers to check the 'Kind' field, but one that does not could treat 'ended' as a new alarm, and call at night."
+      },
+      {
+       "label": "No",
+       "description": "Webhooks only report the start. The guide shows how n8n can ask for the glucose every few minutes, and warns that this is a guess about the alert."
+      }
+     ]
+    },
+    {
+     "question": "#112, glucose units in a webhook message: a webhook sends GlucoseValue 62, always in mg/dL, and neither the message nor its description in the docs says so. In-app alerts do use the reader's own units. Someone who uses mmol/L builds an n8n message and reads '62', or must work out 3.4 in the workflow. What should change?",
+     "header": "Units",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Add a ready text (Recommended)",
+       "description": "A new field such as '3.4 mmol/L', in the units of the member who set up the webhook, beside the number that stays as it is. Nothing breaks, and nobody has to convert."
+      },
+      {
+       "label": "Add the unit only",
+       "description": "A new field that says 'mg/dL'. It cannot be misread any more, but a mmol/L user still converts in n8n."
+      },
+      {
+       "label": "Only write it down",
+       "description": "The docs say that the value is always mg/dL. No code change. A number without a unit still lands in people's messages."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 74,
+   "title": "Alexa websockets",
+   "why_first": "The issue has only a title, so nobody can build or close it; one answer clears it from the list.",
+   "today": "POST /api/v1/alexa answers a question put to an Alexa skill, as Nightscout does: \"what is my blood glucose\" gives the last value (AlexaController, AlexaService). Amazon calls Nocturne for each question; Nocturne never starts a call to Alexa. Alert channels are in-app, chat bots, email, webhook, Home Assistant and device; none is for Alexa. The issue text is empty, and the missing answers of the skill are in #7203.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#74, Alexa: the issue is only the title \"Alexa websockets\". Asking works today: a person asks their Echo for the last value and Nocturne answers. Alexa sends each question as a web request, so a websocket has no place there. What Nocturne cannot do is speak first, for example at a low. What do you want from this issue?",
+     "header": "Goal",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Close it (Recommended)",
+       "description": "Asking Alexa stays as it is, and #7203 keeps the missing answers. A new issue can come if somebody wants spoken alerts."
+      },
+      {
+       "label": "A guide for spoken alerts",
+       "description": "No new code. The docs show how our webhook or Home Assistant could make an Echo speak at an alert. The person needs that other system, and somebody must first try it out."
+      },
+      {
+       "label": "Build Alexa alerts",
+       "description": "A new alert channel, after a check of what Amazon allows. As far as we know, an Echo only chimes and lights up until you ask it, so it may not wake a person at a low and must not be the only channel."
+      },
+      {
+       "label": "Later",
+       "description": "It stays open, with a new title that says spoken alerts instead of websockets."
+      }
+     ]
+    },
+    {
+     "question": "#74, Alexa: our docs have no page about it. A person who wants to ask their Echo for a value must know the guide of Nightscout, make a skill of their own at Amazon, and guess that the address /api/v1/alexa works here too. This stands apart from spoken alerts. Should our docs explain it?",
+     "header": "Setup guide",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Short page (Recommended)",
+       "description": "What works, the address, the access it needs, and a link to Nightscout's guide for the Amazon side. Little to keep up to date."
+      },
+      {
+       "label": "Full step by step guide",
+       "description": "All steps with pictures, also at Amazon. Easier for people, but Amazon's pages change and somebody must follow them."
+      },
+      {
+       "label": "No page",
+       "description": "Only people who come from Nightscout find it. Fits if you do not want to support Alexa."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 114,
+   "title": "TimeScale",
+   "why_first": "Two trials are done and only your decision is missing; the glucose table grows with each person, and a rushed move of it later risks lost readings.",
+   "today": "Nocturne runs on plain PostgreSQL 17, and no table is split by time. sensor_glucose is one table with about eleven indexes, two of which stop double readings. Nocturne keeps all history. Trial #4670 found that 17 GB of glucose on the hosted service would become 3 to 4 GB. Trial #4716 kept 30 days as they are and compressed older rows: that needs almost no change here, but it would save only 5 to 17 euros a month by month 12 to 24.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#114, TimescaleDB, an add-on for PostgreSQL: it could pack the glucose table of the hosted service from 17 GB to 3 or 4 GB. Two trials on made-up data worked, but the better one (#4716) would save only 5 to 17 euros a month one to two years from now, and a larger disk is simpler. What do you want from this issue?",
+     "header": "Goal",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Close until it pays (Recommended)",
+       "description": "The issue closes with the results and the number that brings it back. Nothing changes. The hosted service adds disk space when it needs it."
+      },
+      {
+       "label": "Keep it open, waiting",
+       "description": "The same, but it stays on the list with the number in its text."
+      },
+      {
+       "label": "Build it now",
+       "description": "The hosted service gets the design of #4716: new rows as today, rows older than 30 days compressed. Other servers stay on plain PostgreSQL. Careful work with live data for a small saving."
+      },
+      {
+       "label": "Drop it for good",
+       "description": "No more trials. If space gets short, you add disk or store data in a leaner way, as #2137 did for loop data."
+      }
+     ]
+    },
+    {
+     "question": "#114, TimescaleDB: trial #4716 expects the hosted database to grow from 80 GB to between 372 and 445 GB in 24 months, or 212 to 253 GB with compression. The issue asks for the size at which the topic comes back. No number is agreed: those below are proposals. If it waits: what brings it back?",
+     "header": "Trigger",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Database over 250 GB (Recommended)",
+       "description": "Easy to measure and to put an alarm on. By that forecast it comes after about a year, with time left to prepare."
+      },
+      {
+       "label": "Saving over 50 euros",
+       "description": "Looks only at money: the monthly cost that compression would save. Somebody must work it out from time to time."
+      },
+      {
+       "label": "Backup or restore too slow",
+       "description": "For example a restore that takes over two hours. Closer to what hurts in a crisis, but somebody must measure it on a regular basis."
+      },
+      {
+       "label": "Check once a year",
+       "description": "No number. A date brings the topic back, also if nothing has grown."
       }
      ]
     }
