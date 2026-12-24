@@ -70,12 +70,18 @@ public record TherapySettingGap(MissingTherapySetting Setting, IReadOnlyList<The
 
         return new(setting, setting switch
         {
-            MissingTherapySetting.InsulinActionTime => hasCarbs ? [.. insulin, .. carbs] : insulin,
-            MissingTherapySetting.CarbRatio or MissingTherapySetting.AbsorptionRate => carbs,
+            MissingTherapySetting.InsulinActionTime => hasCarbs
+                ? [.. insulin, .. carbs, .. CompressionLows(loopUploadsIob && loopUploadsCob)]
+                : [.. insulin, .. CompressionLows(loopUploadsIob)],
+            MissingTherapySetting.CarbRatio or MissingTherapySetting.AbsorptionRate => [.. carbs, .. CompressionLows(loopUploadsCob)],
             MissingTherapySetting.Sensitivity => [TherapyCalculation.Forecast, TherapyCalculation.CompressionLowDetection],
             _ => [],
         });
     }
+
+    /// <summary>The detection judges a low by the insulin and carbs on board, and one the loop uploads needs no setting.</summary>
+    private static IReadOnlyList<TherapyCalculation> CompressionLows(bool loopUploadsThem) =>
+        loopUploadsThem ? [] : [TherapyCalculation.CompressionLowDetection];
 }
 
 /// <param name="Items">The items listed for this tenant, in hub order.</param>

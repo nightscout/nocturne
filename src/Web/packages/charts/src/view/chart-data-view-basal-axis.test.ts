@@ -37,20 +37,20 @@ describe("the chart view's axis limits", () => {
   });
 });
 
-describe("the chart view's reason for an unknown IOB", () => {
-  it.each([true, false])("is the server's, %s", (noInsulinActionTime) => {
+describe("the chart view's settings an unknown IOB lacked", () => {
+  it.each([[[MissingTherapySetting.InsulinActionTime]], [[]]])("are the server's, %j", (iobMissingSettings) => {
     const view = createStaticChartView({
-      data: transformChartData({ ...limits, noInsulinActionTime }),
+      data: transformChartData({ ...limits, iobMissingSettings }),
       range,
     });
 
-    expect(view.noInsulinActionTime).toBe(noInsulinActionTime);
+    expect(view.iobMissingSettings).toEqual(iobMissingSettings);
   });
 
-  it("is not claimed before the server answers", () => {
+  it("are not claimed before the server answers", () => {
     const view = createChartDataView({ serverChartData: null } as unknown as ChartDataViewSource);
 
-    expect(view.noInsulinActionTime).toBe(false);
+    expect(view.iobMissingSettings).toEqual([]);
   });
 });
 

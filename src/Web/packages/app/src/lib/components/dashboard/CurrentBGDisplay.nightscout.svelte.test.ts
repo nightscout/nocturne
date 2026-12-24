@@ -48,7 +48,7 @@ const {
         loopName: "Loop",
         eventualBG: 101,
       },
-      noInsulinActionTime: false,
+      iobMissingSettings: [],
       cobMissingSettings: [],
     },
     settings: { features: { trackerPills: { enabled: false } } },

@@ -396,6 +396,20 @@ public class TherapySettingsResolverTests : IDisposable
         result.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, false, false, false)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, false, true, false)]
+    public async Task TakesNoInsulin_OnlyForAPersonWithNoPumpAndNoCurrentInsulin(
+        bool answered, bool pump, bool insulin, bool expected)
+    {
+        _patientRecordRepo.Setup(r => r.GetFactsAsync(true, It.IsAny<CancellationToken>())).ReturnsAsync(new PatientFacts(
+            null, answered, pump ? [new PatientDevice { DeviceCategory = DeviceCategory.InsulinPump }] : [], insulin));
+
+        (await _sut.TakesNoInsulinAsync()).Should().Be(expected);
+    }
+
     [Fact]
     public async Task GetCarbAbsorptionRate_ThePatientsOwnRate_StandsWhenTheProfileSetsNone()
     {

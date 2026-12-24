@@ -23,9 +23,10 @@
   import Clock from "@lucide/svelte/icons/clock";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
-  import type { CompressionLowSuggestion } from "#lib/api/index.js";
+  import type { CompressionLowSuggestion, DetectionResult } from "#lib/api/index.js";
   import FigureStrip from "#lib/components/reports/FigureStrip.svelte";
   import { setReportPrintMeta } from "#lib/components/reports/print/report-print.svelte.js";
+  import CompressionLowRunResult from "#lib/components/reports/CompressionLowRunResult.svelte";
   import { plural } from "#lib/utils/plural.js";
 
   setReportPrintMeta(() => ({ period: { label: "All recorded nights" } }));
@@ -60,10 +61,7 @@
   let testStartDate = $state("");
   let testEndDate = $state("");
   let isDetecting = $state(false);
-  let detectionResult = $state<{
-    totalSuggestionsCreated?: number;
-    nightsProcessed?: number;
-  } | null>(null);
+  let detectionResult = $state<DetectionResult | null>(null);
 
   async function handleTriggerDetection() {
     if (!testStartDate) return;
@@ -267,11 +265,9 @@
           </Button>
         </div>
         {#if detectionResult}
-          <p class="mt-4 text-sm text-muted-foreground">
-            Found {detectionResult.totalSuggestionsCreated} compression low(s) across
-            {detectionResult.nightsProcessed}
-            night(s)
-          </p>
+          <div class="mt-4">
+            <CompressionLowRunResult result={detectionResult} />
+          </div>
         {/if}
       </CardContent>
     </Card>

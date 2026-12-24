@@ -616,10 +616,12 @@ public class SetupHubServiceTests : IDisposable
                 [
                     TherapyCalculation.InsulinOnBoardChart, TherapyCalculation.InsulinOnBoardRetrospective, TherapyCalculation.InsulinOnBoardWidget,
                     TherapyCalculation.CarbsOnBoardChart, TherapyCalculation.CarbsOnBoardRetrospective, TherapyCalculation.CarbsOnBoardWidget,
+                    TherapyCalculation.CompressionLowDetection,
                 ]),
                 new TherapySettingGap(MissingTherapySetting.AbsorptionRate,
                 [
                     TherapyCalculation.CarbsOnBoardChart, TherapyCalculation.CarbsOnBoardRetrospective, TherapyCalculation.CarbsOnBoardWidget,
+                    TherapyCalculation.CompressionLowDetection,
                 ]),
             ],
             o => o.WithStrictOrdering());

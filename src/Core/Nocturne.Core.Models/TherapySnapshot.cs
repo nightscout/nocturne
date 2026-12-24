@@ -38,7 +38,8 @@ public sealed class TherapySnapshot
         double? ccpPercentage,
         long ccpTimeshiftMs,
         IEnumerable<ScheduleEntry>? sensitivityEntries,
-        IEnumerable<ScheduleEntry>? carbRatioEntries
+        IEnumerable<ScheduleEntry>? carbRatioEntries,
+        bool takesNoInsulin = false
     )
     {
         Dia = dia;
@@ -48,6 +49,7 @@ public sealed class TherapySnapshot
         CcpTimeshiftMs = ccpTimeshiftMs;
         _sensitivityEntries = Sorted(sensitivityEntries);
         _carbRatioEntries = Sorted(carbRatioEntries);
+        TakesNoInsulin = takesNoInsulin;
     }
 
     private readonly record struct TimedValue(int Seconds, double Value);
@@ -66,6 +68,12 @@ public sealed class TherapySnapshot
     /// nothing sets one. A value of 0 or less is not set.
     /// </summary>
     public double? CarbsPerHour { get; }
+
+    /// <summary>
+    /// The person takes no insulin, so carbs on board need no carb ratio. Only read where no carb ratio is set,
+    /// and false where one is.
+    /// </summary>
+    public bool TakesNoInsulin { get; }
 
     /// <summary>Resolved IANA timezone for time-of-day lookup, or <c>null</c> for UTC.</summary>
     public TimeZoneInfo? Timezone { get; }
@@ -109,7 +117,8 @@ public sealed class TherapySnapshot
             .Append(CarbsPerHour?.ToString() ?? "~").Append(':')
             .Append(Timezone?.Id ?? "~").Append(':')
             .Append(CcpPercentage?.ToString() ?? "~").Append(':')
-            .Append(CcpTimeshiftMs);
+            .Append(CcpTimeshiftMs).Append(':')
+            .Append(TakesNoInsulin);
         AppendEntries(sb, 's', _sensitivityEntries);
         AppendEntries(sb, 'c', _carbRatioEntries);
     }

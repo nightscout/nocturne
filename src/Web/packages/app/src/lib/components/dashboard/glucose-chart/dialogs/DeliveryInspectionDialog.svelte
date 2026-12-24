@@ -31,7 +31,7 @@
     profileName?: string;
     activityStates?: string[];
     iob?: number;
-    noInsulinActionTime?: boolean;
+    iobMissingSettings?: readonly MissingTherapySetting[];
     cobMissingSettings?: readonly MissingTherapySetting[];
     isStaleBasal: boolean;
     dataSource?: string;
@@ -64,7 +64,7 @@
     profileName,
     activityStates,
     iob,
-    noInsulinActionTime = false,
+    iobMissingSettings = [],
     cobMissingSettings = [],
     isStaleBasal,
     dataSource,
@@ -269,10 +269,10 @@
         <span class="text-muted-foreground">IOB</span>
         <span class="font-medium">{iob.toFixed(2)} U</span>
       </div>
-    {:else if noInsulinActionTime}
+    {:else if iobMissingSettings.length > 0}
       <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm py-3">
         <span class="text-muted-foreground">IOB</span>
-        <span class="font-medium">{missingSettingLabels(["insulin_action_time"])}</span>
+        <span class="font-medium">{missingSettingLabels(iobMissingSettings)}</span>
       </div>
     {/if}
 

@@ -293,6 +293,21 @@ public sealed class TherapyTimelineResolverTests : IDisposable
         timeline.SnapshotAt(From).FindSensitivityAt(From).Should().Be(40);
     }
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(0.0, true)]
+    [InlineData(11.0, false)]
+    public async Task BuildAsync_SaysThatThePersonTakesNoInsulin_OnlyWhereNoCarbRatioIsSet(double? ratio, bool expected)
+    {
+        _therapySettings.Setup(t => t.TakesNoInsulinAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        if (ratio is { } value)
+            _carbRatio.Setup(r => r.GetByProfileNameAsync("Rhys", It.IsAny<CancellationToken>()))
+                .ReturnsAsync([CarbRatio(From - 86_400_000, value)]);
+        SetupSpans(new ProfileSpan("Rhys", From, To, null));
+
+        (await _sut.BuildAsync(From, To)).SnapshotAt(From).TakesNoInsulin.Should().Be(expected);
+    }
+
     [Fact]
     public async Task BuildAsync_WithNoTherapySettings_ReadsTheCarbRatioTheCarbRatioResolverReads()
     {

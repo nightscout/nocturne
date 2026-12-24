@@ -52,10 +52,10 @@ public class DashboardChartData
     public double MaxCob { get; set; }
 
     /// <summary>
-    /// Whether an <see cref="IobSeries"/> value is null because no insulin action time is set, as
-    /// <see cref="Nocturne.Core.Models.Widget.V4SummaryResponse.NoInsulinActionTime"/>.
+    /// Every setting whose absence made an <see cref="IobSeries"/> value null in the window, as
+    /// <see cref="Nocturne.Core.Models.Widget.V4SummaryResponse.IobMissingSettings"/>; null when none is.
     /// </summary>
-    public bool NoInsulinActionTime { get; set; }
+    public IReadOnlyList<MissingTherapySetting>? IobMissingSettings { get; set; }
 
     /// <summary>
     /// Every setting whose absence made a <see cref="CobSeries"/> value null in the window, as

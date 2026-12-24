@@ -44,7 +44,7 @@
     entry?: EntryRecord | null;
     correlatedRecords?: EntryRecord[];
     iob?: number;
-    noInsulinActionTime?: boolean;
+    iobMissingSettings?: readonly MissingTherapySetting[];
     cob?: number;
     cobMissingSettings?: readonly MissingTherapySetting[];
     glucoseValue?: number;
@@ -80,7 +80,7 @@
     entry: _entry,
     correlatedRecords,
     iob,
-    noInsulinActionTime = false,
+    iobMissingSettings = [],
     cob,
     cobMissingSettings = [],
     glucoseValue,
@@ -203,7 +203,7 @@
     <!-- Context row: IOB, COB, glucose, source -->
     {#if
       iob != null ||
-      noInsulinActionTime ||
+      iobMissingSettings.length > 0 ||
       cob != null ||
       cobMissingSettings.length > 0 ||
       glucoseValue != null ||
@@ -224,9 +224,9 @@
         {#if iob != null}
           <span class="text-muted-foreground">IOB</span>
           <span class="font-medium">{iob.toFixed(1)} U</span>
-        {:else if noInsulinActionTime}
+        {:else if iobMissingSettings.length > 0}
           <span class="text-muted-foreground">IOB</span>
-          <span class="font-medium">{missingSettingLabels(["insulin_action_time"])}</span>
+          <span class="font-medium">{missingSettingLabels(iobMissingSettings)}</span>
         {/if}
 
         {#if cob != null && cob > 0}

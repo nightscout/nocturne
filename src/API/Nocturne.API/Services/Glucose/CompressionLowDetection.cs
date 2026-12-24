@@ -1,4 +1,5 @@
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Glucose;
@@ -12,7 +13,7 @@ public sealed class CompressionLowDetection(IServiceProvider scope, CompressionL
     : ICompressionLowDetectionService
 {
     /// <inheritdoc />
-    public async Task<int> DetectForNightAsync(DateOnly nightOf, CancellationToken cancellationToken = default)
+    public async Task<NightDetectionResult> DetectForNightAsync(DateOnly nightOf, CancellationToken cancellationToken = default)
     {
         await using var job = TenantJobScope.OpenFor(
             scope, TenantReader.Of(scope), CompressionLowDetectionService.AuditEndpoint);

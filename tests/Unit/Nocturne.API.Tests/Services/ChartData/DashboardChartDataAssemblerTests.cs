@@ -7,9 +7,9 @@ namespace Nocturne.API.Tests.Services.ChartData;
 public class DashboardChartDataAssemblerTests
 {
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    public void Assemble_SaysWhyAnIobIsUnknown_OnlyWhenAnIobPointIsNull(bool anIobIsUnknown, bool expected)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Assemble_SaysWhyAnIobIsUnknown_OnlyWhenAnIobPointIsNull(bool anIobIsUnknown)
     {
         var context = new ChartDataContext
         {
@@ -20,7 +20,8 @@ public class DashboardChartDataAssemblerTests
             ],
         };
 
-        new DashboardChartDataAssembler().Assemble(context).NoInsulinActionTime.Should().Be(expected);
+        new DashboardChartDataAssembler().Assemble(context).IobMissingSettings.Should()
+            .BeEquivalentTo(anIobIsUnknown ? new[] { MissingTherapySetting.InsulinActionTime } : null);
     }
 
     [Fact]

@@ -211,7 +211,7 @@ public class IobCobReaderTests
         var device = await NewReader().ReadDeviceTotalsAsync(NowMills);
 
         device.HasIob.Should().BeFalse();
-        device.NoInsulinActionTime.Should().BeFalse();
+        device.IobMissingSettings.Should().BeNull();
         device.HasCob.Should().BeFalse();
         device.CobMissingSettings.Should().BeNull();
         VerifyBolusReads(Times.Never());

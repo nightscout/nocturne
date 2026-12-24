@@ -784,7 +784,7 @@ describe("chart data engine: refresh of a live window", () => {
         maxBasalRate: 5,
         maxCob: 90,
         maxIob: 12,
-        noInsulinActionTime: true,
+        iobMissingSettings: [MissingTherapySetting.InsulinActionTime],
         cobMissingSettings: ["carb_ratio"],
       });
       const { engine, store } = await mount(initial);
@@ -800,7 +800,7 @@ describe("chart data engine: refresh of a live window", () => {
         maxBasalRate: 1,
         maxCob: 20,
         maxIob: 2,
-        noInsulinActionTime: false,
+        iobMissingSettings: [],
         cobMissingSettings: [],
       });
     });

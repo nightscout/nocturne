@@ -349,10 +349,10 @@ public class PredictionService : IPredictionService
         var bolusInsulin = await ResolveBolusInsulinAsync();
         var peak = bolusInsulin is { Peak: > 0 } ? bolusInsulin.Peak : (int?)null;
         var curve = bolusInsulin?.Curve;
-        var carbRatio = await _carbRatio.GetCarbRatioAsync(nowMills, profileId, cancellationToken);
 
         try
         {
+            var carbRatio = await _carbRatio.GetCarbRatioAsync(nowMills, profileId, cancellationToken);
             var (dia, sens) = await ReadForecastSettingsAsync(profileId, nowMills, cancellationToken) switch
             {
                 { Missing: { } missing } => throw new NoForecastException(

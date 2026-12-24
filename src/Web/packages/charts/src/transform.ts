@@ -58,7 +58,7 @@ export function transformChartData(data: DashboardChartDataDto) {
     maxIob: data.maxIob,
     minIob: data.minIob,
     maxCob: data.maxCob,
-    noInsulinActionTime: data.noInsulinActionTime === true,
+    iobMissingSettings: data.iobMissingSettings ?? [],
     cobMissingSettings: data.cobMissingSettings ?? [],
 
     glucoseData: (data.glucoseData ?? []).map(toGlucosePoint),

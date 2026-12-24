@@ -194,7 +194,7 @@
     () => engine.glucoseData,
     {
       iobData: () => engine.iobData,
-      noInsulinActionTime: () => engine.noInsulinActionTime,
+      iobMissingSettings: () => engine.iobMissingSettings,
       cobMissingSettings: () => engine.cobMissingSettings,
       cobData: () => engine.cobData,
       basalData: () => engine.basalData,
@@ -468,7 +468,7 @@
       glucoseData={engine.glucoseData}
       thresholds={engine.thresholds}
       iob={inspection.context.iob}
-      noInsulinActionTime={inspection.context.noInsulinActionTime}
+      iobMissingSettings={inspection.context.iobMissingSettings}
       cobMissingSettings={inspection.context.cobMissingSettings}
       cob={inspection.context.cob}
       basalRate={inspection.context.basalRate}
@@ -501,7 +501,7 @@
       profileName={inspection.context.profileName}
       activityStates={inspection.context.activityStates}
       iob={inspection.context.iob}
-      noInsulinActionTime={inspection.context.noInsulinActionTime}
+      iobMissingSettings={inspection.context.iobMissingSettings}
       cobMissingSettings={inspection.context.cobMissingSettings}
       isStaleBasal={inspection.context.isStaleBasal}
       dataSource={inspection.context.dataSource}
@@ -530,7 +530,7 @@
       carbMealPeriod={inspection.context.nearbyCarbs?.mealPeriod}
       carbDataSource={inspection.context.nearbyCarbs?.dataSource}
       iob={inspection.context.iob}
-      noInsulinActionTime={inspection.context.noInsulinActionTime}
+      iobMissingSettings={inspection.context.iobMissingSettings}
       cobMissingSettings={inspection.context.cobMissingSettings}
       cob={inspection.context.cob}
       glucoseValue={inspection.glucosePoint.invalid ? undefined : inspection.glucosePoint.sgv}

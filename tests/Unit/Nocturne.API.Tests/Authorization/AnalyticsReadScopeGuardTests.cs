@@ -59,7 +59,7 @@ public partial class AnalyticsReadScopeGuardTests
         BgCheckMarkers = [new BgCheckMarkerDto { Time = 1, Glucose = 110 }],
         DataExclusionSpans = [new ChartStateSpanDto { Id = "dx", Category = StateSpanCategory.DataExclusion }],
         IobSeries = [new TimeSeriesPoint { Timestamp = 1, Value = 2 }],
-        NoInsulinActionTime = true,
+        IobMissingSettings = [MissingTherapySetting.InsulinActionTime],
         CobMissingSettings = [MissingTherapySetting.InsulinActionTime, MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate],
         CobSeries = [new TimeSeriesPoint { Timestamp = 1, Value = 3 }],
         BasalSeries = [new BasalPoint { Timestamp = 1, Rate = 0.5 }],
@@ -148,7 +148,7 @@ public partial class AnalyticsReadScopeGuardTests
         // publish the peak IOB, COB and basal rate of a window the caller may not read.
         var data = ChartDataReadScopeGuard.Redact(OneRecordPerCategory(), Granted(Scope.GlucoseRead));
 
-        data.NoInsulinActionTime.Should().BeFalse();
+        data.IobMissingSettings.Should().BeNull();
         data.CobMissingSettings.Should().BeNull();
         data.DefaultBasalRate.Should().BeNull();
         data.MaxBasalRate.Should().Be(0);
@@ -238,7 +238,7 @@ public partial class AnalyticsReadScopeGuardTests
         data.ActivitySpans.Should().HaveCount(2);
         data.MinIob.Should().Be(-0.5);
         data.MaxIob.Should().Be(4);
-        data.NoInsulinActionTime.Should().BeTrue();
+        data.IobMissingSettings.Should().Equal(MissingTherapySetting.InsulinActionTime);
         data.CobMissingSettings.Should().Equal([MissingTherapySetting.InsulinActionTime, MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate]);
     }
 
@@ -369,7 +369,7 @@ public partial class AnalyticsReadScopeGuardTests
     {
         Time = 1,
         Glucose = new GlucoseData { Value = 120 },
-        NoInsulinActionTime = true,
+        IobMissingSettings = [MissingTherapySetting.InsulinActionTime],
         CobMissingSettings = [MissingTherapySetting.InsulinActionTime, MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate],
         Iob = new IobData { Total = 2 },
         Cob = new CobData { Total = 20 },
@@ -383,7 +383,7 @@ public partial class AnalyticsReadScopeGuardTests
         var data = RetrospectiveReadScopeGuard.Redact(BothCategories(), Granted(Scope.GlucoseRead));
 
         data.Glucose.Should().NotBeNull();
-        data.NoInsulinActionTime.Should().BeFalse();
+        data.IobMissingSettings.Should().BeNull();
         data.CobMissingSettings.Should().BeNull();
         data.Iob.Should().BeNull();
         data.Cob.Should().BeNull();
@@ -398,7 +398,7 @@ public partial class AnalyticsReadScopeGuardTests
 
         data.Glucose.Should().BeNull();
         data.Iob.Should().NotBeNull();
-        data.NoInsulinActionTime.Should().BeTrue();
+        data.IobMissingSettings.Should().Equal(MissingTherapySetting.InsulinActionTime);
         data.CobMissingSettings.Should().Equal([MissingTherapySetting.InsulinActionTime, MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate]);
         data.RecentTreatments.Should().HaveCount(1);
     }
@@ -763,17 +763,17 @@ public partial class AnalyticsReadScopeGuardTests
     }
 
     [Fact]
-    public void WidgetSummary_GlucoseOnlyGrant_DropsTheNoInsulinActionTimeReason()
+    public void WidgetSummary_GlucoseOnlyGrant_DropsTheReasonForAnUnknownIob()
     {
         var summary = Summary();
         summary.IobKnown = false;
-        summary.NoInsulinActionTime = true;
+        summary.IobMissingSettings = [MissingTherapySetting.InsulinActionTime];
         summary.CobKnown = false;
         summary.CobMissingSettings = [MissingTherapySetting.InsulinActionTime, MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate];
 
         var data = WidgetSummaryReadScopeGuard.Redact(summary, Granted(Scope.GlucoseRead));
 
-        data.NoInsulinActionTime.Should().BeFalse();
+        data.IobMissingSettings.Should().BeNull();
         data.CobMissingSettings.Should().BeNull();
     }
 

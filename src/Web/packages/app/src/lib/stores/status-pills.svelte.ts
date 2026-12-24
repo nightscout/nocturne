@@ -28,7 +28,7 @@ export interface StatusPills {
   basal: BasalPillData | null;
   loop: LoopPillData | null;
   /** The server has no IOB because no insulin action time is set. */
-  noInsulinActionTime: boolean;
+  iobMissingSettings: readonly MissingTherapySetting[];
   /** The settings whose absence leaves the server with no COB. */
   cobMissingSettings: readonly MissingTherapySetting[];
 }
@@ -222,7 +222,7 @@ export function pillsOf(
     cob: summary ? cobPill(summary, records, now) : null,
     basal: summary ? basalPill(summary, now) : null,
     loop: summary ? loopPill(summary, now) : null,
-    noInsulinActionTime: summary?.noInsulinActionTime === true,
+    iobMissingSettings: summary?.iobMissingSettings ?? [],
     cobMissingSettings: summary?.cobMissingSettings ?? [],
   };
 }

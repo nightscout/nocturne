@@ -21,7 +21,7 @@ export type InspectionDialog = "picker" | "glucose" | "delivery" | "treatment" |
 export interface InspectionContext {
   iob?: number;
   /** The server's reason `iob` is unknown. */
-  noInsulinActionTime: boolean;
+  iobMissingSettings?: readonly MissingTherapySetting[];
   cob?: number;
   /** The settings whose absence left `cob` unknown, as the server gave them. */
   cobMissingSettings?: readonly MissingTherapySetting[];
@@ -80,7 +80,7 @@ export interface PointInspection {
 /** Series data getters needed for context gathering */
 export interface InspectionSeriesData {
   iobData: () => SeriesPoint[];
-  noInsulinActionTime: () => boolean;
+  iobMissingSettings: () => readonly MissingTherapySetting[];
   cobData: () => SeriesPoint[];
   cobMissingSettings: () => readonly MissingTherapySetting[];
   basalData: () => ChartBasalPoint[];
@@ -185,7 +185,7 @@ export function createPointInspection(
 
     context = {
       iob: iobVal?.value ?? undefined,
-      noInsulinActionTime: iobVal?.value == null && seriesData.noInsulinActionTime(),
+      iobMissingSettings: iobVal?.value == null ? seriesData.iobMissingSettings() : undefined,
       cob: cobVal?.value ?? undefined,
       cobMissingSettings: cobVal?.value == null ? seriesData.cobMissingSettings() : undefined,
       basalRate: basal ? basal.rate : basalDelivery?.rate,

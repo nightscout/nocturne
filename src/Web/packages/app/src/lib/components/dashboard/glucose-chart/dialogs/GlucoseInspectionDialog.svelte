@@ -46,7 +46,7 @@
     /** Null while the person's are not known. */
     thresholds: GlucoseThresholds | null;
     iob?: number;
-    noInsulinActionTime?: boolean;
+    iobMissingSettings?: readonly MissingTherapySetting[];
     cob?: number;
     cobMissingSettings?: readonly MissingTherapySetting[];
     basalRate?: number;
@@ -76,7 +76,7 @@
     glucoseData,
     thresholds,
     iob,
-    noInsulinActionTime = false,
+    iobMissingSettings = [],
     cob,
     cobMissingSettings = [],
     basalRate,
@@ -190,9 +190,9 @@
       {#if iob != null}
         <span class="text-muted-foreground">IOB</span>
         <span class="font-medium">{iob.toFixed(1)} U</span>
-      {:else if noInsulinActionTime}
+      {:else if iobMissingSettings.length > 0}
         <span class="text-muted-foreground">IOB</span>
-        <span class="font-medium">{missingSettingLabels(["insulin_action_time"])}</span>
+        <span class="font-medium">{missingSettingLabels(iobMissingSettings)}</span>
       {/if}
 
       {#if cob != null && cob > 0}

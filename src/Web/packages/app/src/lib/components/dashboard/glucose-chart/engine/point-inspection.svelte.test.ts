@@ -29,7 +29,7 @@ const no_context_finders: SeriesFinders = {
 
 const series_data = {
   iobData: () => [],
-  noInsulinActionTime: () => false,
+  iobMissingSettings: () => [],
   cobMissingSettings: () => [],
   cobData: () => [],
   basalData: () => [],
@@ -295,7 +295,7 @@ describe("createPointInspection nearby BG check", () => {
 describe("createPointInspection IOB reason", () => {
   function inspect_iob(
     iob: number | null | undefined,
-    noInsulinActionTime: boolean
+    iobMissingSettings: MissingTherapySetting[]
   ): PointInspection {
     const at = { time: new Date("2026-01-01T12:00:00Z"), value: iob ?? null };
     const finders: SeriesFinders = {
@@ -311,7 +311,7 @@ describe("createPointInspection IOB reason", () => {
         inspection = createPointInspection(finders, () => [], {
           ...series_data,
           iobData: () => [at],
-          noInsulinActionTime: () => noInsulinActionTime,
+          iobMissingSettings: () => iobMissingSettings,
         });
       })
     );
@@ -323,21 +323,21 @@ describe("createPointInspection IOB reason", () => {
   }
 
   it("says why an unknown IOB is unknown, when the server does", () => {
-    const context = untrack(() => inspect_iob(null, true).context);
+    const context = untrack(() => inspect_iob(null, [MissingTherapySetting.InsulinActionTime]).context);
 
     expect(context?.iob).toBeUndefined();
-    expect(context?.noInsulinActionTime).toBe(true);
+    expect(context?.iobMissingSettings).toEqual([MissingTherapySetting.InsulinActionTime]);
   });
 
   it("gives no reason for an unknown IOB the server gave none for", () => {
-    expect(untrack(() => inspect_iob(null, false).context?.noInsulinActionTime)).toBe(false);
+    expect(untrack(() => inspect_iob(null, []).context?.iobMissingSettings)).toEqual([]);
   });
 
   it("gives no reason beside an IOB that is known, even when another point's is not", () => {
-    const context = untrack(() => inspect_iob(1.5, true).context);
+    const context = untrack(() => inspect_iob(1.5, [MissingTherapySetting.InsulinActionTime]).context);
 
     expect(context?.iob).toBe(1.5);
-    expect(context?.noInsulinActionTime).toBe(false);
+    expect(context?.iobMissingSettings).toBeUndefined();
   });
 });
 

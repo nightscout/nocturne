@@ -38,7 +38,8 @@ public class TherapySettingGapReader(
         var missing = new List<MissingTherapySetting>();
         if (hasInsulin && await therapySettings.GetDIAAsync(nowMills, ct: ct) is null)
             missing.Add(MissingTherapySetting.InsulinActionTime);
-        if (hasCarbs && await carbRatios.GetCarbRatioAsync(nowMills, ct: ct) is null)
+        if (hasCarbs && await carbRatios.GetCarbRatioAsync(nowMills, ct: ct) is null
+            && !await therapySettings.TakesNoInsulinAsync(ct))
             missing.Add(MissingTherapySetting.CarbRatio);
         if (hasCarbs && await therapySettings.GetCarbAbsorptionRateAsync(nowMills, ct: ct) is null)
             missing.Add(MissingTherapySetting.AbsorptionRate);

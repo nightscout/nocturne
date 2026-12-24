@@ -60,18 +60,18 @@ describe("pillsOf with nothing served", () => {
       cob: null,
       basal: null,
       loop: null,
-      noInsulinActionTime: false,
+      iobMissingSettings: [],
       cobMissingSettings: [],
     });
   });
 
   it("passes on why the server has no IOB and COB", () => {
-    const { noInsulinActionTime, cobMissingSettings } = pills({
-      noInsulinActionTime: true,
+    const { iobMissingSettings, cobMissingSettings } = pills({
+      iobMissingSettings: [MissingTherapySetting.InsulinActionTime],
       cobMissingSettings: [MissingTherapySetting.CarbRatio],
     });
 
-    expect(noInsulinActionTime).toBe(true);
+    expect(iobMissingSettings).toEqual([MissingTherapySetting.InsulinActionTime]);
     expect(cobMissingSettings).toEqual([MissingTherapySetting.CarbRatio]);
   });
 });
@@ -88,7 +88,7 @@ describe("pillsOf with what a public share is served", () => {
     const shown = pills({
       iob: 0,
       iobKnown: false,
-      noInsulinActionTime: false,
+      iobMissingSettings: [],
       cob: 0,
       cobKnown: false,
       basal: {
@@ -104,7 +104,7 @@ describe("pillsOf with what a public share is served", () => {
       iob: null,
       cob: null,
       loop: null,
-      noInsulinActionTime: false,
+      iobMissingSettings: [],
       cobMissingSettings: [],
     });
     expect(shown.basal).toMatchObject({ display: "1.400U/h" });

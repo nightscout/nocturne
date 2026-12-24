@@ -15,7 +15,7 @@ let reportedIob:
       extendedBolusCountedWhole?: boolean;
     }
   | undefined;
-let reportedNoInsulinActionTime: boolean | undefined;
+let reportedIobMissingSettings: MissingTherapySetting[] | undefined;
 let reportedCob: { total?: number | null } | undefined = { total: 12 };
 let reportedCobMissingSettings: MissingTherapySetting[] | undefined;
 
@@ -29,7 +29,7 @@ vi.mock("#lib/api/generated/retrospectives.generated.remote.js", () => ({
               time: 0,
               glucose: { value: 120, direction: reportedDirection, delta: reportedDelta },
               iob: reportedIob,
-              noInsulinActionTime: reportedNoInsulinActionTime,
+              iobMissingSettings: reportedIobMissingSettings,
               cob: reportedCob,
               cobMissingSettings: reportedCobMissingSettings,
             },
@@ -71,14 +71,14 @@ describe("RetrospectiveStats", () => {
     await expect.element(page.getByText(shown, { exact: true })).toBeVisible();
   });
 
-  async function iobTileOfUnknownIob(noInsulinActionTime: boolean | undefined) {
+  async function iobTileOfUnknownIob(iobMissingSettings: MissingTherapySetting[] | undefined) {
     reportedIob = { total: null, bolus: null, basal: null };
-    reportedNoInsulinActionTime = noInsulinActionTime;
+    reportedIobMissingSettings = iobMissingSettings;
     reportedDirection = Direction.Flat;
     reportedError = undefined;
     const { container } = await render(RetrospectiveStats, { props: { time: 0 } });
     reportedIob = undefined;
-    reportedNoInsulinActionTime = undefined;
+    reportedIobMissingSettings = undefined;
 
     await expect.element(page.getByText("IOB", { exact: true })).toBeVisible();
     return [...container.querySelectorAll("span")]
@@ -94,7 +94,7 @@ describe("RetrospectiveStats", () => {
   });
 
   it("says why the IOB is unknown when the server says no insulin action time is set", async () => {
-    const iobTile = await iobTileOfUnknownIob(true);
+    const iobTile = await iobTileOfUnknownIob([MissingTherapySetting.InsulinActionTime]);
 
     expect(iobTile?.textContent).toContain("No insulin action time");
     expect(iobTile?.textContent).not.toContain("No data");

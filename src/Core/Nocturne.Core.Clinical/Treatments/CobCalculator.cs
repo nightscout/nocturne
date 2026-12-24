@@ -109,7 +109,8 @@ public class CobCalculator(
             {
                 if (rate is null)
                     missing.Add(MissingTherapySetting.AbsorptionRate);
-                if (await carbRatioResolver.GetCarbRatioAsync(carbIntake.Mills, null, ct) is null)
+                if (await carbRatioResolver.GetCarbRatioAsync(carbIntake.Mills, null, ct) is null
+                    && !await therapySettingsResolver.TakesNoInsulinAsync(ct))
                     missing.Add(MissingTherapySetting.CarbRatio);
                 if (await sensitivityResolver.FindSensitivityAsync(carbIntake.Mills, null, ct) is not null
                     && !(await ActivityAt(carbIntake.Mills)).IobKnown)
@@ -123,18 +124,20 @@ public class CobCalculator(
             if (decaysInHr > -10)
             {
                 var carbRatio = await carbRatioResolver.GetCarbRatioAsync(carbIntake.Mills, null, ct);
+                var takesNoInsulin = carbRatio is null && await therapySettingsResolver.TakesNoInsulinAsync(ct);
                 var sens = await sensitivityResolver.FindSensitivityAsync(carbIntake.Mills, null, ct);
                 InsulinActivity? actStart = sens is null ? null : await ActivityAt(acc.LastDecayedBy);
                 InsulinActivity? actEnd = sens is null ? null : await ActivityAt(cCalc.DecayedBy.ToUnixTimeMilliseconds());
-                if (!Known(missing, carbRatio, actStart, actEnd))
+                if (!Known(missing, carbRatio, takesNoInsulin, actStart, actEnd))
                     continue;
-                if (sens is { } sensitivity && actStart?.Value is { } startActivity && actEnd?.Value is { } endActivity)
+                if (sens is { } sensitivity && carbRatio is { } ratio
+                    && actStart?.Value is { } startActivity && actEnd?.Value is { } endActivity)
                     decaysInHr = ApplyDelay(
                         cCalc,
                         decaysInHr,
                         (startActivity + endActivity) / 2.0,
                         sensitivity,
-                        carbRatio!.Value,
+                        ratio,
                         profileRate,
                         time
                     );
@@ -181,7 +184,7 @@ public class CobCalculator(
             {
                 if (snapshot.CarbsPerHour is null)
                     missing.Add(MissingTherapySetting.AbsorptionRate);
-                if (snapshot.CarbRatioAt(carbIntake.Mills) is null)
+                if (snapshot.CarbRatioAt(carbIntake.Mills) is null && !snapshot.TakesNoInsulin)
                     missing.Add(MissingTherapySetting.CarbRatio);
                 if (snapshot.FindSensitivityAt(carbIntake.Mills) is not null && !ActivityAt(carbIntake.Mills).IobKnown)
                     missing.Add(MissingTherapySetting.InsulinActionTime);
@@ -197,15 +200,16 @@ public class CobCalculator(
                 var sens = snapshot.FindSensitivityAt(carbIntake.Mills);
                 InsulinActivity? actStart = sens is null ? null : ActivityAt(acc.LastDecayedBy);
                 InsulinActivity? actEnd = sens is null ? null : ActivityAt(cCalc.DecayedBy.ToUnixTimeMilliseconds());
-                if (!Known(missing, carbRatio, actStart, actEnd))
+                if (!Known(missing, carbRatio, snapshot.TakesNoInsulin, actStart, actEnd))
                     continue;
-                if (sens is { } sensitivity && actStart?.Value is { } startActivity && actEnd?.Value is { } endActivity)
+                if (sens is { } sensitivity && carbRatio is { } ratio
+                    && actStart?.Value is { } startActivity && actEnd?.Value is { } endActivity)
                     decaysInHr = ApplyDelay(
                         cCalc,
                         decaysInHr,
                         (startActivity + endActivity) / 2.0,
                         sensitivity,
-                        carbRatio!.Value,
+                        ratio,
                         profileRate,
                         time
                     );
@@ -232,17 +236,23 @@ public class CobCalculator(
     /// <summary>
     /// Whether the carb delay has what it needs; adds what it lacks to <paramref name="missing"/>. An
     /// unknown IOB means no insulin action time is set. A null activity or none asked for (no
-    /// sensitivity) skips the delay and is not a missing setting.
+    /// sensitivity) skips the delay and is not a missing setting. Only insulin delays carbs, so a person
+    /// who takes none needs no carb ratio: their carbs absorb at the absorption rate alone.
     /// </summary>
     private static bool Known(
-        SortedSet<MissingTherapySetting> missing, double? carbRatio, InsulinActivity? actStart, InsulinActivity? actEnd)
+        SortedSet<MissingTherapySetting> missing,
+        double? carbRatio,
+        bool takesNoInsulin,
+        InsulinActivity? actStart,
+        InsulinActivity? actEnd)
     {
-        if (carbRatio is null)
+        var ratioKnown = carbRatio is not null || takesNoInsulin;
+        if (!ratioKnown)
             missing.Add(MissingTherapySetting.CarbRatio);
         var iobKnown = actStart?.IobKnown != false && actEnd?.IobKnown != false;
         if (!iobKnown)
             missing.Add(MissingTherapySetting.InsulinActionTime);
-        return carbRatio is not null && iobKnown;
+        return ratioKnown && iobKnown;
     }
 
     /// <param name="IobKnown">The IOB the activity belongs to is known; false means no insulin action time is set.</param>

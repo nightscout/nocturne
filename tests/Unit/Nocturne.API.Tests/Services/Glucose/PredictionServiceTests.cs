@@ -593,6 +593,23 @@ public class PredictionServiceTests
         service.Profile.Should().BeNull();
     }
 
+    [Theory]
+    [MemberData(nameof(StoreFailures))]
+    public async Task AStoreFailureReadingTheCarbRatio_IsNoForecast(Exception failure)
+    {
+        SeedReading();
+        var carbRatio = new Mock<ICarbRatioResolver>();
+        carbRatio
+            .Setup(c => c.GetCarbRatioAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(failure);
+        var service = Build("test", therapySettings: SettingsWithDia().Object, carbRatio: carbRatio.Object);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => service.GetPredictionsAsync());
+
+        Assert.Same(failure, ex.InnerException);
+        service.Profile.Should().BeNull();
+    }
+
     [Fact]
     public async Task AnUnexpectedFailureReadingTheSettings_Surfaces()
     {
