@@ -103,6 +103,208 @@
    ]
   },
   {
+   "n": 6899,
+   "title": "v2 authorization: LoopFollow cannot create its read-only token, and subjects and roles differ from Nightscout",
+   "why_first": "LoopFollow's setup ends without an error but with a token that does not work, and AAPS pairing (#7209) waits for the token in the list.",
+   "today": "In Nightscout a \"subject\" is a named access token with roles. Nocturne stores it as an API token (AuthorizationService.CreateSubjectAsync). Example: LoopFollow sends the API secret and creates {name: \"LoopFollow\", roles: [\"readable\"]}. Nocturne makes a random token noc_..., stores only its hash and shows it once, in the answer to the create. According to the issue, LoopFollow ignores the token in that answer and calculates loopfollow-3f9a1c0b7d2e4456 from the secret and the new id. Nocturne does not know that token. The list then shows accessToken \"\", the role as permission strings such as api:entries:read, and no notes.",
+   "blocks": [
+    7209
+   ],
+   "questions": [
+    {
+     "question": "#6899, the token LoopFollow calculates. Nightscout picks no random token: it calculates one from the API secret's hash and the subject's id, for example loopfollow-3f9a1c0b7d2e4456. According to the issue, LoopFollow does the same calculation. Nocturne makes a random token, so LoopFollow saves one that Nocturne does not know. Nocturne already accepts calculated tokens for subjects imported from Nightscout. Should a subject created with the API secret get Nightscout's calculated token?",
+     "header": "LoopFollow",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Yes, use Nightscout's token (Recommended)",
+       "description": "LoopFollow works as it is. Cost: whoever has the secret's hash and the id can calculate the token. While the secret is valid, its hash gives full access anyway; the next question is about later. An older subject must be deleted and made again."
+      },
+      {
+       "label": "Ask LoopFollow to change",
+       "description": "Tokens stay random. LoopFollow must learn to use the token in the create answer. Its setup stays broken until people install that version."
+      },
+      {
+       "label": "Record as a difference",
+       "description": "No code for the token. People make an API token in Nocturne and paste it into LoopFollow, and the guide says so. LoopFollow's own button still gives a token that does not work."
+      }
+     ]
+    },
+    {
+     "question": "#6899, when the API secret is revoked. In Nightscout a new secret changes every calculated token, so all old ones stop. In Nocturne a token ends with its secret only if the secret has an end date. Revoke the secret in July, and a token made with it in March still reads data. Nocturne does not record which secret made a token, only which member. Whoever copied the secret can still calculate tokens whose ids they saw. If calculated tokens are accepted, should they stop with the secret?",
+     "header": "Revoked key",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "No, revoke each token (Recommended)",
+       "description": "Same rule as Nocturne's other tokens: followers keep getting data when the secret is replaced, which Nocturne advises for an imported secret. After a leak, a person must also revoke its tokens, and Nocturne cannot show which ones those are."
+      },
+      {
+       "label": "Yes, stop them together",
+       "description": "As in Nightscout, one revoke ends them all. Each follower phone then gets no data until it is set up again. Needs a new column that links a token to its secret, and only calculated tokens follow this rule."
+      },
+      {
+       "label": "Ask at the revoke",
+       "description": "The revoke dialog lists the tokens made with this secret and lets the person end them too. Good after a leak and for a normal change. Needs the same new column, plus a dialog. Tokens made before it are not listed."
+      }
+     ]
+    },
+    {
+     "question": "#6899, the token in the subject list. Nightscout's list shows every subject's accessToken each time. Nocturne shows a token once, stores only hashes of it, and sends accessToken \"\" in the list. According to the issues, apps read that \"\" as a real token. LoopFollow can manage without the field, but AAPS (#7209) reads the token only from the list. If the list shows it, anyone with full access can read these tokens later. What should the list show?",
+     "header": "Token list",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Token, stored like imports (Recommended)",
+       "description": "AAPS pairing becomes possible. Uses the column that already holds imported Nightscout tokens, so no database change. Cost: a copy of the database holds tokens that work. The list leaves the field out for older tokens, which have only a hash."
+      },
+      {
+       "label": "Token, stored encrypted",
+       "description": "The list looks the same. Needs a new column, encrypted with the instance key, and a hash to check the token. After a change of the instance key, the list cannot show the older tokens. Older tokens still have only a hash."
+      },
+      {
+       "label": "No accessToken field",
+       "description": "Nocturne keeps its rule that a token is shown once. Apps see that there is no token instead of saving an empty one. AAPS cannot pair a second phone through these calls."
+      }
+     ]
+    },
+    {
+     "question": "#6899, role names in the list. Create a subject with roles [\"readable\"] and notes \"Dad's phone\". Nightscout lists both back. Nocturne stores only what the role allows, so the list shows strings such as api:entries:read, and the notes are lost. According to #7209, AAPS finds its own tokens by role name, so it would not find one to delete it. Where should the list get role names and notes?",
+     "header": "Role names",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Store names and notes (Recommended)",
+       "description": "The list shows what was sent. Needs two new columns. A token made before the change still shows permission strings. If somebody changes a role later, the list shows its name but the token keeps the old permissions, as today."
+      },
+      {
+       "label": "Work names out from permissions",
+       "description": "No new column, and older tokens get a name too. But \"readable\" and \"public\" allow the same things, so the name can be wrong. Notes stay lost."
+      },
+      {
+       "label": "Store names, not notes",
+       "description": "One new column, enough for AAPS. Notes are accepted and dropped, recorded as a known difference. No app was found that reads them."
+      }
+     ]
+    },
+    {
+     "question": "#6899, Nightscout roles that give no data. Nocturne has no roles devicestatus-upload, activity and status-only, and refuses them with 400. The first two map to permissions Nocturne has, so the fix adds them. But status-only (read the server status) and denied give no Nocturne permission. Nightscout answers 200 with a token that reads no records. Nocturne answers 400 on purpose, so nobody gets a token that fails everywhere. What should those two do?",
+     "header": "Empty roles",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keep 400 for these two (Recommended)",
+       "description": "A script that creates such a subject still stops, with the reason in the answer. Recorded as a known difference. The import from Nightscout already skips subjects with no permission."
+      },
+      {
+       "label": "Answer 200 like Nightscout",
+       "description": "The script goes on and the subject is in the list. Its token signs in but reads no records. Nocturne must then allow tokens with no permission, which today's create refuses."
+      },
+      {
+       "label": "200 for status-only",
+       "description": "denied stays 400, because it means no access. status-only gets a token that can only pass the status check. Also needs tokens with no permission."
+      }
+     ]
+    },
+    {
+     "question": "#6899, how to split the work. One part decides who can get in: the calculated token and the token in the list. The other part is the shape of answers: role names, notes, the two added roles, and Nightscout's status codes (200 where Nocturne sends 201 or 204, and 200 with {} for deleting an unknown subject). The first part needs your careful review; the second does not. One pull request or two?",
+     "header": "Split",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Two, token first (Recommended)",
+       "description": "LoopFollow is fixed first, and you review a small change about access. The answers follow in a second pull request. AAPS pairing waits for both."
+      },
+      {
+       "label": "Two, answers first",
+       "description": "The easy part lands quickly. LoopFollow stays broken until the token part is reviewed."
+      },
+      {
+       "label": "One pull request",
+       "description": "One test run and one merge. The access part is mixed with the rest, so the review is longer and LoopFollow waits for all of it."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7209,
+   "title": "v2 authorization: AAPS cannot pair a second phone by QR code",
+   "why_first": "AAPS stops at the first step and blames the phone's token, which is not the cause. It waits for the token and the role names in #6899.",
+   "today": "To add a second phone, the main AAPS phone makes a role named aaps-client, makes a subject with that role, then reads the token from the subject list and puts it in a QR code. Example on an instance with two tenants: the create of the role gets 403, because roles are shared by all tenants (RequireInstanceStanding on AuthorizationController.CreateRole). With one tenant the role is made, but the list has accessToken \"\". Nocturne has its own way: the AAPS dialog in Connectors draws a QR code that a second phone scans (AapsClientSetupCode.svelte). Pairing by PIN afterwards was never tested on real phones.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7209, support for pairing from AAPS. According to the issue, the main AAPS phone creates a role aaps-client, then a token, and shows a QR code. With two or more tenants, Nocturne refuses the role with 403, since all tenants share the roles. Nocturne's own AAPS dialog can also draw a QR code for a second phone. The way that starts in AAPS also needs the token and the role name in the subject list, both asked in #6899. Should it work too?",
+     "header": "AAPS pairing",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Yes, built-in aaps-client role (Recommended)",
+       "description": "Every instance has the role at startup, so AAPS finds it and creates none. The rule about shared roles stays. If #6899 leaves the token out of the list, this does not work and the next option applies."
+      },
+      {
+       "label": "No, use Nocturne's QR code",
+       "description": "No server code. The AAPS guide says to make the QR code in Nocturne. With no accessToken field in the list, AAPS can fail with a clear message instead of a QR code with an empty token."
+      },
+      {
+       "label": "Let each tenant add roles",
+       "description": "AAPS creates the role itself, on any instance. Roles made by one tenant must then be kept apart from the others, which is a much larger change to storage and access checks."
+      }
+     ]
+    },
+    {
+     "question": "#7209, what the second phone may do. AAPS asks for a role that reads everything, silences alarms, writes settings and lists all settings. In Nocturne, writing settings also allows changing treatment profiles, and listing settings also shows the pairing keys of other paired phones. Nocturne's own QR code never gives the listing right. What should the built-in aaps-client role allow?",
+     "header": "Client role",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Exactly what AAPS asks (Recommended)",
+       "description": "Same as Nightscout, so the phone should get every answer from the main phone. Cost: a second phone can read the pairing keys of the others and change profiles. The AAPS guide, which gives the listing right only to the main phone, must change."
+      },
+      {
+       "label": "Leave out listing settings",
+       "description": "The phone cannot see the pairing keys of other phones, as with Nocturne's own QR code. It gets no live settings updates, so it may miss the main phone's answer to a command, and a person could send it twice. Not tested."
+      },
+      {
+       "label": "Read data only",
+       "description": "The phone shows data but cannot send commands, so AAPS cannot finish the pairing. Safest, but it is not what people start this for."
+      }
+     ]
+    },
+    {
+     "question": "#7209, the key on the main phone. Creating a role or token over these calls needs a key with \"All permissions\". Nightscout wants an admin token too. Nocturne's AAPS guide says never to give an app such a key. So a person who followed the guide gets 403 at the first step, even with the role built in. Which key should be able to pair a second phone?",
+     "header": "Main phone",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Full access only, explain it (Recommended)",
+       "description": "No change to access checks. The guide shows Nocturne's QR code first. For pairing from AAPS it says to use a full-access key, then put the narrow key back. Removing a phone in AAPS needs the full key again."
+      },
+      {
+       "label": "Also a key with settings",
+       "description": "A main phone with the guide's key plus \"Nightscout settings: Full access\" may create, list and delete aaps-client tokens only. Easier, but a narrow key can then make a token that reads more than itself."
+      }
+     ]
+    },
+    {
+     "question": "#7209, when it counts as done. The rows in the issue were found by sending AAPS's requests to both servers, not by running AAPS. Nocturne's own QR code for AAPS also went out without a scan by a real phone. A test can send the whole order: find the role, create the token, read it from the list, sign in, delete it. Is that enough to close the issue?",
+     "header": "Done when",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "The request test is enough (Recommended)",
+       "description": "The issue closes when the test passes. The pull request says that no real phone was used, and a problem on a phone becomes a new issue."
+      },
+      {
+       "label": "Two real phones must pair",
+       "description": "The issue stays open until somebody pairs two phones, sends a command and removes the second phone. Sure to work, but it waits for a person with both phones."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 7169,
    "title": "Enforce the web app's script-src Content-Security-Policy",
    "why_first": "Until this is enforced, a script that gets injected into a page still runs.",
@@ -717,6 +919,10 @@
   {
    "n": 6558,
    "why": "The batch question is answered: #7096 deletes expired tokens in batches of 10,000 and skips rows in use, with tests. #7168 did the other two items. All three points of the list are done, it can be closed."
+  },
+  {
+   "n": 6889,
+   "why": "No owner decision left. The issue names the fix for each path, and #6949 (merged) settled the same choices for the other tables: a write by a credential limited to 24 hours that would move a hidden record into view is refused (409 for one record; left out of a batch while the rest is stored, and refused when nothing is stored, as v1 activities already do for their other kinds), a write that stays before the window answers with what the writer sent, and a span that a delete brings into view is kept, marked, and served without its source. Profile activations need the same mark, a new column on profile_activations. The issue names enteredBy as shown, but the rule for spans from #6949 (WithheldSpanSources) serves it and withholds only the source, so activations follow that. main still has the fault, so it can be built now; as an access change it needs the owner's review before merge."
   },
   {
    "n": 7116,
