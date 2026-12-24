@@ -159,6 +159,129 @@
    ]
   },
   {
+   "n": 1142,
+   "title": "Support eCarbs (extended carbs from AAPS)",
+   "why_first": "Without a loop's own figure, carbs on board can read 40 g too early and 0 g too soon, which can mislead a dose or a carb alert.",
+   "today": "AAPS can send carbs that are eaten over a time, for example 40 g over 4 hours. Since #7092 Nocturne keeps that length and sends it back on v1 and v3 (UploadedLength.KeepOfCarbs); entries uploaded before that lost it. Nothing else reads the length: the chart draws one 40 g marker at the start (ChartDataService.BuildCarbMarkers) and Nocturne's own carbs on board take all 40 g at once (CobCalculator). At 20 g per hour and no insulin, 40 g from 18:00 to 22:00 read 40 g at 18:05, about 27 g at 19:00 and 0 g at 20:20. A build must also read further back: carbs on board and the server's own forecast look only at entries that started in the last 6 hours, so an 8 hour entry would drop out while it still runs. An extended insulin bolus is already counted only as far as it was given (BolusDelivery).",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#1142, extended carbs from AAPS: AAPS can send 40 g eaten over 4 hours. Nocturne now stores the 4 hours and sends them back to AAPS, but shows and counts all 40 g at the start time. The request asks for the right place on the chart and for calculations like AAPS. What do you want from it?",
+     "header": "Goal",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Chart and carbs on board (Recommended)",
+       "description": "The chart shows the 4 hours and Nocturne's own COB spreads the 40 g, so both agree. The most work: COB feeds the dashboard, watches and alerts, and the server's own forecast needs the same change."
+      },
+      {
+       "label": "Chart only",
+       "description": "The entry is drawn over 4 hours, COB stays as now. Smaller, but the chart then shows slow carbs beside a COB that says 40 g at 18:05."
+      },
+      {
+       "label": "Later",
+       "description": "Nothing changes now. The length is already stored for new uploads, so waiting loses no more data."
+      },
+      {
+       "label": "Close it",
+       "description": "Nocturne keeps passing the length through between AAPS apps, and always shows such carbs at the start, as Nightscout does."
+      }
+     ]
+    },
+    {
+     "question": "#1142, extended carbs in carbs on board: when AAPS sent no COB in the last 10 minutes, Nocturne calculates it. For 40 g eaten evenly from 18:00 to 22:00, at 20 g per hour and no insulin, it says 40 g at 18:05, though about 1 g is eaten, and 0 g at 20:20, though about 17 g are still to be eaten. If you build the COB part: what should it say?",
+     "header": "COB rule",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "So far, plus to come (Recommended)",
+       "description": "COB counts only what is eaten and not yet absorbed: about 3 g at 18:05, 5 g at 20:20, 0 after 22:15. Alerts and forecast use it. Beside it the app says '15 g to come', as AAPS does in brackets. Costs a new v4 field and text."
+      },
+      {
+       "label": "Only eaten so far",
+       "description": "The same COB and the same alerts, but no second figure. Less to build. At 18:05 somebody reads 3 g and cannot see that 37 g more are planned, unless they look at the chart."
+      },
+      {
+       "label": "Everything not yet absorbed",
+       "description": "COB starts at 40 g and falls slowly to 0 at about 22:20. Nothing planned is hidden, but it looks like 40 g acting now, so a forecast is too high and a low can be missed. Differs from AAPS."
+      }
+     ]
+    },
+    {
+     "question": "#1142, extended carbs on watches and older apps: one COB calculation serves the dashboard, alerts, the v2 properties and the Pebble watch answer. Nightscout counts all 40 g at the start, and v1 to v3 should match it. This matters only while the loop sends no COB of its own. If COB spreads extended carbs: where does the new figure apply?",
+     "header": "Old clients",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Everywhere (Recommended)",
+       "description": "A watch and the dashboard always show the same COB. The v2 and Pebble answers then differ from Nightscout for extended carbs only, noted in the code as a deliberate difference. The carb entry itself is served as now."
+      },
+      {
+       "label": "Only v4 and the app",
+       "description": "Old clients keep the exact Nightscout figure. At 18:05 a watch could say 40 g while the dashboard says 3 g, and the server has to keep two calculations."
+      }
+     ]
+    },
+    {
+     "question": "#1142, how the chart draws extended carbs: today 40 g over 4 hours is one marker with '40 g' at 18:00, the same as a meal eaten at once. If you build the chart part: how should it look?",
+     "header": "Chart look",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Marker with a bar (Recommended)",
+       "description": "The '40 g' marker stays at 18:00 and a thin bar runs from it to 22:00. One entry stays one thing to tap, and the full amount stays readable."
+      },
+      {
+       "label": "Many small markers",
+       "description": "As the issue describes AAPS: the 40 g in equal small markers, for example 2.5 g each 15 minutes. Shows the spread best, but crowds the chart and hides the total and nearby meals."
+      },
+      {
+       "label": "Flat area only",
+       "description": "A low band from 18:00 to 22:00, its height the grams per hour. Matches how carbs arrive, but is easy to miss next to normal carb markers."
+      }
+     ]
+    },
+    {
+     "question": "#1142, carbs that lie in the future: the live chart loads treatments up to now, so carbs entered for 30 minutes ahead stay invisible until their time comes, even when the chart shows a forecast to the right of now. If you build the chart part: what should show there?",
+     "header": "Future part",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Show within the forecast area (Recommended)",
+       "description": "Planned carbs and the rest of a running bar appear right of now, drawn fainter, as far as the forecast area reaches. The chart must then load treatments past now."
+      },
+      {
+       "label": "Only a bar already begun",
+       "description": "A running entry shows its rest to the right of now. Carbs that have not started stay hidden, as today, so somebody could enter them twice."
+      },
+      {
+       "label": "Nothing after now",
+       "description": "The bar grows until it reaches 22:00. Least work, and the chart holds only what has happened, but the planned carbs the request asks for stay hidden."
+      }
+     ]
+    },
+    {
+     "question": "#1142, extended carbs in Nocturne's own entry form: for 40 g over 4 hours from AAPS the form shows 40 g and no length. Somebody who changes 40 g to 20 g keeps the 4 hours without seeing them. Entries made in Nocturne can also reach a loop app through sync, which may dose for them. If you build this: what should the form do?",
+     "header": "Entering",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Show it, read only (Recommended)",
+       "description": "The form says 'Eaten over 4 hours', so nobody edits 40 g blindly. A change of the length stays in AAPS. Small."
+      },
+      {
+       "label": "Show and change existing",
+       "description": "The length of an uploaded entry can be corrected or removed in Nocturne. AAPS may take the change over by sync, so its COB and its dosing can change too. Needs limits and tests."
+      },
+      {
+       "label": "Also enter new ones",
+       "description": "People without AAPS can log 40 g over 4 hours. More risk: a loop that syncs from Nocturne may act on it, so limits and tests are needed."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 3578,
    "title": "CGM transmitter battery and sensor life left have no home outside the device status extras",
    "why_first": "A 780G user's transmitter battery and sensor life arrive every few minutes and are shown nowhere, so a follower cannot see that the CGM will soon stop.",
@@ -1506,6 +1629,241 @@
       {
        "label": "Repeats never use them",
        "description": "Outside the 24 hours only the first message of each alert goes to WhatsApp. Saves many, but a person who sleeps through the first one gets no second one there."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 251,
+   "title": "Inventory tracking (phases #253 to #258)",
+   "why_first": "Six open phase issues wait for this plan, and a stock figure that is too high can leave somebody without pods or insulin.",
+   "today": "There is no stock in Nocturne: no boxes, no counts, no expiry dates. What exists is wear. A pod change starts a new run of the pod tracker and ends the old one (TrackerTriggerService), with the 72 hours taken from the device catalog, where each pump part has a name such as omnipod-5/pod. So 10 pods at home, one changed each 3 days, gives a wear history but no '7 left' after 9 days. The plan in #251 predates these parts: most of its first open phase (#253) exists as trackers, and its Phase 0 (#252) is closed.",
+   "blocks": [
+    253,
+    254,
+    255,
+    256,
+    257,
+    258
+   ],
+   "questions": [
+    {
+     "question": "#251, inventory of supplies: Nocturne knows when a pod was changed, but not that 3 of 10 are left. The plan has six open phases: wear details, stock engine, automatic use, filling from the patient record, run-out forecast and pages. Most of the first exists as trackers; the rest is not built, and the plan no longer fits the code. What do you want?",
+     "header": "Goal",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Smaller: count and warn (Recommended)",
+       "description": "Boxes with a count and an expiry date, pods and sensors subtracted at each change, a low-stock notice, one page. Insulin units and the run-out forecast come later or never."
+      },
+      {
+       "label": "The full plan",
+       "description": "All six phases, rewritten for today's code, each its own pull request. Includes insulin in units, a ledger and forecasts. The biggest feature waiting, with much upkeep."
+      },
+      {
+       "label": "Later",
+       "description": "Keep #251 and its phases open but build nothing. The plan has to be rewritten before a start, and more of it goes out of date meanwhile."
+      },
+      {
+       "label": "Close all seven",
+       "description": "People keep using a list or an app of their own. Trackers go on showing the age of what is worn now."
+      }
+     ]
+    },
+    {
+     "question": "#251, how a stock item is named: the plan wanted a second catalog of products, but the device catalog already names each pump part (omnipod-5/pod) and each sensor model. It has no brand of infusion set, no strips, no insulin packs. If you build it: what can a person put in stock?",
+     "header": "Item names",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Known parts, or own name (Recommended)",
+       "description": "Pick a part of your own device, or type a name such as 'Test strips'. No second catalog to keep. Only known parts are subtracted by themselves."
+      },
+      {
+       "label": "A full product catalog",
+       "description": "Sets, strips, pens and vials with pack sizes, chosen from a list. Neat data and good defaults, but products differ by country and somebody must maintain it."
+      },
+      {
+       "label": "Known device parts only",
+       "description": "Pods, sets, reservoirs, sensors. The smallest version. Strips, lancets, pens and glucagon stay out."
+      }
+     ]
+    },
+    {
+     "question": "#251, when a pod leaves the stock: a pod change from AAPS and the same change from Glooko are joined, so the tracker starts one new run. But somebody who deleted the pod tracker gets no run, and a tracker can also be started by hand. If you build it: what subtracts 1 pod?",
+     "header": "Used up by",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "A new tracker run (Recommended)",
+       "description": "Stock follows the one tracker linked to the item, by hand or by upload, once per change. Turning on stock creates a missing tracker. Changes dated before the last count never subtract."
+      },
+      {
+       "label": "The uploaded change itself",
+       "description": "Works without a tracker. A start by hand has to be handled too, and an upload and a hand entry of one change must not count twice."
+      },
+      {
+       "label": "Only the person",
+       "description": "A 'used one' button. Never wrong by itself, but it is soon forgotten, and the count then stays too high."
+      }
+     ]
+    },
+    {
+     "question": "#251, insulin in stock: a pod is filled with 180 U, gives 130 U and is thrown away with 50 U left. A pen is thrown away about 4 weeks after opening, even with 60 U in it. Nobody uploads what was filled, and forgotten pen doses are missing. The plan leaves open what counts. If you build it: how does insulin count?",
+     "header": "Insulin",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Whole vials and pens (Recommended)",
+       "description": "Stock says '4 pens'. The person presses 'opened a new one'. It matches the fridge, and leftovers or forgotten doses do no harm. One tap each, and no estimate of what is left in the open one."
+      },
+      {
+       "label": "Units: fills and doses",
+       "description": "A pod or reservoir change takes the usual fill, 180 U, and each pen dose takes its units. Automatic, but it needs the person's usual fill, and forgotten doses make the stock look too high."
+      },
+      {
+       "label": "Units: delivered insulin",
+       "description": "Boluses and basal are subtracted, for pumps and pens. Fully automatic, but misses priming and leftovers: here 50 U per pod, so the stock looks too high."
+      },
+      {
+       "label": "Leave insulin out",
+       "description": "Only pods, sets, sensors and the like. Nothing can be wrong about insulin, but nobody is warned that it runs low."
+      }
+     ]
+    },
+    {
+     "question": "#251, the low-stock notice: 5 pods last 15 days for one person and 10 days for somebody who changes each 2 days. 5 infusion sets and 5 lancets mean very different things. The plan has both a fixed number and a forecast, and does not say which one warns. If you build it: when does Nocturne say that something runs low?",
+     "header": "Low stock",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "A number per item (Recommended)",
+       "description": "'Warn at 5', set by the person. Easy to understand and test, works for lancets and pens too, and needs no forecast. The person has to work out how long 5 will last."
+      },
+      {
+       "label": "Days left, by own use",
+       "description": "'About 14 days left', from the use of the last weeks, or the rated wear time until there is enough. Fits each person, but needs the forecast part, and says little about items counted by hand."
+      },
+      {
+       "label": "Either one per item",
+       "description": "Each item can use days or a number. Fits lancets as well as pods, but it is more to explain and to build, and it needs the forecast part."
+      }
+     ]
+    },
+    {
+     "question": "#251, who may see the stock: a new kind of data needs a rule for members, guests and public links. Pod changes belong to 'devices', which a public link may show. Trackers follow the right to see alerts and are never shown on a public link. If you build it: which rule does stock follow?",
+     "header": "Who sees it",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Like trackers (Recommended)",
+       "description": "Members who may see trackers see the stock, and those who may change trackers can count it. Public links and guest links never show it. No new right to explain."
+      },
+      {
+       "label": "Like device data",
+       "description": "Everybody who may see pod changes sees the stock, public links included when they show devices. A helper with a link can check, but strangers can see what is at home."
+      },
+      {
+       "label": "A right of its own",
+       "description": "The owner grants it per person, for example to a relative who orders supplies. The most exact, but one more switch in each role and invitation."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 113,
+   "title": "Omnipod recall API",
+   "why_first": "A faulty pod or sensor can stop or misdose insulin; nobody is told today, but a wrong 'not affected' would be worse than silence.",
+   "today": "Nocturne has no notion of a recall. It knows the model a person uses when it is in their patient record (PatientDevice.CatalogId, for example omnipod-5) and when a pod was started (TrackerInstance), but not from which lot: the only place for one is the free text note of a tracker start, whose example text reads 'left arm, lot #12345'. No connector or uploader field for a lot is read. Two parts could be reused: ReleaseNoticeJob asks a public source every 6 hours, and OwnerNotices puts a notice in the bell of each owner once.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#113, recall warnings: Nocturne knows that somebody uses, say, an Omnipod 5, but has no recall list and does not know the lot of a pod. If a maker recalls lot 12345 today, Nocturne says nothing. What do you want from this issue?",
+     "header": "Goal",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Notice by model (Recommended)",
+       "description": "Everybody with that sensor or pump model in their record gets a notice that names the lots and links to the maker. They compare the box themselves; Nocturne never says 'not affected'. No lot entry."
+      },
+      {
+       "label": "Notice by lot",
+       "description": "People enter the lot of each pod or box and Nocturne compares it. More exact, but it needs typing each time, and one wrong digit can hide a recall."
+      },
+      {
+       "label": "Later, with inventory",
+       "description": "Wait for inventory (#251), where a box has a lot number. No recall notice until then."
+      },
+      {
+       "label": "Close it",
+       "description": "Makers and pharmacies already contact people. Nocturne takes on no duty to be complete or on time."
+      }
+     ]
+    },
+    {
+     "question": "#113, where recalls come from: nothing in Nocturne lists recalls today. The release check already reads a public page every 6 hours, so a self-hosted site could read a recall list the same way. Each site would only download the list, never send its devices. If you build it: who fills the list?",
+     "header": "Source",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "A list the project keeps (Recommended)",
+       "description": "A file in the public repository. A person checks each recall and writes the text. All sites see it within hours, without an update. Somebody must keep watch, and may be late."
+      },
+      {
+       "label": "A public authority feed",
+       "description": "Recalls arrive by themselves, for example from the US regulator. Covers one country per feed, the texts are not written for users, and lots may be hard to read. The feed must be checked first."
+      },
+      {
+       "label": "Feed proposes, person approves",
+       "description": "A job drafts an entry from the feed and a maintainer approves it. Quicker than watching by hand, still checked. More to build and to run."
+      },
+      {
+       "label": "Shipped in each release",
+       "description": "The list is part of the program. No network call, but a site that does not update never hears of a recall."
+      }
+     ]
+    },
+    {
+     "question": "#113, matching people to a recall: the model is known only when it is in the patient record. Somebody whose app uploads pump data but who never confirmed the pump there has no model to match. If you build it: who sees an Omnipod 5 recall?",
+     "header": "Who gets it",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Record, or unknown pump (Recommended)",
+       "description": "People with an Omnipod 5 in use, and people with pump data but no pump model on record, worded as 'if you use an Omnipod 5'. Few are missed, some notices do not fit."
+      },
+      {
+       "label": "Only a confirmed model",
+       "description": "Each notice fits. Somebody who never filled in the record is not told, and nothing says so."
+      },
+      {
+       "label": "Everybody",
+       "description": "Each site shows each recall. Nobody is missed, but most notices do not concern the reader, and people learn to ignore them."
+      }
+     ]
+    },
+    {
+     "question": "#113, how the notice arrives: system notices, such as a new release, go once into the bell in the app, and only to owners. A dismissed one cannot be opened again, but a box of recalled pods can lie in a cupboard for a year. A carer who is not an owner would see nothing. If you build it: how is a recall delivered?",
+     "header": "Delivery",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Bell and a list (Recommended)",
+       "description": "Each member who may see device data gets it in the bell once, and a list of recalls for their devices stays on the device page. A quick tap loses nothing. Costs one small list."
+      },
+      {
+       "label": "Bell of every member",
+       "description": "No list. Carers hear of it too, but after a dismissal by mistake there is no way back to the lots."
+      },
+      {
+       "label": "Bell of owners only",
+       "description": "Works as the release notice does, so the least to build. Carers who change the pods are not told."
+      },
+      {
+       "label": "Bell and alert channels",
+       "description": "Also sent to a phone or chat, over the channels set up for alerts. Reaches people quickly, but could arrive at night, so it needs quiet hours."
       }
      ]
     }
