@@ -432,7 +432,7 @@ describe("alert rule editor", () => {
 
       await expect
         .element(review())
-        .toHaveTextContent(
+        .toMatchTextContent(
           "Nocturne does not know the condition type of this rule, so the rule does not run. Edit its conditions and save it. A condition is missing a setting it needs. Fill it in and save again."
         );
       await expect
@@ -453,7 +453,7 @@ describe("alert rule editor", () => {
 
       await expect
         .element(review())
-        .toHaveTextContent(
+        .toMatchTextContent(
           "Nocturne does not know the condition type of this rule, so the rule does not run. A condition is missing a setting it needs."
         );
       expect(page.getByText(/Edit its conditions|Fill it in/).elements()).toHaveLength(0);
@@ -527,14 +527,16 @@ describe("alert rule editor", () => {
 
       render(RuleEditorPage, {});
 
-      await expect.element(review()).toHaveTextContent("Nocturne converted it.");
+      await expect.element(review()).toMatchTextContent("Nocturne converted it.");
       await page.getByLabelText("Name").fill("Night low");
       await save().click();
 
-      await expect.element(review()).not.toHaveTextContent("Nocturne converted it.");
+      await expect.element(review()).not.toMatchTextContent("Nocturne converted it.");
       await expect
         .element(review())
-        .toHaveTextContent("A condition is missing a setting it needs. Fill it in and save again.");
+        .toMatchTextContent(
+          "A condition is missing a setting it needs. Fill it in and save again."
+        );
     });
 
     it("does not show the text of one rule on another rule", async () => {
@@ -581,7 +583,7 @@ describe("alert rule editor", () => {
     await expect.element(keep).toBeVisible();
     await expect
       .element(page.getByTestId("channel-state"))
-      .toHaveTextContent("This channel has stopped.");
+      .toMatchTextContent("This channel has stopped.");
   });
 
   it("adds no channel to a rule that has none when another field is saved", async () => {

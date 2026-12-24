@@ -21,7 +21,7 @@ public partial class SensorContextEnricherTests
     private async Task<bool?> AnswerAtAsync(AlertRuleSnapshot rule, DateTime? replayAt = null)
     {
         var enriched = replayAt is { } at
-            ? await BuildEnricher().EnrichAsOfAsync(BaseContext(), [rule], at, CancellationToken.None)
+            ? await BuildEnricher().EnrichAsOfAsync(BaseContext(), [rule], at, sensorReports: null, CancellationToken.None)
             : await EnrichedAsync(rule);
         var evaluation = await EvaluatedAsync(rule, enriched);
         if (evaluation.ConditionUnknown)
