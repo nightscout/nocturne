@@ -1,5 +1,7 @@
+using System.Collections;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -72,12 +74,29 @@ public static partial class RequestPathRedactionExtensions
             case Exception:
                 var shown = value.ToString() ?? "";
                 return redactor.RedactedText(shown, shown);
-            case IReadOnlyCollection<string> items:
-                var redacted = items.Select(item => redactor.RedactedValue(item) as string ?? item).ToArray();
-                return redacted.SequenceEqual(items) ? null : redacted;
+            case ICollection or IReadOnlyCollection<object>:
+                return redactor.RedactedItems((IEnumerable)value);
             default:
                 return null;
         }
+    }
+
+    /// <summary>
+    /// The items as the text a sink shows for them, or null when none holds a credential. A collection
+    /// inside the collection is not followed, as it can hold itself.
+    /// </summary>
+    private static string?[]? RedactedItems(this IRequestPathRedactor redactor, IEnumerable items)
+    {
+        var any = false;
+        var shown = new List<object?>();
+        foreach (var item in items)
+        {
+            var redacted = item is IEnumerable and not string ? null : redactor.RedactedValue(item);
+            any |= redacted is not null;
+            shown.Add(redacted ?? item);
+        }
+
+        return any ? [.. shown.Select(item => Convert.ToString(item, CultureInfo.InvariantCulture))] : null;
     }
 
     private static string? RedactedText(this IRequestPathRedactor redactor, string text, string original)
@@ -194,19 +213,22 @@ internal sealed class RequestPathRedactingActivityProcessor(IRequestPathRedactor
             return;
         }
 
-        List<(string Key, string Raw, string Redacted)>? redactedTags = null;
+        List<(string Key, object? Raw, object Redacted)>? redactedTags = null;
         foreach (var (key, value) in data.TagObjects)
         {
-            if (value is string raw && redactor.RedactedValue(raw) is string redacted)
+            if (redactor.RedactedValue(value) is { } redacted)
             {
-                (redactedTags ??= []).Add((key, raw, redacted));
+                (redactedTags ??= []).Add((key, value, redacted));
             }
         }
 
         foreach (var (key, raw, redacted) in redactedTags ?? [])
         {
             data.SetTag(key, redacted);
-            data.DisplayName = data.DisplayName.Replace(raw, redacted, StringComparison.Ordinal);
+            if (raw is string rawText && redacted is string redactedText)
+            {
+                data.DisplayName = data.DisplayName.Replace(rawText, redactedText, StringComparison.Ordinal);
+            }
         }
     }
 }
@@ -235,7 +257,7 @@ internal sealed class RequestPathRedactingScopeProvider(IRequestPathRedactor red
             return _inner.Push(new RedactedValues(redacted, text));
         }
 
-        return _inner.Push(state);
+        return _inner.Push(redactor.RedactedValue(state) ?? state);
     }
 }
 

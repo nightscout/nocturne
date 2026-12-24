@@ -62,6 +62,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Services.ResponseCapture;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Nightscout;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Constants;
@@ -1288,6 +1289,7 @@ public static class ServiceRegistrationExtensions
         // inside the deployment network.
         // This holds for both NotLinkLocal and PubliclyRoutable policies
         services.AddAlertDeliveryClient(WebhookRequestSender.HttpClientName)
+            .ShowInTelemetry(ConnectorAddress.OriginOf)
             .ConfigurePrimaryHttpMessageHandler(sp => new SocketsHttpHandler
             {
                 AllowAutoRedirect = false,

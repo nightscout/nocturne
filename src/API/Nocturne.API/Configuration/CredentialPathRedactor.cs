@@ -109,7 +109,9 @@ public sealed partial class CredentialPathRedactor : IRequestPathRedactor
 
     /// <summary>
     /// Names match after URL decoding, and the whole query is scanned because a server-side query
-    /// has no fragment.
+    /// has no fragment. A query found in a log text can run on into the text after it, such as the next
+    /// items of a JSON list, so a pair that holds no credential of its own is searched for a further
+    /// query and for paths.
     /// </summary>
     private string? RedactQuery(string query, int depth)
     {
@@ -121,31 +123,66 @@ public sealed partial class CredentialPathRedactor : IRequestPathRedactor
         StringBuilder? builder = null;
         var copied = 0;
         var position = 1;
+        var separator = PairSeparator().Match(query, position);
         while (position <= query.Length)
         {
-            var next = query.IndexOf('&', position);
-            var pairEnd = next < 0 ? query.Length : next;
-            var pair = query.AsSpan(position, pairEnd - position);
-            var equals = pair.IndexOf('=');
-            if (equals >= 0
-                && pair.Length > equals + 1
-                && RedactValue(pair[..equals], pair[(equals + 1)..], depth) is { } replacement)
+            if (separator.Success && separator.Index < position)
             {
-                var valueStart = position + equals + 1;
+                separator = PairSeparator().Match(query, position);
+            }
+
+            var pairEnd = separator.Success ? separator.Index : query.Length;
+            var pair = query.AsSpan(position, pairEnd - position);
+            var next = separator.Success ? pairEnd + separator.Length : query.Length + 1;
+            var start = position;
+            string? replacement = null;
+            var equals = pair.IndexOf('=');
+            if (equals >= 0 && pair.Length > equals + 1)
+            {
+                start = position + equals + 1;
+                replacement = RedactValue(pair[..equals], pair[(equals + 1)..], depth);
+            }
+
+            if (replacement is null)
+            {
+                start = position;
+                if (pair.IndexOf('?') is var inner and >= 0)
+                {
+                    pairEnd = position + inner;
+                    next = pairEnd + 1;
+                    pair = pair[..inner];
+                }
+
+                replacement = RedactPathsIn(pair);
+            }
+
+            if (replacement is not null)
+            {
                 builder ??= new StringBuilder(query.Length);
-                builder.Append(query, copied, valueStart - copied).Append(replacement);
+                builder.Append(query, copied, start - copied).Append(replacement);
                 copied = pairEnd;
             }
 
-            if (next < 0)
-            {
-                break;
-            }
-
-            position = next + 1;
+            position = next;
         }
 
         return builder?.Append(query, copied, query.Length - copied).ToString();
+    }
+
+    private string? RedactPathsIn(ReadOnlySpan<char> pair)
+    {
+        if (!pair.Contains('/'))
+        {
+            return null;
+        }
+
+        var text = pair.ToString();
+        var redacted = PathInText().Replace(text, match =>
+        {
+            var path = match.Groups["path"];
+            return RedactRoute(path.Value) is { } route ? match.Value[..(path.Index - match.Index)] + route : match.Value;
+        });
+        return redacted == text ? null : redacted;
     }
 
     private string? RedactValue(ReadOnlySpan<char> encodedName, ReadOnlySpan<char> value, int depth)
@@ -195,4 +232,12 @@ public sealed partial class CredentialPathRedactor : IRequestPathRedactor
 
     [GeneratedRegex(@"^[a-z][a-z0-9+.-]*://[^/?#]*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Origin();
+
+    /// <summary>An <c>&amp;</c>, also as HTML and as System.Text.Json escape it.</summary>
+    [GeneratedRegex(@"&(?:amp;)?|\\u0026")]
+    private static partial Regex PairSeparator();
+
+    /// <summary>A path up to the first character that no route or token holds, after the host when a URL has one.</summary>
+    [GeneratedRegex("""(?:://[^\s/"'`<>]*)?(?<path>/[\w\-.~%+=@$*/{}]*)""")]
+    private static partial Regex PathInText();
 }

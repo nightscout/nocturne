@@ -210,6 +210,9 @@ public partial class CredentialPathRedactionTests
     [InlineData("Bad ?find=''&secret=a\"-{0}' sent", "Bad ?find=''&secret={secret}' sent")]
     [InlineData("No answer from https://{0}.share.example.com/api/v1/status: timeout", "No answer from https://{token}.share.example.com/api/v1/status: timeout")]
     [InlineData("Refused '/auth/login?returnUrl=%2Fguest%2F{0}'.", "Refused '/auth/login?returnUrl=%2Fguest%2F%7Bcode%7D'.")]
+    [InlineData("[\"?a=1\",true,\"/api/v4/alert-invites/{0}\"]", "[\"?a=1\",true,\"/api/v4/alert-invites/{token}\"]")]
+    [InlineData("[\"?a=1\",7,\"?token={0}\"]", "[\"?a=1\",7,\"?token={token}\"]")]
+    [InlineData("{\"url\":\"/api/v1/entries?a=1\\u0026token={0}\\u0026b=2\"}", "{\"url\":\"/api/v1/entries?a=1\\u0026token={token}\\u0026b=2\"}")]
     [InlineData("Unknown query ?access_token={0}\nsecond line", "Unknown query ?access_token={access_token}\nsecond line")]
     public void ExceptionText_HasItsCredentialsRedacted(string format, string expected)
     {
@@ -272,6 +275,68 @@ public partial class CredentialPathRedactionTests
 
         redacted.Should().Be(expected is not null);
         result.Should().Be(expected);
+    }
+
+    /// <summary>
+    /// A query found in a text can run on into the text after it, and a serializer can escape its separators.
+    /// </summary>
+    [Theory]
+    [InlineData("?a=1\\u0026token=secret-1\\u0026b=2", "?a=1\\u0026token={token}\\u0026b=2")]
+    [InlineData("?a=1&amp;token=secret-1&amp;b=2", "?a=1&amp;token={token}&amp;b=2")]
+    [InlineData("?token=secret\\u002B1\\u0026b=2", "?token={token}\\u0026b=2")]
+    [InlineData("?a=1\",true,\"/api/v4/alert-invites/secret-1\"", "?a=1\",true,\"/api/v4/alert-invites/{token}\"")]
+    [InlineData("?a=1\",true,\"/guest/secret-1?token=secret-1\"", "?a=1\",true,\"/guest/{code}?token={token}")]
+    [InlineData("?flag\",true,\"/guest/secret-1\"", "?flag\",true,\"/guest/{code}\"")]
+    [InlineData("?flag?token=secret-1", "?flag?token={token}")]
+    [InlineData("?a=/x\",1,\"https://nightscout.example/guest/secret-1\"", "?a=/x\",1,\"https://nightscout.example/guest/{code}\"")]
+    [InlineData("?a=/guest/secret-1&b=/guest/secret-1", "?a=/guest/{code}&b=/guest/{code}")]
+    [InlineData("?next=/x\",true,\"/guest/secret-1\"", "?next=/x\",true,\"/guest/{code}\"")]
+    [InlineData("?token=secret-1?secret-2&b=2", "?token={token}&b=2")]
+    [InlineData("?a=1?b=/dashboard&c=3/4", null)]
+    [InlineData("?a=https://guest/x", null)]
+    public void A_query_is_searched_past_its_own_end(string query, string? expected)
+    {
+        _factory.Services.GetRequiredService<CredentialPathRedactor>().TryRedact("/api/v1/entries" + query, out var redacted)
+            .Should().Be(expected is not null);
+        redacted.Should().Be(expected is null ? null : "/api/v1/entries" + expected);
+    }
+
+    /// <summary>
+    /// A file path in a text reads as a page path. It stays redacted, as nothing tells it from an address
+    /// behind a host of one word.
+    /// </summary>
+    [Fact]
+    public void A_page_path_after_a_single_word_is_redacted()
+    {
+        foreach (var (sink, factory) in Sinks)
+        {
+            var guid = Guid.NewGuid().ToString("N");
+            var logger = factory.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Nocturne.Tests.WordHost");
+
+            logger.LogWarning("Word host probe: no answer from nocturne-web/clock/" + guid);
+
+            factory.Logs.Single(l => l.Message.StartsWith("Word host probe")).AllText
+                .Should().NotContain(text => text.Contains(guid), "the {0} sink is redacted", sink);
+        }
+    }
+
+    [Theory]
+    [InlineData("&")]
+    [InlineData("?")]
+    [InlineData("?a=")]
+    [InlineData("\\")]
+    [InlineData("\\u0026a=/x")]
+    [InlineData("://")]
+    [InlineData("/")]
+    public void A_long_query_costs_one_pass(string part)
+    {
+        var query = "?" + string.Concat(Enumerable.Repeat(part, 400_000 / part.Length));
+        var redactor = _factory.Services.GetRequiredService<CredentialPathRedactor>();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        redactor.TryRedact(query, out _);
+
+        watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(5));
     }
 
     /// <summary>

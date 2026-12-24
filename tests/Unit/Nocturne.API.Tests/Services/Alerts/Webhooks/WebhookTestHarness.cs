@@ -1,5 +1,6 @@
 using System.Net;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -38,7 +39,8 @@ internal static class WebhookTestHarness
         HttpMessageHandler handler,
         TimeSpan? timeout = null,
         TimeProvider? timeProvider = null,
-        OutboundDestination.AddressResolver? resolver = null)
+        OutboundDestination.AddressResolver? resolver = null,
+        ILogger<WebhookRequestSender>? logger = null)
     {
         var httpClientFactory = new Mock<IHttpClientFactory>();
         var client = new HttpClient(handler);
@@ -51,7 +53,7 @@ internal static class WebhookTestHarness
 
         return new WebhookRequestSender(
             httpClientFactory.Object,
-            NullLogger<WebhookRequestSender>.Instance,
+            logger ?? NullLogger<WebhookRequestSender>.Instance,
             timeProvider ?? TimeProvider.System,
             Options.Create(new WebhookDeliveryOptions()),
             resolver);

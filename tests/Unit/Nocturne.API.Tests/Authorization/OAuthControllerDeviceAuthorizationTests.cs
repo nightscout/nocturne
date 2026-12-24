@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.Authentication;
@@ -10,6 +11,7 @@ using Nocturne.API.Models.OAuth;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.API.Tests.Authorization;
@@ -19,7 +21,7 @@ namespace Nocturne.API.Tests.Authorization;
 public class OAuthControllerDeviceAuthorizationTests
 {
     private static async Task<OAuthDeviceAuthorizationResponse> Authorize(
-        string baseDomain, string host, string? slug, string? origin)
+        string baseDomain, string host, string? slug, string? origin, ILogger<OAuthController>? logger = null)
     {
         var clients = new Mock<IOAuthClientService>();
         clients
@@ -48,7 +50,7 @@ public class OAuthControllerDeviceAuthorizationTests
             Mock.Of<ISubjectService>(),
             Mock.Of<IJwtService>(),
             Mock.Of<IOAuthTokenRevocationCache>(),
-            NullLogger<OAuthController>.Instance
+            logger ?? NullLogger<OAuthController>.Instance
         )
         {
             ControllerContext = new ControllerContext { HttpContext = http },
@@ -72,6 +74,17 @@ public class OAuthControllerDeviceAuthorizationTests
 
         body.VerificationUri.Should().Be($"{expectedOrigin}/oauth/device");
         body.VerificationUriComplete.Should().Be($"{expectedOrigin}/oauth/device?user_code=ABCD-EFGH");
+    }
+
+    [Fact]
+    public async Task StartingADeviceSignIn_LogsTheClientAndNeitherOfItsCodes()
+    {
+        var logger = new ListLogger<OAuthController>();
+
+        await Authorize("nocturne.test", "dev.nocturne.test", "dev", null, logger);
+
+        logger.Text.Should().Contain("client");
+        logger.Text.Should().NotContain(text => text.Contains("ABCD-EFGH") || text.Contains("dc"));
     }
 
     [Fact]

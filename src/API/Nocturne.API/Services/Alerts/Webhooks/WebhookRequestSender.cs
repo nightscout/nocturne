@@ -1,6 +1,7 @@
 using System.Text;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Configuration;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.API.Services.Alerts.Webhooks;
@@ -81,8 +82,8 @@ public class WebhookRequestSender(
             if (!await OutboundDestination.IsAllowedAsync(url, _addressPolicy, attempt.Token, resolver))
             {
                 logger.LogWarning(
-                    "Refusing to send webhook to {Url}: destination is not allowed under the {Policy} policy",
-                    url,
+                    "Refusing to send webhook to {Origin}: destination is not allowed under the {Policy} policy",
+                    LoggedOrigin(url),
                     _addressPolicy
                 );
                 return false;
@@ -106,8 +107,8 @@ public class WebhookRequestSender(
             using var response = await httpClient.PostAsync(url, content, attempt.Token);
             if (response.IsSuccessStatusCode) return true;
             logger.LogWarning(
-                "Webhook delivery failed for {Url} with status {StatusCode}",
-                url,
+                "Webhook delivery failed for {Origin} with status {StatusCode}",
+                LoggedOrigin(url),
                 response.StatusCode
             );
             return false;
@@ -115,14 +116,24 @@ public class WebhookRequestSender(
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning(
-                "Webhook to {Url} timed out after {Timeout} seconds", url, AlertDeliveryClient.Timeout.TotalSeconds);
+                "Webhook to {Origin} timed out after {Timeout} seconds", LoggedOrigin(url), AlertDeliveryClient.Timeout.TotalSeconds);
             return false;
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException
                                       or NotSupportedException or UriFormatException)
         {
-            logger.LogWarning(ex, "Failed to send webhook to {Url}", url);
+            logger.LogWarning(ex, "Failed to send webhook to {Origin}", LoggedOrigin(url));
             return false;
         }
     }
+
+    /// <summary>
+    /// What a log line may name of a webhook URL: for many chat and automation services its path or
+    /// query is the only credential.
+    /// </summary>
+    private static string LoggedOrigin(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri)
+        && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+            ? ConnectorAddress.OriginOf(uri)
+            : "(not an http or https URL)";
 }
