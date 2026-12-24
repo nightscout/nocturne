@@ -48,10 +48,11 @@ namespace Nocturne.API.Services.Alerts;
 /// after it; the run then fails with the first error, and is retried after <see cref="SweepMaxBackoff"/>.
 /// An inactive tenant's row is parked for <see cref="IScheduledJob.InactiveTenantRecheck"/>.
 /// <para>
-/// The job keeps two facts per tenant in memory, <see cref="_wallClock"/> and <see cref="_lostReported"/>,
-/// and neither is a write or a notification. A restart, or a run in another replica, reads the first
-/// again from the database, the same wall-clock verdict. The second only keeps a log line to once per
-/// reading, so such a run logs once more.
+/// The job keeps three facts per tenant in memory, <see cref="_wallClock"/>, <see cref="_lostReported"/> and
+/// <see cref="_evaluatedWithoutBattery"/>, and none is a write or a notification. A restart, or a run in
+/// another replica, reads the first again from the database, the same wall-clock verdict. The second only
+/// keeps a log line to once per reading, so such a run logs once more. The third only saves evaluations, so
+/// such a run evaluates each of its rules once more.
 /// </para>
 /// </remarks>
 /// <seealso cref="AlertOrchestrator"/>
@@ -114,6 +115,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         {
             _wallClock.TryRemove(tenantId, out _);
             _lostReported.TryRemove(tenantId, out _);
+            _evaluatedWithoutBattery.TryRemove(tenantId, out _);
             return JobOutcome.Resume(null, run.StartedAt + IScheduledJob.InactiveTenantRecheck);
         }
 
@@ -1010,9 +1012,9 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         if (wallClockRules.Count == 0) return;
 
         var orchestrator = sweep.Services.GetRequiredService<IAlertOrchestrator>();
-        await orchestrator.EvaluateRulesAsync(
+        var outcome = await orchestrator.EvaluateRulesAsync(
             wallClockRules, enabled.Select(r => r.Id).ToHashSet(), context, sweep.ReadAt, runsAgain: true, ct);
-        if (withoutBattery.Count > 0)
+        if (withoutBattery.Count > 0 && outcome == AlertPassOutcome.Decided)
             _evaluatedWithoutBattery.AddOrUpdate(
                 sweep.TenantId,
                 _ => withoutBattery.Select(rule => rule.Id).ToHashSet(),

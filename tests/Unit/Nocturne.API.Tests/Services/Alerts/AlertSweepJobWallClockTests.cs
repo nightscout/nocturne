@@ -89,6 +89,25 @@ public class AlertSweepJobWallClockTests
             "hysteresis", "the bound reads the hold as not met, and the window's end closes the alert");
     }
 
+    [NativeTheory]
+    [InlineData(LostEvaluation.Failed)]
+    [InlineData(LostEvaluation.Dropped)]
+    public async Task A_lost_evaluation_of_a_silent_phone_is_made_again_so_the_hold_starts(LostEvaluation lost)
+    {
+        var fixture = new Fixture(AlertConditionType.UploaderBattery, """{"schema_version": 2, "operator": "<=", "value": 20}""")
+        {
+            UploaderBattery = (T0, 10),
+        };
+        await fixture.ReadingAt(T0);
+
+        fixture.LoseNextEvaluation = lost;
+        await fixture.SweepAt(T0.AddMinutes(31));
+        (await fixture.TrackerRepo.GetTrackerStateAsync(RuleId))!.HeldSince.Should().BeNull();
+
+        await fixture.SweepAt(T0.AddMinutes(32));
+        (await fixture.TrackerRepo.GetTrackerStateAsync(RuleId))!.HeldSince.Should().Be(T0.AddMinutes(32));
+    }
+
     /// <summary>None of these is ever held, so only the sweep's own record stops it from running them every time.</summary>
     [NativeTheory]
     [InlineData("""{"operator": "and", "conditions": [{"type": "uploader_battery", "uploader_battery": {"operator": "<=", "value": 20}}, {"type": "threshold", "threshold": {"operator": "<", "value": 70}}]}""", null, AlertRuleOnUnknown.Hold)]

@@ -714,6 +714,7 @@ public partial class SensorContextEnricherTests
         // Replay path: the tick instant must reach the prediction service so it can re-run
         // the pipeline anchored at that historical moment. EnrichAsync (live) leaves asOf
         // null; EnrichAsOfAsync passes the tick as a non-null UTC DateTimeOffset.
+        var tick = new DateTime(2026, 3, 22, 10, 0, 0, DateTimeKind.Utc);
         var enricher = BuildEnricher();
         DateTimeOffset? capturedAsOf = null;
         _predictionService.Setup(p => p.GetPredictionsAsync(
@@ -728,7 +729,6 @@ public partial class SensorContextEnricherTests
                 Predictions = new PredictionCurves { Default = new List<double> { 100 } },
             });
         var rule = MakeRule(AlertConditionType.Predicted, """{"schema_version":2,"operator":"<","value":70,"within_minutes":30}""");
-        var tick = new DateTime(2026, 3, 22, 10, 0, 0, DateTimeKind.Utc);
 
         var enriched = await enricher.EnrichAsOfAsync(
             BaseContext(), new[] { rule }, tick, CancellationToken.None);

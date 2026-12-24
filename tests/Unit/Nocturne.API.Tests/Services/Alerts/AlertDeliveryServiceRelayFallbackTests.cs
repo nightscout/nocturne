@@ -88,10 +88,7 @@ public class AlertDeliveryServiceRelayFallbackTests
         db.Subjects.Add(new SubjectEntity { Id = Owner, Name = "Owner" });
         db.TenantMembers.Add(new TenantMemberEntity
         {
-            Id = Guid.NewGuid(),
-            TenantId = Tenant,
-            SubjectId = Owner,
-            DirectPermissions = ["*"],
+            Id = Guid.NewGuid(), TenantId = Tenant, SubjectId = Owner, DirectPermissions = ["*"],
         });
         db.TenantAlertSettings.Add(new TenantAlertSettingsEntity { TenantId = Tenant, FallbackChannels = fallbackChannels });
         await db.SaveChangesAsync();
@@ -683,10 +680,7 @@ public class AlertDeliveryServiceRelayFallbackTests
             db.Subjects.Add(new SubjectEntity { Id = otherOwner, Name = "Other owner" });
             db.TenantMembers.Add(new TenantMemberEntity
             {
-                Id = Guid.NewGuid(),
-                TenantId = Tenant,
-                SubjectId = otherOwner,
-                DirectPermissions = ["*"],
+                Id = Guid.NewGuid(), TenantId = Tenant, SubjectId = otherOwner, DirectPermissions = ["*"],
             });
             await db.SaveChangesAsync();
         }
