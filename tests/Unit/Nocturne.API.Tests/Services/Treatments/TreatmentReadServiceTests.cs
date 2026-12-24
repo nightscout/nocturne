@@ -728,11 +728,15 @@ public class TreatmentReadServiceTests
     }
 
     /// <summary>A row the write inserted and then wrote again was not there before it.</summary>
-    [Fact]
-    public async Task CreateAsync_OfARowItInsertedAndThenLeftAsItWas_IsACreate()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CreateAsync_OfARowItInsertedAndThenLeftAsItWas_IsACreate(bool span)
     {
-        var note = new Treatment { Id = "t1", Mills = 1000, EventType = "Note" };
-        var row = new Note { Id = Guid.CreateVersion7() };
+        var note = new Treatment { Id = "t1", Mills = 1000, EventType = span ? "Temporary Target" : "Note" };
+        object row = span
+            ? new StateSpan { RecordId = Guid.CreateVersion7(), OriginalId = "t1", Category = StateSpanCategory.TemporaryTarget }
+            : new Note { Id = Guid.CreateVersion7() };
         var result = new DecompositionResult { CorrelationId = Guid.NewGuid() };
         result.CreatedRecords.Add(row);
         result.UnchangedRecords.Add(row);

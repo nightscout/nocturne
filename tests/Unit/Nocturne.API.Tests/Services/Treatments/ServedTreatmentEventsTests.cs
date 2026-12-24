@@ -72,6 +72,23 @@ public sealed class ServedTreatmentEventsTests : IDataEventSink<Treatment>
         uploader.Sent().Should().Equal(id);
     }
 
+    /// <summary>A delete goes out while a correction sends its create, and clients may have it first or last.</summary>
+    [Fact]
+    public async Task A_create_of_a_correction_that_a_delete_crosses_is_sent_again()
+    {
+        var dose = new Treatment { Id = Row.ToString(), RecordId = Row, Insulin = 2.35 };
+        var other = Writes();
+        _before[1] = () => other.Note([Row]);
+        _before[2] = () => other.Forget(new HashSet<string> { dose.Id! }, _recent.Next());
+
+        await new ServedTreatmentEvents(this, Writes(), _ => Task.FromResult(new ServedByRows(
+                [dose], [], new HashSet<string>(), new Dictionary<Guid, IReadOnlySet<string>>(), new HashSet<Guid>(),
+                Array.Empty<Guid>().ToLookup(id => id))))
+            .TellAsync(new ToldChanges([]) { Removed = [dose] }, [Row]);
+
+        _sent.Should().Equal("delete", "create", "delete", "create");
+    }
+
     /// <summary>The carbs join a dose clients hold, so the meal is an update, and nothing of it is on its way once it is sent.</summary>
     [Theory]
     [InlineData(false)]

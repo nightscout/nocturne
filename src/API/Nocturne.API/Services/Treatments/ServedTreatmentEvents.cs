@@ -147,10 +147,7 @@ internal sealed class ServedTreatmentEvents(
     private async Task<HashSet<string>> SendAsync(IReadOnlyList<ServedChange> changes, IReadOnlyList<Treatment> removed)
     {
         if (changes.Count + removed.Count == 0)
-        {
-            overlapping?.Sent();
             return [];
-        }
 
         var began = overlapping?.Begin() ?? 0;
         var crossed = new HashSet<string>();
