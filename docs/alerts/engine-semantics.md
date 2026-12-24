@@ -954,6 +954,11 @@ in §3 plus:
   data source, so they match. An upload through the v1 API names no data source on its readings or
   its statuses, so an xdripjs report has no source to match and is no state. Neither source gives a
   `since`. A reported ok does not replace `no_value`; a reported state that is not ok does.
+- `IobUnits` is null, not zero, when nothing stands behind the total: no device reported one, and no
+  bolus, temp basal or pump suspension reaches the last 8 hours or still acts. It is the rule of every display
+  (`IobCobReading.HasIob`). `CobGrams` is zero with no carbs on record, where a display shows no
+  value: most people log no food overnight, and unknown would hold a low rule that carbs on board
+  silence. Either is null when a therapy setting its calculation needs is not set.
 - `LatestReceivedAt` is when the host received the newest reading, the instant its glucose
   facts' age runs from (§3). The backend sends the instant it stored the reading's row: a
   re-upload under the reading's sync key, or an edit, updates that row and keeps the instant; a
