@@ -34,7 +34,13 @@ public class CopiedValuesTests
             stored,
             new Bolus
             {
-                Insulin = 5, Programmed = 6, Delivered = 5, BolusType = BolusType.Square, Duration = 30, ImmediateInsulin = 2, Unabsorbed = 1,
+                Insulin = 5,
+                Programmed = 6,
+                Delivered = 5,
+                BolusType = BolusType.Square,
+                Duration = 30,
+                ImmediateInsulin = 2,
+                Unabsorbed = 1,
             },
             b => b.Insulin, b => b.Programmed, b => b.Delivered, b => b.BolusType, b => b.Duration, b => b.ImmediateInsulin, b => b.Unabsorbed);
 
@@ -71,8 +77,18 @@ public class CopiedValuesTests
         Takes(new BolusCalculation { CarbInput = 10 },
             new BolusCalculation
             {
-                CarbInput = 20, BloodGlucoseInput = 120, InsulinOnBoard = 1, InsulinRecommendation = 2, InsulinRecommendationForCorrection = 3,
-                InsulinRecommendationForCarbs = 4, CarbRatio = 5, InsulinProgrammed = 6, EnteredInsulin = 7, SplitNow = 8, SplitExt = 9, PreBolus = 10,
+                CarbInput = 20,
+                BloodGlucoseInput = 120,
+                InsulinOnBoard = 1,
+                InsulinRecommendation = 2,
+                InsulinRecommendationForCorrection = 3,
+                InsulinRecommendationForCarbs = 4,
+                CarbRatio = 5,
+                InsulinProgrammed = 6,
+                EnteredInsulin = 7,
+                SplitNow = 8,
+                SplitExt = 9,
+                PreBolus = 10,
             },
             c => c.CarbInput, c => c.BloodGlucoseInput, c => c.InsulinOnBoard, c => c.InsulinRecommendation,
             c => c.InsulinRecommendationForCorrection, c => c.InsulinRecommendationForCarbs, c => c.CarbRatio, c => c.InsulinProgrammed,

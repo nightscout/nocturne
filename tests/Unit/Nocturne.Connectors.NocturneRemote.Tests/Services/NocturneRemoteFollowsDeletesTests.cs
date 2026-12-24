@@ -291,7 +291,9 @@ public class NocturneRemoteFollowsDeletesTests
 
         await mirror.SyncAsync(SyncDataType.Boluses, new SyncRequest
         {
-            DataTypes = [SyncDataType.Boluses], From = Now.AddDays(-100), To = Now.AddDays(-90),
+            DataTypes = [SyncDataType.Boluses],
+            From = Now.AddDays(-100),
+            To = Now.AddDays(-90),
         });
 
         mirror.Deleted.Should().BeEmpty();
@@ -816,7 +818,9 @@ public class NocturneRemoteFollowsDeletesTests
 
         await mirror.SyncAsync(SyncDataType.Boluses, new SyncRequest
         {
-            DataTypes = [SyncDataType.Boluses], From = Now.AddDays(-100), To = Now.AddDays(-90),
+            DataTypes = [SyncDataType.Boluses],
+            From = Now.AddDays(-100),
+            To = Now.AddDays(-90),
         });
 
         mirror.Deleted.Should().Equal(inside);
@@ -1084,7 +1088,7 @@ public class NocturneRemoteFollowsDeletesTests
         {
             var uri = request.RequestUri!;
             if (uri.AbsolutePath != endpoint && uri.AbsolutePath.StartsWith(endpoint + "/", StringComparison.Ordinal))
-                {
+            {
                 var id = uri.AbsolutePath[(endpoint.Length + 1)..];
                 return Task.FromResult(new HttpResponseMessage(Lookup(id))
                 {
