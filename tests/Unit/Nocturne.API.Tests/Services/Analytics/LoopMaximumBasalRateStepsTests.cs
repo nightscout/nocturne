@@ -46,6 +46,17 @@ public class LoopMaximumBasalRateStepsTests
     }
 
     [Fact]
+    public void AProfilesMaximumEndsWhenTheProfileDoes()
+    {
+        var steps = LoopMaximumBasalRate.Steps(
+            [new ProfileSpan("Default", 0, Day, null), new ProfileSpan("Other", Day, 2 * Day, null)],
+            new Dictionary<string, TherapySettings[]> { ["Default"] = [Version(0, 3)], ["Other"] = [Version(0, null)] },
+            2 * Day).Steps;
+
+        steps.Should().Equal(new Step<double>(0, Day, 3));
+    }
+
+    [Fact]
     public void NoVersionsIsNoSteps()
     {
         Steps(0, 10 * Day).Should().BeEmpty();

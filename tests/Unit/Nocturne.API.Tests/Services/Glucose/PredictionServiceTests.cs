@@ -444,6 +444,7 @@ public class PredictionServiceTests
     [InlineData(300, 40, 345)]
     [InlineData(360, 40, 405)]
     [InlineData(361, 40, 46)]
+    [InlineData(300, 1, 345)]
     [InlineData(300, 0.5, 45)]
     public async Task TheReadings_GoBackToBeforeTheOldestCarbsThatCount(int? carbsMinutesAgo, double grams, int minutes)
     {
