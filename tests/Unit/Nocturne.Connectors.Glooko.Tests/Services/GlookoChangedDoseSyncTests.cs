@@ -6,6 +6,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Services;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Logging;
@@ -89,6 +90,26 @@ public class GlookoChangedDoseSyncTests
         await SyncAsync(useV3Api, 6, edit: body => body.Replace(series, series + "null,"));
 
         StoredDoses.Should().BeEquivalentTo(new[] { 1.5, 6 });
+    }
+
+    /// <summary>A copy of the bolus that came back through Nightscout holds its legacy id under another sync key.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_dose_that_another_source_holds_under_its_legacy_id_is_not_stored_beside_it(bool useV3Api)
+    {
+        await SyncAsync(useV3Api, 6);
+        foreach (var record in _store.Stored.Values.Where(record => record is Bolus or CarbIntake).Cast<ISyncIdentified>())
+        {
+            ((IV4Record)record).DataSource = DataSources.NightscoutConnector;
+            record.SyncIdentifier = $"echo-{record.SyncIdentifier}";
+        }
+        var carbs = StoredCarbs;
+
+        await SyncAsync(useV3Api, 6);
+
+        StoredDoses.Should().Equal(6);
+        StoredCarbs.Should().Be(carbs);
     }
 
     /// <summary>Null is a delivered amount that Glooko does not send, and 0 is a dose of nothing. Neither is stored as a dose.</summary>

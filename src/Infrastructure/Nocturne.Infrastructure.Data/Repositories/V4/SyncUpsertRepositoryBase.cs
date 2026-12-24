@@ -340,13 +340,18 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     /// event than before, so its duplicate group is judged again once the write has committed. The stored
     /// correlation id stays, so the two halves of a meal, which are written apart, are never announced as two treatments.
     /// </remarks>
-    public async Task<IReadOnlyList<Guid>> ReplaceChangedAsync(
-        string dataSource, IReadOnlyList<ChangedRecord<TModel>> changes, WriteOrigin origin, CancellationToken ct = default)
+    public Task<IReadOnlyList<Guid>> ReplaceChangedAsync(
+        string dataSource, IReadOnlyList<ChangedRecord<TModel>> changes, WriteOrigin origin, CancellationToken ct = default) =>
+        AgainAfterAnEditAsync(() => ReplaceStoredAsync(dataSource, changes, origin, ct));
+
+    private async Task<IReadOnlyList<Guid>> ReplaceStoredAsync(
+        string dataSource, IReadOnlyList<ChangedRecord<TModel>> changes, WriteOrigin origin, CancellationToken ct)
     {
         if (changes.Count == 0)
             return [];
 
         using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
+        using var untold = UntoldGroups.Watch(origin);
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var split = await ctx.ExecuteInTransactionJudgedByCommitAsync(
             async token =>
@@ -356,7 +361,7 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
                 {
                     var before = ToDomain(row);
                     WriteSyncUpsert(row, record, hidden: false);
-                    row.CorrelationId = before.CorrelationId ?? row.CorrelationId;
+                    KeepCorrelationId(row, before.CorrelationId);
                     attempt.Classify(ctx, row, before);
                 }
 

@@ -1023,10 +1023,10 @@ public class GlookoConnectorService
         var ids = answer.Doses.SelectMany(dose => new[] { dose.Ids.Bolus, dose.Ids.Carbs }).ToHashSet(StringComparer.Ordinal);
         try
         {
-            GlookoChangedDoses.DropTakenLegacyIds(boluses, await publisher.Treatments.GetStoredBolusesAsync(
-                ConnectorSource, LegacyIdsOf(boluses), cancellationToken) ?? []);
-            GlookoChangedDoses.DropTakenLegacyIds(carbs, await publisher.Treatments.GetStoredCarbIntakesAsync(
-                ConnectorSource, LegacyIdsOf(carbs), cancellationToken) ?? []);
+            GlookoChangedDoses.DropTakenLegacyIds(boluses, OfThisSource(
+                await publisher.Treatments.GetStoredBolusesAsync(ConnectorSource, LegacyIdsOf(boluses), cancellationToken)));
+            GlookoChangedDoses.DropTakenLegacyIds(carbs, OfThisSource(
+                await publisher.Treatments.GetStoredCarbIntakesAsync(LegacyIdsOf(carbs), cancellationToken)));
             if (window is not { } read || answer.Unreadable)
                 return true;
 
@@ -1067,6 +1067,10 @@ public class GlookoConnectorService
 
         static List<string> LegacyIdsOf(IEnumerable<IV4Record> records) =>
             [.. records.Select(record => record.LegacyId).OfType<string>().Distinct(StringComparer.Ordinal)];
+
+        // A row another source holds under the id is a copy of this very record, which must not be stored beside it.
+        List<T> OfThisSource<T>(IReadOnlyDictionary<string, T>? stored) where T : IV4Record =>
+            [.. (stored?.Values ?? []).Where(row => row.DataSource == ConnectorSource)];
     }
 
     /// <summary>

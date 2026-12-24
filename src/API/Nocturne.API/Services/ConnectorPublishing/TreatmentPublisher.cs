@@ -136,16 +136,6 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         => _repositories.CarbIntakes.GetLiveFromSourceAsync(source, from, to, cancellationToken);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<Bolus>> GetStoredBolusesAsync(
-        string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
-        => [.. (await StoredRedate.ReadAsync(_repositories.Boluses, legacyIds, source, cancellationToken)).Values];
-
-    /// <inheritdoc />
-    public async Task<IReadOnlyList<CarbIntake>> GetStoredCarbIntakesAsync(
-        string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
-        => [.. (await StoredRedate.ReadAsync(_repositories.CarbIntakes, legacyIds, source, cancellationToken)).Values];
-
-    /// <inheritdoc />
     public Task<int> ReplaceChangedBolusesAsync(
         IReadOnlyList<ChangedRecord<Bolus>> changes, string source, WriteOrigin origin,
         CancellationToken cancellationToken = default)

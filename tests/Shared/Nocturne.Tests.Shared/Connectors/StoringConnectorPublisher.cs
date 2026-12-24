@@ -215,13 +215,23 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
                 else if (_stored.TryAdd((typeof(T).Name, key), record!))
                     added++;
                 else if (replaceHeld || record is Bolus { SyncIdentifier.Length: > 0 } or CarbIntake { SyncIdentifier.Length: > 0 })
-                    _stored[(typeof(T).Name, key)] = record!;
+                    _stored[(typeof(T).Name, key)] = KeepingLegacyId(record!, _stored[(typeof(T).Name, key)]);
                 else if (record is IV4Record { CorrelationId: { } group } && _stored[(typeof(T).Name, key)] is IV4Record held)
                     held.CorrelationId = group;
             }
         }
 
         return added;
+    }
+
+    /// <summary><paramref name="record"/> as an upsert on the sync key leaves it: the stored row keeps its legacy id.</summary>
+    private static object KeepingLegacyId(object record, object held)
+    {
+        if (record is not (Bolus or CarbIntake) || held is not IV4Record { LegacyId: { } legacyId } || ((IV4Record)record).LegacyId == legacyId)
+            return record;
+        var written = (IV4Record)Copy.Invoke(record, null)!;
+        written.LegacyId = legacyId;
+        return written;
     }
 
     private Task<int?> KeepCounting<T>(IEnumerable<T> records) => Task.FromResult<int?>(Add(records));
@@ -322,8 +332,6 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
 
     public Task<IReadOnlyList<Bolus>> GetStoredBolusesAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) => StoredBetween<Bolus>(from, to);
     public Task<IReadOnlyList<CarbIntake>> GetStoredCarbIntakesAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) => StoredBetween<CarbIntake>(from, to);
-    public Task<IReadOnlyList<Bolus>> GetStoredBolusesAsync(string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default) => StoredUnder<Bolus>(legacyIds);
-    public Task<IReadOnlyList<CarbIntake>> GetStoredCarbIntakesAsync(string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default) => StoredUnder<CarbIntake>(legacyIds);
     public Task<int> ReplaceChangedBolusesAsync(IReadOnlyList<ChangedRecord<Bolus>> changes, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => FailBolusReplacements ? Down<int>() : Replace(changes, bolus => bolus.Insulin);
     public Task<int> ReplaceChangedCarbIntakesAsync(IReadOnlyList<ChangedRecord<CarbIntake>> changes, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Replace(changes, intake => intake.Carbs);
 
@@ -333,14 +341,6 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
             return Down<IReadOnlyList<T>>();
         return Task.FromResult<IReadOnlyList<T>>(
             [.. Stored.Values.OfType<T>().Where(record => record.Timestamp >= from && record.Timestamp <= to)]);
-    }
-
-    private Task<IReadOnlyList<T>> StoredUnder<T>(IReadOnlyCollection<string> legacyIds) where T : IV4Record
-    {
-        if (FailReplacements)
-            return Down<IReadOnlyList<T>>();
-        return Task.FromResult<IReadOnlyList<T>>(
-            [.. Stored.Values.OfType<T>().Where(record => record.LegacyId is { } id && legacyIds.Contains(id))]);
     }
 
     /// <summary>
@@ -393,12 +393,13 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     private static Task<T> Down<T>() =>
         Task.FromException<T>(new ConnectorStoreUnavailableException("The store is down.", new TimeoutException()));
 
-    private Task<IReadOnlyDictionary<string, T>> Held<T>(IReadOnlyCollection<string> legacyIds) where T : class
-    {
-        lock (_gate)
-            return Task.FromResult<IReadOnlyDictionary<string, T>>(
-                legacyIds.Where(id => _stored.ContainsKey((typeof(T).Name, id))).ToDictionary(id => id, id => (T)_stored[(typeof(T).Name, id)]));
-    }
+    /// <summary>The stored records by legacy id, which is not always the key one is held under (<see cref="Replace{T}"/>).</summary>
+    private Task<IReadOnlyDictionary<string, T>> Held<T>(IReadOnlyCollection<string> legacyIds) where T : class, IV4Record =>
+        FailReplacements
+            ? Down<IReadOnlyDictionary<string, T>>()
+            : Task.FromResult<IReadOnlyDictionary<string, T>>(
+                Stored.Values.OfType<T>().Where(record => record.LegacyId is { } id && legacyIds.Contains(id)).ToDictionary(record => record.LegacyId!));
+
     public Task<int?> PublishRecentTreatmentsAsync(IEnumerable<Treatment> treatments, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => KeepCounting(treatments);
     public Task<int> DeleteTreatmentsAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Remove(key => key.Type != nameof(SensorGlucose) && legacyIds.Contains(key.Key));
 

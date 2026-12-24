@@ -104,25 +104,28 @@ public sealed class ReplaceChangedRecordsTests : IDisposable
             .Should().Be((stored.Id, OldKey, NewKey, 1.5, (Guid?)correlationId));
     }
 
+    /// <summary>The new record names no group when the dose is 0 or unknown now, and the meal stays one treatment.</summary>
     [Fact]
-    public async Task The_carbs_of_a_bolus_take_the_new_key_too()
+    public async Task The_carbs_of_a_bolus_take_the_new_key_too_and_stay_in_its_group()
     {
-        CarbIntake Carbs(string key) => new()
+        var correlationId = Guid.CreateVersion7();
+        CarbIntake Carbs(string key, Guid? group = null) => new()
         {
             Timestamp = Noon,
             Carbs = 30,
             DataSource = Source,
             LegacyId = key,
             SyncIdentifier = key,
+            CorrelationId = group,
         };
-        await _carbs.BulkCreateAsync([Carbs(OldKey)], WriteOrigin.Backfill);
+        await _carbs.BulkCreateAsync([Carbs(OldKey, correlationId)], WriteOrigin.Backfill);
 
         await _carbs.ReplaceChangedAsync(
             Source, [new ChangedRecord<CarbIntake>([OldKey], 30, Carbs(NewKey))], WriteOrigin.Backfill);
         await _carbs.BulkCreateAsync([Carbs(NewKey)], WriteOrigin.Backfill);
 
         var row = (await _context.CarbIntakes.AsNoTracking().ToListAsync()).Should().ContainSingle().Subject;
-        (row.LegacyId, row.SyncIdentifier).Should().Be((OldKey, NewKey));
+        (row.LegacyId, row.SyncIdentifier, row.CorrelationId).Should().Be((OldKey, NewKey, (Guid?)correlationId));
     }
 
     [Fact]

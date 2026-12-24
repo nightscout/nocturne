@@ -1777,22 +1777,6 @@ public class TreatmentPublisherTests
             .ReturnsAsync(changed);
 
     [Fact]
-    public async Task GetStoredBolusesAsync_ByLegacyId_LeavesOutTheRowsOfOtherSources()
-    {
-        _mockBolusRepository
-            .Setup(r => r.GetByLegacyIdsAsync(It.Is<IEnumerable<string>>(ids => ids.Contains("a")), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(
-            [
-                new Bolus { LegacyId = "a", DataSource = "glooko-connector" },
-                new Bolus { LegacyId = "b", DataSource = "tidepool-connector" },
-            ]);
-
-        var stored = await _publisher.GetStoredBolusesAsync("glooko-connector", ["a", "b"]);
-
-        stored.Should().ContainSingle().Which.LegacyId.Should().Be("a");
-    }
-
-    [Fact]
     public async Task ReplaceChangedBolusesAsync_AnnouncesTheRowsItChangedForWriteBack()
     {
         var changed = Guid.CreateVersion7();
