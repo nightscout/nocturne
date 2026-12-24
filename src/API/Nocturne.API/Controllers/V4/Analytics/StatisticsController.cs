@@ -688,7 +688,7 @@ public class StatisticsController : ControllerBase
         // inclusive lower bound on Timestamp is reproduced by the slices below.
         var widestStart = now.AddDays(-periods.Max());
         var glucoseTask = RangeAnalyticsReader.ReadGlucoseAsync(_sensorGlucoseRepository, widestStart, now, cancellationToken);
-        var carbTask    = _carbIntakeRepository.GetAsync(from: (DateTime?)widestStart, to: (DateTime?)now, device: null, source: null, limit: int.MaxValue, descending: false, ct: cancellationToken);
+        var carbTask = _carbIntakeRepository.GetAsync(from: (DateTime?)widestStart, to: (DateTime?)now, device: null, source: null, limit: int.MaxValue, descending: false, ct: cancellationToken);
         var sessionTask = _deviceEventRepository.GetAllCopiesAsync(widestStart, now, SensorSessionInference.SessionEventTypes, cancellationToken);
         var insulin = await _insulinDelivery.ReadRecordsAsync(widestStart, now, cancellationToken, glucoseTask, carbTask, sessionTask);
         var schedule = _insulinDelivery.ScheduleOver(widestStart, now);
@@ -704,10 +704,10 @@ public class StatisticsController : ControllerBase
             var startDate = now.AddDays(-days);
             var endDate = now;
 
-            var filteredBoluses  = insulin.ManualBoluses.Where(b => b.Timestamp >= startDate).ToList();
+            var filteredBoluses = insulin.ManualBoluses.Where(b => b.Timestamp >= startDate).ToList();
             var algorithmBoluses = insulin.AlgorithmBoluses.Where(b => b.Timestamp >= startDate).ToList();
-            var filteredEntries  = allGlucose.Where(g => g.Timestamp >= startDate).ToList();
-            var filteredCarbs    = allCarbs.Where(c => c.Timestamp >= startDate).ToList();
+            var filteredEntries = allGlucose.Where(g => g.Timestamp >= startDate).ToList();
+            var filteredCarbs = allCarbs.Where(c => c.Timestamp >= startDate).ToList();
 
             var basal = await _insulinDelivery.DeliverAsync(
                 insulin.Basal,
@@ -874,6 +874,7 @@ public class StatisticsController : ControllerBase
             carbs
         );
         result.IsBasalEstimated = basal.IsEstimated;
+        result.BasalScheduleMissingHours = basal.ScheduleMissingHours;
         // A clamped caller is served part of yesterday, and nothing in the records says so.
         if (!HttpContext.IsCallerHistoryClamped())
             CompleteDayDose.AddTo(result, insulin, basal, startDt, _timeProvider.GetUtcNow(), tz);
@@ -1072,6 +1073,7 @@ public class StatisticsController : ControllerBase
             profileSegments
         );
         result.IsBasalEstimated = basal.IsEstimated;
+        result.BasalScheduleMissingHours = basal.ScheduleMissingHours;
         return Ok(result);
     }
 

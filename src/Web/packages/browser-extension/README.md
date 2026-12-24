@@ -79,5 +79,5 @@ Firefox structured-clones what an extension API is given, so a Svelte `$state` p
 | `store/`             | The store listings, the pictures and the publishing procedure (`PUBLISHING.md`).                                                                          |
 
 The popup renders the app's own `NotificationItem`, and the extension runs a notification's
-actions through the app's `notificationDestination`, so both hosts send an action to the same
-page or server call.
+actions through the app's `notificationActionPlan`. The server says on each action what it opens, so
+both hosts send an action to the same page or server call.

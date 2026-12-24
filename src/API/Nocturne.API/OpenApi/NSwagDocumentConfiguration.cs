@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
 using NJsonSchema.Generation.TypeMappers;
+using Nocturne.Core.Models;
 using NSwag.Generation.AspNetCore;
 using OpenApi.Remote.Processors;
 
@@ -31,6 +32,10 @@ public static class NSwagDocumentConfiguration
         // .NET members instead, it becomes a model of { isDisposable, rootElement } that generated
         // clients send in place of the caller's object, so a connector's settings arrive empty.
         settings.SchemaSettings.TypeMappers.Add(new PrimitiveTypeMapper(typeof(JsonDocument), _ => { }));
+
+        // Its converter reads a string or an object of strings. NSwag types a schema with that choice as
+        // the string alone, or as an empty class, so it is left open and the property says what it takes.
+        settings.SchemaSettings.TypeMappers.Add(new PrimitiveTypeMapper(typeof(LocalizedText), _ => { }));
 
         settings.OperationProcessors.Add(new RemoteFunctionOperationProcessor());
         settings.OperationProcessors.Add(new ConsumesContentTypeOperationProcessor());

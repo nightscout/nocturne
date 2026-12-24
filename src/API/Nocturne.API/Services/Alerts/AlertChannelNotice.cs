@@ -151,7 +151,7 @@ internal sealed class AlertChannelNotice(
             || (adder is null && channel.AddedBySubjectId is not null);
         var metadata = new Dictionary<string, object>
         {
-            ["alertRuleId"] = channel.AlertRuleId.ToString(),
+            [NotificationDestinations.AlertRuleIdKey] = channel.AlertRuleId.ToString(),
             ["channelId"] = channel.Id.ToString(),
             ["channelType"] = EnumWireNames<ChannelType>.Of(channel.ChannelType),
             ["state"] = EnumWireNames<AlertChannelState>.Of(verdict.State),

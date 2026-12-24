@@ -126,8 +126,8 @@ public partial class SessionIssueAllowlistTests
 
     private const string SessionIssue = "the row of the session IssueSessionAsync issues";
     private const string Rotation =
-        "rotation: the successor of a live, unexpired row of the same session, for an active subject, written in "
-        + "the transaction that revokes the row it replaces; it continues a session and starts none";
+        "rotation: the successor of an unexpired row of the same session that is live or whose replacement was never used, for an active subject, written in "
+        + "the transaction that revokes the rows it replaces; it continues a session and starts none";
 
     private static readonly EntityWrites RefreshRows = new(typeof(RefreshTokenEntity));
 
@@ -135,7 +135,7 @@ public partial class SessionIssueAllowlistTests
     [
         nameof(IRefreshTokenService.CreateRefreshTokenAsync),
         nameof(IRefreshTokenService.RotateRefreshTokenAsync),
-        nameof(IFirstPartyTokenRepository.TryRotateAsync),
+        nameof(IFirstPartyTokenRepository.RedeemSessionTokenAsync),
         nameof(IFirstPartyTokenRepository.CreateAsync),
     ];
 
@@ -155,7 +155,7 @@ public partial class SessionIssueAllowlistTests
             [Api + "Services/Auth/SessionService.cs: SessionService.RotateSessionAsync"] = Rotation,
             [Api + "Services/Auth/RefreshTokenService.cs: RefreshTokenService.RotateRefreshTokenAsync"] = Rotation,
             [Repositories + "EfFirstPartyTokenRepository.cs: EfFirstPartyTokenRepository.AddAsync"] =
-                "the one place a row is added, for CreateAsync and TryRotateAsync",
+                "the one place a row is added, for CreateAsync and RedeemSessionTokenAsync",
             [Repositories + "EfFirstPartyTokenRepository.cs: EfFirstPartyTokenRepository.ToRecord"] =
                 "reads only: the record of a stored row, for the store's readers",
         },
@@ -344,7 +344,7 @@ public partial class SessionIssueAllowlistTests
 
     [Theory]
     [InlineData("class C { object M(IRefreshTokenService r) => r.CreateRefreshTokenAsync(default); }", "C.M")]
-    [InlineData("class C { object M(IFirstPartyTokenRepository r) => r.TryRotateAsync(default, null!); }", "C.M")]
+    [InlineData("class C { object M(IFirstPartyTokenRepository r) => r.RedeemSessionTokenAsync(default, null!); }", "C.M")]
     [InlineData("class C { object M() => " + Record + "; }", "C.M")]
     [InlineData("class C { object M() => new Nocturne.Infrastructure.Data.Entities.RefreshTokenEntity { Id = default }; }", "C.M")]
     [InlineData("class C { RefreshTokenEntity M() => new(); }", "C.M")]

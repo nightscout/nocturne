@@ -55,6 +55,13 @@ internal static class ChartDataReadScopeGuard
         Scope.FoodRead,
     ];
 
+    /// <summary>
+    /// A series with no known rate is served because something shows a pump, which may be a status alone, so it needs
+    /// the devices scope too.
+    /// </summary>
+    public static List<BasalPoint> NarrowBasalSeries(List<BasalPoint> series, IReadOnlySet<string> grantedScopes) =>
+        AnalyticsReadScopes.Allows(grantedScopes, Scope.DevicesRead) || series.Any(p => p.Rate is not null) ? series : [];
+
     public static DashboardChartData Redact(
         DashboardChartData data,
         IReadOnlySet<string> grantedScopes)
@@ -97,6 +104,8 @@ internal static class ChartDataReadScopeGuard
             data.SystemEventMarkers = [];
             data.PumpModeSpans = [];
         }
+
+        data.BasalSeries = NarrowBasalSeries(data.BasalSeries, grantedScopes);
 
         // Read off both the basal delivery spans and the pump status, so it needs both scopes.
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead)
@@ -759,7 +768,8 @@ internal static class AidSystemMetricsReadScopeGuard
 /// by any override, the target range overlays temporary targets), so they need treatments too.
 /// The masks follow the categories of the spans they are drawn from, as
 /// <see cref="ChartDataReadScopeGuard"/> serves them: overrides, temporary targets, exercise and
-/// illness are treatments, pump mode and the registered pumps are devices.
+/// illness are treatments, pump mode and the registered pumps are devices. A loop suspension is masked with the pump
+/// modes and is a treatment, so its part of that mask needs both (<see cref="ReadsLoopSuspensions"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -783,6 +793,10 @@ internal static class AidSystemMetricsReadScopeGuard
 internal static partial class LoopAnalysisReadScopeGuard
 {
     public const string AdmissionScope = Scope.ReportsRead;
+
+    /// <inheritdoc cref="LoopAnalysisFilter.ReadLoopSuspensions"/>
+    public static bool ReadsLoopSuspensions(IReadOnlySet<string> grantedScopes) =>
+        AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead);
 
     /// <summary>
     /// Drops from <paramref name="masks"/> every part the caller could not otherwise see: a profile

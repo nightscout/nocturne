@@ -2,11 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   accessToken,
   needsRefresh,
+  NotLinkedError,
   readLink,
   REFRESH_TIMEOUT_MS,
   originPattern,
   sameConnection,
   serverOrigin,
+  unlink,
   type Link,
 } from "./session";
 
@@ -68,6 +70,8 @@ describe("accessToken", () => {
   /** Every deadline asked for, in order; aborting one is the time passing. */
   let deadlines: AbortController[];
   let presented: (string | null)[];
+  let signedOut: (string | null)[];
+  let stored: Record<string, unknown>;
 
   const pass = (deadline: AbortController) =>
     deadline.abort(new DOMException("signal timed out", "TimeoutError"));
@@ -78,8 +82,13 @@ describe("accessToken", () => {
     );
 
   function site(answer: (attempt: number, init?: RequestInit) => Promise<Response>) {
-    vi.stubGlobal("fetch", (_url: RequestInfo, init?: RequestInit) => {
-      presented.push(new URLSearchParams(String(init?.body)).get("refresh_token"));
+    vi.stubGlobal("fetch", async (url: RequestInfo, init?: RequestInit) => {
+      const sent = new URLSearchParams(String(init?.body));
+      if (String(url).endsWith("/revoke")) {
+        signedOut.push(sent.get("token"));
+        return new Response(null, { status: 200 });
+      }
+      presented.push(sent.get("refresh_token"));
       return answer(presented.length, init);
     });
   }
@@ -90,18 +99,20 @@ describe("accessToken", () => {
   beforeEach(() => {
     deadlines = [];
     presented = [];
+    signedOut = [];
     vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
       expect(ms).toBe(REFRESH_TIMEOUT_MS);
       const deadline = new AbortController();
       deadlines.push(deadline);
       return deadline.signal;
     });
-    const stored: Record<string, unknown> = { link: { ...link, expiresAt: 0 } };
+    stored = { link: { ...link, expiresAt: 0 } };
     vi.stubGlobal("chrome", {
       storage: {
         local: {
           get: async () => ({ ...stored }),
           set: async (values: Record<string, unknown>) => void Object.assign(stored, values),
+          remove: async (key: string) => void delete stored[key],
         },
       },
     });
@@ -159,5 +170,89 @@ describe("accessToken", () => {
       Array(2).fill({ server: link.server, token: "new-access" })
     );
     expect(presented).toHaveLength(1);
+  });
+
+  it("stays disconnected when a refresh ends after the disconnect, and signs out the token it brought", async () => {
+    let answer = () => {};
+    site(() => new Promise((resolve) => (answer = () => void newPair().then(resolve))));
+
+    const refresh = accessToken();
+    await vi.waitFor(() => expect(presented).toHaveLength(1));
+    await unlink();
+    expect(signedOut).toEqual(["refresh"]);
+    answer();
+
+    await expect(refresh).rejects.toBeInstanceOf(NotLinkedError);
+    expect(await readLink()).toBeNull();
+    expect(signedOut).toEqual(["refresh", "new-refresh"]);
+  });
+
+  it("signs out the new token when the disconnect comes while the refresh stores it", async () => {
+    let answer = () => {};
+    site(() => new Promise((resolve) => (answer = () => void newPair().then(resolve))));
+    const refresh = accessToken();
+    await vi.waitFor(() => expect(presented).toHaveLength(1));
+
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const read = vi.spyOn(chrome.storage.local, "get").mockImplementationOnce(async () => {
+      const before = { ...stored };
+      await held;
+      return before;
+    });
+    answer();
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    const disconnect = unlink();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    release();
+    await Promise.all([refresh, disconnect]);
+
+    expect(await readLink()).toBeNull();
+    expect(signedOut).toEqual(["new-refresh"]);
+  });
+
+  it("stays disconnected when the disconnect makes the site refuse the refresh", async () => {
+    let answer = () => {};
+    site(
+      () =>
+        new Promise(
+          (resolve) =>
+            (answer = () => resolve(Response.json({ error: "invalid_grant" }, { status: 400 })))
+        )
+    );
+
+    const refresh = accessToken();
+    await vi.waitFor(() => expect(presented).toHaveLength(1));
+    await unlink();
+    answer();
+
+    await expect(refresh).rejects.toBeInstanceOf(NotLinkedError);
+    expect(await readLink()).toBeNull();
+  });
+
+  it("keeps a new connection made while a refresh of the old one runs", async () => {
+    let answer = () => {};
+    site(() => new Promise((resolve) => (answer = () => void newPair().then(resolve))));
+
+    const refresh = accessToken();
+    await vi.waitFor(() => expect(presented).toHaveLength(1));
+    const again: Link = { ...link, accessToken: "again", refreshToken: "again", linkedAt: 900 };
+    stored.link = again;
+    answer();
+
+    await expect(refresh).rejects.toBeInstanceOf(NotLinkedError);
+    expect(await readLink()).toEqual(again);
+    expect(signedOut).toEqual(["new-refresh"]);
+  });
+
+  it("forgets the link when the site does not answer the sign-out", async () => {
+    vi.stubGlobal("fetch", (_url: RequestInfo, init?: RequestInit) => hang(init));
+
+    const disconnect = unlink();
+    await vi.waitFor(() => expect(deadlines).toHaveLength(1));
+    expect(await readLink()).toBeNull();
+    pass(deadlines[0]);
+
+    await expect(disconnect).resolves.toBeUndefined();
   });
 });
