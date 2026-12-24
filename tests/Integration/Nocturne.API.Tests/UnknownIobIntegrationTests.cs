@@ -101,7 +101,8 @@ public class UnknownIobIntegrationTests : ApiIntegrationTestBase
 
     [Fact]
     public async Task V1Iob_WithNothingOnBoard_WritesAZeroIob_SoItReadsApartFromAnUnknownOne()
-    {        foreach (var url in new[] { "/api/v1/iob", "/api/v1/iob/treatments" })
+    {
+        foreach (var url in new[] { "/api/v1/iob", "/api/v1/iob/treatments" })
         {
             var body = (await GetAsync(url)).AsObject();
             body["iob"]!.GetValue<double>().Should().Be(0, $"{url} knows there is no insulin on board");
