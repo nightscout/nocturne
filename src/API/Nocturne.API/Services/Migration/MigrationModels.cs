@@ -149,6 +149,9 @@ public record MigrationJobInfo
     /// a run in any other state.
     /// </summary>
     public bool HasUnimportedCollections { get; init; }
+
+    /// <summary>How many documents the run could not import, over all its collections.</summary>
+    public long DocumentsFailed { get; init; }
 }
 
 
@@ -284,8 +287,8 @@ public record CollectionProgress
     public bool IsComplete { get; init; }
 
     /// <summary>
-    /// Why this collection stopped short, or <see langword="null"/> when it finished. A collection
-    /// can end complete and failed at the same time: <see cref="IsComplete"/> only means nothing
+    /// Why this collection stopped short or lost documents that a new import can store, or
+    /// <see langword="null"/> when it did neither. A collection can end complete and failed at the same time: <see cref="IsComplete"/> only means nothing
     /// more will be attempted for it. The text of the failure is in the server log, not here.
     /// </summary>
     public MigrationFailureCause? FailureCause { get; init; }
@@ -358,7 +361,7 @@ public enum MigrationFailureCause
     /// </summary>
     StarterRemoved,
 
-    /// <summary>A run stored a failure before it kept a cause.</summary>
+    /// <summary>A run stored a failure, or lost a page of documents, before it kept a cause.</summary>
     Unknown,
 }
 

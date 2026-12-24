@@ -726,6 +726,53 @@ public class MigrationFailureReportingTests
         Served(status).Should().NotContain("hunter2").And.NotContain("admin API secret");
     }
 
+    /// <summary>
+    /// A run from before a lost page had a cause says so once as many documents failed as a page holds. A run since
+    /// says it itself, so its failed documents were refused and are not to be imported again.
+    /// </summary>
+    [Theory]
+    [InlineData(999, "", false)]
+    [InlineData(1000, "", true)]
+    [InlineData(10000, "", true)]
+    [InlineData(10000, ",\"givesStoreFailures\":true", false)]
+    public void An_earlier_run_that_lost_a_page_asks_for_a_new_import(int failed, string marker, bool asks)
+    {
+        var run = new MigrationRunEntity
+        {
+            State = nameof(MigrationJobState.Completed),
+            CollectionOutcomes = $$"""
+                [{"collectionName":"entries","isComplete":true,"documentsMigrated":25,"documentsFailed":{{failed}},"failureCause":null{{marker}}},
+                 {"collectionName":"treatments","isComplete":true,"documentsFailed":2,"failureCause":null}]
+                """,
+        };
+
+        var info = MigrationJob.InfoFromRecord(run);
+        var status = MigrationJob.StatusFromRecord(run, DateTime.UtcNow);
+
+        info.DocumentsFailed.Should().Be(failed + 2);
+        (info.HasFailures, info.HasUnimportedCollections).Should().Be((asks, asks));
+        (status.HasFailures, status.HasUnimportedCollections).Should().Be((asks, asks));
+        status.CollectionProgress["entries"].FailureCause.Should().Be(asks ? MigrationFailureCause.Unknown : null);
+        status.CollectionProgress["treatments"].FailureCause.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_run_whose_documents_were_all_refused_does_not_ask_for_a_new_import()
+    {
+        var handler = new RoutedNightscout(path => path == "/api/v1/entries.json"
+            ? Json(HttpStatusCode.OK, """[{"_id":"a","date":1770000000000}]""")
+            : Json(HttpStatusCode.NotFound));
+        await using var provider = MigrationJobHarness.BuildProvider(
+            handler, entryOutcome: _ => new Nocturne.Core.Models.V4.DecompositionResult { RefusedAlone = 1500 });
+        await MigrationJobHarness.RunAsync(provider, "entries");
+
+        await using var db = await provider.GetRequiredService<IDbContextFactory<NocturneDbContext>>().CreateDbContextAsync();
+        var run = await db.MigrationRuns.AsNoTracking().SingleAsync();
+
+        MigrationJob.InfoFromRecord(run).DocumentsFailed.Should().Be(1500);
+        MigrationJob.InfoFromRecord(run).HasFailures.Should().BeFalse();
+    }
+
     [Fact]
     public void Outcomes_that_hold_a_cause_keep_it_beside_the_stored_text()
     {

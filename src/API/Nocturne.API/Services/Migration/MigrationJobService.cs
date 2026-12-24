@@ -1000,7 +1000,7 @@ internal class MigrationJob
         run.TreatmentsMigrated = (int)Math.Min(int.MaxValue, MigratedCount("treatments"));
         run.CollectionOutcomes = _collectionProgress.IsEmpty
             ? null
-            : System.Text.Json.JsonSerializer.Serialize(_collectionProgress.Values.ToList(), s_outcomeJson);
+            : StoredOutcomes(_collectionProgress.Values);
         run.SourceAlarmSettings = _sourceAlarmSettings;
         run.Revision = revision;
         run.Checkpoint = state.IsLive()
@@ -1258,7 +1258,7 @@ internal class MigrationJob
                 : EstimateTimeRemaining(
                     state, saved.DocumentWeighted, saved.PullStartedAt, saved.Collection, outcomes, progress, now),
             HasFailures = HasFailures(state, outcomes.Values),
-            HasUnimportedCollections = state is MigrationJobState.Completed && run.ErrorMessage is not null,
+            HasUnimportedCollections = HasUnimportedCollections(run, state, outcomes.Values),
             RecentDataReady = state == MigrationJobState.Completed || saved?.RecentDataReady == true,
             CollectionProgress = outcomes,
         };
@@ -1271,9 +1271,40 @@ internal class MigrationJob
     private static bool HasFailures(MigrationJobState state, IEnumerable<CollectionProgress> collections) =>
         state is MigrationJobState.Failed || collections.Any(c => c.FailureCause is not null);
 
+    /// <remarks>The message is null on a run from before <see cref="GivesStoreFailures"/> that lost a page.</remarks>
+    private static bool HasUnimportedCollections(
+        MigrationRunEntity run, MigrationJobState state, IEnumerable<CollectionProgress> collections) =>
+        state is MigrationJobState.Completed
+        && (run.ErrorMessage is not null || collections.Any(c => c.FailureCause is not null));
+
+    /// <summary>
+    /// Marks an outcome of a run that gives a collection the cause of what it could not store
+    /// (<see cref="RecordStoreFailure"/>), so that failed documents with no cause were refused for what they hold.
+    /// </summary>
+    private const string GivesStoreFailures = "givesStoreFailures";
+
+    private static string StoredOutcomes(IEnumerable<CollectionProgress> outcomes)
+    {
+        var rows = System.Text.Json.JsonSerializer.SerializeToNode(outcomes.ToList(), s_outcomeJson)!.AsArray();
+        foreach (var row in rows)
+            row![GivesStoreFailures] = true;
+        return rows.ToJsonString(s_outcomeJson);
+    }
+
+    /// <summary>
+    /// Whether an outcome from before <see cref="GivesStoreFailures"/> lost a whole page: as many documents failed as
+    /// the smallest page holds. Fewer were as likely documents that could not be read, which a new import cannot either.
+    /// </summary>
+    private static bool LostAPageUnsaid(System.Text.Json.Nodes.JsonObject row) =>
+        row[GivesStoreFailures] is null
+        && row["documentsFailed"] is System.Text.Json.Nodes.JsonValue stored
+        && stored.TryGetValue<long>(out var failed)
+        && failed >= DeviceStatusPageSize;
+
     /// <summary>
     /// Outcomes a run stored before it kept a cause hold the text of a failure or skip and no
-    /// cause. They read as the unknown cause, which is shown as the generic line.
+    /// cause. They, and those of <see cref="LostAPageUnsaid"/>, read as the unknown cause, which is shown as the
+    /// generic line.
     /// </summary>
     private static string WithCauses(string outcomes)
     {
@@ -1282,7 +1313,7 @@ internal class MigrationJob
 
         foreach (var row in rows.OfType<System.Text.Json.Nodes.JsonObject>())
         {
-            if (row["failureReason"] is not null && row["failureCause"] is null)
+            if (row["failureCause"] is null && (row["failureReason"] is not null || LostAPageUnsaid(row)))
                 row["failureCause"] = nameof(MigrationFailureCause.Unknown);
             if (row["skippedReason"] is not null && row["skipCause"] is null)
                 row["skipCause"] = nameof(MigrationSkipCause.Unknown);
@@ -1336,6 +1367,7 @@ internal class MigrationJob
     public static MigrationJobInfo InfoFromRecord(MigrationRunEntity run)
     {
         var state = Enum.TryParse<MigrationJobState>(run.State, out var s) ? s : MigrationJobState.Interrupted;
+        var outcomes = OutcomesFromRecord(run, state).Values;
 
         return new MigrationJobInfo
         {
@@ -1346,8 +1378,9 @@ internal class MigrationJob
             State = state,
             StartedAt = run.StartedAt,
             CompletedAt = run.CompletedAt,
-            HasFailures = HasFailures(state, OutcomesFromRecord(run, state).Values),
-            HasUnimportedCollections = state is MigrationJobState.Completed && run.ErrorMessage is not null,
+            HasFailures = HasFailures(state, outcomes),
+            HasUnimportedCollections = HasUnimportedCollections(run, state, outcomes),
+            DocumentsFailed = outcomes.Sum(c => c.DocumentsFailed),
         };
     }
 
