@@ -115,6 +115,15 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>,
         (DateTime At, Guid Id) after, DateTime through, int count, DateTime? storedBy = null, CancellationToken ct = default);
 
     /// <summary>
+    /// What the snapshots dated from <paramref name="from"/> through <paramref name="through"/> say of a suspension, by date
+    /// then id: their id, date, arrival, pump clock and <see cref="PumpSnapshot.Suspended"/>, and nothing else. Given
+    /// <paramref name="storedBy"/>, only the snapshots the server stored by then are read.
+    /// </summary>
+    /// <remarks>Reads past the caller's history clamp, as <see cref="GetByIdsPastClampAsync"/> does.</remarks>
+    Task<IReadOnlyList<PumpSnapshot>> GetReportsAsync(
+        DateTime from, DateTime through, DateTime? storedBy = null, CancellationToken ct = default);
+
+    /// <summary>
     /// The snapshots dated from <paramref name="from"/> on that were stored after <paramref name="storedAfter"/>,
     /// in the order the server stored them, then by date and id: the first <paramref name="count"/>, and every
     /// other stored at the instant the last of them was, which one save stored with it.

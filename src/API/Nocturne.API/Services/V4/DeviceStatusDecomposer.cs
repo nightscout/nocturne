@@ -1208,7 +1208,6 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// suspended, and a snapshot that does not say is left to the folds when it can expire a suspension
     /// (<see cref="ReportedSuspensions"/>). The rest are left to the folds
     /// (<see cref="IPumpSnapshotRepository.GetStateChangesAsync"/>).
-    /// Those are also the suspended ones that can open a suspension after one that expired (<see cref="ExpiredSuspensions"/>).
     /// The exception is a delivering snapshot while a snapshot's suspension is open, which can end it
     /// (<see cref="PumpSuspensionFold.EndContradictedAsync"/>) and is not among these.
     /// </remarks>

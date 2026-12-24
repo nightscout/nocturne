@@ -234,6 +234,24 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<PumpSnapshot>> GetReportsAsync(
+        DateTime from, DateTime through, DateTime? storedBy = null, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var reports = StoredBy(ctx, storedBy).Where(e => e.Timestamp >= from && e.Timestamp <= through)
+            .OrderBy(e => e.Timestamp).ThenBy(e => e.Id)
+            .Select(e => new PumpSnapshot
+            {
+                Id = e.Id,
+                Timestamp = e.Timestamp,
+                CreatedAt = e.SysCreatedAt,
+                Clock = e.Clock,
+                Suspended = e.Suspended,
+            });
+        return await ctx.WriteWithHistoryClampLiftedAsync(token => reports.ToListAsync(token), ct);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<StoredArrival>> GetArrivalsAsync(
         DateTime from, DateTime? storedAfter, int count, CancellationToken ct = default)
     {

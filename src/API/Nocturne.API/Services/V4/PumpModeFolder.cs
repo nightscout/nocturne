@@ -242,7 +242,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         }
 
         return [.. folds.Select(f => opening.TryGetValue(f, out var latest)
-            ? f with { Suspension = SuspendOf(f.Pump, f.Pump.Device, foldedAgain(f.Pump.Id), after: latest) }
+            ? f with { Suspension = SuspendOf(f.Pump, f.Pump.Device, foldedAgain(f.Pump.Id), afterExpiry: latest.EndTimestamp) }
             : f)];
     }
 
@@ -362,7 +362,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         };
 
     private static PumpTransition.Suspend SuspendOf(
-        PumpSnapshot snapshot, string? source, bool foldedAgain = false, StateSpan? after = null) =>
+        PumpSnapshot snapshot, string? source, bool foldedAgain = false, DateTime? afterExpiry = null) =>
         new(TransitionOf(snapshot))
         {
             Key = PumpSuspensionSpanKeys.OfStatus(snapshot.Id),
@@ -370,7 +370,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
             ArrivedAt = snapshot.CreatedAt,
             RepeatsAState = true,
             FoldedAgain = foldedAgain,
-            After = after,
+            AfterExpiry = afterExpiry,
         };
 
     /// <summary>The stored snapshots around those a fold reads.</summary>

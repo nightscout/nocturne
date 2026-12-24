@@ -62,6 +62,12 @@ public class LateStatusesOfAnExpiredSuspensionTests
     [InlineData("0 S0 | 5 S5 | 10 S10 | 15 S15 | 20 S20 | 44:05 U44:05 | 45 D21", "0-21")]
     [InlineData("0 S0 | 5 S5 | 9 S9 | 10 U10 | 34 U34 | 35 D6", "0-6 9-10")]
     [InlineData("0 S0 | 15 S15 | 30 S30 | 54:05 U54:05 | 55 D16", "0-16 30-54")]
+    [InlineData("0 S0 | 5 S5 | 15 S15 | 44:05 U44:05 | 50 D7 S30", "0-7 15-24 30-open")]
+    // What a cut leaves of an expired suspension is known as expired too.
+    [InlineData("0 S0 | 5 S5 | 44:05 U44:05 | 45 D1 | 45:01 D7", "0-1 5-7")]
+    [InlineData("0 S0 | 5 S5 | 44:05 U44:05 | 45 D7 | 45:01 D1", "0-1 5-7")]
+    [InlineData("0 S0 | 5 S5@5:10 | 44:05 U44:05 | 45 D1 | 45:01 D7", "0-1 5:10-7")]
+    [InlineData("0 S0 | 5 S5 | 44:05 U44:05 | 45 D1 | 46 S30 | 46:05 S46:05", "0-1 5-24 30-open")]
     public async Task LateStatuses_GiveTheseSuspensions(string uploads, string expected)
     {
         using var pump = new Pump();
@@ -74,7 +80,25 @@ public class LateStatusesOfAnExpiredSuspensionTests
         (await pump.RebuiltAsync()).Should().Be(expected, "a rebuild gives what the live fold gave");
     }
 
-    public static TheoryData<string> LateStatuses =>
+    private const string ExpiredAtItsLimit = "0 S0 | 5 S5 | 15 S15 | 44:05 U44:05";
+
+    public static TheoryData<string, string> LateStatuses
+    {
+        get
+        {
+            var data = new TheoryData<string, string>();
+            foreach (var late in AfterTheEnd)
+                data.Add(Expired, late);
+            foreach (var late in AroundTheLimit)
+                data.Add(ExpiredAtItsLimit, late);
+            return data;
+        }
+    }
+
+    private static readonly string[] AroundTheLimit =
+        ["D1 D7", "D1 D7 D16", "D7 S30", "D16 S20 D22", "S26 D28 S30", "D1 S10 D12 S40", "S30 D31 S46"];
+
+    private static readonly string[] AfterTheEnd =
     [
         "S11 S20",
         "S5 S12 S26",
@@ -96,32 +120,35 @@ public class LateStatusesOfAnExpiredSuspensionTests
     /// </summary>
     [Theory]
     [MemberData(nameof(LateStatuses))]
-    public async Task LateStatuses_InEveryOrder_SuspendNoTimeAStatusSaysThePumpDelivered(string late)
+    public async Task LateStatuses_InEveryOrder_SuspendNoTimeAStatusSaysThePumpDelivered(string stored, string late)
     {
         var statuses = late.Split(' ');
+        var all = statuses.Concat(stored.Split(' ').Where(s => s[0] == 'S')).ToList();
         var orders = Permutations(statuses)
-            .Select(order => string.Join(" | ", order.Select((s, i) => $"{30 + i} {s}")))
-            .Append($"30 {late}");
+            .Select(order => string.Join(" | ", order.Select((s, i) => $"{50 + i} {s}")))
+            .Append($"50 {late}");
         foreach (var order in orders)
         {
             using var pump = new Pump();
-            await pump.ArriveAsync($"{Expired} | {order}");
+            await pump.ArriveAsync($"{stored} | {order}");
 
             var spans = await pump.SpansAsync();
             foreach (var delivering in statuses.Where(s => s[0] == 'D'))
             {
                 var from = Pump.ClockOf(delivering);
-                var until = statuses.Where(s => s[0] == 'S').Select(Pump.ClockOf).Where(at => at > from)
+                var until = all.Where(s => s[0] == 'S').Select(Pump.ClockOf).Where(at => at > from)
                     .Append(int.MaxValue).Min();
                 spans.Should().NotContain(
                     s => s.Start < until && (s.End ?? int.MaxValue) > from && s.End != s.Start, "{0} says {1}", delivering, order);
             }
 
-            var newest = statuses.Where(s => s[0] != 'U').MaxBy(Pump.ClockOf)!;
-            spans.Any(s => s.End is null).Should().Be(newest[0] == 'S', "the newest status is {0} of {1}", newest, order);
+            var newest = all.Where(s => s[0] != 'U').MaxBy(Pump.ClockOf)!;
+            spans.Any(s => s.End is null).Should().Be(
+                newest[0] == 'S' && statuses.Contains(newest), "the newest status is {0} of {1}, and only a late one has not expired",
+                newest, order);
 
             var suspended = Pump.Joined(spans);
-            await pump.ArriveAsync(string.Join(" | ", statuses.Select(s => $"50 {s}")));
+            await pump.ArriveAsync(string.Join(" | ", statuses.Select(s => $"60 {s}")));
             Pump.Joined(await pump.SpansAsync()).Should().Be(suspended, "a status sent again changes nothing after {0}", order);
             await pump.RebuiltAsync();
             Pump.Joined(await pump.SpansAsync()).Should().Be(suspended, "a rebuild gives what the live fold gave for {0}", order);
@@ -130,15 +157,18 @@ public class LateStatusesOfAnExpiredSuspensionTests
 
     /// <summary>A person deleted or ended the suspension the late statuses opened, so those after it open none.</summary>
     [Theory]
-    [InlineData(true, "0-10")]
-    [InlineData(false, "0-10 11-15")]
-    public async Task ASecondSuspensionAPersonCorrected_IsNotOpenedAgain(bool delete, string expected)
+    [InlineData("26 S11", true, "27 S20 | 28 S27 | 29 S11", "0-10")]
+    [InlineData("26 S11", false, "27 S20 | 28 S27 | 29 S11", "0-10 11-15")]
+    [InlineData("26 S26", true, "27 S20 | 28 S11 | 29 S29", "0-10")]
+    [InlineData("26 S23", true, "27 S20 S11 S12", "0-10")]
+    public async Task ASecondSuspensionAPersonCorrected_IsNotOpenedAgain(
+        string opening, bool delete, string after, string expected)
     {
         using var pump = new Pump();
-        await pump.ArriveAsync($"{Expired} | 26 S11");
+        await pump.ArriveAsync($"{Expired} | {opening}");
 
         await pump.CorrectOpenAsync(delete, endedAt: 15 * 60);
-        await pump.ArriveAsync("27 S20 | 28 S27 | 29 S11");
+        await pump.ArriveAsync(after);
 
         (await pump.SuspensionsAsync()).Should().Be(expected);
     }

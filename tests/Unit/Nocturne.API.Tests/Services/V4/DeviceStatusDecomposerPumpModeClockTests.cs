@@ -2642,7 +2642,7 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
     public async Task AStatusWhosePumpClockJumped_PastAResumeSentAfterIt_EndsWhereTheStoredStatusesSayDelivering()
     {
         await LeaveASuspensionOpenAsync();
-        _pumpCalls.Clear();
+        PairReads.Should().Be(0);
 
         await FoldAsync(T.AddMinutes(130), Sent("live", 130, suspended: false));
         PairReads.Should().Be(1);

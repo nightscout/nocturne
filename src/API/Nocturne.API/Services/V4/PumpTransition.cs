@@ -52,10 +52,11 @@ internal abstract class PumpTransition(PumpModeSpanClock.Transition clock)
         public bool FoldedAgain { get; init; }
 
         /// <summary>
-        /// Of a record that repeats a suspension that expired, that one. It opens only while that one is the latest before
-        /// it (<see cref="ExpiredSuspensions"/>).
+        /// Of a record that repeats a suspension that expired, the end of that one. It opens only while the latest
+        /// suspension before it has that end, which what a resume leaves of the expired one keeps
+        /// (<see cref="ExpiredSuspensions"/>).
         /// </summary>
-        public StateSpan? After { get; init; }
+        public DateTime? AfterExpiry { get; init; }
     }
 
     /// <summary>A record that says the pump delivers.</summary>
