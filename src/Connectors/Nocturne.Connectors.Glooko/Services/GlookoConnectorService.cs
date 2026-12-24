@@ -1595,7 +1595,7 @@ public class GlookoConnectorService
             if (second.Length > 0 && !context.FeedsReadInFull.Contains(feed))
             {
                 context.PendingSsv2Cursors.Remove(feed);
-                if (!context.CutOffFeeds.Contains(feed))
+                if (context.CutOffFeeds.Add(feed))
                     RecordCutOff(result, activeTypes, dataTypes, ConnectorSyncReason.FetchFailed);
             }
 
