@@ -47,16 +47,23 @@ public static class TreatmentFallbackKey
     /// A stored treatment with no device or app, as a v1 write leaves it, takes a sent one of the same dose; another
     /// dose is another uploader's. A write with none is not of a stored treatment that has one.
     /// Nor is a dose of insulin alone the same as one of carbs alone: AAPS uploads the two of one meal as a document
-    /// each, which can have one event type and time.
+    /// each, which can have one event type and time. That holds too once the insulin is served with food that was sent
+    /// apart from it (<see cref="Treatment.CarbsSentApart"/>).
     /// </remarks>
     public static bool IsSameV3Document(Treatment write, Treatment stored) =>
         Matches(write, stored, withAmounts: !IsSameUploader(write, stored))
         && !AreHalvesOfAMeal(write, stored)
+        && !IsOneHalfOf(stored, write)
         && (DeviceOf(stored) is not { } device || device == DeviceOf(write))
         && (AppOf(stored) is not { } app || app == AppOf(write));
 
     private static bool AreHalvesOfAMeal(Treatment one, Treatment other) =>
         (HoldsOnlyInsulin(one) && HoldsOnlyCarbs(other)) || (HoldsOnlyCarbs(one) && HoldsOnlyInsulin(other));
+
+    private static bool IsOneHalfOf(Treatment meal, Treatment write) =>
+        meal.CarbsSentApart is { } carbs
+        && (HoldsOnlyCarbs(write)
+            || (HoldsOnlyInsulin(write) && ColumnText.DeviceOrApp(carbs.App) is { } app && app == AppOf(write)));
 
     private static bool HoldsOnlyInsulin(Treatment treatment) => HoldsInsulin(treatment) && !HoldsFood(treatment);
 

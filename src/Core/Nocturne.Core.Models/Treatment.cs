@@ -56,6 +56,13 @@ public class Treatment : ProcessableDocumentBase
     public Guid? RecordId { get; set; }
 
     /// <summary>
+    /// The carbs a meal is served with that were not sent in one document with its insulin: a person or another upload
+    /// put the two together. Null for a meal sent as one. Never on the wire.
+    /// </summary>
+    [JsonIgnore]
+    public V4.CarbIntake? CarbsSentApart { get; set; }
+
+    /// <summary>
     /// For the carbs <see cref="PreBolusSplit"/> split off a meal, the meal's legacy id. Never on the wire.
     /// </summary>
     [JsonIgnore]

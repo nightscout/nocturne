@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using FluentAssertions;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -539,6 +540,58 @@ public class V3UpsertIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
         var served = await OfThisDeviceAsync("treatments");
         served.Select(half => (double?)half![first]).OfType<double>().Should().Equal(6);
         served.Select(half => (double?)half![second]).OfType<double>().Should().Equal(5);
+    }
+
+    /// <summary>Reads serve the carbs a person adds to an app's bolus with it, as one meal of that app.</summary>
+    [Fact]
+    public async Task The_carbs_of_an_app_do_not_replace_its_bolus_that_a_person_added_carbs_to()
+    {
+        var bolus = Document("treatments", amount: 4);
+        bolus["eventType"] = "Meal Bolus";
+        await CreateAsync("treatments", bolus);
+        var stored = JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v4/insulin/boluses?limit=1000"))!["data"]!.AsArray()
+            .Single(dose => (string?)dose!["device"] == _device)!;
+        await using var db = await OpenPostgresAsync();
+        var (_, token) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(
+            db, Fixture.TenantId, "Carer", [Scope.TreatmentsReadWrite, Scope.TreatmentsRead]);
+        using var carer = AuthTestHelpers.CreateAuthenticatedSubjectClient(Fixture, token);
+        var added = await carer.PostAsJsonAsync("/api/v4/nutrition/carbs", new
+        {
+            timestamp = stored["timestamp"]!.GetValue<string>(),
+            carbs = 30,
+            correlationId = stored["correlationId"]!.GetValue<string>(),
+        });
+        added.IsSuccessStatusCode.Should().BeTrue(await added.Content.ReadAsStringAsync());
+        var meal = (await OfThisDeviceAsync("treatments")).Should().ContainSingle().Subject!;
+        (meal["insulin"]!.GetValue<double>(), meal["carbs"]!.GetValue<double>()).Should().Be((4, 30));
+
+        var carbs = Document("treatments");
+        carbs.Remove("insulin");
+        (carbs["eventType"], carbs["carbs"]) = ("Meal Bolus", 40);
+        await CreateAsync("treatments", carbs);
+
+        (await OfThisDeviceAsync("treatments")).Select(dose => (double?)dose!["insulin"]).OfType<double>().Should().Equal(4);
+
+        bolus["insulin"] = 5;
+        (await SendAsync(HttpMethod.Post, "treatments", bolus)).Status.Should().Be(HttpStatusCode.OK);
+
+        (await ReadAsync($"treatments?date$eq={_at}")).AsArray().Select(dose => ((double?)dose!["insulin"], (double?)dose["carbs"]))
+            .Should().BeEquivalentTo(new (double?, double?)[] { (5, 30), (null, 40) });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_dose_a_person_deleted_does_not_come_back_by_the_id_it_was_served_by(bool changed)
+    {
+        var id = await CreateAsync("treatments", Document("treatments"));
+        (await AuthenticatedClient.DeleteAsync($"/api/v3/treatments/{id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var again = Document("treatments", amount: changed ? 2 : 1);
+        again["identifier"] = id;
+
+        (await SendAsync(HttpMethod.Post, "treatments", again)).Status.Should().Be(HttpStatusCode.OK);
+
+        (await OfThisDeviceAsync("treatments")).Should().BeEmpty();
     }
 
     [Theory]

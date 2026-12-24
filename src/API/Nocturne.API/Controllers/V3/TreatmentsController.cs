@@ -185,7 +185,9 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         var sent = await SentBodyAsync(cancellationToken);
         treatment.Id = NightscoutJsonBody.IdentifierOf(sent) ?? treatment.Id;
         var existingTreatment = await FindStoredAsync(treatment, cancellationToken);
-        if (existingTreatment is null && await IsErasedAsync(V3Collection.Treatments, treatment.Id, cancellationToken))
+        if (existingTreatment is null && treatment.Id is { Length: > 0 } named
+            && (await IsErasedAsync(V3Collection.Treatments, named, cancellationToken)
+                || (treatment.IsValid != false && await _treatmentService.IsTreatmentDeletedByUserAsync(named, cancellationToken))))
             return V3Deduplicated(treatment.Id, srvModified: null);
 
         // A create with isValid: false is not a duplicate of the treatment its id names: it deletes it
@@ -219,7 +221,11 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             }
 
             if (replaced is not null)
-                return V3Deduplicated(replaced.Id ?? existingId, replaced.SrvModified);
+            {
+                // Of a meal's carbs, their own: the replace answers the meal, and a delete by its id takes the insulin too
+                var written = await _treatmentService.GetTreatmentToEditAsync(target, cancellationToken);
+                return V3Deduplicated(written?.Id ?? replaced.Id ?? existingId, replaced.SrvModified);
+            }
 
             treatment.Id = target;
         }
@@ -353,7 +359,8 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             if (EmptyBodyRefusal(sent) is { } empty)
                 return empty;
 
-            id = await ReplacedTreatmentId.OfAsync(_treatmentService, id, treatment.Id, cancellationToken);
+            id = await ReplacedTreatmentId.OfAsync(
+                _treatmentService, id, NightscoutJsonBody.IdentifierOf(sent) ?? treatment.Id, cancellationToken);
             var stored = await _treatmentService.GetTreatmentToEditAsync(id, cancellationToken);
             if (stored is null && treatment.IsValid == false)
                 return ImmutableFieldRefusal("isValid");

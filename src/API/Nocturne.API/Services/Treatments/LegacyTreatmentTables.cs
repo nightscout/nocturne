@@ -1982,6 +1982,7 @@ internal static class LegacyTreatmentTables
             InsulinType = bolus.InsulinType,
             UtcOffset = bolus.UtcOffset,
             Automatic = bolus.Automatic,
+            CarbsSentApart = string.IsNullOrEmpty(bolus.LegacyId) || carb.LegacyId != bolus.LegacyId ? carb : null,
         };
         BolusUploadedFields.Restore(treatment, bolus);
         UploadedRest.RestoreCarbs(treatment, carb);
