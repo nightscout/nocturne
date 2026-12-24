@@ -743,30 +743,26 @@ public class GlookoConnectorService
             Task PublishAsync(List<Profile> part) => PublishRecordTypeAsync(
                 result, activeTypes, part, context.Config, cancellationToken, "from device settings");
 
-            try
-            {
-                await PublishAsync(profiles);
-            }
-            catch (Exception batchEx) when (profiles.Count > 1 && batchEx is not GlookoSessionRejectedException
-                                            && ConnectorFaults.IsSourceFailure(batchEx, cancellationToken))
-            {
-                _logger.LogWarning(batchEx, "[{ConnectorSource}] Failed to publish the profiles together", ConnectorSource);
-                foreach (var profile in profiles)
-                    await TryProfilesAsync(() => PublishAsync([profile]));
-            }
+            if (profiles.Count != 1 && await TryProfilesAsync(() => PublishAsync(profiles), record: false))
+                return;
+            foreach (var profile in profiles)
+                await TryProfilesAsync(() => PublishAsync([profile]));
         }
 
-        async Task TryProfilesAsync(Func<Task> step)
+        async Task<bool> TryProfilesAsync(Func<Task> step, bool record = true)
         {
             try
             {
                 await step();
+                return true;
             }
             catch (Exception profileEx) when (profileEx is not GlookoSessionRejectedException
                                               && ConnectorFaults.IsSourceFailure(profileEx, cancellationToken))
             {
                 _logger.LogWarning(profileEx, "[{ConnectorSource}] Failed to fetch/publish profile data", ConnectorSource);
-                RecordFetchFailure(result, SyncDataType.Profiles, activeTypes, reason: FetchReasonOf(profileEx));
+                if (record)
+                    RecordFetchFailure(result, SyncDataType.Profiles, activeTypes, reason: FetchReasonOf(profileEx));
+                return false;
             }
         }
     }
@@ -1121,16 +1117,19 @@ public class GlookoConnectorService
             context.V3BolusDoses.AddRange(doses);
         }
 
-        // Carbs: bolus wizard + history meals (preferred) or carbAll (fallback)
+        // Carbs: bolus wizard + history meals (preferred) or carbAll (fallback). A point of the graph that can be other
+        // carbs drawn again is left out and counted, but for one that is a meal.
         var historyMeals = v3Histories is null ? [] : context.V4TreatmentMapper.MapV3HistoryMeals(v3Histories, v3Data);
-        var graphCarbs = v3Histories is null ? [] : context.V4TreatmentMapper.MapV3CarbAll(v3Data);
+        var graphCarbs = GlookoGraphCarbs.Sort(
+            v3Histories is null ? [] : context.V4TreatmentMapper.MapV3CarbAll(v3Data),
+            [.. historyMeals.Select(meal => meal.Carbs)], v3BolusCarbIntakes);
         List<CarbIntake> allCarbs =
         [
             .. v3BolusCarbIntakes,
-            .. historyMeals.Count > 0 ? historyMeals.Select(meal => meal.Carbs) : graphCarbs,
+            .. historyMeals.Count > 0 ? historyMeals.Select(meal => meal.Carbs) : graphCarbs.Alone,
         ];
-        if (historyMeals.Count > 0)
-            LogGraphCarbs(graphCarbs, historyMeals, v3BolusCarbIntakes);
+        if (activeTypes.Contains(SyncDataType.CarbIntake))
+            CountGraphCarbs(result, graphCarbs, aloneStored: historyMeals.Count == 0);
         if (v3Histories is not null && activeTypes.Contains(SyncDataType.CarbIntake))
             CountMealsWithoutCarbs(result, GlookoV4TreatmentMapper.MealsWithoutCarbs(v3Histories, v3Data));
 
@@ -1235,22 +1234,16 @@ public class GlookoConnectorService
                 && await publisher.Treatments.PublishMealCarbsAsync(given, entries, source, origin, token));
     }
 
-    /// <summary>
-    ///     Logs, as counts only, what the graph carbs of a window with history meals hold beside those meals. They are
-    ///     not stored, and no captured answer shows whether they are other carbs or the same ones drawn again.
-    /// </summary>
-    private void LogGraphCarbs(
-        IReadOnlyList<CarbIntake> graph, IReadOnlyList<(CarbIntake Carbs, string GraphLegacyId)> meals,
-        IReadOnlyList<CarbIntake> ofBoluses)
+    /// <summary>Counts the graph carbs a window leaves out, and logs as counts only what all of them were taken for.</summary>
+    private void CountGraphCarbs(SyncResult result, GlookoGraphCarbs graph, bool aloneStored)
     {
-        var mealIds = meals.Select(meal => meal.GraphLegacyId).ToHashSet();
-        var bolusCarbs = ofBoluses.Select(carbs => (carbs.Timestamp, carbs.Carbs)).ToHashSet();
-        var rest = graph.Where(point => !mealIds.Contains(point.LegacyId!)).ToList();
-        var asBolus = rest.Count(point => bolusCarbs.Contains((point.Timestamp, point.Carbs)));
-        _logger.LogInformation(
-            "[{ConnectorSource}] The graph has {Points} carb points beside {Meals} history meals: {AsMeal} are a meal, "
-            + "{AsBolus} are the carbs of a bolus and {Alone} are neither, which are not stored",
-            ConnectorSource, graph.Count, meals.Count, graph.Count - rest.Count, asBolus, rest.Count - asBolus);
+        var leftOut = graph.OfBoluses.Count + (aloneStored ? 0 : graph.Alone.Count);
+        result.CarbsLeftOut += leftOut;
+        _logger.Log(
+            leftOut == 0 ? LogLevel.Information : LogLevel.Warning,
+            "[{ConnectorSource}] Of the carb points of the graph, {OfMeals} are a meal, {OfBoluses} are the carbs of a bolus "
+            + "and {Alone} are neither. {LeftOut} were left out",
+            ConnectorSource, graph.OfMeals.Count, graph.OfBoluses.Count, graph.Alone.Count, leftOut);
     }
 
     /// <summary>
@@ -2919,7 +2912,7 @@ public class GlookoConnectorService
             var historiesData = JsonSerializer.Deserialize<GlookoV3HistoriesResponse>(result.Value.GetRawText());
             if (historiesData?.Histories is null)
             {
-                // An account with no entries has an empty list, as an empty series of the graph is, so these were not read.
+                // Taken as unread: an empty series of the graph comes as an empty list, so an empty history should too.
                 _logger.LogWarning("[{ConnectorSource}] The Glooko histories answer has no list of entries", ConnectorSource);
                 return null;
             }

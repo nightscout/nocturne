@@ -28,6 +28,18 @@ describe("SkippedRecordsNote", () => {
       .toBeVisible();
   });
 
+  it("says that carbs only the graph shows were left out", async () => {
+    const { rerender } = await render(SkippedRecordsNote, { carbsLeftOut: 1 });
+    await expect
+      .element(page.getByText("1 carb entry was not added because only the graph of the source shows it."))
+      .toBeVisible();
+
+    await rerender({ carbsLeftOut: 2 });
+    await expect
+      .element(page.getByText("2 carb entries were not added because only the graph of the source shows them."))
+      .toBeVisible();
+  });
+
   it("writes one deleted, unsupported and refused record in the singular", async () => {
     await render(SkippedRecordsNote, { deleted: 1, unsupported: 1, refused: 1 });
 

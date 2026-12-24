@@ -23,7 +23,6 @@ using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
-using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.API.Tests.Services.ConnectorPublishing;
 
@@ -54,7 +53,6 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
     /// <summary>What the graph draws beside the lunch.</summary>
     private string _otherSeries = "";
 
-    private readonly ListLogger<GlookoConnectorService> _log = new();
 
     public GlookoCarbsStoredOnceTests()
     {
@@ -66,7 +64,7 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
         _service = new GlookoConnectorService(
             new HttpClient(new FakeHttpHandler(Answer)),
             new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
-            _log,
+            NullLogger<GlookoConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
             new SignedInGlookoTokenProvider(clock),
             clock,
@@ -203,19 +201,20 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
     }
 
     /// <summary>
-    /// What the graph holds beside the meals is not known from any captured answer, so a sync says it in its log and
-    /// stores none of it.
+    /// The snack and the bolus carbs are only counted beside a meal. In a window without one the snack is stored, and
+    /// the carbs of the bolus still are not stored twice.
     /// </summary>
-    [Fact]
-    public async Task A_sync_logs_how_many_graph_carbs_are_no_meal_and_no_bolus()
+    [Theory]
+    [InlineData(true, 2, new[] { 60.0, 45 })]
+    [InlineData(false, 1, new[] { 60.0, 45, 15 })]
+    public async Task Graph_carbs_that_are_left_out_are_counted(bool withMeal, int leftOut, double[] stored)
     {
         _otherSeries = $$$""",{"x":{{{NoonX + 3600}}},"yOrig":15},{"x":{{{NoonX + 7200}}},"yOrig":45}],"deliveredBolus":[{"x":{{{NoonX + 7200}}},"y":4,"data":{"deliveredUnits":4,"carbsInput":45}}""";
 
-        await SyncAsync(Lunch);
+        var result = await SyncAsync(withMeal ? Lunch : NoMeals);
 
-        (await LiveAsync()).Select(row => row.Carbs).Should().BeEquivalentTo([60.0, 45.0]);
-        _log.Messages.Should().ContainSingle(m => m.Contains("carb points")).Which.Should().Contain(
-            "3 carb points beside 1 history meals: 1 are a meal, 1 are the carbs of a bolus and 1 are neither");
+        result.CarbsLeftOut.Should().Be(leftOut);
+        (await LiveAsync()).Select(row => row.Carbs).Should().BeEquivalentTo(stored);
     }
 
     private Task<JobOutcome> RunJobAsync()

@@ -113,6 +113,9 @@ internal sealed class GlookoAccount
     /// <summary>The histories answer as it is, with no window applied, or null.</summary>
     public string? RawHistories { get; set; }
 
+    /// <summary>The graph answer as it is, with no series left out and no window applied, or null.</summary>
+    public string? RawGraph { get; set; }
+
     /// <summary>The path whose next request finds the session ended, or null.</summary>
     public string? SessionEndsAt { get; set; }
 
@@ -195,6 +198,9 @@ internal sealed class GlookoAccount
 
         if (uri.AbsolutePath == Histories && (RawHistories ?? (Answers.ContainsKey(Histories) ? null : """{"histories":[]}""")) is { } raw)
             return FakeHttpHandler.Json(raw);
+
+        if (uri.AbsolutePath == Graph && RawGraph is not null)
+            return FakeHttpHandler.Json(RawGraph);
 
         var query = Query(uri);
         if (!Answers.TryGetValue(uri.AbsolutePath, out var json)

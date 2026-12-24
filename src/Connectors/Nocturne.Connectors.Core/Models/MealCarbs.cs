@@ -5,8 +5,8 @@ namespace Nocturne.Connectors.Core.Models;
 /// <summary>A bolus beside a carb entry, or another place, whose legacy id can hold the carbs of the entry.</summary>
 /// <param name="LegacyId">The legacy id of the bolus, which its own carbs are stored under too.</param>
 /// <param name="NamesCarbs">
-///     Whether the source gives the bolus carbs, which then stand for all the entries beside it. For any other bolus only
-///     an earlier release stored an entry there, one at most.
+///     Whether the source gives the bolus carbs, which then stand for all the entries beside it. Any other place
+///     holds one entry at most, which an earlier release or a sync that could not read the entry stored there.
 /// </param>
 /// <param name="Deleted">Whether the source has deleted the bolus, and this sync deletes its records.</param>
 /// <param name="GivesWay">

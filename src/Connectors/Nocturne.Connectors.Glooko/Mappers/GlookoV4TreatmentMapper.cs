@@ -775,12 +775,12 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     /// of its live foods. Null when none is known, also when one food has no carbs value: a sum too low would stand for
     /// the meal for good, since a stored meal is not written again.
     /// </summary>
-    private static double? MealCarbs(GlookoV3HistoryMeal meal, IReadOnlyDictionary<DateTime, double> graph)
+    private static double? MealCarbs(GlookoV3HistoryMeal meal, IReadOnlyDictionary<long, double> graph)
     {
         if (meal.Carbs is not null)
             return meal.Carbs;
         if (UploaderTimestamp.TryParse(meal.Timestamp, out var at)
-            && graph.TryGetValue(WholeSecond(at.UtcDateTime), out var drawn))
+            && graph.TryGetValue(at.ToUnixTimeSeconds(), out var drawn))
             return drawn;
 
         var foods = LiveFoods(meal).ToList();
@@ -789,13 +789,23 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             : null;
     }
 
-    /// <summary>The grams of the graph's carb points by their time. A time with two different points is left out.</summary>
-    private static Dictionary<DateTime, double> GraphCarbs(GlookoV3GraphResponse? graphData) =>
-        (graphData?.Series?.CarbAll ?? []).OfType<GlookoV3CarbDataPoint>()
-            .Where(point => point.ActualCarbs > 0)
+    /// <summary>
+    /// The grams of the graph's carb points by the second they are at. A second with two different points, or with two
+    /// live meals, is left out: which grams are whose is not known.
+    /// </summary>
+    private static Dictionary<long, double> GraphCarbs(GlookoV3GraphResponse? graphData, GlookoV3HistoriesResponse historiesData)
+    {
+        var shared = ExtractMeals(historiesData)
+            .Where(meal => meal.SoftDeleted != true)
+            .Select(meal => UploaderTimestamp.TryParse(meal.Timestamp, out var at) ? at.ToUnixTimeSeconds() : (long?)null)
+            .OfType<long>().GroupBy(at => at).Where(second => second.Count() > 1).Select(second => second.Key).ToHashSet();
+
+        return (graphData?.Series?.CarbAll ?? []).OfType<GlookoV3CarbDataPoint>()
+            .Where(point => point.ActualCarbs > 0 && !shared.Contains(point.X))
             .GroupBy(point => point.X, point => point.ActualCarbs!.Value)
             .Where(second => second.Distinct().Count() == 1)
-            .ToDictionary(second => DateTimeOffset.FromUnixTimeSeconds(second.Key).UtcDateTime, second => second.First());
+            .ToDictionary(second => second.Key, second => second.First());
+    }
 
     private static DateTime WholeSecond(DateTime at) => at.AddTicks(-(at.Ticks % TimeSpan.TicksPerSecond));
 
@@ -812,7 +822,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     /// </summary>
     public static int MealsWithoutCarbs(GlookoV3HistoriesResponse historiesData, GlookoV3GraphResponse graphData)
     {
-        var graph = GraphCarbs(graphData);
+        var graph = GraphCarbs(graphData, historiesData);
         return ExtractMeals(historiesData).Count(meal =>
             meal.SoftDeleted != true && UploaderTimestamp.TryParse(meal.Timestamp, out _) && MealCarbs(meal, graph) is null);
     }
@@ -832,7 +842,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     public List<(CarbIntake Carbs, string GraphLegacyId)> MapV3HistoryMeals(
         GlookoV3HistoriesResponse historiesData, GlookoV3GraphResponse? graphData = null)
     {
-        var graph = GraphCarbs(graphData);
+        var graph = GraphCarbs(graphData, historiesData);
         var carbs = new List<(CarbIntake Carbs, string GraphLegacyId)>();
         if (historiesData?.Histories == null) return carbs;
 
@@ -882,7 +892,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
         GlookoFood[]? v2Foods = null,
         GlookoV3GraphResponse? graphData = null)
     {
-        var graph = GraphCarbs(graphData);
+        var graph = GraphCarbs(graphData, historiesData);
         var results = new List<GlookoFoodEntryImport>();
         if (historiesData?.Histories == null) return results;
 

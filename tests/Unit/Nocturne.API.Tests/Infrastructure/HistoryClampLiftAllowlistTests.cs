@@ -163,6 +163,9 @@ public class HistoryClampLiftAllowlistTests
         // An edit of a served food log may date its held copy before the window. Only the copy's id is read, to hand
         // it the food lines and food entries of the served row, which the writer read.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/CarbIntakeRepository.cs: CarbIntakeRepository.FoodLogRetirement.RetireAsync",
+        // Hands the food lines and food entries of one intake of a source to the one that holds the same carbs, both
+        // named by id. Nothing is read, and the count only says whether anything was written.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/CarbIntakeRepository.cs: CarbIntakeRepository.HandOverFoodsAsync",
         // Takes the user's mark off deleted food logs that are live again in their other form. Nothing is read.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/FoodLogForms.cs: FoodLogForms.ReleaseFoodLogKeysAsync",
         // Whether a food log is live in its other form, as the restore's key check asks. No row is answered.

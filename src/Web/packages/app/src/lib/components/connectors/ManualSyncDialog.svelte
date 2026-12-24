@@ -191,6 +191,7 @@
                         refused={result.itemsRefused}
                         unreadable={result.itemsUnreadable}
                         dosesUnreadable={result.dosesUnreadable}
+                        carbsLeftOut={result.carbsLeftOut}
                         unreadableBasalPrograms={result.unreadableBasalPrograms}
                         heldByAnotherSource={result.itemsHeldByAnotherSource}
                         class="text-xs text-muted-foreground"

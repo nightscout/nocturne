@@ -59,7 +59,9 @@ public class ReportReadCutTests
         var from = To.AddDays(-14).ToUnixTimeMilliseconds();
         var series = Enumerable.Range(0, 4032).Select(i => new BasalPoint
         {
-            Timestamp = from + i * 300_000L, Rate = i % 2 == 0 ? 0.5 : 1.5, Origin = BasalDeliveryOrigin.Algorithm,
+            Timestamp = from + i * 300_000L,
+            Rate = i % 2 == 0 ? 0.5 : 1.5,
+            Origin = BasalDeliveryOrigin.Algorithm,
         }).ToList();
         var chart = new Mock<IChartDataService>();
         chart.Setup(c => c.GetBasalSeriesAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync(series);
@@ -143,7 +145,9 @@ public class ReportReadCutTests
         var start = To.AddDays(-30).UtcDateTime;
         var sessions = Enumerable.Range(0, count).Select(i => new SleepSession
         {
-            StartTime = start.AddMinutes(30 * i), EndTime = start.AddMinutes(30 * i + 20), Type = SleepSessionType.Nap,
+            StartTime = start.AddMinutes(30 * i),
+            EndTime = start.AddMinutes(30 * i + 20),
+            Type = SleepSessionType.Nap,
             Stages = stages
                 ? [new SleepStageInterval { StartTime = start.AddMinutes(30 * i), EndTime = start.AddMinutes(30 * i + 20), Stage = SleepStageType.Light }]
                 : null,
@@ -199,7 +203,9 @@ public class ReportReadCutTests
         var start = from.AddMinutes(-5000);
         var stages = Enumerable.Range(0, 5010).Select(i => new SleepStageInterval
         {
-            StartTime = start.AddMinutes(i), EndTime = start.AddMinutes(i + 1), Stage = SleepStageType.Light,
+            StartTime = start.AddMinutes(i),
+            EndTime = start.AddMinutes(i + 1),
+            Stage = SleepStageType.Light,
         }).ToList();
         var repository = new Mock<ISleepSessionRepository>();
         repository.Setup(s => s.GetSessionsAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), 0, false, true, It.IsAny<CancellationToken>()))

@@ -67,6 +67,12 @@ public class SyncResult
     /// </summary>
     public int DosesUnreadable { get; set; }
 
+    /// <summary>
+    /// Carb entries left out because the source gives them only on its graph, where they can be the carbs of a meal or
+    /// a bolus drawn again.
+    /// </summary>
+    public int CarbsLeftOut { get; set; }
+
     /// <summary>The basal programs left out because a rate in them could not be read.</summary>
     public List<UnreadableBasalProgram> UnreadableBasalPrograms { get; init; } = [];
 

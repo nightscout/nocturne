@@ -245,6 +245,35 @@ public class GlookoV3AccountSyncTests
         account.Of<CarbIntake>().Select(c => c.Carbs).Should().Equal(45);
     }
 
+    /// <summary>The lunch of 60 g is the only point the graph has, and the snack has no total.</summary>
+    [Fact]
+    public async Task Two_meals_in_one_second_do_not_share_a_point_of_the_graph()
+    {
+        var account = Account("Australia/Brisbane");
+        account.Answers[Histories] = """
+            {"histories":[
+              {"type":"meals","guid":"a","item":{"guid":"a","timestamp":"2026-07-20T12:00:00.000Z","carbs":60}},
+              {"type":"meals","guid":"b","item":{"guid":"b","timestamp":"2026-07-20T12:00:00.000Z","carbs":null,"foods":[{"guid":"f","name":"Rice","carbs":15}]}}]}
+            """;
+
+        await account.SyncAsync(SyncDataType.CarbIntake);
+
+        account.Of<CarbIntake>().Select(c => c.Carbs).Should().BeEquivalentTo([45.0, 60, 15]);
+    }
+
+    /// <summary>A time in milliseconds is none the calendar has.</summary>
+    [Fact]
+    public async Task A_graph_point_with_an_impossible_time_costs_only_itself()
+    {
+        var account = Account("Australia/Brisbane");
+        account.RawGraph = Series.Replace("\"carbAll\":[", "\"carbAll\":[{\"x\":1784548800000000,\"yOrig\":5},");
+
+        (await account.SyncAsync()).Success.Should().BeTrue();
+
+        account.Of<CarbIntake>().Select(c => c.Carbs).Should().BeEquivalentTo([45.0, 60]);
+        account.Of<Bolus>().Should().NotBeEmpty();
+    }
+
     [Theory]
     [InlineData("{}")]
     [InlineData("""{"histories":null}""")]
@@ -294,8 +323,10 @@ public class GlookoV3AccountSyncTests
     }
 
     /// <summary>A profile the store cannot take says nothing about when the pump changed to which one.</summary>
-    [Fact]
-    public async Task One_profile_that_cannot_be_stored_costs_neither_the_others_nor_the_changes_of_the_active_one()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task One_profile_that_cannot_be_stored_costs_neither_the_others_nor_the_changes_of_the_active_one(bool onlyOne)
     {
         var account = Account("Australia/Brisbane");
         account.Answers[Nocturne.Connectors.Glooko.Configurations.GlookoConstants.V3DeviceSettingsPath] = """
@@ -304,14 +335,14 @@ public class GlookoV3AccountSyncTests
               "pumpProfilesBasal":[{"segments":{"profileName":"Day","data":[{"segmentStart":0,"duration":24,"value":1}]}}]},
               "2026-07-19T10:00:00Z":{
               "pumpProfilesBasal":[{"segments":{"profileName":"Old","data":[{"segmentStart":0,"duration":24,"value":1}]}}]}}}}}
-            """;
+            """.Replace("\"Old\",\"data\":[{", onlyOne ? "\"Old\",\"data\":[],\"x\":[{" : "\"Old\",\"data\":[{");
         account.Refuses = records => records.OfType<Profile>().Any(p => p.DefaultProfile == "Day")
             ? throw new ArgumentException("a bad document") : false;
 
         var result = await account.SyncAsync(SyncDataType.Profiles, SyncDataType.StateSpans);
 
         result.Errors.Should().ContainSingle().Which.Should().Be("Failed to fetch Profiles");
-        account.Of<Profile>().Should().ContainSingle().Which.DefaultProfile.Should().Be("Old");
+        account.Of<Profile>().Select(p => p.DefaultProfile).Should().Equal(onlyOne ? [] : ["Old"]);
         account.Of<ProfileActivation>().Should().ContainSingle(a => a.BaseProfileName == "Day");
     }
 
