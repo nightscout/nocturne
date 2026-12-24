@@ -48,7 +48,7 @@ public sealed record ApsDetermination(DateTime At, decimal? EventualMgdl, decima
 /// <param name="LeafId">The condition's pre-order leaf id in the rule's tree.</param>
 /// <param name="Kind">The condition's type.</param>
 /// <param name="Curve">For <c>predicted</c>, the series that supplied the point.</param>
-/// <param name="OffsetMinutes">For <c>predicted</c>, how far ahead the point is.</param>
+/// <param name="OffsetMinutes">For <c>predicted</c>, how far ahead the point is; 0 is the glucose the forecast starts from.</param>
 /// <param name="Value">The value compared: mg/dL, or grams for <c>carbs_required</c>.</param>
 /// <param name="Limit">For a limit from a fact, the limit compared against: the fact's value plus its offset.</param>
 /// <param name="LimitFact">For a limit from a fact, the fact.</param>

@@ -45,6 +45,27 @@ describe("AlertMetBy", () => {
     ]);
   });
 
+  it("says that glucose is there now when the forecast starts past the limit", async () => {
+    const point = {
+      kind: AlertConditionType.Predicted,
+      curve: ForecastCurve.Iob,
+      offsetMinutes: 0,
+    };
+    await render(AlertMetBy, {
+      points: [
+        { ...point, value: 66 },
+        { ...point, value: 390, outsideSensorRange: SensorRangeSide.Above },
+        { ...point, value: 66, limit: 70, limitFact: AlertLimitFact.TargetLow },
+      ],
+    });
+
+    expect(lines()).toEqual([
+      "Glucose now: 66 mg/dL",
+      "Glucose now (estimate): 390 mg/dL",
+      "Glucose now: 66 mg/dL, limit 70 mg/dL (target low)",
+    ]);
+  });
+
   it("says HIGH for a reading that was past the sensor's range", async () => {
     const point = { kind: AlertConditionType.Threshold, value: 401, limit: 180 };
     await render(AlertMetBy, {

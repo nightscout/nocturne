@@ -408,6 +408,17 @@ describe("AlertCard for an alert a forecast or loop condition started", () => {
     );
   });
 
+  it("says that glucose is there now when the forecast starts past the limit", () => {
+    const card = AlertCard({
+      payload: {
+        ...payload,
+        metBy: [{ leafId: 0, kind: "predicted", curve: "cob", offsetMinutes: 0, value: 65 }],
+      },
+    });
+
+    expect(cardFields(card)).toContain("Glucose now: 65 mg/dL");
+  });
+
   it("shows the forecast in the reader's unit, and a curve this build does not know as it was sent", () => {
     const card = AlertCard({
       payload: {

@@ -28,6 +28,13 @@ export function metPointText(point: AlertMetPoint): string | null {
         point
       );
     case AlertConditionType.Predicted: {
+      // A forecast's first point is the glucose it starts from, so nothing there is predicted.
+      if (point.offsetMinutes === 0) {
+        return withLimit(
+          point.outsideSensorRange ? `Glucose now (estimate): ${value}` : `Glucose now: ${value}`,
+          point
+        );
+      }
       const name = point.curve ? forecastCurveLabel(point.curve) : forecastLabel();
       const curve = point.outsideSensorRange ? `${name} (estimate)` : name;
       return withLimit(

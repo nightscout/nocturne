@@ -114,6 +114,13 @@ describe("the app's and the bot's alert text", () => {
         limitOffset: 20,
       },
       { leafId: 4, kind: AlertConditionType.CarbsRequired, value: 12 },
+      {
+        leafId: 5,
+        kind: AlertConditionType.Predicted,
+        curve: ForecastCurve.Iob,
+        offsetMinutes: 0,
+        value: 66,
+      },
     ];
 
     expect(points.map(metPointText)).toEqual(
