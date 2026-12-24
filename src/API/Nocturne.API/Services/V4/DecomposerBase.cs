@@ -250,10 +250,15 @@ public abstract class DecomposerBase
     /// <summary>
     /// Where <see cref="PlanStoredIdentitiesAsync"/> points one document: the id it is stored under,
     /// whether a record with no legacy id takes that id first, and whether it is a write-back echo.
-    /// <see cref="Fallback"/> is where it points instead when that record no longer can.
     /// </summary>
-    protected sealed record PlannedIdentity(string? Id, bool Adopt, bool Echo, PlannedIdentity? Fallback = null)
+    protected sealed record PlannedIdentity(string? Id, bool Adopt, bool Echo)
     {
+        /// <summary>
+        /// The <c>_id</c> the document came with, which it is planned again by when the record of an
+        /// <see cref="Adopt"/> no longer takes the id.
+        /// </summary>
+        public string? DocumentId { get; init; }
+
         /// <summary>
         /// The document is an edit made upstream to a record write-back sent: it differs from the
         /// document that record is known to match. It is applied, keeping the record's
@@ -360,9 +365,9 @@ public abstract class DecomposerBase
         Func<string, bool>? uploadedNameCanNameRecord = null)
         where TDocument : ProcessableDocumentBase
     {
-        var applied = await ApplyStoredIdentitiesAsync(
-            await PlanStoredIdentitiesAsync(documents, tables, ct, uploadedNameCanNameRecord),
-            tables, ct);
+        Task<Dictionary<TDocument, PlannedIdentity>> PlanAsync(IEnumerable<TDocument> planned) =>
+            PlanStoredIdentitiesAsync(planned, tables, ct, uploadedNameCanNameRecord);
+        var applied = await ApplyStoredIdentitiesAsync(await PlanAsync(documents), tables, PlanAsync, ct);
         return new HashSet<TDocument>(applied.Where(p => p.Value.Echo).Select(p => p.Key), ReferenceEqualityComparer.Instance);
     }
 
@@ -393,6 +398,11 @@ public abstract class DecomposerBase
     /// record's own data source. Any other record it names, such as one only a
     /// Nightscout migration imported, is the upstream's own, and the write updates it, claiming it when no
     /// uploader is named as its source (<c>StoredDataSourceExtensions</c>).
+    /// </para>
+    /// <para>
+    /// Of several documents read from Nightscout that name one record by different ids write-back sent, the
+    /// current copy decides, whatever the order of reading (<see cref="WriteBackRank"/>). The others are what an
+    /// earlier write-back left, and are echoes.
     /// </para>
     /// </remarks>
     /// <param name="uploadedNameCanNameRecord">
@@ -511,41 +521,84 @@ public abstract class DecomposerBase
         foreach (var (wireId, hit) in own.Where(o => o.Value.WriteBackMaySend))
             Track(maySend, wireId, hit.DataSource, hit.SentFingerprint, hit.Live);
 
+        var named = all.ToDictionary(d => d, NameOf, ReferenceEqualityComparer.Instance);
+        // A record with no legacy id takes one id, whichever of its names its documents came under.
+        var taken = named.Values.OfType<RecordName>()
+            .Where(n => n.IsOwn)
+            .GroupBy(n => MongoObjectId.Coerce(n.Name)!, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.MinBy(n => WriteBackRank(n, g.Key))!.Name, StringComparer.Ordinal);
+        string KeyOf(RecordName name) => name.IsOwn ? taken[MongoObjectId.Coerce(name.Name)!] : name.Key;
+        bool IsSplitHalf(RecordName name) => namesSplitHalf?.Invoke(name.Name, KeyOf(name)) == true;
+
+        var current = pulled.Select(d => named[d]).OfType<RecordName>()
+            .Where(n => !IsSplitHalf(n))
+            .GroupBy(KeyOf, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Min(n => WriteBackRank(n, g.Key)), StringComparer.Ordinal);
+
         foreach (var document in all)
         {
-            var byId = Target(document.Id, document) ?? new PlannedIdentity(document.Id, Adopt: false, Echo: false);
-            var byIdentifier = IdentifierOf(document) is { } identifier ? Target(identifier, document) : null;
-            plans[document] = byIdentifier is { Adopt: true }
-                ? byIdentifier with { Fallback = byId }
-                : byIdentifier ?? byId;
+            if (named[document] is not { } name)
+            {
+                plans[document] = new PlannedIdentity(document.Id, Adopt: false, Echo: false);
+                continue;
+            }
+
+            var key = KeyOf(name);
+            var planned = new PlannedIdentity(key, Adopt: name.IsOwn, Echo: false) { DocumentId = document.Id };
+            plans[document] = IsSuperseded(name, key) ? planned with { Echo = true } : Sent(planned, name, document);
         }
 
         return plans;
 
-        PlannedIdentity? Target(string? name, TDocument document)
+        RecordName? NameOf(TDocument document) =>
+            (IdentifierOf(document) is { } identifier ? Named(identifier, isIdentifier: true) : null)
+            ?? Named(document.Id, isIdentifier: document.UpstreamIdentifier == document.Id);
+
+        RecordName? Named(string? name, bool isIdentifier)
         {
             if (string.IsNullOrEmpty(name))
                 return null;
             if (held.Contains(name))
-                return Sent(new PlannedIdentity(name, Adopt: false, Echo: false), name, name, document);
+                return new RecordName(name, name, IsOwn: false, isIdentifier);
             if (resolved.TryGetValue(name, out var legacyId))
-                return Sent(new PlannedIdentity(legacyId, Adopt: false, Echo: false), name, legacyId, document);
-            if (own.ContainsKey(name))
-                return Sent(new PlannedIdentity(name, Adopt: true, Echo: false), name, name, document);
-            return null;
+                return new RecordName(name, legacyId, IsOwn: false, isIdentifier);
+            return own.ContainsKey(name) ? new RecordName(name, name, IsOwn: true, isIdentifier) : null;
         }
 
-        PlannedIdentity Sent(PlannedIdentity planned, string name, string key, TDocument document)
+        // The legacy id an uploader gave the record is also what its own document upstream is held under, which
+        // is no copy write-back left.
+        bool IsSuperseded(RecordName name, string key) =>
+            fromNightscout && !IsSplitHalf(name)
+            && (name.Name != key || MongoObjectId.TryGetOwnIdRange(name.Name, out _, out _))
+            && WriteBackRank(name, key).CompareTo(current[key]) > 0;
+
+        PlannedIdentity Sent(PlannedIdentity planned, RecordName name, TDocument document)
         {
-            if (!fromNightscout || !maySend.TryGetValue(key, out var state))
+            if (!fromNightscout || !maySend.TryGetValue(name.Key, out var state))
                 return planned;
             if (sentCopy is null || !state.Kept || state.Matches(stored => sentCopy(document, stored)))
                 return planned with { Echo = true };
-            if (state.SentSplit || namesSplitHalf?.Invoke(name, key) == true)
+            if (state.SentSplit || IsSplitHalf(name))
                 return planned with { Echo = true, ChangedSplitHalf = true };
             return planned with { UpstreamEdit = true, Owner = state.Owner, RecordAccepted = state.SendAccepted };
         }
     }
+
+    /// <summary>
+    /// The name a document came under for the record it names, and the id that record is known by: its legacy id, or
+    /// for a record with none (<paramref name="IsOwn"/>) that name.
+    /// </summary>
+    private sealed record RecordName(string Name, string Key, bool IsOwn, bool IsIdentifier);
+
+    /// <summary>
+    /// The place of a copy in the order the Nightscout treatment write-back looks for the one to write an edit onto
+    /// (<c>NightscoutTreatmentWriteBackSink</c>), the first being the copy it keeps current: those held under an
+    /// <c>identifier</c> before those held by their <c>_id</c> alone, and among them the id a record is sent under now,
+    /// then the prefix of its uuid, then a full id.
+    /// </summary>
+    private static (int Place, int Form) WriteBackRank(RecordName name, string key) =>
+        (name.IsIdentifier ? 0 : 1,
+            name.Name == MongoObjectId.Coerce(key) ? 0 : MongoObjectId.IsObjectId(name.Name) ? 1 : 2);
 
     private static void Track(Dictionary<string, SentState> maySend, string key, string? owner, string? stored, bool live)
     {
@@ -568,24 +621,39 @@ public abstract class DecomposerBase
     /// <summary>
     /// Carries out <paramref name="plans"/>: gives the records they name by their own uuid those ids
     /// as legacy ids (<see cref="AdoptOwnIdsAsync"/>), then rewrites each document's id to the id it
-    /// is stored under.
+    /// is stored under. A record another writer changed since the plan, such as by an edit that gave it its legacy
+    /// id, may take none: what names it is planned again, once, by <paramref name="replan"/>.
     /// </summary>
     /// <returns>Where each planned document was pointed.</returns>
     protected static async Task<IReadOnlyDictionary<TDocument, PlannedIdentity>> ApplyStoredIdentitiesAsync<TDocument>(
-        IReadOnlyDictionary<TDocument, PlannedIdentity> plans, IReadOnlyList<KeyedTable> tables, CancellationToken ct)
+        IReadOnlyDictionary<TDocument, PlannedIdentity> plans,
+        IReadOnlyList<KeyedTable> tables,
+        Func<IReadOnlyList<TDocument>, Task<Dictionary<TDocument, PlannedIdentity>>>? replan,
+        CancellationToken ct)
         where TDocument : ProcessableDocumentBase
     {
         var adopted = await AdoptOwnIdsAsync(
             plans.Values.Where(p => p.Adopt).Select(p => p.Id!).ToHashSet(StringComparer.Ordinal), tables, ct);
 
         var pointed = new Dictionary<TDocument, PlannedIdentity>(ReferenceEqualityComparer.Instance);
+        var changed = new List<TDocument>();
         foreach (var (document, planned) in plans)
         {
-            var applied = planned.Adopt && !adopted.Contains(planned.Id!)
-                ? planned.Fallback ?? new PlannedIdentity(document.Id, Adopt: false, Echo: false)
-                : planned;
+            var applied = planned;
+            if (planned.Adopt && !adopted.Contains(planned.Id!))
+            {
+                applied = new PlannedIdentity(planned.DocumentId, Adopt: false, planned.Echo);
+                changed.Add(document);
+            }
+
             document.Id = applied.Id;
             pointed[document] = applied;
+        }
+
+        if (changed.Count > 0 && replan is not null)
+        {
+            foreach (var (document, applied) in await ApplyStoredIdentitiesAsync(await replan(changed), tables, replan: null, ct))
+                pointed[document] = applied;
         }
 
         return pointed;

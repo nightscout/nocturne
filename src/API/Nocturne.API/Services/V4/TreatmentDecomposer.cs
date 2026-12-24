@@ -603,7 +603,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (pending.Count == 0)
             return echoes;
 
-        foreach (var (treatment, applied) in await ApplyStoredIdentitiesAsync(pending, TreatmentTables, ct))
+        foreach (var (treatment, applied) in await ApplyStoredIdentitiesAsync(
+                     pending, TreatmentTables, changed => PlanAsync(changed, ct), ct))
         {
             _identities.AddOrUpdate(treatment, new StoredIdentity(applied) { Applied = true });
             if (applied.Echo)
