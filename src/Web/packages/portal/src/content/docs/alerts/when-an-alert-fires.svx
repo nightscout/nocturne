@@ -164,7 +164,8 @@ shows that the condition is true.
 
 Some apps that connect to Nocturne can also hold back only low alerts, or only
 high alerts, for a while. A rule that watches for both lows and highs, or for
-something that is neither, is only held back by Do not disturb for everything.
+something that is neither, is only held back by Do not disturb for everything. The
+same is true for a rule that a fast change of glucose can start at any glucose value.
 
 <Callout type="warning" title="Quiet hours are when lows happen">
 

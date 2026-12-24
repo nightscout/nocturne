@@ -113,7 +113,7 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
 
     [Theory]
     [InlineData("RetireConnectorAddressBackfillJobV1", "connector-address-encryption-backfill", ConnectorAddressBackfillJob.JobName)]
-    [InlineData("RetireScopeClassBackfillJobV2", "alert-rule-scope-class-backfill-v2", RuleScopeClassBackfillJob.JobName)]
+    [InlineData("RetireScopeClassBackfillJobV3", "alert-rule-scope-class-backfill-v3", RuleScopeClassBackfillJob.JobName)]
     public async Task A_retirement_migration_removes_only_the_ledger_rows_of_the_previous_name(
         string retirement, string previousJob, string currentJob)
     {

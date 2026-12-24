@@ -759,14 +759,17 @@ points one way, and `threshold`'s `<` `<=` and `>` `>=` are the model. A `glucos
 for `of: min` with `<` or `<=`, and a high for `of: max` with `>` or `>=`. Every other pairing, such
 as `min` with `>` or `max` with `<`, says the window stayed in range and has no side, as `==` has
 none. A `glucose_count` takes the side of its `reading` operator, whether it tallies a `count` or a
-`percent`. A `glucose_change` has no side: a fast fall is not a low, and a mute that silenced it
-would fail unsafe. A `predicted` whose limit names `latest_glucose` asks how far the forecast moves
-from the newest reading, which can be a fall from 250 to 200. So a rule that can hold on it alone is
-`undirected`, whatever else is in it: at the root, or under an `or` beside a `threshold`. Under an
-`and` with a condition that holds only at a low or a high (any kind above with a side, except
-`rate_of_change`, and except a `glucose_count` whose tally holds at zero: no reading below 70 is no
-low), it takes the side of its operator, as a `predicted` against a number or a target
-always does. An `eventual_glucose` has no side, whatever its limit. A leaf with a side under a `not`
+`percent`. A `predicted` against a number or a target takes the side of its operator.
+
+A `glucose_change`, a `rate_of_change` and a `predicted` whose limit names `latest_glucose` ask how
+glucose moves, which can be a fast fall from 250, and a mute that silenced it would fail unsafe. So a
+rule that can hold on one of them alone is `undirected`, whatever else is in it: at the root, or
+under an `or` beside a `threshold`. Under an `and` with a condition that holds only at a low or a
+high (any kind above with a side, except a `glucose_count` whose tally holds at zero: no reading
+below 70 is no low), the `rate_of_change` and the `predicted` take the side of their operator, and
+the `glucose_change` has none.
+
+An `eventual_glucose` has no side, whatever its limit. A leaf with a side under a `not`
 makes the rule `undirected`, as for every other kind.
 
 **Clear margin.** `threshold`, `rate_of_change`, `predicted`, `iob`, `cob`, `reservoir`,
