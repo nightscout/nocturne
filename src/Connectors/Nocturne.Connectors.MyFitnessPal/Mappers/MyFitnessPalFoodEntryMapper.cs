@@ -14,8 +14,8 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
     /// <summary>
-    ///     Maps the entries consumed within the requested window; entries outside it are dropped, and so
-    ///     is one with no carbs value, which <see cref="ConnectorFoodEntryImport.Carbs"/> cannot hold as unknown.
+    ///     Maps the entries consumed within the requested window; entries outside it are dropped.
+    ///     A nutrient MyFitnessPal does not send is unknown, not 0.
     /// </summary>
     /// <param name="clock">What the entries' local dates and times are read with.</param>
     /// <param name="mealNames">
@@ -26,15 +26,13 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
     ///     Entry id to stored meal name, which an entry missing from <paramref name="mealNames"/> and
     ///     reported without a time takes its hour from (<see cref="ConnectorFoodEntryImport.StoredMealName"/>).
     /// </param>
-    /// <param name="withoutCarbs">Takes the ids of the entries in the window that have no carbs value.</param>
     public List<ConnectorFoodEntryImport> Map(
         IEnumerable<MfpFoodDiaryEntryNode> entries,
         MyFitnessPalClock clock,
         DateTimeOffset from,
         DateTimeOffset to,
         IReadOnlyDictionary<string, string>? mealNames = null,
-        IReadOnlyDictionary<string, string>? storedMealNames = null,
-        ICollection<string>? withoutCarbs = null)
+        IReadOnlyDictionary<string, string>? storedMealNames = null)
     {
         var imports = new List<ConnectorFoodEntryImport>();
 
@@ -55,12 +53,6 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
             var nutrition = entry.ConsumedNutrientSet;
             var food = entry.Food;
 
-            if (nutrition?.Carbs is not { } carbs)
-            {
-                withoutCarbs?.Add(entry.Id);
-                continue;
-            }
-
             imports.Add(new ConnectorFoodEntryImport
             {
                 ConnectorSource = DataSources.MyFitnessPalConnector,
@@ -70,10 +62,10 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
                 LoggedAt = TryParseTimestamp(entry.LoggedAt),
                 MealName = mealName,
                 StoredMealName = isTimeInferred ? storedMealName : null,
-                Carbs = carbs,
-                Protein = nutrition.Protein ?? 0,
-                Fat = nutrition.Fat ?? 0,
-                Energy = ToKilojoules(nutrition.Calories),
+                Carbs = nutrition?.Carbs,
+                Protein = nutrition?.Protein,
+                Fat = nutrition?.Fat,
+                Energy = ToKilojoules(nutrition?.Calories),
                 Servings = PortionsEaten(entry),
                 ServingDescription = FormatServingDescription(entry.ServingSize, entry.Quantity),
                 IsTimeInferred = isTimeInferred,
@@ -85,8 +77,8 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
     }
 
     /// <summary>
-    ///     The catalogue food of an entry, with its nutrients and the serving they are for, or null when
-    ///     the entry does not tell which serving that is.
+    ///     The catalogue food of an entry, with its nutrients and the serving they are for. It has only a name
+    ///     when the entry does not tell which serving that is, or the food has no carbs value.
     /// </summary>
     /// <remarks>
     ///     A food has one nutrient set and several serving sizes, and a serving size's
@@ -97,27 +89,31 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
     /// </remarks>
     private ConnectorFoodImport? MapFood(MfpFoodDiaryEntryNode entry)
     {
-        if (entry.Food is not { NutrientSet: { Carbs: { } carbs } nutrients } food)
+        if (entry.Food is not { } food)
             return null;
 
-        if (BaseServing(entry.ServingSize, food.ServingSizes) is not { } serving || ContradictsMultiplier(entry))
-        {
-            _logger.LogWarning("Stored no food for MFP entry {EntryId}: the serving its nutrients are for is not known", entry.Id);
-            return null;
-        }
-
-        return new ConnectorFoodImport
+        var named = new ConnectorFoodImport
         {
             ExternalId = food.Id,
             Name = food.Description ?? string.Empty,
             BrandName = food.Brand,
-            Carbs = carbs,
-            Protein = nutrients.Protein ?? 0,
-            Fat = nutrients.Fat ?? 0,
-            Energy = ToKilojoules(nutrients.Calories),
-            Portion = serving.Amount,
-            Unit = serving.Unit,
         };
+        if (food.NutrientSet is not { Carbs: not null } nutrients)
+            return named;
+
+        if (BaseServing(entry.ServingSize, food.ServingSizes) is not { } serving || ContradictsMultiplier(entry))
+        {
+            _logger.LogWarning("Stored no food for MFP entry {EntryId}: the serving its nutrients are for is not known", entry.Id);
+            return named;
+        }
+
+        named.Carbs = nutrients.Carbs;
+        named.Protein = nutrients.Protein;
+        named.Fat = nutrients.Fat;
+        named.Energy = ToKilojoules(nutrients.Calories);
+        named.Portion = serving.Amount;
+        named.Unit = serving.Unit;
+        return named;
     }
 
     /// <summary>
@@ -168,8 +164,8 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
     /// <summary>
     ///     The graph reports energy in kilocalories whatever unit the account displays.
     /// </summary>
-    private static decimal ToKilojoules(decimal? kilocalories) =>
-        (kilocalories ?? 0) * NutritionConstants.KilojoulesPerKilocalorieDecimal;
+    private static decimal? ToKilojoules(decimal? kilocalories) =>
+        kilocalories * NutritionConstants.KilojoulesPerKilocalorieDecimal;
 
     /// <summary>
     ///     Resolves the consumed-at time for an entry, preferring the time MyFitnessPal reports over

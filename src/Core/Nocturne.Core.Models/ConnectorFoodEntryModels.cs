@@ -180,6 +180,14 @@ public class ConnectorFoodEntryImport
     [JsonPropertyName("externalEntryId")]
     public string ExternalEntryId { get; set; } = string.Empty;
 
+    /// <summary>
+    /// The id the entry is stored under while its carbs are unknown, when that is another one because
+    /// <see cref="ExternalEntryId"/> holds the carbs. An entry stored under it takes <see cref="ExternalEntryId"/>
+    /// once the carbs are known.
+    /// </summary>
+    [JsonIgnore]
+    public string? UnmeasuredEntryId { get; set; }
+
     /// <summary>ID of the food item in the external system's food database</summary>
     [JsonPropertyName("externalFoodId")]
     public string ExternalFoodId { get; set; } = string.Empty;

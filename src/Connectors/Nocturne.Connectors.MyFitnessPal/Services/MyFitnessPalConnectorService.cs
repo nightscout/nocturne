@@ -131,10 +131,9 @@ public class MyFitnessPalConnectorService
 
         var mealNames = await ResolveMealNamesAsync(read.Entries, clock, from, to, stored, cancellationToken);
         var entries = stored is null ? read.Entries : read.Entries.Where(e => stored.ContainsKey(e.Id));
-        var withoutCarbs = new List<string>();
         var foodEntryImports = _mapper.Map(
             entries, clock, from, to, mealNames,
-            stored?.ToDictionary(e => e.Key, e => e.Value.MealName, StringComparer.Ordinal), withoutCarbs);
+            stored?.ToDictionary(e => e.Key, e => e.Value.MealName, StringComparer.Ordinal));
         if (stored is not null)
         {
             foodEntryImports.ForEach(import => import.IsRecorrection = true);
@@ -146,13 +145,6 @@ public class MyFitnessPalConnectorService
                     "[{ConnectorSource}] Left {Count} stored food entries at their old time: no usable date",
                     ConnectorSource, undated);
             }
-        }
-
-        if (withoutCarbs.Count > 0)
-        {
-            result.ItemsUnreadable += withoutCarbs.Count;
-            _logger.LogWarning(
-                "[{ConnectorSource}] Left out {Count} food entries with no carbs value", ConnectorSource, withoutCarbs.Count);
         }
 
         await PublishRecordTypeAsync(result, activeTypes, foodEntryImports,

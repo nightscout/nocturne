@@ -303,7 +303,8 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
                 }
             }
 
-            var entryEntity = stored.Entries.GetValueOrDefault((connectorSource, externalEntryId));
+            var entryEntity = stored.Entries.GetValueOrDefault((connectorSource, externalEntryId))
+                ?? TakeUnmeasured(stored, import, connectorSource, externalEntryId);
 
             if (entryEntity == null)
             {
@@ -379,22 +380,23 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
                     entryEntity.MealName = import.MealName ?? entryEntity.MealName;
                 }
 
-                if (entryEntity.Carbs.HasValue != import.Carbs.HasValue
+                var carbs = Reported(entryEntity.Carbs, import.Carbs);
+                if (entryEntity.Carbs.HasValue != carbs.HasValue
                     && entryEntity.Status == ConnectorFoodEntryStatus.Pending)
                 {
                     (import.IsRecorrection ? recorrected : idsForMatching).Add(entryEntity.Id);
                 }
 
-                if (entryEntity.Carbs is null && import.Carbs is not null
+                if (entryEntity.Carbs is null && carbs is not null
                     && entryEntity.Status == ConnectorFoodEntryStatus.Matched)
                 {
                     measured[entryEntity.Id] = entryEntity;
                 }
 
-                entryEntity.Carbs = import.Carbs;
-                entryEntity.Protein = import.Protein;
-                entryEntity.Fat = import.Fat;
-                entryEntity.Energy = import.Energy;
+                entryEntity.Carbs = carbs;
+                entryEntity.Protein = Reported(entryEntity.Protein, import.Protein);
+                entryEntity.Fat = Reported(entryEntity.Fat, import.Fat);
+                entryEntity.Energy = Reported(entryEntity.Energy, import.Energy);
                 entryEntity.Fiber = import.Fiber;
                 entryEntity.Nutrients = SerializeNutrients(import.Nutrients);
                 entryEntity.Servings = import.Servings;
@@ -474,7 +476,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             .GroupBy(i => i.ConnectorSource.Trim(), StringComparer.Ordinal)
             .SelectMany(bySource => bySource.Chunk(LookupChunk).Select(chunk => (
                 Source: bySource.Key,
-                EntryIds: chunk.Select(i => i.ExternalEntryId.Trim()).Distinct(StringComparer.Ordinal).ToList(),
+                EntryIds: chunk.SelectMany(i => new[] { i.ExternalEntryId.Trim(), i.UnmeasuredEntryId }).OfType<string>().Distinct(StringComparer.Ordinal).ToList(),
                 FoodIds: chunk.Select(FoodIdOf).OfType<string>().Distinct(StringComparer.Ordinal).ToList())))
             .ToList();
         var longestList = chunks.Select(c => Math.Max(c.EntryIds.Count, c.FoodIds.Count)).DefaultIfEmpty().Max();
@@ -597,6 +599,24 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             },
             standsWithoutCheck: withdrawn => withdrawn.Count == 0,
             ct: ct);
+    }
+
+    /// <summary>
+    /// The amount to store for a nutrient. A stored 0 stays when the source sends none: an entry stored before
+    /// unknown amounts could be held has a 0 that can stand for either.
+    /// </summary>
+    private static decimal? Reported(decimal? stored, decimal? sent) => sent ?? (stored == 0 ? stored : null);
+
+    /// <summary>The entry stored under <see cref="ConnectorFoodEntryImport.UnmeasuredEntryId"/>, now under <paramref name="externalEntryId"/>.</summary>
+    private static ConnectorFoodEntryEntity? TakeUnmeasured(
+        StoredBatch stored, ConnectorFoodEntryImport import, string connectorSource, string externalEntryId)
+    {
+        if (import.UnmeasuredEntryId is not { } unmeasuredId
+            || !stored.Entries.Remove((connectorSource, unmeasuredId), out var entry))
+            return null;
+
+        entry.ExternalEntryId = externalEntryId;
+        return entry;
     }
 
     private static string? SentFoodName(ConnectorFoodEntryImport import) =>
