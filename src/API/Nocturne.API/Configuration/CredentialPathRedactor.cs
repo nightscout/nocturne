@@ -12,6 +12,7 @@ namespace Nocturne.API.Configuration;
 /// route parameter name, e.g. <c>/api/v2/authorization/request/{accessToken}</c>, and the value of
 /// a <c>token</c>, <c>secret</c> or <c>access_token</c> query parameter with the parameter name, as
 /// clients authenticate with <c>?token=</c>, <c>?secret=</c> and, on SignalR, <c>?access_token=</c>.
+/// The <c>code</c>, <c>state</c> and <c>user_code</c> of a sign-in are redacted the same way.
 /// </summary>
 /// <remarks>
 /// Paths are matched against the routes themselves rather than the matched endpoint, because the
@@ -23,6 +24,13 @@ namespace Nocturne.API.Configuration;
 public sealed class CredentialPathRedactor : IRequestPathRedactor
 {
     private static readonly string[] CredentialQueryParameters = ["token", "secret", "access_token"];
+
+    /// <summary>
+    /// Apart from <see cref="CredentialQueryParameters"/>, because <see cref="WithoutCredentialQuery"/>
+    /// must still forward them: they do not authenticate the caller to Nocturne.
+    /// </summary>
+    private static readonly string[] RedactedQueryParameters =
+        [.. CredentialQueryParameters, "code", "state", "user_code"];
 
     private static readonly Uri ResolutionBase = new("http://localhost/");
 
@@ -75,7 +83,7 @@ public sealed class CredentialPathRedactor : IRequestPathRedactor
 
         var kept = pathAndQuery[(queryStart + 1)..]
             .Split('&', StringSplitOptions.RemoveEmptyEntries)
-            .Where(pair => CredentialQueryName(pair.AsSpan(0, NameLength(pair))) is null)
+            .Where(pair => MatchingName(pair.AsSpan(0, NameLength(pair)), CredentialQueryParameters) is null)
             .ToArray();
 
         return kept.Length == 0
@@ -157,7 +165,7 @@ public sealed class CredentialPathRedactor : IRequestPathRedactor
             var equals = pair.IndexOf('=');
             if (equals >= 0
                 && pair.Length > equals + 1
-                && CredentialQueryName(pair[..equals]) is { } name)
+                && MatchingName(pair[..equals], RedactedQueryParameters) is { } name)
             {
                 var valueStart = position + equals + 1;
                 builder ??= new StringBuilder(query.Length);
@@ -176,16 +184,16 @@ public sealed class CredentialPathRedactor : IRequestPathRedactor
         return builder?.Append(query, copied, query.Length - copied).ToString();
     }
 
-    private static string? CredentialQueryName(ReadOnlySpan<char> encodedName)
+    private static string? MatchingName(ReadOnlySpan<char> encodedName, string[] parameters)
     {
         var name = encodedName.IndexOfAny('%', '+') < 0
             ? encodedName.ToString()
             : Uri.UnescapeDataString(encodedName.ToString().Replace('+', ' '));
-        foreach (var credential in CredentialQueryParameters)
+        foreach (var parameter in parameters)
         {
-            if (name.Equals(credential, StringComparison.OrdinalIgnoreCase))
+            if (name.Equals(parameter, StringComparison.OrdinalIgnoreCase))
             {
-                return credential;
+                return parameter;
             }
         }
 
