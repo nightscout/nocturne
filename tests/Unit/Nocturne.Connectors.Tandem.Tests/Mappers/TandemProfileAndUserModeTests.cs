@@ -88,6 +88,17 @@ public class TandemProfileAndUserModeTests
         profile.DefaultProfile.Should().Be("Weekend");
     }
 
+    [Fact]
+    public void ProfileMapper_names_a_profile_of_the_pump_when_the_active_one_is_not_among_them()
+    {
+        var settings = new TandemPumpSettings
+        {
+            Profiles = new TandemPumpProfiles { ActiveIdp = 9, Profile = [new TandemPumpProfile { Name = "Weekday", Idp = 1 }] },
+        };
+
+        new TandemProfileMapper(NullLogger.Instance).Map(settings, TandemTestClock.Now)!.DefaultProfile.Should().Be("Weekday");
+    }
+
     /// <summary>
     /// Settings as the vendor writes them: the active profile named by its id and not its place, a segment on the
     /// half hour, and two segments of 0 U/h, one of them at midnight.
@@ -102,7 +113,8 @@ public class TandemProfileAndUserModeTests
                 {"name": "Daily", "idp": 1, "insulinDuration": 270, "timeDependentSegments": [
                   {"startTime": 0, "basalRate": 0, "isf": 50, "carbRatio": 12000, "targetBg": 110},
                   {"startTime": 390, "basalRate": 675, "isf": 45, "carbRatio": 9500, "targetBg": 110},
-                  {"startTime": 720, "basalRate": 0, "isf": 40, "carbRatio": 8000, "targetBg": 110}]}]}
+                  {"startTime": 720, "basalRate": 0, "isf": 40, "carbRatio": 8000, "targetBg": 110}]}]},
+              "cgmSettings": {"highGlucoseAlertMgPerDl": 200, "lowGlucoseAlertMgPerDl": 80}
             }
             """);
         var now = new DateTime(2026, 5, 14, 10, 0, 0, DateTimeKind.Utc);
@@ -116,6 +128,8 @@ public class TandemProfileAndUserModeTests
         Segments(daily.Basal).Should().Equal(("00:00", 0, 0), ("06:30", 23_400, 0.675), ("12:00", 43_200, 0));
         Segments(daily.Sens).Should().Equal(("00:00", 0, 50), ("06:30", 23_400, 45), ("12:00", 43_200, 40));
         Segments(daily.CarbRatio).Should().Equal(("00:00", 0, 12), ("06:30", 23_400, 9.5), ("12:00", 43_200, 8));
+        Segments(daily.TargetLow).Should().Equal(("00:00", 0, 80));
+        Segments(daily.TargetHigh).Should().Equal(("00:00", 0, 200));
 
         static IEnumerable<(string, int?, double)> Segments(IEnumerable<TimeValue> values) =>
             values.Select(value => (value.Time, value.TimeAsSeconds, value.Value));
@@ -138,6 +152,11 @@ public class TandemProfileAndUserModeTests
         ended.OriginalId.Should().Be(running.OriginalId);
         ended.EndTimestamp.Should().Be(Time.ToUtc(Raw + 3600));
     }
+
+    [Fact]
+    public void Stopping_every_mode_ends_a_running_exercise() =>
+        MapExercises(Exercise(0, 1, 3), Exercise(3600, 2, 5)).Should().ContainSingle()
+            .Which.EndTimestamp.Should().Be(Time.ToUtc(Raw + 3600));
 
     [Fact]
     public void A_second_start_with_no_stop_before_it_ends_the_first_exercise()

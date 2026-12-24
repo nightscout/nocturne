@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
@@ -35,7 +36,7 @@ public partial class TandemE2eSyncTests
 
     private static Fixture ThreeWindowFixture(
         string? leavesUnanswered, DateTime latestRecord, ILogger<TandemConnectorService>? logger = null,
-        TimeProvider? clock = null) =>
+        TimeProvider? clock = null, HttpStatusCode? refusesWith = null) =>
         new(
             PumperUpTo("2026-05-20T10:00:00", first: "2026-03-01T00:00:00"),
             PumpLogsOf(ThreeWindowLog),
@@ -43,6 +44,7 @@ public partial class TandemE2eSyncTests
             latestTreatment: latestRecord,
             clock: clock ?? At(5, 20, 15),
             leavesUnanswered: leavesUnanswered,
+            refusesWith: refusesWith,
             logger: logger);
 
     private static string[] StartDates(Fixture fixture) =>
@@ -70,6 +72,19 @@ public partial class TandemE2eSyncTests
         second.Publisher.SensorGlucoses.Select(r => r.Timestamp).Should().Contain(Utc(2026, 4, 5, 12, 0, 0));
         second.State.Vendor[PositionKey].Deserialize<TandemPosition>()
             .Should().Be(new TandemPosition(0, 1300, Utc(2026, 5, 10, 12, 0, 0)));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    public async Task A_window_the_service_refuses_is_unanswered_and_not_empty(HttpStatusCode status)
+    {
+        var fixture = ThreeWindowFixture("startDate=2026-03-29", Utc(2026, 3, 1, 0, 0, 0), refusesWith: status);
+
+        await fixture.RunAsync();
+
+        PositionOf(fixture).Should().Be(new TandemPosition(
+            0, 1010, Utc(2026, 3, 10, 12, 0, 0), Unanswered: new TandemFailedSyncs("2026-03-29", 1, SyncedAt)));
     }
 
     [Fact]

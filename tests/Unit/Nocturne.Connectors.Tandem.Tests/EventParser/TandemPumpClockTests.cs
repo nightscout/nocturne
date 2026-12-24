@@ -493,6 +493,46 @@ public class TandemPumpClockTests
     }
 
     [Fact]
+    public void Sets_more_than_an_hour_apart_that_undo_each_other_the_evening_before_daylight_saving_ends_are_taken_for_the_zones_change()
+    {
+        List<TandemPumpEvent> events =
+        [
+            TimeChanged(101, "2026-10-31T20:00:00", Clock(20, 0, 0), Clock(21, 0, 0)),
+            TimeChanged(102, "2026-10-31T22:35:00", Clock(22, 35, 0), Clock(21, 35, 0)),
+            Basal(103, "2026-10-31T22:00:00"),
+        ];
+
+        ClockOf(events).ToUtc(events[2]).Should().Be(Utc(11, 1, 3, 0));
+    }
+
+    [Fact]
+    public void A_drift_fix_between_a_mistake_and_its_undoing_the_evening_before_daylight_saving_ends_moves_no_event()
+    {
+        List<TandemPumpEvent> events =
+        [
+            TimeChanged(101, "2026-10-31T20:00:00", Clock(20, 0, 0), Clock(21, 0, 0)),
+            TimeChanged(102, "2026-10-31T21:02:00", Clock(21, 2, 0), Clock(21, 3, 0)),
+            TimeChanged(103, "2026-10-31T21:05:00", Clock(21, 5, 0), Clock(20, 5, 0)),
+            Basal(104, "2026-10-31T22:00:00"),
+        ];
+
+        ClockOf(events).ToUtc(events[3]).Should().Be(Utc(11, 1, 2, 0));
+    }
+
+    [Fact]
+    public void Two_half_hour_sets_back_more_than_a_day_apart_before_daylight_saving_ends_are_not_taken_for_the_zones_change()
+    {
+        List<TandemPumpEvent> events =
+        [
+            TimeChanged(101, "2026-10-30T12:00:00", Clock(12, 0, 0), Clock(11, 30, 0)),
+            TimeChanged(102, "2026-10-31T22:00:00", Clock(22, 0, 0), Clock(21, 30, 0)),
+            Basal(103, "2026-10-31T21:40:00"),
+        ];
+
+        ClockOf(events).ToUtc(events[2]).Should().Be(Utc(11, 1, 1, 40));
+    }
+
+    [Fact]
     public void A_set_of_an_earlier_day_does_not_stop_a_mistake_undone_the_evening_before_daylight_saving_ends_moving_no_event()
     {
         List<TandemPumpEvent> events =
@@ -819,6 +859,7 @@ public class TandemPumpClockTests
             TimeChanged(101, "2026-11-03T09:00:00", TimeSpan.FromHours(9), TimeSpan.FromHours(8)),
             Basal(102, "2026-11-03T08:10:00"),
             Logged(13, 103, "2026-11-03T08:20:00"),
+            TimeChanged(90000, "2026-11-02T08:20:00", TimeSpan.FromHours(8), TimeSpan.FromHours(10), group: 0),
             TimeChanged(1, "2026-11-04T08:20:00", TimeSpan.FromHours(8), TimeSpan.FromHours(10), group: 2),
         ];
         var later = TimeChanged(104, "2026-11-03T08:30:00", TimeSpan.FromHours(8), TimeSpan.FromHours(10));
@@ -906,6 +947,23 @@ public class TandemPumpClockTests
             Utc(11, 1, 5, 40), Utc(11, 1, 6, 10), Utc(11, 1, 6, 50), Utc(11, 1, 7, 10));
         spans.Should().AllSatisfy(s => s.EndTimestamp.Should().BeAfter(s.StartTimestamp));
         spans.Skip(1).Should().AllSatisfy(s => s.UtcOffset.Should().Be(-300));
+    }
+
+    [Fact]
+    public void The_hour_a_set_back_repeats_is_read_after_the_set_when_no_event_before_it_was_read()
+    {
+        List<TandemPumpEvent> events =
+        [
+            TimeChanged(201, "2026-11-01T02:00:00", TimeSpan.FromHours(2), TimeSpan.FromHours(1)),
+            Basal(202, "2026-11-01T01:10:00"),
+            Basal(203, "2026-11-01T01:50:00"),
+        ];
+        var clock = ClockOf(events);
+
+        var times = events.Skip(1).Select(clock.ToUtc).ToList();
+
+        times.Should().Equal(Utc(11, 1, 6, 10), Utc(11, 1, 6, 50));
+        times.Should().AllSatisfy(time => time.Should().BeIn(DateTimeKind.Utc));
     }
 
     [Fact]
@@ -1211,6 +1269,37 @@ public class TandemPumpClockTests
             "the stretch's real dates end on 2026-11-01");
         clock.ShiftedPumpDates(new DateOnly(2026, 10, 30), new DateOnly(2026, 10, 30)).Should().Equal(
             (new DateOnly(2027, 1, 1), new DateOnly(2027, 1, 3)));
+    }
+
+    [Fact]
+    public void The_pump_dates_of_a_wrong_date_are_read_when_no_time_set_is_beside_it_and_other_sets_came_before()
+    {
+        var clock = ClockOf(
+        [
+            TimeChanged(10, "2026-10-25T08:00:00", Clock(8, 0, 0), Clock(8, 5, 0)),
+            DateChanged(11, "2026-10-25T08:06:00", new DateOnly(2026, 10, 25), new DateOnly(2026, 10, 25)),
+            DateChanged(20, "2026-10-28T12:00:00", new DateOnly(2026, 10, 28), new DateOnly(2026, 11, 28)),
+            DateChanged(30, "2026-12-01T12:00:00", new DateOnly(2026, 12, 1), new DateOnly(2026, 10, 31)),
+        ]);
+
+        clock.ShiftedPumpDates(new DateOnly(2026, 10, 25), new DateOnly(2026, 12, 4)).Should().Equal(
+            (new DateOnly(2026, 11, 27), new DateOnly(2026, 12, 2)));
+    }
+
+    [Fact]
+    public void A_set_whose_shift_cannot_be_read_hides_no_wrong_date_set_after_it()
+    {
+        var clock = ClockOf(
+        [
+            DateChanged(20, "2026-10-28T12:00:00", new DateOnly(2026, 10, 28), new DateOnly(2026, 11, 28)),
+            Logged(13, 21, "2026-11-28T12:01:00"),
+            DateChanged(30, "2026-12-01T12:00:00", new DateOnly(2026, 12, 1), new DateOnly(2026, 10, 31)),
+            DateChanged(40, "2026-11-10T12:00:00", new DateOnly(2026, 11, 10), new DateOnly(2026, 11, 20)),
+            DateChanged(50, "2026-11-22T12:00:00", new DateOnly(2026, 11, 22), new DateOnly(2026, 11, 12)),
+        ]);
+
+        clock.ShiftedPumpDates(new DateOnly(2026, 10, 25), new DateOnly(2026, 12, 4)).Should().Equal(
+            (new DateOnly(2026, 11, 19), new DateOnly(2026, 11, 23)));
     }
 
     [Fact]

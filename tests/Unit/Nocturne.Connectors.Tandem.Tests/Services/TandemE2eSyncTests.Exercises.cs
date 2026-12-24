@@ -1110,6 +1110,49 @@ public partial class TandemE2eSyncTests
     }
 
     /// <summary>
+    /// An exercise a pump in New York logged with its clock a day and an hour ahead, set right that night by its
+    /// time and then its date, after which the pump logged only glucose, the newest of it in a new sequence group
+    /// under a number between those of the set and of the event that follows it.
+    /// </summary>
+    private static string ExerciseBeforeATimeAndADateSetInALaterSequenceGroup()
+    {
+        var logs = new TandemPumpLogJson("e2e-device-assignment-id", sequenceGroup: 7);
+        var next = new TandemPumpLogJson("e2e-device-assignment-id", sequenceGroup: 8);
+        return TandemPumpLogJson.PumpLogs(
+            [
+                logs.Event(229, 1100, "2026-05-16T10:00:00", """{"requestedAction": 3}"""),
+                logs.Event(229, 1200, "2026-05-16T11:00:00", """{"requestedAction": 4}"""),
+                logs.Cgm(1400, "2026-05-15T23:00:00", "2026-05-15T23:00:00", 120),
+                next.Cgm(1350, "2026-05-20T09:00:00", "2026-05-20T09:00:00", 130),
+            ],
+            [
+                logs.Event(13, 1300, "2026-05-16T23:30:00", """{"timePrior": 84600000, "timeAfter": 81000000}"""),
+                logs.Event(14, 1301, "2026-05-16T22:31:00", """{"datePrior": 6710, "dateAfter": 6709}"""),
+            ]);
+    }
+
+    [Fact]
+    public async Task The_read_again_dates_an_exercise_through_a_time_and_a_date_set_of_its_sequence_group_as_the_main_read_does()
+    {
+        const string exerciseId = "tandem_usermode_7-1100";
+        Fixture Resuming(DateTime from) => new(
+            PumperUpTo("2026-05-20T10:00:00"), ExerciseBeforeATimeAndADateSetInALaterSequenceGroup(),
+            latestEntry: from, latestTreatment: from, clock: At(5, 20, 15), timeZoneId: "America/New_York");
+
+        var main = Resuming(Utc(2026, 5, 14, 0, 0, 0));
+        (await main.RunAsync()).Success.Should().BeTrue();
+
+        var again = Resuming(Utc(2026, 5, 20, 12, 0, 0));
+        again.Publisher.OpenStateSpans[exerciseId] = Utc(2026, 5, 15, 13, 0, 0);
+        (await again.RunAsync()).Success.Should().BeTrue();
+
+        PumpLogReads(again).Should().Contain(read => read.Contains(UserModeOnly));
+        foreach (var read in new[] { main, again })
+            read.Publisher.StateSpans.Select(span => (span.OriginalId, span.StartTimestamp, span.EndTimestamp)).Should().Equal(
+                (exerciseId, Utc(2026, 5, 15, 13, 0, 0), (DateTime?)Utc(2026, 5, 15, 14, 0, 0)));
+    }
+
+    /// <summary>
     /// An exercise a pump in New York logged in winter with its clock an hour ahead, set back the next night,
     /// after which the pump logged only glucose, the newest of it after the zone moved to summer time.
     /// </summary>

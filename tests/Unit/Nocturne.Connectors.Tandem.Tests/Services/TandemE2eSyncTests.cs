@@ -1171,7 +1171,7 @@ public partial class TandemE2eSyncTests
         await fixture.RunAsync(SyncRequest.Recorrection(Utc(2026, 5, 14, 0, 0, 0), Utc(2026, 5, 15, 0, 0, 0)));
 
         fixture.Publisher.RedatedPumpSnapshots.Should().NotBeEmpty().And.OnlyContain(
-            snapshot => snapshot.LegacyId != null && snapshot.Timestamp != default && snapshot.Clock != null);
+            snapshot => snapshot.LegacyId != null && snapshot.Timestamp != default && snapshot.Clock != null && snapshot.UtcOffset == -240);
         fixture.Publisher.RedatedPumpSnapshots.Select(snapshot => snapshot.LegacyId)
             .Should().Contain(fixture.Publisher.DeviceStatuses.Select(status => status.Id));
     }
@@ -1743,6 +1743,17 @@ public partial class TandemE2eSyncTests
     }
 
     [Fact]
+    public async Task A_range_holds_the_span_that_starts_at_its_first_instant()
+    {
+        var fixture = new Fixture(pumpLogsJson: PumpLogsOf(
+            Logs.Basal(441300, "2026-05-14T19:59:59"), Logs.Basal(441301, "2026-05-14T20:00:00"), Logs.Basal(441302, "2026-05-16T10:00:00")));
+
+        await fixture.RunAsync(new SyncRequest { From = Utc(2026, 5, 15, 0, 0, 0), To = Utc(2026, 5, 15, 12, 0, 0) });
+
+        fixture.Publisher.TempBasals.Select(span => span.StartTimestamp).Should().Equal(Utc(2026, 5, 15, 0, 0, 0));
+    }
+
+    [Fact]
     public async Task An_ordinary_sync_that_moves_stored_spans_asks_for_no_end_to_be_kept()
     {
         var fixture = SetBackWithABolus();
@@ -1907,6 +1918,44 @@ public partial class TandemE2eSyncTests
         windows.Sum(window => window.Events).Should().Be(6);
         var block = history.Events.Single(e => e.SeqNum == 251230);
         history.Clock.ToUtc(block).Should().Be(new DateTime(2026, 10, 29, 1, 59, 5, 73, DateTimeKind.Utc));
+        fixture.Requests.Should().OnlyContain(request =>
+            request.Authorization == "Bearer fake-token"
+            && (request.Path == "/api/reports/bff/pumper/pumper-1"
+                || request.Path.StartsWith("/api/reports/bff/pump-logs/e2e-device-assignment-id?pumperId=pumper-1&")));
+    }
+
+    [Fact]
+    public async Task A_history_read_also_reads_the_earlier_pump_dates_of_a_stretch_logged_with_its_date_set_back()
+    {
+        var fixture = new Fixture(pumpLogsJson: TandemPumpLogJson.PumpLogs(
+            [Logs.Basal(101, "2026-11-10T08:00:00"), Logs.Basal(103, "2026-10-12T08:00:00"), Logs.Basal(105, "2026-11-13T13:00:00")],
+            [
+                Logs.Event(14, 102, "2026-11-10T12:00:00", """{"datePrior": 6888, "dateAfter": 6858}"""),
+                Logs.Event(14, 104, "2026-10-14T12:00:00", """{"datePrior": 6861, "dateAfter": 6891}"""),
+            ]));
+
+        var history = await fixture.ReadHistoryAsync([(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30))], _ => { });
+
+        var block = history!.Events.Should().ContainSingle(e => e.SeqNum == 103).Subject;
+        history.Clock.ToUtc(block).Should().Be(Utc(2026, 11, 11, 12, 0, 0));
+    }
+
+    [Fact]
+    public async Task A_history_read_holds_each_event_once_when_a_wrong_date_overlaps_the_dates_asked_for()
+    {
+        var fixture = new Fixture(pumpLogsJson: TandemPumpLogJson.PumpLogs(
+            [
+                Logs.Basal(101, "2026-11-10T08:00:00"), Logs.Basal(103, "2026-11-13T13:00:00"),
+                Logs.Basal(105, "2026-11-12T13:00:00"), Logs.Basal(106, "2026-11-12T14:00:00"),
+            ],
+            [
+                Logs.Event(14, 102, "2026-11-10T12:00:00", """{"datePrior": 6888, "dateAfter": 6891}"""),
+                Logs.Event(14, 104, "2026-11-15T12:00:00", """{"datePrior": 6893, "dateAfter": 6890}"""),
+            ]));
+
+        var history = await fixture.ReadHistoryAsync([(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 12))], _ => { });
+
+        history!.Events.Select(e => e.SeqNum).Should().BeEquivalentTo([101u, 103u, 105u, 106u]);
     }
 
     [Fact]
@@ -1929,6 +1978,8 @@ public partial class TandemE2eSyncTests
 
     private sealed record CapturedRequest(string Path, string? Authorization, string? Origin, string? Referer, string? Server);
 
+    /// <param name="leavesUnanswered">The part of a pump-logs request that is not answered.</param>
+    /// <param name="refusesWith">The status such a request is refused with, or <c>null</c> when it gets an empty body.</param>
     /// <param name="servesEveryWindow">
     ///     Whether the pump-logs payload is served whole however narrow the requested window is.
     ///     The real endpoint returns only the events inside it, so a test that asserts on what a
@@ -1948,7 +1999,8 @@ public partial class TandemE2eSyncTests
         string? timesOutOn = null,
         CancellationTokenSource? cancelsOnTimeout = null,
         bool honoursEventCodes = false,
-        string? leavesUnanswered = null)
+        string? leavesUnanswered = null,
+        HttpStatusCode? refusesWith = null)
         : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(
@@ -1974,9 +2026,10 @@ public partial class TandemE2eSyncTests
                 {
                     if (leavesUnanswered is not null && key.Contains("pump-logs", StringComparison.Ordinal)
                         && pathAndQuery.Contains(leavesUnanswered, StringComparison.Ordinal))
-                        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                        return Task.FromResult(new HttpResponseMessage(refusesWith ?? HttpStatusCode.OK)
                         {
-                            Content = new StringContent("null", Encoding.UTF8, "application/json"),
+                            Content = new StringContent(
+                                refusesWith is null ? "null" : """{"message": "refused"}""", Encoding.UTF8, "application/json"),
                         });
 
                     var body = key.Contains("pump-logs", StringComparison.Ordinal) && !servesEveryWindow
@@ -2402,6 +2455,7 @@ public partial class TandemE2eSyncTests
             bool honoursEventCodes = false,
             bool ownerStateFaults = false,
             string? leavesUnanswered = null,
+            HttpStatusCode? refusesWith = null,
             string region = "US",
             string pumpSerialNumber = "11111111", // tconnectsync's "no serial chosen" sentinel
             bool ignoreZeroUnitBasal = false)
@@ -2446,7 +2500,7 @@ public partial class TandemE2eSyncTests
                 ["/api/reports/bff/pump-logs/"] = pumpLogsJson,
             };
             var handler = new CapturingHandler(
-                _responses, Requests, servesEveryWindow, timesOutOn, cancellation, honoursEventCodes, leavesUnanswered);
+                _responses, Requests, servesEveryWindow, timesOutOn, cancellation, honoursEventCodes, leavesUnanswered, refusesWith);
 
             _service = new TandemConnectorService(
                 new HttpClient(handler),

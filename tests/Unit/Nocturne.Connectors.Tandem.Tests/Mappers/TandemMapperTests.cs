@@ -183,6 +183,7 @@ public class TandemMapperTests
 
     [Theory]
     [InlineData(0, 0, BolusType.Square)]
+    [InlineData(1, 1, BolusType.Dual)]
     [InlineData(25, 1, BolusType.Dual)]
     [InlineData(null, 1, BolusType.Dual)]
     public void An_extended_bolus_is_square_only_when_the_pump_says_nothing_is_given_at_once(int? percentNow, int unitsNow, BolusType type)
@@ -220,8 +221,33 @@ public class TandemMapperTests
         var result = MapBolus(
             Ev(66, 1, """{"bolusId": 7, "foodBolusSize": 2.5, "correctionBolusSize": 0, "totalBolusSize": 2.5}"""), Ev(20, 2, Completion));
 
-        result.BolusCalculations.Should().ContainSingle().Which.InsulinRecommendationForCarbs.Should().Be(2.5);
+        var calculation = result.BolusCalculations.Should().ContainSingle().Subject;
+        calculation.InsulinRecommendationForCarbs.Should().Be(2.5);
+        calculation.BloodGlucoseInput.Should().BeNull();
     }
+
+    [Fact]
+    public void A_bolus_with_no_request_message_has_no_carbs()
+    {
+        var result = MapBolus(Ev(20, 1, Completion));
+
+        result.Boluses.Should().ContainSingle();
+        result.CarbIntakes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void One_gram_of_carbs_is_stored_with_its_bolus_and_its_calculation()
+    {
+        var result = MapBolus(Ev(64, 1, """{"bolusId": 7, "carbAmount": 1}"""), Ev(20, 2, Completion));
+
+        result.CarbIntakes.Should().ContainSingle().Which.Carbs.Should().Be(1);
+        result.BolusCalculations.Should().ContainSingle().Which.CarbInput.Should().Be(1);
+    }
+
+    [Fact]
+    public void The_notes_of_a_bolus_say_that_the_person_declined_the_correction() =>
+        MapBolus(Ev(65, 1, """{"bolusId": 7, "options": 4, "standardPercent": 100, "declinedCorrection": 1}"""), Ev(20, 2, Completion))
+            .Boluses.Should().ContainSingle().Which.AdditionalProperties!["notes"].Should().Be("BLE Standard Bolus (Declined Correction)");
 
     [Fact]
     public void A_bolus_that_was_requested_and_not_completed_gives_no_record()
@@ -234,6 +260,13 @@ public class TandemMapperTests
         result.BolusCalculations.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("""{"bolusId": 6, "carbAmount": 45}""")]
+    [InlineData("""{"carbAmount": 45}""")]
+    public void A_request_never_completed_or_with_no_bolus_id_hides_no_bolus_after_it(string request) =>
+        MapBolus(Ev(64, 1, request), Ev(20, 2, Completion))
+            .Boluses.Should().ContainSingle().Which.Insulin.Should().Be(2);
+
     private static List<double?> RatesOf(bool ignoreZero, params TandemPumpEvent[] events) =>
         [.. new TandemBasalMapper(NullLogger.Instance, Clock, TandemTestPump.Bare)
             .Map(events, new DateTime(2026, 5, 14, 12, 0, 0, DateTimeKind.Utc), ignoreZero).Spans.Select(span => span.Rate)];
@@ -241,6 +274,7 @@ public class TandemMapperTests
     [Theory]
     [InlineData(10, 0.01)]
     [InlineData(50, 0.05)]
+    [InlineData(10_000, 10)]
     public void Ignoring_zero_basal_keeps_a_rate_of_a_hundredth_of_a_unit_and_more(int milliunits, double kept) =>
         RatesOf(ignoreZero: true, Ev(279, 1, $$"""{"commandedRateSource": 1, "commandedRate": {{milliunits}}}""")).Should().Equal(kept);
 
@@ -279,19 +313,32 @@ public class TandemMapperTests
     }
 
     [Theory]
-    [InlineData(5, """{"alarmId": 2}""", SystemEventType.Alarm, "OCCLUSION_ALARM")]
-    [InlineData(6, """{"malfId": 9}""", SystemEventType.Hazard, "Malfunction")]
-    [InlineData(171, """{"dalertId": 3}""", SystemEventType.Warning, "CGM Alert (CGM Low)")]
-    [InlineData(460, """{"dalertId": 3}""", SystemEventType.Warning, "Libre CGM Alert (CGM Low)")]
+    [InlineData(5, """{"alarmId": 2}""", SystemEventType.Alarm, SystemEventCategory.Pump, "OCCLUSION_ALARM")]
+    [InlineData(6, """{"malfId": 9}""", SystemEventType.Hazard, SystemEventCategory.Pump, "Malfunction")]
+    [InlineData(171, """{"dalertId": 3}""", SystemEventType.Warning, SystemEventCategory.Cgm, "CGM Alert (CGM Low)")]
+    [InlineData(460, """{"dalertId": 3}""", SystemEventType.Warning, SystemEventCategory.Cgm, "Libre CGM Alert (CGM Low)")]
     public void An_alarm_a_malfunction_and_a_cgm_alert_are_told_as_what_they_are(
-        int code, string properties, SystemEventType type, string description)
+        int code, string properties, SystemEventType type, SystemEventCategory category, string description)
     {
         var record = new TandemSystemEventMapper(NullLogger.Instance, Clock, TandemTestPump.Bare).Map([Ev(code, 1, properties)])
             .Should().ContainSingle().Subject;
 
         record.EventType.Should().Be(type);
+        record.Category.Should().Be(category);
         record.Description.Should().Be(description);
     }
+
+    [Theory]
+    [InlineData(5, """{"alarmId": 23}""")]
+    [InlineData(171, """{"dalertId": 31}""")]
+    [InlineData(460, """{"dalertId": 31}""")]
+    public void A_second_reminder_to_resume_and_a_cgm_alert_of_an_unknown_kind_give_no_event(int code, string properties) =>
+        new TandemSystemEventMapper(NullLogger.Instance, Clock, TandemTestPump.Bare).Map([Ev(code, 1, properties)]).Should().BeEmpty();
+
+    [Fact]
+    public void A_tubing_fill_tells_the_units_it_was_primed_with() =>
+        new TandemDeviceEventMapper(NullLogger.Instance, Clock, TandemTestPump.Bare).Map([Ev(63, 1, """{"primeSize": 12.5}""")])
+            .Should().ContainSingle().Which.Notes.Should().Be("Tubing Filled (12.5u primed)");
 
     [Fact]
     public void A_cartridge_fill_with_no_insulin_volume_tells_the_older_field() =>
