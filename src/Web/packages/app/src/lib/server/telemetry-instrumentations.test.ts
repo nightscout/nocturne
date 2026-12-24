@@ -78,7 +78,7 @@ describe("the spans of a served request", () => {
     return JSON.stringify(spans.map(({ name, attributes }) => ({ name, attributes })));
   }
 
-  it.each([
+  it.each<Record<string, string>>([
     { host: "secret-1.share.example.com" },
     { host: "web:5173", "x-forwarded-host": "secret-1.share.example.com" },
     { host: "web:5173", forwarded: "host=secret-1.share.example.com;proto=https" },
