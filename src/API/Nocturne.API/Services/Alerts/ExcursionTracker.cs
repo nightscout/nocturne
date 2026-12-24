@@ -10,7 +10,8 @@ namespace Nocturne.API.Services.Alerts;
 /// Moves a rule's excursion through idle → active → hysteresis → idle. Each call
 /// loads the rule's state, asks an <see cref="IExcursionDecider"/> what happens, and persists
 /// the answer through <see cref="ExcursionTransitionWriter"/>, all under the rule's
-/// <see cref="AlertRuleEvaluationGate"/> lease.
+/// <see cref="AlertRuleEvaluationGate"/> lease, and again while another process moves that state
+/// without a transition (<see cref="ExcursionTransitionWriter.UntilStateStandsAsync"/>).
 /// </summary>
 /// <remarks>
 /// The decider is the engine: the Rust tracker (see <c>AddAlertEvaluationEngine</c>).
@@ -78,11 +79,14 @@ public class ExcursionTracker : IExcursionTracker
             return new ExcursionTransition(ExcursionTransitionType.None);
         }
 
-        var state = await _repository.GetTrackerStateAsync(alertRuleId, ct);
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var resolveMet = AwaitsRearm(state) && autoResolveMet is not null && await autoResolveMet(ct);
-        var decision = Decider.Process(alertRuleId, state, conditionMet, resolveMet, now);
-        return await PersistAsync(alertRuleId, state, decision, decidedAgainst, now, ct);
+        return await DecideAsync(
+            alertRuleId,
+            async (state, now) =>
+            {
+                var resolveMet = AwaitsRearm(state) && autoResolveMet is not null && await autoResolveMet(ct);
+                return Decider.Process(alertRuleId, state, conditionMet, resolveMet, now);
+            },
+            decidedAgainst, onlyWhile: null, ct);
     }
 
     /// <inheritdoc/>
@@ -94,10 +98,10 @@ public class ExcursionTracker : IExcursionTracker
         if (rule is null)
             return new ExcursionTransition(ExcursionTransitionType.None);
 
-        var state = await _repository.GetTrackerStateAsync(alertRuleId, ct);
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var decision = Decider.CloseElapsedHysteresis(alertRuleId, state, now);
-        return await PersistAsync(alertRuleId, state, decision, null, now, ct);
+        return await DecideAsync(
+            alertRuleId,
+            (state, now) => Task.FromResult(Decider.CloseElapsedHysteresis(alertRuleId, state, now)),
+            decidedAgainst: null, onlyWhile: null, ct);
     }
 
     /// <inheritdoc/>
@@ -105,11 +109,19 @@ public class ExcursionTracker : IExcursionTracker
         Guid alertRuleId,
         ExcursionCloseReason reason,
         CancellationToken ct) =>
-        ForceCloseAsync(alertRuleId, null, reason, onlyWhileDisabled: false, ct);
+        ForceCloseAsync(alertRuleId, null, reason, onlyWhile: null, ct);
 
     /// <inheritdoc/>
     public Task<ExcursionTransition> CloseDisabledAsync(Guid alertRuleId, CancellationToken ct) =>
-        ForceCloseAsync(alertRuleId, null, ExcursionCloseReason.RuleDisabled, onlyWhileDisabled: true, ct);
+        ForceCloseAsync(
+            alertRuleId, null, ExcursionCloseReason.RuleDisabled,
+            (repository, token) => repository.IsDisabledAsync(alertRuleId, token), ct);
+
+    /// <inheritdoc/>
+    public Task<ExcursionTransition> CloseUnreadableAsync(Guid alertRuleId, CancellationToken ct) =>
+        ForceCloseAsync(
+            alertRuleId, null, ExcursionCloseReason.HoldBound,
+            async (repository, token) => await repository.GetRuleAsync(alertRuleId, token) is null, ct);
 
     /// <summary>
     /// <see cref="IExcursionTracker.ForceCloseAsync"/> for a close an evaluation of
@@ -120,21 +132,21 @@ public class ExcursionTracker : IExcursionTracker
         AlertRuleSnapshot rule,
         ExcursionCloseReason reason,
         CancellationToken ct) =>
-        ForceCloseAsync(rule.Id, AlertRuleConditions.Of(rule), reason, onlyWhileDisabled: false, ct);
+        ForceCloseAsync(rule.Id, AlertRuleConditions.Of(rule), reason, onlyWhile: null, ct);
 
     private async Task<ExcursionTransition> ForceCloseAsync(
         Guid alertRuleId,
         AlertRuleConditions? decidedAgainst,
         ExcursionCloseReason reason,
-        bool onlyWhileDisabled,
+        Func<IAlertTrackerRepository, CancellationToken, Task<bool>>? onlyWhile,
         CancellationToken ct)
     {
         using var lease = await _gate.AcquireAsync(alertRuleId, ct);
 
-        var state = await _repository.GetTrackerStateAsync(alertRuleId, ct);
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var decision = Decider.ForceClose(alertRuleId, state, reason, now);
-        return await PersistAsync(alertRuleId, state, decision, decidedAgainst, now, ct, onlyWhileDisabled);
+        return await DecideAsync(
+            alertRuleId,
+            (state, now) => Task.FromResult(Decider.ForceClose(alertRuleId, state, reason, now)),
+            decidedAgainst, onlyWhile, ct);
     }
 
     /// <inheritdoc/>
@@ -151,14 +163,29 @@ public class ExcursionTracker : IExcursionTracker
             ? state!.ActiveExcursionId
             : null;
 
-    private async Task<ExcursionTransition> PersistAsync(
+    private Task<ExcursionTransition> DecideAsync(
+        Guid alertRuleId,
+        Func<AlertTrackerState?, DateTime, Task<TrackerDecision>> decide,
+        AlertRuleConditions? decidedAgainst,
+        Func<IAlertTrackerRepository, CancellationToken, Task<bool>>? onlyWhile,
+        CancellationToken ct) =>
+        ExcursionTransitionWriter.UntilStateStandsAsync(alertRuleId, async () =>
+        {
+            var state = await _repository.GetTrackerStateAsync(alertRuleId, ct);
+            var now = _timeProvider.GetUtcNow().UtcDateTime;
+            var decision = await decide(state, now);
+            return await PersistAsync(alertRuleId, state, decision, decidedAgainst, now, onlyWhile, ct);
+        });
+
+    /// <returns>The transition, or null when <paramref name="state"/> no longer stands.</returns>
+    private async Task<ExcursionTransition?> PersistAsync(
         Guid alertRuleId,
         AlertTrackerState? state,
         TrackerDecision decision,
         AlertRuleConditions? decidedAgainst,
         DateTime now,
-        CancellationToken ct,
-        bool onlyWhileDisabled = false)
+        Func<IAlertTrackerRepository, CancellationToken, Task<bool>>? onlyWhile,
+        CancellationToken ct)
     {
         if (state is not null && !TrackerPostState.IsKnown(state.State))
         {
@@ -167,7 +194,7 @@ public class ExcursionTracker : IExcursionTracker
                 alertRuleId, state.State, TrackerPostState.Of(state)!.State);
         }
         var write = await ExcursionTransitionWriter.ApplyAsync(
-            _repository, _logger, alertRuleId, state, decision, decidedAgainst, now, ct, onlyWhileDisabled: onlyWhileDisabled);
-        return write.Transition;
+            _repository, _logger, alertRuleId, state, decision, decidedAgainst, now, ct, onlyWhile: onlyWhile);
+        return write.StateMoved ? null : write.Transition;
     }
 }

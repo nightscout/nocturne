@@ -86,3 +86,15 @@ test('the next read is due just after the next reading, within bounds', () => {
   assert.equal(summary.nextPollDelay(late, NOW), MINUTE);
   assert.equal(summary.nextPollDelay(null, NOW), MINUTE);
 });
+
+test('a reading past the range of the sensor is the word, with no flat arrow', () => {
+  const past = (outsideSensorRange, direction) => summary.toWatchMessage(
+    response({ current: { sgv: 401, mills: NOW, direction, outsideSensorRange } }), GlucoseUnit.MgDl);
+
+  assert.equal(past('Above', 'Flat')[Key.ValueText], 'HIGH');
+  assert.equal(past('Below', 'Flat')[Key.ValueText], 'LOW');
+  assert.equal(past('Above', 'Flat')[Key.Trend], Trend.None);
+  assert.equal(past('Above', 'SingleUp')[Key.Trend], Trend.SingleUp);
+  assert.equal(past(undefined, 'Flat')[Key.ValueText], '401');
+  assert.equal(past(undefined, 'Flat')[Key.Trend], Trend.Flat);
+});
