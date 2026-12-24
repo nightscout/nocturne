@@ -37,6 +37,13 @@ internal sealed class SqliteTreatmentStore : IDisposable
                     await act();
                 return (Func<long, double?>)(_ => null);
             });
+        basalRates.Setup(r => r.FindBasalRatesAsync(It.IsAny<IReadOnlyList<long>>(), It.IsAny<CancellationToken>()))
+            .Returns(async (IReadOnlyList<long> times, CancellationToken _) =>
+            {
+                if (WhileSettling is { } act)
+                    await act();
+                return new double?[times.Count];
+            });
         TempBasals = new TempBasalRepository(contexts, linker, audit, NullLogger<TempBasalRepository>.Instance, Changes);
         var boluses = new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance, Changes);
         var carbIntakes = new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance, Changes);

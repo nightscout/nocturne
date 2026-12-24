@@ -32,6 +32,11 @@ public class TwiistTempBasalMapper(ILogger logger)
     /// — a zero rate here is an algorithm low-temp, not a pump suspension. With no scheduled rate the
     /// absolute rate is unknown.
     /// </summary>
+    /// <remarks>
+    /// The package has only the scheduled rate of now. The publish decides which rates are known
+    /// (<c>scheduleAsRead</c> on
+    /// <see cref="Nocturne.Connectors.Core.Interfaces.ITreatmentPublisher.PublishTempBasalsAsync"/>).
+    /// </remarks>
     public IEnumerable<TempBasal> MapTempBasals(string? insulinDeliveryBlob, double? scheduledRate)
     {
         var records = TwiistBlobDecoder.ParseInsulinDeliveryRecords(insulinDeliveryBlob);
