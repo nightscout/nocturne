@@ -16,9 +16,11 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
-using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Logging;
@@ -133,14 +135,49 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
         (await LiveAsync()).Should().Equal(("glooko_v3meal_m1", Noon, 60));
     }
 
+    /// <summary>The meal is then known by its guid, so carbs that change at Glooko are not stored beside it.</summary>
     [Fact]
-    public async Task Carbs_stored_from_the_graph_before_their_meal_came_stand_for_the_meal()
+    public async Task A_meal_takes_the_place_of_its_graph_carbs_with_the_foods_linked_to_them()
     {
         await SyncAsync(NoMeals);
+        var graph = await _store.Context.CarbIntakes.AsNoTracking().SingleAsync();
+        await LinkFoodAsync(graph);
+
         await SyncAsync(Lunch);
+        await SyncAsync(Lunch.Replace("60", "45").Replace("T12:00", "T12:30"));
+
+        (await LiveAsync()).Should().Equal(("glooko_v3meal_m1", Noon, 60));
+        await FoodsShouldBeOnTheMealAsync();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Graph_carbs_a_person_changed_or_deleted_stand_for_the_meal(bool deleted)
+    {
+        await SyncAsync(NoMeals);
+        if (deleted)
+            await _store.Context.CarbIntakes.ExecuteUpdateAsync(
+                s => s.SetProperty(row => row.DeletedAt, Noon).SetProperty(row => EF.Property<bool>(row, "DeletedByUser"), true));
+        else
+            await EditAsync(GraphId(Noon));
+
         await SyncAsync(Lunch);
 
-        (await LiveAsync()).Should().Equal((GraphId(Noon), Noon, 60));
+        (await LiveAsync()).Select(row => row.Id).Should().Equal(deleted ? [] : [GraphId(Noon)]);
+    }
+
+    private async Task LinkFoodAsync(CarbIntakeEntity intake)
+    {
+        _store.Context.TreatmentFoods.Add(new TreatmentFoodEntity { TenantId = intake.TenantId, CarbIntakeId = intake.Id, Carbs = 60 });
+        await _store.Context.SaveChangesAsync();
+        _store.Context.ChangeTracker.Clear();
+    }
+
+    private async Task FoodsShouldBeOnTheMealAsync()
+    {
+        var meal = await _store.Context.CarbIntakes.AsNoTracking().SingleAsync(row => row.LegacyId == "glooko_v3meal_m1");
+        (await _store.Context.TreatmentFoods.AsNoTracking().SingleAsync()).CarbIntakeId.Should().Be(meal.Id);
     }
 
     [Fact]
@@ -157,6 +194,7 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
     public async Task A_recorrection_moves_the_graph_row_that_stands_for_a_meal()
     {
         await SyncAsync(NoMeals);
+        await EditAsync(GraphId(Noon));
 
         _offset = 2;
         (await SyncAsync(Lunch, recorrect: true)).Success.Should().BeTrue();
@@ -183,7 +221,7 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
     private Task<JobOutcome> RunJobAsync()
     {
         var provider = new ServiceCollection()
-            .AddSingleton<INocturneDbContextFactory>(new TestNocturneDbContextFactory(_store.Context))
+            .AddSingleton<ICarbIntakeRepository>(_store.CarbIntakes)
             .AddSingleton<ITreatmentPublisher>(_store.Publisher)
             .BuildServiceProvider();
         return new RetireGlookoGraphCarbsJob(NullLogger<RetireGlookoGraphCarbsJob>.Instance).RunAsync(
@@ -201,11 +239,13 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
     {
         var stored = Noon.AddHours(-offset);
         await StoreAsync(Row(GraphId(Noon), stored), Row("glooko_v3meal_m1", stored));
+        await LinkFoodAsync(await _store.Context.CarbIntakes.AsNoTracking().SingleAsync(row => row.LegacyId == GraphId(Noon)));
 
         (await RunJobAsync()).Should().Be(JobOutcome.Done);
         (await RunJobAsync()).Should().Be(JobOutcome.Done);
 
         (await LiveAsync()).Should().Equal(("glooko_v3meal_m1", stored, 60));
+        await FoodsShouldBeOnTheMealAsync();
     }
 
     [Fact]

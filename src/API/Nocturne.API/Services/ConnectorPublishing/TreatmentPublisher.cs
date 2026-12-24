@@ -156,10 +156,20 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
                 return false;
 
             // Read again, for what a person changed since.
-            var surplus = (await StoredRedate.ReadAsync(_repositories.CarbIntakes, settled.Delete, source, cancellationToken))
-                .Where(row => !Held(row.Value).Edited).Select(row => row.Key).ToList();
+            var held = await StoredRedate.ReadAsync(
+                _repositories.CarbIntakes, settled.Delete.Concat(settled.Successors.Values), source, cancellationToken);
+            var surplus = settled.Delete
+                .Where(id => held.TryGetValue(id, out var row) && !Held(row).Edited
+                    && (!settled.Successors.TryGetValue(id, out var successor) || held.ContainsKey(successor)))
+                .ToList();
             using (PushSystemAudit())
+            {
+                foreach (var id in surplus.Where(settled.Successors.ContainsKey))
+                    await _repositories.CarbIntakes.HandOverFoodsAsync(
+                        held[id].Id, held[settled.Successors[id]].Id, cancellationToken);
                 await _repositories.CarbIntakes.DeleteFromSourceAsync(source, surplus, origin, cancellationToken);
+            }
+
             return true;
         }
         catch (Exception ex) when (StoreFailure.Is(ex))

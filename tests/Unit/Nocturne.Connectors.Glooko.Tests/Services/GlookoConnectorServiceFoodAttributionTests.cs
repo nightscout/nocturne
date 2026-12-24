@@ -3,7 +3,6 @@ using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Glooko.Configurations;
-using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Services;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
@@ -90,28 +89,6 @@ public class GlookoConnectorServiceFoodAttributionTests
                 harness.FoodEntryId, harness.StoredCarbIntake.Id, 12m, 0, It.IsAny<CancellationToken>()),
             Times.Once);
         harness.Linker.VerifyNoOtherCalls();
-    }
-
-    /// <summary>A run that found no meals stored the carbs of the graph, which stand for the meal from then on.</summary>
-    [Fact]
-    public async Task SyncDataAsync_AttributesAFoodToTheGraphCarbsThatStandForItsMeal()
-    {
-        var harness = new Harness(useV3Api: true);
-        var mealAt = new DateTime(2026, 1, 10, 8, 0, 0, DateTimeKind.Utc);
-        await harness.Store.PublishCarbIntakesAsync(
-            [
-                new CarbIntake
-                {
-                    LegacyId = GlookoV4TreatmentMapper.GraphCarbIntakeLegacyId(mealAt, 30), Timestamp = mealAt, Carbs = 30,
-                },
-            ],
-            "glooko-connector", WriteOrigin.Backfill);
-        var graph = harness.StoredCarbIntake;
-
-        await harness.SyncAsync(harness.Service(), carbIntakes: true);
-
-        harness.StoredCarbIntake.Id.Should().Be(graph.Id);
-        harness.Linker.Verify(m => m.LinkAsync(harness.FoodEntryId, graph.Id, 12m, 0, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Theory]

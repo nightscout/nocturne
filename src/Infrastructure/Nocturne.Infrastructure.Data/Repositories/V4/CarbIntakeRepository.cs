@@ -312,6 +312,45 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
         return written[0];
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<KeyedCarbs>> GetKeyedCarbsAsync(string dataSource, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await ctx.CarbIntakes.AsNoTracking()
+            .Where(e => e.DataSource == dataSource && e.LegacyId != null)
+            .Select(e => new KeyedCarbs(e.LegacyId!, e.Timestamp, e.Carbs))
+            .ToListAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public async Task HandOverFoodsAsync(Guid fromId, Guid toId, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var moved = await ctx.ExecuteInTransactionJudgedByCommitAsync(
+            token => ctx.WriteWithHistoryClampLiftedAsync(inner => MoveFoodsAsync(ctx, fromId, toId, inner), token),
+            standsWithoutCheck: _ => false,
+            ct: ct);
+        if (moved > 0)
+            await ReportWrittenAsync([typeof(TreatmentFood)]);
+    }
+
+    private static async Task<int> MoveFoodsAsync(NocturneDbContext ctx, Guid fromId, Guid toId, CancellationToken ct)
+    {
+        var now = ctx.Clock.GetUtcNow();
+        var lines = await ctx.TreatmentFoods.Where(line => line.CarbIntakeId == fromId)
+            .ExecuteUpdateAsync(
+                s => s.SetProperty(line => line.CarbIntakeId, toId)
+                    .SetProperty(line => line.SysUpdatedAt, now.UtcDateTime),
+                ct);
+        return lines + await ctx.ConnectorFoodEntries
+            .Where(entry => entry.Status == ConnectorFoodEntryStatus.Matched && entry.MatchedCarbIntakeId == fromId)
+            .ExecuteUpdateAsync(
+                s => s.SetProperty(entry => entry.MatchedCarbIntakeId, toId)
+                    .SetProperty(entry => entry.ResolvedAt, now)
+                    .SetProperty(entry => entry.SysUpdatedAt, now.UtcDateTime),
+                ct);
+    }
+
     /// <summary>The retirement of a served food log's row, with what hangs on it handed to the held row.</summary>
     private sealed class FoodLogRetirement(RecordRetirement row, Guid servedId, CarbIntake held) : RecordRetirement
     {
@@ -337,22 +376,10 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
             await ctx.WriteWithHistoryClampLiftedAsync(
                 async token =>
                 {
-                    var now = ctx.Clock.GetUtcNow();
                     var heldId = await ctx.CarbIntakes
                         .Where(e => e.DataSource == held.DataSource && e.SyncIdentifier == held.SyncIdentifier)
                         .Select(e => e.Id).SingleAsync(token);
-                    await ctx.TreatmentFoods.Where(line => line.CarbIntakeId == servedId)
-                        .ExecuteUpdateAsync(
-                            s => s.SetProperty(line => line.CarbIntakeId, heldId)
-                                .SetProperty(line => line.SysUpdatedAt, now.UtcDateTime),
-                            token);
-                    return await ctx.ConnectorFoodEntries
-                        .Where(entry => entry.Status == ConnectorFoodEntryStatus.Matched && entry.MatchedCarbIntakeId == servedId)
-                        .ExecuteUpdateAsync(
-                            s => s.SetProperty(entry => entry.MatchedCarbIntakeId, heldId)
-                                .SetProperty(entry => entry.ResolvedAt, now)
-                                .SetProperty(entry => entry.SysUpdatedAt, now.UtcDateTime),
-                            token);
+                    return await MoveFoodsAsync(ctx, servedId, heldId, token);
                 },
                 ct);
             return retiredAt;

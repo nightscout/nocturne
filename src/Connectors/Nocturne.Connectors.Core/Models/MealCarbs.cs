@@ -2,14 +2,17 @@ using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.Core.Models;
 
-/// <summary>A bolus beside a carb entry, whose legacy id can hold the carbs of the entry.</summary>
+/// <summary>A bolus beside a carb entry, or another place, whose legacy id can hold the carbs of the entry.</summary>
 /// <param name="LegacyId">The legacy id of the bolus, which its own carbs are stored under too.</param>
 /// <param name="NamesCarbs">
 ///     Whether the source gives the bolus carbs, which then stand for all the entries beside it. For any other bolus only
 ///     an earlier release stored an entry there, one at most.
 /// </param>
 /// <param name="Deleted">Whether the source has deleted the bolus, and this sync deletes its records.</param>
-public sealed record MealBolus(string LegacyId, bool NamesCarbs, bool Deleted);
+/// <param name="GivesWay">
+///     Whether the entry takes the place of carbs stored here that no person changed, rather than being left out for them.
+/// </param>
+public sealed record MealBolus(string LegacyId, bool NamesCarbs, bool Deleted, bool GivesWay = false);
 
 /// <summary>A carb entry of the source, also one it has deleted or that this publish does not write.</summary>
 /// <param name="LegacyId">The legacy id of the entry.</param>
@@ -37,6 +40,12 @@ public readonly record struct HeldCarbs(double? Carbs, bool Edited);
 /// <param name="Delete">The legacy ids of the carbs to delete once those are written.</param>
 public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<string> Delete)
 {
+    /// <summary>
+    ///     The entry that holds the same carbs as a record of <see cref="Delete"/>, by the legacy id of that record, where
+    ///     one entry does. The foods linked to the record go to it.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Successors { get; private init; } = new Dictionary<string, string>();
+
     /// <param name="records">The carbs of entries and boluses that may be written.</param>
     /// <param name="entries">Every entry of these meals.</param>
     /// <param name="live">What is stored, by legacy id.</param>
@@ -54,6 +63,7 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
     {
         var leftOut = new HashSet<string>(StringComparer.Ordinal);
         var delete = new HashSet<string>(StringComparer.Ordinal);
+        var successors = new Dictionary<string, string>(StringComparer.Ordinal);
         var places = entries.ToDictionary(entry => entry.LegacyId, entry => new Place(
             !entry.Deleted && live.TryGetValue(entry.LegacyId, out var own) ? (entry.LegacyId, own.Edited) : null,
             deletedByPerson.ContainsKey(entry.LegacyId)));
@@ -62,7 +72,7 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
         foreach (var bolus in entries.SelectMany(entry => entry.Boluses).Where(bolus => bolus.NamesCarbs).Distinct())
             SettleNamed(bolus, [.. entries.Where(entry => entry.Boluses.Contains(bolus))]);
 
-        return new MealCarbs([.. records.Where(record => !leftOut.Contains(record.LegacyId!))], delete);
+        return new MealCarbs([.. records.Where(record => !leftOut.Contains(record.LegacyId!))], delete) { Successors = successors };
 
         // The carbs under a bolus that names none are an entry's only when the amount says so. Others were added to it.
         void SettleEarlierReleases()
@@ -83,6 +93,13 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
                 if (fitting.Find(entry => !entry.Deleted && places[entry.LegacyId] is { Row: null, DeletedByPerson: false }) is { } covered)
                 {
                     matched.Add(covered.LegacyId);
+                    if (bolus.GivesWay && isLive && !held.Edited && records.Any(record => record.LegacyId == covered.LegacyId))
+                    {
+                        delete.Add(bolus.LegacyId);
+                        successors[bolus.LegacyId] = covered.LegacyId;
+                        continue;
+                    }
+
                     leftOut.Add(covered.LegacyId);
                     places[covered.LegacyId] = new Place(isLive ? (bolus.LegacyId, held.Edited) : null, !isLive);
                 }
@@ -94,6 +111,7 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
                 {
                     matched.Add(twice.LegacyId);
                     delete.Add(bolus.LegacyId);
+                    successors[bolus.LegacyId] = twice.LegacyId;
                 }
                 else if (fitting.Find(entry => entry.Deleted && !deletedBefore.Contains(entry.LegacyId)) is { } gone)
                 {

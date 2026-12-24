@@ -110,6 +110,8 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
                     .Append(new("deliveredBolus", _boluses.Select(hour => (object?)new { x = Unix(hour), y = 2.5, data = _bolusData })))
                     .ToDictionary(),
             }));
+        if (path == GlookoConstants.V3HistoriesPath)
+            return FakeHttpHandler.Json("""{"histories":[]}""");
         if (!Feeds.TryGetValue(path, out var property))
             return FakeHttpHandler.Json("{}");
         if (_failing.Contains(path))

@@ -174,7 +174,22 @@ public interface ICarbIntakeRepository
     /// </summary>
     /// <returns>The held intake, or null with nothing written when the served one is not live any more: deleted, or held by another edit.</returns>
     Task<CarbIntake?> HoldFoodLogAsync(Guid servedId, CarbIntake held, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// The key, time and grams of every live intake <paramref name="dataSource"/> stored under a legacy id, also of one
+    /// that a duplicate group hides.
+    /// </summary>
+    Task<IReadOnlyList<KeyedCarbs>> GetKeyedCarbsAsync(string dataSource, CancellationToken ct = default);
+
+    /// <summary>
+    /// Gives the food lines of the intake <paramref name="fromId"/>, and the food entries matched to it, to the intake
+    /// <paramref name="toId"/>, which holds the same carbs, before <paramref name="fromId"/> is deleted.
+    /// </summary>
+    Task HandOverFoodsAsync(Guid fromId, Guid toId, CancellationToken ct = default);
 }
+
+/// <summary>What <see cref="ICarbIntakeRepository.GetKeyedCarbsAsync"/> reads of an intake.</summary>
+public sealed record KeyedCarbs(string LegacyId, DateTime Timestamp, double Carbs);
 
 /// <summary>
 /// A stored carb intake, whether the caller's history clamp hides it, and the grant that wrote it, which is null for a

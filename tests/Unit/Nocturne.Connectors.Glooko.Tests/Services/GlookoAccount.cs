@@ -110,6 +110,9 @@ internal sealed class GlookoAccount
     /// <summary>The paths that answer with an error.</summary>
     public Dictionary<string, HttpStatusCode> Fails { get; } = [];
 
+    /// <summary>The histories answer as it is, with no window applied, or null.</summary>
+    public string? RawHistories { get; set; }
+
     /// <summary>The path whose next request finds the session ended, or null.</summary>
     public string? SessionEndsAt { get; set; }
 
@@ -189,6 +192,9 @@ internal sealed class GlookoAccount
 
         if (Fails.TryGetValue(uri.AbsolutePath, out var status))
             return FakeHttpHandler.Status(status);
+
+        if (uri.AbsolutePath == Histories && (RawHistories ?? (Answers.ContainsKey(Histories) ? null : """{"histories":[]}""")) is { } raw)
+            return FakeHttpHandler.Json(raw);
 
         var query = Query(uri);
         if (!Answers.TryGetValue(uri.AbsolutePath, out var json)
