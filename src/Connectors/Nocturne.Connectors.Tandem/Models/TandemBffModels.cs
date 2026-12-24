@@ -114,9 +114,9 @@ public sealed class TandemPumpProfileSegment
     [JsonPropertyName("startTime")]
     public int StartTime { get; set; }
 
-    /// <summary>Basal rate in milliunits/hour.</summary>
+    /// <summary>Basal rate in milliunits/hour: 0 is a rate, <c>null</c> is not known.</summary>
     [JsonPropertyName("basalRate")]
-    public int BasalRate { get; set; }
+    public int? BasalRate { get; set; }
 
     [JsonPropertyName("isf")]
     public int Isf { get; set; }
@@ -130,7 +130,7 @@ public sealed class TandemPumpProfileSegment
 
     /// <summary>An all-zero placeholder segment that should be ignored (matches tconnectsync's <c>skip</c>).</summary>
     [JsonIgnore]
-    public bool Skip => StartTime == 0 && BasalRate == 0 && Isf == 0 && CarbRatio == 0 && TargetBg == 0;
+    public bool Skip => StartTime == 0 && BasalRate is null or 0 && Isf == 0 && CarbRatio == 0 && TargetBg == 0;
 }
 
 /// <summary>

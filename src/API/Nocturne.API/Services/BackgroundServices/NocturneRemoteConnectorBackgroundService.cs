@@ -59,16 +59,16 @@ public class NocturneRemoteConnectorBackgroundService
     public async Task StartRealtimeListenersAsync(CancellationToken cancellationToken)
     {
         var tenants = await _activeTenants.GetAsync(cancellationToken);
+        await StopInactiveListenersAsync(_hubConnections, tenants, StopAndDisposeAsync);
 
         foreach (var tenant in tenants)
         {
             try
             {
                 // Reconnection is infinite, so anything short of Disconnected is still a live listener.
-                if (!await ListenerNeedsStartAsync(
-                        _hubConnections, tenant.Id, tenant.Slug,
-                        c => c.State != HubConnectionState.Disconnected, StopAndDisposeAsync))
-                    continue;
+                await ListenerNeedsStartAsync(
+                    _hubConnections, tenant.Id, tenant.Slug,
+                    c => c.State != HubConnectionState.Disconnected, StopAndDisposeAsync);
 
                 await using var tenantScope = TenantJobScope.Open(
                     _serviceProvider,
@@ -92,22 +92,26 @@ public class NocturneRemoteConnectorBackgroundService
                     continue;
                 }
 
-                if (!config.Enabled || string.IsNullOrWhiteSpace(config.Url))
-                    continue;
-
-                if (ResolveListenerBaseUrl(config.Url, tenant.Slug) is not { } baseUrl)
-                    continue;
-
-                var hubUrl = $"{baseUrl}/hubs/data";
-                var tenantId = tenant.Id;
-
-                if (ConfiguredOriginToken.For(new Uri(baseUrl), config.AccessToken) is not { } token)
+                var baseUrl = config.Enabled && !string.IsNullOrWhiteSpace(config.Url)
+                    ? ResolveListenerBaseUrl(config.Url, tenant.Slug)
+                    : null;
+                var token = baseUrl is null ? null : ConfiguredOriginToken.For(new Uri(baseUrl), config.AccessToken);
+                if (baseUrl is not null && token is null)
                 {
                     Logger.LogWarning(
                         "The NocturneRemote access token for tenant {TenantSlug} cannot be sent in a header, skipping real-time listener",
                         tenant.Slug);
-                    continue;
                 }
+
+                var target = baseUrl is null || token is null
+                    ? null
+                    : ListenerTarget.Of(new Uri(baseUrl), config.AccessToken);
+                if (await ListenerIsCurrentAsync(_hubConnections, tenant.Id, tenant.Slug, target, StopAndDisposeAsync)
+                    || token is null || target is null)
+                    continue;
+
+                var hubUrl = $"{baseUrl}/hubs/data";
+                var tenantId = tenant.Id;
 
                 var connection = new HubConnectionBuilder()
                     .WithUrl(hubUrl, options =>
@@ -139,7 +143,7 @@ public class NocturneRemoteConnectorBackgroundService
                     continue;
                 }
 
-                if (!_hubConnections.TryAdd(tenantId, connection))
+                if (!TrackListener(_hubConnections, tenantId, connection, target))
                 {
                     await StopAndDisposeAsync(connection);
                     continue;
@@ -377,8 +381,14 @@ public class NocturneRemoteConnectorBackgroundService
 
     private static async Task StopAndDisposeAsync(HubConnection connection)
     {
-        await connection.StopAsync();
-        await connection.DisposeAsync();
+        try
+        {
+            await connection.StopAsync();
+        }
+        finally
+        {
+            await connection.DisposeAsync();
+        }
     }
 
     /// <summary>

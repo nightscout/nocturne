@@ -30,6 +30,17 @@ public class ConnectorHealthEnabledStateTests
         statuses.Should().OnlyContain(status => status.IsEnabled == false && status.Status == ConnectionStatus.Disabled);
     }
 
+    [Fact]
+    public async Task TheEnabledVariable_IsReportedAsTheSectionIs()
+    {
+        var statuses = await Service(
+            ("Connectors:Settings:Enabled", "true"),
+            ("CONNECT_NOCTURNE_REMOTE_ENABLED", "false")).GetConnectorStatusesAsync();
+
+        statuses.Where(s => !s.IsEnabled).Should().ContainSingle()
+            .Which.Id.Should().Be("nocturneremote");
+    }
+
     /// <summary>
     /// The chain enables as well as disables. A connector the configuration switches on is
     /// installed and polled on that alone, with no database row, so the health surface reports it
