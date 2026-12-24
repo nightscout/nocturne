@@ -53,6 +53,208 @@
    ]
   },
   {
+   "n": 6993,
+   "title": "Windows widgets drop the whole summary when it holds an enum value they do not know",
+   "why_first": "One new word from the server stops the glucose on every older widget, so it limits what the server may send.",
+   "today": "The widgets and the Windows tray app read the whole summary in one step (src/Widgets/Nocturne.Widget.Contracts/Live/LiveSummary.cs:383). If one named value is unknown, the step fails and the full answer is dropped. Example: glucose 112 arrives with a basal of type \"ExtendedBolus\" at 1.8 U/h. A widget that does not know that type shows no 112; it keeps the last value and its age grows. The server avoids this for extended boluses by sending \"Manual\" (src/API/Nocturne.API/Services/Analytics/CurrentBasalReader.cs:294). Read in code, not tried on a device.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#6993, unknown basal type on the loop card: the card shows one basal line, such as \"Temp basal 1.8 U/h\" or \"Suspended 0 U/h\". The words come from the type the server sends. After the fix, an older widget will keep a summary whose basal type it does not know. The rate, 1.8 U/h, is still correct, but the widget cannot say what kind of basal it is. What should the line show?",
+     "header": "Basal line",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Basal 1.8 U/h (Recommended)",
+       "description": "The person sees the correct rate with the neutral word \"Basal\", which the card already uses for a scheduled rate. They cannot see that the type is new. Almost no extra work."
+      },
+      {
+       "label": "Hide the line",
+       "description": "The card shows no basal until the widget is updated. Nothing unclear is shown, but a correct rate is lost."
+      },
+      {
+       "label": "Rate plus update hint",
+       "description": "The line reads \"Basal 1.8 U/h (update the widget)\". The person learns why it is vague. It adds a text to a small card, and a self-built widget has no easy update."
+      }
+     ]
+    },
+    {
+     "question": "#6993, naming an extended bolus in the summary: a pump can give an extended bolus as a temp basal of 1.8 U/h. The server knows this, but the summary says \"Manual\", because an older widget would drop everything on a new name. So the web pill and the loop card treat it as a temp basal. Older widgets ignore an extra field they do not know, but not a new name in an existing field. How should the summary tell clients about an extended bolus?",
+     "header": "Ext. bolus",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Add a separate field (Recommended)",
+       "description": "The type stays \"Manual\" and a new yes/no field says \"extended bolus\". New clients can name it now and no old widget breaks. Cost: the summary holds one fact in two places."
+      },
+      {
+       "label": "New name after widget release",
+       "description": "The server waits for a published widget, then sends \"ExtendedBolus\". Cleaner data. Any copy built before the name was added then stops updating during an extended bolus. Code on main already knows the name."
+      },
+      {
+       "label": "Leave it as temp basal",
+       "description": "Nothing changes: the pill and the card keep calling it a temp basal. No work. Only charts and reports show it as an extended bolus."
+      }
+     ]
+    },
+    {
+     "question": "#6993, first public widget package: the workflow that builds the Microsoft Store package has never run on GitHub, there is no widget release tag, and the docs say the Store listing is not ready. So the people who have it probably built it themselves (a guess). Four widget bugs are open: this one, an old loop cycle shown as current (#6733), pinned widgets that stay old after a restart (#6566), and a data card that covers Customize (#6735). What must be fixed before the first Store package?",
+     "header": "1st release",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "All four (Recommended)",
+       "description": "The first public widget has none of these known faults. The Store waits for four small fixes, each its own pull request."
+      },
+      {
+       "label": "Only #6993 and #6566",
+       "description": "The two that can stop glucose for long. The package can come sooner. Until a later package, old insulin on board can look current, and a card in Customize can hold old glucose."
+      },
+      {
+       "label": "Only #6993",
+       "description": "It is the one that later limits the server, because old copies stay installed. This is the fastest path, but the other three faults reach the public."
+      },
+      {
+       "label": "No Store package planned",
+       "description": "Widgets stay for people who build them. The fixes merge with no release date, and the docs page should stop promising a Store install."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 6733,
+   "title": "Windows widget: the loop card shows insulin on board and eventual glucose from a loop cycle that is hours old",
+   "why_first": "A person can read insulin on board from hours ago as the value of now.",
+   "today": "The loop card asks for the last loop cycle and hides its values only when the request is old, not when the cycle is old (src/Widgets/Nocturne.Widget.Windows11/WidgetProvider.cs:1059, Live/LiveLink.cs:51). Example: the loop stopped at 09:00 with 2.4 U on board and eventual 95. At 12:00 the card still shows \"Looping\", 2.4 U and 95; only \"3h ago\" and the red color show the age. The issue already settles that both values become \"--\" after 12 minutes. The server now also sends the times from which a loop is late (30 minutes) and urgently late (60 minutes), and the web app uses them (src/API/Nocturne.API/Services/Analytics/WidgetSummaryService.cs:59 and 372).",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#6733, when the status word on the loop card changes color: today it turns red when the last cycle is more than 15 minutes old. The issue proposes 12, the same limit that hides insulin on board and eventual glucose. But the web app follows two times the server sends: late from 30 minutes, urgent from 60, the same as Nightscout's defaults. So with a cycle 20 minutes old, the web app shows no warning and the word is red. Which limits should the color use?",
+     "header": "Color limits",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "30 and 60, from server (Recommended)",
+       "description": "Widget and web app agree: yellow from 30 minutes, red from 60. Red comes 45 minutes later than today, and from 12 to 30 minutes the word can be green while the values show \"--\". The issue's checklist changes."
+      },
+      {
+       "label": "12 minutes, as proposed",
+       "description": "One limit for the word and the values: red as soon as they are hidden. The widget warns 18 minutes before the web app about the same loop."
+      },
+      {
+       "label": "Yellow 12, red 60",
+       "description": "Yellow says that the values are hidden, red that the loop is urgently late. The card explains itself, but it warns before the web app does."
+      }
+     ]
+    },
+    {
+     "question": "#6733, the status word of a loop that has stopped: the card shows a word above the age. If the last cycle enacted something at 09:00, then at 12:00 the card still says \"Looping\", with \"Updated 3h ago\" below it. The issue changes the two values and the color, not this word. The web app says \"not recent\" once a loop is late. What should the widget say when the card counts the loop as late?",
+     "header": "Late word",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Not recent (Recommended)",
+       "description": "The same words as the web app: \"Not recent\", then \"Updated 3h ago\". The person no longer sees whether the last cycle was a closed or an open loop."
+      },
+      {
+       "label": "Last: Looping",
+       "description": "Reads \"Last: Looping\", then \"Updated 3h ago\". It keeps the last known state and says that it is past. It is longer on a small card, and differs from the web app."
+      },
+      {
+       "label": "Keep Looping",
+       "description": "No change. Color, age and the hidden values must carry the warning. A person who reads only the word can think that the loop runs."
+      }
+     ]
+    },
+    {
+     "question": "#6733, \"Looping\" or \"Open loop\": the card takes this word from whether the last cycle enacted a command. A closed loop that needed no change can thus read \"Open loop\", in yellow. A Loop user who runs open loop can read \"Looping\", in green. Each cycle now also carries what the system itself reports: closed, open, or not known. Found in the code, not in the issue. Should this fix also correct the word?",
+     "header": "Loop mode",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Yes, in this fix (Recommended)",
+       "description": "The word follows the reported mode. If the mode is not known, a cycle that enacted something reads \"Looping\" and any other shows no word. Same lines of code, a few more tests."
+      },
+      {
+       "label": "Yes, as its own issue",
+       "description": "This fix stays small and only about old cycles. Until the other one is done, a closed loop can still read \"Open loop\"."
+      },
+      {
+       "label": "Show Enacted instead",
+       "description": "The card says \"Enacted\" or \"No change\", which is what it really knows. It is always true, but it no longer tells if the loop is open or closed."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 6566,
+   "title": "Windows widget: pinned widgets get no update after the provider restarts",
+   "why_first": "After a restart a pinned widget can keep an old glucose value until it is removed and added again.",
+   "today": "The widget program keeps its list of pinned widgets in memory, and only pinning a new one adds to it (src/Widgets/Nocturne.Widget.Windows11/WidgetProvider.cs:147). After a restart the list is empty, so each request to draw an older widget logs \"Widget not found\" and stops (line 407). Example: at 23:00 the card says \"112, 2m ago\". The computer restarts, and at 07:00 the card can still say \"112, 2m ago\". A function that reads the pinned widgets from Windows exists (line 104), but nothing calls it. Read in code, not seen on a device.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#6566, the first seconds after a restart: Windows keeps the last picture of a card, words included. If the card said \"112, 2m ago\" at 23:00, it says the same at 07:00. After the fix, the widget program finds the card again and asks the server, but by design the glucose card draws nothing until the first answer, or an error after 30 seconds. Windows also stores when each card was last drawn. What should the card show while it waits?",
+     "header": "Old card",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Loading, if it is old (Recommended)",
+       "description": "A card last drawn more than 12 minutes ago changes at once to \"Loading\". Last night's 112 is not read as current. Cost: one small new card design."
+      },
+      {
+       "label": "Always show Loading",
+       "description": "The simplest rule: every restart clears the card first. After a quick restart, a good value from one minute ago also disappears for a moment."
+      },
+      {
+       "label": "Keep the old picture",
+       "description": "No flicker and no new card. For up to 30 seconds, a person can read \"112, 2m ago\" from last night as the value of now."
+      }
+     ]
+    },
+    {
+     "question": "#6566, building the widget on pull requests: the checks on a pull request never build the Windows widget. They leave out all Windows-only .NET projects. A change that breaks its build is found only when somebody starts the Store package workflow by hand or with a tag, and that has never run on GitHub. The fix for this issue is mostly in that unbuilt code. Should pull requests build it?",
+     "header": "Widget build",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Yes, when it is touched (Recommended)",
+       "description": "A Windows job builds the widget and the tray app when their code, or the shared models they use, change. Mistakes show before merge. The shared models change often, so many pull requests wait for one more job."
+      },
+      {
+       "label": "Weekly on main",
+       "description": "One scheduled build. Pull requests stay as fast as now, but a break is found up to a week later and somebody must find the cause."
+      },
+      {
+       "label": "No, only by hand",
+       "description": "No new job. Each widget fix depends on a person with Windows who builds it, or it stays unbuilt until a release."
+      }
+     ]
+    },
+    {
+     "question": "#6566, the test on a real Windows 11 computer: the issue asks for a person to stop the widget program, open the Widgets Board and write down what Windows calls. Microsoft's pages do not say exactly which call comes after a restart. An automated test can check the list of widgets, but not Windows itself. The planned fix recovers the list before its first use, whichever call comes. When must the device test be done?",
+     "header": "Device test",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Before the Store package (Recommended)",
+       "description": "The fix merges on its tests. The issue stays open until somebody runs the device test, and no Store package goes out before that. Self-built copies get the fix sooner."
+      },
+      {
+       "label": "Before the merge",
+       "description": "Nothing merges on a guess. The pull request waits for a person with Windows 11, and the bug stays for as long as that takes."
+      },
+      {
+       "label": "Not required",
+       "description": "The automated tests and Microsoft's advice are enough. The issue closes at the merge. If Windows acts in another way, a user will find it."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 7169,
    "title": "Enforce the web app's script-src Content-Security-Policy",
    "why_first": "You already decided to enforce it when the reports are clean. Two cases that the reports cannot answer are open.",
@@ -220,6 +422,53 @@
       {
        "label": "Show people as they load",
        "description": "The page opens at once and fills in, as the People overview does for flags. The wait feels shorter, but it is a page change and rows can move while you read."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 5746,
+   "title": "Desktop app: show notices whose titles are label keys, then key the API key rotation notice",
+   "why_first": "Urgent notices, such as alerts that no longer go out, do not reach the desktop today.",
+   "today": "Most notices are stored as a short code, such as \"relay_down\", and the web app turns it into text. The desktop companion shows only the text it is sent, so the server never sends it a code (src/Core/Nocturne.Core.Models/ClientDevices/DeviceNotificationMirror.cs:29). Since this issue was written, the server got a small table that writes English text for the desktop (src/API/Nocturne.API/Services/Notifications/DeviceNotificationText.cs:27), so the \"how\" is settled and the installed companion needs no update. But the table covers only membership requests and meal matches. Example: \"Nocturne Relay does not send alerts\" is marked urgent and shows in the web app, but no desktop message appears.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#5746, which notices the desktop gets: the server can already write text for the desktop, but only for membership requests and meal matches. Other important notices still stop at the web app: alert relay down, an alert channel that stopped, a rule that cannot run or is on hold, a device clock that is ahead, a replaced sharing link, compression lows to review, profile values in the wrong unit, and server key warnings. Plain information, such as a team rename, never goes to the desktop. Which ones should get a desktop text?",
+     "header": "Notices",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "All important ones (Recommended)",
+       "description": "Every notice that is a warning, an alert or needs an action pops up on the desktop. People with the companion see more messages than now. About 14 kinds need an English text, some more than one."
+      },
+      {
+       "label": "Alert problems and keys",
+       "description": "Only notices that alerts may not reach you, plus the API key one. Fewer messages. Sharing link, compression low, profile unit and server key notices stay in the web app only."
+      },
+      {
+       "label": "Only those named here",
+       "description": "The API key notice, and rules that cannot run, are on hold or have no forecast. Smallest change. \"Relay does not send alerts\" still does not reach the desktop."
+      }
+     ]
+    },
+    {
+     "question": "#5746, how much text a desktop message holds: it is a short Windows pop-up with no button, and a click on it does nothing. The web text can be long. The notice about unprotected server keys has four sentences. For a rule that cannot run, the web app also adds \"Open the rule, check its settings, and save it\", but only for people who may change rules. What should the desktop say?",
+     "header": "Text length",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Short text, then where (Recommended)",
+       "description": "One sentence on what happened, then \"Open Nocturne\". Example: \"This rule cannot run as set, so it sends no alerts. Open Nocturne.\" Cost: a second, shorter text to keep for the long notices."
+      },
+      {
+       "label": "Same text as web",
+       "description": "The same sentences in both places, without the advice on rules. A test can compare them. Long ones do not fit well in a short pop-up, so the end may be missed."
+      },
+      {
+       "label": "Title only",
+       "description": "For example \"Set DATA_PROTECTION_KEY on the server\". Very short. But a rule notice has the rule's own name as its title, so \"Night low\" alone could look like a real alert."
       }
      ]
     }
