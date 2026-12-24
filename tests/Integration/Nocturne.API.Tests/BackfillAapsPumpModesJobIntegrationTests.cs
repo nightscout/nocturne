@@ -28,13 +28,13 @@ public class BackfillAapsPumpModesJobIntegrationTests(ApiIntegrationTestFixture 
 
     private DateTime At(int minutes) => _t.AddMinutes(minutes);
 
-    private DeviceStatus Aaps(int at, string? text) => new()
+    private DeviceStatus Aaps(int at, string? text, int clockAheadMs = 0) => new()
     {
         Id = Guid.NewGuid().ToString("N")[..24],
         CreatedAt = Iso(At(at)),
         Mills = new DateTimeOffset(At(at)).ToUnixTimeMilliseconds(),
         Device = "openaps://AndroidAPS",
-        Pump = new PumpStatus { Clock = Iso(At(at)), Status = text is null ? null : new PumpStatusDetails { Status = text } },
+        Pump = new PumpStatus { Clock = Iso(At(at).AddMilliseconds(clockAheadMs)), Status = text is null ? null : new PumpStatusDetails { Status = text } },
     };
 
     private async Task<TenantContext> HistoryAsync(params DeviceStatus[] statuses)
@@ -128,6 +128,37 @@ public class BackfillAapsPumpModesJobIntegrationTests(ApiIntegrationTestFixture 
             .Should().Be(JobOutcome.Done);
 
         Written(await ReadSpansAsync(tenant, liveOnly: true)).Should().Be("Automatic 0-10");
+    }
+
+    /// <summary>A run that failed after it wrote left the open mode stored, so the next one has none to write.</summary>
+    [Fact]
+    public async Task A_run_after_a_failed_one_ends_the_mode_that_one_left_open()
+    {
+        var tenant = await HistoryAsync(Aaps(0, "Closed Loop"), Aaps(5, "Closed Loop"));
+        await RunJobAsync(tenant, cursor: new JobCursor(At: new DateTimeOffset(At(7))));
+        await StoreStatusesAsync(tenant, Aaps(10, "Loop suspended"));
+        await ExecuteAsync(tenant, "UPDATE state_spans SET end_timestamp = NULL WHERE tenant_id = @tenant");
+
+        await RunJobAsync(tenant, cursor: new JobCursor(At: new DateTimeOffset(At(7))));
+
+        Written(await ReadSpansAsync(tenant, liveOnly: true)).Should().Be("Automatic 0-10");
+    }
+
+    [Theory]
+    [InlineData("Pump suspended", 3)]
+    [InlineData("Pump suspended", -3)]
+    [InlineData("Low Glucose Suspend", 3)]
+    public async Task A_span_the_live_fold_started_at_the_pump_clock_stays_as_it_is(string text, int clockAheadMs)
+    {
+        var tenant = await HistoryAsync(Aaps(0, "Closed Loop"), Aaps(5, "Closed Loop"));
+        await StoreStatusesAsync(tenant, Aaps(10, text, clockAheadMs));
+        await StoreStatusesAsync(tenant, Aaps(15, text, clockAheadMs));
+        var live = (await ReadSpansAsync(tenant, liveOnly: true)).Should().ContainSingle().Subject;
+
+        await RunJobAsync(tenant);
+
+        var spans = await ReadSpansAsync(tenant, liveOnly: true);
+        spans.Should().HaveCount(2).And.Contain(live);
     }
 
     [Fact]

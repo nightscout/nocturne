@@ -108,6 +108,43 @@ public class AapsModeHistoryTests
         Added(20, Status(0, Closed), Status(5, Closed), Status(10, Closed)).Should().Be("Automatic 0-6, Automatic 10-");
     }
 
+    /// <summary>The live fold starts a span at the pump clock, not at the date of the status that opened it.</summary>
+    [Theory]
+    [InlineData(-3, null, "Automatic 0-10")]
+    [InlineData(3, null, "Automatic 0-10")]
+    [InlineData(-3, -1, "Automatic 0-10, Manual 15-")]
+    [InlineData(3, 3, "Automatic 0-10, Manual 15-")]
+    public void TheStatusThatOpenedAStoredSpanOpensNoOther(int startMs, int? endMs, string expected)
+    {
+        var opener = Status(10, Open);
+        _stored.Add(new StateSpan
+        {
+            Category = StateSpanCategory.PumpMode, State = "Manual", OriginalId = PumpModeSpanKeys.Of(opener.Id),
+            StartTimestamp = At(10).AddMilliseconds(startMs), EndTimestamp = endMs is { } end ? At(10).AddMilliseconds(end) : null,
+        });
+
+        // A start a few milliseconds before the status is in the minute before it.
+        Added(20, Status(0, Closed), Status(5, Closed), opener, Status(15, Open)).Replace("0-9", "0-10").Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(30, "Automatic 0-5")]
+    [InlineData(31, "Automatic 0-5, loop Suspended 5-5")]
+    public void APauseThatStartsJustBeforeItsTreatmentIsLeftToIt(int seconds, string expected)
+    {
+        _stored.Add(new StateSpan
+        {
+            Category = StateSpanCategory.LoopSuspension, State = "Suspended", StartTimestamp = At(5).AddSeconds(seconds),
+            EndTimestamp = At(20),
+        });
+
+        Added(20, Status(0, Closed), Status(5, Stopped), Status(10, Stopped)).Should().Be(expected);
+    }
+
+    [Fact]
+    public void AnUnknownTextOfTheNewPhoneEndsTheModeOfTheOld() =>
+        Added(15, Status(0, Closed), Status(5, Closed, "new"), Status(10, "Lazo nuevo", "new")).Should().Be("Automatic 0-10");
+
     [Fact]
     public void AStoredModeHidesNoSuspension()
     {

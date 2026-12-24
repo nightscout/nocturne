@@ -11,7 +11,10 @@ namespace Nocturne.API.Services.V4;
 /// <remarks>
 /// <para>A span starts at the first status that reports its state and ends at the first that reports another, so each
 /// time is exact to the interval of the statuses. A status inside a stored span of the same line opens nothing, and a
-/// span ends where the next stored one starts, so no stored span is overlapped or changed.</para>
+/// span ends where the next stored one starts, so no stored span is overlapped. Nor does the status that opened a
+/// stored one: the live fold starts that at the pump clock, which can be later than the date of the status, and a span
+/// under its key would overwrite it. What is left before a stored span is dropped when it starts within
+/// <see cref="DuplicateMatchingWindow.Width"/> of it, since the linker would take the stored one for its copy.</para>
 /// <para>A mode or a stopped loop ends at its last status when none repeats it within
 /// <see cref="PumpSuspensionFold.Expiry"/>: a person who left AAPS, or whose phone was off, was in no known mode. A
 /// suspension ends then as <see cref="PumpModeSpanClock"/> says. Only a mode and a suspension still reported at the end of
@@ -53,7 +56,7 @@ internal sealed class AapsModeHistory
             _aapsDevice = snapshot.Device;
         var report = PumpModeReport.Of(snapshot);
         // A status of another uploader is no AAPS mode, and the live fold already stored what it told of.
-        var mode = aaps is null && !(report is { Unknown: true } && snapshot.Device == _aapsDevice)
+        var mode = aaps is null && !(report is { Unknown: true } && (snapshot.Device == _aapsDevice || snapshot.Device == _modes.OpenedBy))
             ? Said.Nothing
             : Said.State(report?.State?.ToString());
 
@@ -113,9 +116,13 @@ internal sealed class AapsModeHistory
             .. stored.Select(s => (Start: s.StartTimestamp, End: s.EndTimestamp ?? DateTime.MaxValue))
                 .Where(s => s.End > s.Start).OrderBy(s => s.Start),
         ];
+        private readonly HashSet<string> _keys = [.. stored.Select(s => s.OriginalId).OfType<string>()];
         private int _next;
         private DateTime _coveredThrough = DateTime.MinValue;
         private Run? _run;
+
+        /// <summary>The device whose status opened the run.</summary>
+        public string? OpenedBy => _run?.Start.Device;
 
         public void Take(PumpSnapshot snapshot, Said said, List<StateSpan> ended)
         {
@@ -123,8 +130,7 @@ internal sealed class AapsModeHistory
             EndAtSilence(at, ended);
             while (_next < _stored.Count && _stored[_next].Start <= at)
             {
-                if (_run is not null)
-                    End(_stored[_next].Start, ended);
+                EndAtStored(ended);
                 _coveredThrough = TimeBounds.Later(_coveredThrough, _stored[_next].End);
                 _next++;
             }
@@ -140,15 +146,15 @@ internal sealed class AapsModeHistory
                 End(at, ended);
             if (_run is not null)
                 (_run.Last, _run.FirstAfterLast) = (at, null);
-            else if (said.Value is not null && at >= _coveredThrough)
+            else if (said.Value is not null && at >= _coveredThrough && !_keys.Contains(keyPrefix + snapshot.Id))
                 _run = new Run(snapshot, said.Value);
         }
 
         public StateSpan? Finish(DateTime now, List<StateSpan> ended)
         {
             EndAtSilence(now, ended);
-            if (_run is not null && _next < _stored.Count)
-                End(_stored[_next].Start, ended);
+            if (_next < _stored.Count)
+                EndAtStored(ended);
             return _run is null ? null : SpanOf(_run, end: null);
         }
 
@@ -163,7 +169,18 @@ internal sealed class AapsModeHistory
             if (_run is null || now - _run.Last <= PumpSuspensionFold.Expiry)
                 return;
             var end = endOfSilence(_run);
-            End(_next < _stored.Count ? TimeBounds.Earlier(end, _stored[_next].Start) : end, ended);
+            if (_next < _stored.Count && _stored[_next].Start <= end)
+                EndAtStored(ended);
+            else
+                End(end, ended);
+        }
+
+        private void EndAtStored(List<StateSpan> ended)
+        {
+            var start = _stored[_next].Start;
+            if (_run is not null && start - _run.Start.Timestamp > DuplicateMatchingWindow.Width)
+                End(start, ended);
+            _run = null;
         }
 
         private void End(DateTime end, List<StateSpan> ended)

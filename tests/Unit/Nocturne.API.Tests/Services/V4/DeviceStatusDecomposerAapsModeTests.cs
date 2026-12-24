@@ -153,6 +153,11 @@ public class DeviceStatusDecomposerAapsModeTests : IDisposable
         Status(0, Closed), Status(5, "normal", "trio"), Status(10, Closed), Status(15, "normal", "trio"), Status(20, "Lazo nuevo"));
 
     [Fact]
+    public Task AnUnknownTextOfANewPhoneEndsTheMode() => AssertFoldsAsync(
+        "Automatic 0-10", oneUpload: false,
+        Status(0, Closed), Status(5, Closed, "openaps://new"), Status(10, "Lazo nuevo", "openaps://new"));
+
+    [Fact]
     public Task AnUnknownTextEndsNoModeThatAConnectorReported() => AssertFoldsAsync(
         "Automatic 0-", oneUpload: false,
         Status(0, "normal", "pump", mode: "Automatic"), Status(5, "other", "pump"));

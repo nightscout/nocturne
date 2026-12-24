@@ -560,14 +560,16 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
     /// </summary>
     /// <remarks>
     /// <para>A snapshot that says that no mode runs ends the open spans and opens none. One whose text is unknown ends
-    /// only what an AAPS text of its device opened, so the line stays empty until a known text arrives.</para>
+    /// only what an AAPS text opened, of its device or of the phone its device replaced, so the line stays empty until a
+    /// known text arrives.</para>
     /// <para>On a change (or first observation), closes every open span of another mode on the new mode's
     /// line (<see cref="PumpModeLines"/>), whichever writer opened it, and opens one for the new mode.
     /// Steady-state (equal modes) is a no-op, so the open span spans the whole period rather than
     /// fragmenting per snapshot. A mode reported again after <see cref="PumpSuspensionFold.Expiry"/> without a snapshot
-    /// opens a span when none is open: the backfill ends a mode at such a silence. An older transition opens nothing inside a span of another mode on its line
-    /// that a newer one opened, open or ended.</para>
-    /// <para>Independent of <see cref="PumpSuspensionFold"/>: a suspension is on a line of its own, so an
+    /// opens a span when none is open: the backfill ends a mode at such a silence. An older
+    /// transition opens nothing inside a span of another mode on its line that a newer one opened, open or ended, and
+    /// changes no span that has ended.</para>
+    /// <para>Independent of <see cref="PumpSuspensionFold"/>: a suspension is on a line of its own, so a
     /// loop-mode span and a Suspended span may legitimately overlap.</para>
     /// <para>Idempotency: the open span carries a deterministic
     /// <c>OriginalId = "pump-mode:{snapshotId}"</c>, and the open-span guard prevents duplicates when
@@ -583,7 +585,8 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
             return [];
         var transition = TransitionOf(snapshot);
         if (report.Unknown)
-            return EndMode(s => openingSnapshotOf(s) is { } opener && opener.Device == snapshot.Device
+            return EndMode(s => openingSnapshotOf(s) is { } opener && (opener.Device == snapshot.Device
+                    || (prior?.Device == snapshot.Device && OrefClosedLoop.AapsModeOf(prior?.PumpStatus) is not null))
                 && OrefClosedLoop.AapsModeOf(opener.PumpStatus) is not null);
 
         if (prior is not null && PumpModeReport.Of(prior) == report

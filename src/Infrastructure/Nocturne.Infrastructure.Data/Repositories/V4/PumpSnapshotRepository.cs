@@ -283,7 +283,8 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
         await using var ctx = await ContextFactory.CreateAsync(ct);
         return await StoredArrivals.ReadAsync(
             ctx.PumpSnapshots.AsNoTracking().Where(e => e.Timestamp >= from),
-            e => new StoredArrival(e.Id, e.SysCreatedAt, e.Timestamp, e.LegacyId) {
+            e => new StoredArrival(e.Id, e.SysCreatedAt, e.Timestamp, e.LegacyId)
+            {
                 Delivering = e.Suspended == false || (e.Suspended == null && Delivering.Contains(e.PumpStatus)),
             },
             storedAfter, count, ct);
