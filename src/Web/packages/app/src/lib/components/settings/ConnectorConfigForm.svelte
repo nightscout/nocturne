@@ -41,7 +41,12 @@
     type PropertyMeta,
   } from "#lib/config/connector-property-labels.svelte.js";
   import { plural } from "#lib/utils/plural.js";
-  import type { ConnectorConfigurationResponse } from "@nocturne/api-client";
+  import ConnectorPeoplePicker from "#lib/components/connectors/ConnectorPeoplePicker.svelte";
+  import type {
+    ConnectorConfigurationResponse,
+    ConnectorPeopleResult,
+    VerifyConnectorCredentialsRequest,
+  } from "@nocturne/api-client";
 
   interface Props {
     /** The connector the form is for, so its fields can use the words that only it needs. */
@@ -86,6 +91,10 @@
      * required field) as one flat list, for a form that sits inside a setup or migration step.
      */
     variant?: "settings" | "setup";
+    /** Whether the connector has stored data, which stays when another person is chosen. */
+    hasStoredData?: boolean;
+    /** Lists the people the account follows. Without it the form offers no list. */
+    onListPeople?: (request: VerifyConnectorCredentialsRequest) => Promise<ConnectorPeopleResult>;
     /** Resolves true when the configuration was saved. False keeps what was typed. */
     onSave: (config: Record<string, unknown>, secrets: Record<string, string>) => Promise<boolean>;
   }
@@ -105,6 +114,8 @@
     storedConfiguration,
     fieldErrors = {},
     variant = "settings",
+    hasStoredData = false,
+    onListPeople,
     onSave,
   }: Props = $props();
 
@@ -177,6 +188,38 @@
   }
 
   let initialConfiguration = $state<Record<string, unknown>>(untrack(() => ({ ...configuration })));
+
+  /** Not replaced by a save: the stored data is still that of the person the form opened with. */
+  const openedConfiguration = untrack(() => ({ ...configuration }));
+
+  function openedPerson(propName: string): string {
+    return String(openedConfiguration[propName] ?? effectiveConfig?.[propName] ?? "").trim();
+  }
+
+  function isOtherPerson(propName: string): boolean {
+    return (
+      openedPerson(propName).toLowerCase() !==
+      String(getPropertyValue(propName) ?? "")
+        .trim()
+        .toLowerCase()
+    );
+  }
+
+  /** What the form signs in with now: each typed secret, and the stored one of each left blank. */
+  function signInRequest(personProperty: string): VerifyConnectorCredentialsRequest {
+    const { [personProperty]: _, ...rest } = sentConfiguration();
+    const names = schema.secrets ?? [];
+    const typed = names.filter((name) => getSecretValue(name).trim());
+    return {
+      configuration: rest,
+      secrets: Object.fromEntries(typed.map((name) => [name, getSecretValue(name)])),
+      storedSecrets: names.filter(
+        (name) =>
+          !typed.includes(name) &&
+          storedSecrets.some((stored) => stored.toLowerCase() === name.toLowerCase())
+      ),
+    };
+  }
 
   let isSaving = $state(false);
 
@@ -584,6 +627,38 @@
   {@render envVarHint(propSchema["x-envVar"])}
 {/snippet}
 
+{#snippet personChoice(propName: string)}
+  {#if onListPeople}
+    <ConnectorPeoplePicker
+      value={String(getPropertyValue(propName) ?? "")}
+      signIn={signInRequest(propName)}
+      onList={onListPeople}
+      onChoose={(id) => setPropertyValue(propName, id)}
+    />
+  {/if}
+  {#if hasStoredData && isOtherPerson(propName)}
+    <div class="space-y-1 text-sm text-warning" role="status" data-testid="other-person-{propName}">
+      <p>
+        {#if openedPerson(propName)}
+          The data that this connector stored belongs to the person chosen before. Nocturne does not
+          delete it.
+        {:else}
+          The data that this connector stored can belong to a different person. Nocturne does not
+          delete it.
+        {/if}
+      </p>
+      {#if connectorId && !setup}
+        <p>
+          To remove that data, save this change first. Then go to
+          <a class="underline" href="/settings/connectors/{connectorId}#connector-danger-zone">
+            Delete synced data
+          </a>.
+        </p>
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
 {#snippet propertyField(propName: string, propSchema: JsonSchemaProperty)}
   {@const meta = getPropertyMeta(propName, connectorId)}
   <div class="space-y-2" data-connector-field={propName}>
@@ -710,6 +785,9 @@
         <p class="text-sm text-muted-foreground">{meta.description}</p>
       {/if}
       {@render envVarHint(propSchema["x-envVar"])}
+      {#if propSchema["x-listsPeople"]}
+        {@render personChoice(propName)}
+      {/if}
     {/if}
     {@render fieldMessages(propName)}
   </div>

@@ -78,7 +78,7 @@
 {#if canSetUp && (hasExistingConfig || hasData)}
   <Separator class="my-6" />
 
-  <Card variant="destructive">
+  <Card variant="destructive" id="connector-danger-zone" class="scroll-mt-20">
     <CardHeader>
       <CardTitle variant="destructive">Danger zone</CardTitle>
       <CardDescription>Irreversible actions that affect this connector</CardDescription>

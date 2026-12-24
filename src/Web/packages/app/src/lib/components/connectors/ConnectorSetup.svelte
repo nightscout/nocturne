@@ -8,6 +8,7 @@
     getSchema as getConnectorSchema,
     getEffectiveConfiguration as getConnectorEffectiveConfig,
     setActive as setConnectorActive,
+    getPeople as getConnectorPeople,
   } from "#lib/api/generated/configurations.generated.remote.js";
   import {
     normalizeConnectorJsonSchema,
@@ -532,6 +533,8 @@
             {storedConfiguration}
             {fieldErrors}
             {variant}
+            hasStoredData={hasData ?? false}
+            onListPeople={(request) => getConnectorPeople({ connectorName: activeId!, request })}
             onSave={handleSave}
           />
         {:else}
