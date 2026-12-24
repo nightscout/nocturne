@@ -600,6 +600,7 @@ public class DataFetchStageTests
             [], Mock.Of<IChartDataAssembler>(), Mock.Of<IBasalSeriesBuilder>(),
             _mockTempBasalRepo.Object, _mockBolusRepo.Object,
             _mockStateSpanRepo.Object,
+            Nocturne.Tests.Shared.Mocks.MockBasalSegments.None().Object,
             Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over(),
             new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(EndTime)),
             NullLogger<Nocturne.API.Services.Analytics.ChartDataService>.Instance);

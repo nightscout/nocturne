@@ -85,7 +85,7 @@ internal static class PumpDeliveryStores
                 (IEnumerable<Bolus>)
                 [
                     .. boluses
-                        .Where(b => b.BolusType is BolusType.Square or BolusType.Dual && b.Timestamp >= from && b.Timestamp <= to)
+                        .Where(b => b.BolusType is Core.Models.V4.BolusType.Square or Core.Models.V4.BolusType.Dual && b.Timestamp >= from && b.Timestamp <= to)
                         .OrderBy(b => b.Timestamp),
                 ]);
         store
