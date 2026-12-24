@@ -167,7 +167,7 @@ public sealed class IobCobReader(
 
         var timeline = await therapyTimelineResolver.BuildAsync(window.TherapyStart, window.TimelineEnd, ct: ct);
         var scheduled = new ScheduledBasal(
-            await basalSegments.GetSegmentsAsync(window.TherapyStart, window.TimelineEnd, ct).ToListAsync(ct),
+            await basalSegments.GetSegmentsAsync(window.TherapyStart, window.ScheduleEnd, ct).ToListAsync(ct),
             await ScheduledBasal.OverridesAsync(stateSpanRepository, window.TherapyStart, window.OverrideEnd, ct));
 
         var deviceFrom = window.DeviceReadStart.ToUtcDateTime();
