@@ -124,6 +124,10 @@ public sealed class OverlappingWritesTests
 
         first.Tell([Row], "a", Documents("a"), creates: true).Should().Be(Telling.Unknown);
 
+        second.Tell([Row], "a", Documents("a"), creates: true).Should().Be(Telling.Coming);
+        second.Sent(Documents("a"));
+        second.Tell([Row], "a", Documents("a"), creates: true).Should().Be(Telling.Coming, "the first is to send it");
+        first.Sent(Documents("a"));
         second.Tell([Row], "a", Documents("a"), creates: true).Should().Be(Telling.Here);
         second.Tell([Row], "b", Documents("b"), creates: true).Should().Be(Telling.Elsewhere);
         Writer().Tell([Row], "b", Documents("b"), creates: true).Should().Be(Telling.Unknown, "it began after the event");
@@ -138,6 +142,7 @@ public sealed class OverlappingWritesTests
         first.Tell([Row], "a", Documents("a"), creates: true);
 
         second.Tell([Row], "b", Documents("a", "b"), creates: false).Should().Be(Telling.Moved);
+        second.Sent(Documents("b"));
 
         first.Tell([Row], "b", Documents("b"), creates: false).Should().Be(Telling.Here);
     }
@@ -156,6 +161,39 @@ public sealed class OverlappingWritesTests
         first.Forget(new HashSet<string> { "a" });
 
         second.Tell([OtherRow], "b", Documents("b"), creates: false).Should().Be(Telling.Unknown);
+    }
+
+    /// <summary>The document is created again in a new row, which a writer that began after the first create stored.</summary>
+    [Fact]
+    public void A_document_asked_about_again_is_told_to_writers_that_began_since()
+    {
+        var first = Writer();
+        first.Note([Row]);
+        first.Tell([Row], "a", Documents("a"), creates: true);
+        first.Sent(Documents("a"));
+        var later = Writer();
+        later.Note([OtherRow]);
+
+        first.Tell([OtherRow, Row], "a", Documents("a"), creates: true).Should().Be(Telling.Here);
+
+        later.Tell([OtherRow], "a", Documents("a"), creates: true).Should().Be(Telling.Here);
+    }
+
+    /// <summary>The create goes out after the delete that another write sent, whenever the asking write began.</summary>
+    [Fact]
+    public void A_document_whose_create_is_not_sent_yet_outlives_a_delete_of_it()
+    {
+        var first = Writer();
+        var second = Writer();
+        first.Note([Row]);
+        first.Tell([Row], "a", Documents("a"), creates: true);
+
+        second.Forget(Documents("a"));
+
+        Writer().Tell([Row], "a", Documents("a"), creates: true).Should().Be(Telling.Coming);
+        first.Sent(Documents("a"));
+        second.Forget(Documents("a"));
+        Writer().Tell([Row], "a", Documents("a"), creates: true).Should().Be(Telling.Unknown);
     }
 
     [Fact]

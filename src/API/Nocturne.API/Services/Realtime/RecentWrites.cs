@@ -9,6 +9,9 @@ internal enum Telling
     /// <summary>In the document asked about.</summary>
     Here,
 
+    /// <summary>In the document asked about, whose create another write is about to send.</summary>
+    Coming,
+
     /// <summary>In another document, which the asking write sends again without it.</summary>
     Moved,
 
@@ -95,13 +98,14 @@ internal sealed class RecentWrites(TimeProvider clock)
     /// creates it.
     /// </summary>
     /// <param name="tenant">The tenant of the rows.</param>
+    /// <param name="writer">The asking writer. A create it is to send is on its way until <see cref="Sent"/>.</param>
     /// <param name="since">When the asking write began.</param>
     /// <param name="rows">The copies.</param>
     /// <param name="document">The id of the document the write is to send the record in.</param>
     /// <param name="sent">The documents the write sends together.</param>
     /// <param name="creates">Whether the write creates the document.</param>
     public Telling Tell(
-        Guid tenant, long since, IReadOnlyCollection<Guid> rows, string document, IReadOnlySet<string> sent, bool creates)
+        Guid tenant, long writer, long since, IReadOnlyCollection<Guid> rows, string document, IReadOnlySet<string> sent, bool creates)
     {
         lock (_gate)
         {
@@ -109,6 +113,9 @@ internal sealed class RecentWrites(TimeProvider clock)
                 return Telling.Unknown;
 
             var notes = rows.Select(row => held.Rows.GetValueOrDefault(row)).OfType<RowNote>().ToList();
+            if (notes.Any(note => note.Document == document && note.Sender is { } sender && sender != writer))
+                return Telling.Coming;
+
             var told = notes.Where(note => note.ToldAt > since).Select(note => note.Document!).ToHashSet();
             var telling = told.Count == 0 ? Telling.Unknown
                 : told.Contains(document) ? Telling.Here
@@ -118,6 +125,13 @@ internal sealed class RecentWrites(TimeProvider clock)
             {
                 var now = ++_sequence;
                 foreach (var note in notes)
+                    (note.Document, note.ToldAt, note.Sender) = (document, now, writer);
+            }
+            else if (telling == Telling.Here && creates)
+            {
+                // A writer that began since the create, and stored the record in a row of its own, is to find it too.
+                var now = ++_sequence;
+                foreach (var note in notes.Where(note => note.Document is null || note.Document == document))
                     (note.Document, note.ToldAt) = (document, now);
             }
 
@@ -125,19 +139,38 @@ internal sealed class RecentWrites(TimeProvider clock)
         }
     }
 
+    /// <summary>Notes that the creates of <paramref name="writer"/> are sent, or failed.</summary>
+    public void Sent(Guid tenant, long writer, IReadOnlySet<string> documents)
+    {
+        if (documents.Count == 0)
+            return;
+
+        lock (_gate)
+        {
+            if (!_tenants.TryGetValue(tenant, out var held))
+                return;
+
+            foreach (var note in held.Rows.Values.Where(note =>
+                note.Sender == writer && note.Document is { } document && documents.Contains(document)))
+                note.Sender = null;
+        }
+    }
+
     /// <summary>
-    /// Forgets that <paramref name="documents"/> were created, once clients are told of their delete: a record one held is
-    /// in no document, whichever copy of it is still stored.
+    /// Forgets that <paramref name="documents"/> were created, once <paramref name="writer"/> told clients of their delete:
+    /// a record one held is in no document, whichever copy of it is still stored. A create another write has yet to send
+    /// comes after that delete, so its document is kept.
     /// </summary>
-    public void Forget(Guid tenant, IReadOnlySet<string> documents)
+    public void Forget(Guid tenant, long writer, IReadOnlySet<string> documents)
     {
         lock (_gate)
         {
             if (!_tenants.TryGetValue(tenant, out var held))
                 return;
 
-            foreach (var note in held.Rows.Values.Where(note => note.Document is { } document && documents.Contains(document)))
-                (note.Document, note.ToldAt) = (null, 0);
+            foreach (var note in held.Rows.Values.Where(note =>
+                note.Document is { } document && documents.Contains(document) && (note.Sender ?? writer) == writer))
+                (note.Document, note.ToldAt, note.Sender) = (null, 0, null);
         }
     }
 
@@ -192,6 +225,9 @@ internal sealed class RecentWrites(TimeProvider clock)
         public string? Document { get; set; }
 
         public long ToldAt { get; set; }
+
+        /// <summary>The writer about to send the create of <see cref="Document"/>, until it has.</summary>
+        public long? Sender { get; set; }
 
         public void By(long writer, long sequence)
         {

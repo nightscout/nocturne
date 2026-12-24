@@ -143,11 +143,19 @@ internal sealed class ServedTreatmentEvents(
         if (changes.Count + removed.Count == 0)
             return;
 
-        await events.OnServedChangedAsync(
-            [.. changes.Where(change => change.Created).Select(change => change.Served)],
-            [.. changes.Where(change => !change.Created).Select(change => change.Served)],
-            removed,
-            CancellationToken.None);
+        try
+        {
+            await events.OnServedChangedAsync(
+                [.. changes.Where(change => change.Created).Select(change => change.Served)],
+                [.. changes.Where(change => !change.Created).Select(change => change.Served)],
+                removed,
+                CancellationToken.None);
+        }
+        finally
+        {
+            overlapping?.Sent(changes.Where(change => change.Created).Select(change => change.Served.Id).OfType<string>().ToHashSet());
+        }
+
         if (removed.Count > 0)
             overlapping?.Forget(removed.Select(t => t.Id).Except(changes.Select(change => change.Served.Id)).OfType<string>().ToHashSet());
     }
@@ -185,7 +193,7 @@ internal sealed class ServedTreatmentEvents(
                 && overlapping.Tell(CopiesOf(carbs), document, sent, holdsDocument, began) == Telling.Elsewhere;
             changes.Add(new ServedChange(
                 carbsElsewhere ? LegacyTreatmentTables.WithoutCarbs(change.Served) : change.Served,
-                telling == Telling.Moved || (creates && telling == Telling.Unknown) || removed.Contains(document)));
+                telling == Telling.Moved || (creates && telling == Telling.Unknown) || (removed.Contains(document) && telling != Telling.Coming)));
         }
 
         return changes;

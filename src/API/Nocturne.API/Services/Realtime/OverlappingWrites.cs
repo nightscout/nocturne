@@ -36,10 +36,13 @@ internal sealed class OverlappingWrites(
     /// <param name="began">The write's <see cref="Begin"/>; the start of the scope when it has none.</param>
     public Telling Tell(
         IReadOnlyCollection<Guid> rows, string document, IReadOnlySet<string> sent, bool creates, long? began = null) =>
-        recent.Tell(tenant.TenantId, began ?? _start, rows, document, sent, creates);
+        recent.Tell(tenant.TenantId, _start, began ?? _start, rows, document, sent, creates);
 
-    /// <inheritdoc cref="RecentWrites.Forget"/>
-    public void Forget(IReadOnlySet<string> documents) => recent.Forget(tenant.TenantId, documents);
+    /// <summary><see cref="RecentWrites.Sent"/> for this scope.</summary>
+    public void Sent(IReadOnlySet<string> documents) => recent.Sent(tenant.TenantId, _start, documents);
+
+    /// <summary><see cref="RecentWrites.Forget"/> for this scope.</summary>
+    public void Forget(IReadOnlySet<string> documents) => recent.Forget(tenant.TenantId, _start, documents);
 
     /// <summary>
     /// Runs <paramref name="correct"/>, which reads and sends again, for those of <paramref name="rows"/> another write
