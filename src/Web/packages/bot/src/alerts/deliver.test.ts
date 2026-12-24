@@ -721,6 +721,41 @@ describe("AlertDeliveryHandler on WhatsApp with an alert template", () => {
     });
   });
 
+  describe("to a recipient who reads mmol/L", () => {
+    const event = () => {
+      const sent = createEvent("whatsapp_dm", WA_ID);
+      return {
+        ...sent,
+        recipient: { ...sent.recipient, display: { unit: "mmol/L" as const } },
+      };
+    };
+    const body = expect.objectContaining({
+      components: expect.arrayContaining([
+        expect.objectContaining({
+          parameters: expect.arrayContaining([{ type: "text", text: "3.0 mmol/L v" }]),
+        }),
+      ]),
+    });
+
+    it("writes the template in it", async () => {
+      await window.recordInbound(THREAD, Date.now() - 25 * HOUR);
+
+      await handler.deliver(event());
+
+      expect(sendTemplate).toHaveBeenCalledExactlyOnceWith(THREAD, body);
+    });
+
+    it("writes the card in it, and keeps it for the template Meta may need later", async () => {
+      await handler.deliver(event());
+
+      expect(cardTexts(bits.post.mock.calls[0]?.[0])).toContain("Alex is 3.0 mmol/L v");
+      await expect(window.sentAlert("platform-message-1")).resolves.toMatchObject({
+        fallback: true,
+        unit: "mmol/L",
+      });
+    });
+  });
+
   it("sends the template when Meta refuses the card for the window at once", async () => {
     bits.post.mockRejectedValueOnce(WINDOW_REFUSAL());
 

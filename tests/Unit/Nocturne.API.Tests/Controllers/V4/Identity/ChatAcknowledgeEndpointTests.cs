@@ -5,9 +5,13 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Services.Chat;
+using Nocturne.API.Tests.Services.Chat;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Configuration;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
@@ -336,5 +340,43 @@ public class ChatAcknowledgeEndpointTests : IDisposable
 
         result.Result.Should().BeOfType<NotFoundResult>();
         VerifyNothingAcknowledged();
+    }
+
+    private Task<ActionResult<ChatDisplay>> DisplayOf(Guid linkId, string platform = Platform, string platformUserId = ChatUser)
+    {
+        var subjects = new Mock<ISubjectRepository>();
+        subjects.Setup(r => r.GetAsync(_subjectId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ChatDisplaysTests.Member(_subjectId, GlucoseUnitDefaults.Mmol));
+        return CreateController().GetLinkDisplay(
+            linkId, platform, platformUserId,
+            ChatDisplaysTests.Over(subjects, site: GlucoseUnitDefaults.MgDl, zone: "America/New_York"),
+            CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Display_IsTheLinkedMembers()
+    {
+        var result = await DisplayOf(InsertLink(_tenantId));
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value
+            .Should().Be(new ChatDisplay { GlucoseUnits = GlucoseUnit.Mmol, TimeZone = "America/New_York" });
+    }
+
+    [Theory]
+    [InlineData("telegram", ChatUser)]
+    [InlineData(Platform, "chat-user-2")]
+    public async Task Display_ForAChatAccountNotOnTheLink_IsForbidden(string platform, string platformUserId)
+    {
+        var result = await DisplayOf(InsertLink(_tenantId), platform, platformUserId);
+
+        result.Result.Should().BeOfType<ForbidResult>();
+    }
+
+    [Fact]
+    public async Task Display_OfALinkToAnotherTenantThanTheRequest_IsNotFound()
+    {
+        var result = await DisplayOf(InsertLink(NewTenant()));
+
+        result.Result.Should().BeOfType<NotFoundResult>();
     }
 }

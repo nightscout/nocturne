@@ -11,6 +11,7 @@ import {
 } from "@nocturne/api-client";
 import { parseAlertPayload } from "../alerts/parse-dispatch.js";
 import { GlucoseCard } from "./glucose.js";
+import { clockTime } from "../lib/reader-display.js";
 import { CARD_TEXT } from "../lib/alert-card-text.js";
 import { MISSING_SETTING_PHRASES } from "../lib/missing-setting-text.js";
 import type { AlertPayload, AlertRecipient } from "../types.js";
@@ -37,6 +38,13 @@ const payload: AlertPayload = {
   trend: "SingleDown",
   trendRate: -1.4,
   readingTimestamp: "2026-01-01T00:00:00.000Z",
+};
+
+const inMmol: AlertRecipient = {
+  canSetTherapy: false,
+  canChangeRule: false,
+  hasFullAccess: false,
+  display: { unit: "mmol/L" },
 };
 
 const buttons = () => cardButtons(AlertCard({ payload }));
@@ -385,6 +393,30 @@ describe("AlertCard with no glucose reading", () => {
   });
 });
 
+describe("AlertCard in the reader's units", () => {
+  it.each([
+    ["mmol/L", inMmol, "Alex is 3.0 mmol/L v", "Rate: -0.08 mmol/L/min"],
+    ["mg/dL when they are not known", undefined, "Alex is 54 mg/dL v", "Rate: -1.4 mg/dL/min"],
+  ])("writes the reading and its rate in %s", (_units, recipient, text, rate) => {
+    const card = AlertCard({ payload, recipient });
+
+    expect(cardTexts(card)).toContain(text);
+    expect(cardFields(card)).toContain(rate);
+  });
+
+  it("marks a rise with a plus", () => {
+    const card = AlertCard({ payload: { ...payload, trendRate: 2 }, recipient: inMmol });
+
+    expect(cardFields(card)).toContain("Rate: +0.11 mmol/L/min");
+  });
+
+  it("leaves out a reading time that is not a date", () => {
+    const card = AlertCard({ payload: { ...payload, readingTimestamp: "" } });
+
+    expect(cardFields(card)).toEqual(["Rate: -1.4 mg/dL/min"]);
+  });
+});
+
 describe("AlertCard for an alert a forecast or loop condition started", () => {
   it("names the curve, the time ahead and the value that met the condition", () => {
     const card = AlertCard({
@@ -414,7 +446,7 @@ describe("AlertCard for an alert a forecast or loop condition started", () => {
         ...payload,
         metBy: [{ leafId: 0, kind: "predicted", curve: "ar2", offsetMinutes: 5, value: 72 }],
       },
-      unit: "mmol/L",
+      recipient: inMmol,
     });
 
     expect(cardFields(card)).toContain("ar2: 4.0 mmol/L in 5 minutes");
@@ -539,13 +571,14 @@ describe("ActiveAlertsCard", () => {
   });
 
   it("marks a snoozed excursion with the time the server resumes it", () => {
-    const until = new Date(Date.now() + 20 * 60_000);
+    const until = new Date(Date.now() + 20 * 60_000).toISOString();
     const card = ActiveAlertsCard({
-      excursions: [excursion("e1", "Low", { snoozedUntil: until.toISOString() })],
+      excursions: [excursion("e1", "Low", { snoozedUntil: until })],
+      timeZone: "Australia/Adelaide",
     });
 
     expect(cardFields(card)).toEqual([
-      `Low: Snoozed until ${until.toLocaleTimeString()}, started ${ago(12)}`,
+      `Low: Snoozed until ${clockTime(until, "Australia/Adelaide")}, started ${ago(12)}`,
     ]);
   });
 

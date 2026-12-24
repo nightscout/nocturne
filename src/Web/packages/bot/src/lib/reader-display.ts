@@ -29,9 +29,9 @@ const clockFormat = (locale: string, timeZone: string) =>
   });
 
 /**
- * The time of day in the site's zone with the zone's name, such as "10:05 PM EST": the reader may be
- * in another zone. A zone this runtime does not know reads as UTC, so the alert still goes out. Null
- * when `at` is not a date.
+ * The time of day in the site's zone with the zone's name, such as "10:05 PM EST": the reader may
+ * be in another zone. A zone this runtime does not know reads as UTC, so the alert still goes out.
+ * Null when `at` is not a date.
  */
 export function clockTime(
   at: string | undefined,

@@ -134,6 +134,10 @@ To push alerts to a connected platform:
 The recipient must have a linked account on that platform. When the rule fires, the alert is
 delivered to their chat with an inline **Acknowledge** button.
 
+A direct message shows glucose in the units that the recipient selected in Nocturne. A message to a
+channel or a group shows the units of the site. Times are in the time zone of the site, and the
+message gives the name of that time zone. If the site has no time zone set, times are in UTC.
+
 ## See also
 
 - [Discord](/docs/bots/discord)

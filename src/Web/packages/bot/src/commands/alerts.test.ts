@@ -5,6 +5,7 @@ import { registerAlertCommands } from "./alerts.js";
 import { runWithContext, type BotRequestContext } from "../lib/request-context.js";
 import type { BotApiClient, DirectoryCandidate } from "../types.js";
 import { encodeActionValue, encodeTenantKey } from "../lib/action-value.js";
+import { clockTime } from "../lib/reader-display.js";
 import { cardFields, cardTexts, cardTitle } from "../cards/card.test-utils.js";
 
 vi.mock("../lib/logger.js", () => ({
@@ -61,6 +62,7 @@ function createContext(
 ) {
   const resolve = vi.fn().mockResolvedValue(candidates);
   const ambientAcknowledge = vi.fn().mockResolvedValue(undefined);
+  const getLinkDisplay = vi.fn().mockResolvedValue({ timeZone: "Australia/Adelaide" });
   const alertsBySlug = new Map<string, ScopedAlerts>();
 
   const scopedApiFactory = vi.fn((tenantSlug: string) => {
@@ -76,7 +78,7 @@ function createContext(
       };
       alertsBySlug.set(tenantSlug, alerts);
     }
-    return { alerts } as unknown as BotApiClient;
+    return { alerts, directory: { getLinkDisplay } } as unknown as BotApiClient;
   });
 
   const context: BotRequestContext = {
@@ -89,7 +91,7 @@ function createContext(
     resolvedLink: null,
   };
 
-  return { context, resolve, scopedApiFactory, ambientAcknowledge, alertsBySlug };
+  return { context, resolve, scopedApiFactory, ambientAcknowledge, alertsBySlug, getLinkDisplay };
 }
 
 function createActionEvent(value?: string) {
@@ -472,6 +474,30 @@ describe("/alerts command", () => {
     expect(cardFields(post.mock.calls[0]?.[0])).toEqual([
       `Urgent low: Firing, started ${ago(3)}`,
       `High: Firing, started ${ago(3)}`,
+    ]);
+  });
+
+  it.each([
+    ["the site's time zone", undefined, "Australia/Adelaide"],
+    ["UTC when the zone cannot be read", new Error("API restarting"), undefined],
+  ])("writes the end of a snooze in %s", async (_zone, failure, timeZone) => {
+    const until = "2026-01-15T03:05:00Z";
+    const ctx = createContext(
+      [asDefault(WORK)],
+      [{ ...excursion("e1", "High"), snoozedUntil: until }]
+    );
+    if (failure) ctx.getLinkDisplay.mockRejectedValue(failure);
+    const { event, post } = createSlashEvent();
+
+    await runWithContext(ctx.context, () => handler(event));
+
+    expect(ctx.getLinkDisplay).toHaveBeenCalledExactlyOnceWith(
+      "link-work",
+      "discord",
+      "discord-user-1"
+    );
+    expect(cardFields(post.mock.calls[0]?.[0])).toEqual([
+      `High: Snoozed until ${clockTime(until, timeZone)}, started ${ago(3)}`,
     ]);
   });
 

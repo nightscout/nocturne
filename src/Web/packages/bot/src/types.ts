@@ -159,8 +159,8 @@ export type MetPoint = Omit<
 };
 
 /**
- * What the person an alert goes to may change, all false when they are not known, as in a group; and
- * how they read it.
+ * What the person an alert goes to may change, all false when they are not known, as in a group;
+ * and how they read it.
  */
 export type AlertRecipient = Required<
   Omit<ChatAlertRecipient, "profileSource" | "profileApp" | "display">

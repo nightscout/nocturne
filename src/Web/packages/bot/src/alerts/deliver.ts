@@ -14,6 +14,8 @@ import { channelTarget } from "../platforms/registry.js";
 
 const logger = createLogger();
 
+const unitOf = ({ recipient }: ChatAlertDispatch) => (recipient.display ?? UNKNOWN_DISPLAY).unit;
+
 /**
  * Delivers alerts through an initialised bot. Given one that is not, a WhatsApp send skips the
  * stored route and goes to the number on the thread.
@@ -45,7 +47,6 @@ export class AlertDeliveryHandler {
 
   async deliver(event: ChatAlertDispatch): Promise<void> {
     const { deliveryId, channelType, destination, payload, recipient } = event;
-    const { unit } = recipient.display ?? UNKNOWN_DISPLAY;
     const window = channelType === "whatsapp_dm" ? new WhatsAppWindow(this.bot.getState()) : null;
     let threadId: string | undefined;
 
@@ -66,13 +67,15 @@ export class AlertDeliveryHandler {
 
       if (window && sent?.id) {
         const template = this.whatsapp()?.alertTemplate;
+        const unit = unitOf(event);
         const sentAlert = {
           deliveryId,
           tenantSlug: event.tenantSlug,
           threadId,
           sentAt,
           ...(template && alertTemplateMessage(template, payload, unit)
-            ? { fallback: true, unit } : {}),
+            ? { fallback: true, unit }
+            : {}),
         };
         const early = await window
           .rememberSent(sent.id, sentAlert)
@@ -154,11 +157,7 @@ export class AlertDeliveryHandler {
   ): Promise<void> {
     const adapter = this.whatsapp();
     const message = adapter?.alertTemplate
-      ? alertTemplateMessage(
-          adapter.alertTemplate,
-          event.payload,
-          (event.recipient.display ?? UNKNOWN_DISPLAY).unit
-        )
+      ? alertTemplateMessage(adapter.alertTemplate, event.payload, unitOf(event))
       : null;
     if (!adapter || !message) {
       await this.fail(event.deliveryId, WINDOW_CLOSED_REASON, failedCardId);

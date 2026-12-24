@@ -18,6 +18,7 @@ using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.Services.Alerts;
+using Nocturne.API.Tests.Services.Chat;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Chat;
 using Nocturne.API.Services.Identity;
@@ -27,6 +28,7 @@ using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -335,6 +337,29 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
         var recipient = document.RootElement.GetProperty("recipient");
         recipient.GetProperty("profileSource").GetString().Should().Be(source);
         recipient.GetProperty("profileApp").GetString().Should().Be(app);
+    }
+
+    [Theory]
+    [InlineData(ChannelType.DiscordDm, "Mmol")]
+    [InlineData(ChannelType.DiscordChannel, "MgDl")]
+    public async Task A_message_is_in_the_members_units_and_a_groups_in_the_sites_with_the_sites_zone(
+        ChannelType type, string units)
+    {
+        var site = await SeedAsync($"display-{type}".ToLowerInvariant(), accessEndsAt: null);
+        var subjects = new Mock<ISubjectRepository>();
+        subjects.Setup(s => s.GetAsync(site.Guest, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ChatDisplaysTests.Member(site.Guest, GlucoseUnitDefaults.Mmol));
+        var destination = type == ChannelType.DiscordDm ? await LinkDiscordAsync(site) : Snowflake();
+
+        await FireAsync(
+            site, await SaveRuleAsync(site, type, destination),
+            services: new ServiceCollection().AddSingleton(
+                ChatDisplaysTests.Over(subjects, site: GlucoseUnitDefaults.MgDl, zone: "America/New_York")));
+
+        using var document = JsonDocument.Parse(site.Bot.Bodies.Single());
+        var display = document.RootElement.GetProperty("recipient").GetProperty("display");
+        display.GetProperty("glucoseUnits").GetString().Should().Be(units);
+        display.GetProperty("timeZone").GetString().Should().Be("America/New_York");
     }
 
     private static (bool CanSetTherapy, bool CanChangeRule, bool HasFullAccess) RecipientIn(string body)

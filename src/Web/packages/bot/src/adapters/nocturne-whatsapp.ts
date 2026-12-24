@@ -325,7 +325,9 @@ export class NocturneWhatsAppAdapter extends WhatsAppAdapter {
   ) {
     const alerts = getScopedApiFactory()(card.tenantSlug).alerts;
     const payload = parseAlertPayload(await alerts.getDeliveryPayload(card.deliveryId));
-    const message = payload ? alertTemplateMessage(template, payload, card.unit ?? UNKNOWN_DISPLAY.unit) : null;
+    const message = payload
+      ? alertTemplateMessage(template, payload, card.unit ?? UNKNOWN_DISPLAY.unit)
+      : null;
     if (!message) {
       await alerts.markFailed(card.deliveryId, {
         error: WINDOW_CLOSED_REASON,

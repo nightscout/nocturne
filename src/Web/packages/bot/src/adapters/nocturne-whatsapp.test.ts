@@ -333,6 +333,24 @@ describe("NocturneWhatsAppAdapter", () => {
     });
   });
 
+  it.each([
+    ["the units the recipient reads", { unit: "mmol/L" as const }, "3.0 mmol/L"],
+    ["mg/dL for a card remembered without them", {}, "54 mg/dL"],
+  ])("writes that template in %s", async (_units, kept, reading) => {
+    const sendTemplate = vi
+      .fn()
+      .mockResolvedValue({ id: "wamid.template", threadId: THREAD, raw: {} });
+    bits.adapter.sendTemplate = sendTemplate as never;
+    await bits.window.rememberSent("wamid.alert", { ...SENT, fallback: true, ...kept });
+
+    await bits.post(failedStatus("wamid.alert", 131047, "Re-engagement message"));
+
+    expect(sendTemplate.mock.calls[0]?.[1].components[0].parameters[2]).toEqual({
+      type: "text",
+      text: reading,
+    });
+  });
+
   it("marks the alert failed with Meta's reason when Meta refuses the template as well", async () => {
     const refused = Object.assign(new Error("Template name does not exist in the translation"), {
       status: 400,

@@ -1,0 +1,108 @@
+using FluentAssertions;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using Nocturne.API.Extensions;
+using Nocturne.API.Services.Chat;
+using Nocturne.API.Services.Identity;
+using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Configuration;
+using Nocturne.Core.Models.V4;
+using Npgsql;
+using Xunit;
+
+namespace Nocturne.API.Tests.Services.Chat;
+
+/// <summary>A chat message is written in its reader's units and the site's time zone, and never waits on either.</summary>
+[Trait("Category", "Unit")]
+public class ChatDisplaysTests
+{
+    private static readonly Guid Reader = Guid.Parse("0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b");
+
+    private readonly Mock<ISubjectRepository> _subjects = new();
+
+    internal static SubjectRecord Member(Guid id, string? units) => new(
+        id, "test", "test", null, null, null, true, false, false, SubjectKind.Local, false, "approved", null, null,
+        new UserDisplayPreferences { GlucoseUnits = units }.Serialize(), null, DateTime.UnixEpoch, DateTime.UnixEpoch, null, []);
+
+    internal static ChatDisplays Over(Mock<ISubjectRepository> subjects, string site, string? zone)
+    {
+        var siteUnits = new Mock<ITenantGlucoseUnits>();
+        siteUnits.Setup(s => s.ResolveAsync(It.IsAny<CancellationToken>())).ReturnsAsync(site);
+        siteUnits.Setup(s => s.UsesMmolAsync(It.IsAny<CancellationToken>())).ReturnsAsync(site == GlucoseUnitDefaults.Mmol);
+        var therapy = new Mock<ITherapySettingsResolver>();
+        therapy.Setup(t => t.GetTimezoneAsync(null, It.IsAny<CancellationToken>())).ReturnsAsync(zone);
+        return Over(subjects.Object, siteUnits.Object, therapy.Object);
+    }
+
+    private static ChatDisplays Over(ISubjectRepository subjects, ITenantGlucoseUnits site, ITherapySettingsResolver therapy) =>
+        new(new SubjectGlucoseUnits(subjects, site), site, therapy, NullLogger<ChatDisplays>.Instance);
+
+    [Theory]
+    [InlineData(GlucoseUnitDefaults.Mmol, GlucoseUnitDefaults.MgDl, GlucoseUnit.MgDl)]
+    [InlineData(GlucoseUnitDefaults.MgDl, GlucoseUnitDefaults.Mmol, GlucoseUnit.Mmol)]
+    [InlineData(GlucoseUnitDefaults.Mmol, null, GlucoseUnit.Mmol)]
+    public async Task A_member_reads_their_own_units_and_without_a_choice_the_sites(
+        string site, string? own, GlucoseUnit expected)
+    {
+        _subjects.Setup(s => s.GetAsync(Reader, It.IsAny<CancellationToken>())).ReturnsAsync(Member(Reader, own));
+
+        (await Over(_subjects, site, null).ResolveAsync(Reader, CancellationToken.None))
+            .GlucoseUnits.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(GlucoseUnitDefaults.Mmol, GlucoseUnit.Mmol)]
+    [InlineData(GlucoseUnitDefaults.MgDl, GlucoseUnit.MgDl)]
+    public async Task A_reader_who_is_not_known_gets_the_sites_units(string site, GlucoseUnit expected) =>
+        (await Over(_subjects, site, null).ResolveAsync(null, CancellationToken.None))
+            .GlucoseUnits.Should().Be(expected);
+
+    [Theory]
+    [InlineData("America/New_York", "America/New_York")]
+    [InlineData("AUS Eastern Standard Time", "Australia/Sydney")]
+    [InlineData("ETC/GMT-2", "Etc/GMT-2")]
+    [InlineData("Not/AZone", null)]
+    [InlineData(null, null)]
+    public async Task The_zone_is_an_id_the_bot_can_read_or_none(string? stored, string? expected) =>
+        (await Over(_subjects, GlucoseUnitDefaults.MgDl, stored).ResolveAsync(null, CancellationToken.None))
+            .TimeZone.Should().Be(expected);
+
+    [Fact]
+    public async Task A_failed_read_falls_back_and_does_not_stop_the_message()
+    {
+        var site = new Mock<ITenantGlucoseUnits>();
+        site.Setup(s => s.UsesMmolAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new NpgsqlException("down"));
+        var therapy = new Mock<ITherapySettingsResolver>();
+        therapy.Setup(t => t.GetTimezoneAsync(null, It.IsAny<CancellationToken>())).ThrowsAsync(new TimeoutException());
+
+        (await Over(_subjects.Object, site.Object, therapy.Object).ResolveAsync(null, CancellationToken.None))
+            .Should().Be(new ChatDisplay { GlucoseUnits = GlucoseUnit.MgDl, TimeZone = null });
+    }
+
+    [Fact]
+    public async Task A_cancelled_send_stops()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var site = new Mock<ITenantGlucoseUnits>();
+        site.Setup(s => s.UsesMmolAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new OperationCanceledException(cts.Token));
+
+        var resolve = () => Over(_subjects.Object, site.Object, Mock.Of<ITherapySettingsResolver>()).ResolveAsync(null, cts.Token);
+
+        await resolve.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    /// <summary>Without it every card shows mg/dL and UTC, and nothing else says so.</summary>
+    [Fact]
+    public void The_API_registers_the_displays_a_delivery_reads()
+    {
+        var services = new ServiceCollection().AddAlertingAndMonitoring(new ConfigurationBuilder().Build());
+
+        services.Should().Contain(s => s.ServiceType == typeof(ChatDisplays) && s.Lifetime == ServiceLifetime.Scoped);
+    }
+}

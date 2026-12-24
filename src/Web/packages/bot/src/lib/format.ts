@@ -27,7 +27,10 @@ export function formatGlucose(mgdl: number, unit: GlucoseUnitLabel): string {
   return `${mgdl} mg/dL`;
 }
 
-/** "+1.4 mg/dL/min" or "+0.08 mmol/L/min": one decimal of mmol/L would read most rates as 0.1 or none. */
+/**
+ * "+1.4 mg/dL/min" or "+0.08 mmol/L/min": one decimal of mmol/L would read most rates as 0.1 or
+ * none.
+ */
 export function formatRate(mgdlPerMinute: number, unit: GlucoseUnitLabel): string {
   const value =
     unit === "mmol/L" ? (mgdlPerMinute / MGDL_PER_MMOL).toFixed(2) : mgdlPerMinute.toFixed(1);

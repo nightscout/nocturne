@@ -49,6 +49,23 @@ describe("parseChatAlertDispatch", () => {
     expect(parseChatAlertDispatch({ ...event, recipient })?.recipient).toEqual(recipient);
   });
 
+  it("reads the units and time zone of the recipient", () => {
+    const display = { glucoseUnits: "Mmol", timeZone: "America/New_York" };
+
+    expect(parseChatAlertDispatch({ ...event, recipient: { display } })?.recipient.display).toEqual(
+      { unit: "mmol/L", timeZone: "America/New_York" }
+    );
+  });
+
+  it.each([undefined, null, "mmol"])(
+    "reads a display of %j as one that was not sent",
+    (display) => {
+      expect(
+        parseChatAlertDispatch({ ...event, recipient: { display } })?.recipient.display
+      ).toBeUndefined();
+    }
+  );
+
   it("reads a fact an older API does not send as one the recipient lacks", () => {
     const recipient = { canSetTherapy: true, hasFullAccess: true };
 
