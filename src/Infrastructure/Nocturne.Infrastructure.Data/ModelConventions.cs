@@ -174,6 +174,19 @@ internal static class ModelConventions
                 .HasFilter($"{LegacyIdColumn(entity)} IS NOT NULL AND deleted_at IS NOT NULL");
         }
 
+        // A pull asks for a hash of live and deleted rows alike, so these are not partial on deleted_at.
+        foreach (var entity in WireHashedEntities.Select(t => modelBuilder.Entity(t)))
+        {
+            entity.HasIndex(nameof(ITenantScoped.TenantId), nameof(IWireHashedKey.LegacyIdHash))
+                .HasDatabaseName($"ix_{entity.Metadata.GetTableName()}_tenant_legacy_id_hash")
+                .HasFilter("legacy_id_hash IS NOT NULL");
+        }
+
+        modelBuilder.Entity<CarbIntakeEntity>()
+            .HasIndex(e => new { e.TenantId, e.SplitCarbsHash })
+            .HasDatabaseName("ix_carb_intakes_tenant_split_carbs_hash")
+            .HasFilter("split_carbs_hash IS NOT NULL");
+
         // Matches HistoryPage's (sys_updated_at, id) order under the tenant filter, so a poll reads
         // its page off the index instead of sorting the tenant's whole table. Not partial on
         // deleted_at: a history read returns soft-deleted rows too (HistoryPage.IncludingDeleted).

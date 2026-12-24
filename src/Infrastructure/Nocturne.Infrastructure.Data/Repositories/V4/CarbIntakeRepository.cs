@@ -54,6 +54,15 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
     protected override void ApplyUpdate(CarbIntakeEntity target, CarbIntake source) => CarbIntakeMapper.UpdateEntity(target, source);
 
     /// <inheritdoc />
+    public override async Task<IEnumerable<WireLegacyId>> ResolvePreBolusCarbsLegacyIdsAsync(
+        IReadOnlyCollection<string> ids, DateTime from, DateTime to, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await LegacyWireIdLookups.ResolvePreBolusCarbsLegacyIdsAsync(
+            ctx.CarbIntakes.IncludingDeleted().AsNoTracking(), e => e.Timestamp >= from && e.Timestamp <= to, ids, ct);
+    }
+
+    /// <inheritdoc />
     /// <remarks>
     /// Reads with the history clamp lifted, as <see cref="V4RepositoryBase{TModel,TEntity}.GetCorrelationIdsByLegacyIdAsync"/>
     /// does: a meal whose bolus the clamp hides keeps its carbs keyed apart from the bolus in the bolus's group.
@@ -337,22 +346,13 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
             await ctx.WriteWithHistoryClampLiftedAsync(
                 async token =>
                 {
-                    var now = ctx.Clock.GetUtcNow();
                     var heldId = await ctx.CarbIntakes
                         .Where(e => e.DataSource == held.DataSource && e.SyncIdentifier == held.SyncIdentifier)
                         .Select(e => e.Id).SingleAsync(token);
-                    await ctx.TreatmentFoods.Where(line => line.CarbIntakeId == servedId)
-                        .ExecuteUpdateAsync(
-                            s => s.SetProperty(line => line.CarbIntakeId, heldId)
-                                .SetProperty(line => line.SysUpdatedAt, now.UtcDateTime),
-                            token);
-                    return await ctx.ConnectorFoodEntries
-                        .Where(entry => entry.Status == ConnectorFoodEntryStatus.Matched && entry.MatchedCarbIntakeId == servedId)
-                        .ExecuteUpdateAsync(
-                            s => s.SetProperty(entry => entry.MatchedCarbIntakeId, heldId)
-                                .SetProperty(entry => entry.ResolvedAt, now)
-                                .SetProperty(entry => entry.SysUpdatedAt, now.UtcDateTime),
-                            token);
+                    await ctx.MoveFoodsAsync(
+                        ctx.TreatmentFoods.Where(line => line.CarbIntakeId == servedId),
+                        ctx.ConnectorFoodEntries.Where(entry => entry.MatchedCarbIntakeId == servedId), heldId, token);
+                    return heldId;
                 },
                 ct);
             return retiredAt;

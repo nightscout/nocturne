@@ -16,6 +16,9 @@ namespace Nocturne.Core.Models;
 /// </summary>
 public static class MongoObjectId
 {
+    /// <summary>The characters of an ObjectId.</summary>
+    public const int Length = 24;
+
     /// <summary>
     /// The 24-character lowercase-hex shape AAPS's <c>isObjectId()</c> accepts. For an id Nocturne
     /// puts on the wire or sends upstream; an upstream id of another case is matched with
@@ -123,11 +126,21 @@ public static class MongoObjectId
         if (Guid.TryParse(id, out var guid))
             return FromGuid(guid);
 
-        // Any other id hashes to a stable 24-hex value so the wire is always AAPS-safe. The hash
-        // does not reverse; a stored record is found by it only by hashing candidate legacy ids, see
-        // ILegacyKeyedRepository.GetByLegacyIdHashAsync and ResolveHashedLegacyIdsAsync.
+        return HashOf(id);
+    }
+
+    /// <summary>
+    /// The 24 hex characters <see cref="Coerce"/> hashes <paramref name="id"/> into, so that the wire is always
+    /// AAPS-safe, or null for an id it does not hash: an ObjectId, a uuid or none.
+    /// </summary>
+    /// <remarks>The hash does not reverse; ILegacyKeyedRepository.ResolveHashedLegacyIdsAsync finds the record by it.</remarks>
+    public static string? HashOf(string? id)
+    {
+        if (string.IsNullOrEmpty(id) || IsObjectId(id) || Guid.TryParse(id, out _))
+            return null;
+
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(id));
-        return Convert.ToHexStringLower(hash.AsSpan(0, 12));
+        return Convert.ToHexStringLower(hash.AsSpan(0, Length / 2));
     }
 
     /// <summary>

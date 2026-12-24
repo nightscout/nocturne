@@ -114,6 +114,36 @@ public static class PersonEdits
         return written;
     }
 
+    /// <summary>
+    /// Writes onto <paramref name="kept"/> the fields a person changed on <paramref name="copy"/>, a second row of the
+    /// same record, and marks them there. A field a person changed on both keeps the value of <paramref name="kept"/>
+    /// when <paramref name="keptIsLater"/>.
+    /// </summary>
+    internal static void Take(object kept, object copy, bool keptIsLater)
+    {
+        switch (kept, copy)
+        {
+            case (BolusEntity row, BolusEntity from): Take(row, from, BolusFields, keptIsLater); break;
+            case (CarbIntakeEntity row, CarbIntakeEntity from): Take(row, from, CarbIntakeFields, keptIsLater); break;
+            case (BGCheckEntity row, BGCheckEntity from): Take(row, from, BGCheckFields, keptIsLater); break;
+            case (DeviceEventEntity row, DeviceEventEntity from): Take(row, from, DeviceEventFields, keptIsLater); break;
+            default: throw new ArgumentException($"{kept.GetType().Name} and {copy.GetType().Name} keep no edits of one record.", nameof(kept));
+        }
+    }
+
+    private static void Take<T>(T kept, T copy, Field<T>[] fields, bool keptIsLater)
+        where T : IPersonEditedEntity
+    {
+        var own = kept.EditedFields ?? [];
+        string[] taken = [.. (copy.EditedFields ?? []).Except(keptIsLater ? own : [])];
+        if (taken.Length == 0)
+            return;
+
+        foreach (var field in fields.Where(field => taken.Contains(field.Name)))
+            field.Copy(copy, kept);
+        kept.EditedFields = [.. own.Union(taken).Order(StringComparer.Ordinal)];
+    }
+
     private static void Write<T>(T row, Field<T>[] fields, IAuditContext? writer, Action write)
         where T : IPersonEditedEntity
     {
@@ -203,10 +233,13 @@ public static class PersonEdits
             bool Differs() => differs?.Invoke(before, read(row)) ?? !EqualityComparer<TValue>.Default.Equals(before, read(row));
             return new HeldValue(
                 edited is null ? Differs : () => edited(before, read(row)), Differs, () => write(row, before));
-        });
+        }, (from, to) => write(to, read(from)));
 
-    /// <summary>A field a person can change; <c>Hold</c> takes its value from a row before a write.</summary>
-    private sealed record Field<T>(string Name, Func<T, HeldValue> Hold);
+    /// <summary>
+    /// A field a person can change; <c>Hold</c> takes its value from a row before a write, and <c>Copy</c> writes the
+    /// value of its first row onto its second.
+    /// </summary>
+    private sealed record Field<T>(string Name, Func<T, HeldValue> Hold, Action<T, T> Copy);
 
     /// <param name="Edited">Whether what the row holds now is an edit of the held value, had a person written it.</param>
     /// <param name="Differs">Whether the row holds anything else than the held value now.</param>

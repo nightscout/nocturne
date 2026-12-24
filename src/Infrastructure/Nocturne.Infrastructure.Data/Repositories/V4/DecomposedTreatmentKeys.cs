@@ -242,7 +242,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
                     moved += await table.RekeyAsync(db, source, from, to, ct);
 
                 moved += await StateSpansFromSource(db, source, [from])
-                    .ExecuteUpdateAsync(u => u.SetProperty(s => s.LegacyId, LegacyIdCase.Stored(to)), ct);
+                    .RekeyAsync(LegacyIdCase.Stored(to)!, ct);
             }
 
             foreach (var (from, to) in copies)
@@ -288,6 +288,81 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
                     return new HashSet<Guid>();
             }
         }
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A pump suspension is keyed by the event that opened it, so it takes the key along, unless the key has a live one.
+    /// Saved through the change tracker, as <see cref="HandOverAsync"/> is, for the same reason.
+    /// </remarks>
+    public async Task<int> GatherCopiesAsync(IReadOnlyCollection<StoredCopy> copies, CancellationToken ct = default)
+    {
+        if (copies.Count == 0)
+            return 0;
+
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                foreach (var table in DecomposedTreatmentTables.All)
+                {
+                    var gathered = await table.StageGatherAsync(db, copies, token);
+                    if (table.Model == typeof(Core.Models.V4.DeviceEvent) && gathered.Count > 0)
+                        await StoredCopies.StageGatherAsync(
+                            db, db.StateSpans,
+                            [
+                                .. gathered.Select(c => new StoredCopy(
+                                    PumpSuspensionSpanKeys.OfDeviceEvent(c.Key), PumpSuspensionSpanKeys.OfDeviceEvent(c.CopyId))),
+                            ],
+                            token);
+                }
+
+                await StoredCopies.StageGatherAsync(db, TreatmentSpans(db), copies, token);
+                return db.ChangeTracker.HasChanges() ? await db.SaveChangesAsync(token) : 0;
+            },
+            standsWithoutCheck: rows => rows == 0,
+            ct: ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<Type, IReadOnlyList<Guid>>> MergeCopiesAsync(
+        IReadOnlyCollection<StoredCopy> copies, CancellationToken ct = default)
+    {
+        if (copies.Count == 0)
+            return new Dictionary<Type, IReadOnlyList<Guid>>();
+
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.ExecuteInTransactionJudgedByCommitAsync<IReadOnlyDictionary<Type, IReadOnlyList<Guid>>>(
+            async token =>
+            {
+                var kept = new Dictionary<Type, IReadOnlyList<Guid>>();
+                foreach (var table in DecomposedTreatmentTables.All)
+                {
+                    var pairs = await table.StageMergeAsync(db, copies, token);
+                    if (pairs.Count == 0)
+                        continue;
+
+                    kept[table.Model] = [.. pairs.Select(p => p.Kept)];
+                    if (table.Model == typeof(Core.Models.V4.CarbIntake))
+                    {
+                        foreach (var (row, copy) in pairs)
+                            await StoredCopies.TakeFoodsAsync(db, row, copy, token);
+                    }
+                    else if (table.Model == typeof(Core.Models.V4.Bolus) || table.Model == typeof(Core.Models.V4.DeviceEvent))
+                    {
+                        await StoredCopies.TakeSitesAsync(db, pairs, token);
+                    }
+                }
+
+                var spans = await StoredCopies.StageMergeAsync(db, TreatmentSpans(db), copies, token);
+                if (spans.Count > 0)
+                    kept[typeof(StateSpan)] = [.. spans.Select(p => p.Kept)];
+                if (db.ChangeTracker.HasChanges())
+                    await db.SaveChangesAsync(token);
+                return kept;
+            },
+            standsWithoutCheck: kept => kept.Count == 0,
+            ct: ct);
     }
 
     /// <summary>

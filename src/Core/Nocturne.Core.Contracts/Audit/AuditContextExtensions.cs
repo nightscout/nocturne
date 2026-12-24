@@ -38,8 +38,12 @@ public static class AuditContextExtensions
     /// credential with a grant behind it is an app or an uploader, whoever owns it.
     /// </summary>
     public static bool IsPerson(this IAuditContext? auditContext) =>
-        auditContext is { IsSystem: false, SubjectId: not null, WriterGrantId: null }
-        && Enum.TryParse<AuthType>(auditContext.AuthType, out var authType)
+        auditContext is { IsSystem: false, WriterGrantId: null } && IsPerson(auditContext.SubjectId, auditContext.AuthType);
+
+    /// <summary>Whether an audit row that names <paramref name="subjectId"/> and <paramref name="authTypeName"/> is of a signed-in person's write.</summary>
+    public static bool IsPerson(Guid? subjectId, string? authTypeName) =>
+        subjectId is not null
+        && Enum.TryParse<AuthType>(authTypeName, out var authType)
         && (SessionCredentials.IsSession(authType) || authType == AuthType.PlatformAccess);
 
     /// <summary>

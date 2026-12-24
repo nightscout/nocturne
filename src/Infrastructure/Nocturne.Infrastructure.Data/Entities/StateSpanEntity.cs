@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Infrastructure.Data.Entities;
 
@@ -9,8 +10,14 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// Maps to Nocturne.Core.Models.StateSpan
 /// </summary>
 [Table("state_spans")]
-public class StateSpanEntity : ILegacyIdentified, IAuditable, IEntityTimestamped, ISystemTimestamped, IDuplicateFlagged, IWriterStamped, IWriteBackSent, IUpstreamFingerprinted
+public class StateSpanEntity : ILegacyIdentified, IAuditable, IEntityTimestamped, ISystemTimestamped, IDuplicateFlagged, IWriterStamped, IWriteBackSent, IUpstreamFingerprinted, IWireHashedKey
 {
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("legacy_id_hash")]
+    [MaxLength(MongoObjectId.Length)]
+    public string? LegacyIdHash { get; set; }
+
     /// <inheritdoc />
     [AuditIgnored]
     [Column("upstream_fingerprint")]

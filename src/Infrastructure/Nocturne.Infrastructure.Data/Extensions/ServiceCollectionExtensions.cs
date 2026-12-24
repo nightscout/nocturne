@@ -277,6 +277,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IDecomposedDeviceStatusKeys, DecomposedDeviceStatusKeys>();
         services.AddScoped<ICorrelationIdRepair, CorrelationIdRepair>();
         services.AddScoped<ILegacyIdCaseBackfill, LegacyIdCaseBackfill>();
+        services.AddScoped<IWireHashBackfill, WireHashBackfill>();
         services.AddScoped<IWriteBackSentRecords>(sp => sp.GetRequiredService<IDecomposedTreatmentKeys>());
         services.AddScoped<IDeviceRepository, DeviceRepository>();
 

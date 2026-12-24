@@ -157,6 +157,10 @@ public static class PreBolusSplit
     /// </summary>
     public static string WriteBackCarbsId(string legacyId) => Derived(WriteBackCarbsIdPrefix, LegacyIdCase.Stored(legacyId)!);
 
+    /// <summary>The hash the carbs under <see cref="WriteBackCarbsId"/> go upstream under, or null for a meal with no legacy id.</summary>
+    public static string? WriteBackCarbsHash(string? legacyId) =>
+        string.IsNullOrEmpty(legacyId) ? null : MongoObjectId.HashOf(WriteBackCarbsId(legacyId));
+
     /// <summary>
     /// The ids the carbs write-back splits off the meal <paramref name="legacyId"/> may have gone upstream
     /// under (<see cref="LegacyIdCase.DerivedLookupForms"/>).

@@ -93,6 +93,23 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
     Task<IReadOnlySet<Guid>> HandOverAsync(IReadOnlyCollection<LegacyIdHandover> handovers, CancellationToken ct = default);
 
     /// <summary>
+    /// Gives the rows a document stored under its own <c>_id</c> the key it names, in each table where nothing holds
+    /// that key: no live row, and no row a person deleted before the copy was stored. A row the system deleted holds
+    /// nothing. The document is then written onto those rows instead of beside them.
+    /// </summary>
+    /// <returns>How many rows took their key.</returns>
+    Task<int> GatherCopiesAsync(IReadOnlyCollection<StoredCopy> copies, CancellationToken ct = default);
+
+    /// <summary>
+    /// Moves what a person did to the copy of a record onto the row under its key, in each table where both are live:
+    /// the values they corrected, the foods and the site. Where both rows were corrected the later correction counts.
+    /// The copies stay, for the caller to delete.
+    /// </summary>
+    /// <returns>The ids of the rows under a key that have a live copy, by model.</returns>
+    Task<IReadOnlyDictionary<Type, IReadOnlyList<Guid>>> MergeCopiesAsync(
+        IReadOnlyCollection<StoredCopy> copies, CancellationToken ct = default);
+
+    /// <summary>
     /// The upstream fingerprint of each of <paramref name="source"/>'s rows under
     /// <paramref name="legacyIds"/>, by legacy id. An id with no such row is absent.
     /// </summary>
@@ -113,6 +130,13 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
     Task StampUnfingerprintedAsync(
         string source, IReadOnlyDictionary<string, string> fingerprints, CancellationToken ct = default);
 }
+
+/// <summary>
+/// A document read from Nightscout that is stored under the key it names, <paramref name="Key"/>, and may be stored
+/// a second time under its own <c>_id</c>, <paramref name="CopyId"/>, by a pull that did not find the key.
+/// Both are in the form of <see cref="LegacyIdCase.Stored"/>.
+/// </summary>
+public sealed record StoredCopy(string Key, string CopyId);
 
 /// <summary>The upstream fingerprint one stored row carries.</summary>
 /// <param name="Fingerprint">The fingerprint, or <c>null</c> when the row carries none.</param>

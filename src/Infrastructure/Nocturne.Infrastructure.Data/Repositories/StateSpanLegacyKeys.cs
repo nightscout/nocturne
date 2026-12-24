@@ -83,11 +83,8 @@ public sealed class StateSpanLegacyKeys(INocturneDbContextFactory contexts, IRea
         IReadOnlyCollection<string> ids, DateTime from, DateTime to, CancellationToken ct)
     {
         await using var db = await contexts.CreateAsync(ct);
-        var windowLegacyIds = Rows(db)
-            .Where(s => s.StartTimestamp >= from && s.StartTimestamp <= to && s.LegacyId != null)
-            .Select(s => s.LegacyId!)
-            .Distinct();
-        return await LegacyWireIdLookups.ResolveWindowLegacyIdsAsync(windowLegacyIds, ids, LegacyWireIdLookups.HashedWireIds, ct);
+        return await LegacyWireIdLookups.ResolveHashedLegacyIdsAsync(
+            Rows(db), s => s.StartTimestamp >= from && s.StartTimestamp <= to, ids, ct);
     }
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.ResolveKeyedOwnIdsAsync" />

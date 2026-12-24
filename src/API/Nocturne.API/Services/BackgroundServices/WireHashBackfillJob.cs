@@ -1,0 +1,57 @@
+using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Services;
+
+namespace Nocturne.API.Services.BackgroundServices;
+
+/// <summary>
+/// Stores, for each tenant, the hash of the legacy id of each treatment row written before the hash was kept
+/// (<see cref="IWireHashBackfill"/>). Until a row has one, a pull finds it by the hash only near its own time.
+/// </summary>
+[WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Writes legacy_id_hash and split_carbs_hash alone, which are derived from the legacy id and never sent.")]
+internal sealed class WireHashBackfillJob(ILogger<WireHashBackfillJob> logger, int stepsPerRun = WireHashBackfillJob.StepsPerRun)
+    : IScheduledJob
+{
+    internal const string JobName = "wire-hash-backfill";
+
+    internal const int StepsPerRun = 20;
+
+    public string Name => JobName;
+
+    public JobEnrolment Enrolment => JobEnrolment.PerTenant;
+
+    public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
+    {
+        var backfill = run.Services.GetRequiredService<IWireHashBackfill>();
+        var start = WireHashBackfillPosition.Start;
+        var position = run.Cursor is { } cursor
+            ? new WireHashBackfillPosition(cursor.Page ?? start.Table, cursor.At?.UtcDateTime ?? start.At, cursor.Id ?? start.After)
+            : start;
+        var hashed = 0;
+        for (var steps = 0; steps < stepsPerRun; steps++)
+        {
+            var step = await backfill.RunAsync(position, ct);
+            hashed += step.Hashed;
+            if (step.Next is not { } next)
+            {
+                Report(run, hashed);
+                return JobOutcome.Done;
+            }
+
+            position = next;
+            await Task.Delay(step.Hashed > 0 ? TenantSweepPaging.PauseAfterWrite : TenantSweepPaging.PauseAfterRead, ct);
+        }
+
+        Report(run, hashed);
+        return JobOutcome.Resume(
+            new JobCursor(At: new DateTimeOffset(position.At, TimeSpan.Zero), Id: position.After, Page: position.Table), run.StartedAt);
+    }
+
+    private void Report(JobRun run, int hashed)
+    {
+        if (hashed > 0)
+            logger.LogInformation(
+                "Stored {Hashed} hashes of treatment ids for tenant {TenantId}", hashed, run.RequiredTenant.TenantId);
+    }
+}

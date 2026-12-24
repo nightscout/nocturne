@@ -40,6 +40,21 @@ public static class RecreationBlockStore
         where TEntity : class =>
         HeldAsync<TEntity>(db, kind, keys, dataSource, ct);
 
+    /// <summary>When the record behind each of <paramref name="legacyIds"/> that a block holds was deleted, by the id in its stored form.</summary>
+    public static async Task<IReadOnlyDictionary<string, DateTime>> ErasedAtAsync<TEntity>(
+        this NocturneDbContext db, IEnumerable<string> legacyIds, CancellationToken ct = default)
+        where TEntity : class
+    {
+        var table = TableOf<TEntity>(db);
+        var asked = LegacyKeyCase.LookupForms<TEntity>(legacyIds);
+        return (await db.RecreationBlocks.AsNoTracking()
+                .Where(b => b.RecordTable == table && b.KeyKind == RecreationBlockKind.LegacyId && asked.Contains(b.Key))
+                .Select(b => new { b.Key, b.DeletedAt })
+                .ToListAsync(ct))
+            .GroupBy(b => LegacyKeyCase.Stored<TEntity>(b.Key)!, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Min(b => b.DeletedAt), StringComparer.Ordinal);
+    }
+
     private static async Task<IReadOnlySet<string>> HeldAsync<TEntity>(
         NocturneDbContext db, string kind, IEnumerable<string> keys, string? dataSource, CancellationToken ct)
         where TEntity : class

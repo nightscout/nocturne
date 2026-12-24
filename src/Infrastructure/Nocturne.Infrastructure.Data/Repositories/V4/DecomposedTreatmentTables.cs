@@ -44,7 +44,7 @@ public static class DecomposedTreatmentTables
         Func<TEntity, TModel> toModel,
         Func<NocturneDbContext, IQueryable<TEntity>, CancellationToken, Task<IReadOnlyList<(IQueryable<TEntity> Rows, DuplicateDelete Duplicates)>>>? personsDelete = null)
         where TModel : IV4Record
-        where TEntity : class, IV4TimeSeriesEntity, IAuditable, IUpstreamFingerprinted, IWriteBackSent, ISystemTimestamped
+        where TEntity : class, IV4TimeSeriesEntity, IAuditable, IUpstreamFingerprinted, IWriteBackSent, ISystemTimestamped, IWireHashedKey
         => new(typeof(TModel), rowsOf, inWindow, record => toEntity((TModel)record), row => toModel(row), personsDelete);
 
     /// <summary>
@@ -217,6 +217,14 @@ public abstract class DecomposedTreatmentTable(Type model)
     internal abstract Task<IReadOnlyList<Guid>> StageHandoverAsync(
         NocturneDbContext db, IReadOnlyCollection<LegacyIdHandover> handovers, CancellationToken ct);
 
+    /// <summary>Stages <see cref="IDecomposedTreatmentKeys.GatherCopiesAsync"/> for this table's rows, and answers the copies that took their key.</summary>
+    internal abstract Task<IReadOnlyList<StoredCopy>> StageGatherAsync(
+        NocturneDbContext db, IReadOnlyCollection<StoredCopy> copies, CancellationToken ct);
+
+    /// <summary>Stages <see cref="IDecomposedTreatmentKeys.MergeCopiesAsync"/> for this table's rows, and answers the rows of each copy.</summary>
+    internal abstract Task<IReadOnlyList<(Guid Kept, Guid Copy)>> StageMergeAsync(
+        NocturneDbContext db, IReadOnlyCollection<StoredCopy> copies, CancellationToken ct);
+
     /// <summary>Stages a copy of this source's user tombstones under <paramref name="legacyId"/> for each of <paramref name="copyTo"/>.</summary>
     internal abstract Task AddTombstoneCopiesAsync(
         NocturneDbContext db, string source, string legacyId, string[] copyTo, CancellationToken ct);
@@ -230,7 +238,7 @@ internal sealed class DecomposedTreatmentTable<T>(
     Func<IV4Record, T> toEntity,
     Func<T, IV4Record> toModel,
     Func<NocturneDbContext, IQueryable<T>, CancellationToken, Task<IReadOnlyList<(IQueryable<T> Rows, DuplicateDelete Duplicates)>>>? personsDelete) : DecomposedTreatmentTable(model)
-    where T : class, IV4TimeSeriesEntity, IAuditable, IUpstreamFingerprinted, IWriteBackSent, ISystemTimestamped
+    where T : class, IV4TimeSeriesEntity, IAuditable, IUpstreamFingerprinted, IWriteBackSent, ISystemTimestamped, IWireHashedKey
 {
     private static readonly bool IsSyncKeyed = typeof(ISyncDedupable).IsAssignableFrom(typeof(T));
     private static readonly bool KeepsEdits = typeof(IPersonEditedEntity).IsAssignableFrom(typeof(T));
@@ -462,7 +470,7 @@ internal sealed class DecomposedTreatmentTable<T>(
     }
 
     internal override Task<int> RekeyAsync(NocturneDbContext db, string source, string from, string to, CancellationToken ct)
-        => BlockingRows(db).FromSource(source, [from]).ExecuteUpdateAsync(u => u.SetProperty(e => e.LegacyId, LegacyIdCase.Stored(to)), ct);
+        => BlockingRows(db).FromSource(source, [from]).RekeyAsync(LegacyIdCase.Stored(to)!, ct);
 
     internal override Task<List<string>> LiveLegacyIdsBesideAsync(
         NocturneDbContext db, string[] legacyIds, Guid[] except, CancellationToken ct)
@@ -493,6 +501,14 @@ internal sealed class DecomposedTreatmentTable<T>(
 
         return moved;
     }
+
+    internal override Task<IReadOnlyList<StoredCopy>> StageGatherAsync(
+        NocturneDbContext db, IReadOnlyCollection<StoredCopy> copies, CancellationToken ct) =>
+        StoredCopies.StageGatherAsync(db, rowsOf(db), copies, ct);
+
+    internal override Task<IReadOnlyList<(Guid Kept, Guid Copy)>> StageMergeAsync(
+        NocturneDbContext db, IReadOnlyCollection<StoredCopy> copies, CancellationToken ct) =>
+        StoredCopies.StageMergeAsync(db, rowsOf(db), copies, ct);
 
     internal override async Task AddTombstoneCopiesAsync(
         NocturneDbContext db, string source, string legacyId, string[] copyTo, CancellationToken ct)
