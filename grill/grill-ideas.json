@@ -1,0 +1,517 @@
+{
+ "area": "Large feature requests and ideas with no direction yet, in every part of the product",
+ "issues": [
+  {
+   "n": 137,
+   "title": "Text messages (SMS) through Twilio: alerts and replies on any phone",
+   "why_first": "A text reaches a phone without mobile data or an app, but a wrong reply rule can silence the wrong alert and an open limit can cost real money.",
+   "today": "Nothing for SMS exists: the chat bot knows Discord, Slack, Telegram, WhatsApp and email (src/Web/packages/bot/src/platforms/registry.ts), and the API has no SMS alert channel (ChannelType.cs). The chat library the bot uses has a ready Twilio adapter in the same version. Already decided: Australia first, each server uses its own Twilio account, texts go only to linked numbers, there is a limit per site, and the reply words are ack, mute and STOP. Example: at 02:10 Mia is at 58 mg/dL. On Discord her father gets a card with an Acknowledge button that carries the id of that one alert. A text has no button, so his reply must say which alert he means.",
+   "blocks": [
+    4332,
+    4333,
+    4334
+   ],
+   "questions": [
+    {
+     "question": "#137, SMS through Twilio: today an alert can reach Discord, Slack, Telegram, WhatsApp, email, a webhook or the app, but not a plain text message. A server admin would need a Twilio account, a rented number and, in Australia, approved papers, and would pay for each text. The plan is split into the bot and linking (#4332), alerts and replies (#4333) and a guide (#4334). What do you want from it?",
+     "header": "Build SMS?",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Build all three parts (Recommended)",
+       "description": "People link a phone by text, ask for /bg and /status, get alerts, and answer them by text. Australia first. The largest choice: all three sub-issues."
+      },
+      {
+       "label": "Send alerts only",
+       "description": "Alerts go out, but nobody can answer or link by text. Less to build, but people must open the app to acknowledge, and the owner of a number needs another check."
+      },
+      {
+       "label": "Later",
+       "description": "The issues stay open and nothing is built. People who want alerts on a phone use WhatsApp, Telegram or another chat app."
+      },
+      {
+       "label": "Close",
+       "description": "All four issues are closed as not planned. The reason to give: rules, papers and costs for each country are too much for families."
+      }
+     ]
+    },
+    {
+     "question": "#137, Twilio keys: #4332 asks the admin for the account's Auth Token. Whoever gets that token controls the whole account. A comment asks for a restricted API key for sending and a separate shared key that proves a message came from Twilio. The adapter expects the Auth Token, but lets us replace both the sign-in and the check with our own code. If you build it: which keys does the admin enter?",
+     "header": "Twilio keys",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "API key and shared key (Recommended)",
+       "description": "A leaked key can only do what it was allowed to do. We write and test two small pieces around the adapter, and the guide gets more steps. Needs a trial with a real account first."
+      },
+      {
+       "label": "API key, token for checks",
+       "description": "Sending uses the restricted key, but the Auth Token is still stored to check incoming texts. Less to try out, but a leak still opens the whole account."
+      },
+      {
+       "label": "Auth Token only",
+       "description": "The shortest setup and what the adapter does by itself. A leaked token lets somebody send texts and change the account at the admin's cost."
+      }
+     ]
+    },
+    {
+     "question": "#137, linking a phone: on WhatsApp anybody can send /connect, and the bot answers with a link to sign in. #4332 plans the same for SMS, but #137 also says that only linked numbers get messages, and a new number is not linked yet. Each answer costs the admin money. Example: a stranger sends /connect 300 times and gets 300 paid replies. If you build two-way SMS: how does a person link a phone?",
+     "header": "Link a phone",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Code from the app (Recommended)",
+       "description": "The person signs in, sees a code such as 482913, and texts it. Only a text with a valid code gets a reply, so a stranger causes no paid replies. Needs a small new screen and changes the plan in #4332."
+      },
+      {
+       "label": "/connect with a limit",
+       "description": "Works as on WhatsApp. An unlinked number gets at most 3 replies a day, and there is a limit for all strangers together. Strangers can use up that limit and block a real person."
+      },
+      {
+       "label": "Type the number in",
+       "description": "The person enters the number in the app and gets a code by text to confirm it. Familiar, but any member can make the server text a number that is not theirs, so it needs limits too."
+      }
+     ]
+    },
+    {
+     "question": "#137, spending limit: a rule can repeat an alert every 5 minutes until somebody answers. From 22:00 to 06:00 that is about 96 texts to each phone. It is decided that each site gets a limit, but not what happens to an alert when the limit is reached. If you build it: what happens then?",
+     "header": "Text limit",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Urgent texts still go (Recommended)",
+       "description": "Info and warning texts stop at a daily limit that the admin sets. Critical alerts go on up to a second, higher limit. The admin gets a notice at the first limit. Two limits to explain."
+      },
+      {
+       "label": "Everything stops",
+       "description": "One limit and a sure maximum cost. A critical low after the limit sends no text. The delivery is shown as failed and the admin gets a notice."
+      },
+      {
+       "label": "Repeats stop first",
+       "description": "After the limit, each alert still sends its first text, but no repeats. Easy to explain, but many new alerts can still cost more, and a sleeping person gets no second text."
+      }
+     ]
+    },
+    {
+     "question": "#137, what an alert text says: SMS is not encrypted and often shows on a locked screen. Today's chat card has the rule name, the person's name, the glucose value with trend, the time, the rate of change and why the rule fired. A long text is also billed as two or more. If you build it: how much goes in the text?",
+     "header": "Text content",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Name, value, time, reply (Recommended)",
+       "description": "Example: 'Urgent low: Mia 58 mg/dL, falling fast, 02:10. Reply ack.' Enough to act and usually one billed text. A person who sees the phone can read a name and a glucose value."
+      },
+      {
+       "label": "No health values",
+       "description": "Example: 'Nocturne: urgent alert for M. Open the app.' More private, but the person must have internet to learn if it is a low or a high."
+      },
+      {
+       "label": "Each person chooses",
+       "description": "The full short text is normal, and a person can turn values off for their own phone. Suits both, but adds a setting, a second text form and more tests."
+      }
+     ]
+    },
+    {
+     "question": "#137, ack with two open alerts: on Discord each button belongs to one alert. In a text the person only writes 'ack'. A triage note on #4333 says it answers the newest alert. Example: at 02:10 a text says Mia is low, at 02:11 one says Leo is high. Father read only the first and replies ack. Leo's alert is stopped, and Mia's goes on. If you build it: which alert does 'ack' answer?",
+     "header": "Which alert",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Number when unclear (Recommended)",
+       "description": "Each text has a short number. 'ack' alone works while one alert is open. With two open, nothing is stopped and the reply lists them: 'ack 4 Mia, ack 5 Leo'. Costs one more text."
+      },
+      {
+       "label": "The newest alert",
+       "description": "One word always works, and the reply names what was stopped. A person who does not read the reply can silence an alert they never saw."
+      },
+      {
+       "label": "All open alerts",
+       "description": "One word stops every open alert sent to that phone. Quick at night, but it can also stop an alert that the person has not read."
+      }
+     ]
+    },
+    {
+     "question": "#137, 'mute 30': the app can snooze an alert for a set time, which quiets it for everybody. Acknowledge by a member who may not manage alerts quiets it only for them, with no end time. A timed mute for one person does not exist. Example: Mother, who may manage alerts, texts 'mute 30' for Mia's low. Does Father still get the next repeat? If you build it: what does 'mute 30' do?",
+     "header": "mute 30",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Snooze for everybody (Recommended)",
+       "description": "Same as Snooze in the app: Father gets nothing for 30 minutes either, and the reply says so. The rule's limit on snoozes counts too. Only for people who may manage alerts; others are told to use ack. Little new code."
+      },
+      {
+       "label": "Only for that person",
+       "description": "Father is still alerted, Mother is quiet for 30 minutes. No one person can quiet the others, but it needs a new kind of mute in the database and in the send rules, also useful for the app."
+      },
+      {
+       "label": "Leave mute out",
+       "description": "The first version knows only ack and STOP. A person who needs quiet time opens the app. Least to build and to explain."
+      }
+     ]
+    },
+    {
+     "question": "#137, after STOP: a person who texts STOP gets no more alerts, the channel shows it, and START turns it on again. For other channels that stop, such as one of a member who left, the site's owners already get a notice and the alert moves to the rule's next level. The notes for STOP only ask for a failed delivery. Example: Grandfather texts STOP by mistake, and Mia's night rule sends only to him. If you build it: what else happens at STOP?",
+     "header": "After STOP",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Notice and next level (Recommended)",
+       "description": "Same as for other stopped channels: the owners get a notice in the app, and an alert that no first-level channel can send goes at once to the next level that can, if the rule has one."
+      },
+      {
+       "label": "Notice only",
+       "description": "The owners get a notice in the app and have to change the rule. Until then alerts to that phone are recorded as failed, and do not go to the next level at once."
+      },
+      {
+       "label": "Show it, tell nobody",
+       "description": "Only the channel list and the failed deliveries show it. Least to build, but nobody may look there before the next low."
+      }
+     ]
+    },
+    {
+     "question": "#137, texts that never arrive: Twilio first accepts a text and can say minutes later that the phone network refused it. The ready adapter only writes that later message to the log, so Nocturne would show the alert as delivered. For WhatsApp the bot already turns such a late failure into a failed delivery. If you build it: what does the first version do with late failures?",
+     "header": "Late failure",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Mark as failed (Recommended)",
+       "description": "As on WhatsApp: the alert history shows the failure with a reason. The bot must remember each sent text for a day and read Twilio's reports. Some more code and tests."
+      },
+      {
+       "label": "Mark and tell the owner",
+       "description": "The same, and the site's owners also get a notice in the app after the first failure to a phone. Helps when a network blocks all texts. A new kind of notice."
+      },
+      {
+       "label": "Leave for later",
+       "description": "The history says sent, not delivered, and the guide explains why. Fewer parts in the first version, but a blocked phone looks fine until somebody misses an alert."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 4362,
+   "title": "Nocturne Relay for Slack, Telegram and WhatsApp on self-hosted servers",
+   "why_first": "The relay spares an admin a bot of their own; WhatsApp is hardest without it, and a used-up message allowance can stop an alert.",
+   "today": "A self-hosted server can connect to Nocturne Relay, and only Discord works there: RelayProtocol.cs has one platform name, and the sender, link list and inbound route read only Discord. The server starts Discord through the relay by itself when the relay offers it and no own keys are stored (resolvePlatforms in registry.ts). A person links by typing /connect with a code from the settings page. Example: Mia's father gets a low alert as a Discord private message through the relay. If the relay fails it, the alert goes to the fallback channels and to the owners in the app. For WhatsApp the admin still needs their own Meta business account and number.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#4362, relay for more chat apps: Discord works through Nocturne Relay without a bot of your own. You decided on #4296 that WhatsApp, Telegram and Slack follow, and the relay must carry each one first. Its state was not checked here. A Telegram bot of your own takes minutes to make; WhatsApp needs a Meta account and a phone number, and 24 hours after a person's last message only approved, paid message forms get through. How do you want to build the server side?",
+     "header": "Which first",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "WhatsApp first (Recommended)",
+       "description": "Helps where setup is hardest. One pull request for each platform, and the first also makes the Discord code shared. A hard start: the 24 hour rule, message forms and the monthly allowance must work at once."
+      },
+      {
+       "label": "Telegram first",
+       "description": "One pull request for each platform, with the simplest one to make the Discord code shared. Quick to finish, but it saves an admin little, and WhatsApp users wait longer."
+      },
+      {
+       "label": "All three together",
+       "description": "One release with one announcement and one guide. Nothing reaches users until the relay carries all three, and the pull request is very large to review."
+      },
+      {
+       "label": "Later",
+       "description": "Nothing is built for now. Discord stays the only relay platform, and the other three need the admin's own bot or account."
+      }
+     ]
+    },
+    {
+     "question": "#4362, groups and shared channels: with their own bot, people can send alerts to a Telegram group or a Slack channel. On the relay all servers share one bot, so the relay must know which server a group belongs to. For Discord a platform admin adds the bot to a server first. Example: a family group 'Mia care' with 5 people. If you build it: do groups work on the relay in the first version?",
+     "header": "Groups",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Private messages only (Recommended)",
+       "description": "Alerts go to linked persons. An existing group channel is shown as not possible through the relay, so nobody waits for it. Groups need their own bot or a later version."
+      },
+      {
+       "label": "Private and groups",
+       "description": "Nothing is lost when a server moves from its own bot to the relay. Needs a safe way to claim a group, a limit and a page to remove it, for Telegram and Slack each."
+      }
+     ]
+    },
+    {
+     "question": "#4362, Slack workspaces: Nocturne stores a linked Slack person by the user ID alone, without the workspace. That is enough with your own bot, which belongs to one workspace. The relay's shared app can be in many. Example: Mother is in her company's Slack and the teacher is in the school's. If you build Slack on the relay: how many workspaces can one Nocturne server use?",
+     "header": "Workspaces",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Several workspaces (Recommended)",
+       "description": "Both can link. The workspace is stored with each link and alert channel and sent to the relay with each message. More work and tests. Links made with your own Slack bot must be made again."
+      },
+      {
+       "label": "One workspace",
+       "description": "The first linked workspace counts, and a person from another one gets a clear refusal. Less to build, but the teacher needs another platform, and one early link decides for all families on that server."
+      }
+     ]
+    },
+    {
+     "question": "#4362, how a person links: on Discord the settings page has a link button and also shows text such as '/connect K7Q2', which the person can type to the bot. For Telegram and WhatsApp the person must first find the right shared bot. Example: they search 'Nocturne' in Telegram and open a wrong bot. If you build it: what does the settings page show for Telegram and WhatsApp?",
+     "header": "Link step",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Button and typed code (Recommended)",
+       "description": "'Open in Telegram' or 'Open in WhatsApp' opens the right chat with the code filled in. The code stays visible for another device. The relay must also tell the server its bot name or number."
+      },
+      {
+       "label": "Typed code only",
+       "description": "The page names the bot and shows '/connect K7Q2'. Least to build, but people can type it wrong or write to the wrong bot."
+      },
+      {
+       "label": "Button, code and QR",
+       "description": "Also a QR code, so a person at a computer can link the phone in one step. The easiest for people, with one more thing to draw and test."
+      }
+     ]
+    },
+    {
+     "question": "#4362, WhatsApp allowance runs out: the relay plan has a fixed number of paid messages a month for people who did not write in the last 24 hours. After that they are refused. The alert is then marked failed and goes to the fallback channels and the owners in the app. Example: 100 of 100 are used on the 20th, and Mia's next low does not reach WhatsApp. If you build it: who is warned before that?",
+     "header": "Warn early",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Notice at 80 percent (Recommended)",
+       "description": "Admins get a notice in the app at 80 percent and again at 100, and the relay card shows '80 of 100'. The relay must send the count to the server."
+      },
+      {
+       "label": "Show the count only",
+       "description": "The relay card shows how many are used. No notice, so an admin who does not open the page learns it from a failed alert."
+      },
+      {
+       "label": "Only when it fails",
+       "description": "Nothing new before the end: the failed delivery gives the reason and the fallback channels and the owners get the alert. Least to build, but the first sign is a refused alert."
+      }
+     ]
+    },
+    {
+     "question": "#4362, who gets the last WhatsApp messages: each repeat of an alert outside the 24 hours uses one paid message. A warning that repeats every 15 minutes from 22:00 to 06:00 uses about 32. Example: with 100 a month, a mild high uses them up in 4 nights, and then a critical low is refused. If you build WhatsApp on the relay: how are the last messages used?",
+     "header": "Last ones",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keep 20% for critical (Recommended)",
+       "description": "The last 20 percent are only for critical alerts. Other alerts are then marked failed and go to the fallback channels. Needs the count from the relay and a clear text about it."
+      },
+      {
+       "label": "First come, first served",
+       "description": "Every alert and repeat uses one until none is left. Easy to explain, but a mild alert can use up what a critical low needs."
+      },
+      {
+       "label": "Repeats never use them",
+       "description": "Outside the 24 hours only the first message of each alert goes to WhatsApp. Saves many, but a person who sleeps through the first one gets no second one there."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 180,
+   "title": "More chat platforms: Microsoft Teams, Google Chat (#179) and iMessage (#178)",
+   "why_first": "Three empty wishes stay open without a decision; each new platform is one more path on which an alert can fail, so a clear yes or no saves work.",
+   "today": "None of the three exists. Each platform is one module in src/Web/packages/bot/src/platforms, plus an alert channel type, stored keys, health status, linking and a guide. Teams and Google Chat have ready adapters in the version the bot uses; iMessage has only adapters from other companies. Example: a mother has Teams at work. Today she can only get alerts there by building her own bridge: the webhook channel sends Nocturne's own data format (WebhookProvider.cs), not a Teams message.",
+   "blocks": [
+    178,
+    179
+   ],
+   "questions": [
+    {
+     "question": "#180, Microsoft Teams: today the bot runs on Discord, Slack, Telegram and WhatsApp. Teams has a ready adapter, but a server admin must register a bot with Microsoft, and that needs a work or school account. The company must also allow the app. The issue has no text, only one question about its status. Do you want Teams?",
+     "header": "MS Teams",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Later (Recommended)",
+       "description": "The issue stays open with a note: after SMS (#137) and the relay platforms (#4362), which serve more families. Nothing is built now."
+      },
+      {
+       "label": "Build the full bot",
+       "description": "Link with /connect, ask /bg and /status, get alerts with Acknowledge. A large job. Microsoft stopped new bots for many organisations in 2025, so expect it to serve only people in the admin's own organisation."
+      },
+      {
+       "label": "Post to a channel only",
+       "description": "An admin pastes an address that Teams gives for one channel, and alerts appear there. Much smaller, but nobody can acknowledge or ask in Teams, and all in the channel see them."
+      },
+      {
+       "label": "Close",
+       "description": "Closed as not planned. People with Teams use another platform or the general webhook."
+      }
+     ]
+    },
+    {
+     "question": "#180 and #179, Google Chat: nothing exists for it today. There is a ready adapter in the version the bot uses. The server admin must make a Google Cloud project, a key file and a Chat app. Google's guides ask for a paid Workspace account; whether a free Gmail account is enough is not confirmed. Example: a family with only Gmail addresses may not be able to set it up. The issue has no text. Do you want Google Chat?",
+     "header": "Google Chat",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Later (Recommended)",
+       "description": "#179 stays open with a note: first find out if free Gmail accounts can use such an app, and build SMS (#137) and the relay platforms (#4362) before it. Nothing is built now."
+      },
+      {
+       "label": "Build the full bot",
+       "description": "Same size as Teams: linking, commands, alerts with Acknowledge, stored keys and a guide. It may be useful only on servers whose admin has Workspace."
+      },
+      {
+       "label": "Post to a space only",
+       "description": "An admin pastes an address that Google gives for one space, and alerts appear there. Small, but one way only, and all in the space see them."
+      },
+      {
+       "label": "Close",
+       "description": "#179 is closed as not planned. It can be opened again when somebody offers to test. People use another platform or the general webhook."
+      }
+     ]
+    },
+    {
+     "question": "#180 and #178, iMessage: nothing exists for it today, and Apple offers no open way for bots. The ways in are a paid service that passes the messages on, or a Mac that runs day and night at the admin's home. Example: a low alert for Mia would go through that service or depend on that Mac being awake. The issue has no text. Do you want iMessage?",
+     "header": "iMessage",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Close (Recommended)",
+       "description": "#178 is closed with the reason. People with an iPhone can use WhatsApp or Telegram now, and SMS arrives in the same Messages app if #137 is built."
+      },
+      {
+       "label": "Build with a paid service",
+       "description": "The admin gets an account with one such company. Names and glucose values pass through it, and it can change its price or stop. A large job."
+      },
+      {
+       "label": "Build for a home Mac",
+       "description": "No other company in between. An alert is lost while the Mac sleeps or updates, and few people have a spare Mac. The most support work."
+      },
+      {
+       "label": "Later",
+       "description": "#178 stays open and nothing is built until Apple or the chat library offers a better way."
+      }
+     ]
+    },
+    {
+     "question": "#180, Teams or Google Chat, where alerts go: Discord, Slack and Telegram each have two alert channels, a private message to a linked person and a shared channel or group. In Teams the shared channel is often full of coworkers. Example: 'Mia is 58 mg/dL' appears in a channel with 40 people. If you build a full bot for either: where may alerts go in the first version?",
+     "header": "Alert target",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Private messages only (Recommended)",
+       "description": "Alerts and answers go to the linked person. No channel ID to find and type, and no mistake that shows glucose to coworkers. A shared channel can be added later."
+      },
+      {
+       "label": "Private and shared",
+       "description": "The same as Discord and Slack now. Useful for a school or care team, but more to build, to explain and to test, and a wrong channel shows health data to many people."
+      }
+     ]
+    },
+    {
+     "question": "#180, Teams or Google Chat, when it is done: unit tests can use an invented Teams or Google, but only a real work account shows that a private alert and its Acknowledge button arrive. The project's tests do not cover any real chat service. If you build either: what must happen before it is offered to everybody?",
+     "header": "Real test",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Test with real account (Recommended)",
+       "description": "You or a volunteer with a work account links, gets a test alert and acknowledges it. The result is written in the pull request. It waits until somebody can do it."
+      },
+      {
+       "label": "Release as a trial",
+       "description": "It ships after the unit tests and is marked as a trial in the admin page and the guide. Sooner in use, but the first real user may find out that alerts do not arrive."
+      },
+      {
+       "label": "Unit tests are enough",
+       "description": "It ships like any other change, with no mark. The quickest way, and faults show up only in use."
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "left_out": [
+  {
+   "n": 2049,
+   "why": "Direction and design are decided in the comments (2026-10-25); it waits for somebody to build it."
+  },
+  {
+   "n": 2066,
+   "why": "Direction is decided in the comments; the three open items need no answer."
+  },
+  {
+   "n": 3118,
+   "why": "The last open question is decided (2026-12-24); only the build is left."
+  },
+  {
+   "n": 4933,
+   "why": "The design is agreed in the issue; the insulin session covers it."
+  },
+  {
+   "n": 4464,
+   "why": "Direction is decided. What is left is how the primary CGM is stored and which threshold counts, a concrete choice for the alerts session."
+  },
+  {
+   "n": 3598,
+   "why": "The scope is decided: a design note only, until a host can feed device events."
+  },
+  {
+   "n": 5432,
+   "why": "Custom alarm sounds are a concrete choice for the alerts session."
+  },
+  {
+   "n": 108,
+   "why": "Default sounds need somebody to make them, not a decision."
+  },
+  {
+   "n": 3415,
+   "why": "One concrete choice (which extra profile fields to show, with a recommendation in the issue); it belongs to the therapy settings session."
+  },
+  {
+   "n": 6661,
+   "why": "Concrete choices about unknown carbs; the meals session covers it."
+  },
+  {
+   "n": 2291,
+   "why": "Direction is decided. Its three numbered questions belong to the access session."
+  },
+  {
+   "n": 2950,
+   "why": "Scope is settled in the issue; nothing waits for the owner."
+  },
+  {
+   "n": 756,
+   "why": "Two concrete choices with a recommendation in the issue; the access session covers it."
+  },
+  {
+   "n": 4353,
+   "why": "Direction is settled and pull request #7226 is open for it."
+  },
+  {
+   "n": 1356,
+   "why": "Direction is decided. It waits only for a yes to the new wording in its last comment (show the stored values and extra fields, and say that it is not the original upload)."
+  },
+  {
+   "n": 292,
+   "why": "One concrete choice (guide section or own bundle) with a proposal in the issue; it belongs to the server session."
+  },
+  {
+   "n": 1583,
+   "why": "Marked as an idea for discussion. Its first step, a harness of recorded answers, needs no decision; the rest is governance for the Foundation."
+  },
+  {
+   "n": 5835,
+   "why": "Blocked: the code it builds on is not on main yet. The alerts session covers what is left."
+  },
+  {
+   "n": 276,
+   "why": "It waits for votes on another site, not for a decision."
+  },
+  {
+   "n": 1569,
+   "why": "A test task for volunteers, not a decision."
+  },
+  {
+   "n": 73,
+   "why": "Load tests are a task, not a decision; it overlaps #1569."
+  },
+  {
+   "n": 5060,
+   "why": "Direction and the remaining steps are decided in the comments."
+  }
+ ]
+}
