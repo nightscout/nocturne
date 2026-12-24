@@ -16,8 +16,9 @@ export function serverClockKnown(): boolean {
 }
 
 /**
- * Takes the difference between the clocks from an answer the server gave at `servedAt`, asked for at
- * `asked` or later. False when that time is not known and no earlier answer gave the difference.
+ * Takes the difference between the clocks from an answer the server gave at `servedAt`, asked for
+ * at `asked` or later. False when that time is not known and no earlier answer gave the
+ * difference.
  */
 export function readServerClock(servedAt: number, asked: number | undefined): boolean {
   // Each is the most the difference can be, unless a clock was set since it was taken.

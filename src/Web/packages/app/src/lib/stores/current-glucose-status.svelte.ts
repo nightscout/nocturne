@@ -336,8 +336,8 @@ export interface DisplayedGlucose {
   readonly mills: number | undefined;
   readonly currentBG: number;
   /**
-   * The reading's value in mg/dL. Null when there is no reading, or the newest has no value
-   * ({@link measuredMgdl}), so a surface shows no reading rather than a reading of 0.
+   * The reading's value in mg/dL. Null when there is no reading, or the newest has no value ({@link
+   * measuredMgdl}), so a surface shows no reading rather than a reading of 0.
    */
   readonly value: number | null;
   /** The side of the sensor's range glucose was past, so {@link value} is a stand-in. */

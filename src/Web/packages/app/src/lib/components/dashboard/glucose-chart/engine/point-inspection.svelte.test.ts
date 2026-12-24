@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach } from "vitest";
 import { untrack } from "svelte";
 import { glucoseUnits, type GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import {
+  BasalDeliveryOrigin,
   createStaticChartView,
   MissingTherapySetting,
   type ChartDataView,
@@ -222,12 +223,7 @@ describe("createPointInspection dialog choice", () => {
     let inspection!: PointInspection;
     cleanups.push(
       $effect.root(() => {
-        inspection = createPointInspection(
-          no_context_finders,
-          series_data,
-          undefined,
-          alwaysPick
-        );
+        inspection = createPointInspection(no_context_finders, series_data, undefined, alwaysPick);
       })
     );
     inspection.inspect(new Date("2026-01-01T12:00:00Z"), { sgv: 120, color: "green" });
@@ -455,7 +451,7 @@ describe("createPointInspection on a chart", () => {
   const at = (minutes: number) => FROM + minutes * 60_000;
   const date = (minutes: number) => new Date(at(minutes));
 
-  function chart(data: Parameters<typeof transformChartData>[0]) {
+  function chart(data: Partial<Parameters<typeof transformChartData>[0]>) {
     let inspection!: PointInspection;
     let view!: ChartDataView;
     cleanups.push(
@@ -540,7 +536,7 @@ describe("createPointInspection on a chart", () => {
       basalSeries: [
         { timestamp: at(0), rate: 0.8 },
         { timestamp: at(60), rate: 2 },
-        { timestamp: at(120), rate: 0, origin: "Suspended" as never },
+        { timestamp: at(120), rate: 0, origin: BasalDeliveryOrigin.Suspended },
       ],
       pumpModeSpans: [
         { startMills: at(0), endMills: at(120), state: "Automatic" },

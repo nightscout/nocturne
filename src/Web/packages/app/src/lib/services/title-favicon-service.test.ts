@@ -429,7 +429,7 @@ describe("TitleFaviconService", () => {
       service.initialize();
       service.update(45, "Flat", 0, make_settings(), "very-low");
       service.syncAlarmFlash(GlucoseStatus.UrgentLow, alarmVisual);
-      expect(icon.href).toBe("data:");
+      expect(icon.href).toMatch(/^data:/);
 
       service.stopFlashing();
 

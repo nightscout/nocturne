@@ -3,8 +3,8 @@ import type { GlucoseUnits } from "@nocturne/ui/glucose";
 import { bgText } from "#lib/utils/formatting.js";
 
 /**
- * The value of a reading in mg/dL, or null when it has none: a legacy `sgv` entry without a value is
- * stored as 0, which no sensor measures.
+ * The value of a reading in mg/dL, or null when it has none: a legacy `sgv` entry without a value
+ * is stored as 0, which no sensor measures.
  */
 export const measuredMgdl = (mgdl: number | null | undefined): number | null =>
   mgdl != null && mgdl > 0 ? mgdl : null;

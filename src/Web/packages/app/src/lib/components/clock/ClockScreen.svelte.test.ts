@@ -61,8 +61,7 @@ describe("ClockScreen", () => {
         glucose: { ...staleReading, lastUpdated: Date.now() + ahead - ageMinutes * MINUTE },
       });
     };
-    const struck = () =>
-      page.getByText("120 mg/dL").element().classList.contains("line-through");
+    const struck = () => page.getByText("120 mg/dL").element().classList.contains("line-through");
 
     afterEach(() => serverAhead(0));
 

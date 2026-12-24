@@ -1,7 +1,8 @@
 /**
  * Stands in for `#lib/stores/server-clock.svelte.js`, whose state a page keeps for good, so that
  * each test can start with the clock of a page that just loaded:
- * `vi.mock("#lib/stores/server-clock.svelte.js", () => import("#lib/test-stubs/fresh-server-clock.js"))`.
+ * `vi.mock("#lib/stores/server-clock.svelte.js", () =>
+ * import("#lib/test-stubs/fresh-server-clock.js"))`.
  */
 type ServerClock = typeof import("#lib/stores/server-clock.svelte.js");
 

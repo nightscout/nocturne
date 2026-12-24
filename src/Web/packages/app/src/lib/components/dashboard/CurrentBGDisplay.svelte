@@ -97,12 +97,6 @@
   // Current time state (updated every second) from shared store
   const currentTime = $derived(new Date(realtimeStore.now));
 
-  const minutesAgo = $derived(
-    lastUpdated
-      ? Math.max(0, Math.floor((serverTime(realtimeStore.now) - lastUpdated) / 60000))
-      : null
-  );
-
   // Stale and connection status
   const isStale = $derived(isCurrentReadingStale(realtimeStore));
   const isDisconnected = $derived(realtimeStore.connectionUnavailable);
@@ -159,6 +153,11 @@
   const arrow = $derived(direction === null ? "" : directionGlyph(direction));
   const readingTone = $derived(
     isStale || isDisconnected ? "" : getGlucoseStatusClass(glucose.status)
+  );
+  const minutesAgo = $derived(
+    lastUpdated
+      ? Math.max(0, Math.floor((serverTime(realtimeStore.now) - lastUpdated) / 60000))
+      : null
   );
   const legacyFallbacks = $derived(
     visibleLegacyFallbacks(realtimeStore.legacyFallbacks, hiddenLegacyFallbacks.current)
