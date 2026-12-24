@@ -37,16 +37,19 @@ internal sealed class ServedTreatmentEvents(
                 .Concat(told.Changes.Select(change => change.Served).Concat(told.Removed).SelectMany(RowsOf))
                 .Distinct(),
         ];
+        var documents = told.Changes.Select(change => change.Served).Concat(told.Removed)
+            .Where(t => DocumentOf(t) is not null).ToLookup(t => DocumentOf(t)!.Value, RowsOf);
         var heldElsewhere = told.Groups.Where(group => group.Any(told.Untold.Contains)).SelectMany(group => group)
             .Concat(told.Untold).ToHashSet();
-        overlapping.Note(all);
+        overlapping.Note([.. all, .. documents.Select(document => document.Key)]);
         var changes = AsClientsHold(told, overlapping, began);
         await SendAsync(changes, told.Removed);
         List<ServedChange> sent = [.. changes];
         var deleted = told.Removed.Select(t => t.Id).OfType<string>().ToHashSet();
-        await overlapping.CorrectAsync([.. all.Except(heldElsewhere)], async moved =>
+        await overlapping.CorrectAsync([.. all.Except(heldElsewhere), .. documents.Select(document => document.Key)], async moved =>
         {
-            var now = await read(moved);
+            var now = await read(
+                [.. moved.SelectMany(row => documents.Contains(row) ? documents[row].SelectMany(rows => rows) : [row]).Distinct()]);
             // A treatment that took over carbs or a calculation sent apart, and that no write has told of, is left to its
             // own write: clients count the carbs where they hold them.
             var leftAlone = now.Served.Where(TookPartsUntold).ToHashSet();
@@ -126,6 +129,14 @@ internal sealed class ServedTreatmentEvents(
     private static IEnumerable<Guid> RowsOf(Treatment served) =>
         new[] { served.RecordId, served.CarbsRecordId }.OfType<Guid>();
 
+    /// <summary>
+    /// What the document of a treatment served under a client's ObjectId is noted as, beside its rows, or <c>null</c> for
+    /// one served under the id of a row. A temp basal taken back and uploaded again is stored in a new row and served under
+    /// the same id, so the writes of the two rows find each other by it.
+    /// </summary>
+    private static Guid? DocumentOf(Treatment served) =>
+        MongoObjectId.TryGetGuidPrefixRange(served.Id, out var document, out _) ? document : null;
+
     /// <summary>Uncancellable, since the write has committed.</summary>
     private async Task SendAsync(IReadOnlyList<ServedChange> changes, IReadOnlyList<Treatment> removed)
     {
@@ -164,7 +175,8 @@ internal sealed class ServedTreatmentEvents(
             }
 
             var creates = change.Created || removed.Contains(document);
-            var telling = overlapping.Tell(CopiesOf(record), document, sent, creates, began);
+            var telling = overlapping.Tell(
+                DocumentOf(change.Served) is { } noted ? [.. CopiesOf(record), noted] : CopiesOf(record), document, sent, creates, began);
             if (telling == Telling.Elsewhere)
                 continue;
 

@@ -247,7 +247,7 @@ internal class TreatmentReadService : ITreatmentStore
         var results = new List<Treatment>(treatments.Count);
         var rejected = Rejections(treatments, decomposition);
         var accepted = Enumerable.Range(0, treatments.Count).Where(i => !decomposition.Rejected.ContainsKey(i)).ToList();
-        var updated = accepted.Where(i => UpdatedStoredRecord(treatments[i], decomposition.Of(i))).ToHashSet();
+        var held = HeldBefore(accepted, treatments, decomposition);
         IReadOnlyList<StoredTreatment> created;
         try
         {
@@ -263,7 +263,7 @@ internal class TreatmentReadService : ITreatmentStore
             RecordInvalidated();
             List<Treatment> unread = [treatments[failedAt]];
             if (Wrote(decomposition.Of(failedAt)))
-                stored?.Add(Sourced(new StoredTreatment.Unnamed(treatments[failedAt]), decomposition.Of(failedAt)));
+                stored?.Add(Sourced(new StoredTreatment.Unnamed(treatments[failedAt]), decomposition.Of(failedAt), held.Contains(failedAt)));
             var storedLater = decomposition.Stored();
             for (var j = failedAt + 1; j < treatments.Count; j++)
             {
@@ -271,7 +271,7 @@ internal class TreatmentReadService : ITreatmentStore
                 if (storedLater.Contains(j))
                     unread.Add(treatments[j]);
                 if (Wrote(later))
-                    stored?.Add(Sourced(new StoredTreatment.Unnamed(treatments[j]), later));
+                    stored?.Add(Sourced(new StoredTreatment.Unnamed(treatments[j]), later, held.Contains(j)));
             }
             throw new TreatmentBatchFailedException(
                 new BulkWrite<Treatment>([.. results, .. unread], decomposition.SkippedDeleted) { Rejected = rejected },
@@ -292,7 +292,7 @@ internal class TreatmentReadService : ITreatmentStore
                 var index = accepted[k];
                 var records = decomposition.Of(index);
                 if (Wrote(records))
-                    stored?.Add(Sourced(created[k], records) with { Updated = updated.Contains(index) });
+                    stored?.Add(Sourced(created[k], records, held.Contains(index)));
             }
         }
 
@@ -321,7 +321,7 @@ internal class TreatmentReadService : ITreatmentStore
                     var of = committed.Of(i);
                     written.Add(treatments[i]);
                     if (Wrote(of))
-                        stored?.Add(Sourced(new StoredTreatment.Unnamed(treatments[i]), of));
+                        stored?.Add(Sourced(new StoredTreatment.Unnamed(treatments[i]), of, HeldBefore(treatments[i], of)));
                 }
                 else if (failedIndex is null && !committed.StoresNothing(i))
                 {
@@ -348,18 +348,19 @@ internal class TreatmentReadService : ITreatmentStore
             .Where(i => Wrote(decomposition.Of(i)))
             .ToList();
         var wrote = indices.Select(i => (treatments[i], decomposition.Of(i))).ToList();
+        var held = HeldBefore(indices, treatments, decomposition);
         try
         {
             var created = await _store.ToCreatedAsync(wrote, CancellationToken.None);
             for (var k = 0; k < created.Count; k++)
-                stored.Add(Sourced(created[k], decomposition.Of(indices[k])));
+                stored.Add(Sourced(created[k], decomposition.Of(indices[k]), held.Contains(indices[k])));
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
             _logger.LogWarning(
                 ex, "Stored treatments {Ids} could not be read back", wrote.Select(w => w.Item1.Id));
             foreach (var i in indices)
-                stored.Add(Sourced(new StoredTreatment.Unnamed(treatments[i]), decomposition.Of(i)));
+                stored.Add(Sourced(new StoredTreatment.Unnamed(treatments[i]), decomposition.Of(i), held.Contains(i)));
         }
     }
 
@@ -385,9 +386,11 @@ internal class TreatmentReadService : ITreatmentStore
 
     /// <param name="stored">A treatment of the batch.</param>
     /// <param name="records">What the treatment left stored (<see cref="TreatmentDecomposition.Of"/>).</param>
-    private static StoredTreatment Sourced(StoredTreatment stored, DecompositionResult records) =>
+    /// <param name="heldBefore"><see cref="HeldBefore(Treatment, DecompositionResult)"/>.</param>
+    private static StoredTreatment Sourced(StoredTreatment stored, DecompositionResult records, bool heldBefore) =>
         stored with
         {
+            Updated = heldBefore,
             Source = LegacyTreatmentStore.SourceOf(records),
             NamedBy = LegacyTreatmentStore.NamingRowOf(records),
             Records = [.. records.StoredRecords.OfType<IV4Record>()],
@@ -428,15 +431,26 @@ internal class TreatmentReadService : ITreatmentStore
         _projection.GetReshapedAsync(write, besideStored, ct);
 
     /// <summary>
-    /// Whether decomposing <paramref name="treatment"/> updated a record already stored for it: one of
-    /// its records, or the span it is stored as (an override, a temporary target), which carries the
-    /// treatment's id as its original id. Another span the decomposition updated, such as the
-    /// suspension a pump resume closes, belongs to another treatment. Read before
-    /// <see cref="LegacyTreatmentStore.ToCreatedAsync"/> rewrites the treatment's id.
+    /// Whether a record was stored for <paramref name="treatment"/> before this write: one of its records, or the span
+    /// it is stored as (an override, a temporary target), which carries the treatment's id as its original id. Another
+    /// span the decomposition updated, such as the suspension a pump resume closes, belongs to another treatment.
     /// </summary>
-    private static bool UpdatedStoredRecord(Treatment treatment, DecompositionResult result) =>
-        result.UpdatedRecords.Any(r => r is IV4Record
+    /// <remarks>
+    /// A dose sent again with notes for the first time inserts a <see cref="Note"/> and leaves its other rows as they
+    /// were, so an unchanged row counts as an updated one does. Read before
+    /// <see cref="LegacyTreatmentStore.ToCreatedAsync"/> rewrites the treatment's id.
+    /// </remarks>
+    private static bool HeldBefore(Treatment treatment, DecompositionResult result)
+    {
+        var inserted = RowsOf(result.CreatedRecords);
+        return result.UpdatedRecords.Concat(result.UnchangedRecords).Any(r =>
+            (r is IV4Record record && !inserted.Contains(record.Id))
             || (r is StateSpan { OriginalId: { Length: > 0 } originalId } && originalId == treatment.Id));
+    }
+
+    private static HashSet<int> HeldBefore(
+        IEnumerable<int> indices, IReadOnlyList<Treatment> treatments, TreatmentDecomposition decomposition) =>
+        [.. indices.Where(i => HeldBefore(treatments[i], decomposition.Of(i)))];
 
     /// <summary>
     /// A treatment stored only as rows that already held what it carries is served in the response

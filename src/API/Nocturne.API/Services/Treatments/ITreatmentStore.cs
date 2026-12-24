@@ -175,8 +175,8 @@ internal interface ITreatmentStore
 internal abstract record StoredTreatment(Treatment Created)
 {
     /// <summary>
-    /// Whether the create updated a record already stored for the treatment rather than inserting
-    /// one: a client's resend, a connector republish, a span sent again.
+    /// Whether a record was stored for the treatment before the create, whatever the create changed of it: a
+    /// client's resend, a connector republish, a span sent again.
     /// </summary>
     public bool Updated { get; init; }
 

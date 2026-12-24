@@ -133,6 +133,48 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
+    /// <summary>The notes are stored in a row of their own beside a dose that stays as it was.</summary>
+    [Theory]
+    [InlineData("Correction Bolus")]
+    [InlineData("Carb Correction")]
+    [InlineData("Meal Bolus")]
+    [InlineData("Temp Basal")]
+    [InlineData("Bolus Wizard")]
+    [InlineData("Bolus Wizard", false)]
+    public async Task A_treatment_sent_again_with_notes_for_the_first_time_is_one_update(string eventType, bool insulin = true)
+    {
+        var first = Dose(eventType, Pump);
+        var key = first.Id;
+        first.Insulin = insulin ? first.Insulin : null;
+        var served = await UploadAsync(first);
+        Forget();
+
+        var again = Resent(Dose(eventType, Pump), key);
+        again.Insulin = first.Insulin;
+        again.Notes = "before lunch";
+        await UploadAsync(again);
+
+        _sent.Should().Equal(("update", served));
+        _writeBack.Should().Equal(("update", served));
+        _v1.Should().ContainSingle();
+        JsonSerializer.Deserialize<Treatment>(_v1[0].Json)!.Notes.Should().Be("before lunch");
+        await HoldsWhatReadsServeAsync(served);
+    }
+
+    [Fact]
+    public async Task A_treatment_sent_twice_in_one_batch_and_the_second_time_with_notes_is_one_create()
+    {
+        var first = Dose("Correction Bolus", Pump);
+        var again = Resent(Dose("Correction Bolus", Pump), first.Id);
+        again.Notes = "before lunch";
+
+        await Service.CreateTreatmentsAsync([first, again]);
+
+        _sent.Should().ContainSingle().Which.Action.Should().Be("create");
+        _writeBack.Should().ContainSingle().Which.Action.Should().Be("create");
+        await HoldsWhatReadsServeAsync();
+    }
+
     public static TheoryData<string> Doses => ["Correction Bolus", "Carb Correction"];
 
     [Theory]
@@ -1803,6 +1845,71 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
         _v1.Should().ContainSingle();
         await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>The delete is stored and its event is held while the temp basal is uploaded again under its id.</summary>
+    [Theory]
+    [InlineData(nameof(WriteStep.BeforeTheLink))]
+    [InlineData(nameof(WriteStep.BeforeTheEvent))]
+    [InlineData(nameof(WriteStep.AfterTheReadBack))]
+    [InlineData(nameof(WriteStep.BeforeTheSend))]
+    [InlineData(null)]
+    public async Task A_temp_basal_stored_again_before_a_late_delete_stays_on_clients(string? againHeldAt)
+    {
+        var temp = Dose("Temp Basal", Pump);
+        var key = temp.Id!;
+        await UploadAsync(temp);
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var deleteSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? again = null;
+        var againWriter = Writer(againHeldAt is null
+            ? null
+            : new Between(Enum.Parse<WriteStep>(againHeldAt), () =>
+            {
+                held.SetResult();
+                return deleteSent.Task;
+            }));
+        var deleter = Writer(new Between(WriteStep.BeforeTheSend, async () =>
+        {
+            again = againWriter.CreateTreatmentsAsync([Lasting(Dose("Temp Basal", Pump), key, minutes: 45)]);
+            await Task.WhenAny(held.Task, again);
+        }));
+
+        await deleter.CreateTreatmentsAsync([Invalid(Dose("Temp Basal", Pump), key)]);
+        deleteSent.SetResult();
+        await again!;
+
+        _v1.Should().ContainSingle();
+        await HoldsWhatReadsServeAsync(key);
+    }
+
+    /// <summary>The late create finds the row of the second upload before that upload has noted it or told a client of it.</summary>
+    [Fact]
+    public async Task A_late_create_that_finds_a_temp_basal_no_one_noted_does_not_make_a_second_document()
+    {
+        var key = Dose("Temp Basal", Pump).Id!;
+        var stored = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lateSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? again = null;
+        var againWriter = Writer(new Between(WriteStep.BeforeTheEvent, () =>
+        {
+            stored.SetResult();
+            return lateSent.Task;
+        }));
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, async () =>
+        {
+            await Service.CreateTreatmentsAsync([Invalid(Dose("Temp Basal", Pump), key)]);
+            again = againWriter.CreateTreatmentsAsync([Lasting(Dose("Temp Basal", Pump), key, minutes: 45)]);
+            await Task.WhenAny(stored.Task, again);
+        }));
+
+        await writer.CreateTreatmentsAsync([Lasting(Dose("Temp Basal", Pump), key, minutes: 30)]);
+        _v1.Should().ContainSingle();
+        lateSent.SetResult();
+        await again!;
+
+        _v1.Should().ContainSingle();
+        await HoldsWhatReadsServeAsync(key);
     }
 
     /// <summary>The V4 repositories tell no legacy client, so the late event is the one to tell of what is left.</summary>
