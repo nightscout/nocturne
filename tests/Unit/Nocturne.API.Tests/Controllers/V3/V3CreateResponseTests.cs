@@ -256,8 +256,8 @@ public class V3CreateResponseTests
             .Setup(s => s.GetTreatmentToEditAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(existing);
         service
-            .Setup(s => s.ReplaceTreatmentAsync(StoredId, It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string id, Treatment _, CancellationToken _) => new Treatment { Id = id, SrvModified = SrvModified });
+            .Setup(s => s.ReplaceTreatmentAsync(SubmittedId, It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, Treatment _, CancellationToken _) => new Treatment { Id = StoredId, SrvModified = SrvModified });
         service
             .Setup(s => s.CreateTreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<Treatment> t, WriteOrigin _, CancellationToken _) =>
