@@ -4,6 +4,7 @@
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import {
     EmptyState,
+    NotAvailable,
     ReadFailed,
     ReadGapNote,
     ReadPending,
@@ -67,6 +68,8 @@
         {/if}
       {/each}
     </div>
+  {:else if realtimeStore.readRefused("trackers")}
+    <NotAvailable />
   {:else if readFailed}
     <ReadFailed compact message="Could not load the trackers. Reload the page to try again." />
   {:else if realtimeStore.awaitsFirstRead("trackers")}

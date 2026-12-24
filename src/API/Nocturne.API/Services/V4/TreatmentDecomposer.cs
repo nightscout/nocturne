@@ -551,7 +551,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var plans = await PlanStoredIdentitiesAsync(
             treatments, TreatmentTables, ct,
             sentCopy: (treatment, stored) => WriteBackFingerprint.MayBeSent(stored, WriteBackFingerprint.Of(treatment), now),
-            namesSplitHalf: PreBolusSplit.NamesWriteBackCarbs);
+            namesSplitHalf: PreBolusSplit.NamesWriteBackCarbs,
+            sentUnder: MongoObjectId.Coerce);
         foreach (var (treatment, planned) in plans.Where(p => p.Value.ChangedSplitHalf))
             Logger.LogWarning(
                 "Kept treatment {LegacyId} as it is: upstream changed one half of the preBolus meal write-back split, which Nocturne stores as one record",
@@ -604,7 +605,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (pending.Count == 0)
             return echoes;
 
-        foreach (var (treatment, applied) in await ApplyStoredIdentitiesAsync(pending, TreatmentTables, ct))
+        foreach (var (treatment, applied) in await ApplyStoredIdentitiesAsync(
+                     pending, TreatmentTables, changed => PlanAsync(changed, ct), ct))
         {
             _identities.AddOrUpdate(treatment, new StoredIdentity(applied) { Applied = true });
             if (applied.Echo)
@@ -2326,7 +2328,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var correlationIds = new Dictionary<string, Guid>(storedCorrelations, StringComparer.Ordinal);
         var leftCarbs = await LoadLeftCarbsAsync(treatments, stored, correlationIds, ct);
         var batch = treatments
-            .Select((t, i) => new BatchTreatment(i, t, classifications[i], CorrelationIdFor(t.Id, correlationIds)) { Edits = editing })
+            .Select((t, i) => new BatchTreatment(i, t, classifications[i], CorrelationIdFor(t.Id, correlationIds))
+            {
+                Edits = editing,
+                RewritesItsSpan = !NightscoutPull.IsUnderWay,
+            })
             .ToList();
         result.Begin([.. batch.Select(b => b.CorrelationId)]);
         result.CorrelationId = (batch.FirstOrDefault(b => !b.Classification.ProducesNothing) ?? batch[0]).CorrelationId;
@@ -2528,6 +2534,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 await _patientDeviceStamper.StampAsync(models.TempBasals, V4Models.DeviceAttributionCategories.TempBasal, batchSource: null, ct);
             if (models.DeviceEvents.Count > 0)
                 await _patientDeviceStamper.StampDeviceEventsAsync(models.DeviceEvents, batchSource: null, ct);
+            var uncovered = await _removedPumpEvents.MoveAsync(
+                NightscoutPull.IsUnderWay
+                    ? MovedPumpEvents(
+                        models.DeviceEvents.Where(e => TreatmentOf(e) is not { } index || !result.Rejected.ContainsKey(index)),
+                        stored.Of<V4Models.DeviceEvent>())
+                    : [],
+                origin, ct);
             var deviceEvents = await UpsertTableAsync(_repositories.DeviceEvents, models.DeviceEvents, result, takenOver, TreatmentOf, origin, ct);
             await UpsertTableAsync(_repositories.TempBasals, models.TempBasals, result, takenOver, TreatmentOf, origin, ct);
 
@@ -2544,6 +2557,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             List<(BatchTreatment Treatment, DeviceEventType Type)> suspensions =
                 [.. models.Suspensions.Where(s => !result.Rejected.ContainsKey(s.Treatment.Index)
                     && storedIds.Contains(LegacyIdCase.Stored(s.Treatment.Treatment.Id)))];
+            // An event keeps the time a person gave it, whatever its source sends.
+            suspensions = [.. suspensions.Select(s => storedAs.TryGetValue(s.Treatment.Index, out var held)
+                && RecordTime.AtMillisecond(held.Timestamp) != RecordTime.AtMillisecond(s.Treatment.Start)
+                    ? (Projected(held, s.Treatment.Index, s.Treatment.RewritesItsSpan) with { Edits = s.Treatment.Edits }, s.Type)
+                    : s)];
             var spans = await FoldPumpSuspensionsAsync(suspensions, storedAs, arrivals, storedBy: null, sources, ct);
             foreach (var (treatment, span) in models.Spans.Where(s => !result.Rejected.ContainsKey(s.Treatment.Index)))
             {
@@ -2564,6 +2582,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 else
                     ExceptionDispatchInfo.Capture(refusal).Throw();
             });
+            await FoldUncoveredAsync(uncovered, origin);
             await DropAcceptedAsync(WritesAfterFirstDrop);
             var handedOver = await HandOverTakenRowsAsync(stored, models, result, ct);
             appliedInPart = RemovesNothing ? KeepsAbsent(models, stored, handedOver) : [];
@@ -2911,7 +2930,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         /// <summary>
         /// Whether a suspend writes its open span again. Not one a connector sends: it sends the same events at every
-        /// sync, which would undo what a person wrote on the span, and <see cref="MovePumpSuspensionsAsync"/> moves it.
+        /// sync, which would undo what a person wrote on the span, and <see cref="MovePumpSuspensionsAsync"/> or, for a
+        /// pull from Nightscout, <see cref="RemovedPumpEvents.MoveAsync"/> moves it.
         /// </summary>
         public bool RewritesItsSpan { get; init; } = true;
     }
@@ -4077,6 +4097,36 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         if (moved.Count > 0)
             await _stateSpanService.UpdateStateSpansAsync(moved, origin, ct);
+    }
+
+    /// <summary>
+    /// The suspends and resumes among <paramref name="sent"/>, about to be written, whose <paramref name="stored"/> event
+    /// is at another time. One a person set the time of in Nocturne keeps it, and one stored as another type gave the
+    /// suspensions something else.
+    /// </summary>
+    private static IReadOnlyList<RemovedPumpEvents.Moved> MovedPumpEvents(
+        IEnumerable<V4Models.DeviceEvent> sent, IEnumerable<V4Models.DeviceEvent> stored) =>
+    [
+        .. sent.Where(V4Models.PumpSuspensionEvents.Reads)
+            .Select(e => (Sent: e, Stored: StoredUnder(stored, e.LegacyId)))
+            .Where(e => e.Stored is { } held && V4Models.PumpSuspensionEvents.Reads(held)
+                && held.EventType == e.Sent.EventType && !((V4Models.IPersonEditable)held).HoldsEdit(nameof(held.Timestamp))
+                && RecordTime.AtMillisecond(held.Timestamp) != RecordTime.AtMillisecond(e.Sent.Timestamp))
+            .Select(e => new RemovedPumpEvents.Moved(e.Stored!, e.Sent.Timestamp)),
+    ];
+
+    /// <remarks>A failure is logged rather than thrown, as in <see cref="SettlePumpEventsAsync"/>: the events are written.</remarks>
+    private async Task FoldUncoveredAsync(IReadOnlyList<RemovedPumpEvents.Uncovered> uncovered, WriteOrigin origin)
+    {
+        try
+        {
+            await _removedPumpEvents.FoldUncoveredAsync(
+                uncovered, ids => FoldPumpEventsAsync(ids, origin), origin, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Pump suspensions were not folded again after a source moved pump events");
+        }
     }
 
     /// <summary>
@@ -5377,9 +5427,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// such an edit changed in its other parts.
     /// </para>
     /// <para>
-    /// A stored treatment <see cref="CanRepublish"/> refuses is not decomposed again: an override, a
-    /// temporary target, a pump suspend or resume. Of those, an override or temporary
-    /// target the source changed is selected for <see cref="RepublishSpansAsync"/> by the same rule,
+    /// A stored treatment <see cref="CanRepublish"/> refuses is not decomposed again: an override or a
+    /// temporary target. One the source changed is selected for <see cref="RepublishSpansAsync"/> by the same rule,
     /// over the fingerprint its state span carries alone, unless it is an upstream edit of a record
     /// write-back sent, which is decomposed again whatever its type. The bolus or carbs such a treatment
     /// also writes keep the fingerprint they were written with, which the span write does not change.
@@ -5489,6 +5538,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                     ? republish : unchanged).Add(treatment);
         }
 
+        await LeaveRetypedPumpEventsAsync(republish, held, ct);
+
         // Before the stamp, which can throw: the memo already holds these as reported.
         skipped.Log(Logger);
         await byFingerprint.StampAsync(baselines => _keys.StampUnfingerprintedAsync(source, baselines, ct));
@@ -5500,6 +5551,25 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Unchanged = unchanged,
             Unwritten = [.. identified.Where(t => !named.Contains(t))],
         };
+    }
+
+    /// <summary>
+    /// Takes out of <paramref name="republish"/> each stored pump suspend or resume that is <paramref name="held"/> as an
+    /// event of another type: written, it would leave the suspensions what the event gave them as that type.
+    /// </summary>
+    private async Task LeaveRetypedPumpEventsAsync(List<Treatment> republish, IReadOnlySet<string> held, CancellationToken ct)
+    {
+        var pumpEvents = republish.Where(t => t.IsValid != false && held.Contains(t.Id!) && UpstreamEditOf(t) is null)
+            .Select(t => (Treatment: t, Type: ClassifyTreatment(t).ParsedDeviceEventType))
+            .Where(e => e.Type is { } type && V4Models.PumpSuspensionEvents.Types.Contains(type))
+            .ToList();
+        if (pumpEvents.Count == 0)
+            return;
+
+        var stored = await _repositories.DeviceEvents.GetByLegacyIdsAsync(pumpEvents.Select(e => e.Treatment.Id!), ct);
+        var retyped = pumpEvents.Where(e => StoredUnder(stored, e.Treatment.Id)?.EventType != e.Type)
+            .Select(e => e.Treatment).ToHashSet<Treatment>(ReferenceEqualityComparer.Instance);
+        republish.RemoveAll(retyped.Contains);
     }
 
     /// <summary>
@@ -5628,10 +5698,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// Whether decomposing <paramref name="treatment"/> again is safe and worthwhile. An upstream edit
     /// always is: it is decomposed as the crawl decomposes it, and one that stores nothing removes its
     /// record (<see cref="Writing"/>). Otherwise a treatment that stores nothing is not, unless it is stored and holds
-    /// an unread dose: its other parts may be gone. Nor is a <paramref name="stored"/> one whose type re-derives state that later writes have moved on. An
-    /// override or temporary target resets its span's end, and a pump suspend or resume reopens or
-    /// closes the current suspension. A stored profile switch is decomposed again:
-    /// <see cref="ProfileActivationWriter"/> rewrites its row in place and settles the ends of its neighbours.
+    /// an unread dose: its other parts may be gone. Nor is a <paramref name="stored"/> override or temporary target,
+    /// which would reset its span's end. A stored profile switch is decomposed again:
+    /// <see cref="ProfileActivationWriter"/> rewrites its row in place and settles the ends of its neighbours. So is a
+    /// pump suspend or resume: what it gave the suspensions moves with it (<see cref="RemovedPumpEvents.MoveAsync"/>).
     /// </summary>
     internal bool CanRepublish(Treatment treatment, bool stored)
     {
@@ -5642,11 +5712,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (c.ProducesNothing)
             return stored && c.Keeps.Count > 0;
 
-        var rewritesLaterState = c.WritesSpan
-            || (c.Writes<V4Models.DeviceEvent>()
-                && c.ParsedDeviceEventType is DeviceEventType.PumpSuspend or DeviceEventType.PumpResume);
-
-        return !stored || !rewritesLaterState;
+        return !stored || !c.WritesSpan;
     }
 
     /// <summary>The window <see cref="BulkDeleteAsync"/> sweeps for <paramref name="find"/>, or null when it refuses the find.</summary>

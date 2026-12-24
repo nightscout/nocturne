@@ -642,7 +642,8 @@ public class StatisticsController : ControllerBase
     /// stands in for the time a period's pump reported nothing. GMI reliability is
     /// assessed per period against a recommended-days minimum suited to the period's length. Time in range
     /// is judged by the person's target group, which a public share never reads (it gets the default
-    /// 70-180 group). Each response is narrowed to the caller's read scopes.
+    /// 70-180 group). Each response is narrowed to the caller's read scopes, and each period lists what
+    /// that left out in `withheldParts`.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A <see cref="MultiPeriodStatistics"/> containing a <see cref="PeriodStatistics"/>
@@ -670,7 +671,8 @@ public class StatisticsController : ControllerBase
             TimeSpan.FromMinutes(5),
             cancellationToken);
 
-        return Ok(StatisticsReadScopeGuard.Redact(result, HttpContext.GetGrantedScopes()));
+        return Ok(StatisticsReadScopeGuard.Redact(
+            result, HttpContext.GetGrantedScopes(), HttpContext.IsShareAccess()));
     }
 
     private async Task<MultiPeriodStatistics> ComputeMultiPeriodStatisticsAsync(CancellationToken cancellationToken)
