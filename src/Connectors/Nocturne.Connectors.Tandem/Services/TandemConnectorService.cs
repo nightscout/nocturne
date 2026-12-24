@@ -1005,7 +1005,7 @@ public partial class TandemConnectorService
                     continue;
                 }
 
-                if ((faults >= FaultsThatStopARound && _newestDayAnswered is null) || (_pumpLogFaulted && BackfillBudgetSpent))
+                if (faults >= FaultsThatStopARound || (_pumpLogFaulted && BackfillBudgetSpent))
                     break;
 
                 var answer = await ask(windows[i]);
