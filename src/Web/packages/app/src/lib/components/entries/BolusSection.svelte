@@ -188,12 +188,17 @@
           />
         </div>
       </div>
-      {#if losesActionTime}
-        <p id="bolus-insulin-type-changed" role="status" class="pt-2 text-sm text-muted-foreground">
+      <!-- Always there, so that a screen reader announces the text when it appears. -->
+      <p
+        id="bolus-insulin-type-changed"
+        role="status"
+        class="text-sm text-muted-foreground not-empty:pt-2"
+      >
+        {#if losesActionTime}
           This bolus is stored with the action time of its insulin. When you save another insulin
           type, insulin on board uses the action time in the profile for this bolus.
-        </p>
-      {/if}
+        {/if}
+      </p>
     </Collapsible.Content>
   </Collapsible.Root>
 </div>

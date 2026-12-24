@@ -471,7 +471,7 @@ public class PersonEditsTests : IDisposable
         (stored.Insulin, stored.EditedFields).Should().Be((3, null));
     }
 
-    /// <summary>The web app's forms do not send these fields, so an edit of another field clears them.</summary>
+    /// <summary>A client can leave these fields out, so its edit of another field clears them.</summary>
     [Fact]
     public async Task A_field_the_edit_left_out_is_not_the_persons_and_the_source_fills_it_again()
     {
@@ -514,7 +514,7 @@ public class PersonEditsTests : IDisposable
         (carbs.Carbs, carbs.UtcOffset, carbs.FatGrams, carbs.ProteinGrams).Should().Be((30, 60, 10, 12));
     }
 
-    /// <summary>What the treatments report sends: the browser's offset, and the server attributes an unattributed record.</summary>
+    /// <summary>A client can fill in its own offset, and the server attributes an unattributed record.</summary>
     [Fact]
     public async Task An_offset_and_a_device_an_edit_filled_in_are_not_the_persons()
     {

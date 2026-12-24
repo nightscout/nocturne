@@ -345,6 +345,10 @@
   const bolusInsulinContext = $derived(
     bolusKeepsInsulin ? existingBolus?.insulinContext : undefined
   );
+  const bolusLosesActionTime = $derived.by(() => {
+    const { dia, peak } = existingBolus?.insulinContext ?? {};
+    return !bolusKeepsInsulin && (!!dia || !!peak);
+  });
   const bolusIncomplete = $derived.by(() => {
     if (!bolusBlank || !sections.bolus) return false;
     const { programmed, delivered, insulinType, unabsorbed } = sections.bolus;
@@ -1162,7 +1166,7 @@
               <BolusSection
                 bind:bolus={sections.bolus}
                 typeLocked={!!existingBolus?.id}
-                losesActionTime={!bolusKeepsInsulin && !!existingBolus?.insulinContext?.dia}
+                losesActionTime={bolusLosesActionTime}
                 onRemove={canRemoveSection("bolus") ? () => removeSection("bolus") : undefined}
               />
             {:else if key === "carbs" && sections.carbs != null}

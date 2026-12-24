@@ -23,7 +23,7 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// since no sync would fill it again.
 /// <para>
 /// A field that no form lets a person change (a key, provenance, a link to another record or to a device, the UTC
-/// offset, which a form fills in from the browser) is never marked, so it follows the source. Values that only mean
+/// offset, which a client can fill in by itself) is never marked, so it follows the source. Values that only mean
 /// something together are one field.
 /// </para>
 /// </remarks>

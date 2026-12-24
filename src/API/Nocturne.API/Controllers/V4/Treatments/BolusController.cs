@@ -238,9 +238,10 @@ public class BolusController(
         else if (stored is not null)
         {
             model.InsulinContext = stored;
-            // A snapshot of an insulin nobody named can still be given its name.
-            model.InsulinType = new[] { existing!.InsulinType, stored.InsulinName }
-                .FirstOrDefault(TreatmentInsulinContext.IsInsulinName) ?? model.InsulinType;
+            string?[] names = [.. new[] { existing!.InsulinType, stored.InsulinName }.Where(TreatmentInsulinContext.IsInsulinName)];
+            var sent = model.InsulinType?.Trim();
+            // Of a kept insulin, a request can change the spelling, or give the name when it has none.
+            model.InsulinType = names.Length == 0 || names.Contains(sent, StringComparer.OrdinalIgnoreCase) ? sent : names[0];
         }
     }
 }

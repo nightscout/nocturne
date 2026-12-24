@@ -1349,6 +1349,30 @@ describe("EntryEditDialog saves", () => {
     });
   });
 
+  it.each([
+    ["Device event", "deviceEvent", "Notes", { eventType: DeviceEventType.SiteChange }],
+    ["BG check", "bgCheck", "Glucose", { units: "MgDl", glucoseType: "Finger" }],
+  ] as const)(
+    "sends what the fields of an added %s show with its second save",
+    async (section, kind, field, shown) => {
+      handlers[`${kind}.create`].mockResolvedValueOnce({ id: id(3) });
+      handlers["carbs.create"].mockRejectedValueOnce({ status: 500 });
+      const onClose = vi.fn();
+      await render(EntryEditDialog, { open: true, entry: null, onClose });
+
+      await enterMeal();
+      await addSection(section);
+      await page.getByLabelText(field).fill("100");
+      await saveButton().click();
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+      await page.getByLabelText(field).fill("110");
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(received(`${kind}.update`)).toMatchObject({ request: shown });
+    }
+  );
+
   describe("the type of a stored bolus", () => {
     const reason = page.getByText("Nocturne cannot save a new type for a stored bolus.");
 
