@@ -685,6 +685,11 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
                     secretSchema["x-hidden"] = true;
                 }
 
+                if (ConnectorSignInHold.SignInKeys.Contains(connectorPropAttr.Key))
+                {
+                    secretSchema["x-signsIn"] = true;
+                }
+
                 if (!string.IsNullOrEmpty(envPrefix))
                 {
                     secretSchema["x-envVar"] = connectorPropAttr.GetFullEnvVarName(envPrefix);

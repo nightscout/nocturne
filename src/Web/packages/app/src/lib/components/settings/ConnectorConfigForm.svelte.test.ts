@@ -953,6 +953,33 @@ describe("ConnectorConfigForm", () => {
       await expect.element(page.getByTestId("people-failure")).not.toBeInTheDocument();
     });
 
+    it("asks for the username before it asks the service", async () => {
+      const { onListPeople } = await renderForm({
+        configuration: { patientId: "" },
+        secrets: { password: "typed" },
+      });
+
+      await showPeople.click();
+
+      await expect
+        .element(page.getByTestId("people-failure"))
+        .toMatchTextContent(/Enter the username and password/);
+      expect(onListPeople).not.toHaveBeenCalled();
+    });
+
+    it("takes a username that the server sets", async () => {
+      const { onListPeople } = await renderForm({
+        configuration: { patientId: "" },
+        effectiveConfig: { username: "server@example.com" },
+        secrets: { password: "typed" },
+      });
+
+      await showPeople.click();
+
+      await expect.element(page.getByRole("radio", { name: "Ada One" })).toBeVisible();
+      expect(onListPeople).toHaveBeenCalledOnce();
+    });
+
     it("offers no list for a property that does not name a person", async () => {
       await renderForm({
         schema: {

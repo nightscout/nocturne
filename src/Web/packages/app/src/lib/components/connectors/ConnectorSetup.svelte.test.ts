@@ -9,6 +9,7 @@ const loads = $state({
   configuration: "loaded" as "loaded" | "loading" | 404 | 500,
   status: "answered" as "answered" | "loading" | "reloading" | "failed",
   capabilities: "answered" as "answered" | "loading" | "reloading" | "failed",
+  records: 0,
 });
 
 const calls = vi.hoisted(() => ({
@@ -149,7 +150,12 @@ vi.mock("#lib/api/generated/services.generated.remote.js", async () => {
             : undefined,
         { loading: () => loads.capabilities === "loading" || loads.capabilities === "reloading" }
       ),
-    getConnectorDataSummary: () => remoteQuery(() => ({ total: stored.records })),
+    getConnectorDataSummary: () =>
+      remoteQuery(() => ({ total: loads.records }), {
+        refresh: () => {
+          loads.records = stored.records;
+        },
+      }),
     deleteConnectorData: remoteCommand(() => Promise.resolve({})),
   };
 });
@@ -216,6 +222,7 @@ describe("ConnectorSetup", () => {
     stored.noDefaults = false;
     stored.listsPeople = false;
     stored.records = 0;
+    loads.records = 0;
     calls.people = undefined;
     loads.permissions = true;
     loads.configuration = "loaded";
@@ -631,7 +638,7 @@ describe("ConnectorSetup", () => {
     [3, true],
   ])("with %i stored records, warns about another person: %s", async (records, warns) => {
     stored.listsPeople = true;
-    stored.records = records;
+    loads.records = records;
     await render(ConnectorSetup, { props: { connectorId: "nightscout" } });
 
     await page.getByRole("button", { name: "Show people" }).click();
@@ -639,6 +646,21 @@ describe("ConnectorSetup", () => {
 
     await expect.element(page.getByRole("radio", { name: "Ada One" })).toBeChecked();
     expect(page.getByTestId("other-person-patientId").query() !== null).toBe(warns);
+  });
+
+  it("warns about another person when a sync stored data after the page opened", async () => {
+    stored.listsPeople = true;
+    stored.configuration = { url: "https://old.example", patientId: "patient-0" };
+    await render(ConnectorSetup, { props: { connectorId: "nightscout" } });
+    await page.getByRole("button", { name: "Show people" }).click();
+    await page.getByRole("radio", { name: "Ada One" }).click();
+    await expect.element(page.getByTestId("other-person-patientId")).not.toBeInTheDocument();
+
+    stored.records = 3;
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+
+    await expect.element(page.getByText("Configuration saved")).toBeVisible();
+    await expect.element(page.getByTestId("other-person-patientId")).toBeVisible();
   });
 
   it("lists what the connector can sync when capabilities are shown", async () => {

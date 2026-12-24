@@ -330,6 +330,15 @@
     message.clear();
     fieldErrors = {};
 
+    // A sync stores data without a word to this page, and the form warns whose data that is.
+    if (Object.values(schema?.properties ?? {}).some((property) => property["x-listsPeople"])) {
+      try {
+        await dataSummaryQuery?.refresh();
+      } catch {
+        // The save does not depend on the summary.
+      }
+    }
+
     try {
       await saveConfiguration({
         connectorName: connectorInfo.id,

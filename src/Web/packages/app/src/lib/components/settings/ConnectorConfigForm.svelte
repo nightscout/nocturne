@@ -234,6 +234,20 @@
     };
   }
 
+  /** The API refuses a form without a required setting, in words that are not for this list. */
+  async function listPeople(
+    list: NonNullable<Props["onListPeople"]>,
+    request: VerifyConnectorCredentialsRequest
+  ): Promise<ConnectorPeopleResult> {
+    const blank = (schema.required ?? []).some(
+      (name) =>
+        schema.properties[name]?.["x-signsIn"] &&
+        !(schema.secrets ?? []).includes(name) &&
+        !String(getPropertyValue(name) ?? "").trim()
+    );
+    return blank ? { supported: true, signInNeeded: true } : list(request);
+  }
+
   let isSaving = $state(false);
 
   const hasAnyUnsavedChanges = $derived.by(() => {
@@ -645,7 +659,7 @@
     <ConnectorPeoplePicker
       value={String(getPropertyValue(propName) ?? "")}
       signIn={signInRequest()}
-      onList={onListPeople}
+      onList={(request) => listPeople(onListPeople, request)}
       onChoose={(id) => setPropertyValue(propName, id)}
     />
   {/if}
@@ -669,7 +683,7 @@
             To remove that data, go to
             <a
               class="underline"
-              href={resolve(`/settings/connectors/${connectorId}#connector-danger-zone`)}
+              href={resolve(`settings/connectors/${connectorId}#connector-danger-zone`)}
             >
               Delete synced data
             </a>.
