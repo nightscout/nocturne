@@ -338,6 +338,21 @@ public class DeliveredStreamRankingTests
     }
 
     [Fact]
+    public void ARecordTheOpenTempReplacedAtItsOwnStart_LeavesItItsCopy()
+    {
+        Rates([Temp("pump-a", 0, 30, 2), Open("pump-a", 0), Copy(-2, 20)]).Last().Should().Be(("pump-a", 0, 20, 1.0));
+    }
+
+    [Fact]
+    public void AnOpenTemp_RunsOnPastTheEndOfACopyOfAKnownRateThatStartsWithIt()
+    {
+        var known = Copy(0, 20);
+        known.Rate = 0.5;
+
+        Rates([Open("pump-a", 0), known]).Should().Equal(("loop", 0, 20, 0.5), ("pump-a", 20, 60, 1.0));
+    }
+
+    [Fact]
     public void ARecordThatEndedBeforeTheOpenTemp_IsNotItsCopy()
     {
         Rates([Open("pump-a", 0), Copy(-2, 0), Copy(3, 20)]).Last().Should().Be(("pump-a", 0, 20, 1.0));
