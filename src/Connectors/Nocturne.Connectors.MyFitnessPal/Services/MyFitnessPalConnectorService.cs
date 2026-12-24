@@ -304,6 +304,7 @@ public class MyFitnessPalConnectorService
         var entries = new List<MfpFoodDiaryEntryNode>();
         var ids = new HashSet<string>(StringComparer.Ordinal);
         var undated = new HashSet<string>(StringComparer.Ordinal);
+        var datedIds = new HashSet<string>(StringComparer.Ordinal);
         DateTimeOffset? oldestChange = null;
         string? before = null;
         var preWindowPages = 0;
@@ -341,7 +342,8 @@ public class MyFitnessPalConnectorService
                     && entry.Node.TypeName is null or MyFitnessPalConstants.ActiveEntryType)
                 .Select(entry => entry.Node.Id));
 
-            entries.AddRange(dated.Select(entry => entry.Node));
+            // Pages run newest change first, so the first of two copies of an entry is the current one.
+            entries.AddRange(dated.Select(entry => entry.Node).Where(node => datedIds.Add(node.Id)));
 
             DateOnly? newestOnPage = dated.Count == 0
                 ? null
@@ -350,7 +352,7 @@ public class MyFitnessPalConnectorService
             before = connection.FoodDiaryEntryPaging?.StartCursor;
 
             // Running out of pages is the one outcome that proves the read saw the whole diary.
-            if (connection.FoodDiaryEntryPaging?.HasPreviousPage != true)
+            if (connection.FoodDiaryEntryPaging?.HasPreviousPage == false)
                 return new DiaryRead(entries, undated, ids, WalkedEntireDiary: true, windowCovered, oldestChange);
 
             // Pages run newest first, but their order tracks modification rather than diary date,
@@ -364,12 +366,12 @@ public class MyFitnessPalConnectorService
                 windowCovered |= preWindowPages >= MyFitnessPalConstants.PreWindowPageLookahead;
             }
 
-            // More pages exist but no cursor leads to them: a truncated or malformed response, not
+            // More pages can exist but no cursor leads to them: a truncated or malformed response, not
             // the end of the diary.
             if (string.IsNullOrEmpty(before))
             {
                 _logger.LogWarning(
-                    "[{ConnectorSource}] Diary paging claimed a previous page but supplied no cursor",
+                    "[{ConnectorSource}] Diary paging gave no cursor and did not say that the diary ends here",
                     ConnectorSource);
                 return new DiaryRead(entries, undated, ids, WalkedEntireDiary: false, windowCovered, oldestChange);
             }
@@ -399,7 +401,7 @@ public class MyFitnessPalConnectorService
     /// so an entry belonging to a day the walk has already passed can sit further back, behind the
     /// point where the lookahead gave up.
     /// </remarks>
-    /// <param name="Entries">The dated entries read.</param>
+    /// <param name="Entries">The dated entries read, each once.</param>
     /// <param name="Undated">The entries the source still has and gave no usable date for.</param>
     /// <param name="Ids">
     /// Every entry the source answered for. One it reports as deleted or with no usable date is not moved,
@@ -463,9 +465,7 @@ public class MyFitnessPalConnectorService
         DateTimeOffset to,
         CancellationToken cancellationToken)
     {
-        // Pages run newest change first, so the first of two copies of an entry is the current one.
-        var entries = read.Entries.DistinctBy(e => e.Id).ToList();
-        var outside = entries.Where(e => IsOutside(e, from, to)).Select(e => e.Id).ToHashSet(StringComparer.Ordinal);
+        var outside = read.Entries.Where(e => IsOutside(e, from, to)).Select(e => e.Id).ToHashSet(StringComparer.Ordinal);
         if (outside.Count == 0)
             return;
 
@@ -477,7 +477,7 @@ public class MyFitnessPalConnectorService
             return;
 
         var headroom = AsUtc(Clock.GetUtcNow().UtcDateTime.AddDays(1));
-        var planned = entries
+        var planned = read.Entries
             .Where(e => moved.Contains(e.Id) && IsOutside(e, DateTimeOffset.MinValue, headroom))
             .Select(e => e.Id)
             .ToHashSet(StringComparer.Ordinal);
@@ -495,10 +495,10 @@ public class MyFitnessPalConnectorService
             .Where(e => moved.Contains(e.Key))
             .ToDictionary(StringComparer.Ordinal);
         var mealNames = await ResolveMealNamesAsync(
-            entries, clock, DateTimeOffset.MinValue, headroom, rows, cancellationToken);
+            read.Entries, clock, DateTimeOffset.MinValue, headroom, rows, cancellationToken);
         var withoutCarbs = new List<string>();
         var imports = _mapper.Map(
-            entries.Where(e => rows.ContainsKey(e.Id)), clock, DateTimeOffset.MinValue, headroom, mealNames,
+            read.Entries.Where(e => rows.ContainsKey(e.Id)), clock, DateTimeOffset.MinValue, headroom, mealNames,
             rows.ToDictionary(e => e.Key, e => e.Value.MealName, StringComparer.Ordinal), withoutCarbs);
         CountWithoutCarbs(result, withoutCarbs);
         await PublishRecordTypeAsync(result, activeTypes, imports, config, cancellationToken, context: "moved to another day");

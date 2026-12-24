@@ -133,9 +133,9 @@ public class MyFitnessPalFoodEntryMapperTests
     }
 
     [Theory]
-    [InlineData("no multiplier")]
-    [InlineData("no unit")]
-    public void Map_WritesNoFoodRecord_WhenNoServingCanBeTiedToItsNutrients(string missing)
+    [InlineData("no multiplier", 0)]
+    [InlineData("no unit", 1)]
+    public void Map_WritesNoFoodRecord_WhenNoServingCanBeTiedToItsNutrients(string missing, int portions)
     {
         var logged = missing switch
         {
@@ -148,7 +148,7 @@ public class MyFitnessPalFoodEntryMapperTests
         import.Food.Should().BeNull();
         import.ExternalFoodId.Should().Be("food-1");
         import.Carbs.Should().Be(300);
-        import.Servings.Should().Be(1);
+        import.Servings.Should().Be(portions);
     }
 
     [Theory]

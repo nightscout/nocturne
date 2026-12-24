@@ -61,16 +61,21 @@ public class MyFitnessPalVendorAnswerTests
     /// <summary>The carbs do not need the field, and nothing says that MyFitnessPal never leaves one empty.</summary>
     [Theory]
     [InlineData("\"quantity\": 2.5", "\"quantity\": null", 0, null, false)]
-    [InlineData("\"amount\": 100", "\"amount\": null", 2.5, null, false)]
-    [InlineData("\"nutritionMultiplier\": 1", "\"nutritionMultiplier\": null", 2.5, "2.5 x 100 g", false)]
+    [InlineData("\"amount\": 100", "\"amount\": null", 2.5, null, true)]
+    [InlineData("\"nutritionMultiplier\": 1", "\"nutritionMultiplier\": null", 0, "2.5 x 100 g", false)]
+    [InlineData("\"nutritionMultiplier\": 1", "\"nutritionMultiplier\": 0", 0, "2.5 x 100 g", false)]
     [InlineData("\"isFraction\": false", "\"isFraction\": null", 2.5, "2.5 x 100 g", true)]
-    [InlineData("\"brand\": \"Example\"", "\"brand\": \"Example\", \"isVerified\": null", 2.5, "2.5 x 100 g", true)]
+    [InlineData("\"description\": \"Granola\"", "\"description\": \"Granola\", \"isVerified\": null", 2.5, "2.5 x 100 g", true)]
     public async Task A_null_field_costs_no_entry_its_carbs(
         string field, string withNull, double servings, string? description, bool hasFood)
     {
-        LoggedFood.Should().Contain(field);
-        var broken = LoggedFood.Replace(field, withNull);
-        var other = LoggedFood.Replace("entry-1", "entry-2");
+        // The food lists a serving of its own, which says nothing of how much of it was eaten.
+        var food = LoggedFood.Replace(
+            "\"brand\": \"Example\",",
+            """ "brand": "Example", "servingSizes": [{ "amount": 50, "unit": "ml", "nutritionMultiplier":  1 }],""");
+        food.Should().Contain(field);
+        var broken = food.Replace(field, withNull);
+        var other = food.Replace("entry-1", "entry-2");
 
         var imports = await SyncAsync($"{broken},{other}");
 

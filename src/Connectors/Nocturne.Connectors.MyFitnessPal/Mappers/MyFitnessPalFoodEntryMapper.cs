@@ -86,8 +86,7 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
 
     /// <summary>
     ///     The catalogue food of an entry, with its nutrients and the serving they are for, or null when
-    ///     the entry does not tell which serving that is, or how many of it were eaten: the carbs of the entry
-    ///     then cannot show whether the serving is the right one.
+    ///     the entry does not tell which serving that is, or how many of it were eaten.
     /// </summary>
     /// <remarks>
     ///     A food has one nutrient set and several serving sizes, and a serving size's
@@ -101,7 +100,7 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
         if (entry.Food is not { NutrientSet: { Carbs: { } carbs } nutrients } food)
             return null;
 
-        if (entry.Quantity is null
+        if (ServingsWithMultiplierOne(entry) is null
             || BaseServing(entry.ServingSize, food.ServingSizes) is not { } serving
             || ContradictsMultiplier(entry))
         {
@@ -158,15 +157,19 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
 
     /// <summary>
     ///     How many times the entry holds the food's nutrient set. The entry can be linked to a food stored
-    ///     earlier although <see cref="MapFood"/> gives none, so this follows the same decision.
+    ///     earlier although <see cref="MapFood"/> gives none, so this follows the same decision. Null when the
+    ///     entry does not tell.
     /// </summary>
     private static decimal? PortionsEaten(MfpFoodDiaryEntryNode entry) =>
         ContradictsMultiplier(entry) ? entry.Quantity : ServingsWithMultiplierOne(entry);
 
     private static decimal? ServingsWithMultiplierOne(MfpFoodDiaryEntryNode entry) =>
-        entry.ServingSize is { NutritionMultiplier: > 0 } serving
-            ? entry.Quantity * serving.NutritionMultiplier
-            : entry.Quantity;
+        entry.ServingSize switch
+        {
+            null => entry.Quantity,
+            { NutritionMultiplier: > 0 and var multiplier } => entry.Quantity * multiplier,
+            _ => null,
+        };
 
     /// <summary>
     ///     The graph reports energy in kilocalories whatever unit the account displays.

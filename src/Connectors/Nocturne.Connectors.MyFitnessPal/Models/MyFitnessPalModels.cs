@@ -95,11 +95,11 @@ public class MfpSyncEdgeInfo
 public class MfpPageInfo
 {
     /// <summary>
-    /// Not nullable on purpose: a page that does not say whether another precedes it must fail to read, since
-    /// the last page is the proof that an entry is gone.
+    /// Null when the answer does not say. Only false is the end of the diary, which is the proof that an entry
+    /// is gone.
     /// </summary>
     [JsonPropertyName("hasPreviousPage")]
-    public bool HasPreviousPage { get; set; }
+    public bool? HasPreviousPage { get; set; }
 
     [JsonPropertyName("startCursor")]
     public string? StartCursor { get; set; }

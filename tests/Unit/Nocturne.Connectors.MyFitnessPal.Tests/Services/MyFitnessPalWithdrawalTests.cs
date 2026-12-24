@@ -225,6 +225,25 @@ public class MyFitnessPalWithdrawalTests
         MyFitnessPalDiary.PagesRead(source).Should().Be(1);
     }
 
+    [Theory]
+    [InlineData("""{"hasPreviousPage":null}""")]
+    [InlineData("{}")]
+    [InlineData("null")]
+    public async Task A_page_that_does_not_say_that_the_diary_ends_is_no_proof_that_an_entry_is_gone(string pageInfo)
+    {
+        _pending.Add("not-read");
+        const string edge = """{"node":{"id":"kept","date":"2026-07-18","consumedAt":"12:00:00","consumedNutrientSet":{"totalCarbohydrates":30}}}""";
+        var source = MyFitnessPalDiary.Answering(
+            """{"data":{"batchSync":{"foodDiaryEntries":{"edges":[EDGE],"pageInfo":INFO}}}}"""
+                .Replace("EDGE", edge).Replace("INFO", pageInfo));
+
+        var result = await SyncAsync(source);
+
+        result.ItemsSynced[SyncDataType.Food].Should().Be(1);
+        _withdrawn.Should().BeEmpty();
+        FullReadRecorded.Should().BeFalse();
+    }
+
     /// <summary>With no reported time the hour is a guess, which alone does not say that the entry moved.</summary>
     [Fact]
     public async Task An_entry_with_no_time_on_the_last_day_of_the_window_is_kept()
