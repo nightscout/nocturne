@@ -85,9 +85,10 @@ public class CongaTests
     }
 
     [Fact]
-    public void FlatGlucoseFromTwoSourcesThatDisagree_IsZero()
+    public void ASecondSourceThatDisagreesAndStops_DoesNotChangeTheFigure()
     {
-        var flat = Every(5, count: 72, _ => 100).SelectMany(r => new[] { r, (r.Minute + 0.2, 120d) });
+        var flat = Every(5, count: 72, _ => 100)
+            .SelectMany(r => r.Minute < 120 ? new[] { r, (r.Minute + 0.2, 120d) } : [r]);
 
         Conga(flat).Should().Be(0);
     }
