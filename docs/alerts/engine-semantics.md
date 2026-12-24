@@ -753,7 +753,7 @@ state that is not ok by `sensor_state`. Then:
 A windowed leaf reports no met point (above, met by). Its truth holds since `LatestTimestamp`, as
 `threshold`'s does (`sustained`, below).
 
-**Scope class of a windowed leaf.** The scope class of a rule (`low`, `high`, `composite` or
+**Scope class.** The scope class of a rule (`low`, `high`, `composite` or
 `undirected`, which a scoped Do Not Disturb of lows or highs reads) takes a side from each leaf that
 points one way, and `threshold`'s `<` `<=` and `>` `>=` are the model. A `glucose_extreme` is a low
 for `of: min` with `<` or `<=`, and a high for `of: max` with `>` or `>=`. Every other pairing, such
@@ -771,6 +771,11 @@ the `glucose_change` has none.
 
 An `eventual_glucose` has no side, whatever its limit. A leaf with a side under a `not`
 makes the rule `undirected`, as for every other kind.
+
+An `undirected` rule can still alert on a low: "below 70, or down more than 30 in 15 minutes". The
+engine says so beside the class (`alerts_on_low`: a leaf with a low side, not under a `not`), and the
+backend reads that, not the class, where it warns that no alert is on for lows and where it guards
+the delivery of a low alert through Nocturne Relay.
 
 **Clear margin.** `threshold`, `rate_of_change`, `predicted`, `iob`, `cob`, `reservoir`,
 `pump_battery`, `uploader_battery`, `transmitter_battery`, `temp_basal`, `sensitivity_ratio`,

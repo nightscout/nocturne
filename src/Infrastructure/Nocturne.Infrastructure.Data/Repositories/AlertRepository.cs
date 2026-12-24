@@ -888,7 +888,10 @@ public class AlertRepository : IAlertRepository
                 d.Status == "pending",
                 d.FallbackReason,
                 d.AlertInstance!.AlertExcursion!.AlertRule!.Severity,
-                d.AlertInstance!.AlertExcursion!.AlertRule!.ScopeClass))
+                new RuleScope(
+                    d.AlertInstance!.AlertExcursion!.AlertRule!.ScopeClass,
+                    d.AlertInstance!.AlertExcursion!.AlertRule!.ConditionType,
+                    d.AlertInstance!.AlertExcursion!.AlertRule!.ConditionParams)))
             .ToListAsync(ct);
     }
 

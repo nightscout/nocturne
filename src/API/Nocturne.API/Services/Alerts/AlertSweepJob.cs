@@ -877,6 +877,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
             return;
 
         var deliveries = sweep.Services.GetRequiredService<IAlertDeliveryService>();
+        var watch = sweep.Services.GetRequiredService<RelayDeliveryWatch>();
         var reportBound = sweep.Now - ChatBotProvider.ReportBound;
         foreach (var send in owing)
         {
@@ -889,7 +890,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
             else if (send.CreatedAt <= reportBound)
                 await RelayDeliveryWatch.FallBackFromSilentAsync(
                     sweep.Services, send.DeliveryId, RelayFallbackReasons.Wire(RelayFallbackReason.NoReport), ct);
-            else if (RelayDeliveryWatch.IsWatched(send.Severity, send.ScopeClass))
+            else if (watch.IsWatched(send.Severity, send.Rule))
                 await RelayDeliveryWatch.FallBackFromSilentAsync(sweep.Services, send.DeliveryId, RelayDeliveryWatch.NoStatus, ct);
         }
 

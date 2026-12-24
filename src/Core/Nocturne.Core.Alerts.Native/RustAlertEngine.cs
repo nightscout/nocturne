@@ -329,11 +329,24 @@ public static partial class RustAlertEngine
     /// </exception>
     public static string Classify(RustClassifyRequest request)
     {
-        ArgumentNullException.ThrowIfNull(request);
-
-        var response = ParseResponse<RustClassifyResponse>(AlertsInterop.Classify(Serialize(request)), "classify");
+        var response = ClassifyRule(request);
         Require(response.ScopeClass is not null, "classify", "scope_class");
         return response.ScopeClass;
+    }
+
+    /// <summary>Whether a rule has a condition on low glucose, whatever its scope class. An unclassifiable rule has none.</summary>
+    /// <exception cref="RustAlertEngineException">As for <see cref="Classify"/>.</exception>
+    public static bool AlertsOnLow(RustClassifyRequest request)
+    {
+        var response = ClassifyRule(request);
+        Require(response.AlertsOnLow is not null, "classify", "alerts_on_low");
+        return response.AlertsOnLow.Value;
+    }
+
+    private static RustClassifyResponse ClassifyRule(RustClassifyRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return ParseResponse<RustClassifyResponse>(AlertsInterop.Classify(Serialize(request)), "classify");
     }
 
     /// <summary>

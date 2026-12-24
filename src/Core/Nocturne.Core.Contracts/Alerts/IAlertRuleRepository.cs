@@ -102,10 +102,10 @@ public interface IAlertRuleRepository
     Task<IReadOnlySet<string>> GetInAppDestinationsAsync(CancellationToken ct);
 
     /// <summary>
-    /// The scope class of the rule an alert instance was raised for, null when the instance, its
-    /// excursion or its rule is gone or the rule was never classified.
+    /// The scope of the rule an alert instance was raised for, null when the instance, its
+    /// excursion or its rule is gone.
     /// </summary>
-    Task<RuleScopeClass?> GetScopeClassOfInstanceAsync(Guid alertInstanceId, CancellationToken ct);
+    Task<RuleScope?> GetScopeOfInstanceAsync(Guid alertInstanceId, CancellationToken ct);
 
     /// <summary>
     /// Sets <paramref name="scopeClass"/> on each of <paramref name="rules"/> of <paramref name="tenantId"/>

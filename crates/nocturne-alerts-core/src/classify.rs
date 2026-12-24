@@ -55,13 +55,25 @@ impl ScopeClass {
 /// scoped mute never silences a rule it cannot classify.
 #[must_use]
 pub fn classify(condition_type: &str, condition_params: &Value) -> ScopeClass {
+    sides(condition_type, condition_params).resolve()
+}
+
+/// Whether the rule has a condition on low glucose. An `undirected` rule can
+/// have one beside what makes it undirected: "below 70, or a fast fall" alerts
+/// on a low although no mute of lows silences it.
+#[must_use]
+pub fn alerts_on_low(condition_type: &str, condition_params: &Value) -> bool {
+    sides(condition_type, condition_params).low
+}
+
+fn sides(condition_type: &str, condition_params: &Value) -> Acc {
     let mut acc = Acc::default();
     if let Some(kind) = ConditionKind::from_wire(condition_type)
         && let Ok(payload) = parse_payload(kind, condition_params)
     {
         walk(&Node::from(payload), false, false, &mut acc);
     }
-    acc.resolve()
+    acc
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -335,6 +347,30 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_rule_alerts_on_low_by_its_low_conditions_whatever_its_class() {
+        let or = |conditions: Vec<Value>| composite("or", conditions);
+        for (condition_type, mut params, expected) in [
+            ("threshold", threshold("<")["threshold"].clone(), true),
+            ("threshold", threshold(">")["threshold"].clone(), false),
+            ("composite", or(vec![threshold("<"), threshold(">")]), true),
+            ("composite", or(vec![threshold("<"), change("<")]), true),
+            ("composite", or(vec![threshold("<"), rate("<")]), true),
+            ("composite", or(vec![threshold(">"), rate("<")]), false),
+            ("rate_of_change", rate("<")["rate_of_change"].clone(), false),
+            (
+                "glucose_change",
+                change("<")["glucose_change"].clone(),
+                false,
+            ),
+            ("not", json!({ "child": threshold("<") }), false),
+            ("teleport", json!({}), false),
+        ] {
+            params["schema_version"] = json!(2);
+            assert_eq!(alerts_on_low(condition_type, &params), expected, "{params}");
         }
     }
 

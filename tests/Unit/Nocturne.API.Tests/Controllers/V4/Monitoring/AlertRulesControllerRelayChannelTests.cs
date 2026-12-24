@@ -33,12 +33,14 @@ public class AlertRulesControllerRelayChannelTests
     private static readonly Guid Tenant = Guid.Parse("dddddddd-dddd-dddd-dddd-dddddddddddd");
     private const string ChannelSnowflake = "1234567890123456789";
 
-    private static AlertRulesController Create(RuleScopeClass scope, NocturneDbContext? db = null, TestRelayGate? relay = null)
+    private static AlertRulesController Create(
+        RuleScopeClass scope, NocturneDbContext? db = null, TestRelayGate? relay = null, bool hasLowCondition = false)
     {
         var ctx = db ?? new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options) { TenantId = Tenant };
         var classifier = new Mock<IRuleScopeClassifier>();
         classifier.Setup(c => c.Classify(It.IsAny<AlertConditionType>(), It.IsAny<string>())).Returns(scope);
+        classifier.Setup(c => c.HasLowCondition(It.IsAny<AlertConditionType>(), It.IsAny<string>())).Returns(hasLowCondition);
 
         var controller = new AlertRulesController(
             relay ?? TestRelayGate.Carrying(ChannelType.DiscordChannel),
@@ -186,14 +188,14 @@ public class AlertRulesControllerRelayChannelTests
     /// the number is the level the channel starts at.
     /// </summary>
     [Theory]
-    [InlineData(RuleScopeClass.High, "discord 0", false)]
-    [InlineData(RuleScopeClass.Low, "discord 0, webhook 0", false)]
-    [InlineData(RuleScopeClass.Low, "discord 0, stopped 0", true)]
-    [InlineData(RuleScopeClass.Low, "discord 0, webhook 1", true)]
-    [InlineData(RuleScopeClass.Low, "webhook 0, discord 1", false)]
-    [InlineData(RuleScopeClass.Low, "stopped 0", false)]
+    [InlineData(false, "discord 0", false)]
+    [InlineData(true, "discord 0, webhook 0", false)]
+    [InlineData(true, "discord 0, stopped 0", true)]
+    [InlineData(true, "discord 0, webhook 1", true)]
+    [InlineData(true, "webhook 0, discord 1", false)]
+    [InlineData(true, "stopped 0", false)]
     public async Task An_urgent_low_rule_is_left_on_the_relay_when_nothing_else_delivers_at_its_first_level(
-        RuleScopeClass scope, string channels, bool expected)
+        bool alertsOnLow, string channels, bool expected)
     {
         var now = new DateTime(2026, 12, 14, 9, 0, 0, DateTimeKind.Utc);
         var stored = channels.Split(", ").Select(c => c.Split(' ')).Select(c => new AlertRuleChannelSnapshot(
@@ -208,7 +210,7 @@ public class AlertRulesControllerRelayChannelTests
             stored, Tenant, now, new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), contexts,
             TestRelayGate.Carrying(ChannelType.DiscordChannel), CancellationToken.None);
 
-        RelayChannelRequirements.LeftOnRelay(AlertRuleSeverity.Critical, scope, stored, states).Should().Be(expected);
+        RelayChannelRequirements.LeftOnRelay(AlertRuleSeverity.Critical, alertsOnLow, stored, states).Should().Be(expected);
     }
 
     [Theory]
@@ -228,5 +230,16 @@ public class AlertRulesControllerRelayChannelTests
 
         result.Result.Should().BeOfType<OkObjectResult>().Subject.Value
             .Should().BeOfType<RelayChannelRequirementResponse>().Which.Requirement.Should().Be(expected);
+    }
+
+    /// <summary>"Below 70, or a fast fall" is undirected so that a mute of lows leaves it on; it is an urgent low all the same.</summary>
+    [Fact]
+    public void An_undirected_rule_with_a_low_condition_needs_what_a_low_rule_needs()
+    {
+        var result = Create(RuleScopeClass.Undirected, hasLowCondition: true).ClassifyRelayChannelRequirement(
+            new RelayChannelRequirementRequest { ConditionType = AlertConditionType.Composite, Severity = AlertRuleSeverity.Critical });
+
+        result.Result.Should().BeOfType<OkObjectResult>().Subject.Value
+            .Should().BeOfType<RelayChannelRequirementResponse>().Which.Requirement.Should().Be(RelayChannelRequirement.NonRelayFirst);
     }
 }

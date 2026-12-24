@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.Core.Alerts.Native;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 
 namespace Nocturne.API.Services.Alerts;
@@ -21,6 +22,29 @@ public interface IRuleScopeClassifier
     /// scoped <c>lows</c>/<c>highs</c> mute wrongly silence a rule.
     /// </summary>
     RuleScopeClass Classify(AlertConditionType conditionType, string conditionParamsJson);
+
+    /// <summary>
+    /// Whether a rule has a condition on low glucose, whatever its class. Never throws: false when the
+    /// engine cannot tell.
+    /// </summary>
+    bool HasLowCondition(AlertConditionType conditionType, string conditionParamsJson);
+}
+
+public static class RuleScopeClassifierExtensions
+{
+    /// <summary>
+    /// Whether a rule of the stored class <paramref name="scope"/> alerts for low glucose, which its warnings
+    /// and its delivery through Nocturne Relay depend on. An <see cref="RuleScopeClass.Undirected"/> rule can:
+    /// "below 70, or a fast fall" has that class so that a mute of lows leaves it on.
+    /// </summary>
+    public static bool AlertsOnLow(
+        this IRuleScopeClassifier classifier, RuleScopeClass scope, AlertConditionType conditionType, string conditionParamsJson) =>
+        scope is RuleScopeClass.Low or RuleScopeClass.Composite
+        || (scope == RuleScopeClass.Undirected && classifier.HasLowCondition(conditionType, conditionParamsJson));
+
+    /// <inheritdoc cref="AlertsOnLow(IRuleScopeClassifier, RuleScopeClass, AlertConditionType, string)"/>
+    public static bool AlertsOnLow(this IRuleScopeClassifier classifier, AlertRuleSnapshot rule) =>
+        classifier.AlertsOnLow(rule.ScopeClass, rule.ConditionType, rule.ConditionParams);
 }
 
 /// <inheritdoc />
@@ -40,13 +64,7 @@ public sealed class RuleScopeClassifier : IRuleScopeClassifier
     {
         try
         {
-            var request = new RustClassifyRequest
-            {
-                ConditionType = AlertConditionTypeNames.ToWireString(conditionType),
-                ConditionParams = ParseParams(conditionParamsJson),
-            };
-
-            var wire = RustAlertEngine.Classify(request);
+            var wire = RustAlertEngine.Classify(Request(conditionType, conditionParamsJson));
             var scopeClass = RuleScopeClassNames.FromWireString(wire);
             if (scopeClass is null)
                 return Fallback(conditionType, $"engine returned unknown scope_class '{wire}'");
@@ -58,6 +76,26 @@ public sealed class RuleScopeClassifier : IRuleScopeClassifier
             return Fallback(conditionType, ex.Message, ex);
         }
     }
+
+    /// <inheritdoc />
+    public bool HasLowCondition(AlertConditionType conditionType, string conditionParamsJson)
+    {
+        try
+        {
+            return RustAlertEngine.AlertsOnLow(Request(conditionType, conditionParamsJson));
+        }
+        catch (Exception ex) when (ex is RustAlertEngineException or JsonException)
+        {
+            _logger.LogWarning(ex, "Could not tell whether a {ConditionType} rule has a condition on low glucose", conditionType);
+            return false;
+        }
+    }
+
+    private static RustClassifyRequest Request(AlertConditionType conditionType, string conditionParamsJson) => new()
+    {
+        ConditionType = AlertConditionTypeNames.ToWireString(conditionType),
+        ConditionParams = ParseParams(conditionParamsJson),
+    };
 
     /// <summary>
     /// Parses the stored params into a <see cref="JsonElement"/>. Empty/blank params map

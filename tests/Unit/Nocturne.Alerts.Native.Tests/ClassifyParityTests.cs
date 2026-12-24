@@ -21,8 +21,8 @@ public class ClassifyParityTests
         // condition_type, condition_params (payload-only), expected scope_class
         { "threshold", """{ "schema_version": 2, "operator": "<", "value": 70 }""", "low" },
         { "threshold", """{ "schema_version": 2, "operator": ">", "value": 250 }""", "high" },
-        { "rate_of_change", """{ "schema_version": 2, "operator": "<=", "value": -2 }""", "low" },
-        { "rate_of_change", """{ "schema_version": 2, "operator": ">=", "value": 2 }""", "high" },
+        { "rate_of_change", """{ "schema_version": 2, "operator": "<=", "value": -2 }""", "undirected" },
+        { "rate_of_change", """{ "schema_version": 2, "operator": ">=", "value": 2 }""", "undirected" },
         { "predicted", """{ "schema_version": 2, "operator": "<", "value": 70, "within_minutes": 15 }""", "low" },
         { "predicted", """{ "schema_version": 2, "operator": ">=", "value": 250, "within_minutes": 15 }""", "high" },
         { "predicted", """{ "schema_version": 2, "operator": "==", "value": 100, "within_minutes": 15 }""", "undirected" },
@@ -86,6 +86,24 @@ public class ClassifyParityTests
             expectedScopeClass,
             "the C# FFI classify path must agree with the crate's classify for {0}",
             conditionType);
+    }
+
+    /// <summary>The class keeps a mute of lows off the rule; the rule still alerts on a low.</summary>
+    [NativeTheory]
+    [InlineData("<", true)]
+    [InlineData(">", false)]
+    public void Csharp_ffi_tells_a_low_condition_apart_from_the_class(string level, bool alertsOnLow)
+    {
+        using var doc = JsonDocument.Parse($$"""
+            { "schema_version": 2, "operator": "or", "conditions": [
+                { "type": "threshold", "threshold": { "operator": "{{level}}", "value": 70 } },
+                { "type": "glucose_change", "glucose_change": { "operator": "<=", "value": -30, "window_minutes": 15 } }
+            ] }
+            """);
+        var request = new RustClassifyRequest { ConditionType = "composite", ConditionParams = doc.RootElement.Clone() };
+
+        RustAlertEngine.Classify(request).Should().Be("undirected");
+        RustAlertEngine.AlertsOnLow(request).Should().Be(alertsOnLow);
     }
 
     /// <summary>An absent <c>condition_params</c> is the payload-less default: undirected.</summary>

@@ -46,6 +46,7 @@ internal static class SweepServices
         services.TryAddSingleton(Mock.Of<INocturneDbContextFactory>());
         services.TryAddSingleton<IRelayChannelGate>(TestRelayGate.Off);
         services.TryAddSingleton(Mock.Of<IRelayFallbackChannels>());
+        services.TryAddSingleton(Mock.Of<IRuleScopeClassifier>());
         services.TryAddSingleton<RelayDeliveryWatch>();
         services.TryAddSingleton<AlertRuleEvaluationGate>();
         services.TryAddSingleton(sp => new AlertRuleDecisions(sp.GetService<TimeProvider>() ?? TimeProvider.System));

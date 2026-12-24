@@ -584,7 +584,7 @@ public class AlertDeliveryServiceRelayFallbackTests
             .AddSingleton<Nocturne.API.Services.Relay.IRelayChannelGate>(_relay)
             .BuildServiceProvider();
         var watch = new RelayDeliveryWatch(
-            scopes.GetRequiredService<IServiceScopeFactory>(), clock, NullLogger<RelayDeliveryWatch>.Instance);
+            scopes.GetRequiredService<IServiceScopeFactory>(), clock, Mock.Of<IRuleScopeClassifier>(), NullLogger<RelayDeliveryWatch>.Instance);
         var (instance, excursion) = await SeedAsync();
         var service = DeliveryServices.Build(
             _factory.AsNocturneFactory(),

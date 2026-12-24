@@ -42,7 +42,7 @@ public class RelayDeliveryWatchTests
             .AddSingleton<IRelayChannelGate>(_relay)
             .BuildServiceProvider();
         return new RelayDeliveryWatch(
-            services.GetRequiredService<IServiceScopeFactory>(), _time, NullLogger<RelayDeliveryWatch>.Instance);
+            services.GetRequiredService<IServiceScopeFactory>(), _time, new RuleScopeClassifier(NullLogger<RuleScopeClassifier>.Instance), NullLogger<RelayDeliveryWatch>.Instance);
     }
 
     [Theory]
@@ -53,7 +53,27 @@ public class RelayDeliveryWatchTests
     [InlineData(AlertRuleSeverity.Info, RuleScopeClass.Undirected, false)]
     public void Urgent_and_low_alerts_are_watched(AlertRuleSeverity severity, RuleScopeClass scope, bool watched)
     {
-        RelayDeliveryWatch.IsWatched(severity, scope).Should().Be(watched);
+        Watch().IsWatched(severity, new RuleScope(scope, AlertConditionType.Threshold, "{}")).Should().Be(watched);
+    }
+
+    [Fact]
+    public void An_undirected_alert_with_a_low_condition_is_watched()
+    {
+        const string LowOrFastFall = """
+            {"schema_version":2,"operator":"or","conditions":[
+             {"type":"threshold","threshold":{"operator":"<","value":70}},
+             {"type":"rate_of_change","rate_of_change":{"operator":"<=","value":-3}}]}
+            """;
+
+        Watch().IsWatched(AlertRuleSeverity.Warning, new RuleScope(RuleScopeClass.Undirected, AlertConditionType.Composite, LowOrFastFall))
+            .Should().BeTrue();
+    }
+
+    [Fact]
+    public void An_alert_whose_rule_is_gone_is_watched_only_when_urgent()
+    {
+        Watch().IsWatched(AlertRuleSeverity.Critical, null).Should().BeTrue();
+        Watch().IsWatched(AlertRuleSeverity.Warning, null).Should().BeFalse();
     }
 
     [Fact]

@@ -265,7 +265,7 @@ public class AlertRulesController : ControllerBase
         {
             Requirement = RelayChannelRequirements.Of(
                 request.Severity ?? AlertRuleSeverity.Warning,
-                _scopeClassifier.Classify(request.ConditionType, RequestTrees.From(request.ConditionParams, null, null).ConditionParams)),
+                AlertsOnLow(request.ConditionType, RequestTrees.From(request.ConditionParams, null, null).ConditionParams)),
         });
 
     /// <summary>
@@ -304,7 +304,7 @@ public class AlertRulesController : ControllerBase
         var scopeClass = _scopeClassifier.Classify(request.ConditionType, trees.ConditionParams);
         if (await RejectRelayOnlyUrgentLowAsync(
                 request.Severity ?? AlertRuleSeverity.Warning,
-                scopeClass,
+                _scopeClassifier.AlertsOnLow(scopeClass, request.ConditionType, trees.ConditionParams),
                 request.Channels?.Select(c => (c.ChannelType, c.FromLevel)) ?? [],
                 ct) is { } relayOnly)
             return relayOnly;
@@ -398,7 +398,7 @@ public class AlertRulesController : ControllerBase
         var scopeClass = _scopeClassifier.Classify(request.ConditionType, trees.ConditionParams);
         if (await RejectRelayOnlyUrgentLowAsync(
                 request.Severity ?? AlertRuleSeverity.Warning,
-                scopeClass,
+                _scopeClassifier.AlertsOnLow(scopeClass, request.ConditionType, trees.ConditionParams),
                 request.Channels?.Select(c => (c.ChannelType, c.FromLevel)) ?? rule.Channels.Select(c => (c.ChannelType, c.FromLevel)),
                 ct) is { } relayOnly)
             return relayOnly;
@@ -697,7 +697,7 @@ public class AlertRulesController : ControllerBase
 
         if (enabled
             && await RejectRelayOnlyUrgentLowAsync(
-                rule.Rule.Severity, rule.Rule.ScopeClass, rule.Channels.Select(c => (c.ChannelType, c.FromLevel)), ct) is { } relayOnly)
+                rule.Rule.Severity, _scopeClassifier.AlertsOnLow(rule.Rule), rule.Channels.Select(c => (c.ChannelType, c.FromLevel)), ct) is { } relayOnly)
             return relayOnly;
 
         await using var unit = await DbUnitOfWork.OpenAsync(_contextFactory, ct);
@@ -801,7 +801,7 @@ public class AlertRulesController : ControllerBase
         var issues = allRules.ToDictionary(r => r.Rule.Id, r => StoredIssues(r.Rule, ruleIds));
         var states = await AlertChannelStates.LoadAsync(
             allRules.Concat(rules).SelectMany(r => r.Channels), tenantId, now, _members, _contextFactory, _relay, ct);
-        var covering = LowCoverage.CoveringRuleIds(allRules.Select(r => (r, issues[r.Rule.Id])), states);
+        var covering = LowCoverage.CoveringRuleIds(allRules.Select(r => (r, issues[r.Rule.Id])), states, _scopeClassifier);
         var holds = (await _alerts.GetHeldRuleStatesAsync(ct)).ToDictionary(h => h.AlertRuleId, AlertHold.Of);
         var relation = allRules.ToDictionary(r => r.Rule.Id, r => r.Rule.Supersedes ?? []);
         var mayEdit = HttpContext?.HasScope(Scope.AlertsReadWrite) == true;
@@ -814,7 +814,7 @@ public class AlertRulesController : ControllerBase
         foreach (var response in responses.Where(r => r.IsEnabled))
             response.Hold = holds.GetValueOrDefault(response.Id);
         foreach (var (rule, response) in rules.Zip(responses).Where(p => p.Second.IsEnabled))
-            response.LeftOnRelay = RelayChannelRequirements.LeftOnRelay(rule.Rule.Severity, rule.Rule.ScopeClass, rule.Channels, states);
+            response.LeftOnRelay = RelayChannelRequirements.LeftOnRelay(rule.Rule.Severity, _scopeClassifier.AlertsOnLow(rule.Rule), rule.Channels, states);
 
         var judged = rules.SelectMany(r => r.Channels)
             .Join(responses.SelectMany(r => r.Channels), c => c.Id, r => r.Id, (channel, response) =>
@@ -964,17 +964,20 @@ public class AlertRulesController : ControllerBase
             : null;
     }
 
+    private bool AlertsOnLow(AlertConditionType conditionType, string conditionParams) =>
+        _scopeClassifier.AlertsOnLow(_scopeClassifier.Classify(conditionType, conditionParams), conditionType, conditionParams);
+
     /// <summary>
     /// Refuses an urgent low rule whose channels at its lowest level all send through Nocturne Relay
     /// (<see cref="RelayChannelRequirements"/>).
     /// </summary>
     private async Task<ObjectResult?> RejectRelayOnlyUrgentLowAsync(
         AlertRuleSeverity severity,
-        RuleScopeClass scopeClass,
+        bool alertsOnLow,
         IEnumerable<(ChannelType Type, int FromLevel)> channels,
         CancellationToken ct)
     {
-        var requirement = RelayChannelRequirements.Of(severity, scopeClass);
+        var requirement = RelayChannelRequirements.Of(severity, alertsOnLow);
         if (requirement == RelayChannelRequirement.None)
             return null;
         var health = await _relay.HealthAsync(ct);
@@ -1164,8 +1167,8 @@ public class AlertRuleResponse
     /// evaluated: with one in its body the rule is skipped, in its auto-resolve tree it never
     /// resolves, and in its smart-snooze conditions the snooze clears.</summary>
     public List<RustValidationIssue> ConditionIssues { get; set; } = [];
-    /// <summary>True when this rule alerts for low glucose: it is on, evaluates, is a low or
-    /// composite rule (<see cref="ScopeClass"/>), and has a channel that delivers (<see cref="LowCoverage"/>).</summary>
+    /// <summary>True when this rule alerts for low glucose: it is on, evaluates, has a
+    /// condition on low glucose, and has a channel that delivers (<see cref="LowCoverage"/>).</summary>
     public bool CoversLow { get; set; }
 
     /// <summary>

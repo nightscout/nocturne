@@ -18,7 +18,8 @@ namespace Nocturne.API.Services.Alerts;
 /// process that stopped before its timer ran. <see cref="IAlertDeliveryService.FallBackAsync"/>
 /// sends once per alert, so the two never send twice.
 /// </remarks>
-public sealed class RelayDeliveryWatch(IServiceScopeFactory scopes, TimeProvider time, ILogger<RelayDeliveryWatch> logger)
+public sealed class RelayDeliveryWatch(
+    IServiceScopeFactory scopes, TimeProvider time, IRuleScopeClassifier classifier, ILogger<RelayDeliveryWatch> logger)
 {
     /// <summary>How long a send through the relay may go without a status before its alert falls back.</summary>
     public static readonly TimeSpan Bound = TimeSpan.FromSeconds(60);
@@ -27,9 +28,10 @@ public sealed class RelayDeliveryWatch(IServiceScopeFactory scopes, TimeProvider
 
     internal static string NoStatus => RelayFallbackReasons.Wire(RelayFallbackReason.NoStatus);
 
-    /// <summary>Whether a send of a rule with <paramref name="severity"/> and <paramref name="scope"/> is watched: urgent, or low.</summary>
-    public static bool IsWatched(AlertRuleSeverity severity, RuleScopeClass? scope) =>
-        severity == AlertRuleSeverity.Critical || scope is RuleScopeClass.Low or RuleScopeClass.Composite;
+    /// <summary>Whether a send of <paramref name="rule"/> at <paramref name="severity"/> is watched: urgent, or low.</summary>
+    public bool IsWatched(AlertRuleSeverity severity, RuleScope? rule) =>
+        severity == AlertRuleSeverity.Critical
+        || (rule is not null && classifier.AlertsOnLow(rule.ScopeClass, rule.ConditionType, rule.ConditionParams));
 
     /// <summary>Checks the delivery <see cref="Bound"/> after <paramref name="sentAt"/>.</summary>
     public void Watch(TenantContext tenant, Guid deliveryId, DateTime sentAt)

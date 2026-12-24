@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Services.Alerts;
@@ -94,7 +95,7 @@ public class AlertRulesControllerLowCoverageTests
             SettableTenantAccessor.Resolved(db.TenantId),
             Mock.Of<IAlertReferenceService>(),
             Mock.Of<IAlertDeliveryService>(),
-            Mock.Of<IRuleScopeClassifier>(),
+            new RuleScopeClassifier(NullLogger<RuleScopeClassifier>.Instance),
             validator.Object,
             Mock.Of<ISecretEncryptionService>(),
             Rearms.Unannounced(),
@@ -121,6 +122,23 @@ public class AlertRulesControllerLowCoverageTests
 
         rules.Single(r => r.Id == low.Id).Should().Match<AlertRuleResponse>(r => r.CoversLow && r.IsLastLowCover);
         rules.Where(r => r.Id != low.Id).Should().OnlyContain(r => !r.CoversLow && !r.IsLastLowCover);
+    }
+
+    [Theory]
+    [InlineData("""{"type":"threshold","threshold":{"operator":"<","value":70}}""", true)]
+    [InlineData("""{"type":"threshold","threshold":{"operator":">","value":250}}""", false)]
+    public async Task An_undirected_rule_covers_lows_by_its_low_condition(string level, bool covers)
+    {
+        var rule = Rule("Level or fast fall", RuleScopeClass.Undirected);
+        rule.ConditionType = AlertConditionType.Composite;
+        rule.ConditionParams = $$"""
+            {"schema_version":2,"operator":"or","conditions":[{{level}},
+             {"type":"glucose_change","glucose_change":{"operator":"<=","value":-30,"window_minutes":15}}]}
+            """;
+
+        var rules = await List(Create(rule));
+
+        rules.Should().ContainSingle().Which.CoversLow.Should().Be(covers);
     }
 
     [Fact]

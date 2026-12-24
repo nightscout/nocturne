@@ -66,7 +66,7 @@ public class AlertSweepJobRelayBackstopTests
     private static RelaySendOwingFallback Send(
         TimeSpan age, bool pending = true, string? reason = null,
         AlertRuleSeverity severity = AlertRuleSeverity.Critical, RuleScopeClass scope = RuleScopeClass.Low) =>
-        new(Guid.NewGuid(), Now - age, pending, reason, severity, scope);
+        new(Guid.NewGuid(), Now - age, pending, reason, severity, new RuleScope(scope, AlertConditionType.Threshold, "{}"));
 
     [Fact]
     public async Task A_watched_send_with_no_status_past_the_bound_falls_back_and_counts_against_the_relay()

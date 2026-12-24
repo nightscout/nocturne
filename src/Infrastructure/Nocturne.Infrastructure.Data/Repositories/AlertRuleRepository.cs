@@ -416,7 +416,7 @@ public class AlertRuleRepository : IAlertRuleRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<RuleScopeClass?> GetScopeClassOfInstanceAsync(Guid alertInstanceId, CancellationToken ct)
+    public virtual async Task<RuleScope?> GetScopeOfInstanceAsync(Guid alertInstanceId, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
@@ -425,7 +425,7 @@ public class AlertRuleRepository : IAlertRuleRepository
                       join e in db.AlertExcursions on i.AlertExcursionId equals e.Id
                       join r in db.AlertRules on e.AlertRuleId equals r.Id
                       where i.Id == alertInstanceId
-                      select (RuleScopeClass?)r.ScopeClass).FirstOrDefaultAsync(ct);
+                      select new RuleScope(r.ScopeClass, r.ConditionType, r.ConditionParams)).FirstOrDefaultAsync(ct);
     }
 
     /// <inheritdoc/>
