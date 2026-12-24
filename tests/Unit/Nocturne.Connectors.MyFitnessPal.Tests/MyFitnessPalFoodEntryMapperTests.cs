@@ -304,7 +304,10 @@ public class MyFitnessPalFoodEntryMapperTests
     [Theory]
     [InlineData("09:13:00")]
     [InlineData("09:13:00.000")]
+    [InlineData("09:13:00.0000000")]
     [InlineData("09:13")]
+    [InlineData("9:13:00")]
+    [InlineData("9:13")]
     public void ResolveConsumedAt_CombinesAReportedTimeOfDayWithTheEntryDate(string consumedAt)
     {
         // Production sends consumedAt as a bare local time. Parsing it as an instant would date the
@@ -317,6 +320,24 @@ public class MyFitnessPalFoodEntryMapperTests
         // The store takes only a UTC offset, so the exact form counts too.
         resolved.ConsumedAt.Should().BeExactly(new DateTimeOffset(2025, 5, 22, 23, 13, 0, TimeSpan.Zero));
         resolved.IsTimeInferred.Should().BeFalse();
+    }
+
+    /// <summary>What such a text means is not known, but it names no other day than that of the entry.</summary>
+    [Theory]
+    [InlineData("09:13:00Z")]
+    [InlineData("09:13:00+02:00")]
+    [InlineData("9:13 PM")]
+    [InlineData("13")]
+    [InlineData("Monday")]
+    [InlineData("07/20")]
+    [InlineData("2026-07-20")]
+    [InlineData("")]
+    public void ResolveConsumedAt_ATextThatIsNeitherATimeOfDayNorAFullDate_KeepsTheEntryDateAndIsInferred(string consumedAt)
+    {
+        var resolved = MyFitnessPalFoodEntryMapper.ResolveConsumedAt(
+            Entry(consumedAt: consumedAt), new DateOnly(2025, 5, 23), "Dinner", ClockOf(0));
+
+        resolved.Should().Be((new DateTimeOffset(2025, 5, 23, 18, 0, 0, TimeSpan.Zero), true));
     }
 
     [Theory]
