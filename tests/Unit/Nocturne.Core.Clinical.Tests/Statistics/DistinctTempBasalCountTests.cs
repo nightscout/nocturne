@@ -85,6 +85,10 @@ public class DistinctTempBasalCountTests
             [Temp("loop", 30, 35), Temp("copy", 31, 35), Temp("loop", 35, 60), Temp("copy", 36, 66), .. Later()], 5);
 
     [Fact]
+    public void ASecondTempOfTheCopyingDevice_IsNoCopyOfTheSameTemp() =>
+        ShouldCount([Temp("loop", 30, 33), Temp("copy", 31, 35), Temp("copy", 35, 60), .. Later()], 5);
+
+    [Fact]
     public void AnExtendedBolusThatIsCutAndCopied_IsOneEventAndNoBasal()
     {
         static TempBasal Extended(string device, int from, int to) =>
@@ -157,5 +161,20 @@ public class DistinctTempBasalCountTests
 
         Delivery(temps).BasalCount.Should().Be(4);
         Analysis(temps).Stats.Count.Should().Be(5);
+    }
+
+    [Fact]
+    public void TheHourlyCounts_HoldAnInjection_AndNoTempOfUnknownRate()
+    {
+        var unknown = Temp("pump", 120, 150);
+        unknown.Rate = null;
+        var injection = new BasalInjection { Id = Guid.NewGuid(), Timestamp = Start.AddMinutes(185), Units = 10 };
+
+        var hours = Service.CalculateHourlyInsulinDelivery(
+            [Temp("pump", 180, 200, 1.0, TempBasalOrigin.Scheduled), unknown], PumpSuspensions.None, [], [],
+            Start, End, End.ToMills(), TimeZoneInfo.Utc, basalInjections: [injection]).Hours;
+
+        hours[2].Count.Should().Be(0);
+        hours[3].Count.Should().Be(2);
     }
 }
