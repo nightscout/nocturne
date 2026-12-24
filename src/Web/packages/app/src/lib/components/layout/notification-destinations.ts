@@ -6,6 +6,7 @@ import {
   type NotificationActionDto,
 } from "@nocturne/api-client";
 import { resolve } from "$app/paths";
+import { isExternalNotice } from "#lib/utils/notification-labels.svelte.js";
 import { metadataText } from "#lib/utils/notification-metadata.js";
 import { compareUrgency } from "#lib/utils/notification-urgency.js";
 
@@ -107,9 +108,12 @@ const OPENS_ONLY: ReadonlySet<string> = new Set([
   NotificationActionId.OpenPlatformSettings,
 ]);
 
-function destinationOf(action: NotificationActionDto): NotificationDestination | undefined {
+function destinationOf(
+  notification: InAppNotificationDto,
+  action: NotificationActionDto
+): NotificationDestination | undefined {
   if (action.destination) return action.destination;
-  return action.actionId === NotificationActionId.Navigate
+  return isExternalNotice(notification) && action.actionId === NotificationActionId.Navigate
     ? NotificationDestination.ExternalLink
     : undefined;
 }
@@ -120,7 +124,7 @@ export function notificationActionPlan(
   action: NotificationActionDto
 ): NotificationActionPlan {
   const list = { opens: { kind: "page", href: resolve("notifications") }, then: "keep" } as const;
-  const destination = destinationOf(action);
+  const destination = destinationOf(notification, action);
   if (!destination) {
     return OPENS_ONLY.has(action.actionId ?? "") ? list : { opens: null, then: "run" };
   }

@@ -89,7 +89,13 @@ describe("notificationActionPlan", () => {
         then: "keep",
       });
     }
-    expect(plan(undefined, METADATA, NotificationActionId.Navigate)).toEqual(
+    const notice = {
+      type: InAppNotificationType.ExternalApp,
+      metadata: METADATA,
+      shownInBell: true,
+      raisedOnDevice: false,
+    };
+    expect(notificationActionPlan(notice, { actionId: NotificationActionId.Navigate })).toEqual(
       PLANS[NotificationDestination.ExternalLink]
     );
   });

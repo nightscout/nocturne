@@ -96,8 +96,7 @@ export async function pressButton(toast: string, index: number): Promise<void> {
   const action = entry?.notification.actions?.find((served) => served.actionId === actionId);
   if (!entry || !action) return;
   await withdraw(id);
-  const page = await runNotificationAction(await nocturne(), entry.notification, action);
-  if (page) await openServerPage(page);
+  await runNotificationAction(await nocturne(), entry.notification, action);
 }
 
 /** Clicking a browser notification opens the site and marks the notification read. */

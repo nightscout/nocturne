@@ -6,7 +6,7 @@
   import { sortNotifications } from "@nocturne/app/components/layout/notification-destinations.ts";
   import type { Nocturne } from "../lib/api";
   import { describeError } from "../lib/errors";
-  import { openServerPage, runNotificationAction } from "../lib/notification-actions";
+  import { runNotificationAction } from "../lib/notification-actions";
 
   let {
     notifications,
@@ -27,8 +27,7 @@
     event.preventDefault();
     error = null;
     try {
-      const page = await runNotificationAction(api, notification, action);
-      if (page) await openServerPage(page);
+      await runNotificationAction(api, notification, action);
     } catch (e) {
       error = describeError(e);
     } finally {

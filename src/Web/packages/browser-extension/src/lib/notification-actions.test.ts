@@ -30,6 +30,9 @@ function notification(type: InAppNotificationType, metadata?: Record<string, unk
   };
 }
 
+const openTab = vi.fn(({ url: _url }: { url: string }) => Promise.resolve());
+vi.stubGlobal("chrome", { tabs: { create: openTab } });
+
 beforeEach(() => {
   vi.clearAllMocks();
   setServer("https://ns.example.com");
@@ -47,53 +50,62 @@ describe("runNotificationAction", () => {
     [InAppNotificationType.AlertFiring, NotificationActionId.Ack],
     [InAppNotificationType.MealMatchingSuggestedMatch, NotificationActionId.Accept],
   ])("runs a served action with no destination on the server: %s %s", async (type, actionId) => {
-    const page = await runNotificationAction(api, notification(type), { actionId });
+    await runNotificationAction(api, notification(type), { actionId });
 
-    expect(page).toBeNull();
+    expect(openTab).not.toHaveBeenCalled();
     expect(api.notifications.executeAction).toHaveBeenCalledWith("n1", actionId);
   });
 
   it("archives an external notification, then opens its link", async () => {
-    expect(await runNotificationAction(api, external, navigate)).toBe("https://app.example.com/plan");
+    await runNotificationAction(api, external, navigate);
+
+    expect(openTab).toHaveBeenCalledWith({ url: "https://app.example.com/plan" });
     expect(api.notifications.dismissNotification).toHaveBeenCalledWith("n1");
     expect(api.notifications.executeAction).not.toHaveBeenCalled();
   });
 
-  it("answers with the page only once the request is through, since opening it closes the popup", async () => {
+  it("opens the page only once the request is through, since a new tab closes the popup", async () => {
     let settle!: () => void;
     api.notifications.markAsRead.mockReturnValueOnce(new Promise<void>((resolve) => (settle = resolve)));
-    let page: string | null | undefined;
     const run = runNotificationAction(api, notification(InAppNotificationType.SystemInstanceKeyChanged), {
       actionId: NotificationActionId.OpenAlerts,
       destination: NotificationDestination.Alerts,
-    }).then((opened) => (page = opened));
+    });
 
     await Promise.resolve();
-    expect(page).toBeUndefined();
+    expect(openTab).not.toHaveBeenCalled();
     settle();
     await run;
-    expect(page).toBe("https://ns.example.com/alerts");
+    expect(openTab).toHaveBeenCalledWith({ url: "https://ns.example.com/alerts" });
+  });
+
+  it("opens the page, and still reports the failure, when the notification could not be archived", async () => {
+    api.notifications.dismissNotification.mockRejectedValueOnce(new Error("gone"));
+
+    await expect(runNotificationAction(api, external, navigate)).rejects.toThrow("gone");
+
+    expect(openTab).toHaveBeenCalledWith({ url: "https://app.example.com/plan" });
   });
 
   it("opens a page of the linked site and marks the notification read", async () => {
-    const page = await runNotificationAction(api, notification(InAppNotificationType.GlucoseCompressionLowReview), {
+    await runNotificationAction(api, notification(InAppNotificationType.GlucoseCompressionLowReview), {
       actionId: NotificationActionId.Review,
       destination: NotificationDestination.CompressionLows,
     });
 
-    expect(page).toBe("https://ns.example.com/reports/data-quality/compression-lows");
+    expect(openTab).toHaveBeenCalledWith({ url: "https://ns.example.com/reports/data-quality/compression-lows" });
     expect(api.notifications.markAsRead).toHaveBeenCalledWith("n1");
     expect(api.notifications.executeAction).not.toHaveBeenCalled();
   });
 
   it("opens the site's notifications page for an action that opens one of the app's dialogs", async () => {
-    const page = await runNotificationAction(
+    await runNotificationAction(
       api,
       notification(InAppNotificationType.MealMatchingSuggestedMatch),
       { actionId: NotificationActionId.Review, destination: NotificationDestination.MealMatchReview },
     );
 
-    expect(page).toBe("https://ns.example.com/notifications");
+    expect(openTab).toHaveBeenCalledWith({ url: "https://ns.example.com/notifications" });
     expect(api.notifications.executeAction).not.toHaveBeenCalled();
     expect(api.notifications.markAsRead).not.toHaveBeenCalled();
   });
