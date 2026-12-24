@@ -3,8 +3,8 @@ using System.Text.Json.Serialization;
 namespace Nocturne.Core.Models;
 
 /// <summary>
-/// Interpretation of the Glycemic Risk Index (GRI) composite score.
-/// Based on the 2023 International Consensus GRI grid (Battelino et al.).
+/// Interpretation of the Glycemia Risk Index (GRI) composite score, one per <see cref="GRIZone"/>.
+/// The zones are those of the GRI grid of Klonoff et al. (2023), cited on <see cref="GlycemicRiskIndex"/>.
 /// </summary>
 /// <seealso cref="GlycemicRiskIndex"/>
 /// <seealso cref="GRIZone"/>

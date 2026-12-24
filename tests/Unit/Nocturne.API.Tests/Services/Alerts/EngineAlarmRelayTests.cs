@@ -607,4 +607,23 @@ public class EngineAlarmRelayTests
         (await DisplayedAsync(muter))!.SilenceExpiresMills.Should().BeNull();
         (await DisplayedAsync())!.SilenceExpiresMills.Should().Be(new DateTimeOffset(until).ToUnixTimeMilliseconds());
     }
+
+    [Theory]
+    [InlineData(SensorRangeSide.Above, 401, true, "BG Now: HIGH")]
+    [InlineData(SensorRangeSide.Below, 39, false, "BG Now: LOW")]
+    public void A_reading_past_the_sensors_range_is_said_as_the_word_without_a_unit(
+        SensorRangeSide side, int mgdl, bool useMmol, string message)
+    {
+        EngineAlarmRelay.Map(Payload(AlertRuleSeverity.Critical, mgdl) with { OutsideSensorRange = side }, useMmol, At)!
+            .Notify.Message.Should().Be(message);
+    }
+
+    [Fact]
+    public async Task A_new_subscriber_hears_the_word_for_such_a_reading()
+    {
+        await _tenant.SeedAsync(AlertRuleSeverity.Critical);
+        _tenant.LatestReading(mgdl: 401, outside: SensorRangeSide.Above);
+
+        (await _tenant.Relay().HighestAlarmingAsync(CancellationToken.None))!.Notify.Message.Should().Be("BG Now: HIGH");
+    }
 }
