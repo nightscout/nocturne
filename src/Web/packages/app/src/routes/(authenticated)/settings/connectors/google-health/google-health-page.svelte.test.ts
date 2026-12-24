@@ -11,6 +11,7 @@ import {
   type GoogleHealthDataTypeStatus,
   type GoogleHealthStatus,
 } from "#lib/api/index.js";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { googleHealthMocks } from "#lib/test-stubs/google-health.js";
 
 import GoogleHealthPage from "./google-health-page.svelte";
@@ -20,7 +21,8 @@ vi.mock(
   () => import("#lib/test-stubs/google-health.js")
 );
 vi.mock("#lib/api/generated/connectorStatus.generated.remote.js", () => ({
-  getStatus: () => ({ current: connectorStatuses.value, refresh: connectorStatuses.refresh }),
+  getStatus: () =>
+    remoteQuery(() => connectorStatuses.value, { refresh: connectorStatuses.refresh }),
   dismissUnread: vi.fn(),
 }));
 const connectorStatuses = vi.hoisted(() => ({

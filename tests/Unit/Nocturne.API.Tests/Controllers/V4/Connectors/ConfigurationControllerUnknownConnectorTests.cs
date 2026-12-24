@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Controllers.V4.Connectors;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Realtime;
+using Nocturne.API.Tests.Services.Connectors;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Authorization;
