@@ -71,6 +71,31 @@ public class GlookoProfileScheduleTests
     }
 
     [Fact]
+    public void V3_a_target_sent_twice_is_the_one_with_a_length()
+    {
+        var program = V3("""
+            {"profilesBolus":[{"targetBgSegments":{"profileName":"Day","data":[
+              {"segmentStart":0,"duration":0,"value":150},{"segmentStart":0,"duration":24,"value":110}]}}]}
+            """).Single().Store["Day"];
+
+        Entries(program.TargetLow).Should().Equal(("00:00", 0, 110));
+        Entries(program.TargetHigh).Should().Equal(("00:00", 0, 110));
+    }
+
+    [Fact]
+    public void V3_targets_and_rates_that_all_come_without_a_length_are_kept()
+    {
+        const string Segments = """{"segmentStart":0,"value":100},{"segmentStart":6,"value":120}""";
+        var program = V3($$$"""
+            {"pumpProfilesBasal":[{{{V3Basal("Day", Segments)}}}],
+             "profilesBolus":[{"targetBgSegments":{"profileName":"Day","data":[{{{Segments}}}]}}]}
+            """).Single().Store["Day"];
+
+        Entries(program.TargetLow).Should().Equal(("00:00", 0, 100), ("06:00", 21600, 120));
+        Entries(program.Basal).Should().Equal(("00:00", 0, 100), ("06:00", 21600, 120));
+    }
+
+    [Fact]
     public void V3_a_snapshot_with_only_bolus_settings_is_a_profile()
     {
         var profile = V3("""

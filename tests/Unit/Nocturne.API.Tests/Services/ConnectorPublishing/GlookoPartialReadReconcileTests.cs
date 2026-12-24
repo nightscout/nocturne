@@ -22,7 +22,6 @@ using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Tests.Shared.Connectors;
-using GlookoUserData = Nocturne.Connectors.Glooko.Services.GlookoUserData;
 
 namespace Nocturne.API.Tests.Services.ConnectorPublishing;
 
@@ -75,7 +74,7 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
             new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
             NullLogger<GlookoConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
-            new SignedInTokenProvider(),
+            new SignedInGlookoTokenProvider(),
             _clock,
             publisher.Object,
             timezoneTimelineService: history.Object,
@@ -478,20 +477,4 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
 
     private async Task<List<DateTime>> BolusesAsync() =>
         await _store.Context.Boluses.AsNoTracking().Select(b => b.Timestamp).ToListAsync();
-
-    private sealed class SignedInTokenProvider() : GlookoAuthTokenProvider(
-        new HttpClient(), new ConnectorTokenCache(TimeProvider.System),
-        new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null), ResolvedTenant.Accessor(),
-        NullLogger<GlookoAuthTokenProvider>.Instance, Mock.Of<IRetryDelayStrategy>(), TimeProvider.System)
-    {
-        protected override Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
-            GlookoConnectorConfiguration config, CancellationToken cancellationToken) =>
-            Task.FromResult<(string?, DateTime, IReadOnlyDictionary<string, string>?)>((
-                "session", DateTime.UtcNow.AddHours(1),
-                new Dictionary<string, string>
-                {
-                    ["UserData"] = JsonSerializer.Serialize(
-                        new GlookoUserData { User = new GlookoUserLogin { GlookoCode = "eu-test-code" } }),
-                }));
-    }
 }

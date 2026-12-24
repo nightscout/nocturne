@@ -232,6 +232,68 @@ public class GlookoV3AccountSyncTests
             (Utc("09:00", 600), 25), (Utc("10:00", 600), 30));
     }
 
+    /// <summary>The next run that reads the meals stores them under other ids.</summary>
+    [Fact]
+    public async Task With_unread_histories_only_the_carbs_of_the_boluses_are_stored()
+    {
+        var account = Account("Australia/Brisbane");
+        account.Fails[Histories] = System.Net.HttpStatusCode.InternalServerError;
+
+        var result = await account.SyncAsync();
+
+        result.Errors.Should().Contain("Failed to fetch CarbIntake");
+        account.Of<CarbIntake>().Select(c => c.Carbs).Should().Equal(45);
+    }
+
+    [Theory]
+    [InlineData("""{"guid":"f1","name":"Rice","carbs":40.1},{"guid":"f2","name":"Beans","carbs":20.2},{"guid":"f3","name":"Left","carbs":9,"softDeleted":true}""", 60.3, 0)]
+    [InlineData("""{"guid":"f1","name":"Rice","carbs":40},{"guid":"f2","name":"Beans"}""", 40.0, 1)]
+    [InlineData("""{"guid":"f1","name":"Rice"}""", null, 1)]
+    [InlineData("", null, 1)]
+    public async Task A_meal_with_no_total_has_the_carbs_of_its_foods_or_is_counted(string foods, double? carbs, int unreadable)
+    {
+        var account = Account("Australia/Brisbane");
+        account.Answers[Graph] = """{"series":{}}""";
+        account.Answers[Histories] = $$$"""
+            {"histories":[{"type":"meals","guid":"m","item":{"guid":"m","timestamp":"2026-07-20T12:00:00.000Z","carbs":null,"foods":[{{{foods}}}]}}]}
+            """;
+
+        var result = await account.SyncAsync(SyncDataType.CarbIntake);
+
+        account.Of<CarbIntake>().Select(c => (c.LegacyId, (double?)c.Carbs)).Should().Equal(
+            carbs is null ? [] : [("glooko_v3meal_m", carbs)]);
+        result.ItemsUnreadable.Should().Be(unreadable);
+    }
+
+    [Fact]
+    public async Task A_food_with_no_carbs_in_it_is_imported_when_it_is_the_only_one()
+    {
+        var account = Account("Australia/Brisbane");
+        account.Answers[Histories] = Meals.Replace("\"carbs\":60", "\"carbs\":0");
+
+        await account.SyncAsync();
+
+        account.Of<ConnectorFoodEntryImport>().Should().ContainSingle().Which.Carbs.Should().Be(0);
+    }
+
+    /// <summary>A profile the store cannot take says nothing about when the pump changed to which one.</summary>
+    [Fact]
+    public async Task The_changes_of_the_active_profile_are_stored_when_the_profiles_fail()
+    {
+        var account = Account("Australia/Brisbane");
+        account.Answers[Nocturne.Connectors.Glooko.Configurations.GlookoConstants.V3DeviceSettingsPath] = """
+            {"deviceSettings":{"pumps":{"p":{"2026-07-20T10:00:00Z":{
+              "basalSettings":{"activeBasalProgram":"Day"},
+              "pumpProfilesBasal":[{"segments":{"profileName":"Day","data":[{"segmentStart":0,"duration":24,"value":1}]}}]}}}}}
+            """;
+        account.Refuses = records => records.OfType<Profile>().Any() ? throw new ArgumentException("a bad document") : false;
+
+        var result = await account.SyncAsync(SyncDataType.Profiles, SyncDataType.StateSpans);
+
+        result.Errors.Should().ContainSingle().Which.Should().Be("Failed to fetch Profiles");
+        account.Of<ProfileActivation>().Should().ContainSingle(a => a.BaseProfileName == "Day");
+    }
+
     public static TheoryData<string, string> Modes => new()
     {
         { "pumpCamapsAutomaticMode", "Automatic" }, { "pumpCamapsManualMode", "Manual" },

@@ -6,6 +6,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Connectors.Glooko;
 

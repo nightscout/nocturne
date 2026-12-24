@@ -93,6 +93,44 @@ public class GlookoSystemEventMapperV3AlarmTests
         events.Should().ContainSingle().Which.EventType.Should().Be(expected);
     }
 
+    [Theory]
+    [InlineData("name")]
+    [InlineData("label")]
+    [InlineData("alarmType")]
+    [InlineData("alarmDescription")]
+    public void Transform_WithoutSeverity_TheKindComesFromTheTextThatIsStored(string field)
+    {
+        var alarm = Alarm(field == "name" ? "Occlusion" : " ", severity: null);
+        alarm.Label = field == "label" ? "Occlusion" : null;
+        alarm.AlarmType = field == "alarmType" ? "Occlusion" : null;
+        alarm.Data = field == "alarmDescription" ? new GlookoV3AlarmData { AlarmDescription = "Occlusion" } : null;
+
+        var stored = _mapper.TransformV3ToSystemEvents(Response(alarm)).Should().ContainSingle().Which;
+
+        (stored.Description, stored.EventType).Should().Be(("Occlusion", SystemEventType.Alarm));
+    }
+
+    [Fact]
+    public void Transform_TwoAlarmsInOneSecond_AreTwoEventsWhateverTheirOrder()
+    {
+        GlookoV3AlarmDataPoint[] alarms =
+        [
+            Alarm("Occlusion", "hazard", x: 100), Alarm("Low Battery", "warning", x: 100),
+            Alarm("Low Battery", "hazard", x: 100), Alarm("Low Battery", "warning", x: 100), Alarm("Occlusion", "hazard", x: 101),
+        ];
+        (string?, string?, SystemEventType)[] expected =
+        [
+            ("glooko_alarm_100", "Low Battery", SystemEventType.Hazard),
+            ("glooko_alarm_100_1", "Low Battery", SystemEventType.Warning),
+            ("glooko_alarm_100_2", "Occlusion", SystemEventType.Hazard),
+            ("glooko_alarm_101", "Occlusion", SystemEventType.Hazard),
+        ];
+
+        foreach (var sent in new[] { alarms, [.. alarms.Reverse()] })
+            _mapper.TransformV3ToSystemEvents(Response(sent)).Select(e => (e.OriginalId, e.Code, e.EventType))
+                .Should().BeEquivalentTo(expected);
+    }
+
     [Fact]
     public void Transform_FallsBackToLegacyFields_WhenNameAbsent()
     {
