@@ -14,7 +14,7 @@
     type ChartState,
   } from "layerchart";
   import { scaleTime, scaleLinear } from "d3-scale";
-  import { curveMonotoneX, line } from "d3";
+  import { curveMonotoneX, line, timeDay } from "d3";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import { Button } from "#lib/components/ui/button/index.js";
   import { formatLongDate, formatShortDate } from "#lib/utils/formatting.js";
@@ -84,17 +84,33 @@
     return zones[index + 1]?.color ?? "var(--muted-foreground)";
   }
 
+  /** Whole local days: the first shown day starts at its midnight, the last keeps its own point. */
+  function brushedPeriod(start: Date, end: Date): [Date, Date] | null {
+    const from = timeDay.ceil(start);
+    const to = new Date(timeDay.floor(end).getTime() + DAY_MS / 2);
+    return from.getTime() < to.getTime() ? [from, to] : null;
+  }
+
+  function coversAll(start: Date, end: Date): boolean {
+    return (
+      start.getTime() <= fullDomain[0].getTime() + DAY_MS / 2 &&
+      end.getTime() >= fullDomain[1].getTime() - DAY_MS / 2
+    );
+  }
+
+  /** A click or a double-click on the strip clears or fills the brush without a brush end. */
+  function handleOverviewChange(e: { brush: { x: Array<number | Date | string | null> } }) {
+    const [start, end] = e.brush.x ?? [];
+    if (start == null || end == null) onZoom(null);
+    else if (coversAll(new Date(start), new Date(end))) onZoom(null);
+  }
+
   function handleOverview(e: { brush: { x: Array<number | Date | string | null> } }) {
     const [start, end] = e.brush.x ?? [];
-    if (start == null || end == null) return;
-    // The domain has half a day of room on each side; a handle in it still starts at the first day.
-    const from = new Date(
-      Math.max(new Date(start).getTime(), fullDomain[0].getTime() + DAY_MS / 2)
-    );
-    const to = new Date(end);
-    const whole =
-      from.getTime() <= fullDomain[0].getTime() && to.getTime() >= fullDomain[1].getTime();
-    onZoom(whole ? null : [from, to]);
+    if (start == null || end == null) return onZoom(null);
+    if (coversAll(new Date(start), new Date(end))) return onZoom(null);
+    const period = brushedPeriod(new Date(start), new Date(end));
+    if (period) onZoom(period);
   }
 
   /** Past half a year the ticks name the year too, since a month then recurs along the axis. */
@@ -262,6 +278,7 @@
           <BrushContext
             axis="x"
             x={zoom ?? fullDomain}
+            onChange={handleOverviewChange}
             onBrushEnd={handleOverview}
             classes={{
               range: "bg-primary/20 border border-primary/40 rounded",
@@ -287,9 +304,9 @@
         Reset zoom
       </Button>
     </div>
-  {:else}
+  {:else if data.length > 1}
     <p class="text-center text-xs text-muted-foreground print:hidden">
-      Drag the edges of the strip to zoom in on a period.
+      Drag across the strip to select a period.
     </p>
   {/if}
 </div>

@@ -519,7 +519,13 @@ describe("timeline periods and zones", () => {
       await render(EHbA1cPage, {});
       await page.getByRole("button", { name: "6 months", exact: true }).click();
       const chart = page.getByTestId("ehba1c-chart");
-      await userEvent.hover(chart, { position: { x: 41, y: 160 } });
+      const plotLeft = page
+        .getByTestId("ehba1c-boundary")
+        .first()
+        .element()
+        .getBoundingClientRect().left;
+      const chartLeft = chart.element().getBoundingClientRect().left;
+      await userEvent.hover(chart, { position: { x: plotLeft - chartLeft + 1, y: 160 } });
       await expect.element(page.getByTestId("ehba1c-tooltip")).not.toBeInTheDocument();
       await expect.element(page.getByTestId("ehba1c-line")).toBeInTheDocument();
     } finally {
@@ -593,6 +599,21 @@ describe("timeline periods and zones", () => {
       await expect.element(page.getByTestId("ehba1c-reset-zoom")).not.toBeInTheDocument();
     } finally {
       await cdp().send("Emulation.setEmulatedMedia", { media: "screen" });
+      labResults.pop();
+    }
+  });
+
+  it("prints the days a zoomed period shows", async () => {
+    labResults.push({ ...labResults[0], id: "late-lab", measuredAt: "2025-08-31" });
+    try {
+      applyPreferences({ a1cName: "HbA1c", a1cUnits: "percent" });
+      await render(PrintHarness, { report: EHbA1cPage });
+      await page.getByRole("button", { name: "6 months", exact: true }).click();
+      await expect.element(page.getByTestId("ehba1c-reset-zoom")).toBeVisible();
+      expect(printContexts.at(-1)!.meta.period).toEqual({ from: "2025-08-31", to: "2025-08-31" });
+      await page.getByRole("button", { name: "All", exact: true }).click();
+      expect(printContexts.at(-1)!.meta.period).toEqual({ from: "2025-01-01", to: "2025-01-05" });
+    } finally {
       labResults.pop();
     }
   });
