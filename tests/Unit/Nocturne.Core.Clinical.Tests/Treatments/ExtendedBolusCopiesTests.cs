@@ -1,3 +1,5 @@
+using Nocturne.Core.Clinical.LoopAnalysis;
+using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -41,7 +43,7 @@ public class ExtendedBolusCopiesTests
         DataSource = source,
     };
 
-    private static Bolus Dual(double units, double? atOnce) => new()
+    private static Bolus Dual(double units, double? atOnce, string source = "mylife-connector") => new()
     {
         Id = Guid.NewGuid(),
         Timestamp = Start,
@@ -49,7 +51,7 @@ public class ExtendedBolusCopiesTests
         ImmediateInsulin = atOnce,
         BolusType = BolusType.Dual,
         Duration = 120,
-        DataSource = "glooko-connector",
+        DataSource = source,
     };
 
     private static List<TempBasal> CountOnce(IReadOnlyList<TempBasal> temps, params Bolus[] boluses) =>
@@ -218,6 +220,70 @@ public class ExtendedBolusCopiesTests
         (temp.Rate, temp.ScheduledRate) = (2.0, 0.5);
 
         CountOnce([temp], Square(3)).Single().Rate.Should().Be(0.5);
+    }
+
+    /// <summary>Their units are those given at once while the extended part is not reported.</summary>
+    [Theory]
+    [InlineData("tconnectsync-connector")]
+    [InlineData("carelink-connector")]
+    [InlineData("glooko-connector")]
+    public void ADualBolusThatMayLackItsExtendedPartTakesNothing(string source)
+    {
+        var bolus = Dual(6, atOnce: null, source);
+        var copies = new ExtendedBolusCopies([Temp(3)], [bolus], Flat);
+
+        copies.TempBasals.Single().Origin.Should().Be(TempBasalOrigin.ExtendedBolus);
+        copies.Split([bolus]).Single().Should().BeSameAs(bolus);
+    }
+
+    /// <summary>A bolus declared for two hours and stopped after one, by a record that starts just before the bolus ends.</summary>
+    [Fact]
+    public void ARecordThatEndedTheTempBasalLeavesNoRestAfterIt()
+    {
+        var next = Temp(0, minutes: 30, startsAfterSeconds: 3590);
+        (next.Origin, next.Rate) = (TempBasalOrigin.Algorithm, 0);
+
+        var counted = CountOnce([Temp(3), next], Square(1.5, minutes: 60));
+
+        counted.Should().HaveCount(2).And.Contain(next);
+        StatisticsService.ClipOverlappingTempBasals(counted, PumpSuspensions.None, StartMills + 86_400_000)
+            .Sum(t => StatisticsService.GetTempBasalInsulin(t)).Should().BeApproximately(Schedule * 3590 / 3600, 1e-9);
+    }
+
+    [Fact]
+    public void ARecordThatEndsTheRestCutsIt()
+    {
+        var next = Temp(0, minutes: 30, startsAfterSeconds: 3 * 3600);
+        next.Origin = TempBasalOrigin.Algorithm;
+
+        CountOnce([Temp(6, minutes: 240), next], Square(3))[1].EndTimestamp.Should().Be(Start.AddHours(3));
+    }
+
+    [Fact]
+    public void ASplitTakesTheUnitsGivenUntilTheNextRecord()
+    {
+        var bolus = Dual(5, atOnce: null);
+        var next = Temp(0, minutes: 30, startsAfterSeconds: 3600);
+        next.Origin = TempBasalOrigin.Algorithm;
+
+        var split = new ExtendedBolusCopies([Temp(6, minutes: 240), next], [bolus], Flat).Split([bolus]).Single();
+
+        split.ImmediateInsulin.Should().BeApproximately(3.5, 1e-9);
+        split.Duration.Should().Be(60);
+    }
+
+    [Fact]
+    public void TheRestIsNoBolusOfItsOwn()
+    {
+        var counted = CountOnce([Temp(6, minutes: 240)], Square(3));
+
+        var report = new StatisticsService(TimeProvider.System).CalculateInsulinDeliveryStatistics(
+            [Square(3)], [], counted, PumpSuspensions.None, [], Start, Start.AddDays(1), StartMills + 86_400_000);
+        (report.TotalBolus, report.InsulinEventCount).Should().Be((6, 2), "the bolus and the scheduled record");
+        new NetInsulinAboveSchedule(
+                [new(StartMills + 7_200_000, StartMills + 14_400_000, Schedule + 1.5, BasalDeliveryOrigin.ExtendedBolus)],
+                [new(StartMills, StartMills + 14_400_000, Schedule)], [], temps: counted)
+            .ExtendedBolusStarts.Should().BeEmpty();
     }
 
     [Fact]

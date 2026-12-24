@@ -38,7 +38,7 @@ public class ExtendedBolusOfTwoSourcesIntegrationTests(ApiIntegrationTestFixture
                 ImmediateInsulin = atOnce,
                 BolusType = BolusType.Dual,
                 Duration = 120,
-                DataSource = "glooko-connector",
+                DataSource = "mylife-connector",
                 LegacyId = $"bolus-{Mills(at)}",
             },
             WriteOrigin.Backfill));
@@ -171,7 +171,9 @@ public class ExtendedBolusOfTwoSourcesIntegrationTests(ApiIntegrationTestFixture
     [InlineData("hourly iob")]
     [InlineData("retrospective timeline")]
     [InlineData("dashboard")]
+    [InlineData("retrospective instant")]
     [InlineData("insulin report")]
+    [InlineData("hourly insulin")]
     [InlineData("daily profile")]
     public async Task ADualBolusOfUnknownSplitCountsAsOneOfKnownSplit(string read)
     {

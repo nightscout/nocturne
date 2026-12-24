@@ -1,4 +1,6 @@
+using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -33,6 +35,15 @@ public sealed class ExtendedBolusCopies
     /// <summary>How far apart two sources can time the end of one delivery. A shorter rest of a temp basal is no delivery.</summary>
     private static readonly TimeSpan LengthTolerance = TimeSpan.FromMinutes(1);
 
+    /// <summary>
+    /// The sources that report all the units of a dual bolus and not its split. Any other leaves the split out while the
+    /// extended part is missing from the units too, so its bolus and the temp basal are not all of one delivery yet.
+    /// </summary>
+    private static readonly HashSet<string> ReportsAllUnitsWithoutSplit =
+        new(StringComparer.OrdinalIgnoreCase) { DataSources.MyLifeConnector };
+
+    private readonly Dictionary<string, long[]> _streamStarts;
+
     private readonly Dictionary<Guid, (double Extended, double Minutes)> _splits = [];
 
     /// <summary>The temp basals, with each copy of a stored bolus at its schedule over the time of the bolus.</summary>
@@ -43,12 +54,15 @@ public sealed class ExtendedBolusCopies
     /// <param name="scheduled">The schedule at the start of every temp basal that reports no scheduled rate.</param>
     public ExtendedBolusCopies(IReadOnlyList<TempBasal> temps, IReadOnlyList<Bolus> boluses, ScheduledBasal scheduled)
     {
+        _streamStarts = temps
+            .GroupBy(StatisticsService.TempBasalStreamKey)
+            .ToDictionary(g => g.Key, g => g.Select(t => t.StartMills).Distinct().Order().ToArray());
         var fits = (
             from temp in temps.Where(IsExtendedBolus)
             let rate = scheduled.Under(temp, temp.StartMills)
             where rate < temp.Rate
             from bolus in boluses
-            where MayBeOne(temp, bolus) && GaveTheSame(temp, temp.Rate!.Value - rate.Value, bolus)
+            where MayBeOne(temp, bolus) && GaveTheSame(temp.Rate!.Value - rate.Value, RanForMs(temp), bolus)
             select (Temp: temp, Rate: rate.Value, Bolus: bolus)).ToList();
         var bolusesOf = fits.ToLookup(f => f.Temp, f => f.Bolus, ReferenceEqualityComparer.Instance);
         var tempsOf = fits.ToLookup(f => (f.Bolus.Id, Source: SourceOf(f.Temp.DataSource).ToUpperInvariant()));
@@ -61,7 +75,7 @@ public sealed class ExtendedBolusCopies
                 continue;
             copies.Add(temp, (rate, bolus));
             if (SplitIsUnknown(bolus))
-                _splits.TryAdd(bolus.Id, (UnitsOver(temp, temp.Rate!.Value - rate), RanForMs(temp) / 60_000.0));
+                _splits.TryAdd(bolus.Id, (UnitsOver(RanForMs(temp), temp.Rate!.Value - rate), RanForMs(temp) / 60_000.0));
         }
 
         TempBasals = [.. temps.SelectMany(t => copies.TryGetValue(t, out var copy) ? Counted(t, copy.Rate, copy.Bolus) : [t])];
@@ -132,37 +146,47 @@ public sealed class ExtendedBolusCopies
         [.. boluses.Select(b => _splits.TryGetValue(b.Id, out var split) ? b.WithExtendedPart(split.Extended, split.Minutes) : b)];
 
     /// <summary>The temp basal at its schedule while the bolus ran, and the rest of it, if any, as it is.</summary>
-    private static IEnumerable<TempBasal> Counted(TempBasal temp, double scheduledRate, Bolus bolus)
+    private IEnumerable<TempBasal> Counted(TempBasal temp, double scheduledRate, Bolus bolus)
     {
         var delivery = BolusDelivery.Of(bolus);
-        var end = temp.EndMills!.Value;
+        var end = temp.StartMills + RanForMs(temp);
         var covered = temp.StartMills + delivery.ExtendedMs;
         if (delivery.ExtendedMs == 0 || end - covered <= LengthTolerance.TotalMilliseconds)
             return [temp.AtSchedule(scheduledRate)];
 
         var rest = temp.WithSpan(covered, end);
-        rest.ScheduledRate = scheduledRate;
+        (rest.ScheduledRate, rest.ContinuesABolus) = (scheduledRate, true);
         return [temp.WithSpan(temp.StartMills, covered).AtSchedule(scheduledRate), rest];
     }
 
-    private static bool GaveTheSame(TempBasal temp, double aboveSchedule, Bolus bolus)
+    private static bool GaveTheSame(double aboveSchedule, long ranFor, Bolus bolus)
     {
         var delivery = BolusDelivery.Of(bolus);
         if (delivery.ExtendedMs > 0)
             return PumpStep.Same(aboveSchedule, delivery.Extended / (delivery.ExtendedMs / 3_600_000.0));
 
-        var units = UnitsOver(temp, aboveSchedule);
+        var units = UnitsOver(ranFor, aboveSchedule);
         return SplitIsUnknown(bolus)
             ? units < bolus.Insulin - PumpStep.Noise
             : PumpStep.Same(units, BolusDelivery.ExtendedUnits(bolus) ?? 0);
     }
 
     private static bool SplitIsUnknown(Bolus bolus) =>
-        bolus.BolusType is BolusType.Dual && BolusDelivery.ExtendedUnits(bolus) is null;
+        bolus.BolusType is BolusType.Dual && BolusDelivery.ExtendedUnits(bolus) is null
+        && ReportsAllUnitsWithoutSplit.Contains(SourceOf(bolus.DataSource));
 
-    private static double UnitsOver(TempBasal temp, double rate) => rate * RanForMs(temp) / 3_600_000.0;
+    private static double UnitsOver(long ranFor, double rate) => rate * ranFor / 3_600_000.0;
 
-    private static long RanForMs(TempBasal temp) => temp.EndMills!.Value - temp.StartMills;
+    /// <summary>
+    /// How long a record ran: to its own end, or to the next record of its stream, which ends it
+    /// (<see cref="StatisticsService.ClipOverlappingTempBasals"/>).
+    /// </summary>
+    private long RanForMs(TempBasal temp)
+    {
+        var starts = _streamStarts[StatisticsService.TempBasalStreamKey(temp)];
+        var next = SortedSearch.FirstEndingAfter(starts, temp.StartMills, static start => start);
+        return (next < starts.Length ? Math.Min(temp.EndMills!.Value, starts[next]) : temp.EndMills!.Value) - temp.StartMills;
+    }
 
     private static bool IsExtendedBolus(TempBasal temp) =>
         temp is { Origin: TempBasalOrigin.ExtendedBolus, Rate: > 0 } && temp.EndMills > temp.StartMills;

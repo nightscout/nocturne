@@ -152,7 +152,7 @@ public sealed class NetInsulinAboveSchedule
     private long[] StartsOf(IEnumerable<TempBasal> temps)
     {
         var records = temps
-            .Where(t => t.Origin == TempBasalOrigin.ExtendedBolus && GaveBolus(t.StartMills, t.EndMills!.Value))
+            .Where(t => t.Origin == TempBasalOrigin.ExtendedBolus && !t.ContinuesABolus && GaveBolus(t.StartMills, t.EndMills!.Value))
             .GroupBy(t => (t.Id, t.RecordStartMills, Stream: StatisticsService.TempBasalStreamKey(t)))
             .Select(pieces => (Record: pieces.Key, Start: pieces.Min(t => t.StartMills)))
             .OrderBy(r => r.Record.RecordStartMills);

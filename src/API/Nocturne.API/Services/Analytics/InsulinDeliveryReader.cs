@@ -110,7 +110,7 @@ public sealed class InsulinDeliveryReader(
         return new BasalRecords(
             from,
             to,
-            await CountExtendedBolusesOnceAsync(await temps, dataSources, to, ct),
+            (await ReadExtendedBolusCopiesAsync(await temps, dataSources, to, ct)).TempBasals,
             await algorithmBoluses,
             await suspensions,
             (await injections).Where(i => dataSources is null || (i.DataSource is { } source && dataSources.Contains(source))));
@@ -147,8 +147,7 @@ public sealed class InsulinDeliveryReader(
     {
         var readStart = StatisticsService.TempBasalReadStart(from);
         var stored = (await tempBasalRepository.GetAsync(readStart, to, null, null, tempBasalLimit, 0, false, ct)).ToList();
-        var copies = await ExtendedBolusCopies.ReadAsync(
-            stored, bolusRepository, basalSegments, stateSpanRepository, null, to, ct, givenAfter: from);
+        var copies = await ReadExtendedBolusCopiesAsync(stored, null, to, ct, givenAfter: from);
         var records = new BasalRecords(
             from,
             to,
@@ -186,9 +185,11 @@ public sealed class InsulinDeliveryReader(
     public async Task<List<TempBasal>> ReadStoredTempBasalsAsync(DateTime from, DateTime to, CancellationToken ct) =>
         [.. await StoredTempBasalsAsync(tempBasalRepository, from, to, ct)];
 
-    private async Task<List<TempBasal>> CountExtendedBolusesOnceAsync(
-        IEnumerable<TempBasal> temps, IReadOnlyCollection<string>? dataSources, DateTime to, CancellationToken ct) =>
-        (await ExtendedBolusCopies.ReadAsync(temps, bolusRepository, basalSegments, stateSpanRepository, dataSources, to, ct)).TempBasals;
+    private Task<ExtendedBolusCopies> ReadExtendedBolusCopiesAsync(
+        IEnumerable<TempBasal> temps, IReadOnlyCollection<string>? dataSources, DateTime to, CancellationToken ct,
+        DateTime? givenAfter = null) =>
+        ExtendedBolusCopies.ReadAsync(
+            temps, bolusRepository, basalSegments, stateSpanRepository, dataSources, to, ct, givenAfter);
 
     /// <summary>The temp basal that started last at or before <paramref name="to"/>, however long ago; null when there is none.</summary>
     public async Task<TempBasal?> ReadNewestTempBasalAsync(DateTime to, CancellationToken ct) =>
@@ -373,9 +374,9 @@ public sealed class InsulinDeliveryReader(
         var basalTask = ReadBasalCoreAsync(from, to, ct);
         await Task.WhenAll([manualTask, basalTask, .. alongside]);
 
-        var (basal, algorithmBoluses) = await basalTask;
+        var (basal, algorithmBoluses, copies) = await basalTask;
         return new InsulinRecords(
-            (await manualTask).ToList(),
+            copies.Split(await manualTask),
             [.. algorithmBoluses.Where(b => b.Timestamp >= from)],
             basal);
     }
@@ -384,7 +385,7 @@ public sealed class InsulinDeliveryReader(
     /// <see cref="ReadBasalAsync"/>, with the algorithm boluses it read, which begin at
     /// <see cref="BasalRecords.ReadStart"/> and not at the window.
     /// </summary>
-    private async Task<(BasalRecords Basal, List<Bolus> AlgorithmBoluses)> ReadBasalCoreAsync(
+    private async Task<(BasalRecords Basal, List<Bolus> AlgorithmBoluses, ExtendedBolusCopies Copies)> ReadBasalCoreAsync(
         DateTime from, DateTime to, CancellationToken ct)
     {
         var readStart = BasalRecords.ReadStart(from);
@@ -397,10 +398,10 @@ public sealed class InsulinDeliveryReader(
         await Task.WhenAll(algorithmTask, tempBasalTask, suspensionTask, injectionTask);
 
         var algorithmBoluses = (await algorithmTask).ToList();
-        var tempBasals = await CountExtendedBolusesOnceAsync(await tempBasalTask, null, to, ct);
+        var copies = await ReadExtendedBolusCopiesAsync(await tempBasalTask, null, to, ct);
         var basal = new BasalRecords(
-            from, to, tempBasals, algorithmBoluses.Select(b => b.Timestamp), await suspensionTask, await injectionTask);
-        return (basal, algorithmBoluses);
+            from, to, copies.TempBasals, algorithmBoluses.Select(b => b.Timestamp), await suspensionTask, await injectionTask);
+        return (basal, algorithmBoluses, copies);
     }
 
     /// <summary>
