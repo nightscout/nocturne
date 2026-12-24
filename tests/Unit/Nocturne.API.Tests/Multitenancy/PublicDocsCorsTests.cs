@@ -28,12 +28,14 @@ public sealed class PublicDocsCorsTests : IClassFixture<AuthenticationTestFactor
 
     /// <summary>
     /// The spec route is asked for a document it does not have: the policy goes by path, and the first
-    /// request for a real document waits for its generation, which takes minutes on a loaded machine.
+    /// request for a real document waits for its generation, which takes minutes on a loaded machine. The
+    /// text of each answer tells it from a refusal ahead of the route.
     /// </summary>
     [Theory]
-    [InlineData("/openapi/no-such-document.json", HttpStatusCode.NotFound)]
-    [InlineData("/scalar/nocturne-plugin.js", HttpStatusCode.OK)]  // wwwroot asset, imported as a cross-origin module
-    public async Task Documentation_paths_are_readable_from_any_origin(string path, HttpStatusCode status)
+    [InlineData("/openapi/no-such-document.json", HttpStatusCode.NotFound, "No OpenAPI document with the name")]
+    [InlineData("/scalar/nocturne-plugin.js", HttpStatusCode.OK, "nocturne-scalar-layout")]  // wwwroot asset, imported as a cross-origin module
+    public async Task Documentation_paths_are_readable_from_any_origin(
+        string path, HttpStatusCode status, string answer)
     {
         var client = CreateClient();
         var request = new HttpRequestMessage(HttpMethod.Get, path);
@@ -42,8 +44,7 @@ public sealed class PublicDocsCorsTests : IClassFixture<AuthenticationTestFactor
         var response = await client.SendAsync(request, CancellationToken.None);
 
         response.StatusCode.Should().Be(status);
-        (await response.Content.ReadAsStringAsync()).Should().NotBeEmpty(
-            "the documentation answered, not a refusal ahead of it, which has no body");
+        (await response.Content.ReadAsStringAsync()).Should().Contain(answer);
         response.Headers.GetValues("Access-Control-Allow-Origin").Should().ContainSingle()
             .Which.Should().Be("*");
         // AllowAnyOrigin and credentials are mutually exclusive per the CORS spec; the
