@@ -59,16 +59,21 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
     /// Folds <paramref name="written"/> on their own, with no other fold sharing the spans, and writes what changed.
     /// The parameters are those of <see cref="FoldAsync"/>.
     /// </summary>
-    /// <returns>The spans as folded.</returns>
-    public async Task<SpanState> FoldAndWriteAsync(
+    /// <param name="rebuilt">
+    /// Given by a rebuild, the spans it reset, whose replaced rows the write carries
+    /// (<see cref="IStateSpanService.WriteRefoldedPumpModeSpansAsync"/>).
+    /// </param>
+    public async Task FoldAndWriteAsync(
         IReadOnlyCollection<PumpSnapshot> written, WriteOrigin origin, CancellationToken ct,
-        DateTime? storedBy = null, bool moveEndsWithStarts = false)
+        DateTime? storedBy = null, bool moveEndsWithStarts = false, PumpFoldSpans? rebuilt = null)
     {
         var owners = new Dictionary<StateSpan, Guid>(ReferenceEqualityComparer.Instance);
         var spans = new SpanState(await SpansAroundAsync(written, ct));
         await FoldAsync(written, spans, owners, ct, storedBy, moveEndsWithStarts);
-        await spans.WriteAsync(stateSpans, new DecompositionResult(), owners, origin, ct);
-        return spans;
+        if (rebuilt is { } which)
+            await stateSpans.WriteRefoldedPumpModeSpansAsync(spans.Changed, spans.Opened, origin, which, ct);
+        else
+            await spans.WriteAsync(stateSpans, new DecompositionResult(), owners, origin, ct);
     }
 
     /// <summary>

@@ -41,6 +41,9 @@ public class RefoldCutShortPumpModeSpansJobTests
             .Callback((IReadOnlyDictionary<string, DateTime> opened, WriteOrigin _, PumpFoldSpans _, CancellationToken _) =>
                 _calls.Add($"carry {string.Join(",", opened.Keys)}"))
             .ReturnsAsync(0);
+        _store.Setup(s => s.CarryPumpModeSpansFromAsync(It.IsAny<DateTime>(), It.IsAny<WriteOrigin>(), PumpFoldSpans.Suspensions, It.IsAny<CancellationToken>()))
+            .Callback((DateTime from, WriteOrigin _, PumpFoldSpans _, CancellationToken _) => _calls.Add($"carry from {from:HH:mm}"))
+            .ReturnsAsync(0);
         _store.Setup(s => s.KeepPumpModeSpanEndsAsync(It.IsAny<DateTime>(), It.IsAny<WriteOrigin>(), PumpFoldSpans.Suspensions, false, It.IsAny<CancellationToken>()))
             .Callback((DateTime from, WriteOrigin _, PumpFoldSpans _, bool _, CancellationToken _) => _calls.Add($"ends {from:HH:mm}"))
             .ReturnsAsync(0);
@@ -48,10 +51,12 @@ public class RefoldCutShortPumpModeSpansJobTests
             .ReturnsAsync((DateTime from, PumpFoldSpans _, CancellationToken _) => from);
         _statuses.Setup(d => d.PumpSuspensionWindowStartAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime from, DateTime _, CancellationToken _) => from);
-        _statuses.Setup(d => d.ReplayPumpModesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<WriteOrigin>(), false, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyCollection<Guid> ids, WriteOrigin _, bool _, CancellationToken _) => Replayed("statuses", ids));
+        _statuses.Setup(d => d.ReplayPumpModesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<WriteOrigin>(), false, PumpFoldSpans.Suspensions, It.IsAny<CancellationToken>()))
+            .Callback((IReadOnlyCollection<Guid> ids, WriteOrigin _, bool _, PumpFoldSpans? _, CancellationToken _) => Replayed("statuses", ids))
+            .Returns(Task.CompletedTask);
         _treatments.Setup(d => d.ReplayPumpSuspensionsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyCollection<Guid> ids, WriteOrigin _, CancellationToken _) => Replayed("treatments", ids));
+            .Callback((IReadOnlyCollection<Guid> ids, WriteOrigin _, CancellationToken _) => Replayed("treatments", ids))
+            .Returns(Task.CompletedTask);
         Inputs();
     }
 
@@ -115,10 +120,11 @@ public class RefoldCutShortPumpModeSpansJobTests
         (await RunAsync(Reset)).Should().Be(JobOutcome.Done);
 
         _calls.Should().Equal(
-            "statuses s1", $"carry {Key("s1")},opened-s1",
-            "treatments t1", $"carry {PumpSuspensionSpanKeys.OfDeviceEvent("t1")},opened-t1",
-            "statuses s2,s2b", $"carry {Key("s2")},{Key("s2b")},opened-s2",
-            "statuses s3", $"carry {Key("s3")},opened-s3",
+            "statuses s1", $"carry {Key("s1")}",
+            "treatments t1", $"carry {PumpSuspensionSpanKeys.OfDeviceEvent("t1")}",
+            "statuses s2,s2b", $"carry {Key("s2")},{Key("s2b")}",
+            "statuses s3", $"carry {Key("s3")}",
+            $"carry from {From:HH:mm}",
             $"ends {From:HH:mm}");
     }
 
@@ -229,32 +235,6 @@ public class RefoldCutShortPumpModeSpansJobTests
         _calls.Where(c => !c.StartsWith("carry", StringComparison.Ordinal)).Should().Equal("statuses s1", "statuses s2,s3");
     }
 
-    /// <summary>
-    /// A run after one that was cancelled or lost its lease, which leaves no failed attempt, carries every
-    /// upload by the keys of the spans its records can open: the run before may have folded one and not
-    /// carried it, and folding it again opens nothing.
-    /// </summary>
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    public async Task A_run_after_an_interrupted_one_carries_every_upload_by_its_records(int attempts)
-    {
-        var s1 = Status("s1", arrived: 1);
-        var t1 = Treatment("t1", arrived: 2);
-        Inputs(s1, t1);
-        _statuses.Setup(d => d.ReplayPumpModesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<WriteOrigin>(), false, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<string, DateTime>());
-        _treatments.Setup(d => d.ReplayPumpSuspensionsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<string, DateTime>());
-
-        (await RunAsync(Reset, attempts: attempts)).Should().Be(JobOutcome.Done);
-
-        _calls.Should().Equal(
-            $"carry {PumpSuspensionSpanKeys.OfStatus(s1.Record.Id)}",
-            $"carry {PumpSuspensionSpanKeys.OfDeviceEvent("t1")}",
-            $"ends {From:HH:mm}");
-    }
-
     [Fact]
     public async Task A_window_with_no_records_is_done_without_a_reset()
     {
@@ -270,7 +250,7 @@ public class RefoldCutShortPumpModeSpansJobTests
 
         (await RunAsync(Window(storedThrough: 1))).Should().Be(JobOutcome.Done);
 
-        _calls.Should().Equal($"ends {From:HH:mm}");
+        _calls.Should().Equal($"carry from {From:HH:mm}", $"ends {From:HH:mm}");
     }
 
     private string Key(string name) => PumpSuspensionSpanKeys.OfStatus(_names.Single(n => n.Value == name).Key);
@@ -279,11 +259,8 @@ public class RefoldCutShortPumpModeSpansJobTests
         _store.Setup(s => s.GetFirstCutShortPumpSuspensionAsync(It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CutShortPumpModeSpan(Guid.CreateVersion7(), start, Guid.CreateVersion7()));
 
-    private IReadOnlyDictionary<string, DateTime> Replayed(string fold, IReadOnlyCollection<Guid> ids)
-    {
+    private void Replayed(string fold, IReadOnlyCollection<Guid> ids) =>
         _calls.Add($"{fold} {string.Join(",", ids.Select(id => _names[id]))}");
-        return new Dictionary<string, DateTime> { [$"opened-{_names[ids.First()]}"] = Now };
-    }
 
     private static JobCursor Window(int? storedThrough = null) => new(
         At: storedThrough is { } at ? new DateTimeOffset(Arrived(at), TimeSpan.Zero) : null,
@@ -345,7 +322,7 @@ public class RefoldCutShortPumpModeSpansJobTests
     }
 
     private async Task<JobOutcome> RunAsync(
-        JobCursor? cursor, int inputsPerRun = PumpModeSpanRefold.InputsPerRun, int attempts = 0)
+        JobCursor? cursor, int inputsPerRun = PumpModeSpanRefold.InputsPerRun)
     {
         await using var provider = new ServiceCollection()
             .AddSingleton(_store.Object)
@@ -353,6 +330,6 @@ public class RefoldCutShortPumpModeSpansJobTests
             .AddSingleton(_treatments.Object)
             .BuildServiceProvider();
         return await new RefoldCutShortPumpModeSpansJob(NullLogger<RefoldCutShortPumpModeSpansJob>.Instance, inputsPerRun)
-            .RunAsync(new JobRun(Tenant, cursor, attempts, provider, new DateTimeOffset(Now)), CancellationToken.None);
+            .RunAsync(new JobRun(Tenant, cursor, 0, provider, new DateTimeOffset(Now)), CancellationToken.None);
     }
 }

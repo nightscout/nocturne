@@ -1186,17 +1186,16 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         _pumpRepo.GetArrivalsAsync(from, storedAfter, count, ct);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpModesAsync(
-        IReadOnlyCollection<Guid> snapshotIds, WriteOrigin origin,
-        bool moveEndsWithStarts = false, CancellationToken ct = default)
+    public async Task ReplayPumpModesAsync(
+        IReadOnlyCollection<Guid> snapshotIds, WriteOrigin origin, bool moveEndsWithStarts = false,
+        PumpFoldSpans? rebuilt = null, CancellationToken ct = default)
     {
         var pumps = await _pumpRepo.GetByIdsAsync(snapshotIds, ct);
         if (pumps.Count == 0)
-            return new Dictionary<string, DateTime>();
+            return;
 
-        var spans = await _pumpModes.FoldAndWriteAsync(
-            pumps, origin, ct, storedBy: pumps.Max(p => p.CreatedAt), moveEndsWithStarts);
-        return spans.OpenedArrivals();
+        await _pumpModes.FoldAndWriteAsync(
+            pumps, origin, ct, storedBy: pumps.Max(p => p.CreatedAt), moveEndsWithStarts, rebuilt);
     }
 
     /// <inheritdoc />

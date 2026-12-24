@@ -159,6 +159,15 @@ public class StateSpanService : IStateSpanService
     }
 
     /// <inheritdoc />
+    public Task WriteRefoldedPumpModeSpansAsync(
+        IReadOnlyList<StateSpan> changed,
+        IReadOnlyList<StateSpan> opened,
+        WriteOrigin origin,
+        PumpFoldSpans spans = PumpFoldSpans.Suspensions,
+        CancellationToken cancellationToken = default)
+        => _repository.WriteRefoldedPumpModeSpansAsync(changed, opened, origin, spans, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<string>> RewriteFromUpstreamAsync(
         string source,
         IReadOnlyList<StateSpan> stateSpans,

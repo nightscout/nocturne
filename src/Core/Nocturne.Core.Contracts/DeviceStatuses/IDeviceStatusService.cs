@@ -134,14 +134,14 @@ public interface IDeviceStatusService
     /// Whether the end a replaced row had moves by as much as the span's start moved from that row's, as
     /// <see cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.KeepPumpModeSpanEndsAsync"/> moves it.
     /// </param>
+    /// <param name="rebuilt">
+    /// Given by a rebuild, the spans it reset: what the fold makes is written in one transaction, with what the rows
+    /// replaced held (<see cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.WriteRefoldedPumpModeSpansAsync"/>).
+    /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>
-    /// The keys of the spans the fold opened, each with when the record that opened it arrived
-    /// (<see cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.CarryPumpModeSpansAsync"/>).
-    /// </returns>
-    Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpModesAsync(
-        IReadOnlyCollection<Guid> snapshotIds, WriteOrigin origin,
-        bool moveEndsWithStarts = false, CancellationToken cancellationToken = default);
+    Task ReplayPumpModesAsync(
+        IReadOnlyCollection<Guid> snapshotIds, WriteOrigin origin, bool moveEndsWithStarts = false,
+        Nocturne.Core.Contracts.Repositories.PumpFoldSpans? rebuilt = null, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The stored pump snapshots dated from <paramref name="from"/> on and stored after
