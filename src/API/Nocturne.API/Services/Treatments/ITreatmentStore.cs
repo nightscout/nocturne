@@ -124,6 +124,12 @@ internal interface ITreatmentStore
     /// </summary>
     Task<UpstreamDocument> GetUpstreamDocumentAsync(Treatment written, CancellationToken ct = default);
 
+    /// <summary>
+    /// <paramref name="written"/> as its own rows are stored now, also while reads show another source's copy in their
+    /// place, or <c>null</c> when none is left.
+    /// </summary>
+    Task<Treatment?> ReadOwnRowsAsync(Treatment written, CancellationToken ct = default);
+
     /// <inheritdoc cref="IV4ToLegacyProjectionService.GetServedCopiesAsync"/>
     Task<ServedCopies> ReadServedCopiesAsync(CopyWrite write, CancellationToken ct = default);
 

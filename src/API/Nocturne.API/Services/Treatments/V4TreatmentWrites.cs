@@ -87,18 +87,25 @@ internal sealed class V4TreatmentWrites(
     private async Task SendSettledAsync(ITreatmentUpstream to, V4TreatmentChanges changes, CancellationToken ct)
     {
         var since = overlapping?.Begin() ?? 0;
-        var sent = new Dictionary<Guid, Row>();
+        var sent = new Dictionary<Guid, Outgoing>();
         IReadOnlyCollection<Guid> moved = [];
         do
         {
             foreach (var id in moved)
             {
+                // What is left of a document goes again, whoever took the rest out of it.
+                foreach (var row in sent[id].Rows)
+                    changes.Written.TryAdd(row.Id, row);
                 if ((await sentRecords.GetDeletedSentKeysAsync([id], ct)).Count > 0)
-                    changes.Deleted[id] = sent[id];
+                    changes.Deleted[id] = sent[id].Rows.First(row => row.Id == id);
             }
 
-            foreach (var row in (await SendKeptAsync(to, changes, ct)).SelectMany(document => document.Rows))
-                sent[row.Id] = row;
+            foreach (var document in await SendKeptAsync(to, changes, ct))
+            {
+                foreach (var row in document.Rows)
+                    sent[row.Id] = document;
+            }
+
             // What was created is there now.
             changes.Created.Clear();
             moved = overlapping?.TakeMoved(sent.Keys, ref since) ?? [];

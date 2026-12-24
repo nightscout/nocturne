@@ -33,9 +33,11 @@ public class V4TreatmentWritesTests
     private readonly RecentWrites _recent = new(TimeProvider.System);
     private readonly ITenantAccessor _tenant = Mock.Of<ITenantAccessor>(t => t.TenantId == Guid.CreateVersion7());
     private bool _deleted;
+    private bool _carbsGone;
 
     /// <summary>What another write does while the first document is on its way.</summary>
     private Action? _duringTheSend;
+    private Guid? _moved;
 
     private readonly Bolus _bolus = new() { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 4, CorrelationId = Guid.CreateVersion7() };
 
@@ -47,7 +49,7 @@ public class V4TreatmentWritesTests
     {
         _boluses.Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => _deleted ? [] : [_bolus]);
         _boluses.Setup(r => r.GetByCorrelationIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => _deleted ? [] : [_bolus]);
-        _carbs.Setup(r => r.GetByCorrelationIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => _deleted ? [] : [carbs]);
+        _carbs.Setup(r => r.GetByCorrelationIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => _deleted || _carbsGone ? [] : [carbs]);
         var calculations = new Mock<IBolusCalculationRepository>();
         calculations.Setup(r => r.GetByCorrelationIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(_calculations);
         _store.Setup(s => s.ReadBackAsync(It.IsAny<IReadOnlyList<StoredTreatment>>(), It.IsAny<CancellationToken>()))
@@ -56,7 +58,7 @@ public class V4TreatmentWritesTests
                     .. rows.Select(_ => new Treatment
                     {
                         Id = _bolus.Id.ToString(), RecordId = _bolus.Id, Mills = _bolus.Mills, EventType = TreatmentTypes.MealBolus,
-                        Insulin = _bolus.Insulin, Carbs = carbs.Carbs,
+                        Insulin = _bolus.Insulin, Carbs = _carbsGone ? null : carbs.Carbs,
                     }),
                 ],
                 new HashSet<Guid>()));
@@ -75,7 +77,7 @@ public class V4TreatmentWritesTests
                     return;
                 _duringTheSend = null;
                 change();
-                Writes().Note([_bolus.Id]);
+                Writes().Note([_moved ?? _bolus.Id]);
             });
 
         await new V4TreatmentWrites(
@@ -150,6 +152,24 @@ public class V4TreatmentWritesTests
         _upstream.Verify(u => u.DeleteUpstreamAsync(
             It.Is<Treatment>(t => t.RecordId == _bolus.Id), It.Is<IReadOnlyCollection<string>>(keys => keys.Single() == key),
             It.IsAny<CancellationToken>()), Times.Exactly(named ? 1 : 0));
+    }
+
+    /// <summary>The edit was of the carbs alone, and the write that dropped them names no copy to remove: the bolus holds the document.</summary>
+    [Fact]
+    public async Task AMealThatLosesItsCarbsDuringItsSend_IsSentAgainWithoutThem()
+    {
+        var carbs = Carbs("phone");
+        carbs.LegacyId = _bolus.LegacyId = "meal";
+        _moved = carbs.Id;
+        _duringTheSend = () => _carbsGone = true;
+        _carbs.Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => _carbsGone ? [] : [carbs]);
+        var changes = Collecting();
+        changes.Regrouped(carbs, null);
+
+        await SendAsync(carbs, changes);
+
+        _updates.Select(t => (t.Insulin, t.Carbs)).Should().Equal((4d, 25d), (4d, null));
     }
 
     [Fact]

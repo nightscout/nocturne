@@ -169,20 +169,58 @@ public sealed class OverlappedUpstreamSendTests
         _sent.Should().BeEmpty();
     }
 
-    /// <summary>A copy that is hidden is read as the record its group serves, whose content is not the copy's.</summary>
+    /// <summary>A bolus the carbs are served apart from holds their legacy id, and a read by it finds the bolus.</summary>
     [Fact]
-    public async Task An_edit_whose_id_serves_another_record_is_sent_as_it_was_written()
+    public async Task Carbs_another_edit_overtakes_are_read_by_their_row()
+    {
+        Treatment Carbs(double grams) => new() { Id = Row.ToString(), LegacyId = Key, RecordId = Row, EventType = "Carb Correction", Carbs = grams };
+        _store.Setup(s => s.UpdateAsync(Key, It.IsAny<Treatment>(), TreatmentWriteMode.Edit, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => Carbs(20));
+        _store.Setup(s => s.GetByIdAsync(Row.ToString(), It.IsAny<CancellationToken>())).ReturnsAsync(Carbs(30));
+        _beforeTheSend = () => Overwrite(new Treatment { Id = OtherRow.ToString(), LegacyId = Key, RecordId = OtherRow, Insulin = 2 });
+
+        await Service().UpdateTreatmentAsync(Key, Carbs(20));
+
+        _events.Verify(e => e.OnUpdatedAsync(It.Is<Treatment>(t => t.Carbs == 30 && t.Insulin == null), It.IsAny<CancellationToken>()), Times.Once);
+        _sent.Should().ContainSingle();
+    }
+
+    /// <summary>A copy that is hidden is read as the record its group serves, whose content is not the copy's.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_edit_whose_id_serves_another_record_is_sent_as_its_own_row_is_stored(bool stored)
     {
         _beforeTheSend = () =>
         {
-            var other = Dose(2);
+            var other = Dose(9);
             (other.LegacyId, other.RecordId) = ("507f1f77bcf86cd799439012", OtherRow);
+            _store.Setup(s => s.ReadOwnRowsAsync(It.IsAny<Treatment>(), It.IsAny<CancellationToken>())).ReturnsAsync(stored ? Dose(2) : null);
             Overwrite(other);
         };
 
         await EditAsync();
 
-        _sent.Should().Equal("edit 1");
+        _sent.Should().Equal(stored ? ["edit 2"] : []);
+    }
+
+    /// <summary>Sent under their own id again, they would count twice beside the meal's document.</summary>
+    [Fact]
+    public async Task Carbs_that_join_a_meal_during_their_send_are_sent_as_the_meal()
+    {
+        Treatment Carbs() => new() { Id = Row.ToString(), LegacyId = Key, RecordId = Row, EventType = "Carb Correction", Carbs = 20 };
+        _store.Setup(s => s.UpdateAsync(Key, It.IsAny<Treatment>(), TreatmentWriteMode.Edit, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Carbs);
+        _duringTheSend = () =>
+        {
+            _store.Setup(s => s.GetByIdAsync(Row.ToString(), It.IsAny<CancellationToken>())).ReturnsAsync(
+                new Treatment { Id = OtherRow.ToString(), RecordId = OtherRow, CarbsRecordId = Row, Insulin = 4, Carbs = 20 });
+            Note();
+        };
+
+        await Service().UpdateTreatmentAsync(Key, Carbs());
+
+        _sent.Should().Equal("edit ", "edit 4");
     }
 
     [Fact]

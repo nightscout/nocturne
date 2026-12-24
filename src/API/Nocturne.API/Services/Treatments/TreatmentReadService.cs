@@ -431,6 +431,10 @@ internal class TreatmentReadService : ITreatmentStore
         _projection.GetReshapedAsync(write, besideStored, ct);
 
     /// <inheritdoc />
+    public Task<Treatment?> ReadOwnRowsAsync(Treatment written, CancellationToken ct = default) =>
+        _store.ReadOwnRowsAsync(written, ct);
+
+    /// <inheritdoc />
     public Task<IReadOnlySet<string>> GetDeletedSentKeysAsync(
         IReadOnlyCollection<Guid> rows, CancellationToken ct = default) =>
         _sentRecords.GetDeletedSentKeysAsync(rows, ct);

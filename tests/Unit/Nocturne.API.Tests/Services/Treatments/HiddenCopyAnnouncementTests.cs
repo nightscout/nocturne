@@ -46,6 +46,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     private readonly SqliteTestDatabase _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId);
     private readonly List<(string Action, string Id)> _sent = [];
     private readonly List<(string Action, string Id)> _writeBack = [];
+    private Treatment? _lastUpstream;
     private readonly List<Treatment> _documents = [];
     private readonly List<(string Id, string Json)> _v1 = [];
     private readonly Dictionary<string, string> _v3 = [];
@@ -82,6 +83,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             .Callback<Treatment, CancellationToken>((item, _) =>
             {
                 _writeBack.Add(("update", item.Id!));
+                _lastUpstream = item;
                 _documents.Add(item);
             })
             .Returns(Task.CompletedTask);
@@ -1493,6 +1495,37 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         _v1.Should().BeEmpty();
         _v3.Should().BeEmpty();
         (await ServedAsync()).Should().BeEmpty();
+    }
+
+    /// <summary>Under the id of the group, a client that sends it back would write its dose over the one shown.</summary>
+    [Fact]
+    public async Task A_hidden_temp_basal_is_read_and_edited_under_its_own_id()
+    {
+        var shown = await UploadAsync(Dose("Temp Basal", Pump));
+        var hidden = await UploadAsync(Dose("Temp Basal", OtherPump));
+
+        (await Service.GetTreatmentByIdAsync(hidden))!.Id.Should().Be(hidden);
+        await Service.PatchTreatmentAsync(hidden, JsonSerializer.SerializeToElement(new { duration = 45 }));
+
+        (await Service.GetTreatmentByIdAsync(hidden))!.Duration.Should().Be(45);
+        (await Service.GetTreatmentByIdAsync(shown))!.Duration.Should().NotBe(45);
+        await HoldsWhatReadsServeAsync(shown);
+    }
+
+    /// <summary>The relay's record gives the group its id and is hidden, so a read by its id answers the pump's.</summary>
+    [Fact]
+    public async Task A_hidden_temp_basal_two_edits_overlap_on_goes_upstream_as_the_later_one_left_it()
+    {
+        var relayed = await UploadAsync(Dose("Temp Basal", Relay));
+        await UploadAsync(Dose("Temp Basal", Pump));
+        var writer = Writer(new Between(
+            WriteStep.BeforeTheSend, () => UploadAsync(Lasting(Dose("Temp Basal", Relay), relayed, minutes: 5))));
+        _lastUpstream = null;
+
+        await writer.CreateTreatmentsAsync([Lasting(Dose("Temp Basal", Relay), relayed, minutes: 60)]);
+
+        _lastUpstream!.LegacyId.Should().Be(relayed);
+        _lastUpstream.Duration.Should().Be(5);
     }
 
     /// <summary>The uploader of the hidden record, which took no group over, holds it under that record's id.</summary>

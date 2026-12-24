@@ -16,7 +16,7 @@ public interface IWriteBackSends
     /// <summary>
     /// Stamps the live rows of each of <paramref name="records"/> with the documents upstream accepted
     /// it as (<see cref="WriteBackFingerprint.Accepted"/>). A treatment deleted during its send, with no live
-    /// row left, is stamped on its own deleted row, so the copy upstream then holds can be removed.
+    /// row under its legacy id left, is stamped on its own deleted row, so the copy upstream then holds can be removed.
     /// </summary>
     Task RecordSentAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default);
 

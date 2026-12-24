@@ -776,16 +776,16 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
     [InlineData(false)]
     public async Task A_deleted_temp_basal_with_a_copy_leaves_a_client_under_the_id_lists_serve(bool byItsOwnId)
     {
-        var client = new V3Documents();
+        var client = new ClientDocuments();
         await UploadToAsync(client, OldDose(RelayLegacyId, "Temp Basal", DataSources.TidepoolConnector));
         await UploadToAsync(client, OldDose(DeviceLegacyId, "Temp Basal", DataSources.MyLifeConnector));
         (await ServedSpansAsync()).Should().ContainSingle().Which.Id.Should().Be(RelayLegacyId);
-        client.Documents.Keys.Should().Equal(RelayLegacyId);
+        client.Documents.Select(t => t.Id).Should().Equal(RelayLegacyId);
         var id = byItsOwnId ? DeviceLegacyId : RelayLegacyId;
 
         (await InScopeAsync(s => s.GetRequiredService<ITreatmentService>().GetTreatmentByIdAsync(id)))!.Id
             .Should().Be(RelayLegacyId);
-        await WriteToAsync(client, service => service.DeleteTreatmentAsync(id));
+        await InScopeAsync(s => ActivatorUtilities.CreateInstance<TreatmentService>(s, (IDataEventSink<Treatment>)client).DeleteTreatmentAsync(id));
 
         client.Documents.Should().BeEmpty();
         client.Deleted.Should().Equal(RelayLegacyId, DeviceLegacyId);
@@ -798,7 +798,7 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
     [InlineData(RelayLegacyId, DeviceLegacyId)]
     public async Task A_temp_basal_one_source_takes_back_stays_with_a_client_once(string takenBack, string left)
     {
-        var client = new V3Documents();
+        var client = new ClientDocuments();
         await UploadToAsync(client, OldDose(RelayLegacyId, "Temp Basal", DataSources.TidepoolConnector));
         await UploadToAsync(client, OldDose(DeviceLegacyId, "Temp Basal", DataSources.MyLifeConnector));
         var invalid = OldDose(takenBack, "Temp Basal", DataSources.MyLifeConnector);
@@ -807,7 +807,7 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         await UploadToAsync(client, invalid);
 
         client.Deleted.Should().Equal(takenBack);
-        client.Documents.Keys.Should().Equal(left);
+        client.Documents.Select(t => t.Id).Should().Equal(left);
         (await ServedSpansAsync()).Should().ContainSingle().Which.Id.Should().Be(left);
     }
 
@@ -955,6 +955,8 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
     {
         public List<Treatment> Documents { get; init; } = [];
 
+        public List<string> Deleted { get; } = [];
+
         public Func<Task>? BeforeTheFirstSend { get; set; }
 
         public async Task OnServedChangedAsync(
@@ -967,6 +969,7 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
                 await act();
             }
 
+            Deleted.AddRange(removed.Select(treatment => treatment.Id!));
             Documents.RemoveAll(held => removed.Any(treatment => treatment.Id == held.Id));
             Documents.AddRange(created);
             foreach (var update in updated)

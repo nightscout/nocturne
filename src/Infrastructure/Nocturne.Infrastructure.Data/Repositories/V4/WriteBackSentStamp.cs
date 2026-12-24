@@ -59,7 +59,7 @@ internal static class WriteBackSendAcceptedQuery
 }
 
 /// <summary>A row of a record write-back sends, that send, and what the row stores of earlier ones.</summary>
-internal sealed record SentRow(Guid Id, WriteBackSentRecord Sent, string? Stored);
+internal sealed record SentRow(Guid Id, WriteBackSentRecord Sent, string? Stored, string? Key = null);
 
 /// <summary>
 /// One stamp of what write-back sent onto the rows of its records (<see cref="IWriteBackSends"/>), over
@@ -73,6 +73,7 @@ internal sealed class WriteBackSentStamp
     private readonly Func<string?, WriteBackSentRecord, DateTimeOffset, string?> _next;
     private readonly DateTimeOffset _now;
     private readonly HashSet<Guid> _rows = [];
+    private readonly HashSet<string> _keys = new(StringComparer.Ordinal);
 
     private WriteBackSentStamp(
         IReadOnlyList<WriteBackSentRecord> records,
@@ -96,13 +97,14 @@ internal sealed class WriteBackSentStamp
 
     public Dictionary<Guid, WriteBackSentRecord> ByRow { get; } = [];
 
-    /// <summary>The records whose own row is not among those written so far, by that row's id.</summary>
+    /// <summary>The records of which neither the own row nor one under their legacy id is among those written so far, by the own row's id.</summary>
     public IReadOnlyDictionary<Guid, WriteBackSentRecord> WithoutTheirRow()
     {
         var left = new Dictionary<Guid, WriteBackSentRecord>();
         foreach (var record in ByLegacyId.Values.Concat(ByRow.Values))
         {
-            if (record.RecordId is { } id && !_rows.Contains(id))
+            if (record.RecordId is { } id && !_rows.Contains(id)
+                && (record.LegacyId is not { Length: > 0 } key || !_keys.Contains(LegacyIdCase.Stored(key)!)))
                 left[id] = record;
         }
 
@@ -188,7 +190,7 @@ internal sealed class WriteBackSentStamp
         // A delete that commits after the read above keeps the stamp.
         await WriteAsync(
             rows.IncludingDeleted(),
-            found.Select(r => new SentRow(r.Id, ByRow.GetValueOrDefault(r.Id) ?? NamedBy(r.LegacyId)!, r.WriteBackSentFingerprint)),
+            found.Select(r => new SentRow(r.Id, ByRow.GetValueOrDefault(r.Id) ?? NamedBy(r.LegacyId)!, r.WriteBackSentFingerprint, r.LegacyId)),
             ct);
     }
 
@@ -241,6 +243,8 @@ internal sealed class WriteBackSentStamp
         foreach (var row in sent)
         {
             _rows.Add(row.Id);
+            if (row.Key is not null)
+                _keys.Add(row.Key);
             if (_next(row.Stored, row.Sent, _now) is { } value && value != row.Stored)
                 stamped[row.Id] = value;
         }

@@ -447,7 +447,7 @@ internal sealed class DecomposedTreatmentTable<T>(
             var record = stamp.ByRow.GetValueOrDefault(row.Id) ?? stamp.NamedBy(row.LegacyId)
                 ?? (row.LegacyId is null && row.CorrelationId is { } group ? byCorrelation.GetValueOrDefault(group) : null);
             if (record is not null)
-                sent.Add(new SentRow(row.Id, record, row.WriteBackSentFingerprint));
+                sent.Add(new SentRow(row.Id, record, row.WriteBackSentFingerprint, row.LegacyId));
         }
 
         await stamp.WriteAsync(rowsOf(db).IncludingDeleted(), sent, ct);

@@ -624,6 +624,31 @@ internal sealed class LegacyTreatmentStore(
         return (await _projection.GetProjectedTogetherAsync([.. named.Select(r => r.Record)], ct)).FirstOrDefault();
     }
 
+    /// <inheritdoc cref="ITreatmentStore.ReadOwnRowsAsync"/>
+    /// <remarks>A state span whose group is shown as another is answered as it was written.</remarks>
+    internal async Task<Treatment?> ReadOwnRowsAsync(Treatment written, CancellationToken ct)
+    {
+        var records = new List<IV4Record>();
+        foreach (var row in new[] { written.RecordId, written.CarbsRecordId }.OfType<Guid>())
+        {
+            foreach (var table in LegacyTreatmentTables.ByServedPrecedence)
+            {
+                if (await table.Records.FindAsync(_repositories, new LegacyRecordKey.RecordId(row), ct) is not { } record)
+                    continue;
+                records.Add(record);
+                break;
+            }
+        }
+
+        if (records is [TempBasal tempBasal])
+            return Served(tempBasal, await NotesBesideAsync([tempBasal], ct));
+        if (records.Count > 0)
+            return (await _projection.GetProjectedTogetherAsync(records, ct)).FirstOrDefault();
+        return written.RecordId is { } span && await _projection.GetProjectedStateSpanTreatmentAsync(span.ToString(), ct) is not null
+            ? written
+            : null;
+    }
+
     /// <inheritdoc cref="ITreatmentStore.GetUpstreamDocumentAsync"/>
     internal async Task<UpstreamDocument> GetUpstreamDocumentAsync(Treatment written, CancellationToken ct)
     {
@@ -897,9 +922,10 @@ internal sealed class LegacyTreatmentStore(
     }
 
     /// <remarks>
-    /// A temp basal is read from its own row, so an edit writes over what that row holds, and is named by the id lists
-    /// serve its duplicate <paramref name="group"/> under.
-    /// NIGHTSCOUT-COMPAT: a read by the id of one copy answers a document with the id of the group, which can be
+    /// A temp basal is read from its own row, so an edit writes over what that row holds. The one lists show is named by
+    /// the id they serve its duplicate <paramref name="group"/> under. A hidden one keeps its own: under the group's, a
+    /// client that sends it back would write its dose over the one shown.
+    /// NIGHTSCOUT-COMPAT: a read by the shown record's own id answers a document with the id of the group, which can be
     /// another. Nightscout stores each copy as its own document.
     /// </remarks>
     private async Task<Treatment?> ProjectAsync(IV4Record record, CancellationToken ct, ServedGroup? group = null)
@@ -907,7 +933,8 @@ internal sealed class LegacyTreatmentStore(
         if (record is TempBasal tempBasal)
         {
             var treatment = Served(tempBasal, await NotesBesideAsync([tempBasal], ct));
-            treatment.Id = group?.Copies.ServedId ?? treatment.Id;
+            if (group?.PrimaryId == tempBasal.Id)
+                treatment.Id = group.Copies.ServedId;
             treatment.Copies = group?.Copies;
             return treatment;
         }

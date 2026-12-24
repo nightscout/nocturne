@@ -624,7 +624,11 @@ internal class TreatmentService : ITreatmentService
         ];
         var served = changes.Select(change => change.Served.Id).Concat(reshaped.Served).ToHashSet();
         List<Treatment> removed =
-            [.. deleted.SelectMany(treatment => DocumentsOf(treatment, copies, readFailed)).Concat(reshaped.Removed).Where(treatment => !served.Contains(treatment.Id)).DistinctBy(treatment => treatment.Id)];
+        [
+            .. deleted.SelectMany(treatment => DocumentsOf(treatment, copies, readFailed)).Concat(reshaped.Removed)
+                .Where(treatment => !served.Contains(treatment.Id))
+                .DistinctBy(treatment => treatment.Id),
+        ];
         await _told.TellAsync(
             written with { Changes = changes, Removed = removed },
             [
@@ -919,7 +923,6 @@ internal class TreatmentService : ITreatmentService
         {
             _logger.LogWarning("Patched treatment {Id} did not read back under its upsert key", id);
             served = existing;
-            served.Id = existing.Copies?.ServedId ?? existing.Id;
         }
 
         await AnnounceWrittenAsync(served, began);
@@ -1023,9 +1026,10 @@ internal class TreatmentService : ITreatmentService
 
     /// <summary>What to send upstream of <paramref name="written"/> now, or no treatment when it is not found.</summary>
     /// <remarks>
-    /// A failed read answers no treatment either: a dose that may be deleted is not sent. A hidden copy goes upstream
-    /// as it was written, since its id is served with another record's content. Carbs are looked for by their row first,
-    /// as a bolus they are served apart from can hold their legacy id.
+    /// A failed read answers no treatment either: a dose that may be deleted is not sent, and a copy already sent stays.
+    /// A hidden copy is read by its own rows, since its id is served with another record's content. Carbs are looked for
+    /// by their row first, as a bolus they are served apart from can hold their legacy id; those that joined a meal go
+    /// as the meal.
     /// </remarks>
     private async Task<(bool Read, Treatment? Current)> ReadForUpstreamAsync(Treatment written)
     {
@@ -1034,16 +1038,9 @@ internal class TreatmentService : ITreatmentService
 
         try
         {
-            var now = written is { Insulin: null, Carbs: not null, RecordId: { } carbs }
-                ? await _store.GetByIdAsync(carbs.ToString(), CancellationToken.None)
-                : null;
-            now ??= await _store.GetByIdAsync(id, CancellationToken.None);
-            if (now is null)
-                return (true, null);
-            if (now.RecordId != written.RecordId && (written.LegacyId is null || now.LegacyId != written.LegacyId))
-                return (true, written);
-
-            now.DataSource ??= written.DataSource;
+            var now = await AsNoOneAsync(ReadAsync);
+            if (now is not null)
+                now.DataSource ??= written.DataSource;
             return (true, now);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
@@ -1051,14 +1048,41 @@ internal class TreatmentService : ITreatmentService
             _logger.LogWarning(ex, "Treatment {Id}, which an overlapping write changed, could not be read to send it upstream", id);
             return (false, null);
         }
+
+        async Task<Treatment?> ReadAsync(ITreatmentStore store)
+        {
+            var now = written is { Insulin: null, Carbs: not null, RecordId: { } carbs }
+                ? await store.GetByIdAsync(carbs.ToString(), CancellationToken.None)
+                : null;
+            now ??= await store.GetByIdAsync(id, CancellationToken.None);
+            var isAnothers = now is not null && written.RecordId is { } row && now.RecordId != row && now.CarbsRecordId != row
+                && (written.LegacyId is null || now.LegacyId != written.LegacyId);
+            return isAnothers ? await store.ReadOwnRowsAsync(written, CancellationToken.None) : now;
+        }
     }
+
+    /// <summary>
+    /// Runs <paramref name="read"/> past the writer's history clamp, which can hide a treatment that is stored or what
+    /// holds its id. What it reads goes upstream and is not answered.
+    /// </summary>
+    private async Task<T> AsNoOneAsync<T>(Func<ITreatmentStore, Task<T>> read)
+    {
+        if (_services?.GetService<ICategoryReadContext>() is not { IsHistoryClamped: true })
+            return await read(_store);
+
+        await using var job = TenantJobScope.Open(_services, _services.GetRequiredService<ITenantAccessor>().Context, UpstreamActor);
+        return await read(job.ServiceProvider.GetRequiredService<ITreatmentStore>());
+    }
+
+    /// <summary>The audit actor of the reads that settle what upstream holds for a history-clamped writer.</summary>
+    private const string UpstreamActor = "treatment-upstream-send";
 
     /// <summary><see cref="ITreatmentStore.GetDeletedSentKeysAsync"/>, or none when the read fails.</summary>
     private async Task<IReadOnlySet<string>> ReadDeletedSentAsync(IReadOnlyCollection<Guid> rows)
     {
         try
         {
-            return await _store.GetDeletedSentKeysAsync(rows, CancellationToken.None);
+            return await AsNoOneAsync(store => store.GetDeletedSentKeysAsync(rows, CancellationToken.None));
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
@@ -1191,9 +1215,9 @@ internal class TreatmentService : ITreatmentService
         if (_upstreamDeletion is not null)
         {
             var keys = deletion.UpstreamLegacyIds.ToHashSet(StringComparer.Ordinal);
-            // A send that upstream accepted after the delete asked, and that looked for its note before it was there.
+            // A first send that upstream accepted after the delete asked, and that looked for its note before it was there.
             Guid[] rows = [.. RowsOf(deletion.Served)];
-            if (_overlapping?.WasNotedLately(rows) == true && _upstreamDeletion.HasSentLately)
+            if (keys.Count == 0 && _overlapping?.WasNotedLately(rows) == true && _upstreamDeletion.HasSentLately)
                 keys.UnionWith(await ReadDeletedSentAsync(rows));
             if (keys.Count > 0)
                 await _upstreamDeletion.DeleteUpstreamAsync(deletion.Served, keys, CancellationToken.None);
