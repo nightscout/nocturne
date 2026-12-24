@@ -681,7 +681,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             DocumentDefaultProfile = profile.DefaultProfile,
             EnteredBy = profile.EnteredBy,
             IsExternallyManaged = profile.IsExternallyManaged,
-            StartDate = profile.StartDate,
+            StartDate = RecordTime.FitUploaded(profile.StartDate, ColumnLengths.TherapySettings.StartDate),
         });
     }
 

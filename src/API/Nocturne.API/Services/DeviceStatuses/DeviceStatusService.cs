@@ -1,8 +1,10 @@
 using Nocturne.API.Helpers;
+using Nocturne.API.Services.Uploads;
 using Nocturne.Core.Contracts;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Legacy;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -21,7 +23,8 @@ internal sealed class DeviceStatusService(
     IRecordChangePublisher changes,
     IDataEventSink<DeviceStatus> events,
     IDocumentProcessingService processing,
-    ILogger<DeviceStatusService> logger) : IDeviceStatusService
+    ILogger<DeviceStatusService> logger,
+    IRejectedUploadRecorder? rejected = null) : IDeviceStatusService
 {
     private const int BulkDeleteLimit = 10_000;
 
@@ -56,6 +59,7 @@ internal sealed class DeviceStatusService(
         CancellationToken cancellationToken = default)
     {
         processing.PurifyDocuments(statuses);
+        (statuses, var refused) = await RefuseUnstorableAsync(statuses, source);
 
         var announce = origin == WriteOrigin.Live;
         var result = new DeviceStatusDecomposition();
@@ -74,15 +78,17 @@ internal sealed class DeviceStatusService(
             }
         }
 
-        return new BulkWrite<DeviceStatus>(announce ? served : statuses, result.SkippedDeleted)
+        List<BulkWriteRejection<DeviceStatus>> later =
+        [
+            .. statuses.Select((status, index) => (Status: status, Index: index))
+                .Where(s => result.Rejected.ContainsKey(s.Status))
+                .Select(s => new BulkWriteRejection<DeviceStatus>(s.Index, s.Status, result.Rejected[s.Status])),
+        ];
+        return new BulkWrite<DeviceStatus>(
+            [.. (announce ? served : statuses).Where((_, index) => !result.Rejected.ContainsKey(statuses[index]))], result.SkippedDeleted)
         {
             Invalidated = [.. statuses.Where(result.Invalidated.Contains)],
-            Rejected =
-            [
-                .. statuses.Select((status, index) => (Status: status, Index: index))
-                    .Where(s => result.Rejected.ContainsKey(s.Status))
-                    .Select(s => new BulkWriteRejection<DeviceStatus>(s.Index, s.Status, result.Rejected[s.Status])),
-            ],
+            Rejected = refused.WithLater(later),
         };
     }
 
@@ -91,8 +97,24 @@ internal sealed class DeviceStatusService(
     {
         processing.PurifyDocuments(statuses);
 
-        return await decomposer.DecomposeBatchAsync(statuses, source, WriteOrigin.Backfill, cancellationToken);
+        (statuses, var refused) = await RefuseUnstorableAsync(statuses, source);
+        var result = await decomposer.DecomposeBatchAsync(statuses, source, WriteOrigin.Backfill, cancellationToken);
+        result.RefusedAlone += refused.Count;
+        return result;
     }
+
+    /// <summary>Leaves out the statuses <see cref="UnstorableText"/> refuses and keeps the cause in the rejected uploads.</summary>
+    private async Task<(IReadOnlyList<DeviceStatus> Storable, IReadOnlyList<BulkWriteRejection<DeviceStatus>> Refused)>
+        RefuseUnstorableAsync(IReadOnlyList<DeviceStatus> statuses, string? source)
+    {
+        var (storable, refused) = UnstorableText.Split(statuses, ReasonFor);
+        await UnstorableText.RecordAsync(refused, r => UnstorableText.Of(r, source), rejected);
+        return (storable, refused);
+    }
+
+    /// <summary>A status with neither a snapshot nor an override that opens a span stores nothing under its id.</summary>
+    private string? ReasonFor(DeviceStatus status) =>
+        decomposer.HasLegacyKeyedSnapshot(status) || status.Override is { Active: true } ? UnstorableText.ReasonFor(status) : null;
 
     public Task<IReadOnlyList<(DateTime At, Guid Id)>> ImportSeededDeviceStatusesAsync(
         IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken cancellationToken = default)
@@ -147,8 +169,11 @@ internal sealed class DeviceStatusService(
     private async Task<DeviceStatus?> ReplaceAsync(
         string id, DeviceStatus status, WriteOrigin origin, CancellationToken cancellationToken)
     {
-        if (await store.GetByIdAsync(id, cancellationToken) is not { Id: { } storedId }
-            || await decomposer.ReplaceAsync(storedId, status, origin, cancellationToken) is null)
+        if (await store.GetByIdAsync(id, cancellationToken) is not { Id: { } storedId })
+            return null;
+
+        await UnstorableText.RefuseEditAsync(status, ReasonFor, r => UnstorableText.Of(r, null), rejected);
+        if (await decomposer.ReplaceAsync(storedId, status, origin, cancellationToken) is null)
             return null;
 
         if (origin != WriteOrigin.Live)
