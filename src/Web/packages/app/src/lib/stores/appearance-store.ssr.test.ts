@@ -79,6 +79,15 @@ describe("appearance-store SSR resolution", () => {
     expect(unresolved).toContain("energy:kcal");
   });
 
+  it("renders the unit of the region for a person who follows it, whatever the device cookie holds", async () => {
+    const body = await ssr([
+      { energyUnit: "", regionFormat: "en-AU", effectiveEnergyUnit: "kJ" },
+      { energyUnit: "kcal" },
+    ]);
+
+    expect(body).toContain("energy:kJ");
+  });
+
   it("applies every preference layer's own fields, not just the first layer's", async () => {
     const body = await ssr([{ glucoseUnits: "mmol" }, { timeFormat: "24" }]);
 

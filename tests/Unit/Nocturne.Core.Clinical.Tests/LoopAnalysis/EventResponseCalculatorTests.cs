@@ -609,7 +609,17 @@ public class EventResponseCalculatorTests
 
         EventAnchors.SensorStarts([change, change + 30 * Minute, change + 3 * Day])
             .Select(a => a.Mills).Should().Equal(change, change + 3 * Day);
+    }
 
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(1, 2)]
+    public void TwoSensorRecords_AreTwoSensorsOnceMoreThanTheMergeTimeApart(long pastTheLimitMs, int sensors)
+    {
+        var first = Local(2024, 6, 11, 9, 0);
+
+        EventAnchors.SensorStarts([first, first + EventAnchors.SensorSessionMergeMs + pastTheLimitMs])
+            .Should().HaveCount(sensors);
     }
 
     [Fact]

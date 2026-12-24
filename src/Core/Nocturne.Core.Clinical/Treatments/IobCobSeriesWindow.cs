@@ -1,5 +1,6 @@
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Core.Clinical.Treatments;
@@ -12,11 +13,16 @@ namespace Nocturne.Core.Clinical.Treatments;
 public sealed record IobCobSeriesWindow(long FirstTick, long LastTick, long IntervalMs)
 {
     /// <summary>
-    /// Where boluses and carb intakes are read from: <see cref="DailyProfileCalculator.ActingMs"/>
-    /// before the first tick, the look-back of insulin and carbs still acting on it. An extended bolus still
-    /// running then is read as well, however long before it started.
+    /// Where boluses are read from: <see cref="IIobCobReader.InsulinLookbackHours"/> before the first tick. An
+    /// extended bolus still running then is read as well, however long before it started.
     /// </summary>
-    public long InsulinReadStart => FirstTick - DailyProfileCalculator.ActingMs;
+    public long InsulinReadStart => FirstTick - IIobCobReader.InsulinLookbackHours * LocalSlotBinning.HourMs;
+
+    /// <summary>
+    /// Where carb intakes are read from: <see cref="DailyProfileCalculator.ActingMs"/> before the first tick, which
+    /// covers the time a carb entry is on board.
+    /// </summary>
+    public long CarbReadStart => FirstTick - DailyProfileCalculator.ActingMs;
 
     /// <summary>
     /// Where temp basals are read from: <see cref="StatisticsService.TempBasalReadStart"/> of

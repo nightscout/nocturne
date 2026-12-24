@@ -41,8 +41,8 @@ public readonly record struct IobCobTick(
 /// O(ticks + active window) rather than O(ticks × treatments). The window is the longest DIA in
 /// play: the timeline's longest over <c>[startTime, endTime]</c> or the DIA of any bolus's or temp basal's own curve
 /// (<see cref="IobCalculator.CurveDia"/>), which the calculator reads in preference. Where the timeline
-/// has no DIA its part is <see cref="DailyProfileCalculator.ActingMs"/>, the look-back
-/// insulin is read over, so insulin with no curve leaves every tick it could reach unknown. Temp basals and pump suspensions count as delivered
+/// has no DIA its part is <see cref="DailyProfileCalculator.ActingMs"/>, for as long as insulin with no curve
+/// leaves a tick unknown (<see cref="IobCalculator"/>). Temp basals and pump suspensions count as delivered
 /// (<see cref="StatisticsService.ClipOverlappingTempBasals"/>), one still running up to now or the
 /// window's end, whichever comes first, as an extended bolus is (<see cref="BolusDelivery.GivenBy"/>),
 /// and each tick takes their net basal IOB up to the tick on the model
