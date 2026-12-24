@@ -1459,6 +1459,9 @@ fn alert_state_model(c: &Case) -> Verdict {
     let acknowledged = field(snapshot, "acknowledged_at").map(ago_of_instant);
     let anchor = match c.payload["state"].as_str().unwrap() {
         "firing" => firing.then_some(triggered),
+        "delivered" => field(snapshot, "delivered_at")
+            .filter(|_| firing)
+            .map(ago_of_instant),
         "unacknowledged" => (firing && acknowledged.is_none()).then_some(triggered),
         _ => acknowledged,
     };

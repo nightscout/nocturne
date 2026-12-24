@@ -91,7 +91,7 @@ fn sample(minutes: i64, reading_at: i64, mgdl: i64) -> ReplayTick {
 fn with_ticks() -> ReplayOptions {
     ReplayOptions {
         include_ticks: true,
-        until: None,
+        ..ReplayOptions::default()
     }
 }
 
@@ -99,6 +99,7 @@ fn until(minutes: i64) -> ReplayOptions {
     ReplayOptions {
         include_ticks: true,
         until: Some(t(minutes)),
+        ..ReplayOptions::default()
     }
 }
 
@@ -459,6 +460,67 @@ fn a_fire_on_a_suppressed_tick_is_recorded_as_suppressed_and_still_fires_its_chi
         vec![
             (0, id(1), ReplayEventKind::SuppressedByDnd),
             (0, id(2), ReplayEventKind::Fired)
+        ]
+    );
+}
+
+fn unless_delivered(rule_id: u128, parent: u128) -> Rule {
+    rule(
+        rule_id,
+        ConditionKind::Composite,
+        json!({ "operator": "and", "conditions": [
+            { "type": "threshold", "threshold": below(70) },
+            { "type": "not", "not": { "child": { "type": "alert_state", "alert_state":
+                { "alert_id": id(parent).to_string(), "state": "delivered" } } } },
+        ] }),
+    )
+}
+
+#[test]
+fn an_alert_that_was_muted_or_reaches_nobody_outside_the_app_does_not_hold_back_a_rule_that_waits_for_its_delivery()
+ {
+    let rules = [
+        rule(1, ConditionKind::Threshold, below(70)),
+        unless_delivered(2, 1),
+    ];
+    let opened = |suppressed: bool, undelivered: bool| {
+        let mut tick = reading(0, 60);
+        if suppressed {
+            tick.suppressed_rule_ids.insert(id(1));
+        }
+        let options = ReplayOptions {
+            undelivered_rule_ids: undelivered.then(|| id(1)).into_iter().collect(),
+            ..ReplayOptions::default()
+        };
+        let out = replay(&rules, [tick], options).unwrap();
+        kinds(&out.events)
+            .into_iter()
+            .filter(|(_, rule_id, _)| *rule_id == id(2))
+            .count()
+    };
+    assert_eq!(opened(false, false), 0);
+    assert_eq!(opened(true, false), 1);
+    assert_eq!(opened(false, true), 1);
+}
+
+#[test]
+fn an_alert_that_opened_superseded_is_not_delivered() {
+    let superseder = Rule {
+        supersedes: vec![id(1)],
+        ..rule(3, ConditionKind::Threshold, below(65))
+    };
+    let rules = [
+        superseder,
+        rule(1, ConditionKind::Threshold, below(70)),
+        unless_delivered(2, 1),
+    ];
+    let out = replay(&rules, [reading(0, 60)], ReplayOptions::default()).unwrap();
+    assert_eq!(
+        kinds(&out.events),
+        vec![
+            (0, id(3), ReplayEventKind::Fired),
+            (0, id(1), ReplayEventKind::Superseded),
+            (0, id(2), ReplayEventKind::Fired),
         ]
     );
 }

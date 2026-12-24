@@ -18,12 +18,13 @@ use crate::truth::Truth;
 use crate::unknown::UnknownReason;
 
 /// Cross-alert state. `firing`: the snapshot's state is "firing" (ASCII case
-/// ignored); `unacknowledged`: firing and not acknowledged; `acknowledged`:
-/// acknowledged whatever the state. `for_minutes` holds from the
-/// acknowledgement for `acknowledged`, from the end of the last one, if a
-/// long gap ended one, for `unacknowledged`, and from the trigger otherwise.
-/// No snapshot is false, the other alert not firing, unless the host could not
-/// read the alerts.
+/// ignored); `delivered`: firing, and it reached somebody outside the app;
+/// `unacknowledged`: firing and not acknowledged; `acknowledged`: acknowledged
+/// whatever the state. `for_minutes` holds from the first delivery for
+/// `delivered`, from the acknowledgement for `acknowledged`, from the end of
+/// the last one, if a long gap ended one, for `unacknowledged`, and from the
+/// trigger otherwise. No snapshot is false, the other alert not firing, unless
+/// the host could not read the alerts.
 pub(super) fn alert_state(p: &AlertStatePayload, ctx: &SensorContext) -> ClockLeaf {
     let Some(snapshot) = ctx.active_alerts.get(&p.alert_id) else {
         return absent_unless_unread(ctx.active_alerts_unknown, ContextFact::ActiveAlerts);
@@ -31,13 +32,14 @@ pub(super) fn alert_state(p: &AlertStatePayload, ctx: &SensorContext) -> ClockLe
     let firing = snapshot.state.eq_ignore_ascii_case("firing");
     let anchor = match p.state {
         AlertStateKind::Firing if firing => Some(snapshot.triggered_at),
+        AlertStateKind::Delivered if firing => snapshot.delivered_at,
         AlertStateKind::Unacknowledged if firing && snapshot.acknowledged_at.is_none() => Some(
             snapshot
                 .unacknowledged_since
                 .unwrap_or(snapshot.triggered_at),
         ),
         AlertStateKind::Acknowledged => snapshot.acknowledged_at,
-        AlertStateKind::Firing | AlertStateKind::Unacknowledged => None,
+        AlertStateKind::Firing | AlertStateKind::Delivered | AlertStateKind::Unacknowledged => None,
     };
     match (anchor, p.for_minutes) {
         (None, _) => ClockLeaf::Fixed(Truth::False),

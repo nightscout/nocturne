@@ -729,6 +729,7 @@ mod tests {
                         triggered_at: ago(30),
                         acknowledged_at: None,
                         unacknowledged_since: None,
+                        delivered_at: Some(ago(29)),
                     },
                 )])
             } else {
