@@ -250,7 +250,7 @@ describe("the comparison page", () => {
   });
 
   it.each([
-    [true, /basal schedule is not shared.*30 h/],
+    [true, /basal schedule is not shared[\s\S]*30 h/],
     [false, /Basal schedule missing for 30 h/],
   ])(
     "says how much basal a period's insulin leaves out (shared link: %s)",
