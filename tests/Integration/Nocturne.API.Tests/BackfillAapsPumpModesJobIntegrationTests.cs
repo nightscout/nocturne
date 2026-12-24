@@ -5,7 +5,9 @@ using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models;
@@ -155,10 +157,53 @@ public class BackfillAapsPumpModesJobIntegrationTests(ApiIntegrationTestFixture 
         await StoreStatusesAsync(tenant, Aaps(15, text, clockAheadMs));
         var live = (await ReadSpansAsync(tenant, liveOnly: true)).Should().ContainSingle().Subject;
 
-        await RunJobAsync(tenant);
+        await RunJobAsync(tenant, cursor: new JobCursor(At: new DateTimeOffset(At(7))));
 
         var spans = await ReadSpansAsync(tenant, liveOnly: true);
         spans.Should().HaveCount(2).And.Contain(live);
+    }
+
+    [Theory]
+    [InlineData("Open Loop")]
+    [InlineData("Loop suspended")]
+    public async Task An_open_mode_of_another_source_is_not_ended_by_a_status_from_before_the_update(string text)
+    {
+        var tenant = await HistoryAsync(Aaps(300, "Closed Loop"), Aaps(350, text), Aaps(355, text));
+        await using (var scope = Fixture.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<ITenantAccessor>().SetTenant(tenant);
+            await scope.ServiceProvider.GetRequiredService<IStateSpanRepository>().UpsertStateSpanAsync(
+                new StateSpan
+                {
+                    Category = StateSpanCategory.PumpMode, State = "Automatic", StartTimestamp = At(-600), Source = "glooko",
+                    OriginalId = "glooko-automatic",
+                },
+                WriteOrigin.Live);
+        }
+
+        var stored = (await ReadSpansAsync(tenant, liveOnly: true)).Should().ContainSingle().Subject;
+
+        await RunJobAsync(tenant);
+
+        (await ReadSpansAsync(tenant, liveOnly: true)).Where(s => s.Category == nameof(StateSpanCategory.PumpMode))
+            .Should().Equal(stored);
+    }
+
+    [Theory]
+    [InlineData("end_timestamp = start_timestamp + interval '2 minutes'")]
+    [InlineData("deleted_at = now(), deleted_by_user = true")]
+    public async Task A_suspension_that_a_person_corrected_stays_corrected(string correction)
+    {
+        var tenant = await HistoryAsync(Aaps(0, "Closed Loop"), Aaps(5, "Closed Loop"));
+        await StoreStatusesAsync(tenant, Aaps(10, "Pump suspended"));
+        await StoreStatusesAsync(tenant, Aaps(15, "Pump suspended"));
+        await StoreStatusesAsync(tenant, Aaps(25, "Loop suspended"));
+        await ExecuteAsync(tenant, $"UPDATE state_spans SET {correction} WHERE tenant_id = @tenant");
+        var corrected = (await ReadSpansAsync(tenant, liveOnly: false)).Should().ContainSingle().Subject;
+
+        await RunJobAsync(tenant, cursor: new JobCursor(At: new DateTimeOffset(At(7))));
+
+        (await ReadSpansAsync(tenant, liveOnly: false)).Where(s => s.State == "Suspended").Should().Equal(corrected);
     }
 
     [Fact]

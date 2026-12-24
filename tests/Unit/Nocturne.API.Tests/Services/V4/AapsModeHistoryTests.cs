@@ -112,7 +112,7 @@ public class AapsModeHistoryTests
     [Theory]
     [InlineData(-3, null, "Automatic 0-10")]
     [InlineData(3, null, "Automatic 0-10")]
-    [InlineData(-3, -1, "Automatic 0-10, Manual 15-")]
+    [InlineData(-3, -1, "Automatic 0-10")]
     [InlineData(3, 3, "Automatic 0-10, Manual 15-")]
     public void TheStatusThatOpenedAStoredSpanOpensNoOther(int startMs, int? endMs, string expected)
     {
@@ -144,6 +144,22 @@ public class AapsModeHistoryTests
     [Fact]
     public void AnUnknownTextOfTheNewPhoneEndsTheModeOfTheOld() =>
         Added(15, Status(0, Closed), Status(5, Closed, "new"), Status(10, "Lazo nuevo", "new")).Should().Be("Automatic 0-10");
+
+    [Fact]
+    public void AStateThatAPersonEndedOpensAgainOnlyAfterAnotherOrASilence()
+    {
+        _stored.Add(new StateSpan
+        {
+            Category = StateSpanCategory.PumpMode, State = "Suspended", OriginalId = PumpSuspensionSpanKeys.OfStatus(Guid.NewGuid()),
+            StartTimestamp = At(10), EndTimestamp = At(12),
+        });
+
+        Added(3 * Day, Status(10, Suspended), Status(15, Suspended), Status(20, Suspended), Status(25, "Bomba nueva"), Status(30, Suspended))
+            .Should().BeEmpty();
+        Added(40, Status(10, Suspended), Status(15, Suspended), Status(20, Closed), Status(30, Suspended))
+            .Should().Be("Automatic 20-30, Suspended 30-");
+        Added(2 * Day, Status(10, Suspended), Status(15, Suspended), Status(16 + Day, Suspended)).Should().Be($"Suspended {16 + Day}-");
+    }
 
     [Fact]
     public void AStoredModeHidesNoSuspension()

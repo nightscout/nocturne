@@ -18,9 +18,10 @@ namespace Nocturne.API.Services.V4;
 /// treatment, so v1 and v3 serve none for it. One that stops later is told of by its treatment alone.</para>
 /// <para>A mode that has not changed since before the live fold read the texts has no change for that fold to open a
 /// span at, so the run leaves the mode and the suspension still reported open. A status can arrive while it runs, and
-/// find neither to end: the statuses since shortly before the first run are folded again once both are written, which
-/// changes nothing they already did. It is all of those, not the ones after the last one read, since a run that failed
-/// after it wrote may have read less. A status stored after that finds the open spans.</para>
+/// find neither to end: the statuses stored since the first run started are folded again once both are written. It
+/// is all of those, not the ones after the last one read, since a run that failed after it wrote may have read less, and
+/// none stored before, since the live fold did not read their texts: a change among them would end a stored span of another
+/// source. A status stored after that finds the open spans.</para>
 /// <para>A run again finds what the last one wrote stored, and adds only the rest.</para>
 /// </remarks>
 [WriteBackEffect(WriteBackEffect.TouchesNoSentRow, "Adds PumpMode spans, a category neither a treatment nor an activity is stored as, and LoopSuspension spans without the treatments marker (StateSpanOrigin.WrittenFromTreatment), so write-back sends none of them.")]
@@ -32,8 +33,6 @@ internal sealed class BackfillAapsPumpModesJob(
     internal const int PageSize = 5_000;
 
     private const int SpansPerWrite = 500;
-
-    private static readonly TimeSpan FoldedAgainBefore = TimeSpan.FromHours(1);
 
     private static readonly string[] WaitsFor =
     [
@@ -82,24 +81,23 @@ internal sealed class BackfillAapsPumpModesJob(
         foreach (var spans in history.Ended.Concat(open).Chunk(SpansPerWrite))
             added += (await store.BulkUpsertAsync(spans, WriteOrigin.Backfill, ct)).Count(s => s.Outcome == UpsertOutcome.Created);
 
-        await FoldSinceAsync(run, snapshots, startedAt.UtcDateTime - FoldedAgainBefore, ct);
+        await FoldStoredSinceAsync(run, snapshots, startedAt.UtcDateTime, ct);
         logger.LogInformation(
             "Added {Added} AAPS mode span(s) from {From} for tenant {TenantId}", added, first, run.RequiredTenant.TenantId);
         return JobOutcome.Done;
     }
 
-    private async Task FoldSinceAsync(
-        JobRun run, IPumpSnapshotRepository snapshots, DateTime since, CancellationToken ct)
+    private async Task FoldStoredSinceAsync(
+        JobRun run, IPumpSnapshotRepository snapshots, DateTime storedAfter, CancellationToken ct)
     {
-        var last = (At: since, Id: Guid.Empty);
         var statuses = run.Services.GetRequiredService<IDeviceStatusService>();
         while (true)
         {
-            var page = await snapshots.GetPageAfterAsync(last, DateTime.MaxValue, pageSize, ct: ct);
+            var page = await snapshots.GetArrivalsAsync(DateTime.UnixEpoch, storedAfter, pageSize, ct);
             if (page.Count > 0)
             {
                 await statuses.ReplayPumpModesAsync([.. page.Select(p => p.Id)], WriteOrigin.Backfill, moveEndsWithStarts: false, ct);
-                last = (page[^1].Timestamp, page[^1].Id);
+                storedAfter = page.Max(p => p.ArrivedAt);
             }
 
             if (page.Count < pageSize)

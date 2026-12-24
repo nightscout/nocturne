@@ -15,6 +15,8 @@ namespace Nocturne.API.Services.V4;
 /// stored one: the live fold starts that at the pump clock, which can be later than the date of the status, and a span
 /// under its key would overwrite it. What is left before a stored span is dropped when it starts within
 /// <see cref="DuplicateMatchingWindow.Width"/> of it, since the linker would take the stored one for its copy.</para>
+/// <para>A stored span that a status opened can end before the statuses that report its state do, when a person set that
+/// end. The state then opens again only after another one was reported, or after a silence.</para>
 /// <para>A mode or a stopped loop ends at its last status when none repeats it within
 /// <see cref="PumpSuspensionFold.Expiry"/>: a person who left AAPS, or whose phone was off, was in no known mode. A
 /// suspension ends then as <see cref="PumpModeSpanClock"/> says. Only a mode and a suspension still reported at the end of
@@ -111,15 +113,17 @@ internal sealed class AapsModeHistory
     private sealed class Track(
         StateSpanCategory category, string keyPrefix, IEnumerable<StateSpan> stored, Func<Run, DateTime> endOfSilence)
     {
-        private readonly List<(DateTime Start, DateTime End)> _stored =
+        private readonly List<(DateTime Start, DateTime End, string? OpenedAs)> _stored =
         [
-            .. stored.Select(s => (Start: s.StartTimestamp, End: s.EndTimestamp ?? DateTime.MaxValue))
+            .. stored.Select(s => (Start: s.StartTimestamp, End: s.EndTimestamp ?? DateTime.MaxValue,
+                    OpenedAs: s.OriginalId?.StartsWith(keyPrefix, StringComparison.Ordinal) == true ? s.State : null))
                 .Where(s => s.End > s.Start).OrderBy(s => s.Start),
         ];
         private readonly HashSet<string> _keys = [.. stored.Select(s => s.OriginalId).OfType<string>()];
         private int _next;
         private DateTime _coveredThrough = DateTime.MinValue;
         private Run? _run;
+        private (string State, DateTime Last)? _toldByStored;
 
         /// <summary>The device whose status opened the run.</summary>
         public string? OpenedBy => _run?.Start.Device;
@@ -132,6 +136,7 @@ internal sealed class AapsModeHistory
             {
                 EndAtStored(ended);
                 _coveredThrough = TimeBounds.Later(_coveredThrough, _stored[_next].End);
+                _toldByStored = _stored[_next].OpenedAs is { } state ? (state, at) : null;
                 _next++;
             }
 
@@ -142,11 +147,15 @@ internal sealed class AapsModeHistory
                 return;
             }
 
+            _toldByStored = _toldByStored is { } told && told.State == said.Value && at - told.Last <= PumpSuspensionFold.Expiry
+                ? (told.State, at)
+                : null;
             if (_run is not null && _run.State != said.Value)
                 End(at, ended);
             if (_run is not null)
                 (_run.Last, _run.FirstAfterLast) = (at, null);
-            else if (said.Value is not null && at >= _coveredThrough && !_keys.Contains(keyPrefix + snapshot.Id))
+            else if (said.Value is not null && at >= _coveredThrough && _toldByStored is null
+                && !_keys.Contains(keyPrefix + snapshot.Id))
                 _run = new Run(snapshot, said.Value);
         }
 

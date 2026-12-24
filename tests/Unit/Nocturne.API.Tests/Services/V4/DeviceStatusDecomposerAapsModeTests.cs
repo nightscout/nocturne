@@ -150,7 +150,7 @@ public class DeviceStatusDecomposerAapsModeTests : IDisposable
     [Fact]
     public Task TheTextOfAnotherUploaderEndsNoMode() => AssertFoldsAsync(
         "Automatic 0-20", oneUpload: false,
-        Status(0, Closed), Status(5, "normal", "trio"), Status(10, Closed), Status(15, "normal", "trio"), Status(20, "Lazo nuevo"));
+        Status(0, Closed), Status(5, "normal", "trio"), Status(10, Closed), Status(14, "normal", "trio"), Status(15, "normal", "trio"), Status(20, "Lazo nuevo"));
 
     [Fact]
     public Task AnUnknownTextOfANewPhoneEndsTheMode() => AssertFoldsAsync(

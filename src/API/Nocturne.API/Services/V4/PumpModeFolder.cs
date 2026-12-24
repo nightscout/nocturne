@@ -561,7 +561,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
     /// <remarks>
     /// <para>A snapshot that says that no mode runs ends the open spans and opens none. One whose text is unknown ends
     /// only what an AAPS text opened, of its device or of the phone its device replaced, so the line stays empty until a
-    /// known text arrives.</para>
+    /// known text arrives. A replacement that sent a status with no text just before is not told, and the mode goes on.</para>
     /// <para>On a change (or first observation), closes every open span of another mode on the new mode's
     /// line (<see cref="PumpModeLines"/>), whichever writer opened it, and opens one for the new mode.
     /// Steady-state (equal modes) is a no-op, so the open span spans the whole period rather than
