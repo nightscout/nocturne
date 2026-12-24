@@ -240,10 +240,10 @@ public sealed class CompleteTempBasalsTests : IDisposable
     [Fact]
     public async Task The_order_of_the_package_and_of_the_stored_rows_decides_nothing()
     {
-        await SyncAsync(Package(0.75, 1));
-        await SyncAsync(Package(0.5, 0));
+        await SyncAsync(Package(0.75, 10));
+        await SyncAsync(Package(0.5, 9));
 
-        await SyncAsync(Package(0.75, 3, 1, 2, 0));
+        await SyncAsync(Package(0.75, 12, 10, 11, 9));
 
         (await RatesAsync()).Should().Equal(0.5, 0.75, 0.75, 0.75);
     }
