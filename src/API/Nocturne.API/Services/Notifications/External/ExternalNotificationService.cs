@@ -117,7 +117,13 @@ public sealed class ExternalNotificationService(
         var results = new List<ExternalNotificationRecipient>();
         foreach (var entry in audience.Recipients.Select(r => claim.Entries.First(e => e.SubjectId == r)))
         {
-            results.Add(entry is { IsNew: true, IsMuted: false }
+            if (entry.IsMuted)
+            {
+                results.Add(Muted(entry));
+                continue;
+            }
+
+            results.Add(entry.IsNew
                 ? await CreateAsync(notifications, sender, tenant, request, urgency, expiresAt, entry, ct)
                 : await ExistingAsync(stored, entry, ct));
         }
@@ -261,9 +267,6 @@ public sealed class ExternalNotificationService(
     private static async Task<ExternalNotificationRecipient> ExistingAsync(
         IInAppNotificationRepository stored, ExternalNotificationEntry entry, CancellationToken ct)
     {
-        if (entry.IsMuted)
-            return Muted(entry);
-
         if (entry.NotificationId is not { } notificationId)
             return new ExternalNotificationRecipient(entry.SubjectId, ExternalNotificationDelivery.Created, null);
 
