@@ -41,6 +41,7 @@ public class DoNotDisturbNowTests
         var state = await Service("Australia/Sydney", Overnight).ReadAsync(Utc(nowUtc));
 
         state.ScheduleActive.Should().Be(expected);
+        state.Active.Should().Be(expected);
         state.Resolution.Scopes.Contains(DndScope.All).Should().Be(expected);
         state.Resolution.ActiveDoNotDisturb.Should().Match<DoNotDisturbSnapshot?>(d => (d != null) == expected);
         state.ManualActive.Should().BeFalse();
@@ -157,6 +158,18 @@ public class DoNotDisturbNowTests
 
         state.ScheduleActive.Should().BeTrue();
         state.ZoneId.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AZoneTheCallerCouldNotReadLeavesOnlyAnEnabledScheduleInDoubt(bool scheduleEnabled)
+    {
+        var service = Service("UTC", Overnight with { DndScheduleEnabled = scheduleEnabled });
+
+        var state = await service.ReadAsync(Utc("2026-03-10T23:30:00Z"), knownZone: new KnownZone(null, Unread: true));
+
+        state.ZoneUnread.Should().Be(scheduleEnabled);
     }
 
     [Fact]

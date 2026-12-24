@@ -87,6 +87,33 @@ public class ReservoirEstimationServiceTests
     }
 
     [Fact]
+    public async Task ABolusAtTheInstantOfTheReading_IsAlreadyInIt()
+    {
+        var read = Now.AddMinutes(-30);
+        SetupSnapshots(new PumpSnapshot { Reservoir = 50, Timestamp = read });
+        SetupSegments(new BasalSegment(Mills(read), Mills(Now), 0, 0, "Default"));
+        PumpDeliveryStores.HoldBoluses(
+            _boluses, new Bolus { Timestamp = read, Insulin = 5 }, new Bolus { Timestamp = read.AddMinutes(10), Insulin = 2 });
+
+        (await _sut.GetEstimateAsync(null))!.Units.Should().Be(48m);
+    }
+
+    /// <summary>A status with no level is newest, and a reading from before a refill is older.</summary>
+    [Fact]
+    public async Task TheNewestReadingWithALevel_IsTheOneCountedFrom()
+    {
+        SetupSnapshots(
+            new PumpSnapshot { Reservoir = null, Timestamp = Now.AddMinutes(-1) },
+            new PumpSnapshot { Reservoir = 42.5, Timestamp = Now.AddMinutes(-3) },
+            new PumpSnapshot { Reservoir = 150, Timestamp = Now.AddDays(-2) });
+        SetupSegments(new BasalSegment(Mills(Now.AddDays(-2)), Mills(Now), 0, 0, "Default"));
+
+        (await _sut.GetEstimateAsync(null))!.Units.Should().Be(42.5m);
+        _pumpSnapshots.Verify(r => r.GetAsync(
+            Now.AddDays(-14), null, null, null, It.IsAny<int>(), 0, true, It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
     public async Task CappedReadingsOnly_ReturnsLowerBound()
     {
         SetupSnapshots(new PumpSnapshot { Reservoir = 50, ReservoirDisplay = "50+U", Timestamp = Now.AddMinutes(-5) });
@@ -439,11 +466,13 @@ public class ReservoirEstimationServiceTests
     public async Task UpperBound_WithNoMaxBasalSetting_FloorUsesTheHighestTempBasalRateOfTheLastWeek()
     {
         SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-10) });
-        SetupTempBasals(MakeTempBasal(rate: 3.0, start: Now.AddHours(-10), end: Now.AddHours(-1)));
+        SetupTempBasals(
+            MakeTempBasal(rate: 1.0, start: Now.AddHours(-10), end: Now.AddHours(-5)),
+            MakeTempBasal(rate: 3.0, start: Now.AddHours(-5), end: Now.AddHours(-1)));
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate!.Floor.Should().Be(70m);
+        estimate!.Floor.Should().Be(80m);
         _tempBasals.Verify(r => r.GetAsync(
             Now.AddDays(-7), Now, null, null, It.IsAny<int>(), 0, false, It.IsAny<CancellationToken>()));
     }
