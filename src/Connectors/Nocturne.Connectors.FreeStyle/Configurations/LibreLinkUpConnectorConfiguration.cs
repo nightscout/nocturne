@@ -50,7 +50,8 @@ public class LibreLinkUpConnectorConfiguration : BaseConnectorConfiguration
     public string Region { get; set; } = "EU";
 
     /// <summary>
-    ///     Patient ID for LibreLinkUp (for caregiver accounts)
+    ///     The person to read, by LibreLinkUp's id. Needed when the account follows several people; empty reads
+    ///     the only one it follows.
     /// </summary>
     [ConnectorProperty(ConnectorPropertyKey.PatientId)]
     public string PatientId { get; set; } = string.Empty;

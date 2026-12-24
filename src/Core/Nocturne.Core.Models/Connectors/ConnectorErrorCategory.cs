@@ -101,6 +101,8 @@ public static partial class ConnectorErrorCategory
             ConnectorSyncReason.GlookoOtherPatient => Config,
             ConnectorSyncReason.EversenseFollowsNobody => Config,
             ConnectorSyncReason.EversenseFollowsSeveral => Config,
+            ConnectorSyncReason.LibreLinkUpFollowsSeveral => Config,
+            ConnectorSyncReason.LibreLinkUpPersonNotFollowed => Config,
             ConnectorSyncReason.TwiistFollowsNobody => Config,
             ConnectorSyncReason.TwiistFollowsSeveral => Config,
             ConnectorSyncReason.GoogleHealthNotConnected => Auth,

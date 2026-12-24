@@ -46,6 +46,8 @@ describe("connector sync reasons", () => {
   it.each([
     [ConnectorSyncReason.EversenseFollowsNobody, "does not follow anyone in Eversense NOW"],
     [ConnectorSyncReason.EversenseFollowsSeveral, "set Patient username"],
+    [ConnectorSyncReason.LibreLinkUpFollowsSeveral, "set Patient ID"],
+    [ConnectorSyncReason.LibreLinkUpPersonNotFollowed, "change Patient ID"],
     [
       ConnectorSyncReason.GlookoOtherPatient,
       "Use the Glooko account of the person whose data you want",

@@ -48,6 +48,14 @@ describe("getPropertyMeta", () => {
     expect(getPropertyMeta("server", "dexcom")).toEqual(getPropertyMeta("server"));
   });
 
+  it("says when the LibreLinkUp form needs a patient ID", () => {
+    expect(getPropertyMeta("patientId", "LibreLinkUp")).toMatchObject({
+      label: "Patient ID (optional)",
+      description: expect.stringContaining("follows more than one person"),
+    });
+    expect(getPropertyMeta("patientId", "mylife")).toEqual(getPropertyMeta("patientId"));
+  });
+
   it("spells out an unknown key and files it under General", () => {
     expect(getPropertyMeta("someNewKey")).toEqual({
       label: "Some New Key",

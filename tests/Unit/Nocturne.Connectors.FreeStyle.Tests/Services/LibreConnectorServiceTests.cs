@@ -507,6 +507,84 @@ public class LibreConnectorServiceTests
         store.Stored.Should().BeEmpty();
     }
 
+    private const string One = "{\"patientId\":\"patient-1\",\"firstName\":\"A\",\"lastName\":\"B\"}";
+    private const string Two = "{\"patientId\":\"patient-2\",\"firstName\":\"C\",\"lastName\":\"D\"}";
+
+    private static string GraphOf(int mgdl) =>
+        "{\"data\":{\"connection\":{\"glucoseMeasurement\":{\"factoryTimestamp\":\"1/1/2024 12:10:00 AM\",\"valueInMgPerDl\":"
+        + mgdl + ",\"trendArrow\":3}},\"graphData\":[]}}";
+
+    /// <summary>
+    /// Each person's graph holds another value, so a stored value names the person it came from. Only the
+    /// configured person or the only one followed is read.
+    /// </summary>
+    [Theory]
+    [InlineData("patient-2", new[] { One, Two }, 102, null)]
+    [InlineData("patient-1", new[] { One, Two }, 101, null)]
+    [InlineData(" PATIENT-2 ", new[] { One, Two }, 102, null)]
+    [InlineData("", new[] { One }, 101, null)]
+    [InlineData("  ", new[] { One }, 101, null)]
+    [InlineData("patient-3", new[] { One, Two }, null, ConnectorSyncReason.LibreLinkUpPersonNotFollowed)]
+    [InlineData("patient-3", new[] { One }, null, ConnectorSyncReason.LibreLinkUpPersonNotFollowed)]
+    [InlineData("patient-3", new string[0], null, ConnectorSyncReason.LibreLinkUpPersonNotFollowed)]
+    [InlineData("", new[] { One, Two }, null, ConnectorSyncReason.LibreLinkUpFollowsSeveral)]
+    [InlineData("  ", new[] { Two, One }, null, ConnectorSyncReason.LibreLinkUpFollowsSeveral)]
+    [InlineData("", new string[0], null, ConnectorSyncReason.FetchFailed)]
+    public async Task SyncDataAsync_ReadsOnlyTheConfiguredOrTheOnlyPerson(
+        string patientId, string[] followed, int? stored, ConnectorSyncReason? reason)
+    {
+        var store = new StoringConnectorPublisher();
+        var fixture = new ServiceFixture(
+            connectionsJson: "{\"data\":[" + string.Join(",", followed) + "]}",
+            graphOf: person => GraphOf(person == "patient-1" ? 101 : 102),
+            publisher: store,
+            clock: new FakeTimeProvider(new DateTimeOffset(2024, 1, 1, 1, 0, 0, TimeSpan.Zero)));
+        fixture.Config.PatientId = patientId;
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose, SyncDataType.DeviceEvents] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().Be(reason is null, string.Join("; ", result.Errors));
+        result.Reason.Should().Be(reason);
+        store.Stored.Values.OfType<SensorGlucose>().Select(sg => sg.Mgdl)
+            .Should().Equal(stored is { } value ? [(double)value] : []);
+        if (reason is not null)
+            store.Stored.Should().BeEmpty();
+        foreach (var person in reason is null ? [] : followed)
+            result.Errors.Should().ContainSingle().Which.Should().Contain(person == One ? "patient-1 (A B)" : "patient-2 (C D)");
+    }
+
+    /// <summary>
+    /// The session ends between the choice of the person and the read of the graph, and the person is gone
+    /// from the list the new session gets.
+    /// </summary>
+    [Theory]
+    [InlineData("patient-1", ConnectorSyncReason.LibreLinkUpPersonNotFollowed)]
+    [InlineData("", ConnectorSyncReason.LibreLinkUpFollowsSeveral)]
+    public async Task SyncDataAsync_ThePersonIsGoneAfterANewSignIn_StoresNothing(string patientId, ConnectorSyncReason reason)
+    {
+        var store = new StoringConnectorPublisher();
+        var graphs = 0;
+        var fixture = new ServiceFixture(
+            connectionsAnswers:
+            [
+                "{\"data\":[" + One + "]}",
+                patientId.Length > 0 ? "{\"data\":[" + Two + "]}" : "{\"data\":[" + One + "," + Two + "]}",
+            ],
+            graphOf: _ => graphs++ == 0 ? null : GraphOf(101),
+            publisher: store,
+            clock: new FakeTimeProvider(new DateTimeOffset(2024, 1, 1, 1, 0, 0, TimeSpan.Zero)));
+        fixture.Config.PatientId = patientId;
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(reason);
+        store.Stored.Should().BeEmpty();
+        graphs.Should().Be(1);
+    }
+
     private sealed class FakeLibreAuthTokenProvider(string? tokenToReturn) : LibreLinkAuthTokenProvider(
         new HttpClient(),
         new ConnectorTokenCache(TimeProvider.System),
@@ -531,7 +609,9 @@ public class LibreConnectorServiceTests
         public ServiceFixture(
             string? tokenToReturn = "valid-token",
             string? connectionsJson = null,
+            string[]? connectionsAnswers = null,
             string? graphJson = null,
+            Func<string, string?>? graphOf = null,
             HttpResponseMessage[]? graphAnswers = null,
             Exception? connectionsFault = null,
             HttpStatusCode? connectionsStatus = null,
@@ -549,6 +629,13 @@ public class LibreConnectorServiceTests
             var handler = new FakeHttpHandler();
             if (graphAnswers != null)
                 handler.On("/graph", graphAnswers);
+            if (graphOf != null)
+                handler.On("/graph", request =>
+                    graphOf(request.RequestUri!.Segments[^2].TrimEnd('/')) is { } graph
+                        ? FakeHttpHandler.Json(graph)
+                        : FakeHttpHandler.Status(HttpStatusCode.Unauthorized));
+            if (connectionsAnswers != null)
+                handler.On(LibreLinkUpConstants.ApiPaths.Connections, [.. connectionsAnswers.Select(json => FakeHttpHandler.Json(json))]);
             if (graphJson != null || onGraph != null)
                 handler.OnAsync("/graph", async (_, cancellationToken) =>
                 {
