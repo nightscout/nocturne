@@ -49,7 +49,7 @@ public static class ImportHelper
         var list = records.ToList();
         foreach (var record in list)
         {
-            // Reads the remote's legacy id, so it comes before that is replaced.
+            // These two read the remote's legacy id, so they come before that is replaced.
             if (record is TempBasal judged)
                 (judged.Origin, judged.OriginEvidence) = TempBasalOriginProvenance.EvidenceOf(judged) switch
                 {
@@ -58,6 +58,9 @@ public static class ImportHelper
                         : (TempBasalOrigin.Algorithm, TempBasalOriginEvidence.Snapshot),
                     var evidence => (judged.Origin, evidence),
                 };
+
+            if (record is BolusCalculation { LegacyId: not null } calculation)
+                SettleRecommendation(calculation);
 
             record.LegacyId = record.Id.ToString();
             record.Id = Guid.Empty;
@@ -97,6 +100,31 @@ public static class ImportHelper
         }
 
         return list;
+    }
+
+    /// <summary>
+    ///     Reads the recommendation of a record that a remote on an earlier release stored from an upload or a connector,
+    ///     which the legacy id tells from one a client wrote: it was the correction part of an upload, the carb part of
+    ///     MyLife and the amount the person entered of Tandem. A record that names its correction is of a later release,
+    ///     or an upload whose whole was its correction, so the parts give the whole of both.
+    /// </summary>
+    private static void SettleRecommendation(BolusCalculation calculation)
+    {
+        if (calculation is { InsulinRecommendationForCorrection: null, InsulinRecommendation: { } stored })
+            switch (calculation.DataSource)
+            {
+                case DataSources.MyLifeConnector:
+                    calculation.InsulinRecommendationForCarbs ??= stored;
+                    break;
+                case DataSources.TConnectSyncConnector or DataSources.NocturneRemoteConnector:
+                    break;
+                default:
+                    calculation.InsulinRecommendationForCorrection = stored;
+                    break;
+            }
+
+        calculation.InsulinRecommendation = BolusCalculation.WholeRecommendation(
+            calculation.InsulinRecommendationForCarbs, calculation.InsulinRecommendationForCorrection);
     }
 
     /// <summary>

@@ -218,7 +218,9 @@ public class LegacyTreatmentRoundTripTests : IDisposable
     [InlineData("tconnectsync-connector", 3.14, 0.64, """{"notes":"x"}""", 3.14, 0.64)]
     [InlineData("tconnectsync-connector", 3.14, null, """{"notes":"x"}""", 3.14, null)]
     [InlineData(null, 2.0, null, """{"notes":"x"}""", 2.0, null)]
-    [InlineData("tconnectsync-connector", 3.14, 0.64, """{"insulinRecommendationForCorrection":1}""", 1.0, 1.0)]
+    [InlineData("tconnectsync-connector", 3.14, 0.64, """{"insulinRecommendationForCorrection":1}""", 3.5, 1.0)]
+    [InlineData(null, 5.0, null, """{"insulinRecommendationForCorrection":1}""", 3.5, 1.0)]
+    [InlineData(null, 5.0, 1.0, """{"insulinRecommendationForCorrection":null}""", null, null)]
     public async Task ARecommendation_SurvivesAPatchThatLeavesItsPartsAsServed(
         string? source, double recommended, double? forCorrection, string patch, double? keptRecommended, double? keptForCorrection)
     {
@@ -238,6 +240,25 @@ public class LegacyTreatmentRoundTripTests : IDisposable
         var stored = _context.BolusCalculations.AsNoTracking().Single();
         (stored.InsulinRecommendation, stored.InsulinRecommendationForCorrection, stored.InsulinRecommendationForCarbs)
             .Should().Be((keptRecommended, keptForCorrection, 2.5));
+    }
+
+    /// <summary>A record a v4 client wrote has no legacy id, so v1 names it by its row.</summary>
+    [Fact]
+    public async Task TheWholeRecommendationOfAV4Client_IsNotServedAsACorrection_AndSurvivesAPatchOfAnotherField()
+    {
+        await _calculations.CreateAsync(new V4Models.BolusCalculation
+        {
+            Timestamp = DateTime.Parse(At, System.Globalization.CultureInfo.InvariantCulture).ToUniversalTime(),
+            InsulinRecommendation = 5,
+        }, WriteOrigin.Live);
+        var served = (await ReadAsync()).Should().ContainSingle().Subject;
+        served.InsulinRecommendationForCorrection.Should().BeNull();
+
+        await _service.PatchTreatmentAsync(served.Id!, JsonDocument.Parse("""{"notes":"x"}""").RootElement);
+
+        _context.BolusCalculations.AsNoTracking().Where(c => c.DeletedAt == null).ToList()
+            .Should().ContainSingle().Which.Should().Match<Nocturne.Infrastructure.Data.Entities.V4.BolusCalculationEntity>(c =>
+                c.InsulinRecommendation == 5 && c.InsulinRecommendationForCorrection == null);
     }
 
     /// <summary>A bolus and its calculation are one treatment in v1.</summary>

@@ -809,7 +809,8 @@ public class TreatmentDecomposerTests : IDisposable
             BloodGlucoseInput = 180,
             BloodGlucoseInputSource = "Sensor",
             InsulinOnBoard = 1.5,
-            InsulinRecommendationForCorrection = 2.0,
+            InsulinRecommendationForCarbs = 3.0,
+            InsulinRecommendationForCorrection = 0.5,
             CR = 10.0,
             CalculationType = Nocturne.Core.Models.CalculationType.Suggested
         };
@@ -828,10 +829,28 @@ public class TreatmentDecomposerTests : IDisposable
         calc.BloodGlucoseInputSource.Should().Be("Sensor");
         calc.CarbInput.Should().Be(30);
         calc.InsulinOnBoard.Should().Be(1.5);
-        calc.InsulinRecommendation.Should().Be(2.0);
-        calc.InsulinRecommendationForCorrection.Should().Be(2.0);
+        calc.InsulinRecommendation.Should().Be(3.5);
+        calc.InsulinRecommendationForCarbs.Should().Be(3.0);
+        calc.InsulinRecommendationForCorrection.Should().Be(0.5);
         calc.CarbRatio.Should().Be(10.0);
         calc.CalculationType.Should().Be(V4Models.CalculationType.Suggested);
+    }
+
+    [Theory]
+    [InlineData(3.0, null)]
+    [InlineData(null, 0.5)]
+    public void AnUploadThatNamesOnePartOfTheRecommendation_LeavesTheWholeUnknown(double? forCarbs, double? forCorrection)
+    {
+        var calculation = TreatmentDecomposer.MapToBolusCalculation(
+            new Treatment
+            {
+                Id = "one-part", EventType = "Bolus Wizard", Mills = 1700000000000,
+                InsulinRecommendationForCarbs = forCarbs, InsulinRecommendationForCorrection = forCorrection,
+            },
+            correlationId: null);
+
+        (calculation.InsulinRecommendation, calculation.InsulinRecommendationForCarbs, calculation.InsulinRecommendationForCorrection)
+            .Should().Be((null, forCarbs, forCorrection));
     }
 
     [Fact]

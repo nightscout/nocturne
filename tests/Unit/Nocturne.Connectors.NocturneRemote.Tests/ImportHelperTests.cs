@@ -63,6 +63,45 @@ public class ImportHelperTests
         prepared.LegacyId.Should().Be(RemoteId.ToString());
     }
 
+    [Theory]
+    [InlineData("nightscout-connector", 0.5, 3.0, null, 3.5, 3.0, 0.5)]
+    [InlineData("nightscout-connector", 0.5, 3.0, 0.5, 3.5, 3.0, 0.5)]
+    [InlineData(null, 0.5, null, null, null, null, 0.5)]
+    [InlineData("mylife-connector", 4.0, null, null, null, 4.0, null)]
+    [InlineData("tconnectsync-connector", 6.0, 2.5, null, null, 2.5, null)]
+    [InlineData("nocturne-remote-connector", 5.0, null, null, null, null, null)]
+    [InlineData("tconnectsync-connector", 3.14, 2.5, 0.64, 3.14, 2.5, 0.64)]
+    [InlineData("mylife-connector", null, 4.0, null, null, 4.0, null)]
+    public void ARecommendationARemoteStoredFromAnotherSourceIsReadByWhatThatSourceStored(
+        string? source, double? stored, double? storedForCarbs, double? storedForCorrection,
+        double? whole, double? forCarbs, double? forCorrection)
+    {
+        var prepared = Import("6a0000000000000000000001", source, stored, storedForCarbs, storedForCorrection);
+
+        (prepared.InsulinRecommendation, prepared.InsulinRecommendationForCarbs, prepared.InsulinRecommendationForCorrection)
+            .Should().Be((whole, forCarbs, forCorrection));
+    }
+
+    [Theory]
+    [InlineData(5.0, null, null)]
+    [InlineData(5.0, 4.0, 2.0)]
+    public void ARecommendationAClientGaveTheRemoteIsKeptAsItWasGiven(double whole, double? forCarbs, double? forCorrection)
+    {
+        var prepared = Import(legacyId: null, source: null, whole, forCarbs, forCorrection);
+
+        prepared.LegacyId.Should().Be(RemoteId.ToString());
+        (prepared.InsulinRecommendation, prepared.InsulinRecommendationForCarbs, prepared.InsulinRecommendationForCorrection)
+            .Should().Be((whole, forCarbs, forCorrection));
+    }
+
+    private static BolusCalculation Import(
+        string? legacyId, string? source, double? whole, double? forCarbs, double? forCorrection) =>
+        ImportHelper.PrepareForImport([new BolusCalculation
+        {
+            Id = RemoteId, LegacyId = legacyId, DataSource = source, InsulinRecommendation = whole,
+            InsulinRecommendationForCarbs = forCarbs, InsulinRecommendationForCorrection = forCorrection,
+        }]).Single();
+
     [Fact]
     public void AGlucoseReadingLosesTheRemotePatientDevice()
     {

@@ -1247,7 +1247,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             BloodGlucoseInputSource = treatment.BloodGlucoseInputSource,
             CarbInput = treatment.Carbs,
             InsulinOnBoard = treatment.InsulinOnBoard,
-            InsulinRecommendation = treatment.InsulinRecommendationForCorrection,
+            InsulinRecommendation = V4Models.BolusCalculation.WholeRecommendation(
+                treatment.InsulinRecommendationForCarbs, treatment.InsulinRecommendationForCorrection),
             InsulinRecommendationForCorrection = treatment.InsulinRecommendationForCorrection,
             CarbRatio = treatment.CR,
             CalculationType = MapCalculationType(treatment.CalculationType),
@@ -4604,14 +4605,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 calculation.CarbInput = held?.CarbInput;
             if (!c.Writes<V4Models.CarbIntake>() && (treatment.Carbs is > 0 || (carbsAreUnread && held is not null && CalculationCarbs.AreItsOwn(held))))
                 CalculationCarbs.Mark(calculation);
-            // v1 has no field for the whole recommendation, so a client that sends its parts back as served did not change it.
+            // v1 has no field for the whole recommendation, so a client that sends the parts back as served did not change it.
             if (held is not null
                 && treatment.InsulinRecommendationForCarbs == held.InsulinRecommendationForCarbs
-                && treatment.InsulinRecommendationForCorrection == LegacyTreatmentTables.RecommendedCorrection(held))
-            {
+                && treatment.InsulinRecommendationForCorrection == held.InsulinRecommendationForCorrection)
                 calculation.InsulinRecommendation = held.InsulinRecommendation;
-                calculation.InsulinRecommendationForCorrection = held.InsulinRecommendationForCorrection;
-            }
         }
         // It holds insulin and carbs, so only a record of the treatments category keeps it, one per treatment.
         if (new V4Models.IV4Record?[] { calculation, bolus, carbs }.FirstOrDefault(r => r is not null) is { } keeper)
