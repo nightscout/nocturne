@@ -178,6 +178,21 @@ public class TidepoolStoredTreatmentTests
         Carbs.Should().Equal(("tidepool_w1", 45));
     }
 
+    /// <summary>The bolus is stored under the time of the wizard too, and is no food.</summary>
+    [Theory]
+    [InlineData("2026-03-01T12:01:00Z", 45)]
+    [InlineData("2026-03-01T12:02:01Z", 90)]
+    public async Task AFoodRemovedFromTidepoolAfterItWasMatched_StillCountsOnce(string foodTime, double total)
+    {
+        string[] boluses = [Bolus("\"normal\": 5")];
+        var wizard = Wizard("\"bolus\": \"b1\", \"carbInput\": 45");
+        await SyncAsync(boluses, [Food(45, foodTime)]);
+        await SyncAsync(boluses, [Food(45, foodTime), wizard]);
+        await SyncAsync(boluses, [wizard]);
+
+        Carbs.Sum(row => row.Carbs).Should().Be(total);
+    }
+
     [Fact]
     public async Task AFoodRepeatsTheNearestWizard()
     {
@@ -239,7 +254,7 @@ public class TidepoolStoredTreatmentTests
     public async Task WhenTheReadPastAnEndFails_NoCarbsAreStored_AndTheRunFails()
     {
         _from = new DateTime(2026, 3, 1, 11, 59, 0, DateTimeKind.Utc);
-        _refused = "startDate=2026-03-01T11:55";
+        _refused = "startDate=2026-03-01T11:53";
         await SyncAsync([Bolus("\"normal\": 5")], [Wizard("\"carbInput\": 45")]);
 
         Carbs.Should().BeEmpty();

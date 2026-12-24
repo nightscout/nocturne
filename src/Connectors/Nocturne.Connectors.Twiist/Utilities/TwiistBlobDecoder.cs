@@ -9,8 +9,8 @@ namespace Nocturne.Connectors.Twiist.Utilities;
 /// </summary>
 public static class TwiistBlobDecoder
 {
-    /// <summary>An empty deflate stream is one block without data, of 5 bytes when it is stored uncompressed.</summary>
-    private const int LongestEmptyStream = 5;
+    /// <summary>A flush, which is a stored block without data (5 bytes), and an empty last block.</summary>
+    private const int LongestEmptyStream = 7;
 
     /// <summary>
     /// Decodes a base64+deflate blob into the bytes of whole records of <paramref name="recordSize"/>.
@@ -19,7 +19,10 @@ public static class TwiistBlobDecoder
     /// The blob cannot be decoded, holds nothing, or has a length that does not fit its records: then their size is
     /// another one, and none can be read.
     /// </exception>
-    /// <remarks>A blob cut off between two records gives those before the cut: the stream does not say that it lacks its end.</remarks>
+    /// <remarks>
+    /// A blob cut off between two records gives those before the cut. A stream without its last block is not refused,
+    /// because no captured answer shows that twiist writes one.
+    /// </remarks>
     private static byte[] DecodeRecords(string base64Data, int recordSize)
     {
         byte[] compressed;

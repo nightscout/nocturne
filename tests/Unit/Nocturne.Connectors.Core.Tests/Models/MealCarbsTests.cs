@@ -80,6 +80,15 @@ public class MealCarbsTests
     }
 
     [Fact]
+    public void An_entry_the_source_changed_after_a_person_deleted_it_still_covers_the_bolus()
+    {
+        Entry("e1", 55, Named);
+        NamedCarbs(45);
+        _deletedByPerson["e1"] = new HeldCarbs(45, false);
+        Expect("e1", "");
+    }
+
+    [Fact]
     public void A_stored_entry_that_is_gone_does_not_cover_the_bolus()
     {
         GoneEntry("e1", 30, Named);

@@ -132,6 +132,8 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
         return mapped;
     }
 
+    internal static string LegacyIdOf(string? id) => LegacyIds.Of(id);
+
     private static bool IsWizard(TidepoolFood food) => food.Type == TidepoolConstants.DataTypes.Wizard;
 
     private static string? BolusIdOf(TidepoolFood wizard) =>

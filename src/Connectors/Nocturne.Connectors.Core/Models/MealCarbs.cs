@@ -144,7 +144,10 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
             leftOut.UnionWith(unstored);
             Replace();
 
-            bool IsNamed(IEnumerable<MealEntry> sum) => Math.Abs(sum.Sum(entry => entry.Carbs) - named.Carbs) < 0.01;
+            bool IsNamed(IEnumerable<MealEntry> sum) => Math.Abs(sum.Sum(CarbsOf) - named.Carbs) < 0.01;
+
+            // The source can change an entry after a person deleted it.
+            double CarbsOf(MealEntry entry) => deletedByPerson.GetValueOrDefault(entry.LegacyId).Carbs ?? entry.Carbs;
 
             void Replace()
             {
