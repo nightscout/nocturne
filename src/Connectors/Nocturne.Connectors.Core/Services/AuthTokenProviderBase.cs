@@ -188,10 +188,8 @@ public abstract class AuthTokenProviderBase<TConfig>(
     public ConnectorSyncReason SignInFailureReason => _signInFailure ?? ConnectorSyncReason.SignInUnavailable;
 
     /// <summary>
-    ///     Attempts a live authentication with the supplied configuration, bypassing the
-    ///     per-tenant token cache entirely: no cached session is read, nothing is stored, and no
-    ///     tenant context is required. Used for credential verification, where a cache hit would
-    ///     skip the provider and a cache write would overwrite the tenant's live session.
+    ///     Attempts a live authentication with the supplied configuration; see
+    ///     <see cref="SignInUncachedAsync"/>.
     /// </summary>
     /// <param name="config">The configuration carrying the credentials to verify.</param>
     /// <param name="cancellationToken">Cancels the sign-in.</param>
@@ -202,25 +200,38 @@ public abstract class AuthTokenProviderBase<TConfig>(
     public async Task<ConnectorCredentialVerificationResult> VerifyCredentialsAsync(
         TConfig config, CancellationToken cancellationToken = default)
     {
+        var (token, refusal) = await SignInUncachedAsync(config, cancellationToken);
+        return token is null
+            ? ConnectorCredentialVerificationResult.Failed(refusal)
+            : ConnectorCredentialVerificationResult.Verified();
+    }
+
+    /// <summary>
+    ///     Signs in with the supplied configuration, bypassing the per-tenant token cache entirely: no
+    ///     cached session is read, nothing is stored, and no tenant context is required. For credentials a
+    ///     person submitted, where a cache hit would skip the provider and a cache write would overwrite
+    ///     the tenant's live session.
+    /// </summary>
+    /// <returns>The token, or null and why there is none. The reason has no meaning beside a token.</returns>
+    public async Task<(string? Token, ConnectorSyncReason Refusal)> SignInUncachedAsync(
+        TConfig config, CancellationToken cancellationToken = default)
+    {
         _signInFailure = null;
         try
         {
             var result = await AcquireTokenAsync(config, cancellationToken);
-            if (!string.IsNullOrEmpty(result.Token))
-                return ConnectorCredentialVerificationResult.Verified();
-
-            return ConnectorCredentialVerificationResult.Failed(SignInFailureReason);
+            return (string.IsNullOrEmpty(result.Token) ? null : result.Token, SignInFailureReason);
         }
         catch (OutboundRefusedException ex) when (ex.IsFinal)
         {
             _logger.LogWarning("Credential verification for {ProviderName} was not sent: {Reason}", GetType().Name, ex.Message);
             EndLoginOnRefusal();
-            return ConnectorCredentialVerificationResult.Failed(SignInFailureReason);
+            return (null, SignInFailureReason);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Credential verification failed for {ProviderName}", GetType().Name);
-            return ConnectorCredentialVerificationResult.Failed(SignInFailureReason);
+            return (null, SignInFailureReason);
         }
     }
 

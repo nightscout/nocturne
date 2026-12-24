@@ -256,6 +256,14 @@ public static class ConnectorServiceCollectionExtensions
             return services;
         }
 
+        /// <summary>Registers a people reader as a scoped <see cref="IConnectorPeopleReader"/>.</summary>
+        public IServiceCollection AddConnectorPeopleReader<TPeopleReader>()
+            where TPeopleReader : class, IConnectorPeopleReader
+        {
+            services.AddScoped<IConnectorPeopleReader, TPeopleReader>();
+            return services;
+        }
+
         /// <summary>
         ///     Discovers and registers all connector services via assembly scanning.
         /// </summary>
