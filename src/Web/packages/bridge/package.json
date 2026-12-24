@@ -41,6 +41,7 @@
     "winston": "^3.11.0"
   },
   "devDependencies": {
+    "@nocturne/api-client": "workspace:*",
     "@nocturne/eslint-config": "workspace:*",
     "@types/node": "^20.10.6",
     "@types/tough-cookie": "^4.0.5",

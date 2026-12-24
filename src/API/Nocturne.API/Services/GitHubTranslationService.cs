@@ -91,8 +91,8 @@ public class GitHubTranslationService(
         {
             var error = await response.Content.ReadAsStringAsync(ct);
             logger.LogError("Translation relay error: {StatusCode} {Error}", response.StatusCode, error);
-            if (response.StatusCode == System.Net.HttpStatusCode.UnprocessableEntity)
-                // Forward the relay's own reason: a 422 is just as likely to be
+            if (response.StatusCode == System.Net.HttpStatusCode.BadRequest)
+                // Forward the relay's own reason: a 400 is just as likely to be
                 // a contributor-validation rejection as an unmatched catalog.
                 throw new ContributionRejectedException(
                     GitHubPrClient.RelayRejectionDetail(error)

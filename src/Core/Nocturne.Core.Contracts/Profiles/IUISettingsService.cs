@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Configuration;
 
 namespace Nocturne.Core.Contracts.Profiles;
@@ -41,7 +42,9 @@ public interface IUISettingsService
     /// <param name="cancellationToken">Stops the patch.</param>
     /// <returns>The section as stored after the patch</returns>
     /// <exception cref="ArgumentException">
-    /// <paramref name="sectionName"/> names no section, <typeparamref name="T"/> is not its type,
+    /// <paramref name="sectionName"/> names no section, or <typeparamref name="T"/> is not its type.
+    /// </exception>
+    /// <exception cref="InputRefusedException">
     /// <paramref name="patch"/> is not an object, or it names a key that is not the JSON name of a
     /// property of the section (at any depth, exact case) or gives a property a value of the wrong type.
     /// </exception>
@@ -58,6 +61,7 @@ public interface IUISettingsService
     /// <paramref name="current"/>, or over the defaults of the section when it is null. Nothing is read or stored.
     /// </summary>
     /// <exception cref="ArgumentException">As <see cref="PatchSectionAsync{T}"/>.</exception>
+    /// <exception cref="InputRefusedException">As <see cref="PatchSectionAsync{T}"/>.</exception>
     T PreviewPatch<T>(string sectionName, T? current, JsonElement patch)
         where T : class;
 

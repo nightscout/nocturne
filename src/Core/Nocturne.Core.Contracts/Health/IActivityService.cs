@@ -1,6 +1,7 @@
 using Nocturne.Core.Models;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 
 namespace Nocturne.Core.Contracts.Health;
 
@@ -76,7 +77,7 @@ public interface IActivityService
     /// persistence, except for <see cref="WriteOrigin.Backfill"/>, which stores and stays silent.
     /// </remarks>
     /// <returns>Created <see cref="Activity"/> records with assigned IDs.</returns>
-    Task<IEnumerable<Activity>> CreateActivitiesAsync(
+    Task<BulkWrite<Activity>> CreateActivitiesAsync(
         IEnumerable<Activity> activities,
         WriteOrigin origin,
         CancellationToken cancellationToken = default

@@ -506,8 +506,8 @@ public class TreatmentDecomposerSourceReconcileTests : IDisposable
     [InlineData("Temporary Target", true, false)]
     [InlineData("Profile Switch", true, true)]
     [InlineData("Pump Suspend", false, true)]
-    [InlineData("Pump Suspend", true, false)]
-    [InlineData("Pump Resume", true, false)]
+    [InlineData("Pump Suspend", true, true)]
+    [InlineData("Pump Resume", true, true)]
     [InlineData("Not A Nocturne Type", false, false)]
     public void Only_treatments_that_decompose_again_safely_are_republished(
         string eventType, bool stored, bool republished)

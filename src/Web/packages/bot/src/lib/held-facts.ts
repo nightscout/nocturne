@@ -13,7 +13,7 @@ export const FACT_NAMES: Record<string, string> = {
   aps: "Loop data",
   uploader: "Uploader data",
   transmitter: "Transmitter data",
-  state_spans: "Pump mode and override data",
+  state_spans: "Pump mode, override and other state data",
   device_ages: "Site and sensor change data",
   trackers: "Tracker data",
   sleep: "Sleep data",

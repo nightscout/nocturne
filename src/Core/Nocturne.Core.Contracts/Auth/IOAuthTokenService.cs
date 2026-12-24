@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.Authorization;
+
 namespace Nocturne.Core.Contracts.Auth;
 
 /// <summary>
@@ -90,7 +92,7 @@ public class OAuthTokenResult
     public string? Scope { get; set; }
 
     /// <summary>OAuth 2.0 error code, present on failure.</summary>
-    public string? Error { get; set; }
+    public OAuthErrorCode? Error { get; set; }
 
     /// <summary>Human-readable error description, present on failure.</summary>
     public string? ErrorDescription { get; set; }
@@ -111,7 +113,7 @@ public class OAuthTokenResult
         };
 
     /// <summary>Create a failed token result with an OAuth 2.0 error code and description.</summary>
-    public static OAuthTokenResult Fail(string error, string description) =>
+    public static OAuthTokenResult Fail(OAuthErrorCode error, string description) =>
         new()
         {
             Success = false,

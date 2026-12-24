@@ -12,18 +12,6 @@ public interface ISettingsRepository
     /// <returns>Collection of all settings entries</returns>
     Task<IEnumerable<Settings>> GetSettingsAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>
-    /// A page of the settings whose key, notes or value contains <paramref name="findQuery"/>, or of all when it is
-    /// null or empty, ordered by key, descending when <paramref name="reverseResults"/> is <c>true</c>.
-    /// </summary>
-    Task<IEnumerable<Settings>> GetSettingsWithAdvancedFilterAsync(
-        int count = 10,
-        int skip = 0,
-        string? findQuery = null,
-        bool reverseResults = false,
-        CancellationToken cancellationToken = default
-    );
-
     /// <returns>The settings entry if found, null otherwise</returns>
     Task<Settings?> GetSettingsByIdAsync(string id, CancellationToken cancellationToken = default);
 

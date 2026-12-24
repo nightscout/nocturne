@@ -83,6 +83,101 @@ public class DexcomConnectorServiceSyncTests
         requestAborted.Should().BeTrue("the caller's token has to reach the Share request");
     }
 
+    private static HttpResponseMessage ServerError(string body) => new(HttpStatusCode.InternalServerError)
+    {
+        Content = new StringContent(body, Encoding.UTF8, "application/json"),
+    };
+
+    private static string SessionOf(HttpRequestMessage request) =>
+        HttpUtility.ParseQueryString(request.RequestUri!.Query)["sessionID"]!;
+
+    /// <summary>
+    /// Dexcom Share can end a session hours before the expiry Nocturne caches it under, and says so with a
+    /// 500. The run signs in again and reads with the new session.
+    /// </summary>
+    [Theory]
+    [InlineData("SessionNotValid")]
+    [InlineData("SessionIdNotFound")]
+    public async Task SyncDataAsync_ShareEndedTheSession_SignsInAgainAndReadsWithTheNewSession(string code)
+    {
+        var sessions = new List<string>();
+        var signIns = new SignIns();
+        var service = Service((request, _) =>
+        {
+            sessions.Add(SessionOf(request));
+            return Task.FromResult(sessions.Count == 1
+                ? ServerError($$"""{"Code":"{{code}}","Message":"ended"}""")
+                : Json("[]"));
+        }, signIns: signIns);
+
+        var result = await service.SyncDataAsync(Request(), Config(), CancellationToken.None);
+
+        result.Success.Should().BeTrue(string.Join("; ", result.Errors));
+        sessions.Should().Equal("session-1", "session-2");
+        signIns.Count.Should().Be(2);
+
+        await service.SyncDataAsync(Request(), Config(), CancellationToken.None);
+
+        sessions.Should().Equal("session-1", "session-2", "session-2");
+        signIns.Count.Should().Be(2, "the new session is held for the next run");
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_ShareRefusesTheNewSessionToo_EndsTheRunAfterOneNewSignIn()
+    {
+        var reads = 0;
+        var signIns = new SignIns();
+        var service = Service((_, _) =>
+        {
+            reads++;
+            return Task.FromResult(ServerError("""{"Code":"SessionNotValid"}"""));
+        }, signIns: signIns);
+
+        var result = await service.SyncDataAsync(Request(), Config(), CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnavailable, "a session refused as soon as it was issued is a fault of Dexcom's");
+        result.ItemsSynced.Should().BeEmpty();
+        reads.Should().Be(2);
+        signIns.Count.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_ShareEndedTheSessionAndRefusesTheSignIn_FailsWithTheSignInsReason()
+    {
+        var service = Service(
+            (_, _) => Task.FromResult(ServerError("""{"Code":"SessionNotValid"}""")),
+            signIns: new SignIns { Accepted = 1 });
+
+        var result = await service.SyncDataAsync(Request(), Config(), CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.SignInAccountLocked);
+        result.ItemsSynced.Should().BeEmpty("the source was not read");
+    }
+
+    /// <summary>A 500 that names no ended session is a fault of the server, so the held session is asked again.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("<html>Internal Server Error</html>")]
+    [InlineData("""{"Code":"InternalError"}""")]
+    public async Task SyncDataAsync_AServerFaultThatNamesNoSession_IsRetriedOnTheSameSession(string body)
+    {
+        var sessions = new List<string>();
+        var signIns = new SignIns();
+        var service = Service((request, _) =>
+        {
+            sessions.Add(SessionOf(request));
+            return Task.FromResult(ServerError(body));
+        }, signIns: signIns);
+
+        var result = await service.SyncDataAsync(Request(), Config(), CancellationToken.None);
+
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnavailable);
+        sessions.Should().Equal("session-1", "session-1", "session-1");
+        signIns.Count.Should().Be(1);
+    }
+
     /// <summary>
     /// A lower bound is asked of Share as the gap to the service's clock, rounded up to a whole
     /// five-minute reading.
@@ -431,7 +526,8 @@ public class DexcomConnectorServiceSyncTests
     private static DexcomConnectorService Service(
         Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> glucose,
         IConnectorPublisher? publisher = null,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null,
+        SignIns? signIns = null)
     {
         var resolver = new ConnectorServerResolver<DexcomConnectorConfiguration>(
             new Dictionary<string, string> { ["US"] = DexcomConstants.Servers.Us },
@@ -443,7 +539,7 @@ public class DexcomConnectorServiceSyncTests
             resolver,
             NullLogger<DexcomConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
-            new SignedInTokenProvider(resolver),
+            new SignedInTokenProvider(resolver, signIns ?? new SignIns()),
             clock ?? TimeProvider.System,
             publisher);
     }
@@ -463,8 +559,17 @@ public class DexcomConnectorServiceSyncTests
                 : Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
     }
 
+    /// <summary>The Share logins of one test: the first <see cref="Accepted"/> each issue a new session.</summary>
+    private sealed class SignIns
+    {
+        public int Accepted { get; init; } = int.MaxValue;
+
+        public int Count { get; set; }
+    }
+
     /// <summary>Stands in for a completed Share login.</summary>
-    private sealed class SignedInTokenProvider(IConnectorServerResolver<DexcomConnectorConfiguration> resolver)
+    private sealed class SignedInTokenProvider(
+        IConnectorServerResolver<DexcomConnectorConfiguration> resolver, SignIns signIns)
         : DexcomAuthTokenProvider(
             new HttpClient(),
             new ConnectorTokenCache(TimeProvider.System),
@@ -474,9 +579,15 @@ public class DexcomConnectorServiceSyncTests
             Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System)
     {
         protected override Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
-            DexcomConnectorConfiguration config, CancellationToken cancellationToken) =>
-            Task.FromResult<(string?, DateTime, IReadOnlyDictionary<string, string>?)>(
-                ("session-1", DateTime.UtcNow.AddHours(1), null));
+            DexcomConnectorConfiguration config, CancellationToken cancellationToken)
+        {
+            if (++signIns.Count <= signIns.Accepted)
+                return Task.FromResult<(string?, DateTime, IReadOnlyDictionary<string, string>?)>(
+                    ($"session-{signIns.Count}", DateTime.UtcNow.AddHours(24), null));
 
+            RecordSignInRefused(ConnectorSyncReason.SignInAccountLocked);
+            return Task.FromResult<(string?, DateTime, IReadOnlyDictionary<string, string>?)>(
+                (null, DateTime.MinValue, null));
+        }
     }
 }

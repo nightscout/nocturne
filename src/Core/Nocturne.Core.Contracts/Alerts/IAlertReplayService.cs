@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 
 namespace Nocturne.Core.Contracts.Alerts;
@@ -96,7 +97,7 @@ public record AlertFiringSearchResult(
 /// an unbounded amount of work and an unbounded transition log. The request is rejected so the
 /// caller narrows it, rather than being answered with a silently truncated window.
 /// </summary>
-public sealed class ReplayWindowTooLargeException : Exception
+public sealed class ReplayWindowTooLargeException : InputRefusedException
 {
     /// <param name="requested">The resolved window span the caller asked for.</param>
     /// <param name="maximum">The configured maximum span.</param>
@@ -119,10 +120,12 @@ public sealed class ReplayWindowTooLargeException : Exception
 /// (docs/alerts/engine-semantics.md §8, the bound): the replay fails rather than return a result
 /// cut short.
 /// </summary>
-public sealed class ReplayStepLimitException : Exception
+public sealed class ReplayStepLimitException : InputRefusedException
 {
+    private const int MaxQuotedNameLength = 100;
+
     public ReplayStepLimitException(Guid ruleId, string ruleName, Exception innerException)
-        : base($"The rule \"{ruleName}\" changes too often between two readings to replay.", innerException)
+        : base($"The rule \"{FoldedText.Capped(ruleName, MaxQuotedNameLength)}\" changes too often between two readings to replay.", innerException)
     {
         RuleId = ruleId;
         RuleName = ruleName;

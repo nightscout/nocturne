@@ -28,7 +28,7 @@ public interface IDDataService
     );
 
     /// <summary>
-    /// Creates the DData frame Nightscout serves for a point in time (Unix milliseconds), with glucose
+    /// Creates the DData frame Nightscout serves for a point in time (Unix milliseconds), with every dated list
     /// oldest first
     /// </summary>
     Task<DDataFrame> GetDDataFrameAsync(long timestamp, CancellationToken cancellationToken = default);

@@ -56,17 +56,8 @@ public class TranslationsControllerFailureMappingTests
         Contributor = new ContributionContributorDto { Name = "Jane Doe" },
     };
 
-    private static void ShouldBeABadRequestCarrying(ActionResult? result, string reason)
-    {
-        var problem = result.Should().BeOfType<ObjectResult>().Which;
-        problem.StatusCode.Should().Be(400);
-        var details = problem.Value.Should().BeOfType<ProblemDetails>().Which;
-        details.Status.Should().Be(400);
-        details.Detail.Should().Be(reason);
-    }
-
     [Fact]
-    public async Task A_Contribution_The_Service_Rejects_Is_A_Bad_Request_Carrying_The_Reason()
+    public async Task A_Contribution_The_Service_Rejects_Reaches_The_Refusal_Filter_And_Is_No_Bad_Gateway()
     {
         var rejection = new ContributionRejectedException("The locale has no catalog.");
         var service = new Mock<ITranslationContributionService>();
@@ -80,13 +71,13 @@ public class TranslationsControllerFailureMappingTests
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };
 
-        var result = await controller.SubmitContribution(Request(), CancellationToken.None);
+        var act = () => controller.SubmitContribution(Request(), CancellationToken.None);
 
-        ShouldBeABadRequestCarrying(result.Result, rejection.Message);
+        (await act.Should().ThrowAsync<ContributionRejectedException>()).Which.Should().BeSameAs(rejection);
     }
 
     [Fact]
-    public async Task A_Drafts_Submit_The_Service_Rejects_Is_A_Bad_Request_Carrying_The_Reason()
+    public async Task A_Drafts_Submit_The_Service_Rejects_Reaches_The_Refusal_Filter_And_Is_No_Bad_Gateway()
     {
         var rejection = new ContributionRejectedException("There are no drafts to submit.");
         var drafts = new Mock<ITranslationDraftService>();
@@ -102,7 +93,7 @@ public class TranslationsControllerFailureMappingTests
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };
 
-        var result = await controller.SubmitDrafts(
+        var act = () => controller.SubmitDrafts(
             new SubmitTranslationDraftsRequest
             {
                 Locale = "fr",
@@ -110,7 +101,7 @@ public class TranslationsControllerFailureMappingTests
             },
             CancellationToken.None);
 
-        ShouldBeABadRequestCarrying(result.Result, rejection.Message);
+        (await act.Should().ThrowAsync<ContributionRejectedException>()).Which.Should().BeSameAs(rejection);
     }
 
     [Fact]

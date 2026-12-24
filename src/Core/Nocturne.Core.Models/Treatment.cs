@@ -56,6 +56,13 @@ public class Treatment : ProcessableDocumentBase
     public Guid? RecordId { get; set; }
 
     /// <summary>
+    /// The carbs a meal is served with that were not sent in one document with its insulin: a person or another upload
+    /// put the two together. Null for a meal sent as one. Never on the wire.
+    /// </summary>
+    [JsonIgnore]
+    public V4.CarbIntake? CarbsSentApart { get; set; }
+
+    /// <summary>
     /// For the carbs <see cref="PreBolusSplit"/> split off a meal, the meal's legacy id. Never on the wire.
     /// </summary>
     [JsonIgnore]
@@ -920,6 +927,30 @@ public class Treatment : ProcessableDocumentBase
     [JsonConverter(typeof(FlexibleNullableLongConverter))]
     public long? DurationInMilliseconds { get; set; }
 
+    /// <summary>
+    /// How long the treatment lasts, never less than zero. The milliseconds count before the minutes, which AAPS cuts
+    /// to whole ones, as Nightscout 15.0.9 has it (<c>lib/treatmentDuration.js</c>, <c>lib/data/ddata.js</c>).
+    /// </summary>
+    [JsonIgnore]
+    public long LengthInMilliseconds =>
+        DurationInMilliseconds is > 0 and var exact ? exact : Math.Max((long)((Duration ?? 0) * 60 * 1000), 0);
+
+    /// <summary>
+    /// Has the length follow an edit that names only one of the two fields that state it, as a v3 PATCH of Nightscout
+    /// does; <paramref name="named"/> are the fields the edit names.
+    /// </summary>
+    public void SettleEditedLength(IReadOnlyCollection<string> named)
+    {
+        var exactly = named.Contains("durationInMilliseconds");
+        if (exactly == named.Contains("duration") || DurationInMilliseconds is null)
+            return;
+
+        if (exactly)
+            Duration = DurationInMilliseconds / 60_000.0;
+        else if (!DurationIsUnread)
+            DurationInMilliseconds = (long)((Duration ?? 0) * 60_000);
+    }
+
     [JsonPropertyName("pumpId")]
     public long? PumpId { get; set; }
 
@@ -983,6 +1014,24 @@ public class Treatment : ProcessableDocumentBase
     /// <summary>Whether the record this is read from keeps the fields <see cref="UploadedRest"/> describes.</summary>
     [JsonIgnore]
     public bool KeepsUploadedRest { get; set; }
+
+    /// <summary>
+    /// Whether it is served from a bolus and carbs that are not one record of one writer: they have ids of their own,
+    /// or a connector other than the Nightscout one stored either.
+    /// </summary>
+    [JsonIgnore]
+    public bool JoinsRecords { get; set; }
+
+    /// <summary>The stored rows whose content it carries upstream, or null when its sender does not say.</summary>
+    [JsonIgnore]
+    public IReadOnlyCollection<Guid>? CarriedRows { get; set; }
+
+    /// <summary>
+    /// Whether it is one half of a meal whose other half has the same legacy id and does not go upstream, so what is
+    /// sent is of its own record (<see cref="RecordId"/>) and not of the legacy id.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsHalfOfItsId { get; set; }
 
     /// <summary>
     /// Snapshot of insulin pharmacokinetic properties at treatment delivery time.

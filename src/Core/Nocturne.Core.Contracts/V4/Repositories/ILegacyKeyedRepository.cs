@@ -282,9 +282,9 @@ public interface ILegacyKeyedRepository<TRecord>
     /// The ids among <paramref name="ids"/> that name a stored record with no legacy id, live or
     /// deleted, by <see cref="MongoObjectId.TryGetOwnIdRange"/>: the read-only half of
     /// <see cref="AdoptOwnIdsAsync"/>, which may then give each record that id. An id a live record
-    /// already carries as its legacy id is left out, as <see cref="AdoptOwnIdsAsync"/> leaves it.
-    /// <paramref name="skippedSource"/> is the source whose rows that keep nothing were never sent, as in
-    /// <see cref="GetLegacyIdsWriteBackMaySendAsync"/>.
+    /// already carries as its legacy id is left out, as <see cref="AdoptOwnIdsAsync"/> leaves it. A record is
+    /// answered once for each of its names among <paramref name="ids"/>. <paramref name="skippedSource"/> is the
+    /// source whose rows that keep nothing were never sent, as in <see cref="GetLegacyIdsWriteBackMaySendAsync"/>.
     /// </summary>
     Task<IEnumerable<UnkeyedOwnId>> FindUnkeyedOwnIdsAsync(
         IReadOnlyCollection<string> ids, string skippedSource, CancellationToken ct = default);

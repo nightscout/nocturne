@@ -37,6 +37,10 @@ describe("connector sync reasons", () => {
     }
   );
 
+  it("names both settings that select a server", () => {
+    expect(syncReasonText(ConnectorSyncReason.SignInWrongServer)).toContain("Server or Region");
+  });
+
   it("names the API secret or token, not a password, for a refused secret", () => {
     const text = syncReasonText(ConnectorSyncReason.SignInSecretRefused);
     expect(text).toContain("API secret or token");

@@ -277,7 +277,7 @@ public class PumpSnapshotRepositoryTests : IDisposable
         (int Hours, bool? Suspended, bool Changes)[] history =
         [
             (0, null, true), (1, false, false), (2, null, false), (3, false, false), (4, true, true), (5, null, true),
-            (6, null, false), (7, true, false), (8, null, true), (31, null, false), (32, null, true), (33, null, false),
+            (6, null, false), (7, true, true), (8, null, true), (31, null, false), (32, null, true), (33, null, false),
             (34, true, true), (35, false, true), (60, null, false), (61, false, false),
         ];
         var ids = await SeedStoredAsync([.. history.Select(h => (t.AddHours(h.Hours), h.Suspended, t.AddHours(h.Hours)))]);
@@ -300,6 +300,26 @@ public class PumpSnapshotRepositoryTests : IDisposable
         var changes = await _repository.GetStateChangesAsync(t, null, t.AddHours(100), TimeSpan.FromHours(24));
 
         changes.Should().BeEquivalentTo([ids[0], ids[2], ids[3]]);
+    }
+
+    /// <summary>
+    /// A suspended snapshot stored after one dated later can follow a suspension that expired, whether that one is right
+    /// after it, further on, or past the last snapshot asked about.
+    /// </summary>
+    [Fact]
+    public async Task GetStateChangesAsync_names_a_suspended_snapshot_stored_after_one_dated_later()
+    {
+        var t = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        DateTime At(int hours) => t.AddHours(hours);
+        var ids = await SeedStoredAsync(
+            (t, true, t), (At(1), true, At(1)), (At(2), true, At(30)), (At(3), true, At(31)), (At(4), true, At(4)),
+            (At(5), true, At(32)), (At(29), null, At(29)));
+
+        var changes = await _repository.GetStateChangesAsync(t, At(1), At(100), TimeSpan.FromHours(24));
+        var latest = await _repository.GetStateChangesAsync(t, At(31), At(32), TimeSpan.FromHours(24));
+
+        changes.Should().BeEquivalentTo([ids[2], ids[3], ids[4], ids[5], ids[6]]);
+        latest.Should().BeEquivalentTo([ids[5]]);
     }
 
     /// <summary>Seeds snapshots dated and stored as given.</summary>

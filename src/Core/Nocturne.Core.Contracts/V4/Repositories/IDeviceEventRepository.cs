@@ -216,8 +216,20 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
     );
 
     /// <summary>
+    /// As <see cref="GetLatestByEventTypesAsync(DeviceEventType[], Guid?, CancellationToken)"/>, of the events
+    /// dated at or before <paramref name="asOf"/>.
+    /// </summary>
+    Task<DeviceEvent?> GetLatestByEventTypesAsync(
+        DeviceEventType[] eventTypes,
+        Guid? patientDeviceId,
+        DateTime? asOf,
+        CancellationToken ct = default
+    );
+
+    /// <summary>
     /// The number of <see cref="DeviceEvent"/> records of any of <paramref name="eventTypes"/> dated at or
-    /// after <paramref name="since"/>, counted as <see cref="GetLatestByEventTypesAsync"/> reads them.
+    /// after <paramref name="since"/>, counted as
+    /// <see cref="GetLatestByEventTypesAsync(DeviceEventType[], Guid?, CancellationToken)"/> reads them.
     /// </summary>
     Task<int> CountByEventTypesSinceAsync(
         DeviceEventType[] eventTypes,

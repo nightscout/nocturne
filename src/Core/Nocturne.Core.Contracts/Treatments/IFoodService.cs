@@ -43,7 +43,8 @@ public interface IFoodService
     /// <see cref="FoodWriteMode.Legacy"/> rules, with no broadcast and no write-back. A food sent with
     /// <c>isValid: false</c> is settled as <see cref="CreateFoodAsync"/> settles it.
     /// </summary>
-    Task ImportFoodAsync(IReadOnlyList<Food> foods, CancellationToken cancellationToken = default);
+    /// <returns>How many foods were refused alone, for a text longer than its column that is not cut.</returns>
+    Task<int> ImportFoodAsync(IReadOnlyList<Food> foods, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Create one food record under the <see cref="FoodWriteMode.Native"/> rules.

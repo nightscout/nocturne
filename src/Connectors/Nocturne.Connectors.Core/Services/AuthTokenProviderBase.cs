@@ -497,7 +497,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
     ///     The string value of a top-level property of a JSON object body, or null when the body is
     ///     not such an object or lacks that string.
     /// </summary>
-    protected static string? ReadJsonString(string body, string propertyName)
+    public static string? ReadJsonString(string body, string propertyName)
     {
         try
         {

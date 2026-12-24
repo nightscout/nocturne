@@ -24,7 +24,7 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
   [ConnectorSyncReason.SignInAccountActionRequired]:
     "The account needs your action before Nocturne can sign in. Sign in on the app or website of the service and do the steps that it shows.",
   [ConnectorSyncReason.SignInWrongServer]:
-    "The service did not accept the sign-in on the selected server. Set the server to Automatic, or check the sign-in details.",
+    "The service did not accept the sign-in on the selected server. In the connector settings, set Server or Region to the one of the account, or to Automatic if you can select it. If the setting is correct, check the sign-in details.",
   [ConnectorSyncReason.SignInBlocked]:
     "The service, or a firewall in front of it, blocked Nocturne. Make sure that it accepts connections from Nocturne.",
   [ConnectorSyncReason.SignInWrongAddress]:

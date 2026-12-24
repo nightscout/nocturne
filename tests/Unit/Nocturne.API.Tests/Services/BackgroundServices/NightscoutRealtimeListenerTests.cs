@@ -1211,6 +1211,116 @@ public class NightscoutRealtimeListenerTests
         }
     }
 
+    [Theory]
+    [InlineData("address")]
+    [InlineData("real-time address")]
+    [InlineData("secret")]
+    [InlineData("access token")]
+    public async Task StartRealtimeListenersAsync_SettingItConnectsWithChanged_ConnectsAgainWithTheNewOne(string change)
+    {
+        var newSite = new EngineIoSite();
+        await using var newApp = await newSite.StartAsync();
+        await using var listening = await ListeningAsync();
+        var url = listening.Config.Url;
+
+        switch (change)
+        {
+            case "address": listening.Config.Url = newApp.Urls.Single(); break;
+            case "real-time address": listening.Config.RealtimeUrl = newApp.Urls.Single(); break;
+            case "secret": listening.Config.ApiSecret = "another-secret-value"; break;
+            default: listening.Config.Url = $"{url}/?token=reader-abc123"; break;
+        }
+
+        await listening.PassAsync();
+
+        listening.First.Connected.Should().BeFalse();
+        var current = listening.Current.Should().ContainSingle().Subject;
+        current.Should().NotBeSameAs(listening.First);
+        current.Connected.Should().BeTrue();
+        newSite.WebSocketRequests.Should().Be(change.EndsWith("address", StringComparison.Ordinal) ? 1 : 0);
+        listening.Site.Requests.Any(r => r.Contains("token=reader-abc123", StringComparison.Ordinal))
+            .Should().Be(change == "access token");
+        listening.Logger.Messages.Should().NotContain(m => m.Contains("lost its connection"));
+    }
+
+    [Theory]
+    [InlineData("turned off")]
+    [InlineData("no address")]
+    [InlineData("unreadable address")]
+    public async Task StartRealtimeListenersAsync_SettingsNoLongerWantAListener_StopsIt(string change)
+    {
+        await using var listening = await ListeningAsync();
+
+        switch (change)
+        {
+            case "turned off": listening.Config.Enabled = false; break;
+            case "no address": listening.Config.Url = ""; break;
+            default: listening.Config.Url = "ftp://site.example"; break;
+        }
+
+        await listening.PassAsync();
+
+        listening.First.Connected.Should().BeFalse();
+        listening.Current.Should().BeEmpty();
+        listening.Logger.Messages.Should().NotContain(m => m.Contains("lost its connection"));
+    }
+
+    [Fact]
+    public async Task StartRealtimeListenersAsync_AnotherSettingChanged_KeepsTheListener()
+    {
+        await using var listening = await ListeningAsync();
+
+        listening.Config.SyncIntervalMinutes = 30;
+        listening.Config.SyncBoluses = false;
+        await listening.PassAsync();
+
+        listening.Current.Should().ContainSingle().Which.Should().BeSameAs(listening.First);
+        listening.First.Connected.Should().BeTrue();
+        listening.Site.WebSocketRequests.Should().Be(1);
+    }
+
+    /// <summary>One tenant's site must not hold the pass that serves every tenant.</summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_SiteThatNeverAnswersTheClose_DoesNotHoldThePass()
+    {
+        await using var listening = await ListeningAsync();
+        listening.Site.IgnoresClose = true;
+
+        listening.Config.Enabled = false;
+        await listening.PassAsync().WaitAsync(Eventually.DefaultPatience);
+
+        listening.Current.Should().BeEmpty();
+        listening.First.Connected.Should().BeFalse();
+    }
+
+    /// <summary>A store that is down says nothing about the settings.</summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_StoreDownOnALaterPass_KeepsTheListener()
+    {
+        await using var listening = await ListeningAsync();
+
+        listening.Loader.Failure = new ConnectorStoreUnavailableException("connection refused", new InvalidOperationException());
+        await listening.PassAsync();
+
+        listening.Current.Should().ContainSingle().Which.Should().BeSameAs(listening.First);
+        listening.First.Connected.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task StartRealtimeListenersAsync_TenantNoLongerActive_StopsTheListener()
+    {
+        await using var listening = await ListeningAsync();
+        // Tracked for a tenant the active list does not hold, as one deactivated since it connected is.
+        var clients = SocketClients(listening.Service);
+        clients.TryRemove(clients.Keys.Single(), out _);
+        clients[Guid.NewGuid()] = listening.First;
+
+        await listening.PassAsync();
+
+        listening.First.Connected.Should().BeFalse();
+        listening.Current.Should().ContainSingle().Which.Should().NotBeSameAs(listening.First);
+    }
+
     /// <summary>
     /// Over polling the listener posts the namespace connect and the <c>authorize</c> message, through
     /// the connector client, which follows a redirect of a request with a body only within its origin
@@ -1548,6 +1658,54 @@ public class NightscoutRealtimeListenerTests
             .GetField("_socketClients", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
             .GetValue(sut)!;
 
+    /// <summary>A service whose one tenant has a connected listener, and the settings its next pass reads.</summary>
+    private static async Task<Listening> ListeningAsync()
+    {
+        var site = new EngineIoSite();
+        var app = await site.StartAsync();
+        var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        var loader = new ChangingConfigLoader(
+            new NightscoutConnectorConfiguration { Enabled = true, Url = app.Urls.Single(), ApiSecret = "a-secret-value" });
+        var logger = new ListLogger<NightscoutConnectorBackgroundService>();
+        var service = NewService(BuildServiceProvider(db, loader: loader), logger);
+        await InvokeStartRealtimeListenersAsync(service, CancellationToken.None);
+        return new Listening(db, site, app, service, loader, logger, SocketClients(service).Values.Should().ContainSingle().Subject);
+    }
+
+    private sealed record Listening(
+        SqliteTestDatabase Db,
+        EngineIoSite Site,
+        WebApplication App,
+        NightscoutConnectorBackgroundService Service,
+        ChangingConfigLoader Loader,
+        ListLogger Logger,
+        SocketIO First) : IAsyncDisposable
+    {
+        public NightscoutConnectorConfiguration Config => Loader.Config;
+
+        public ICollection<SocketIO> Current => SocketClients(Service).Values;
+
+        public Task PassAsync() => InvokeStartRealtimeListenersAsync(Service, CancellationToken.None);
+
+        public async ValueTask DisposeAsync()
+        {
+            await InvokeStopRealtimeListenersAsync(Service);
+            await App.DisposeAsync();
+            Db.Dispose();
+        }
+    }
+
+    private sealed class ChangingConfigLoader(NightscoutConnectorConfiguration config)
+        : IConnectorConfigurationLoader<NightscoutConnectorConfiguration>
+    {
+        public NightscoutConnectorConfiguration Config => config;
+
+        public Exception? Failure { get; set; }
+
+        public Task<NightscoutConnectorConfiguration> LoadForTenantAsync(CancellationToken ct) =>
+            Failure is null ? Task.FromResult(config) : Task.FromException<NightscoutConnectorConfiguration>(Failure);
+    }
+
     /// <summary>A WebSocket endpoint that runs <paramref name="serve"/> on each socket it accepts, and reads nothing.</summary>
     private static async Task<WebApplication> StartWebSocketPeerAsync(Func<WebSocket, Task> serve)
     {
@@ -1799,7 +1957,8 @@ public class NightscoutRealtimeListenerTests
         bool connectorClient = true,
         Func<DelegatingHandler>? network = null,
         IConnectorConfigurationService? stored = null,
-        Func<Exception>? loadFailure = null)
+        Func<Exception>? loadFailure = null,
+        IConnectorConfigurationLoader<NightscoutConnectorConfiguration>? loader = null)
     {
         var services = new ServiceCollection();
 
@@ -1820,6 +1979,10 @@ public class NightscoutRealtimeListenerTests
             services.AddKeyedSingleton(
                 ConnectorServiceKeys.Configuration, ConnectorStoreFailures<IConnectorConfigurationService>.Over(stored));
             services.TryAddSingleton(TimeProvider.System);
+        }
+        else if (loader != null)
+        {
+            services.AddScoped(_ => loader);
         }
         else if (loadFailure != null)
         {
