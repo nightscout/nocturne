@@ -461,4 +461,12 @@ public class TherapySetupServiceTests : IDisposable
         await enter.Should().ThrowAsync<ConflictRefusedException>();
         (await Patients.GetCarbAbsorptionRateAsync()).Should().Be(25);
     }
+
+    [Fact]
+    public async Task ATargetOfOneValue_IsAccepted()
+    {
+        var review = await Service().EnterAsync("mg/dl", [], [], [], [new("00:00", 100, 100)], null, CancellationToken.None);
+
+        review.TargetRange!.Entries.Select(e => (e.Low, e.High)).Should().Equal((100, 100));
+    }
 }

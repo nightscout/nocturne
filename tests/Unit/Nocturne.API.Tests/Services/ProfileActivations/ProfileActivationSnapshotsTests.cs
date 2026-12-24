@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Nocturne.API.Services.ProfileActivations;
+using Nocturne.Core.Models.V4;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.ProfileActivations;
@@ -89,5 +90,38 @@ public class ProfileActivationSnapshotsTests
     {
         ProfileActivationSnapshots.From("""{"units":"mg/dl","dia":3,"basal":[{"time":"00:00","value":0.8}]}""", null)!
             .Dia.Should().Be(3);
+    }
+
+    [Fact]
+    public void EachSetting_IsReadFromItsOwnField_AndOneThatIsNotSentStaysUnset()
+    {
+        var snapshot = ProfileActivationSnapshots.From(Json("mg/dl", 50, 90, 99), null)!;
+        var full = ProfileActivationSnapshots.From(
+            """{"units":"mg/dl","carbs_hr":25,"timezone":"Australia/Sydney","basal":[{"time":"00:00","value":0.8}]}""", null)!;
+
+        snapshot.Basal!.Single().Value.Should().Be(0.8);
+        snapshot.CarbRatio!.Single().Value.Should().Be(9.1);
+        snapshot.CarbsHr.Should().BeNull();
+        snapshot.Timezone.Should().BeNull();
+        (full.CarbsHr, full.Timezone).Should().Be((25, "Australia/Sydney"));
+    }
+
+    [Fact]
+    public void SnapshotsDiffer_WhenAnyScheduleDoes()
+    {
+        ProfileActivationSnapshot With(Action<ProfileActivationSnapshot>? change = null)
+        {
+            var snapshot = ProfileActivationSnapshots.From(Json("mg/dl", 50, 90, 99), null)!;
+            change?.Invoke(snapshot);
+            return snapshot;
+        }
+        bool Differ(Action<ProfileActivationSnapshot>? change = null) => ProfileActivationSnapshots.SchedulesDiffer(With(), With(change));
+
+        Differ().Should().BeFalse();
+        Differ(s => s.Dia = 9).Should().BeFalse("it is no schedule");
+        Differ(s => s.Basal!.Single().Value = 1).Should().BeTrue();
+        Differ(s => s.CarbRatio!.Single().Value = 1).Should().BeTrue();
+        Differ(s => s.Sensitivity!.Single().Value = 1).Should().BeTrue();
+        Differ(s => s.Targets!.Single().High = 100).Should().BeTrue();
     }
 }
