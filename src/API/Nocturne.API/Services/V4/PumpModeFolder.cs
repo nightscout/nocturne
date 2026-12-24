@@ -57,12 +57,9 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
 {
     /// <summary>
     /// Folds <paramref name="written"/> on their own, with no other fold sharing the spans, and writes what changed.
-    /// The parameters are those of <see cref="FoldAsync"/>.
+    /// The parameters are those of <see cref="FoldAsync"/>, and <paramref name="rebuilt"/>, given by a rebuild: the spans
+    /// it reset, whose replaced rows the write carries (<see cref="IStateSpanService.WriteRefoldedPumpModeSpansAsync"/>).
     /// </summary>
-    /// <param name="rebuilt">
-    /// Given by a rebuild, the spans it reset, whose replaced rows the write carries
-    /// (<see cref="IStateSpanService.WriteRefoldedPumpModeSpansAsync"/>).
-    /// </param>
     /// <returns>The spans as folded.</returns>
     public async Task<SpanState> FoldAndWriteAsync(
         IReadOnlyCollection<PumpSnapshot> written, WriteOrigin origin, CancellationToken ct,

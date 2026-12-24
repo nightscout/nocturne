@@ -33,6 +33,7 @@ public interface ISensorContextEnricher
     /// <see cref="SensorContext.LastReadingAt"/>.</param>
     /// <param name="rules">Enabled rules being evaluated this pass; their condition trees are walked
     /// to determine which optional fields to populate.</param>
+    /// <param name="ct">Stops the reads.</param>
     Task<SensorContext> EnrichAsync(
         SensorContext baseContext,
         IEnumerable<AlertRuleSnapshot> rules,
@@ -67,6 +68,7 @@ public interface ISensorContextEnricher
     /// at this instant. UTC.</param>
     /// <param name="sensorReports">The sensor state reports of a window that holds <paramref name="asOf"/>
     /// (<see cref="ReadSensorReportsAsync"/>), or null to read the tick's own.</param>
+    /// <param name="ct">Stops the reads.</param>
     Task<SensorContext> EnrichAsOfAsync(
         SensorContext baseContext,
         IEnumerable<AlertRuleSnapshot> rules,

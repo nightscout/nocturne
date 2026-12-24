@@ -80,6 +80,10 @@ public class HistoryClampLiftAllowlistTests
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/PumpSnapshotRepository.cs: PumpSnapshotRepository.GetByIdsPastClampAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/StateSpanRepository.cs: StateSpanRepository.GetStateSpansKeyedOrEndingPastClampAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/StateSpanRepository.cs: StateSpanRepository.GetStateSpansAroundPastClampAsync",
+        // The override fold opens no span for an override a person deleted, whoever uploads the status that repeats it.
+        // Both reads only decide that and are never answered.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/StateSpanRepository.cs: StateSpanRepository.GetDeletedOverridesAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/ApsSnapshotRepository.cs: ApsSnapshotRepository.GetSentOverridesAsync",
         // The same fold reads the pump suspends and resumes around an uploaded one.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DeviceEventRepository.cs: DeviceEventRepository.GetKeyedTimelineAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DeviceEventRepository.cs: DeviceEventRepository.GetFirstKeyedAfterAsync",
@@ -156,6 +160,13 @@ public class HistoryClampLiftAllowlistTests
         // answered as the writer sent it, under that id.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/CarbIntakeRepository.cs: CarbIntakeRepository.GetGroupCarbsAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/CarbIntakeRepository.cs: CarbIntakeRepository.UpdateStoredMealHalvesAsync",
+        // An edit of a served food log may date its held copy before the window. Only the copy's id is read, to hand
+        // it the food lines and food entries of the served row, which the writer read.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/CarbIntakeRepository.cs: CarbIntakeRepository.FoodLogRetirement.RetireAsync",
+        // Takes the user's mark off deleted food logs that are live again in their other form. Nothing is read.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/FoodLogForms.cs: FoodLogForms.ReleaseFoodLogKeysAsync",
+        // Whether a food log is live in its other form, as the restore's key check asks. No row is answered.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/FoodLogForms.cs: FoodLogForms.LiveFoodLogKeysAsync",
         // Who wrote the boluses of a group, and the group a deleted bolus was in, decide only whose the carbs of the
         // group are and which group a bolus is written back into. No row is answered.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/BolusRepository.cs: BolusRepository.GetGroupBolusesAsync",

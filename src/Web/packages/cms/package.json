@@ -84,7 +84,8 @@
     "check": "node ../../utils/svelteCheck/index.ts",
     "test": "vitest run",
     "test:watch": "vitest",
-    "lint": "eslint .",
-    "lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error"
+    "lint": "eslint . && oxfmt --check .",
+    "lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error && oxfmt --check .",
+    "format": "oxfmt ."
   }
 }

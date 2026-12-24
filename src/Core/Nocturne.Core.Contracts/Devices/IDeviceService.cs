@@ -16,6 +16,7 @@ public interface IDeviceService
     /// <param name="type">Device type or model name (e.g., "Omnipod 5").</param>
     /// <param name="serial">Device serial number, or <c>null</c> if unknown.</param>
     /// <param name="mills">Timestamp in Unix milliseconds when this device was seen.</param>
+    /// <param name="ct">Stops the lookup.</param>
     /// <returns>The canonical device <see cref="Guid"/>, or <c>null</c> if resolution failed.</returns>
     Task<Guid?> ResolveAsync(DeviceCategory category, string? type, string? serial, long mills, CancellationToken ct = default);
 

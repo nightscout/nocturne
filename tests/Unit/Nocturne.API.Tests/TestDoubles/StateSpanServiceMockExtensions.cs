@@ -63,6 +63,10 @@ internal static class StateSpanServiceMockExtensions
             .Setup(s => s.GetDeletedPumpSuspensionsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<string> keys, CancellationToken _) =>
                 keys.Where(k => deleted?.Contains(k) == true).ToHashSet());
+        mock
+            .Setup(s => s.GetDeletedOverridesAsync(
+                It.IsAny<IReadOnlyCollection<string?>>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
         return rows;
 
         Task<IReadOnlyList<StateSpan>> Around(
@@ -100,6 +104,10 @@ internal static class StateSpanServiceMockExtensions
     /// </summary>
     public static Mock<IStateSpanService> AnswersBatchFormsPerSpan(this Mock<IStateSpanService> mock)
     {
+        mock
+            .Setup(s => s.GetDeletedOverridesAsync(
+                It.IsAny<IReadOnlyCollection<string?>>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
         mock
             .Setup(s => s.GetStateSpansAroundAsync(
                 It.IsAny<StateSpanCategory>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),

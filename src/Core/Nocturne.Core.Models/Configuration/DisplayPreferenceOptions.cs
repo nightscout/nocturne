@@ -44,10 +44,14 @@ public enum CarbRatioFormatPreference
     [EnumMember(Value = "U/10g"), JsonStringEnumMemberName("U/10g")] UnitsPerTenGrams,
 }
 
-/// <summary>The units food energy is displayed in. The wire names are what a saved preference holds.</summary>
+/// <summary>
+/// The units food energy is displayed in. The wire names are what a saved preference holds; the
+/// empty name follows the region format (<see cref="EnergyUnits.Resolve"/>).
+/// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<EnergyUnitPreference>))]
 public enum EnergyUnitPreference
 {
+    [EnumMember(Value = ""), JsonStringEnumMemberName("")] FollowRegion,
     [EnumMember(Value = "kJ"), JsonStringEnumMemberName("kJ")] Kilojoules,
     [EnumMember(Value = "kcal"), JsonStringEnumMemberName("kcal")] Kilocalories,
 }

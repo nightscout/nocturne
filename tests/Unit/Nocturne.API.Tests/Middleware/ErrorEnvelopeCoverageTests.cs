@@ -199,8 +199,6 @@ public class ErrorEnvelopeCoverageTests
         "V4.DevOnly.DevAdminController.SeedSampleData",
         "V4.DevOnly.DevAdminController.SeedTenant",
         "V4.DevOnly.DevAdminController.SyncAll",
-        "V4.Platform.CompatibilityController.GetConfiguration",
-        "V4.Platform.CompatibilityController.TestApiComparison",
         "V4.Platform.ServicesController.DeleteConnectionRecords",
         "V4.Platform.ServicesController.GetApiInfo",
         "V4.Platform.ServicesController.GetAvailableConnectors",

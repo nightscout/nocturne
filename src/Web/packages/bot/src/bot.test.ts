@@ -80,7 +80,7 @@ describe("createBot", () => {
 
       expect(adapter.persistThreadHistory ?? false).toBe(false);
       expect(adapter.persistMessageHistory ?? false).toBe(false);
-    },
+    }
   );
 });
 
@@ -89,7 +89,9 @@ describe("the Telegram webhook", () => {
     vi.unstubAllEnvs();
   });
 
-  const telegramWith = (telegram: boolean | { enabled: true; botToken: string; webhookSecretToken?: string }) =>
+  const telegramWith = (
+    telegram: boolean | { enabled: true; botToken: string; webhookSecretToken?: string }
+  ) =>
     createBot({
       postgresUrl: "postgres://nobody@localhost:5432/not-connected",
       platforms: { telegram },
@@ -103,13 +105,21 @@ describe("the Telegram webhook", () => {
     });
 
   it("accepts an update carrying the configured secret token", async () => {
-    const telegram = telegramWith({ enabled: true, botToken: "not-a-token", webhookSecretToken: "the-secret" });
+    const telegram = telegramWith({
+      enabled: true,
+      botToken: "not-a-token",
+      webhookSecretToken: "the-secret",
+    });
 
     expect((await telegram.handleWebhook(update("the-secret"))).status).toBe(200);
   });
 
   it("refuses an update without the configured secret token", async () => {
-    const telegram = telegramWith({ enabled: true, botToken: "not-a-token", webhookSecretToken: "the-secret" });
+    const telegram = telegramWith({
+      enabled: true,
+      botToken: "not-a-token",
+      webhookSecretToken: "the-secret",
+    });
 
     expect((await telegram.handleWebhook(update())).status).toBe(401);
     expect((await telegram.handleWebhook(update("a-guess"))).status).toBe(401);
@@ -132,7 +142,11 @@ describe("the Telegram webhook", () => {
 
   it("prefers the stored secret token over the environment's", async () => {
     vi.stubEnv("TELEGRAM_WEBHOOK_SECRET_TOKEN", "env-secret");
-    const telegram = telegramWith({ enabled: true, botToken: "not-a-token", webhookSecretToken: "the-secret" });
+    const telegram = telegramWith({
+      enabled: true,
+      botToken: "not-a-token",
+      webhookSecretToken: "the-secret",
+    });
 
     expect((await telegram.handleWebhook(update("env-secret"))).status).toBe(401);
     expect((await telegram.handleWebhook(update("the-secret"))).status).toBe(200);
@@ -167,18 +181,23 @@ describe("the WhatsApp webhook", () => {
         whatsapp:
           typeof whatsapp === "boolean"
             ? whatsapp
-            : { ...whatsapp, accessToken: "not-a-token", appSecret: "not-a-secret", phoneNumberId: "1000" },
+            : {
+                ...whatsapp,
+                accessToken: "not-a-token",
+                appSecret: "not-a-secret",
+                phoneNumberId: "1000",
+              },
       },
     }).getAdapter("whatsapp")!;
 
   const verification = (verifyToken: string) =>
     new Request(
-      `https://nocturne.test/api/v4/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=${verifyToken}&hub.challenge=1158201444`,
+      `https://nocturne.test/api/v4/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=${verifyToken}&hub.challenge=1158201444`
     );
 
   it("answers Meta's verification with the challenge when the verify token matches", async () => {
     const response = await whatsappWith({ enabled: true, verifyToken: "the-token" }).handleWebhook(
-      verification("the-token"),
+      verification("the-token")
     );
 
     expect(response.status).toBe(200);
@@ -187,7 +206,7 @@ describe("the WhatsApp webhook", () => {
 
   it("refuses Meta's verification when the verify token does not match", async () => {
     const response = await whatsappWith({ enabled: true, verifyToken: "the-token" }).handleWebhook(
-      verification("a-guess"),
+      verification("a-guess")
     );
 
     expect(response.status).toBe(403);
@@ -210,7 +229,10 @@ describe("the WhatsApp webhook", () => {
       }).getAdapter("whatsapp") as NocturneWhatsAppAdapter;
 
     expect(adapterWith({}).alertTemplate).toBeNull();
-    expect(adapterWith({ alertTemplateName: "nocturne_alert", alertTemplateLanguage: "en_US" }).alertTemplate).toEqual({
+    expect(
+      adapterWith({ alertTemplateName: "nocturne_alert", alertTemplateLanguage: "en_US" })
+        .alertTemplate
+    ).toEqual({
       name: "nocturne_alert",
       language: "en_US",
     });
@@ -245,7 +267,9 @@ describe("a platform that cannot run", () => {
   const botOn = (platforms: Parameters<typeof createBot>[0]["platforms"]) =>
     createBot({ postgresUrl: "postgres://nobody@localhost:5432/not-connected", platforms });
   const failTelegram = () =>
-    vi.spyOn(TelegramAdapter.prototype, "initialize").mockRejectedValue(new Error("getMe timed out"));
+    vi
+      .spyOn(TelegramAdapter.prototype, "initialize")
+      .mockRejectedValue(new Error("getMe timed out"));
 
   afterEach(() => {
     vi.restoreAllMocks();
@@ -292,8 +316,8 @@ describe("a platform that cannot run", () => {
     await chat.initialize();
     const response = await chat.webhooks.whatsapp(
       new Request(
-        "https://nocturne.test/api/v4/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=not-a-token&hub.challenge=7",
-      ),
+        "https://nocturne.test/api/v4/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=not-a-token&hub.challenge=7"
+      )
     );
 
     expect(response.status).toBe(200);

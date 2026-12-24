@@ -92,7 +92,7 @@
           position === "top" ? "Add an element to the first row" : "Add an element to the last row"
         }
         data-add-element={position}
-        class="flex h-8 w-full items-center justify-center rounded-lg border border-dashed border-white/20 text-white/30 transition-colors hover:border-white/40 hover:text-white/50"
+        class="flex h-8 w-full items-center justify-center rounded-lg border border-dashed border-white/60 text-white/80 transition-colors hover:border-white hover:text-white"
       >
         <Plus class="size-4" />
       </button>

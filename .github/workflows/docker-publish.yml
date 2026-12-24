@@ -254,7 +254,7 @@ jobs:
           CLIENT_DIR="src/Web/packages/api-client/src"
           MISSING=()
 
-          for f in nocturne-api-client.ts schemas.ts openapi.json; do
+          for f in nocturne-api-client.ts schemas.ts credential-routes.ts openapi.json; do
             if [ ! -f "$CLIENT_DIR/$f" ]; then
               MISSING+=("$f")
             fi

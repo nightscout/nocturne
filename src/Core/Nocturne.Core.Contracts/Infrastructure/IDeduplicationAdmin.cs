@@ -17,19 +17,19 @@ public interface IDeduplicationAdmin
     /// running: a tenant has one at a time.
     /// </summary>
     /// <returns>The run's id, for <see cref="GetRunStatusAsync"/>.</returns>
-    /// <exception cref="UnauthorizedAccessException">The caller's reads are limited to the last 24 hours.</exception>
+    /// <exception cref="DeduplicationHistoryLimitedException">The caller's reads are limited to the last 24 hours.</exception>
     Task<Guid> StartRunAsync(CancellationToken cancellationToken = default);
 
     /// <returns>The status of the current tenant's run <paramref name="runId"/>, or null when it is not the tenant's latest.</returns>
-    /// <exception cref="UnauthorizedAccessException">The caller's reads are limited to the last 24 hours.</exception>
+    /// <exception cref="DeduplicationHistoryLimitedException">The caller's reads are limited to the last 24 hours.</exception>
     Task<DeduplicationJobStatus?> GetRunStatusAsync(Guid runId, CancellationToken cancellationToken = default);
 
     /// <returns>The status of the current tenant's latest run, whatever its state, or null when it has had none.</returns>
-    /// <exception cref="UnauthorizedAccessException">The caller's reads are limited to the last 24 hours.</exception>
+    /// <exception cref="DeduplicationHistoryLimitedException">The caller's reads are limited to the last 24 hours.</exception>
     Task<DeduplicationJobStatus?> GetCurrentRunStatusAsync(CancellationToken cancellationToken = default);
 
     /// <returns>False when <paramref name="runId"/> is not the tenant's latest run or has already ended.</returns>
-    /// <exception cref="UnauthorizedAccessException">The caller's reads are limited to the last 24 hours.</exception>
+    /// <exception cref="DeduplicationHistoryLimitedException">The caller's reads are limited to the last 24 hours.</exception>
     Task<bool> CancelRunAsync(Guid runId, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -45,3 +45,9 @@ public interface IDeduplicationAdmin
     /// <returns>Every link of the group <paramref name="canonicalId"/>.</returns>
     Task<IEnumerable<LinkedRecord>> GetLinkedRecordsAsync(Guid canonicalId, CancellationToken cancellationToken = default);
 }
+
+/// <summary>
+/// A caller whose reads are limited to the last 24 hours asked for a full run, or for the state of one.
+/// </summary>
+public sealed class DeduplicationHistoryLimitedException()
+    : Exception("A history-limited caller asked for a deduplication run.");

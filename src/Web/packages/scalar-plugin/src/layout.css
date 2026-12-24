@@ -8,7 +8,8 @@
   display: none;
 }
 
-.section:has(> .section-content > .section-columns > .section-column:empty) > .section-header-wrapper {
+.section:has(> .section-content > .section-columns > .section-column:empty)
+  > .section-header-wrapper {
   grid-template-columns: minmax(0, 1fr);
 }
 

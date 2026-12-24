@@ -35,7 +35,7 @@ export type ToggleSize = VariantProps<typeof toggleVariants>["size"];
 export type ToggleVariants = VariantProps<typeof toggleVariants>;
 
 export {
-	Root,
-	//
-	Root as Toggle,
+  Root,
+  //
+  Root as Toggle,
 };

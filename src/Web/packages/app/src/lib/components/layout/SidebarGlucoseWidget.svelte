@@ -78,6 +78,7 @@
       {#if !hasData && !isLoading}
         <GlucoseUnavailable
           class="sr-only"
+          refused={glucose.readRefused}
           failed={glucose.readFailed}
           empty="No glucose reading"
         />
@@ -137,7 +138,12 @@
 <!-- Collapsed state: BG + small arrow + delta -->
 <div class="first-reading hidden group-data-[collapsible=icon]:flex flex-col items-center gap-0.5">
   {#if !hasData && !isLoading}
-    <GlucoseUnavailable class="sr-only" failed={glucose.readFailed} empty="No glucose reading" />
+    <GlucoseUnavailable
+      class="sr-only"
+      refused={glucose.readRefused}
+      failed={glucose.readFailed}
+      empty="No glucose reading"
+    />
   {/if}
   <GlucoseValueIndicator
     displayValue={displayBG}

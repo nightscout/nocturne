@@ -190,6 +190,27 @@ public class StateSpansController : ControllerBase
         => CategoryPage(StateSpanCategory.TemporaryTarget, from, to, limit, offset, sort, cancellationToken);
 
     /// <summary>
+    /// Get the temporary targets that ran in a range, latest first, each with the end it ran to. A target ends at the
+    /// next target or cancel when that is earlier than its planned end. Cancels are left out.
+    /// </summary>
+    [HttpGet("temporary-targets/ran")]
+    [RequireScope(Scope.TreatmentsRead)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType(typeof(IReadOnlyList<StateSpan>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<IReadOnlyList<StateSpan>>> GetTemporaryTargetRuns(
+        [FromQuery] DateTime from,
+        [FromQuery] DateTime to,
+        [FromQuery] int limit = 100,
+        CancellationToken cancellationToken = default)
+    {
+        if (this.RejectDateSpan(from, to) is { } overlong)
+            return overlong;
+
+        return Ok(await _stateSpanService.GetTemporaryTargetRunsAsync(from, to, V4ReadLimits.ClampLimit(limit), cancellationToken));
+    }
+
+    /// <summary>
     /// Get exercise state spans (user-annotated activity periods)
     /// </summary>
     [HttpGet("exercise")]
@@ -475,7 +496,7 @@ public class StateSpansController : ControllerBase
             return;
 
         updated.Metadata = updated.Metadata?
-            .Where(field => field.Key != StateSpanMetadataExtensions.UploadedDurationKey)
+            .Where(field => field.Key is not (StateSpanMetadataExtensions.UploadedDurationKey or UploadedLength.ExactKey))
             .ToDictionary(field => field.Key, field => field.Value);
     }
 

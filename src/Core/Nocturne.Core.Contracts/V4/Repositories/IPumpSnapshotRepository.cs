@@ -17,26 +17,16 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// <seealso cref="IV4Repository{T}"/>
 public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>, IRepeatableCreateRepository<PumpSnapshot>
 {
-    /// <summary>Retrieve a page of <see cref="PumpSnapshot"/> records filtered by time range, device, and source.</summary>
-    /// <param name="from">Inclusive start of the time window, or <c>null</c> for no lower bound.</param>
-    /// <param name="to">Inclusive end of the time window, or <c>null</c> for no upper bound.</param>
-    /// <param name="device">Optional device identifier filter.</param>
-    /// <param name="source">Optional data source filter.</param>
-    /// <param name="limit">Maximum number of records to return (default 100).</param>
-    /// <param name="offset">Number of records to skip for pagination (default 0).</param>
-    /// <param name="descending">When <c>true</c>, results are ordered newest-first (default).</param>
+    /// <inheritdoc cref="IV4Repository{T}.GetAsync"/>
     new Task<IEnumerable<PumpSnapshot>> GetAsync(DateTime? from, DateTime? to, string? device, string? source, int limit = 100, int offset = 0, bool descending = true, CancellationToken ct = default);
 
     /// <summary>Retrieve <see cref="PumpSnapshot"/> records matching any of the given correlation IDs.</summary>
-    /// <param name="correlationIds">Correlation IDs to match.</param>
     Task<IEnumerable<PumpSnapshot>> GetByCorrelationIdsAsync(IEnumerable<Guid> correlationIds, CancellationToken ct = default);
 
     /// <summary>
-    /// <see cref="PumpIobPoint"/> projections within a time window, ordered oldest-first, as
+    /// <see cref="PumpIobPoint"/> projections in [<paramref name="from"/>, <paramref name="to"/>], ordered oldest-first, as
     /// <see cref="IApsSnapshotRepository.GetIobCobPointsAsync"/> reads APS snapshots.
     /// </summary>
-    /// <param name="from">Inclusive start of the time window.</param>
-    /// <param name="to">Inclusive end of the time window.</param>
     Task<IReadOnlyList<PumpIobPoint>> GetIobPointsAsync(DateTime from, DateTime to, CancellationToken ct = default);
 
     /// <summary>
@@ -167,29 +157,26 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>,
         CancellationToken ct = default);
 
     /// <summary>
-    /// Returns the latest <see cref="PumpSnapshot"/> for the current tenant, or <c>null</c>
-    /// if none exists.
+    /// Returns the latest <see cref="PumpSnapshot"/> for the current tenant, or <c>null</c> if none exists. When
+    /// <paramref name="asOf"/> is given, only snapshots with <c>Timestamp &lt;= asOf</c> count.
     /// </summary>
     /// <remarks>
     /// Uses inclusive <c>&lt;=</c> comparison so callers can pin replay to a specific timestamp.
     /// Use <see cref="GetTimelineAsync"/> for strict-prior transition detection.
     /// </remarks>
-    /// <param name="asOf">When non-null, restricts to snapshots with <c>Timestamp &lt;= asOf</c>;
-    /// when <c>null</c>, returns the absolute latest.</param>
     Task<PumpSnapshot?> GetLatestAsync(DateTime? asOf, CancellationToken ct = default);
 
     /// <summary>
-    /// The latest <see cref="PumpSnapshot"/> that is not a reservoir level a person typed in, or
-    /// <c>null</c> if none exists.
+    /// The latest <see cref="PumpSnapshot"/> that is not a reservoir level a person typed in, or <c>null</c> if
+    /// none exists. When <paramref name="asOf"/> is given, only snapshots with <c>Timestamp &lt;= asOf</c> count.
     /// </summary>
-    /// <param name="asOf"><inheritdoc cref="GetLatestAsync" path="/param[@name='asOf']"/></param>
     Task<PumpSnapshot?> GetLatestFromPumpAsync(DateTime? asOf, CancellationToken ct = default);
 
     /// <summary>
     /// Returns the timestamp of the most recent <see cref="PumpSnapshot"/> for the current tenant,
     /// optionally scoped to a single connector data source, or <c>null</c> if none is at or before
     /// <paramref name="notAfter"/>. When <paramref name="source"/> is non-null, only snapshots with a matching
-    /// <see cref="PumpSnapshot.DataSource"/> are considered.
+    /// <c>DataSource</c> are considered.
     /// </summary>
     /// <param name="source">Optional connector data source filter.</param>
     /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>

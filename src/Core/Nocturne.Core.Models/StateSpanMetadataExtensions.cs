@@ -68,7 +68,7 @@ public static class StateSpanMetadataExtensions
     /// </summary>
     /// <remarks>
     /// Only what ends a suspension by the pump statuses writes it (<see cref="MarkExpired"/>), with the end: the folds, their
-    /// rebuild, and the delete of a resume. Two read it, through
+    /// rebuild, and the delete or move of a suspend or resume. Two read it, through
     /// <see cref="EndedByExpiry"/>. The readers of insulin delivery (<see cref="PumpSuspensions"/>) end such a suspension
     /// at a delivery inside it, as they do an open one, so the end does not lower insulin on board. The fold takes the end for
     /// its own, not a person's. Any other end does not match the value, so nothing has to clear it. A v4 write can
@@ -115,12 +115,9 @@ public static class StateSpanMetadataExtensions
     public static double? UploadedDurationOf(Treatment treatment) =>
         treatment.DurationIsSent || treatment.DurationIsUploaded ? treatment.Duration : null;
 
-    /// <summary>Writes <see cref="UploadedDurationOf"/> under <see cref="UploadedDurationKey"/>, when there is one.</summary>
-    public static void KeepUploadedDuration(this IDictionary<string, object> metadata, Treatment treatment)
-    {
-        if (UploadedDurationOf(treatment) is { } duration)
-            metadata[UploadedDurationKey] = duration;
-    }
+    /// <summary>Writes the length <see cref="UploadedLength.Keep"/> keeps.</summary>
+    public static void KeepUploadedLength(this IDictionary<string, object> metadata, Treatment treatment) =>
+        KeptField.CopyInto(metadata, UploadedLength.Keep(null, treatment));
 
     /// <summary>
     /// Reads <paramref name="key"/> as a <see cref="decimal"/>; returns <see langword="null"/>
