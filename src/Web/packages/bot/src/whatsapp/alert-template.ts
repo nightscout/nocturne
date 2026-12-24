@@ -2,7 +2,7 @@ import type { WhatsAppTemplateMessage } from "@chat-adapter/whatsapp";
 import { AlertConditionType, AlertPayloadKind } from "@nocturne/api-client";
 import type { AlertPayload } from "../types.js";
 import { encodeActionValue } from "../lib/action-value.js";
-import { formatGlucose, trendArrow } from "../lib/format.js";
+import { readingText } from "../lib/format.js";
 
 /** The approved WhatsApp template an alert is sent as outside the customer service window. */
 export interface AlertTemplate {
@@ -50,8 +50,10 @@ function reading(payload: AlertPayload): string {
       ? "no reading"
       : "unknown";
   }
-  const arrow = payload.trend ? ` ${trendArrow(payload.trend)}` : "";
-  return `${formatGlucose(payload.glucoseValue, "mg/dL")}${arrow}`;
+  return readingText(
+    { mgdl: payload.glucoseValue, direction: payload.trend, outsideSensorRange: payload.outsideSensorRange },
+    "mg/dL",
+  );
 }
 
 /**

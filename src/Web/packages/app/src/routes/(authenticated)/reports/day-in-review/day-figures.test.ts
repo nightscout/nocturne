@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { SensorRangeSide } from "@nocturne/api-client";
 
 vi.mock("$app/env", () => ({ browser: false, dev: false }));
 vi.mock("mode-watcher", () => ({
@@ -36,6 +37,14 @@ describe("day in review figures", () => {
     expect(glucoseSpan(day)).toBe("54–250 mg/dL");
     applyPreferences({ glucoseUnits: "mmol" });
     expect(glucoseSpan(day)).toBe("3.0–13.9 mmol/L");
+  });
+
+  it("writes LOW or HIGH for an end of the range past the sensor's, with a unit beside a number only", () => {
+    const low = { ...day, min: 39, minOutsideSensorRange: SensorRangeSide.Below };
+    const high = { max: 401, maxOutsideSensorRange: SensorRangeSide.Above };
+    expect(glucoseSpan(low)).toBe("LOW–250 mg/dL");
+    expect(glucoseSpan({ ...day, ...high })).toBe("54–HIGH mg/dL");
+    expect(glucoseSpan({ ...low, ...high })).toBe("LOW–HIGH");
   });
 
   it("writes the range with the decimal mark of the regional format", () => {

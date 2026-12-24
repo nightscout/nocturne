@@ -5,6 +5,7 @@ import {
   AlertConditionType,
   AlertLimitFact,
   ForecastCurve,
+  SensorRangeSide,
   type AlertMetPoint,
 } from "@nocturne/api-client";
 import AlertMetBy from "./AlertMetBy.svelte";
@@ -42,6 +43,48 @@ describe("AlertMetBy", () => {
       "Eventual glucose: 60 mg/dL, limit 70 mg/dL (target low minus 10 mg/dL)",
       "Carbs needed: 12 g",
     ]);
+  });
+
+  it("says HIGH for a reading that was past the sensor's range", async () => {
+    const point = { kind: AlertConditionType.Threshold, value: 401, limit: 180 };
+    await render(AlertMetBy, {
+      points: [
+        {
+          ...point,
+          limitFact: AlertLimitFact.TargetHigh,
+          outsideSensorRange: SensorRangeSide.Above,
+        },
+        {
+          kind: AlertConditionType.Predicted,
+          curve: ForecastCurve.Iob,
+          offsetMinutes: 20,
+          value: 390,
+          outsideSensorRange: SensorRangeSide.Above,
+        },
+      ],
+    });
+
+    expect(lines()).toEqual([
+      "Glucose: HIGH, limit 180 mg/dL (target high)",
+      "IOB forecast (estimate): 390 mg/dL in 20 minutes",
+    ]);
+  });
+
+  it.each([
+    [undefined, "limit HIGH (latest glucose)"],
+    [-30, "limit (estimate) 371 mg/dL (latest glucose minus 30 mg/dL)"],
+  ])("marks a limit taken from such a reading, offset %s", async (limitOffset, text) => {
+    const point: AlertMetPoint = {
+      kind: AlertConditionType.EventualGlucose,
+      value: 360,
+      limit: 401 + (limitOffset ?? 0),
+      limitFact: AlertLimitFact.LatestGlucose,
+      limitOffset,
+      outsideSensorRange: SensorRangeSide.Above,
+    };
+    await render(AlertMetBy, { points: [point] });
+
+    expect(lines()[0]).toContain(text);
   });
 
   it.each([

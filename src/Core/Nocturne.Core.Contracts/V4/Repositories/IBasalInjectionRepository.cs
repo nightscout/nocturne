@@ -28,13 +28,6 @@ public interface IBasalInjectionRepository
     Task<int> WithdrawBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
-    /// Find a single <see cref="BasalInjection"/> matching the given data source and sync identifier (the uploading
-    /// system's own, such as a UUID).
-    /// </summary>
-    /// <returns>The matching record, or <c>null</c> if not found.</returns>
-    Task<BasalInjection?> FindBySyncIdentifierAsync(string dataSource, string syncIdentifier, CancellationToken ct = default);
-
-    /// <summary>
     /// Retrieve the timestamp of the most recently stored <see cref="BasalInjection"/>, optionally scoped to a data source.
     /// </summary>
     /// <remarks>Used by connectors to resume per-source sync without re-fetching already-stored data.</remarks>

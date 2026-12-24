@@ -16,7 +16,7 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// <seealso cref="Calibration"/>
 /// <seealso cref="IBGCheckRepository"/>
 /// <seealso cref="IV4Repository{T}"/>
-public interface ICalibrationRepository : ILegacyKeyedRepository<Calibration>
+public interface ICalibrationRepository : ILegacyKeyedRepository<Calibration>, IMovableRecordRepository<Calibration>
 {
     /// <inheritdoc cref="IV4Repository{T}.GetAsync"/>
     new Task<IEnumerable<Calibration>> GetAsync(DateTime? from, DateTime? to, string? device, string? source, int limit = 100, int offset = 0, bool descending = true, CancellationToken ct = default);

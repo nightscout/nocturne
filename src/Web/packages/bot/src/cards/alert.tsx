@@ -6,7 +6,7 @@ import {
   type ActiveExcursionResponse,
 } from "@nocturne/api-client";
 import type { AlertPayload, AlertRecipient } from "../types.js";
-import { formatGlucose, timeAgo, trendArrow } from "../lib/format.js";
+import { readingText, timeAgo } from "../lib/format.js";
 import { encodeActionValue } from "../lib/action-value.js";
 import { SEVERITY_TITLES, isKnownSeverity } from "../lib/severity.js";
 import { CARD_TEXT, ruleNoticeText } from "../lib/alert-card-text.js";
@@ -51,11 +51,20 @@ export function AlertCard(props: {
     payload.glucoseValue == null &&
     payload.alertType != null &&
     NO_READING_KINDS.has(payload.alertType);
-  const value = payload.glucoseValue != null ? formatGlucose(payload.glucoseValue, unit) : "N/A";
-  const arrow = payload.trend ? trendArrow(payload.trend) : "";
+  const value =
+    payload.glucoseValue != null
+      ? readingText(
+          {
+            mgdl: payload.glucoseValue,
+            direction: payload.trend,
+            outsideSensorRange: payload.outsideSensorRange,
+          },
+          unit
+        )
+      : "N/A";
   const text = noReading
     ? `There is no glucose reading for ${payload.subjectName}.`
-    : `${payload.subjectName} is ${value} ${arrow}`;
+    : `${payload.subjectName} is ${value}`;
   const target = encodeActionValue({
     tenantId: payload.tenantId,
     excursionId: payload.excursionId,

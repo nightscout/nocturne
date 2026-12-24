@@ -16,7 +16,8 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// <seealso cref="MeterGlucose"/>
 /// <seealso cref="IBGCheckRepository"/>
 /// <seealso cref="IV4Repository{T}"/>
-public interface IMeterGlucoseRepository : ILegacyKeyedRepository<MeterGlucose>, IDeviceAttributedRepository<MeterGlucose>
+public interface IMeterGlucoseRepository : ILegacyKeyedRepository<MeterGlucose>, IDeviceAttributedRepository<MeterGlucose>,
+      IMovableRecordRepository<MeterGlucose>
 {
     /// <inheritdoc cref="IV4Repository{T}.GetAsync"/>
     new Task<IEnumerable<MeterGlucose>> GetAsync(DateTime? from, DateTime? to, string? device, string? source, int limit = 100, int offset = 0, bool descending = true, CancellationToken ct = default);

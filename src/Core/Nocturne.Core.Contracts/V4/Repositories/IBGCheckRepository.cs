@@ -12,7 +12,7 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// </remarks>
 /// <seealso cref="BGCheck"/>
 /// <seealso cref="IV4Repository{T}"/>
-public interface IBGCheckRepository : ILegacyKeyedRepository<BGCheck>, ISyncKeyedRepository<BGCheck>, IRepeatableCreateRepository<BGCheck>
+public interface IBGCheckRepository : ILegacyKeyedRepository<BGCheck>, ISyncKeyedRepository<BGCheck>, IRepeatableCreateRepository<BGCheck>, IPersonEditedRepository
 {
     /// <inheritdoc cref="IV4Repository{T}.GetAsync"/>
     new Task<IEnumerable<BGCheck>> GetAsync(
@@ -27,9 +27,13 @@ public interface IBGCheckRepository : ILegacyKeyedRepository<BGCheck>, ISyncKeye
     );
 
     /// <summary>
-    /// Retrieve the timestamp of the most recently stored <see cref="BGCheck"/>, optionally scoped to a data source.
+    /// Retrieve the timestamp of the most recently stored <see cref="BGCheck"/> whose time no person changed, optionally
+    /// scoped to a data source.
     /// </summary>
-    /// <remarks>Used by connectors to resume per-source sync without re-fetching already-stored data.</remarks>
+    /// <remarks>
+    /// Used by connectors to resume per-source sync without re-fetching already-stored data. When a person moved
+    /// every record of the source, <see cref="IPersonEditedRepository.GetMovedResumePointAsync"/> stands in.
+    /// </remarks>
     /// <param name="source">Optional data source filter. Pass <c>null</c> to search across all sources.</param>
     /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     /// <param name="ct">Cancels the read.</param>

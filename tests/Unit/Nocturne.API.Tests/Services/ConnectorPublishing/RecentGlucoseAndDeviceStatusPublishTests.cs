@@ -101,6 +101,25 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
             "once the source changes the reading, the source wins");
     }
 
+    [Fact]
+    public async Task A_calibration_edited_in_nocturne_keeps_the_edit_while_the_source_copy_is_unchanged()
+    {
+        static Entry Calibration() => new()
+        {
+            Id = "cal-edited", Type = "cal", Mills = 1700000000000, Slope = 850, Intercept = 32000, Scale = 1, DataSource = Source,
+        };
+        var publisher = RealGlucosePublisher();
+        await publisher.PublishEntriesAsync([Calibration()], Source, WriteOrigin.Live);
+        _context.Calibrations.Single(e => e.LegacyId == "cal-edited").Slope = 900;
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        var written = await publisher.PublishRecentEntriesAsync([Calibration()], Source, WriteOrigin.Live);
+
+        written.Should().Be(0);
+        _context.Calibrations.Single(e => e.LegacyId == "cal-edited").Slope.Should().Be(900);
+    }
+
     [Theory]
     [InlineData("Uncertain", null, "Invalid", null)]
     [InlineData(null, "G7:Errors/info2", null, "G7:Errors/info3")]

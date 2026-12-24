@@ -7,6 +7,8 @@
     getUnitLabel,
     glucoseTileVariant,
     isReadingStale,
+    pastRangeText,
+    shownDirection,
     type GlucoseUnits,
   } from "@nocturne/ui/glucose";
   import { relativeAge } from "@nocturne/ui/relative-time";
@@ -16,8 +18,9 @@
   let { reading, units, now }: { reading: Reading; units: GlucoseUnits; now: number } = $props();
 
   const isStale = $derived(isReadingStale(reading.mills, now, reading.staleAfterMills));
-  const displayBG = $derived(formatGlucoseValue(reading.sgvMgdl, units));
-  const direction = $derived(reading.direction);
+  const word = $derived(pastRangeText(reading.outsideSensorRange));
+  const displayBG = $derived(word ?? formatGlucoseValue(reading.sgvMgdl, units));
+  const direction = $derived(shownDirection(reading.direction, reading.outsideSensorRange));
   const displayDelta = $derived(formatGlucoseDelta(reading.deltaMgdl, units, "en"));
 
   const timeAgo = $derived(relativeAge(reading.mills, navigator.language, { now }));
@@ -40,5 +43,5 @@
       </div>
     {/if}
   </div>
-  <span class="text-muted-foreground text-xs">{timeAgo} · {getUnitLabel(units)}</span>
+  <span class="text-muted-foreground text-xs">{timeAgo}{word ? "" : ` · ${getUnitLabel(units)}`}</span>
 </div>

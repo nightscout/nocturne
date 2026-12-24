@@ -318,6 +318,27 @@ public class EntryDecomposerBatchTests : IDisposable
             Times.Never);
     }
 
+    /// <summary>A reading adopted from its written-back copy is keyed by the prefix of its own uuid.</summary>
+    [Fact]
+    public async Task DecomposeBatchAsync_TakesAnUploadUnderTheServedIdOfAReadingKeyedByIt()
+    {
+        var id = Guid.Parse("0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f");
+        var servedId = MongoObjectId.FromGuid(id);
+        _sgRepoMock
+            .Setup(x => x.GetByServedIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new SensorGlucose { Id = id, LegacyId = servedId, Mgdl = 120 }]);
+        List<SensorGlucose> written = [];
+        _sgRepoMock
+            .Setup(x => x.BulkUpsertAsync(It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((IEnumerable<SensorGlucose> records, WriteOrigin _, CancellationToken _) => written.AddRange(records))
+            .ReturnsAsync((IEnumerable<SensorGlucose> records, WriteOrigin _, CancellationToken _) => [.. records]);
+
+        await _decomposer.DecomposeBatchAsync(
+            [new Entry { Id = servedId, Type = "sgv", Mills = 1700000000000, Sgv = 134, DataSource = "xdrip" }], WriteOrigin.Live);
+
+        written.Select(r => (r.LegacyId, r.Mgdl)).Should().Equal((servedId, 134d));
+    }
+
     /// <summary>
     /// A Nightscout write-back round trip: the connector pulls back what write-back sent. A record
     /// without a legacy id comes back under its uuid's 24-hex prefix, which the stored record takes

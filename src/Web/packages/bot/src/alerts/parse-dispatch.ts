@@ -31,6 +31,7 @@ const asMetBy = (value: unknown): MetPoint[] | undefined =>
           limit: asNumber(field(p, "limit")),
           limitFact: asString(field(p, "limitFact")),
           limitOffset: asNumber(field(p, "limitOffset")),
+          outsideSensorRange: asString(field(p, "outsideSensorRange")),
         }))
     : undefined;
 
@@ -67,6 +68,7 @@ export function parseAlertPayload(raw: unknown): AlertPayload | undefined {
     kind: asString(field(raw, "kind")),
     alertType: asString(field(raw, "alertType")),
     glucoseValue: asNumber(field(raw, "glucoseValue")),
+    outsideSensorRange: asString(field(raw, "outsideSensorRange")),
     trendRate: asNumber(field(raw, "trendRate")),
     trend: asString(field(raw, "trend")),
     heldFacts: asHeldFacts(field(raw, "heldFacts")),

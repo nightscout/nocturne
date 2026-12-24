@@ -3,10 +3,14 @@ import { AcknowledgedCard, ActiveAlertsCard, AlertCard } from "./alert.js";
 import { cardButtons, cardFields, cardStyles, cardTexts, cardTitle } from "./card.test-utils.js";
 import { decodeActionValue, encodeTenantKey } from "../lib/action-value.js";
 import {
-  TherapySource,
+  GlucoseDirection,
   MissingTherapySetting,
+  SensorRangeSide,
+  TherapySource,
   type ActiveExcursionResponse,
 } from "@nocturne/api-client";
+import { parseAlertPayload } from "../alerts/parse-dispatch.js";
+import { GlucoseCard } from "./glucose.js";
 import { CARD_TEXT } from "../lib/alert-card-text.js";
 import { MISSING_SETTING_PHRASES } from "../lib/missing-setting-text.js";
 import type { AlertPayload, AlertRecipient } from "../types.js";
@@ -367,7 +371,7 @@ describe("AlertCard with no glucose reading", () => {
     });
 
     expect(cardTexts(card).join(" ")).not.toContain("no glucose reading");
-    expect(cardTexts(card)).toContain("Test fire is N/A ");
+    expect(cardTexts(card)).toContain("Test fire is N/A");
     expect(cardFields(card).some((f) => f.startsWith("Time: "))).toBe(true);
   });
 
@@ -601,5 +605,75 @@ describe("AlertCard severity", () => {
       expect(cardTitle(card(severity))).toBe("Alert: Urgent low");
       expect(cardButtons(card(severity))).toHaveLength(1);
     }
+  });
+});
+
+describe("a reading past the sensor's range", () => {
+  const past = parseAlertPayload({
+    ...payload,
+    glucoseValue: 401,
+    trend: "Flat",
+    trendRate: null,
+    outsideSensorRange: "Above",
+    metBy: [
+      {
+        leafId: 0,
+        kind: "threshold",
+        value: 401,
+        limit: 180,
+        limitFact: "target_high",
+        outsideSensorRange: "Above",
+      },
+      {
+        leafId: 1,
+        kind: "predicted",
+        curve: "iob",
+        offsetMinutes: 20,
+        value: 390,
+        outsideSensorRange: "Above",
+      },
+    ],
+  })!;
+
+  it("is HIGH on the alert card, with no number, unit or flat arrow", () => {
+    const card = AlertCard({ payload: past });
+
+    expect(cardTexts(card)).toContain("Alex is HIGH");
+    expect(cardFields(card).join(" ")).toContain("Glucose: HIGH, limit 180 mg/dL");
+    expect(cardFields(card)).toContain("IOB forecast (estimate): 390 mg/dL in 20 minutes");
+    expect([...cardTexts(card), ...cardFields(card)].join(" ")).not.toContain("401");
+  });
+
+  it.each([
+    [undefined, "limit HIGH (latest glucose)"],
+    [-30, "limit (estimate) 371 mg/dL (latest glucose minus 30 mg/dL)"],
+  ])("marks a limit taken from it, offset %s", (limitOffset, text) => {
+    const limit = 401 + (limitOffset ?? 0);
+    const metBy = [
+      {
+        kind: "predicted",
+        curve: "iob",
+        value: 360,
+        limit,
+        limitFact: "latest_glucose",
+        limitOffset,
+        outsideSensorRange: "Above",
+      },
+    ];
+
+    expect(cardFields(AlertCard({ payload: { ...past, metBy } })).join(" ")).toContain(text);
+  });
+
+  it("is HIGH on the glucose card", () => {
+    const card = GlucoseCard({
+      reading: {
+        mgdl: 401,
+        mills: Date.now(),
+        direction: GlucoseDirection.Flat,
+        outsideSensorRange: SensorRangeSide.Above,
+      },
+    });
+
+    expect(cardFields(card)).toContain("BG: HIGH");
   });
 });

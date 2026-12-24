@@ -74,12 +74,6 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
     /// </summary>
     internal int MaxFilterFetch { get; set; } = LegacyReadLimits.MaxMergedCount;
 
-    /// <summary>
-    /// Most ids an <c>_id</c> find resolves one by one. Each lookup costs several queries, so a longer
-    /// list reads through the budgeted scan instead.
-    /// </summary>
-    private const int MaxIdLookups = 100;
-
     private async Task<IReadOnlyList<DeviceStatus>> GetModifiedAfterAsync(
         FindQuery find, int count, int skip, long after, ReadSortField sort, bool descending, CancellationToken ct)
     {
@@ -115,8 +109,12 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
         if (!find.TryGetTimeWindow(out var from, out var to, UpperBoundPadding))
             return [];
 
-        if (find.GetEqualityValues("_id") is { Count: <= MaxIdLookups } ids)
-            return (await ResolveByIdAsync(find, ids, descending, ct)).Skip(skip).Take(count).ToList();
+        if (FindById.NamedIds(find) is { } ids)
+        {
+            var named = await FindById.ResolveAsync(find, ids, GetByIdAsync, status => status.Id, ct);
+            return (descending ? named.OrderByDescending(status => status.Mills) : named.OrderBy(status => status.Mills))
+                .Skip(skip).Take(count).ToList();
+        }
 
         var device = StoreDevice(find);
         if (!HasResidual(find, device))
@@ -159,31 +157,10 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
             return 0;
 
         var device = StoreDevice(find);
-        if (find.GetEqualityValues("_id") is { Count: <= MaxIdLookups } || HasResidual(find, device))
+        if (FindById.NamedIds(find) is not null || HasResidual(find, device))
             return (await GetMatchingAsync(find, MaxFilterFetch, 0, ct)).Count;
 
         return await _groupRepo.CountAsync(from, to, device, ct);
-    }
-
-    /// <summary>
-    /// The statuses an <c>_id</c> find names, each resolved as <see cref="GetByIdAsync"/> resolves an
-    /// id, in time order. A status is named by its stored id as well as by the ObjectId its wire form
-    /// carries, so an uploader's own id finds its status even when it is not an ObjectId.
-    /// </summary>
-    private async Task<List<DeviceStatus>> ResolveByIdAsync(
-        FindQuery find, IReadOnlyList<string> ids, bool descending, CancellationToken ct)
-    {
-        var found = new Dictionary<string, DeviceStatus>(StringComparer.Ordinal);
-        foreach (var id in ids)
-        {
-            if (await GetByIdAsync(id, ct) is not { Id: { } storedId } status || found.ContainsKey(storedId))
-                continue;
-
-            if (storedId == id ? find.MatchesAs(status, "_id", id) : find.Matches(status))
-                found[storedId] = status;
-        }
-
-        return (descending ? found.Values.OrderByDescending(status => status.Mills) : found.Values.OrderBy(status => status.Mills)).ToList();
     }
 
     /// <summary>
@@ -365,7 +342,7 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
                 anchor.UtcOffset, anchor.Device)
             : extras is not null
                 ? NewStatus(extras.Id.ToString(), extras.Timestamp, extras.CreatedAt,
-                    utcOffset: null, device: null)
+                    extras.UtcOffset, extras.Device)
                 : throw new ArgumentException("At least one snapshot must be non-null");
 
         ds.SrvModified = new[] { aps?.ModifiedAt, pump?.ModifiedAt, uploader?.ModifiedAt, extras?.ModifiedAt }.Max()!.Value.ToMills();

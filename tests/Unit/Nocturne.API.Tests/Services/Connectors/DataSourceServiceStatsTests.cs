@@ -219,9 +219,31 @@ public class DataSourceServiceStatsTests : IDisposable
         stats.TotalTreatments.Should().Be(8);
         stats.TreatmentsLast24Hours.Should().Be(8);
         stats.TypeBreakdown.Select(t => (t.Key, t.Value)).Should().Equal(
-            ("Glucose", 1L), ("ManualBG", 1L), ("Boluses", 1L), ("CarbIntake", 1L), ("BolusCalculations", 1L),
-            ("Notes", 1L), ("DeviceEvents", 1L), ("BGChecks", 1L), ("TempBasals", 1L), ("StateSpans", 1L),
-            ("DeviceStatus", 1L), ("BasalInjections", 1L));
+            ("Glucose", 1L), ("ManualBG", 1L), ("Calibrations", 1L), ("Boluses", 1L), ("CarbIntake", 1L),
+            ("BolusCalculations", 1L), ("DeviceEvents", 1L), ("BGChecks", 1L), ("Notes", 1L), ("DeviceStatus", 3L),
+            ("TempBasals", 1L), ("BasalInjections", 1L), ("StateSpans", 2L));
+    }
+
+    [Fact]
+    public async Task Stats_SayWhetherGlucoseOrATreatmentEverArrived()
+    {
+        var at = DateTime.UtcNow.AddDays(-90);
+        SeedApsSnapshot("status-only", Rig, at);
+        SeedBolus("treatment", null, at);
+        using (var db = NewContext())
+        {
+            db.AddRange(
+                new SensorGlucoseEntity { Id = Guid.CreateVersion7(), TenantId = TenantId, DataSource = "sensor", Timestamp = at, Mgdl = 100 },
+                new MeterGlucoseEntity { Id = Guid.CreateVersion7(), TenantId = TenantId, DataSource = "meter", Timestamp = at, Mgdl = 100 });
+            db.SaveChanges();
+        }
+
+        (await StatsFor("sensor")).HasGlucoseOrTreatment.Should().BeTrue();
+        (await StatsFor("meter")).HasGlucoseOrTreatment.Should().BeTrue();
+        (await StatsFor("treatment")).HasGlucoseOrTreatment.Should().BeTrue();
+        var statusOnly = await StatsFor("status-only");
+        statusOnly.TotalItems.Should().Be(1);
+        statusOnly.HasGlucoseOrTreatment.Should().BeFalse();
     }
 
     private void SeedBolus(string? dataSource, string? device, DateTime timestamp)

@@ -7,6 +7,7 @@ using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories.V4;
@@ -37,11 +38,19 @@ internal sealed class SqliteTreatmentStore : IDisposable
                 return (Func<long, double?>)(_ => null);
             });
         TempBasals = new TempBasalRepository(contexts, linker, audit, NullLogger<TempBasalRepository>.Instance, Changes);
+        var boluses = new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance, Changes);
+        var carbIntakes = new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance, Changes);
+        var treatments = new Mock<ITreatmentService>();
+        treatments
+            .Setup(t => t.DeleteFromSourceAsync(It.IsAny<string>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
+            .Returns(async (string source, IReadOnlySet<string> ids, CancellationToken ct) =>
+                await boluses.DeleteFromSourceAsync(source, ids, WriteOrigin.Live, ct)
+                + await carbIntakes.DeleteFromSourceAsync(source, ids, WriteOrigin.Live, ct));
         Publisher = new TreatmentPublisher(
-            Mock.Of<ITreatmentService>(),
+            treatments.Object,
             TestLegacyRepositories.Of(
-                boluses: new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance, Changes),
-                carbIntakes: new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance, Changes),
+                boluses: boluses,
+                carbIntakes: carbIntakes,
                 bgChecks: new BGCheckRepository(contexts, linker, audit, NullLogger<BGCheckRepository>.Instance, Changes),
                 tempBasals: TempBasals),
             Mock.Of<IBasalInjectionRepository>(),

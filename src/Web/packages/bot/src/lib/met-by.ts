@@ -1,6 +1,6 @@
 import { AlertLimitFact, ForecastCurve } from "@nocturne/api-client";
 import type { MetPoint } from "../types.js";
-import { formatGlucose } from "./format.js";
+import { formatGlucose, readingText } from "./format.js";
 
 /**
  * The words for each forecast curve. A curve this build does not know is shown as the engine sent
@@ -47,7 +47,11 @@ function comparedWith(point: MetPoint, unit: "mg/dL" | "mmol/L"): string {
       : offset < 0
         ? `${fact} minus ${formatGlucose(-offset, unit)}`
         : fact;
-  return `, limit ${formatGlucose(point.limit, unit)} (${source})`;
+  const side =
+    point.limitFact === AlertLimitFact.LatestGlucose ? point.outsideSensorRange : undefined;
+  if (side && offset === 0)
+    return `, limit ${readingText({ mgdl: point.limit, outsideSensorRange: side }, unit)} (${source})`;
+  return `, limit ${side ? "(estimate) " : ""}${formatGlucose(point.limit, unit)} (${source})`;
 }
 
 /**
@@ -58,6 +62,7 @@ function comparedWith(point: MetPoint, unit: "mg/dL" | "mmol/L"): string {
 export function describeMetBy(points: MetPoint[] | undefined, unit: "mg/dL" | "mmol/L") {
   return (points ?? []).flatMap((point, index) => {
     if (point.value === undefined) return [];
+    const estimate = point.outsideSensorRange ? " (estimate)" : "";
     const key = String(point.leafId ?? `at-${index}`);
     switch (point.kind) {
       case "threshold":
@@ -65,7 +70,7 @@ export function describeMetBy(points: MetPoint[] | undefined, unit: "mg/dL" | "m
           {
             key,
             label: "Glucose",
-            value: `${formatGlucose(point.value, unit)}${comparedWith(point, unit)}`,
+            value: `${readingText({ mgdl: point.value, outsideSensorRange: point.outsideSensorRange }, unit)}${comparedWith(point, unit)}`,
           },
         ];
       case "predicted": {
@@ -79,7 +84,7 @@ export function describeMetBy(points: MetPoint[] | undefined, unit: "mg/dL" | "m
         return [
           {
             key,
-            label: curve,
+            label: `${curve}${estimate}`,
             value: `${formatGlucose(point.value, unit)}${at}${comparedWith(point, unit)}`,
           },
         ];
@@ -88,7 +93,7 @@ export function describeMetBy(points: MetPoint[] | undefined, unit: "mg/dL" | "m
         return [
           {
             key,
-            label: "Eventual glucose",
+            label: `Eventual glucose${estimate}`,
             value: `${formatGlucose(point.value, unit)}${comparedWith(point, unit)}`,
           },
         ];

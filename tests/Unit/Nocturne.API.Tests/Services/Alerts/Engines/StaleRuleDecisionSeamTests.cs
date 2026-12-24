@@ -573,6 +573,75 @@ public class StaleRuleDecisionSeamTests
         locks.Taken.Should().Be(1);
     }
 
+    /// <summary>
+    /// A rule with an open excursion, off unless <paramref name="enabled"/>, whose next change or hold
+    /// another process records as each of the first <paramref name="times"/> transition locks is taken.
+    /// </summary>
+    private static async Task<(ExcursionTracker Tracker, EditAtLockRepository Locks, InMemoryTrackerRepository Store, Guid Excursion)>
+        OpenAsync(string state, bool held, bool enabled = true, int times = 1)
+    {
+        var time = new ManualTimeProvider();
+        time.SetUtcNow(T0);
+        var rule = Low();
+        rule.IsEnabled = enabled;
+        var store = new InMemoryTrackerRepository([rule]);
+        var excursion = (await store.CreateExcursionAsync(RuleId, T0.AddMinutes(-10), null, null)).Id;
+        DateTime? started = state == "hysteresis" ? T0.AddMinutes(-3) : null;
+        await store.UpsertTrackerStateAsync(Tracked(state, excursion, hysteresisStartedAt: started));
+        var written = 0;
+        var locks = new EditAtLockRepository(store, () =>
+        {
+            var other = Tracked(state, excursion, nextChange: !held, held: held, hysteresisStartedAt: started);
+            other.UpdatedAt = T0.AddMinutes(-4).AddSeconds(written++);
+            return store.UpsertTrackerStateAsync(other);
+        }, times);
+        return (EngineTestHarness.BuildRustTracker(time, locks), locks, store, excursion);
+    }
+
+    private static Task<ExcursionTransition> CloseAsync(ExcursionTracker tracker, string close) => close switch
+    {
+        "deleted" => tracker.ForceCloseAsync(RuleId, ExcursionCloseReason.RuleDisabled, CancellationToken.None),
+        "turned off" => tracker.CloseDisabledAsync(RuleId, CancellationToken.None),
+        "hysteresis" => tracker.CloseElapsedHysteresisAsync(RuleId, CancellationToken.None),
+        "evaluated" => tracker.ProcessEvaluationAsync(RuleId, conditionMet: false, null, CancellationToken.None),
+        _ => throw new ArgumentOutOfRangeException(nameof(close), close, null),
+    };
+
+    /// <summary>
+    /// The other process recorded only a next change or a hold, which closes nothing, so the close this
+    /// one made is not lost.
+    /// </summary>
+    [NativeTheory]
+    [InlineData("deleted", "active", false, ExcursionCloseReason.RuleDisabled)]
+    [InlineData("deleted", "active", true, ExcursionCloseReason.RuleDisabled)]
+    [InlineData("turned off", "active", false, ExcursionCloseReason.RuleDisabled)]
+    [InlineData("hysteresis", "hysteresis", false, ExcursionCloseReason.Hysteresis)]
+    [InlineData("evaluated", "hysteresis", false, ExcursionCloseReason.Hysteresis)]
+    public async Task A_close_is_still_made_when_another_process_moved_only_the_next_change_or_the_hold(
+        string close, string state, bool held, ExcursionCloseReason reason)
+    {
+        var (tracker, locks, store, excursion) = await OpenAsync(state, held, enabled: close != "turned off");
+
+        var transition = await CloseAsync(tracker, close);
+
+        transition.Should().Be(new ExcursionTransition(ExcursionTransitionType.ExcursionClosed, excursion, reason, T0));
+        (await store.GetTrackerStateAsync(RuleId)).Should().BeEquivalentTo(
+            new { State = "idle", ActiveExcursionId = (Guid?)null });
+        (await store.GetExcursionAsync(excursion))!.EndedAt.Should().Be(T0);
+        locks.Taken.Should().Be(2, "the first decision was dropped and the second written");
+    }
+
+    [NativeFact]
+    public async Task A_close_whose_rule_moves_every_time_fails_rather_than_reads_as_nothing_to_close()
+    {
+        var (tracker, locks, store, excursion) = await OpenAsync("active", held: false, times: int.MaxValue);
+
+        await tracker.Invoking(t => CloseAsync(t, "deleted")).Should().ThrowAsync<InvalidOperationException>();
+
+        locks.Taken.Should().Be(ExcursionTransitionWriter.MaxEvaluations);
+        (await store.GetExcursionAsync(excursion))!.EndedAt.Should().BeNull();
+    }
+
     private static async Task ShouldStayActiveAsync(Fixture fixture)
     {
         var state = await fixture.Store.GetTrackerStateAsync(RuleId);

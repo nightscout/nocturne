@@ -239,6 +239,28 @@ export function canonicalDirection(direction: string | null | undefined): string
   return CANONICAL_DIRECTIONS.get(direction.toUpperCase().replace(/[^A-Z]/g, "")) ?? "";
 }
 
+/**
+ * What a CGM shows for a reading past the range its sensor can measure, or `null` for a measurement.
+ * The web app writes the same words through its translations.
+ */
+export function pastRangeText(side: string | null | undefined): string | null {
+  if (side === "Below") return "LOW";
+  return side === "Above" ? "HIGH" : null;
+}
+
+/**
+ * The direction to draw beside a reading, or `null` for none: a flat arrow beside LOW or HIGH would
+ * say that glucose holds still, which a sensor cannot know past the range it measures.
+ *
+ * @param side The side of the sensor's range the reading was past; none for a measurement.
+ */
+export function shownDirection<T extends string | null | undefined>(
+  direction: T,
+  side: string | null | undefined,
+): T | null {
+  return side && canonicalDirection(direction) === "Flat" ? null : direction;
+}
+
 /** Glyph for a direction, or {@link UNKNOWN_DIRECTION_GLYPH} when it has none. */
 export function directionGlyph(direction: string | null | undefined): string {
   return DIRECTION_GLYPHS[canonicalDirection(direction)] ?? UNKNOWN_DIRECTION_GLYPH;

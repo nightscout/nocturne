@@ -20,7 +20,7 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// <seealso cref="IV4Repository{T}"/>
 public interface ISensorGlucoseRepository
     : ILegacyKeyedRepository<SensorGlucose>, IDeviceAttributedRepository<SensorGlucose>,
-      ISyncKeyedRepository<SensorGlucose>
+      ISyncKeyedRepository<SensorGlucose>, IMovableRecordRepository<SensorGlucose>
 {
     /// <summary>
     /// The page <see cref="IV4Repository{T}.GetAsync"/> describes, of readings attributed to the registered

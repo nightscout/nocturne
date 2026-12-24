@@ -245,7 +245,8 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
         // own endpoint. An explicit range (request.To set, as a cursor reset sends) bypasses the
         // catch-up bounds entirely.
         Task<DateTime?> BoundAsync(SyncDataType type, Func<DateTime?> resumePoint) =>
-            ResumeFromAsync(request, () => ResumePointAsync(type.ToString(), resumePoint(), cancellationToken));
+            ResumeFromAsync(request, () => ResumePointAsync(
+                type.ToString(), resumePoint(), cancellationToken, request.Resume.IsEstimate(ResumeKey.Of(type))));
 
         Task<DateTime?> ResumeBoundAsync(SyncDataType type) =>
             BoundAsync(type, () => WatermarkResumed.TryGetValue(type, out var point)
