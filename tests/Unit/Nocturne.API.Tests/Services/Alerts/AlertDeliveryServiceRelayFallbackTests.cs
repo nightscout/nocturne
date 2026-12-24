@@ -476,6 +476,96 @@ public class AlertDeliveryServiceRelayFallbackTests
         VerifyOwnerTold(Times.Once());
     }
 
+    [Theory]
+    [InlineData("pending", true)]
+    [InlineData("delivered", true)]
+    [InlineData("failed", false)]
+    public async Task A_fallback_that_was_handed_over_or_settled_is_not_sent_again(string status, bool dispatched)
+    {
+        var (instance, _) = await SeedAsync();
+        var fallback = await AddDeliveryAsync(instance, d =>
+        {
+            d.ChannelType = ChannelType.InApp;
+            d.Destination = Owner.ToString();
+            d.ViaRelay = false;
+            d.FallbackForDeliveryId = Guid.CreateVersion7();
+            d.Status = status;
+            d.DispatchedAt = dispatched ? DateTime.UtcNow : null;
+        });
+
+        await Service().DispatchFallbackAsync(fallback.Id, CancellationToken.None);
+
+        VerifyOwnerTold(Times.Never());
+        (await DeliveriesAsync()).Single(d => d.Id == fallback.Id).Status.Should().Be(status);
+    }
+
+    [Theory]
+    [InlineData("test")]
+    [InlineData("fallback")]
+    [InlineData("not relayed")]
+    public async Task Only_an_alerts_own_send_through_the_relay_falls_back(string kind)
+    {
+        var (instance, _) = await SeedAsync();
+        var row = await AddDeliveryAsync(instance, d =>
+        {
+            d.IsTest = kind == "test";
+            d.FallbackForDeliveryId = kind == "fallback" ? Guid.CreateVersion7() : null;
+            d.ViaRelay = kind != "not relayed";
+        });
+
+        (await Service().FallBackAsync(row.Id, RelayDeliveryWatch.NoStatus, onlyWhilePending: true, CancellationToken.None))
+            .Should().BeFalse();
+
+        (await DeliveriesAsync()).Should().ContainSingle();
+        VerifyOwnerTold(Times.Never());
+    }
+
+    [Fact]
+    public async Task Two_sends_of_an_alert_that_fail_at_the_same_time_fall_back_once()
+    {
+        var (instance, _) = await SeedAsync();
+        var first = await AddDeliveryAsync(instance);
+        var second = await AddDeliveryAsync(instance, d => d.ChannelType = ChannelType.SlackChannel);
+        var firstReads = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _owners.Setup(o => o.GetOwnerSubjectIdsAsync(Tenant, It.IsAny<CancellationToken>()))
+            .Returns(async () =>
+            {
+                firstReads.TrySetResult();
+                await release.Task;
+                return [Owner.ToString()];
+            });
+        var service = Service();
+
+        var one = service.MarkRelayFailedAsync(first.Id, "failed", CancellationToken.None);
+        await firstReads.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var two = service.MarkRelayFailedAsync(second.Id, "failed", CancellationToken.None);
+        await Task.WhenAny(two, Task.Delay(200));
+        release.SetResult();
+        await Task.WhenAll(one, two).WaitAsync(TimeSpan.FromSeconds(10));
+
+        (await DeliveriesAsync()).Should().ContainSingle(d => d.FallbackForDeliveryId != null);
+        VerifyOwnerTold(Times.Once());
+    }
+
+    [Fact]
+    public async Task A_send_that_uses_a_row_again_is_marked_as_relayed_once_its_platform_moved_to_the_relay()
+    {
+        _relay.Health = TestRelayGate.NotReachableSince(DateTimeOffset.UtcNow.AddMinutes(-3));
+        var (instance, excursion) = await SeedAsync();
+        var discord = Discord();
+        var row = await AddDeliveryAsync(instance, d =>
+        {
+            d.AlertRuleChannelId = discord.Id;
+            d.ViaRelay = false;
+        });
+
+        await Service().DispatchAsync(instance, [discord], Payload(instance, excursion), CancellationToken.None);
+
+        (await DeliveriesAsync()).Single(d => d.Id == row.Id).ViaRelay.Should().BeTrue();
+        VerifyOwnerTold(Times.Once());
+    }
+
     [Fact]
     public async Task A_chat_fallback_waiting_for_its_bot_report_is_not_sent_again_by_the_sweep()
     {
