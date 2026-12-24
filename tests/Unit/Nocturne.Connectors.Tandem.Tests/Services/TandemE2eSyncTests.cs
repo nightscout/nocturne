@@ -2225,6 +2225,8 @@ public partial class TandemE2eSyncTests
             Task.FromResult(Latest(FollowsPublishes && NewestTreatment is { } newest ? newest : latestTreatment, notAfter));
         public Task<DateTime?> GetLatestTreatmentTimestampAsync(SyncDataType type, string source, DateTime notAfter, CancellationToken ct = default) =>
             Task.FromResult(Latest(latestTreatment, notAfter));
+        public Task<DateTime?> GetMovedTreatmentPointAsync(SyncDataType? type, string source, CancellationToken ct = default) =>
+            Task.FromResult<DateTime?>(null);
 
         public Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpanTreatmentsAsync(string source, StoredTreatmentKey? after, int limit, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<StoredTreatmentKey>>([]);
@@ -2250,6 +2252,12 @@ public partial class TandemE2eSyncTests
             Task.FromResult<int?>(0);
 
         public Task<int> DeleteTreatmentsAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken ct = default) =>
+            Task.FromResult(0);
+
+        public Task<bool> PublishMealCarbsAsync(IEnumerable<CarbIntake> records, IReadOnlyList<MealEntry> entries, string source, WriteOrigin origin, CancellationToken ct = default) =>
+            PublishCarbIntakesAsync(records, source, origin, ct);
+
+        public Task<int> DeleteBolusesAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken ct = default) =>
             Task.FromResult(0);
 
         public Task<bool> PublishDeviceStatusAsync(IEnumerable<DeviceStatus> deviceStatuses, string source, WriteOrigin origin, CancellationToken ct = default) =>

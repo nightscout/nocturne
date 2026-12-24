@@ -168,7 +168,11 @@ public class BolusController(
         if (SyncIdentifierRefusal(dataSource, syncIdentifier) is { } refusal)
             return refusal;
 
-        var deleted = await ((IBolusRepository)Repository).DeleteBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct);
+        var repository = (IBolusRepository)Repository;
+        var deleted = await this.AnnouncingRowsAsync(
+            typeof(Bolus),
+            async () => await repository.FindBySyncIdentifierAsync(dataSource, syncIdentifier, ct) is { } stored ? [stored.Id] : [],
+            () => repository.DeleteBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct), ct);
         return deleted > 0 ? NoContent() : NotFound();
     }
 
@@ -196,7 +200,11 @@ public class BolusController(
         if (SyncIdentifierRefusal(dataSource, syncIdentifier) is { } refusal)
             return refusal;
 
-        var withdrawn = await ((IBolusRepository)Repository).WithdrawBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct);
+        var repository = (IBolusRepository)Repository;
+        var withdrawn = await this.AnnouncingRowsAsync(
+            typeof(Bolus),
+            async () => await repository.FindBySyncIdentifierAsync(dataSource, syncIdentifier, ct) is { } stored ? [stored.Id] : [],
+            () => repository.WithdrawBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct), ct);
         return withdrawn > 0 ? NoContent() : NotFound();
     }
 

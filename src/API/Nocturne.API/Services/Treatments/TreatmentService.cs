@@ -46,6 +46,7 @@ internal class TreatmentService : ITreatmentService
     private readonly ITreatmentUpstreamDeletion? _upstreamDeletion;
     private readonly IServiceProvider? _services;
     private readonly HiddenTreatmentCopies? _hiddenCopies;
+    private readonly ServedRowChanges? _rowChanges;
 
     /// <summary>
     /// Initializes a new instance of <see cref="TreatmentService"/>.
@@ -60,6 +61,7 @@ internal class TreatmentService : ITreatmentService
     /// <param name="upstreamDeletion">None where no write-back connector is installed.</param>
     /// <param name="services">The request's services; none in tests that send no history-clamped writer.</param>
     /// <param name="hiddenCopies">Told of the record changes of the service's scope; none in tests that link no copies.</param>
+    /// <param name="rowChanges">Announces the writes that name rows; none in tests that do not look.</param>
     public TreatmentService(
         ITreatmentStore store,
         ITreatmentDecomposer decomposer,
@@ -70,8 +72,10 @@ internal class TreatmentService : ITreatmentService
         IRejectedUploadRecorder? rejected = null,
         ITreatmentUpstreamDeletion? upstreamDeletion = null,
         IServiceProvider? services = null,
-        HiddenTreatmentCopies? hiddenCopies = null)
+        HiddenTreatmentCopies? hiddenCopies = null,
+        ServedRowChanges? rowChanges = null)
     {
+        _rowChanges = rowChanges;
         _hiddenCopies = hiddenCopies;
         _services = services;
         _rejected = rejected;
@@ -293,10 +297,29 @@ internal class TreatmentService : ITreatmentService
         string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default)
     {
         BeginAnnouncedWrite();
-        var deleted = await _decomposer.DeleteFromSourceAsync(source, legacyIds, cancellationToken);
-        await AnnounceServedAsync([], [], WrittenCopies());
-        return deleted;
+        try
+        {
+            return await _decomposer.DeleteFromSourceAsync(source, legacyIds, cancellationToken);
+        }
+        finally
+        {
+            // The delete can fail after its commit, and the next pull finds nothing left to delete.
+            await AnnounceServedAsync([], [], WrittenCopies());
+        }
     }
+
+    private async Task<T> AnnouncingAsync<T>(
+        Func<Task<IReadOnlyList<StoredTreatmentRow>>> rows, Func<Task<T>> write, CancellationToken ct) =>
+        _rowChanges is null ? await write() : await _rowChanges.AnnounceAsync(async () => await rows(), write, ct);
+
+    /// <inheritdoc />
+    public Task<T> AnnouncingRowsAsync<T>(
+        Type recordType, Func<Task<IReadOnlyCollection<Guid>>> ids, Func<Task<T>> write,
+        CancellationToken cancellationToken = default) =>
+        LegacyTreatmentTables.Models.Contains(recordType)
+            ? AnnouncingAsync(
+                async () => [.. (await ids()).Select(id => new StoredTreatmentRow(recordType, id))], write, cancellationToken)
+            : write();
 
     /// <inheritdoc />
     public Task<int> RekeyClientIdRecordsAsync(
@@ -865,7 +888,10 @@ internal class TreatmentService : ITreatmentService
         if (FindQuery.Parse(find).HasFieldFilters)
             return await DeleteMatchingTreatmentsAsync(find, cancellationToken);
 
-        return await _decomposer.BulkDeleteAsync(find, WriteOrigin.Live, cancellationToken);
+        return await AnnouncingAsync(
+            () => _decomposer.GetRowsInWindowAsync(find, cancellationToken),
+            () => _decomposer.BulkDeleteAsync(find, WriteOrigin.Live, cancellationToken),
+            cancellationToken);
     }
 
     private async Task<long> DeleteMatchingTreatmentsAsync(string? find, CancellationToken ct)
