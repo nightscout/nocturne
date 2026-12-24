@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { MediaQuery, SvelteMap, SvelteDate } from "svelte/reactivity";
+  import { MediaQuery, SvelteMap } from "svelte/reactivity";
   import { Tooltip } from "layerchart";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import Activity from "@lucide/svelte/icons/activity";
@@ -35,7 +35,7 @@
     formatA1cZone,
   } from "#lib/utils/a1c-formatting.js";
   import { bgLabel, formatLongDate, bgText } from "#lib/utils/formatting.js";
-  import { startOfDay } from "#lib/utils/date-range.js";
+  import { startOfDay, toDayString } from "#lib/utils/date-range.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import {
     setReportPrintMeta,
@@ -148,7 +148,18 @@
     return dates.length > 0 ? { from: dates[0], to: dates[dates.length - 1] } : null;
   });
 
-  setReportPrintMeta(() => (timelineBounds ? { period: timelineBounds } : {}));
+  setReportPrintMeta(() => {
+    if (!timelineBounds) return {};
+    if (!zoom) return { period: timelineBounds };
+    const from = toDayString(zoom[0]);
+    const to = toDayString(zoom[1]);
+    return {
+      period: {
+        from: from > timelineBounds.from ? from : timelineBounds.from,
+        to: to < timelineBounds.to ? to : timelineBounds.to,
+      },
+    };
+  });
   const latest = $derived(chartData.length > 0 ? chartData[chartData.length - 1] : undefined);
 
   const extremes = $derived.by(() => {
@@ -184,7 +195,7 @@
   const formatZoneRange = (band: (typeof zoneBands)[number]) =>
     formatA1cZone(band.yMin, band.yMax, band.isLast);
 
-  /** Fixed floor at the never-goes-lower bound; auto-scaled ceiling with a little headroom. */
+  /** Room below and above every estimate and lab result, so a lab marker stays inside the plot. */
   const yDomain = $derived.by((): [number, number] => {
     const values = [...chartData, ...labChartPoints].map((p) => a1cDisplayValue(p.a1cDisplay) ?? 0);
     const dataMax =
@@ -209,19 +220,16 @@
     }))
   );
 
-  /** The colour of the zone a displayed value falls in. */
-  function zoneColorOf(value: number): string {
-    const zone = zoneBands.find((band) => band.isLast || value <= band.yMax);
-    return zone?.swatch ?? "var(--muted-foreground)";
-  }
-
   function presetZoom(months: number | null): [Date, Date] | null {
     const dates = [...chartData, ...labChartPoints].map((point) => point.date.getTime());
     if (months === null || dates.length === 0) return null;
     const last = new Date(Math.max(...dates));
-    const from = new SvelteDate(last.getFullYear(), last.getMonth() - months, 1);
-    const lastDay = new Date(from.getFullYear(), from.getMonth() + 1, 0).getDate();
-    from.setDate(Math.min(last.getDate(), lastDay));
+    const lastDay = new Date(last.getFullYear(), last.getMonth() - months + 1, 0).getDate();
+    const from = new Date(
+      last.getFullYear(),
+      last.getMonth() - months,
+      Math.min(last.getDate(), lastDay)
+    );
     return from.getTime() <= Math.min(...dates)
       ? null
       : [from, new Date(last.getTime() + 12 * 60 * 60 * 1000)];
@@ -384,8 +392,7 @@
       });
     }
     // A lab-only date gets a synthetic row with the interpolated estimate solely to give the tooltip
-    // a hover target there. `extremes` and `yDomain` read `chartData`, so the summaries never see
-    // these rows, and lab draws stay out of the calculation (see `labChartPoints`).
+    // a hover target there. `extremes` reads `chartData`, so the summaries never see these rows.
     for (const labPoint of labChartPoints) {
       if (!rows.has(labPoint.date.getTime())) {
         const displayValue = displayValueForChartDate(labPoint.date);
@@ -553,7 +560,7 @@
           {#snippet tooltip(context)}
             <Tooltip.Root
               {context}
-              class="bg-popover text-popover-foreground rounded-md border p-3 shadow-lg [&:not(:has([data-testid=ehba1c-tooltip]))]:hidden"
+              class="bg-popover text-popover-foreground rounded-md border p-3 shadow-lg [&:not(:has([data-tooltip-rows]))]:hidden"
             >
               {#snippet children({ data })}
                 {@const snapped = snapToLab(
@@ -571,16 +578,15 @@
                 {@const labResultsForDate = snapped.labs}
                 {#if eHbA1cPoint || labResultsForDate.length > 0}
                   <div class="mb-2 text-sm font-semibold">{formatLongDate(hoveredDate)}</div>
-                  <div class="min-w-56 space-y-1.5 text-sm" data-testid="ehba1c-tooltip">
+                  <div
+                    class="min-w-56 space-y-1.5 text-sm"
+                    data-tooltip-rows
+                    data-testid="ehba1c-tooltip"
+                  >
                     {#if eHbA1cPoint}
                       <div class="grid grid-cols-[1fr_auto] items-center gap-x-4">
                         <span class="flex min-w-0 items-center gap-2 text-muted-foreground">
-                          <span
-                            class="h-2 w-2 shrink-0 rounded-full bg-(--zone-color)"
-                            style:--zone-color={zoneColorOf(
-                              a1cDisplayValue(eHbA1cPoint.a1cDisplay) ?? 0
-                            )}
-                          ></span>
+                          <span class="h-2 w-2 shrink-0 rounded-full bg-foreground"></span>
                           <span>{a1cLabel(true)}</span>
                         </span>
                         <span class="font-mono font-medium tabular-nums">

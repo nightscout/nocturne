@@ -479,29 +479,38 @@ describe("lab result day", () => {
 
 describe("lab values outside the estimate range", () => {
   it("keeps high and low lab markers inside the plot and hoverable", async () => {
-    const original = labResults[0].a1cDisplay;
+    const originals = labResults.map((result) => result.a1cDisplay);
     labResults[0].a1cDisplay = { percent: 10, mmolMol: 85.8 };
+    labResults[1].a1cDisplay = { percent: 3.5, mmolMol: 14.8 };
     try {
       applyPreferences({ a1cName: "HbA1c", a1cUnits: "percent" });
       await render(EHbA1cPage, {});
       await expect.element(page.getByTestId("lab-marker").first()).toBeVisible();
       const chart = page.getByTestId("ehba1c-chart");
       const chartBounds = chart.element().getBoundingClientRect();
-      const markerBounds = page.getByTestId("lab-marker").first().element().getBoundingClientRect();
-      expect(markerBounds.top).toBeGreaterThan(chartBounds.top);
-      expect(markerBounds.bottom).toBeLessThan(chartBounds.bottom);
+      const markers = page
+        .getByTestId("lab-marker")
+        .elements()
+        .map((marker) => marker.getBoundingClientRect());
+      expect(markers.length).toBeGreaterThanOrEqual(2);
+      for (const marker of markers) {
+        expect(marker.top).toBeGreaterThan(chartBounds.top);
+        expect(marker.bottom).toBeLessThan(chartBounds.bottom);
+      }
+      const high = markers.reduce((a, b) => (a.top < b.top ? a : b));
       await userEvent.hover(chart, {
         position: {
-          x: markerBounds.x - chartBounds.x + markerBounds.width / 2,
-          y: markerBounds.y - chartBounds.y + markerBounds.height / 2,
+          x: high.x - chartBounds.x + high.width / 2,
+          y: high.y - chartBounds.y + high.height / 2,
         },
       });
       await expect.element(page.getByTestId("ehba1c-tooltip")).toMatchTextContent("10.0");
     } finally {
-      labResults[0].a1cDisplay = original;
+      labResults.forEach((result, i) => (result.a1cDisplay = originals[i]));
     }
   });
 });
+
 describe("timeline periods and zones", () => {
   it("does not show an excluded estimate when hovering near the zoomed plot edge", async () => {
     labResults.push({ ...labResults[0], id: "late-lab", measuredAt: "2025-08-31" });
@@ -600,12 +609,19 @@ describe("timeline periods and zones", () => {
       const stops = [
         ...page.getByTestId("ehba1c-chart").element().querySelectorAll("linearGradient stop"),
       ];
-      expect(stops.length).toBeGreaterThanOrEqual(4);
-      expect(
-        stops.some(
-          (stop, i) => i > 0 && stop.getAttribute("offset") === stops[i - 1].getAttribute("offset")
-        )
-      ).toBe(true);
+      // Each rule inside the plot is a hard color change: two stops at one offset, in two colors.
+      const transitions = stops.filter((stop, i) => {
+        if (i === 0) return false;
+        const offset = Number(stop.getAttribute("offset"));
+        const previous = stops[i - 1];
+        return (
+          offset > 0 &&
+          offset < 1 &&
+          Number(previous.getAttribute("offset")) === offset &&
+          previous.getAttribute("stop-color") !== stop.getAttribute("stop-color")
+        );
+      });
+      expect(transitions).toHaveLength(2);
     }
   );
 });

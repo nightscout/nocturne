@@ -131,11 +131,6 @@ export const CHART_TEXTURES = {
   "gri-zone-d": { color: "var(--gri-zone-d)", texture: ORDINAL[3] },
   "gri-zone-e": { color: "var(--gri-zone-e)", texture: ORDINAL[4] },
 
-  "ehba1c-zone-healthy": { color: "var(--ehba1c-zone-healthy)", texture: ORDINAL[0] },
-  "ehba1c-zone-target": { color: "var(--ehba1c-zone-target)", texture: ORDINAL[1] },
-  "ehba1c-zone-high": { color: "var(--ehba1c-zone-high)", texture: ORDINAL[3] },
-  "ehba1c-zone-very-high": { color: "var(--ehba1c-zone-very-high)", texture: ORDINAL[4] },
-
   "cluster-low": { color: "var(--cluster-low)", texture: ORDINAL[1] },
   "cluster-medium": { color: "var(--cluster-medium)", texture: ORDINAL[2] },
   "cluster-high": { color: "var(--cluster-high)", texture: ORDINAL[4] },

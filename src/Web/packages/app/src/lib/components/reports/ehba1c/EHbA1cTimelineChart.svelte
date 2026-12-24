@@ -1,9 +1,3 @@
-<!--
-  The eHbA1c timeline: one line in the colour of the zone each value falls in, a dashed rule in the
-  colour of the zone above each boundary, the name and range of the zone on each side of a rule just
-  above and below it, lab results as triangles, and an overview strip below the chart that picks the
-  period shown.
--->
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
@@ -49,6 +43,8 @@
   }
 
   let { data, labPoints, boundaries, zones, yDomain, zoom, onZoom, tooltip }: Props = $props();
+  const uid = $props.id();
+  const clipId = `ehba1c-plot-clip-${uid}`;
 
   const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -84,7 +80,6 @@
     return stops;
   }
 
-  /** The colour of the zone above boundary `index`, which its dashed rule and label are drawn in. */
   function zoneAbove(index: number): string {
     return zones[index + 1]?.color ?? "var(--muted-foreground)";
   }
@@ -92,7 +87,10 @@
   function handleOverview(e: { brush: { x: Array<number | Date | string | null> } }) {
     const [start, end] = e.brush.x ?? [];
     if (start == null || end == null) return;
-    const from = new Date(start);
+    // The domain has half a day of room on each side; a handle in it still starts at the first day.
+    const from = new Date(
+      Math.max(new Date(start).getTime(), fullDomain[0].getTime() + DAY_MS / 2)
+    );
     const to = new Date(end);
     const whole =
       from.getTime() <= fullDomain[0].getTime() && to.getTime() >= fullDomain[1].getTime();
@@ -169,11 +167,11 @@
 
           <!-- Clip to the plot, so a zoomed line does not run over the axes. -->
           <defs>
-            <clipPath id="ehba1c-plot-clip">
+            <clipPath id={clipId}>
               <rect x="0" y="0" width={context.width} height={context.height}></rect>
             </clipPath>
           </defs>
-          <g clip-path="url(#ehba1c-plot-clip)">
+          <g clip-path="url(#{clipId})">
             <LinearGradient
               {stops}
               units="userSpaceOnUse"
