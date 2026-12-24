@@ -1,6 +1,7 @@
 using System.Text;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Configuration;
+using Nocturne.API.Helpers;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Infrastructure.Outbound;
 
@@ -151,6 +152,6 @@ public class WebhookRequestSender(
     private static string LoggedOrigin(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri)
         && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
-            ? ConnectorAddress.OriginOf(uri)
+            ? LogText.Sanitize(ConnectorAddress.OriginOf(uri))
             : "(not an http or https URL)";
 }
