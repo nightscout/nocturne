@@ -405,6 +405,34 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         (await ColumnAsync<bool>(DeletedCarbsByUser, retyped)).Should().Equal([false], "an upload that writes carbs again re-creates them");
     }
 
+    /// <summary>The writer reads only the carbs, whose record it names, and their legacy id is the hidden bolus's too.</summary>
+    [Theory]
+    [InlineData("PUT")]
+    [InlineData("POST")]
+    [InlineData("DELETE")]
+    public async Task Carbs_named_by_their_record_leave_the_hidden_bolus_they_share_a_legacy_id_with(string write)
+    {
+        var (key, group) = (NewLegacyId(), Guid.CreateVersion7());
+        await SeedKeyedApartMealAsync(ThreeDaysAgo(), key, key, group, carbs: 24);
+        var at = DateTime.UtcNow.AddHours(-2);
+        await ExecuteAsync("UPDATE carb_intakes SET \"timestamp\" = @at WHERE legacy_id = @key", key, ("at", at));
+        var id = (await ColumnAsync<Guid>(LiveCarbs, key)).Should().ContainSingle().Subject.ToString("N")[..24];
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var carbs = new { _id = id, eventType = "Carb Correction", carbs = 20.0, created_at = Iso(at) };
+
+        var response = write switch
+        {
+            "PUT" => await clamped.PutAsJsonAsync("/api/v1/treatments", carbs),
+            "POST" => await clamped.PostAsJsonAsync("/api/v1/treatments", new[] { carbs }),
+            _ => await clamped.DeleteAsync($"/api/v1/treatments/{id}"),
+        };
+
+        response.IsSuccessStatusCode.Should().BeTrue();
+        (await ColumnAsync<double>("SELECT insulin FROM boluses WHERE legacy_id = @key AND deleted_at IS NULL", key)).Should().Equal(2);
+        (await ColumnAsync<double>(LiveGroupCarbs, group)).Should().Equal(write == "DELETE" ? [] : [20.0]);
+        (await response.Content.ReadAsStringAsync()).Should().NotContain("insulin\":2");
+    }
+
     [Fact]
     public async Task A_resent_meal_bolus_updates_its_hidden_carbs_keyed_apart_rather_than_adding_a_second()
     {

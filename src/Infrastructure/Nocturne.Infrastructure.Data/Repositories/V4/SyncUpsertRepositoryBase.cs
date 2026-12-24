@@ -207,15 +207,15 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     /// </summary>
     /// <remarks>
     /// The caller never read the row, so a resend whose device has since become ambiguous, or could not be
-    /// looked up, would otherwise unattribute it (<see cref="V4RepositoryBase{TModel,TEntity}.SettleDeviceLink"/>).
+    /// looked up, would otherwise unattribute it (<see cref="V4RepositoryBase{TModel,TEntity}.SettleDeviceLinks"/>).
     /// </remarks>
     private void WriteSyncUpsert(TEntity existing, TModel model, bool hidden)
     {
         var storedLegacyId = existing.LegacyId;
         var storedCorrelationId = existing.CorrelationId;
-        var storedDeviceLink = DeviceLinkOf(existing);
+        var storedDeviceLinks = DeviceLinks.Of(existing);
         WriteOnto(existing, () => ApplySyncUpsert(existing, model));
-        SettleDeviceLink(existing, storedDeviceLink);
+        SettleDeviceLinks(existing, storedDeviceLinks);
         if (!string.IsNullOrEmpty(storedLegacyId))
             existing.LegacyId = storedLegacyId;
         if (hidden || existing.CorrelationId is null)
@@ -344,9 +344,38 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     protected virtual bool KeepsRowsMatchedByLegacyId => false;
 
     /// <summary>
-    /// SyncId-upsert split: intra-batch keep-last per (DataSource, SyncIdentifier), the last record taking
-    /// the device link of an earlier one when it has none of its own, then match existing
-    /// rows in the DB by that key and apply the write to them. Persists the updates inside the
+    /// Whether the newest document counts when a Nightscout holds more than one with one sync key: the one MongoDB made
+    /// last (<see cref="MongoObjectId.IsOlder"/>), since a document says nothing more of when it was written. The row
+    /// takes its legacy id, so a later read of either document is judged the same; one that keeps its own
+    /// (<see cref="TakenLegacyIdsAsync"/>) follows an edit of the older document until the newest is read again. In an
+    /// upload the later write counts.
+    /// </summary>
+    protected virtual bool NewestDocumentCounts => !KeepsRowsMatchedByLegacyId && NightscoutDocuments.AreUnderWay;
+
+    /// <summary>
+    /// The legacy ids of <paramref name="entities"/> that rows they are written onto take. A row keeps its own when
+    /// write-back may have sent it, since the echo of that send is known by it, and when another row, or a record the
+    /// user deleted, holds the new one.
+    /// </summary>
+    private static async Task<IReadOnlySet<string>> TakenLegacyIdsAsync(
+        NocturneDbContext ctx, IEnumerable<(TEntity Entity, TEntity Existing)> newer, CancellationToken ct)
+    {
+        var taking = newer
+            .Where(n => n.Existing is not IWriteBackSent sent || !LegacyWireIdLookups.MaySend(
+                sent.WriteBackSentFingerprint, sent.WrittenLive, n.Existing.DataSource, DataSources.NightscoutConnector))
+            .Select(n => n.Entity)
+            .ToList();
+        if (taking.Count == 0)
+            return new HashSet<string>();
+
+        var held = (await BlockingLegacyIdsAsync(ctx, taking, ct)).Held;
+        return taking.Select(e => e.LegacyId!).Where(id => !held.Contains(id)).ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// SyncId-upsert split: intra-batch keep-last per (DataSource, SyncIdentifier), or keep-newest where
+    /// <see cref="NewestDocumentCounts"/>, the kept record taking each device link of another when it has none of its
+    /// own, then match existing rows in the DB by that key and apply the write to them. Persists the updates inside the
     /// transaction before returning so the base's insert loop (which clears the tracker) doesn't lose them.
     /// A key held by a row the user deleted drops the record from the batch, per
     /// <see cref="SoftDeleteDedupExtensions.WhereBlocksRecreation{TEntity}"/>, and is counted in
@@ -361,19 +390,27 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     protected override async Task<UpsertSplit> SplitUpsertsAsync(
         NocturneDbContext ctx, List<TEntity> entities, IReadOnlySet<Guid> matchedByLegacyId, CancellationToken ct)
     {
+        var now = ctx.Clock.GetUtcNow();
+        var newestCounts = NewestDocumentCounts;
+        bool IsOlder(TEntity entity, TEntity than) => newestCounts && MongoObjectId.IsOlder(entity.LegacyId, than.LegacyId, now);
+
         // Records without both keys keep a unique grouping key so they're not collapsed.
         var byKey = entities.GroupBy(e => e.SyncKey() is { } key ? $"sync|{key}" : $"id|{e.Id}").ToList();
+        List<TEntity> heldByAnother = [];
         entities = byKey
             .Select(g =>
             {
-                var last = g.Last();
-                if (last is IPatientDeviceLinkedEntity linked)
-                    linked.PatientDeviceId ??= g.Select(DeviceLinkOf).LastOrDefault(link => link is not null);
-                return last;
+                // Starts at the last, so that one whose age is not known counts only when it is read last.
+                var kept = g.Aggregate(g.Last(), (kept, next) => IsOlder(kept, next) ? next : kept);
+                var links = DeviceLinks.Of(kept).Or(g.Select(DeviceLinks.Of).Aggregate((earlier, later) => later.Or(earlier)));
+                if (kept is IDeviceLinkedEntity device)
+                    device.DeviceId = links.DeviceId;
+                if (kept is IPatientDeviceLinkedEntity linked)
+                    linked.PatientDeviceId = links.PatientDeviceId;
+                heldByAnother.AddRange(g.Where(e => !string.IsNullOrEmpty(e.LegacyId) && e.LegacyId != kept.LegacyId));
+                return kept;
             })
             .ToList();
-        List<TEntity> heldByAnother =
-            [.. byKey.SelectMany(g => g.Where(e => !string.IsNullOrEmpty(e.LegacyId) && e.LegacyId != g.Last().LegacyId))];
 
         if (!entities.Any(e => e.SyncKey() is not null))
             return UpsertSplit.Empty(entities);
@@ -382,6 +419,16 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
             token => ctx.Set<TEntity>().IncludingDeleted().GoverningRowsBySyncKeyAsync(entities, token), ct);
         var hidden = await HiddenAsync(ctx, existingByKey.Values, ct);
         var blocked = await ctx.GetStoredSyncKeyBlocksAsync(entities, ct);
+
+        // A row of a treatment an import read as re-typed is no document of the dose any more, and is handed over later.
+        bool IsRanked(TEntity existing) => existing.DeletedAt == null
+            && !(existing.LegacyId is { } id && NightscoutImport.Rows?.IsRetyped(typeof(TModel), id) == true);
+        var takenLegacyIds = await TakenLegacyIdsAsync(
+            ctx,
+            entities.Where(e => e.SyncKey() is { } key && existingByKey.TryGetValue(key, out var row)
+                    && IsRanked(row) && !hidden.Contains(row) && IsOlder(row, e))
+                .Select(e => (e, existingByKey[e.SyncKey()!])),
+            ct);
 
         var toInsert = new List<TEntity>();
         var split = UpsertSplit.Empty(toInsert);
@@ -402,9 +449,17 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
                     continue;
                 }
 
+                if (IsRanked(existing) && IsOlder(entity, existing))
+                {
+                    heldByAnother.Add(entity);
+                    continue;
+                }
+
                 var before = ToDomain(existing);
                 var isHidden = hidden.Contains(existing);
                 WriteSyncUpsert(existing, ToDomain(entity), isHidden);
+                if (entity.LegacyId is { } taken && takenLegacyIds.Contains(taken))
+                    existing.LegacyId = taken;
                 if (isHidden)
                     RefuseMoveIntoWindow(ctx, existing);
                 split.Classify(ctx, existing, before, isHidden ? entity : null);

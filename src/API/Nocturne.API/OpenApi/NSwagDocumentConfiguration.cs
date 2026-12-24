@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.AspNetCore.Mvc.Infrastructure;
 using NJsonSchema.Generation.TypeMappers;
 using NSwag.Generation.AspNetCore;
 using OpenApi.Remote.Processors;
@@ -12,7 +13,9 @@ namespace Nocturne.API.OpenApi;
 /// </summary>
 public static class NSwagDocumentConfiguration
 {
-    public static void Configure(AspNetCoreOpenApiDocumentGeneratorSettings settings)
+    public static void Configure(
+        AspNetCoreOpenApiDocumentGeneratorSettings settings,
+        IActionDescriptorCollectionProvider actions)
     {
         settings.DocumentName = "nocturne";
         settings.Title = "Nocturne API";
@@ -37,6 +40,7 @@ public static class NSwagDocumentConfiguration
         settings.OperationProcessors.Add(new SummaryToDescriptionOperationProcessor());
         settings.DocumentProcessors.Add(new SecuritySchemeDocumentProcessor());
         settings.DocumentProcessors.Add(new KnownOAuthClientsDocumentProcessor());
+        settings.DocumentProcessors.Add(new CredentialRoutesDocumentProcessor(actions));
         settings.OperationProcessors.Add(new SecurityRequirementOperationProcessor());
     }
 }

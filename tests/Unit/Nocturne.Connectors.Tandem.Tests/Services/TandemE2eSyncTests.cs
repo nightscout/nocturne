@@ -2225,6 +2225,8 @@ public partial class TandemE2eSyncTests
             Task.FromResult(Latest(FollowsPublishes && NewestTreatment is { } newest ? newest : latestTreatment, notAfter));
         public Task<DateTime?> GetLatestTreatmentTimestampAsync(SyncDataType type, string source, DateTime notAfter, CancellationToken ct = default) =>
             Task.FromResult(Latest(latestTreatment, notAfter));
+        public Task<DateTime?> GetMovedTreatmentPointAsync(SyncDataType? type, string source, CancellationToken ct = default) =>
+            Task.FromResult<DateTime?>(null);
 
         public Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpanTreatmentsAsync(string source, StoredTreatmentKey? after, int limit, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<StoredTreatmentKey>>([]);
@@ -2238,13 +2240,24 @@ public partial class TandemE2eSyncTests
         public Task<IReadOnlyDictionary<Treatment, StoredTreatmentKey>> GetKeptDosesAsync(string source, IReadOnlyCollection<Treatment> treatments, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<Treatment, StoredTreatmentKey>>(new Dictionary<Treatment, StoredTreatmentKey>());
 
-        public Task<IReadOnlyDictionary<string, Guid>> GetStoredCarbIntakeIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyDictionary<string, Guid>>(new Dictionary<string, Guid>());
+        public Task<IReadOnlyDictionary<string, CarbIntake>> GetStoredCarbIntakesAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyDictionary<string, CarbIntake>>(new Dictionary<string, CarbIntake>());
+
+        public Task<IReadOnlyDictionary<string, Bolus>> GetStoredBolusesAsync(string source, IReadOnlyCollection<string> legacyIds, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyDictionary<string, Bolus>>(
+                Boluses.Where(bolus => legacyIds.Contains(bolus.LegacyId)).GroupBy(bolus => bolus.LegacyId!)
+                    .ToDictionary(rows => rows.Key, rows => rows.Last()));
 
         public Task<int?> PublishRecentTreatmentsAsync(IEnumerable<Treatment> treatments, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult<int?>(0);
 
         public Task<int> DeleteTreatmentsAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken ct = default) =>
+            Task.FromResult(0);
+
+        public Task<bool> PublishMealCarbsAsync(IEnumerable<CarbIntake> records, IReadOnlyList<MealEntry> entries, string source, WriteOrigin origin, CancellationToken ct = default) =>
+            PublishCarbIntakesAsync(records, source, origin, ct);
+
+        public Task<int> DeleteBolusesAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken ct = default) =>
             Task.FromResult(0);
 
         public Task<bool> PublishDeviceStatusAsync(IEnumerable<DeviceStatus> deviceStatuses, string source, WriteOrigin origin, CancellationToken ct = default) =>

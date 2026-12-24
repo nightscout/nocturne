@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -43,6 +44,30 @@ public static class MongoObjectId
 
         return true;
     }
+
+    /// <summary>
+    /// Whether the document <paramref name="id"/> names was stored before the one <paramref name="than"/> names. False
+    /// when either is no ObjectId a MongoDB driver made, so that the order is not known.
+    /// </summary>
+    /// <remarks>
+    /// Such an id begins with the second it was made in and ends with a counter. The other ids of its shape
+    /// (<see cref="FromGuid"/>, <see cref="NewObjectId"/>, <see cref="Derive"/>) begin with something else, which mostly
+    /// reads as a time before MongoDB existed or after <paramref name="now"/>.
+    /// </remarks>
+    public static bool IsOlder(string? id, string? than, DateTimeOffset now) =>
+        IsMade(id, now) && IsMade(than, now) && string.Compare(id, than, StringComparison.OrdinalIgnoreCase) < 0;
+
+    private static bool IsMade(string? id, DateTimeOffset now)
+    {
+        if (!IsObjectIdAnyCase(id))
+            return false;
+
+        var made = uint.Parse(id.AsSpan(0, 8), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
+        return made >= FirstMongoDbRelease && made <= (now + TimeSpan.FromDays(1)).ToUnixTimeSeconds();
+    }
+
+    /// <summary>1 January 2009, in Unix seconds.</summary>
+    private const uint FirstMongoDbRelease = 1_230_768_000;
 
     /// <summary>
     /// The first 24 hex chars of a UUID's canonical (dashless) form. Reversible to a uuid range

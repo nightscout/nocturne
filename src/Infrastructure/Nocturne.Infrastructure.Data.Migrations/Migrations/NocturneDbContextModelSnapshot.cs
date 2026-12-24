@@ -9734,6 +9734,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("double precision")
                         .HasColumnName("insulin_recommendation_for_carbs");
 
+                    b.Property<double?>("InsulinRecommendationForCorrection")
+                        .HasColumnType("double precision")
+                        .HasColumnName("insulin_recommendation_for_correction");
+
                     b.Property<bool>("IsDuplicate")
                         .HasColumnType("boolean")
                         .HasDefaultValue(false)
@@ -10122,6 +10126,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
+
+                    b.Property<bool>("Moved")
+                        .HasColumnType("boolean")
+                        .HasColumnName("moved");
 
                     b.Property<double?>("Scale")
                         .HasColumnType("double precision")
@@ -10779,6 +10787,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasDefaultValue(false)
                         .HasColumnName("deleted_by_user");
 
+                    b.Property<string>("Device")
+                        .HasColumnType("text")
+                        .HasColumnName("device");
+
                     b.Property<string>("ExtrasJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("extras");
@@ -10802,6 +10814,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<DateTime>("Timestamp")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("timestamp");
+
+                    b.Property<int?>("UtcOffset")
+                        .HasColumnType("integer")
+                        .HasColumnName("utc_offset");
 
                     b.HasKey("Id");
 
@@ -10866,6 +10882,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<double>("Mgdl")
                         .HasColumnType("double precision")
                         .HasColumnName("mgdl");
+
+                    b.Property<bool>("Moved")
+                        .HasColumnType("boolean")
+                        .HasColumnName("moved");
 
                     b.Property<Guid?>("PatientDeviceId")
                         .HasColumnType("uuid")
@@ -12176,6 +12196,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<double>("Mgdl")
                         .HasColumnType("double precision")
                         .HasColumnName("mgdl");
+
+                    b.Property<bool>("Moved")
+                        .HasColumnType("boolean")
+                        .HasColumnName("moved");
 
                     b.Property<int?>("Noise")
                         .HasColumnType("integer")

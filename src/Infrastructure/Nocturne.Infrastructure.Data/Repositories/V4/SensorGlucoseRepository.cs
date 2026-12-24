@@ -446,6 +446,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
                 Direction = SensorGlucoseMapper.ParseDirection(e.Direction),
                 TrendRate = e.TrendRate,
                 Noise = e.Noise,
+                OutsideSensorRange = SensorGlucoseWireFields.ParseRangeSide(e.OutsideSensorRange),
             })
             .ToListAsync(ct);
     }
@@ -515,6 +516,15 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         CancellationToken ct)
     {
         var written = await base.BulkWriteAsync(records, origin, updateByLegacyId, replaced, ct);
+        await AdvanceTenantLastReadingAsync([.. written], ct);
+        return written;
+    }
+
+    /// <inheritdoc />
+    public override async Task<BulkWrite<SensorGlucose>> MoveHereAsync(
+        SensorGlucose record, Guid? onto, IReadOnlyList<IRecordRetirement> from, WriteOrigin origin, CancellationToken ct = default)
+    {
+        var written = await base.MoveHereAsync(record, onto, from, origin, ct);
         await AdvanceTenantLastReadingAsync([.. written], ct);
         return written;
     }
@@ -855,8 +865,8 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
             ct);
 
         return await ServeForEntriesAsync(ctx, [.. entities
-            .Select(e => (Reading: ToDomain(e), e.DeletedAt))
-            .Select(r => new HistoryRecord<SensorGlucose>(r.Reading, r.DeletedAt is not null || !r.Reading.IsTrusted()))], ct);
+            .Select(e => (Reading: ToDomain(e), e.DeletedAt, e.Moved))
+            .Select(r => new HistoryRecord<SensorGlucose>(r.Reading, r.DeletedAt is not null || !r.Reading.IsTrusted()) { Moved = r.DeletedAt is not null && r.Moved })], ct);
     }
 
     /// <inheritdoc />

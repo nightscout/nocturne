@@ -28,13 +28,13 @@ public static class InferredDeviceChanges
 
     /// <summary>
     /// Whether a recorded <paramref name="recorded"/> event can be the change an inferred
-    /// <paramref name="inferred"/> event stands for. An insulin change refills the reservoir as a
-    /// reservoir change does.
+    /// <paramref name="inferred"/> event stands for: any kind that renews the same part
+    /// (<see cref="DeviceRenewals"/>).
     /// </summary>
     public static bool IsSameChange(DeviceEventType inferred, DeviceEventType recorded) => inferred switch
     {
-        DeviceEventType.ReservoirChange => recorded is DeviceEventType.ReservoirChange or DeviceEventType.InsulinChange,
-        DeviceEventType.PumpBatteryChange => recorded is DeviceEventType.PumpBatteryChange,
+        DeviceEventType.ReservoirChange => DeviceRenewals.Reservoir.Contains(recorded),
+        DeviceEventType.PumpBatteryChange => DeviceRenewals.PumpBattery.Contains(recorded),
         _ => false,
     };
 

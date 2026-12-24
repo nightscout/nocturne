@@ -117,8 +117,10 @@ public class ShareLinkController : ControllerBase
     /// shares, or who is limited to the last 24 hours while it shares full history.
     /// </summary>
     /// <param name="replace">
-    /// Set by a caller who means to replace a link that is on: refused (409, <c>share_link_off</c>) while the link is
-    /// off, so a link that was turned off meanwhile stays off. Without it, a link that is off is turned on.
+    /// What the caller means to do. True replaces a link that is on: refused (409, <c>share_link_off</c>) while the
+    /// link is off, so a link that was turned off meanwhile stays off. False turns on a link that is off: refused (409,
+    /// <c>share_link_on</c>) while the link is on, so a link that was turned on meanwhile keeps working. Without it, a
+    /// link that is off is turned on and a link that is on is replaced.
     /// </param>
     /// <param name="ct">Cancellation token.</param>
     [HttpPost("rotate")]
@@ -129,7 +131,7 @@ public class ShareLinkController : ControllerBase
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ShareLinkDto>> RotateShareLink(
-        [FromQuery] bool replace = false, CancellationToken ct = default)
+        [FromQuery] bool? replace = null, CancellationToken ct = default)
     {
         if (await HttpContext.IsCallerInactiveAsync(ct))
             return Challenge();
@@ -138,7 +140,7 @@ public class ShareLinkController : ControllerBase
             return dated;
 
         return await ChangeAsync(
-            link => (replace ? LinkOffRefusal(link, "Public access is off, so there is no link to replace.") : null)
+            link => IntentRefusal(link, replace)
                 ?? this.SharingRefusal(link.Enabled ? link.Scopes : link.NewLinkScopes, link.FullHistory),
             allows => _shareLinkService.RotateAsync(_tenantAccessor.TenantId, allows, HttpContext.MemberCaller(), ct),
             () => RotateShareLink(replace, ct), ct);
@@ -266,6 +268,17 @@ public class ShareLinkController : ControllerBase
             ? null
             : this.ProblemWithCode(ShareLinkProblemCodes.LinkOff, detail, StatusCodes.Status409Conflict);
 
+    /// <summary>The 409 for a caller of rotate who takes the link for on while it is off, or for off while it is on.</summary>
+    private ObjectResult? IntentRefusal(ShareLinkDto link, bool? replace) => replace switch
+    {
+        true => LinkOffRefusal(link, "Public access is off, so there is no link to replace."),
+        // A link read with its URL is the one this request made (IShareLinkService.RotateAsync).
+        false when link is { Enabled: true, Url: null } => this.ProblemWithCode(
+            ShareLinkProblemCodes.LinkOn, "Public access is already on, so the link was not replaced.",
+            StatusCodes.Status409Conflict),
+        _ => null,
+    };
+
     /// <summary>What the link shows anyone who has it: nothing while it is off.</summary>
     private static IReadOnlyList<string> SharedNow(ShareLinkDto link) => link.Enabled ? link.Scopes : [];
 }
@@ -277,6 +290,9 @@ public static class ShareLinkProblemCodes
 {
     /// <summary>The change is to the link or to what it shares, and the link is off.</summary>
     public const string LinkOff = "share_link_off";
+
+    /// <summary>The caller turns the link on, and it is on.</summary>
+    public const string LinkOn = "share_link_on";
 
     /// <summary>The detail of <see cref="LinkOff"/> for a change to what the link shares.</summary>
     public const string ChangeWhileOffDetail = "Public access is off. Turn it on before you change what the link shares.";

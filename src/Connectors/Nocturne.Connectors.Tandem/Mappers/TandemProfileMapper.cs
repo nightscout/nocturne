@@ -62,18 +62,35 @@ public sealed class TandemProfileMapper(ILogger logger)
             .OrderBy(s => s.StartTime)
             .ToList();
 
+        // A target is a range, and a reader takes a missing high target as the low one, so one side alone is no target.
+        var target = cgm is { LowGlucoseAlertMgPerDl: > 0 and var low, HighGlucoseAlertMgPerDl: > 0 and var high }
+            ? (Low: low, High: high)
+            : ((int Low, int High)?)null;
+
         return new ProfileData
         {
-            Dia = profile.InsulinDuration / 60.0,
+            Dia = profile.InsulinDuration > 0 ? profile.InsulinDuration / 60.0 : null,
             Timezone = null,
             Units = "mg/dl",
-            Basal = segments.Select(s => TimeValue(s.StartTime, s.BasalRate / 1000.0)).ToList(),
-            CarbRatio = segments.Select(s => TimeValue(s.StartTime, s.CarbRatio / 1000.0)).ToList(),
-            Sens = segments.Select(s => TimeValue(s.StartTime, s.Isf)).ToList(),
-            TargetLow = [TimeValue(0, cgm?.LowGlucoseAlertMgPerDl ?? 0)],
-            TargetHigh = [TimeValue(0, cgm?.HighGlucoseAlertMgPerDl ?? 0)],
+            Basal = Schedule(segments, s => s.BasalRate / 1000.0),
+            CarbRatio = Schedule(segments, s => Set(s.CarbRatio) / 1000.0),
+            Sens = Schedule(segments, s => Set(s.Isf)),
+            TargetLow = target is { Low: var from } ? [TimeValue(0, from)] : [],
+            TargetHigh = target is { High: var to } ? [TimeValue(0, to)] : [],
         };
     }
+
+    /// <summary>
+    /// The values of <paramref name="segments"/> for one setting, or none when a segment lacks it: an entry left out
+    /// would give its time the value of the segment before it.
+    /// </summary>
+    private static List<TimeValue> Schedule(List<TandemPumpProfileSegment> segments, Func<TandemPumpProfileSegment, double?> valueOf) =>
+        segments.TrueForAll(s => valueOf(s) is not null)
+            ? [.. segments.Select(s => TimeValue(s.StartTime, valueOf(s)!.Value))]
+            : [];
+
+    /// <summary>A setting that is never 0, so a 0 is one the pump did not give.</summary>
+    private static double? Set(int value) => value > 0 ? value : null;
 
     private static TimeValue TimeValue(int startMinutes, double value) => new()
     {

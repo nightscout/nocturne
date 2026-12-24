@@ -401,6 +401,9 @@ importers:
         specifier: ^3.11.0
         version: 3.18.3
     devDependencies:
+      '@nocturne/api-client':
+        specifier: workspace:*
+        version: link:../api-client
       '@nocturne/eslint-config':
         specifier: workspace:*
         version: link:../eslint-config

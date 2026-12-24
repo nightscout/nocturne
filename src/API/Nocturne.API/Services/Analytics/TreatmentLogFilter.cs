@@ -12,7 +12,9 @@ public sealed record TreatmentLogRecords(
     IReadOnlyList<BGCheck> BgChecks,
     IReadOnlyList<Note> Notes,
     IReadOnlyList<DeviceEvent> DeviceEvents,
-    IReadOnlyList<BasalInjection> BasalInjections);
+    IReadOnlyList<BasalInjection> BasalInjections,
+    IReadOnlyList<StateSpan> Overrides,
+    IReadOnlyList<StateSpan> TemporaryTargets);
 
 /// <summary>
 /// The Treatment Log's filter: one record kind (or all) and a free-text search.
@@ -49,7 +51,11 @@ public static class TreatmentLogFilter
             Keep(records.DeviceEvents, category, TreatmentLogCategory.DeviceEvent, query, kindsNamed, d =>
                 Terms("Device Events", d, d.EventType.ToString(), d.Notes)),
             Keep(records.BasalInjections, category, TreatmentLogCategory.BasalInjection, query, kindsNamed, i =>
-                Terms("Long-acting injection", i, i.InsulinContext?.InsulinName, i.Notes)));
+                Terms("Long-acting injection", i, i.InsulinContext?.InsulinName, i.Notes)),
+            Keep(records.Overrides, category, TreatmentLogCategory.Override, query, kindsNamed, o =>
+                Terms("Overrides", o)),
+            Keep(records.TemporaryTargets, category, TreatmentLogCategory.TemporaryTarget, query, kindsNamed, t =>
+                Terms("Temporary targets", t)));
     }
 
     /// <summary>Records per kind in <paramref name="records"/>.</summary>
@@ -63,9 +69,11 @@ public static class TreatmentLogFilter
             Note = records.Notes.Count,
             DeviceEvent = records.DeviceEvents.Count,
             BasalInjection = records.BasalInjections.Count,
+            Override = records.Overrides.Count,
+            TemporaryTarget = records.TemporaryTargets.Count,
         };
         counts.All = counts.Bolus + counts.Carbs + counts.BgCheck + counts.Note
-            + counts.DeviceEvent + counts.BasalInjection;
+            + counts.DeviceEvent + counts.BasalInjection + counts.Override + counts.TemporaryTarget;
         return counts;
     }
 
@@ -87,10 +95,10 @@ public static class TreatmentLogFilter
     }
 
     private static string Terms(string kindName, V4RecordBase record, params string?[] fields) =>
-        string.Join(' ', new[] { kindName }
-            .Concat(fields)
-            .Append(record.DataSource)
-            .Append(record.App)
-            .Append(record.Device)
-            .Where(t => !string.IsNullOrEmpty(t)));
+        Joined([kindName, .. fields, record.DataSource, record.App, record.Device]);
+
+    private static string Terms(string kindName, StateSpan span) => Joined([kindName, span.GivenName, span.State, span.Source]);
+
+    private static string Joined(IEnumerable<string?> terms) =>
+        string.Join(' ', terms.Where(t => !string.IsNullOrEmpty(t)));
 }

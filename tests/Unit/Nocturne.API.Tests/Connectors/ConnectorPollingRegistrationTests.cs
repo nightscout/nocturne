@@ -13,6 +13,8 @@ using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.NocturneRemote.Configurations;
 using Nocturne.Infrastructure.Data;
 using Xunit;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -226,6 +228,77 @@ public class ConnectorPollingRegistrationTests
         ScheduledConnectorNames(Configuration(("Connectors:Settings:Enabled", text))).Should().BeEmpty();
     }
 
+    /// <summary>
+    /// The variable the settings schema names turns the poller off with the services it asks for. A poller
+    /// scheduled without them fails for every tenant on every pass.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(PollingConnectors))]
+    public void TheEnabledVariable_StandsDownThePollerAndLeavesNoneWithoutItsServices(string connectorName)
+    {
+        var configuration = Configuration((EnabledVariable(connectorName), "false"));
+        var services = new ServiceCollection();
+        services.AddConnectors(configuration, typeof(ConnectorBackgroundService<,>));
+
+        ScheduledConnectorNames(configuration).Should().BeEquivalentTo(Polling.Except([connectorName]));
+        ScheduledPollers(configuration)
+            .Select(poller => typeof(IConnectorConfigurationLoader<>).MakeGenericType(PolledConfigurationOf(poller)))
+            .Should().BeSubsetOf(services.Select(d => d.ServiceType));
+    }
+
+    [Theory]
+    [InlineData("CONNECT_NOCTURNEREMOTE_ENABLED", "NocturneRemote")]
+    [InlineData("CONNECT_GOOGLEHEALTH_ENABLED", "GoogleHealth")]
+    public void TheEnabledVariableUnderTheConnectorsBareName_StandsDownThePoller(string variable, string connectorName) =>
+        ScheduledConnectorNames(Configuration((variable, "false"))).Should().NotContain(connectorName);
+
+    /// <summary>
+    /// Installation binds the flag, scheduling and the status read it. Every source and every order of
+    /// precedence must give both the same answer.
+    /// </summary>
+    [Fact]
+    public void TheFlagThatIsReadAndTheFlagThatIsBound_AreOneValue()
+    {
+        string?[] texts = [null, "", "true", "false", "yes"];
+        var disagreements =
+            from schemaName in texts
+            from bareName in texts
+            from section in texts
+            from shared in texts
+            let configuration = Configuration(
+                ("CONNECT_NOCTURNE_REMOTE_ENABLED", schemaName),
+                ("CONNECT_NOCTURNEREMOTE_ENABLED", bareName),
+                ("Connectors:NocturneRemote:Enabled", section),
+                ("Connectors:Settings:Enabled", shared))
+            let bound = Bound(configuration)
+            where bound != (configuration.ConnectorEnabled("NocturneRemote") ?? true)
+            select (schemaName, bareName, section, shared, bound);
+
+        disagreements.Should().BeEmpty();
+
+        static bool Bound(IConfiguration configuration)
+        {
+            var config = new NocturneRemoteConnectorConfiguration();
+            configuration.BindConnectorConfiguration(config, "NocturneRemote");
+            return config.Enabled;
+        }
+    }
+
+    [Fact]
+    public void AnEnabledVariableThatIsNoFlag_IsReportedUnderTheNameTheSchemaGives() =>
+        Configuration(("CONNECT_NOCTURNE_REMOTE_ENABLED", "yes"))
+            .BindConnectorConfiguration(new NocturneRemoteConnectorConfiguration(), "NocturneRemote")
+            .Should().Equal("CONNECT_NOCTURNE_REMOTE_ENABLED");
+
+    [Fact]
+    public void TheEnabledVariable_WinsOverTheSection()
+    {
+        ScheduledConnectorNames(Configuration(("CONNECT_NIGHTSCOUT_ENABLED", "false"), ("Connectors:Nightscout:Enabled", "true")))
+            .Should().NotContain("Nightscout");
+        ScheduledConnectorNames(Configuration(("CONNECT_NIGHTSCOUT_ENABLED", "true"), ("Connectors:Nightscout:Enabled", "false")))
+            .Should().Contain("Nightscout");
+    }
+
     [Fact]
     public void AnEnabledVariableThatIsNoFlag_LeavesThePollerScheduled() =>
         ScheduledConnectorNames(Configuration(("CONNECT_DEXCOM_ENABLED", "yes"))).Should().Contain("Dexcom");
@@ -259,7 +332,11 @@ public class ConnectorPollingRegistrationTests
             "resolving from the root provider would escape the sync's tenant scope");
     }
 
-    private static IConfiguration Configuration(params (string Key, string Value)[] settings) =>
+    /// <summary>The name <c>ConnectorConfigurationService</c> gives the flag's variable in the settings schema.</summary>
+    private static string EnabledVariable(string connectorName) =>
+        $"CONNECT_{ConnectorMetadataService.GetRegistrationByConnectorId(connectorName)!.EnvironmentPrefix}_ENABLED";
+
+    private static IConfiguration Configuration(params (string Key, string? Value)[] settings) =>
         new ConfigurationBuilder()
             .AddInMemoryCollection(settings.Select(s => new KeyValuePair<string, string?>(s.Key, s.Value)))
             .Build();

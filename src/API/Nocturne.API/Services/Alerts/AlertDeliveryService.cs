@@ -205,7 +205,7 @@ internal sealed class AlertDeliveryService(
         // the hub's subscribers are not its recipients.
         if (!notice)
         {
-            await broadcastService.BroadcastAlertEventAsync("alert_dispatch", payload);
+            await broadcastService.BroadcastAlertEventAsync(HubEvent.AlertDispatch, payload);
         }
 
         await alarmRelay.RaiseAsync(payload, ct);
@@ -451,7 +451,7 @@ internal sealed class AlertDeliveryService(
 
         // Broadcast so the firing toast renders for SignalR-connected web clients —
         // mirrors the real-fire UX so users learn what a real fire feels like.
-        await broadcastService.BroadcastAlertEventAsync("alert_test_fire", payload);
+        await broadcastService.BroadcastAlertEventAsync(HubEvent.AlertTestFire, payload);
 
         if (channels.Count == 0)
         {
@@ -497,7 +497,7 @@ internal sealed class AlertDeliveryService(
         AlertPayload payload,
         CancellationToken ct)
     {
-        await broadcastService.BroadcastAlertEventAsync("alert_test_fire", payload);
+        await broadcastService.BroadcastAlertEventAsync(HubEvent.AlertTestFire, payload);
 
         // Push directly to providers without persisting delivery rows. Failures are logged
         // but not retryable — there's no row to mark failed. Dry-run callers know this is
@@ -716,20 +716,10 @@ internal sealed class AlertDeliveryService(
             return (null, null);
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
-        var instance = await db.AlertInstances.AsNoTracking()
-            .Where(i => i.Id == from.AlertInstanceId)
-            .Select(i => new
-            {
-                i.ResolvedAt, i.RenotifiedAt, i.SnoozedUntil,
-                Acknowledged = i.AlertExcursion!.AcknowledgedAt != null,
-                Silenced = i.AlertExcursion!.SilencedAt != null,
-            })
-            .FirstOrDefaultAsync(ct);
-        if (instance is null || instance.ResolvedAt is not null || instance.Acknowledged || instance.Silenced
-            || AlertSnooze.IsSnoozed(instance.SnoozedUntil, now))
+        if (await UnansweredAsync(db, from.AlertInstanceId, now, ct) is not { } alert)
             return (null, null);
 
-        var since = instance.RenotifiedAt;
+        var since = alert.RenotifiedAt;
         if (await db.AlertDeliveries.AnyAsync(
                 d => d.AlertInstanceId == from.AlertInstanceId && d.FallbackForDeliveryId != null
                      && (since == null || d.CreatedAt >= since), ct))
@@ -771,13 +761,48 @@ internal sealed class AlertDeliveryService(
         return (rows, payload);
     }
 
+    /// <summary>
+    /// The alert of <paramref name="alertInstanceId"/> while it may still fall back, or null once it is
+    /// resolved, acknowledged, silenced or snoozed.
+    /// </summary>
+    private static async Task<UnansweredAlert?> UnansweredAsync(
+        NocturneDbContext db, Guid alertInstanceId, DateTime now, CancellationToken ct)
+    {
+        var instance = await db.AlertInstances.AsNoTracking()
+            .Where(i => i.Id == alertInstanceId)
+            .Select(i => new
+            {
+                i.ResolvedAt, i.RenotifiedAt, i.SnoozedUntil,
+                Acknowledged = i.AlertExcursion!.AcknowledgedAt != null,
+                Silenced = i.AlertExcursion!.SilencedAt != null,
+            })
+            .FirstOrDefaultAsync(ct);
+        return instance is null || instance.ResolvedAt is not null || instance.Acknowledged || instance.Silenced
+               || AlertSnooze.IsSnoozed(instance.SnoozedUntil, now)
+            ? null
+            : new UnansweredAlert(instance.RenotifiedAt);
+    }
+
+    private sealed record UnansweredAlert(DateTime? RenotifiedAt);
+
     public async Task DispatchFallbackAsync(Guid deliveryId, CancellationToken ct)
     {
         AlertDeliveryEntity? row;
         await using (var db = await contextFactory.CreateAsync(ct))
         {
-            row = await db.AlertDeliveries.AsNoTracking()
-                .FirstOrDefaultAsync(d => d.Id == deliveryId && d.FallbackForDeliveryId != null, ct);
+            row = await db.AlertDeliveries
+                .FirstOrDefaultAsync(
+                    d => d.Id == deliveryId && d.FallbackForDeliveryId != null
+                         && d.Status == "pending" && d.DispatchedAt == null, ct);
+            if (row is not null
+                && await UnansweredAsync(db, row.AlertInstanceId, timeProvider.GetUtcNow().UtcDateTime, ct) is null)
+            {
+                row.Status = "expired";
+                await db.SaveChangesAsync(ct);
+                logger.LogInformation(
+                    "Fallback delivery {DeliveryId} was never sent and its alert needs no fallback now; it is not sent", deliveryId);
+                return;
+            }
         }
 
         if (row is null || !(await HandOverAsync([deliveryId], ct)).Contains(deliveryId))

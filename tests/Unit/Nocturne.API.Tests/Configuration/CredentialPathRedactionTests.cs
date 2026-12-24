@@ -320,10 +320,114 @@ public partial class CredentialPathRedactionTests
 
     [Theory]
     [InlineData("/api/v2/authorization//other/sample")]
-    [InlineData("/api/v2//authorization/request/sample/extra")]
+    [InlineData("/api/v2//authorization/request")]
     public void DoubledSlash_LeavesAPathOfNoCredentialRouteAlone(string input)
     {
         _factory.Services.GetRequiredService<CredentialPathRedactor>().TryRedact(input, out _).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("/api/v2/authorizatio%6E/request/sample", "/api/v2/authorizatio%6E/request/{accessToken}")]
+    [InlineData("/%61pi/v4/clockfaces/sample%20id/glucose", "/%61pi/v4/clockfaces/{id}/glucose")]
+    [InlineData("/api/v4/member-invites/%zz/info", "/api/v4/member-invites/{token}/info")]
+    public void An_escaped_route_name_is_the_name(string input, string expected)
+    {
+        var redactor = _factory.Services.GetRequiredService<CredentialPathRedactor>();
+
+        redactor.TryRedact(input, out var redacted).Should().BeTrue();
+        redacted.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("/api/v2/authorization/request/sample/extra", "/api/v2/authorization/request/{accessToken}/extra")]
+    [InlineData("/api/v4/clockfaces/sample/no/route", "/api/v4/clockfaces/{id}/no/route")]
+    [InlineData("/wrapped-link/sample/card.png", "/wrapped-link/{token}/card.png")]
+    public void A_path_below_a_credential_is_redacted_where_no_route_answers_it(string input, string expected)
+    {
+        _factory.Services.GetRequiredService<CredentialPathRedactor>().Redact(input).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("/api/v4/clockfaces/starter")]
+    [InlineData("/api/v4/member-invites/members/sample/effective-permissions")]
+    [InlineData("/api/v4/clockfaces/%73tarter")]
+    [InlineData("/clock/config")]
+    [InlineData("/dashboard")]
+    public void A_literal_route_beside_a_credential_is_left_alone(string path)
+    {
+        _factory.Services.GetRequiredService<CredentialPathRedactor>().TryRedact(path, out _).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("?returnUrl=%2Fclock%2Fconfig%2Fsecret-1", "?returnUrl=%2Fclock%2Fconfig%2F%7Bid%7D")]
+    [InlineData("?RETURNURL=/guest/secret-1&x=1", "?RETURNURL=%2Fguest%2F%7Bcode%7D&x=1")]
+    [InlineData("?redirect=%2Fjoin%3Ftoken%3Dsecret-1", "?redirect=%2Fjoin%3Ftoken%3D%7Btoken%7D")]
+    [InlineData("?next=%2Fwrapped-link%2Fsecret-1", "?next=%2Fwrapped-link%2F%7Btoken%7D")]
+    [InlineData("?next=clock%2Fsecret-1", "?next=clock%2F%7Bid%7D")]
+    [InlineData("?next=%2Fapi%2Fv4%2Falert-invites%2Fsecret-1", "?next=%2Fapi%2Fv4%2Falert-invites%2F%7Btoken%7D")]
+    [InlineData(
+        "?returnUrl=https%3A%2F%2Fsecret-1.share.example.com%2Fclock%2Fsecret-1%3Fx%3D1",
+        "?returnUrl=https%3A%2F%2F%7Btoken%7D.share.example.com%2Fclock%2F%7Bid%7D%3Fx%3D1")]
+    [InlineData("?returnUrl=%2Fauth%2Flogin%3Fnext%3D%252Fguest%252Fsecret-1", "?returnUrl=%2Fauth%2Flogin%3Fnext%3D%252Fguest%252F%257Bcode%257D")]
+    [InlineData("?returnUrl=%2F%2Fsecret-1.share.example.com%2Fx", "?returnUrl=%2F%2F%7Btoken%7D.share.example.com%2Fx")]
+    [InlineData("?code=secret-1&state=secret-1", "?code={code}&state={state}")]
+    [InlineData("?user_code=secret-1&claim=secret-1", "?user_code={user_code}&claim={claim}")]
+    [InlineData("?returnUrl=%2Fdashboard%3Fdays%3D7", null)]
+    [InlineData("?returnUrl=", null)]
+    [InlineData("?returnUrl=%E0", null)]
+    public void A_return_address_is_redacted_inside(string query, string? expected)
+    {
+        _factory.Services.GetRequiredService<CredentialPathRedactor>().TryRedact("/api/oidc/login" + query, out var redacted)
+            .Should().Be(expected is not null);
+        redacted.Should().Be(expected is null ? null : "/api/oidc/login" + expected);
+    }
+
+    [Fact]
+    public void Return_addresses_nested_past_the_limit_are_replaced_whole()
+    {
+        var address = "/join?token=secret-1";
+        for (var i = 0; i < 400; i++)
+        {
+            address = "/a?next=" + (i < 6 ? Uri.EscapeDataString(address) : address);
+        }
+
+        var redacted = CredentialRouteRedactor.Create().Redact(address);
+
+        redacted.Should().NotContain("secret-1").And.Contain("%2525257Bnext%2525257D");
+        redacted.Length.Should().BeLessThan(200);
+    }
+
+    [Theory]
+    [InlineData("secret-1.share.example.com", "{token}.share.example.com")]
+    [InlineData("SECRET-1.Share.example.com:8443", "{token}.Share.example.com:8443")]
+    [InlineData("the host secret-1.share.example.com, and b", "the host {token}.share.example.com, and b")]
+    [InlineData("https%3A%2F%2Fsecret-1.share.example.com", "https%3A%2F%2F{token}.share.example.com")]
+    [InlineData("share.example.com", null)]
+    [InlineData("tenant.example.com", null)]
+    [InlineData("{token}.share.example.com", null)]
+    public void The_token_of_a_share_host_is_replaced(string text, string? expected)
+    {
+        new CredentialPathRedactor().TryRedactHost(text, out var redacted).Should().Be(expected is not null);
+        redacted.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task A_share_hosts_token_reaches_no_log_scope_or_span()
+    {
+        foreach (var (sink, factory) in Sinks)
+        {
+            var token = Guid.NewGuid().ToString("N")[..16];
+
+            var (logs, spans) = await SendAsync("GET", $"http://{token}.share.example.com/api/v1/status", "/api/v1/status", factory);
+
+            logs.Should().Contain(
+                l => l.Message.StartsWith("Request starting") && l.Message.Contains("{token}.share.example.com/api/v1/status"),
+                "the {0} request line carries the host",
+                sink);
+            spans.Should().Contain(s => s.Tags.Contains("{token}.share.example.com"), "the span carries the host");
+            logs.SelectMany(l => l.AllText).Should().NotContain(text => text.Contains(token), "the {0} sink is redacted", sink);
+            spans.SelectMany(s => s.AllText).Should().NotContain(text => text.Contains(token));
+        }
     }
 
     /// <summary>

@@ -112,10 +112,10 @@ public class AuditPurgePinningIntegrationTests : IAsyncDisposable
         var tenant = Guid.NewGuid();
         await SeedAsync(tenant, rows: 1);
 
-        var capture = new CapturingInterceptor();
+        var capture = new StatementRecorder();
         await BuildFactory(capture).PurgeOlderThanAsync(tenant, AuditTable, "created_at", NinetyDays);
 
-        var delete = capture.Commands.Should()
+        var delete = capture.All.Should()
             .ContainSingle(c => c.StartsWith("DELETE FROM", StringComparison.Ordinal)).Subject;
 
         delete.Split("tenant_id = ").Length.Should().Be(3,
@@ -296,26 +296,5 @@ public class AuditPurgePinningIntegrationTests : IAsyncDisposable
         p.ParameterName = name;
         p.Value = value;
         cmd.Parameters.Add(p);
-    }
-
-    private sealed class CapturingInterceptor : DbCommandInterceptor
-    {
-        public List<string> Commands { get; } = [];
-
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command, CommandEventData eventData,
-            InterceptionResult<DbDataReader> result, CancellationToken ct = default)
-        {
-            Commands.Add(command.CommandText);
-            return base.ReaderExecutingAsync(command, eventData, result, ct);
-        }
-
-        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
-            DbCommand command, CommandEventData eventData,
-            InterceptionResult<int> result, CancellationToken ct = default)
-        {
-            Commands.Add(command.CommandText);
-            return base.NonQueryExecutingAsync(command, eventData, result, ct);
-        }
     }
 }

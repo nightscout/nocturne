@@ -44,6 +44,11 @@ public static class NotificationSubjectNaming
     /// <summary>The types whose metadata names the person.</summary>
     public static IReadOnlyList<string> PointingAtMetadata { get; } = TypesPointing(NoticeSubjectPointer.MetadataSubject);
 
+    /// <summary>Whether a notice of this type names a person, so <see cref="RequireTypeNamesNoOne(InAppNotificationType)"/> refuses it.</summary>
+    public static bool NamesSomeone(InAppNotificationType type) => NamesSomeone(type.ToWireString());
+
+    private static bool NamesSomeone(string type) => Pointers.ContainsKey(type);
+
     /// <summary>
     /// Refuses a type that names a person, for a path that files notices without holding that person's row
     /// against their deletion.
@@ -54,7 +59,7 @@ public static class NotificationSubjectNaming
     /// <inheritdoc cref="RequireTypeNamesNoOne(InAppNotificationType)"/>
     public static void RequireTypeNamesNoOne(string type)
     {
-        if (Pointers.ContainsKey(type))
+        if (NamesSomeone(type))
             throw new ArgumentException($"A notice of type '{type}' names a person, so this path cannot file it.", nameof(type));
     }
 

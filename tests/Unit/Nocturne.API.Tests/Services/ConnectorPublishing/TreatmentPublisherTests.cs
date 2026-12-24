@@ -365,6 +365,29 @@ public class TreatmentPublisherTests
         result.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(null, 1)]
+    [InlineData(SyncDataType.Boluses, 3)]
+    [InlineData(SyncDataType.CarbIntake, 2)]
+    [InlineData(SyncDataType.ManualBG, 4)]
+    [InlineData(SyncDataType.BGChecks, 4)]
+    [InlineData(SyncDataType.DeviceEvents, 1)]
+    [InlineData(SyncDataType.BolusCalculations, null)]
+    [InlineData(SyncDataType.TempBasals, null)]
+    [InlineData(SyncDataType.BasalInjections, null)]
+    [InlineData(SyncDataType.Notes, null)]
+    public async Task GetMovedTreatmentPointAsync_IsTheTypesOwn_AndTheEarliestOfAllForEveryType(SyncDataType? type, int? expectedHour)
+    {
+        _mockBolusRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(3));
+        _mockCarbIntakeRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(2));
+        _mockBGCheckRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(4));
+        _mockDeviceEventRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(1));
+
+        (await _publisher.GetMovedTreatmentPointAsync(type, "connector-a"))
+            .Should().Be(expectedHour is { } hour ? PerTypeBase.AddHours(hour) : null);
+        (await _publisher.GetMovedTreatmentPointAsync(type, "connector-b")).Should().BeNull();
+    }
+
     private static readonly DateTime PerTypeBase = new(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
 
     /// <summary>
@@ -1743,7 +1766,7 @@ public class TreatmentPublisherTests
     #endregion
 
     [Fact]
-    public async Task GetStoredCarbIntakeIdsAsync_AnswersEachHeldLegacyIdWithItsStoredId()
+    public async Task GetStoredCarbIntakesAsync_AnswersEachHeldLegacyIdWithItsRow()
     {
         var held = new CarbIntake { Id = Guid.CreateVersion7(), LegacyId = "glooko_food_a" };
         _mockCarbIntakeRepository
@@ -1752,9 +1775,24 @@ public class TreatmentPublisherTests
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync([held]);
 
-        var stored = await _publisher.GetStoredCarbIntakeIdsAsync(
+        var stored = await _publisher.GetStoredCarbIntakesAsync(
             ["glooko_food_a", "glooko_food_b"], CancellationToken.None);
 
-        stored.Should().BeEquivalentTo(new Dictionary<string, Guid> { ["glooko_food_a"] = held.Id });
+        stored.Should().ContainSingle().Which.Should().Be(new KeyValuePair<string, CarbIntake>("glooko_food_a", held));
+    }
+
+    [Fact]
+    public async Task GetStoredBolusesAsync_AnswersTheBolusesTheSourceItselfStored()
+    {
+        var own = new Bolus { LegacyId = "tandem_bolus_1", DataSource = "tconnectsync-connector", PumpRecordId = "3,1,2" };
+        var foreign = new Bolus { LegacyId = "tandem_bolus_2", DataSource = "another" };
+        _mockBolusRepository
+            .Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([own, foreign]);
+
+        var stored = await _publisher.GetStoredBolusesAsync(
+            "tconnectsync-connector", ["tandem_bolus_1", "tandem_bolus_2", "tandem_bolus_3"], CancellationToken.None);
+
+        stored.Should().ContainSingle().Which.Should().Be(new KeyValuePair<string, Bolus>("tandem_bolus_1", own));
     }
 }

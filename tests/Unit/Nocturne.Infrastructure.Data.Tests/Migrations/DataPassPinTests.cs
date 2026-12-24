@@ -174,7 +174,7 @@ public class DataPassPinTests
         ("20261223031831_DropAppBuildLinks", """
             share policy app_build_links: removed
             """),
-        ("20261223215000_StopMappingDiscrepancyTables", """
+        ("20261224080000_StopMappingDiscrepancyTables", """
             share policy discrepancy_analyses: removed
             share policy discrepancy_details: removed
             """),

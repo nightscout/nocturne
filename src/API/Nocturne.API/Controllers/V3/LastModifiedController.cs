@@ -75,7 +75,6 @@ public class LastModifiedController : ControllerBase
         Add("devicestatus", lastModified.DeviceStatus);
         Add("food", lastModified.Food);
         Add("settings", lastModified.Settings);
-        Add("activity", lastModified.Activity);
 
         foreach (var kvp in lastModified.Additional.Where(kvp => kvp.Key != "auth"))
         {

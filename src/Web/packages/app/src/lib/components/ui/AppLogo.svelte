@@ -1,5 +1,6 @@
 <script lang="ts">
   import { FALLBACK_LOGO, monochromeLogos, resolveLogoName, resolveLogoSrc } from "./logo-src";
+  import { imageSettled } from "#lib/utils/image-settled.js";
 
   interface Props {
     /**
@@ -54,6 +55,6 @@
     alt=""
     class="object-cover rounded-[inherit] {isMonochrome ? 'dark:invert' : ''} {className}"
     draggable="false"
-    onerror={() => (failedSrc = src)}
+    {@attach imageSettled({ failed: () => (failedSrc = src) })}
   />
 {/if}

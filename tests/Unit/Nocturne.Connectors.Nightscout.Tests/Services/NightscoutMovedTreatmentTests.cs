@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -34,7 +35,7 @@ public class NightscoutMovedTreatmentTests
 
     /// <summary>A find by <c>_id</c> as a string, or by a client key from the first date on.</summary>
     private static bool SearchesEveryDate(string query) =>
-        query.Contains("find[_id][$in]", StringComparison.Ordinal)
+        query.Contains("find[_id][$regex]", StringComparison.Ordinal)
         || query.Contains("find[created_at][$gte]=1970-01-01", StringComparison.Ordinal);
 
     /// <summary>The move of 20 hours is a control: the crawl reads a time after now and stores it without any lookup.</summary>
@@ -83,45 +84,28 @@ public class NightscoutMovedTreatmentTests
         harness.Deleted.Should().BeEmpty();
     }
 
-    /// <summary>An <c>_id</c> an older release kept as a string, which a plain find casts and does not match.</summary>
-    [Fact]
-    public async Task A_moved_treatment_under_a_string_id_is_found()
-    {
-        var harness = new Harness("15.0.6");
-        harness.AddBoth(Subject, asObjectId: false);
-        harness.Upstream.Edit(Subject, t => MoveTo(t, StoredAt.AddDays(-10)));
-
-        await harness.SyncAsync();
-
-        harness.Store[Subject].Should().Be(StoredAt.UtcDateTime.AddDays(-10));
-        harness.Deleted.Should().BeEmpty();
-    }
-
     /// <summary>
-    /// 15.0.8 serves a treatment an older release stored under a string <c>_id</c>, and finds it by no <c>_id</c>, so it
-    /// cannot say that one is gone while it holds others like it. 15.0.6 finds both forms.
+    /// An <c>_id</c> an older release kept as a string, which a plain find casts and does not match, whether or not the
+    /// treatments beside it have such an id. The one the source deleted goes.
     /// </summary>
     [Theory]
-    [InlineData("15.0.8", false)]
+    [InlineData("15.0.6", false)]
     [InlineData("15.0.6", true)]
-    public async Task Missing_treatments_go_only_from_a_source_that_can_find_each_form_of_id_it_holds(string version, bool goes)
+    [InlineData("15.0.8", false)]
+    [InlineData("15.0.8", true)]
+    public async Task A_moved_treatment_under_a_string_id_is_found_and_a_deleted_one_goes(string version, bool others)
     {
         const string gone = "dddddddddddddddddddddddd";
         var harness = new Harness(version);
         harness.AddBoth(Subject, asObjectId: false);
-        harness.AddBoth("bbbbbbbbbbbbbbbbbbbbbbb1", asObjectId: false);
-        harness.AddBoth("bbbbbbbbbbbbbbbbbbbbbbb2");
-        for (var i = 0; i < 30; i++)
-            harness.Upstream.Add($"cccccccccccccccccccc{i:x4}", Now.AddMinutes(-9), Carbs);
+        harness.AddBoth("bbbbbbbbbbbbbbbbbbbbbbb3", asObjectId: !others);
         harness.Store[gone] = StoredAt.UtcDateTime;
         harness.Upstream.Edit(Subject, t => MoveTo(t, StoredAt.AddDays(-10)));
 
         (await harness.SyncAsync()).Success.Should().BeTrue();
 
-        harness.Store.Should().ContainKey(Subject);
-        harness.Store.ContainsKey(gone).Should().Be(!goes);
-        string[] deleted = goes ? [gone] : [];
-        harness.Deleted.Should().Equal(deleted);
+        harness.Store[Subject].Should().Be(StoredAt.UtcDateTime.AddDays(-10));
+        harness.Deleted.Should().Equal(gone);
     }
 
     /// <summary>The source keeps a treatment Nocturne sent under an <c>_id</c> of its own, with the stored key as <c>identifier</c>.</summary>
@@ -228,12 +212,12 @@ public class NightscoutMovedTreatmentTests
         harness.Deleted.Should().BeEmpty();
     }
 
-    /// <summary>The searches of every date are shared, so their number follows the groups of five and not the treatments. One more compares ids.</summary>
+    /// <summary>The searches of every date are shared, so their number follows the groups of five and not the treatments.</summary>
     [Theory]
-    [InlineData(1, 4)]
-    [InlineData(5, 4)]
-    [InlineData(6, 7)]
-    [InlineData(10, 7)]
+    [InlineData(1, 3)]
+    [InlineData(5, 3)]
+    [InlineData(6, 6)]
+    [InlineData(10, 6)]
     public async Task Treatments_the_source_deleted_are_deleted_in_one_sync_for_a_limited_number_of_searches(int missing, int searches)
     {
         var harness = new Harness();
@@ -247,6 +231,47 @@ public class NightscoutMovedTreatmentTests
 
         harness.Deleted.Should().BeEquivalentTo(gone);
         harness.Upstream.IdReads.Count(SearchesEveryDate).Should().Be(searches);
+    }
+
+    /// <summary>As for entries: a list finds an ObjectId from 15.0.7 on, and before, ten move in each sync.</summary>
+    [Theory]
+    [InlineData("15.0.8", new[] { 2, 0 })]
+    [InlineData("15.0.6", new[] { 14, 10, 10, 10, 0 })]
+    public async Task Forty_moved_treatments_take_their_new_time_for_a_limited_number_of_requests(string version, int[] requests)
+    {
+        await MovesAllAsync(
+            new Harness(version), [.. Enumerable.Range(0, 40).Select(i => $"dddddddddddddddddddd{i:x4}")], asObjectId: true, requests);
+    }
+
+    /// <summary>A uuid is stored as text, so a pattern finds it. No find names one alone, which 15.0.6 refuses.</summary>
+    [Fact]
+    public async Task Forty_moved_treatments_under_a_uuid_are_asked_for_by_a_pattern_alone()
+    {
+        await MovesAllAsync(
+            new Harness("15.0.6"), [.. Enumerable.Range(0, 40).Select(i => $"aaaaaaaa-bbbb-4ccc-8ddd-{i:x12}")], asObjectId: false, [2, 0]);
+    }
+
+    private static async Task MovesAllAsync(Harness harness, string[] moved, bool asObjectId, int[] requests)
+    {
+        foreach (var id in moved)
+        {
+            harness.AddBoth(id, asObjectId);
+            harness.Upstream.Edit(id, t => MoveTo(t, StoredAt.AddDays(-10)));
+        }
+
+        var sent = new List<int>();
+        foreach (var _ in requests)
+        {
+            var before = harness.Upstream.IdReads.Count();
+            (await harness.SyncAsync()).Success.Should().BeTrue();
+            sent.Add(harness.Upstream.IdReads.Count() - before);
+        }
+
+        sent.Should().Equal(requests);
+        moved.Should().OnlyContain(id => harness.Store[id] == StoredAt.UtcDateTime.AddDays(-10));
+        harness.Republished.Should().BeEquivalentTo(moved, "each is written once");
+        harness.Deleted.Should().BeEmpty();
+        harness.Upstream.IdReads.Should().OnlyContain(q => q.Split("[$in]", StringSplitOptions.None).Length - 1 <= 20);
     }
 
     /// <summary>A control: the lookups cost nothing while no row is missing.</summary>
@@ -386,6 +411,55 @@ public class NightscoutMovedTreatmentTests
         harness.Refuses = null;
         (await harness.SyncAsync()).Success.Should().BeTrue();
         harness.Store[Subject].Should().Be(StoredAt.UtcDateTime.AddDays(-10));
+    }
+
+    /// <summary>
+    /// The row keeps the dose of a document that could not be read and is older than the window, so once its note is
+    /// forgotten nothing asks for it again.
+    /// </summary>
+    [Fact]
+    public async Task A_kept_dose_is_forgotten_only_once_its_readable_document_was_stored()
+    {
+        var storedAt = Now.AddHours(-30);
+        var movedTo = Now.AddDays(-10);
+        var harness = new Harness { Refuses = Subject };
+        harness.Store[Subject] = storedAt.UtcDateTime;
+        harness.Upstream.Add(Subject, movedTo, Carbs);
+        harness.State.Resume["KeptDosesRecorded"] = Now.UtcDateTime.AddHours(-1);
+        harness.State.Vendor["KeptDoses"] = JsonSerializer.SerializeToNode(new[]
+        {
+            new { Id = Subject, SourceId = Subject, StoredAt = storedAt.UtcDateTime, DocumentAt = Now.UtcDateTime.AddMinutes(-40) },
+        })!;
+
+        (await harness.SyncAsync()).Success.Should().BeFalse();
+        harness.Store[Subject].Should().Be(storedAt.UtcDateTime);
+
+        harness.Refuses = null;
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+        harness.Store[Subject].Should().Be(movedTo.UtcDateTime);
+        harness.State.Vendor.Should().NotContainKey("KeptDoses");
+    }
+
+    /// <summary>The window serves the record under its own <c>_id</c>; its copy, stored as a row too, moved out of it.</summary>
+    [Fact]
+    public async Task A_looked_up_copy_of_a_record_the_window_served_does_not_move_that_record()
+    {
+        const string copy = "bbbbbbbbbbbbbbbbbbbbbbb3";
+        var harness = new Harness();
+        harness.AddBoth(Subject);
+        harness.Store[copy] = StoredAt.UtcDateTime;
+        harness.Upstream.Add(copy, StoredAt.AddDays(-10), t =>
+        {
+            Carbs(t);
+            t["identifier"] = Subject;
+        });
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Upstream.IdReads.Should().Contain(q => q.Contains(copy, StringComparison.Ordinal));
+        harness.Store[Subject].Should().Be(StoredAt.UtcDateTime);
+        harness.Republished.Should().NotContain(Subject);
+        harness.Deleted.Should().NotContain(Subject);
     }
 
     private static void Carbs(JsonObject treatment)
