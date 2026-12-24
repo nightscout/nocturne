@@ -286,7 +286,8 @@ public class StateSpanRepository : IStateSpanRepository
     /// The live spans the reader of <paramref name="db"/> may read, as it may know them. A clamped member knows no source
     /// that <see cref="WithheldSpanSources"/> withholds. A share knows a span's bounds
     /// and kind, and a clamped one no start before its window. The rest is left out before a query filters or orders by
-    /// it, so a share cannot learn it by asking for a source, or for the spans that began by a time.
+    /// it, so a share cannot learn it by asking for a source, or for the spans that began by a time. A clamped share is
+    /// not served a span past its <see cref="StateSpanLongestRun"/>: without the start it would look as if it still ran.
     /// </summary>
     private static IQueryable<StateSpanEntity> Readable(NocturneDbContext db)
     {
@@ -294,7 +295,10 @@ public class StateSpanRepository : IStateSpanRepository
         if (!db.IsShareContext)
             return spans.WithSourcesShownTo(db);
 
-        DateTime? from = db.HistoryClamped ? db.Clock.GetUtcNow().UtcDateTime - HistoryClamp.Window : null;
+        var now = db.Clock.GetUtcNow().UtcDateTime;
+        DateTime? from = db.HistoryClamped ? now - HistoryClamp.Window : null;
+        if (from is not null)
+            spans = spans.WhereCanRunAt(now);
         var startFloor = from ?? DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc);
         return spans
             .Where(s => from == null || s.EndTimestamp == null || s.EndTimestamp >= from)
@@ -344,13 +348,13 @@ public class StateSpanRepository : IStateSpanRepository
         }
 
         query = query.OverlapsWindow(s => s.StartTimestamp, s => s.EndTimestamp, from, to);
+        if (from is { } windowStart)
+            query = query.WhereCanRunAt(windowStart);
 
         if (active.HasValue)
         {
-            if (active.Value)
-                query = query.Where(s => s.EndTimestamp == null);
-            else
-                query = query.Where(s => s.EndTimestamp != null);
+            var running = query.Where(s => s.EndTimestamp == null).WhereCanRunAt(db.Clock.GetUtcNow().UtcDateTime);
+            query = active.Value ? running : query.Where(s => !running.Any(r => r.Id == s.Id));
         }
 
         query = query.ExcludeDuplicates();
@@ -2240,13 +2244,8 @@ public class StateSpanRepository : IStateSpanRepository
         var categoryString = category.ToString();
         var active = Readable(db)
             .Where(s => s.Category == categoryString && (state == null || s.State == state))
-            .ActiveAt(s => s.StartTimestamp, s => s.EndTimestamp, at);
-        if (StateSpanLongestRun.Of(category) is { } longest)
-        {
-            var oldestOpen = at - longest;
-            active = active.Where(s => s.EndTimestamp != null || s.StartTimestamp >= oldestOpen);
-        }
-
+            .ActiveAt(s => s.StartTimestamp, s => s.EndTimestamp, at)
+            .WhereCanRunAt(at);
         var entity = await active
             .ExcludeDuplicates()
             .OrderByDescending(s => s.StartTimestamp)
@@ -2376,7 +2375,7 @@ public class StateSpanRepository : IStateSpanRepository
             // the window.
             foreach (var category in categoryStrings)
             {
-                var before = query.Where(s => s.Category == category && s.StartTimestamp < from.Value);
+                var before = query.Where(s => s.Category == category && s.StartTimestamp < from.Value).WhereCanRunAt(from.Value);
 
                 // An exclusive span older than a newer closed one is not in effect, even if open.
                 if (CarryInPartitions.TryGetValue(category, out var partition))

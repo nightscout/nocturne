@@ -452,6 +452,23 @@ public class SignalDatasetTests
         spans[0].Color.Should().Be(ChartColor.SystemEventWarning);
     }
 
+    [Fact]
+    public void A_stored_pump_connection_problem_with_no_end_is_drawn_for_its_longest_run()
+    {
+        var (from, to) = (Ms(To.AddDays(-3)), Ms(To));
+        static DateTime At(long mills) => DateTimeOffset.FromUnixTimeMilliseconds(mills).UtcDateTime;
+
+        var spans = StateSpansDataset.Stored(
+            [
+                new StateSpan { Category = StateSpanCategory.PumpConnectivity, State = "BluetoothOff", StartTimestamp = At(from) },
+                new StateSpan { Category = StateSpanCategory.Motion, State = "Walking", StartTimestamp = At(from) },
+            ],
+            [ReportSpanKind.PumpConnectivity, ReportSpanKind.Motion], from, to);
+
+        spans.Select(s => (s.Kind, s.End)).Should().Equal(
+            (ReportSpanKind.PumpConnectivity, Ms(To.AddDays(-2))), (ReportSpanKind.Motion, to));
+    }
+
     [Theory]
     [InlineData("Active")]
     [InlineData("active")]

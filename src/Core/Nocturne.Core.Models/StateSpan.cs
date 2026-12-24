@@ -10,8 +10,8 @@ namespace Nocturne.Core.Models;
 /// <remarks>
 /// <para><see cref="StartMills"/> and <see cref="EndMills"/> are computed properties that convert
 /// from <see cref="StartTimestamp"/> and <see cref="EndTimestamp"/> to Unix milliseconds for v1/v3 API compatibility.</para>
-/// <para><see cref="IsActive"/> returns <c>true</c> when <see cref="EndTimestamp"/> is null,
-/// indicating the state is still in effect.</para>
+/// <para>A span with no <see cref="EndTimestamp"/> is still in effect, for its <see cref="StateSpanLongestRun"/> at
+/// most where its category has one.</para>
 /// </remarks>
 /// <seealso cref="StateSpanCategory"/>
 /// <seealso cref="Entry"/>
@@ -57,7 +57,8 @@ public class StateSpan
     public DateTime StartTimestamp { get; set; }
 
     /// <summary>
-    /// When this state ended as UTC DateTime (null = active)
+    /// When this state ended as UTC DateTime. Null when no end is stored: <see cref="LatestEndMills"/> says how long
+    /// such a span can count.
     /// </summary>
     [JsonPropertyName("endTimestamp")]
     public DateTime? EndTimestamp { get; set; }
@@ -73,6 +74,17 @@ public class StateSpan
     /// </summary>
     [JsonPropertyName("endMills")]
     public long? EndMills => EndTimestamp.HasValue ? EndTimestamp.Value.ToMills() : null;
+
+    /// <summary>
+    /// The latest time this state can run to, in Unix milliseconds: its end, or 24 hours after the start of an exercise
+    /// or a pump connection problem with no end. Null when it runs until something ends it. It can be in the future.
+    /// </summary>
+    [JsonPropertyName("latestEndMills")]
+    public long? LatestEndMills => EndMills
+        ?? (StateSpanLongestRun.Of(Category) is { } longest ? StartMills + (long)longest.TotalMilliseconds : null);
+
+    /// <summary>When this state ended, as known at <paramref name="nowMills"/>: null while it can still run.</summary>
+    public long? EndMillsAt(long nowMills) => EndMills ?? (LatestEndMills <= nowMills ? LatestEndMills : null);
 
     /// <summary>
     /// What wrote the span: a data source, or the name of a device, as <see cref="StoredSource"/> keeps it.
@@ -116,7 +128,7 @@ public class StateSpan
     public DateTime? UpdatedAt { get; set; }
 
     /// <summary>
-    /// Returns true if this state span is currently active (no end time)
+    /// Whether no end is stored. One past its <see cref="StateSpanLongestRun"/> no longer counts all the same.
     /// </summary>
     [JsonIgnore]
     public bool IsActive => !EndTimestamp.HasValue;

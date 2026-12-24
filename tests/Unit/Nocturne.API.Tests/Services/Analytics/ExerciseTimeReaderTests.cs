@@ -72,4 +72,14 @@ public class ExerciseTimeReaderTests
         read.Intervals.Should().BeEmpty();
         read.MarksRead.Should().Be(1);
     }
+
+    [Fact]
+    public void AnExerciseWithNoEnd_IsExerciseForADay_AndAnOverrideWithNoEndUntilTheEnd()
+    {
+        var exercise = new StateSpan { Category = StateSpanCategory.Exercise, StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(Hour).UtcDateTime };
+
+        ExerciseTimeReader.Intervals(Spans(exercise), ExerciseMarks.None, OpenEnd).Should().Equal(new MillsInterval(Hour, 25 * Hour));
+        ExerciseTimeReader.Intervals(Spans(Override("Running", Hour, null)), ExerciseMarks.None, OpenEnd)
+            .Should().Equal(new MillsInterval(Hour, OpenEnd));
+    }
 }

@@ -269,7 +269,8 @@ internal sealed class StateSpansDataset : ReportDataset<StateSpansParameters>
 
     /// <summary>
     /// The stored spans of <paramref name="kinds"/> (kinds the chart does not draw), each cut to the range as
-    /// <see cref="Spans"/> cuts them. A temporary target ends as <see cref="TemporaryTargetRuns"/> says.
+    /// <see cref="Spans"/> cuts them. A temporary target ends as <see cref="TemporaryTargetRuns"/> says, and one
+    /// with no end after its <see cref="StateSpanLongestRun"/>.
     /// </summary>
     internal static IEnumerable<Span> Stored(IEnumerable<StateSpan> read, IReadOnlyCollection<ReportSpanKind> kinds, long from, long to)
     {
@@ -283,7 +284,7 @@ internal sealed class StateSpansDataset : ReportDataset<StateSpansParameters>
             if (matched.Count == 0)
                 continue;
             var kind = matched[0];
-            var ended = s.EndMills;
+            var ended = s.LatestEndMills;
             if (kind == ReportSpanKind.TemporaryTarget && !targetEnds.TryGetValue(s, out ended))
                 continue;
             var start = Math.Max(s.StartMills, from);

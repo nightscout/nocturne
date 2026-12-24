@@ -420,7 +420,7 @@ table. By category:
 A rule with `is_active:false` becomes true at the end of the span, so for a temporary target it becomes
 true at the cancel.
 
-**The longest run of an open span.** Some sources never send the end of an exercise or of a connection
+**The longest run of an open span.** The chart, Loop Analysis and the reports use the same limit. Some sources never send the end of an exercise or of a connection
 problem, so past the longest run nobody knows whether the span still runs. The host then sends no span
 and lists the key in `OverrunStateSpans` (`IStateSpanRepository.IsOverrunAtAsync`):
 
