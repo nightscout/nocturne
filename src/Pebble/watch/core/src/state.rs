@@ -417,7 +417,7 @@ impl GlucoseState {
 
         // Only Prelude sends alerts, so an alert needs no source of its own.
         if forgotten == Some(Source::Prelude) && self.alert.level != AlertLevel::None {
-            self.alert = GlucoseState::new().alert;
+            self.alert = Alert::default();
             applied.redraw = true;
         }
 
@@ -647,7 +647,7 @@ mod tests {
         let applied = state.apply(&Fake(&[(Key::Forget, Value::Int(2))]), 1_000);
         assert!(applied.redraw && applied.buzz.is_none());
         assert!(!state.alert_showing(1_000));
-        assert_eq!(state.alert, GlucoseState::new().alert);
+        assert_eq!(state.alert, Alert::default());
 
         let again = state.apply(&Fake(&[(Key::Forget, Value::Int(2))]), 1_000);
         assert!(
