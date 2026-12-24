@@ -74,9 +74,16 @@ public sealed class ExternalNotificationServiceTests : IDisposable
             {
                 var dto = new InAppNotificationDto
                 {
-                    Id = Guid.NewGuid(), Type = type.ToWireString(), Title = title, Subtitle = subtitle,
-                    Category = category!.Value, Urgency = urgency!.Value, Source = source, SourceId = sourceId,
-                    Actions = actions ?? [], Metadata = metadata,
+                    Id = Guid.NewGuid(),
+                    Type = type.ToWireString(),
+                    Title = title,
+                    Subtitle = subtitle,
+                    Category = category!.Value,
+                    Urgency = urgency!.Value,
+                    Source = source,
+                    SourceId = sourceId,
+                    Actions = actions ?? [],
+                    Metadata = metadata,
                 };
                 _stored[dto.Id] = dto;
                 Conditions[dto.Id] = conditions;
@@ -582,7 +589,12 @@ public sealed class ExternalNotificationServiceTests : IDisposable
 
         public static implicit operator ExternalNotificationRequest(TestRequest r) => new()
         {
-            Key = r.Key, Audience = r.Audience, Title = r.Title, Body = r.Body, Link = r.Link, ExpiresAt = r.ExpiresAt,
+            Key = r.Key,
+            Audience = r.Audience,
+            Title = r.Title,
+            Body = r.Body,
+            Link = r.Link,
+            ExpiresAt = r.ExpiresAt,
             Urgency = r.Urgency,
         };
     }
