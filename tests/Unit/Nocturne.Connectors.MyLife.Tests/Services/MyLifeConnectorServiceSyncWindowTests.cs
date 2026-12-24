@@ -229,7 +229,8 @@ public class MyLifeConnectorServiceSyncWindowTests
         var fixture = new Fixture(
             GlucoseWatermark,
             TreatmentWatermark,
-            clock) { SwitchedOn = [SyncDataType.Glucose, SyncDataType.Boluses] };
+            clock)
+        { SwitchedOn = [SyncDataType.Glucose, SyncDataType.Boluses] };
 
         await fixture.RunAsync(new SyncRequest
         {

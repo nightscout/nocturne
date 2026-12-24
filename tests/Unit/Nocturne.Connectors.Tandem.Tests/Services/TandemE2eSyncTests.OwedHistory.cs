@@ -177,7 +177,9 @@ public partial class TandemE2eSyncTests
 
         await fixture.RunAsync(new SyncRequest
         {
-            From = Utc(2026, month, day, 0, 0, 0), To = Utc(2026, 5, 17, 0, 0, 0), DataTypes = [SyncDataType.TempBasals],
+            From = Utc(2026, month, day, 0, 0, 0),
+            To = Utc(2026, 5, 17, 0, 0, 0),
+            DataTypes = [SyncDataType.TempBasals],
         });
 
         fixture.Publisher.TempBasals.Should().NotBeEmpty();
@@ -191,7 +193,9 @@ public partial class TandemE2eSyncTests
 
         var result = await fixture.RunAsync(new SyncRequest
         {
-            From = Utc(2026, 5, 10, 0, 0, 0), To = Utc(2026, 5, 16, 0, 0, 0), DataTypes = [SyncDataType.Glucose],
+            From = Utc(2026, 5, 10, 0, 0, 0),
+            To = Utc(2026, 5, 16, 0, 0, 0),
+            DataTypes = [SyncDataType.Glucose],
         });
 
         result.ItemsSynced.Keys.Should().Equal(SyncDataType.Glucose);
@@ -205,7 +209,9 @@ public partial class TandemE2eSyncTests
 
         var result = await fixture.RunAsync(new SyncRequest
         {
-            From = FromMayTenth.From, To = FromMayTenth.To, DataTypes = [SyncDataType.Profiles],
+            From = FromMayTenth.From,
+            To = FromMayTenth.To,
+            DataTypes = [SyncDataType.Profiles],
         });
 
         result.HistoryToCome.Should().BeNull();

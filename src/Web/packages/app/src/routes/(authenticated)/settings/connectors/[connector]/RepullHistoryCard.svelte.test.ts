@@ -130,6 +130,17 @@ describe("RepullHistoryCard", () => {
     await expect.element(browser.getByText("400 items synced")).toBeVisible();
   });
 
+  it("says that the next syncs get what it left out", async () => {
+    resetImpl = async () => ({ ...ok, historyToCome: { to: new Date(2026, 6, 1).toISOString() } });
+    await renderCard();
+
+    await browser.getByLabelText("Download from").fill("2026-07-01");
+    await browser.getByTestId("repull-history-start").click();
+    await browser.getByRole("button", { name: "Download history" }).last().click();
+
+    await expect.element(browser.getByText(/^In the next syncs, Nocturne gets/)).toBeVisible();
+  });
+
   it("says how many re-pulled records another source holds", async () => {
     resetImpl = async () => ({ ...ok, itemsHeldByAnotherSource: 3 });
     await renderCard();

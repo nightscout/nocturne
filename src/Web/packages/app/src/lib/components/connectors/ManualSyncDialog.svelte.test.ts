@@ -206,6 +206,21 @@ describe("ManualSyncDialog", () => {
       .toBeVisible();
   });
 
+  it("says that the next syncs get what a sync left out", async () => {
+    await renderDialog({
+      nightscout: {
+        success: true,
+        itemsSynced: { Glucose: 10 },
+        historyToCome: {
+          from: new Date(2026, 4, 1).toISOString(),
+          to: new Date(2026, 4, 15).toISOString(),
+        },
+      },
+    });
+
+    await expect.element(page.getByText(/^In the next syncs, Nocturne gets/)).toBeVisible();
+  });
+
   it("says how many records another source holds", async () => {
     await renderDialog({
       dexcom: {
