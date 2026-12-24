@@ -90,6 +90,10 @@ public class GlookoRepeatedHourTests
     }
 
     [Fact]
+    public void Two_basals_with_no_length_do_not_show_that_the_hour_came_twice() =>
+        Runs(Basal("01:00", 0.5, 0), Basal("01:00", 0.9, 0)).Should().Equal("05:00- 0.5", "05:00- 0.9");
+
+    [Fact]
     public void A_third_basal_at_one_time_fits_neither_hour_and_stays_in_the_first() =>
         Runs(Basal("01:00", 0.5), Basal("01:00", 0.9), Basal("01:00", 0.7))
             .Should().Equal("05:00-06:00 0.5", "06:00-07:00 0.9", "05:00-06:00 0.7");

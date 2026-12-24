@@ -174,7 +174,8 @@ public class GlookoDeletedBasalSyncTests
 
         (await account.SyncAsync()).Success.Should().BeFalse();
 
-        account.State.Vendor.Should().NotContainKey(GlookoConstants.Ssv2ExtendedBolusesPath);
+        account.State.Vendor.Should().NotContainKeys(
+            GlookoConstants.Ssv2ExtendedBolusesPath, GlookoConstants.Ssv2ExtendedCarbsReadKey);
     }
 
     private static string PageAt(string guid, params string[] records) =>
@@ -241,11 +242,13 @@ public class GlookoDeletedBasalSyncTests
         account.Removed.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task The_second_hour_of_the_night_is_stored_when_it_comes_in_a_later_run()
+    [Theory]
+    [InlineData("\"guid\":\"a\",", "\"guid\":\"b\",")]
+    [InlineData("", "")]
+    public async Task The_second_hour_of_the_night_is_stored_when_it_comes_in_a_later_run(string firstGuid, string secondGuid)
     {
-        const string first = """{"guid":"a","timestamp":"2025-11-02T01:00:00.000Z","rate":0.5,"duration":3600}""";
-        const string second = """{"guid":"b","timestamp":"2025-11-02T01:00:00.000Z","rate":0.9,"duration":3600}""";
+        var first = $$"""{{{firstGuid}}"timestamp":"2025-11-02T01:00:00.000Z","rate":0.5,"duration":3600}""";
+        var second = $$"""{{{secondGuid}}"timestamp":"2025-11-02T01:00:00.000Z","rate":0.9,"duration":3600}""";
         var account = await ReadOnAsync(first, changed: second, all: PageAt("c2", first, second));
 
         await account.SyncAsync(SyncDataType.TempBasals);

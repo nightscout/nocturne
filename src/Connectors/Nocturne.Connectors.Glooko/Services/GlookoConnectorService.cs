@@ -1589,8 +1589,6 @@ public class GlookoConnectorService
             context.FeedsReadInFull.Remove(feed);
             var again = await FetchSsv2BatchResourceAsync(
                 context, result, activeTypes, dataTypes, feed, selectRecords, incremental: false, from.AddHours(-1));
-            if (context.FailedFeeds.Contains(feed))
-                return [];
             records = [.. records.Where(record => record is not null && GlookoV2Spans.RawOf(record) < from), .. again];
         }
 
