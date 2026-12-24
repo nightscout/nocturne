@@ -2,9 +2,11 @@ import {
   AlertConditionType,
   AlertLimitFact,
   ForecastCurve,
+  SensorRangeSide,
   type AlertMetPoint,
 } from "@nocturne/api-client";
 import { bgLabel, bgText } from "#lib/utils/formatting.js";
+import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
 import { minutesText } from "#lib/utils/count-phrases.svelte.js";
 import { isStringEnumMember } from "#lib/utils/type-guards.js";
 import { forecastCurveLabel } from "./alert-labels.svelte";
@@ -19,9 +21,15 @@ export function metPointText(point: AlertMetPoint): string | null {
   const value = `${bgText(point.value)} ${bgLabel()}`;
   switch (point.kind) {
     case AlertConditionType.Threshold:
-      return withLimit(`Glucose: ${value}`, point);
+      return withLimit(
+        point.outsideSensorRange
+          ? `Glucose: ${shownGlucose(point.value, point.outsideSensorRange)}`
+          : `Glucose: ${value}`,
+        point
+      );
     case AlertConditionType.Predicted: {
-      const curve = point.curve ? forecastCurveLabel(point.curve) : forecastLabel();
+      const name = point.curve ? forecastCurveLabel(point.curve) : forecastLabel();
+      const curve = point.outsideSensorRange ? `${name} (estimate)` : name;
       return withLimit(
         point.offsetMinutes === undefined
           ? `${curve}: ${value}`
@@ -30,7 +38,12 @@ export function metPointText(point: AlertMetPoint): string | null {
       );
     }
     case AlertConditionType.EventualGlucose:
-      return withLimit(`Eventual glucose: ${value}`, point);
+      return withLimit(
+        point.outsideSensorRange
+          ? `Eventual glucose (estimate): ${value}`
+          : `Eventual glucose: ${value}`,
+        point
+      );
     case AlertConditionType.CarbsRequired:
       return `Carbs needed: ${point.value} g`;
     default:
@@ -49,7 +62,13 @@ function forecastLabel(): string {
 function withLimit(met: string, point: AlertMetPoint): string {
   if (!point.limitFact || point.limit === undefined) return met;
   const source = factLimitPhrase(point.limitFact, point.limitOffset ?? 0);
-  return `${met}, limit ${bgText(point.limit)} ${bgLabel()} (${source})`;
+  const fromStandIn =
+    point.limitFact === AlertLimitFact.LatestGlucose ? point.outsideSensorRange : undefined;
+  if (fromStandIn && !point.limitOffset)
+    return `${met}, limit ${shownGlucose(point.limit, fromStandIn)} (${source})`;
+  return fromStandIn
+    ? `${met}, limit (estimate) ${bgText(point.limit)} ${bgLabel()} (${source})`
+    : `${met}, limit ${bgText(point.limit)} ${bgLabel()} (${source})`;
 }
 
 const numberOrNone = (value: unknown): number | undefined =>
@@ -76,6 +95,9 @@ export function metPointsOf(metadata: unknown): AlertMetPoint[] {
         limit: numberOrNone(raw.limit),
         limitFact: raw.limitFact,
         limitOffset: numberOrNone(raw.limitOffset),
+        outsideSensorRange: isStringEnumMember(SensorRangeSide, raw.outsideSensorRange)
+          ? raw.outsideSensorRange
+          : undefined,
       },
     ];
   });
