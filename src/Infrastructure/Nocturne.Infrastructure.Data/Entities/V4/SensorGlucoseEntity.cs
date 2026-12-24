@@ -11,10 +11,15 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.SensorGlucose
 /// </summary>
 [Table(TableName)]
-public class SensorGlucoseEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceAttributedEntity, IDuplicateFlagged, IWriteBackSent, IUpstreamFingerprinted
+public class SensorGlucoseEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceAttributedEntity, IDuplicateFlagged, IWriteBackSent, IUpstreamFingerprinted, IMovedRow
 {
     /// <summary>The table's name, as a <see cref="Nocturne.Core.Models.StoredTombstone"/> names it.</summary>
     public const string TableName = "sensor_glucose";
+
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("moved")]
+    public bool Moved { get; set; }
 
     /// <inheritdoc />
     [AuditIgnored]
