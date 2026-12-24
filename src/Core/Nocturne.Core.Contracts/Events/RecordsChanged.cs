@@ -22,6 +22,13 @@ public sealed record RecordsChanged(IReadOnlyList<RecordTypeChange> Changes)
         new([new RecordTypeChange(typeof(TRecord), origin, created ?? [], updated ?? [], deleted ?? [])]);
 }
 
+/// <summary>A record a write moved out of the correlation <paramref name="From"/>, or into its first one.</summary>
+/// <param name="RecordType">The record's type.</param>
+/// <param name="Id">The record.</param>
+/// <param name="From">The correlation id it left.</param>
+/// <param name="Timestamp">The time the record is stored at.</param>
+public readonly record struct RegroupedRecord(Type RecordType, Guid Id, Guid? From, DateTime Timestamp);
+
 /// <summary>
 /// The records of one <paramref name="RecordType"/> a committed write created, updated or deleted.
 /// Empty lists mean only that the type was written. The write's records, if it announces any, are in
@@ -52,7 +59,7 @@ public sealed record RecordTypeChange(
     /// The created records the write linked into a duplicate group that held another record already, whether
     /// reads hide them or show them in its place. Clients may hold that group, also where the writer cannot read it.
     /// A group whose other live records v1 and v3 never serve is one no client holds, so it is not counted, and neither
-    /// is one a backfill started while the write was under way, as a backfill tells no client.
+    /// is one a backfill started while the write was under way, as a backfill tells of a sync's recent records at most.
     /// </summary>
     public IReadOnlyCollection<Guid> Joined { get; init; } = [];
 
@@ -79,6 +86,12 @@ public sealed record RecordTypeChange(
     /// released. The caller of the write knows of the records it gave, and learns of these only here.
     /// </summary>
     public IReadOnlyCollection<Guid> Settled { get; init; } = [];
+
+    /// <summary>
+    /// The stored records the write moved to another correlation id, whether or not it changed anything else of them. They
+    /// are in no list for that alone: a subscriber that keeps records served together looks here.
+    /// </summary>
+    public IReadOnlyCollection<RegroupedRecord> Regrouped { get; init; } = [];
 
     /// <summary>
     /// Whether the created and updated records are stored rows that reads show again, such as a restored one,

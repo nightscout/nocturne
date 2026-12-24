@@ -171,8 +171,18 @@ internal sealed class ServedRowChanges(
                 rows => ReadAsync(projection => projection.GetServedRowsAsync(rows, CancellationToken.None)),
                 (write, besideStored) => ReadAsync(projection => projection.GetReshapedAsync(write, besideStored, CancellationToken.None)),
                 logger)
-            .TellWriteAsync(told, [], copies, began, inserted, written);
+            .TellWriteAsync(told, MovedSpans(change), copies, began, inserted, written);
     }
+
+    /// <summary>
+    /// The treatments of the spans the write moved to another category, which clients drop unless reads serve them in the
+    /// new one under the same id.
+    /// </summary>
+    private static List<Treatment> MovedSpans(RecordTypeChange change) =>
+    [
+        .. change.Vacated.OfType<StateSpan>().Where(span => span.RecordId is not null)
+            .Select(span => new Treatment { Id = span.RecordId.ToString(), RecordId = span.RecordId, Mills = span.StartMills, IsValid = false }),
+    ];
 
     private static async Task<ToldChanges> WrittenAsync(
         IV4ToLegacyProjectionService projection, Type model, IReadOnlyCollection<Guid> written, LinkedCopies copies,

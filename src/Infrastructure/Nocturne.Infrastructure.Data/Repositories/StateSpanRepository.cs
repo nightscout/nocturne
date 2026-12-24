@@ -111,7 +111,7 @@ public class StateSpanRepository : IStateSpanRepository
     /// </param>
     /// <param name="neighbours">
     /// The other spans the write ended, released or sent again, as stored. Those not named above are announced as
-    /// updated, for a live write only: a backfill sends nothing to a client.
+    /// updated, for a live write only: of a backfill v4 clients are told nothing.
     /// </param>
     private static RecordsChanged ChangeOf(
         WriteOrigin origin,

@@ -49,7 +49,7 @@ internal sealed class TreatmentRecordAnnouncer(
                 var written = OfServedRecords(change);
                 if (telling.IsOfASync)
                     written = await OfCurrentTreatmentsAsync(written);
-                if (written.HasRecords)
+                if (written.HasRecords || written.Regrouped.Count > 0 || written.Vacated.OfType<StateSpan>().Any())
                     await TellAsync(written);
             }
             catch (Exception ex) when (StoreFailure.Is(ex))
@@ -64,13 +64,23 @@ internal sealed class TreatmentRecordAnnouncer(
     /// record it only shows again is told of with the group or the delete that shows it, and a span another one ended is
     /// told of by <see cref="SettledSpanTreatments"/>.
     /// </summary>
-    private static RecordTypeChange OfServedRecords(RecordTypeChange change) =>
-        Only(change, IsServed) with
+    private static RecordTypeChange OfServedRecords(RecordTypeChange change)
+    {
+        var stored = change.Updated.OfType<StateSpan>().Select(span => span.RecordId).ToHashSet();
+        return Only(change, IsServed) with
         {
+            // A span moved to another category is published as deleted in its old one, and is stored under the same row.
+            Deleted = [.. change.Deleted.Where(record => IsServed(record) && !(record is StateSpan span && stored.Contains(span.RecordId)))],
+            Vacated =
+            [
+                .. change.Vacated,
+                .. change.Deleted.OfType<StateSpan>().Where(span => IsServed(span) && stored.Contains(span.RecordId)),
+            ],
             Updated = change.Reannounced
                 ? []
                 : [.. change.Updated.Where(record => IsServed(record) && !(HiddenTreatmentCopies.RowOf(record) is { } row && change.Settled.Contains(row)))],
         };
+    }
 
     private static bool IsServed(object record) => record switch
     {
@@ -117,7 +127,10 @@ internal sealed class TreatmentRecordAnnouncer(
                 latest.Add(newest);
         }
 
-        return Only(change, record => IsCurrent(record) || latest.Contains(record));
+        return Only(change, record => IsCurrent(record) || latest.Contains(record)) with
+        {
+            Regrouped = [.. change.Regrouped.Where(record => record.Timestamp >= now - CurrentTreatments.Window)],
+        };
     }
 
     private Task<bool> IsLatestAsync(string eventType, long mills, DateTime now)

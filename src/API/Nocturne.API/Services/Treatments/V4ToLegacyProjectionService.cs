@@ -647,7 +647,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     {
         await using var db = await _contexts.CreateAsync(ct);
         return await db.LookUpPlannedForAsync(
-            write.Deleted.Sum(ids => ids.Count()) + besideStored.Count + write.Resized.Count,
+            write.Deleted.Sum(ids => ids.Count()) + besideStored.Count + write.Resized.Count + write.Regrouped.Count,
             token => ReadReshapedAsync(db, write, besideStored, token), ct);
     }
 
@@ -667,14 +667,22 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                 left.AddRange(await table.LiveByIdAsync(db, added, ct));
         }
 
-        if (deletes.Count + left.Count + write.Resized.Count == 0)
+        var regrouped = new List<FetchedRecord>();
+        foreach (var ofModel in write.Regrouped.GroupBy(record => record.RecordType))
+        {
+            foreach (var table in LegacyTreatmentTables.All.Where(t => t.Model == ofModel.Key))
+                regrouped.AddRange(await table.LiveByIdAsync(db, [.. ofModel.Select(record => record.Id)], ct));
+        }
+
+        if (deletes.Count + left.Count + write.Resized.Count + write.Regrouped.Count == 0)
             return ServedReshape.None;
 
         var shown = deletes.Select(d => d.Shown).ToList();
         left.AddRange(deletes.Select(d => d.Left).OfType<FetchedRecord>());
-        var beside = new List<FetchedRecord>();
-        var meals = shown.Concat(left).Concat(deletes.SelectMany(d => d.Hidden)).Where(r => r.Record is Bolus or CarbIntake or BolusCalculation)
+        List<FetchedRecord> beside = [.. regrouped];
+        var meals = shown.Concat(left).Concat(regrouped).Concat(deletes.SelectMany(d => d.Hidden)).Where(r => r.Record is Bolus or CarbIntake or BolusCalculation)
             .Select(r => ((IV4Record)r.Record).CorrelationId).Concat(write.Resized.Select(r => r.CorrelationId))
+            .Concat(write.Regrouped.Select(r => r.From))
             .OfType<Guid>().Distinct().ToList();
         if (meals.Count > 0)
         {
@@ -694,7 +702,12 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                 db, [.. beside.Where(r => !newlyShown.Contains(r.Id) && shown.All(s => s.Id != r.Id)).DistinctBy(RecordId)], ct),
         ];
         var resized = write.Resized.ToDictionary(r => r.Id);
-        before = [.. before.Select(r => resized.TryGetValue(r.Id, out var was) ? r with { Record = was } : r)];
+        var leftGroup = write.Regrouped.ToDictionary(r => r.Id, r => r.From);
+        before =
+        [
+            .. before.Select(r => resized.TryGetValue(r.Id, out var was) ? r with { Record = was } : r)
+                .Select(r => leftGroup.TryGetValue(r.Id, out var from) && r.Record is V4RecordBase moved ? r with { Record = moved.InGroup(from) } : r),
+        ];
         var noteKeys = before.Select(r => (r.Record as Note)?.LegacyId).OfType<string>().Distinct().ToList();
         if (noteKeys.Count > 0)
         {
@@ -729,12 +742,15 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         var joined = write.Joined.SelectMany(ids => ids)
             .Except(deletes.Select(d => d.Left?.Id).OfType<Guid>()).ToHashSet();
         var unfilled = deletes.Where(d => d.Unfilled).Select(d => (Guid?)d.Shown.Id).ToHashSet();
+        var changedGroups = regrouped.Select(r => ((IV4Record)r.Record).CorrelationId).Concat(leftGroup.Values).OfType<Guid>().ToHashSet();
+        var touched = now.Where(r => r.Record is IV4Record { CorrelationId: { } group } && changedGroups.Contains(group)).Select(RecordId).ToHashSet();
         var changes = new List<ServedChange>();
         foreach (var treatment in after)
         {
             if (heldAs.TryGetValue(treatment.Id!, out var records))
             {
                 if (records != (treatment.RecordId, treatment.CarbsRecordId)
+                    || (treatment.RecordId is { } led && touched.Contains(led))
                     || IsResized(treatment.RecordId) || IsResized(treatment.CarbsRecordId)
                     || unfilled.Contains(treatment.RecordId) || unfilled.Contains(treatment.CarbsRecordId))
                     changes.Add(new ServedChange(treatment, Created: false));

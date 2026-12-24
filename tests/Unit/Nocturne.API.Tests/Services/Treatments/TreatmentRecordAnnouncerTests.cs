@@ -205,6 +205,111 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
         await HoldsWhatReadsServeAsync(2);
     }
 
+    /// <summary>A client can store a dose again with the group of carbs it was entered apart from.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_record_sent_again_in_anothers_group_joins_its_meal_and_leaves_no_document(bool bolusMoves)
+    {
+        Guid first = Guid.NewGuid(), second = Guid.NewGuid();
+        var bolus = Bolus(Now, first, source: Source, key: "dose");
+        var carbs = Carbs(Now, second);
+        (carbs.DataSource, carbs.SyncIdentifier) = (Source, "carbs");
+        await new Scope(this).Boluses.CreateAsync(bolus, WriteOrigin.Live);
+        await new Scope(this).Carbs.CreateAsync(carbs, WriteOrigin.Live);
+        await HoldsWhatReadsServeAsync(2);
+
+        if (bolusMoves)
+            await new Scope(this).Boluses.CreateAsync(Bolus(Now, second, source: Source, key: "dose"), WriteOrigin.Live);
+        else
+            await new Scope(this).Carbs.CreateAsync(InMeal(carbs, first), WriteOrigin.Live);
+
+        await HoldsWhatReadsServeAsync(1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_record_sent_again_in_a_group_of_its_own_leaves_the_rest_of_its_meal_to_clients(bool bulk)
+    {
+        var meal = Guid.NewGuid();
+        await new Scope(this).Boluses.CreateAsync(Bolus(Now, meal, source: Source, key: "dose"), WriteOrigin.Live);
+        var carbs = Carbs(Now, meal);
+        (carbs.DataSource, carbs.SyncIdentifier) = (Source, "carbs");
+        await new Scope(this).Carbs.CreateAsync(carbs, WriteOrigin.Live);
+        await HoldsWhatReadsServeAsync(1);
+
+        var alone = Bolus(Now, Guid.NewGuid(), source: Source, key: "dose");
+        if (bulk)
+            await new Scope(this).Boluses.BulkCreateAsync([alone], WriteOrigin.Live);
+        else
+            await new Scope(this).Boluses.CreateAsync(alone, WriteOrigin.Live);
+
+        await HoldsWhatReadsServeAsync(2);
+    }
+
+    /// <summary>A food uploaded before its bolus is stored alone, and named in the bolus's group by the next sync.</summary>
+    [Theory]
+    [InlineData(WriteOrigin.Live)]
+    [InlineData(WriteOrigin.Backfill)]
+    public async Task Stored_carbs_a_sync_names_in_a_new_boluss_group_join_its_meal(WriteOrigin origin)
+    {
+        var carbs = Carbs(Now);
+        (carbs.DataSource, carbs.LegacyId) = (Source, "food");
+        var meal = Guid.NewGuid();
+        await SyncAsync(scope => scope.Carbs.BulkCreateAsync([carbs], origin));
+
+        await SyncAsync(async scope =>
+        {
+            await scope.Boluses.BulkCreateAsync([Legacy(Bolus(Now, meal, source: Source), "dose")], origin);
+            var again = InMeal(carbs, meal);
+            again.Id = Guid.Empty;
+            await scope.Carbs.BulkCreateAsync([again], origin);
+        });
+
+        await HoldsWhatReadsServeAsync(1);
+    }
+
+    [Fact]
+    public async Task Carbs_a_person_added_to_a_connectors_bolus_stay_in_its_meal_when_its_group_is_renamed()
+    {
+        Guid first = Guid.NewGuid(), second = Guid.NewGuid();
+        await new Scope(this).Boluses.CreateAsync(Bolus(Now, first, source: Source, key: "dose"), WriteOrigin.Live);
+        await new Scope(this).Carbs.CreateAsync(Carbs(Now, first), WriteOrigin.Live);
+        _sent.Clear();
+
+        await SyncAsync(scope => scope.Boluses.BulkCreateAsync([Bolus(Now, second, source: Source, key: "dose")], WriteOrigin.Live));
+
+        _sent.Should().NotContain(s => s.Action != "update");
+        await HoldsWhatReadsServeAsync(1);
+    }
+
+    [Theory]
+    [InlineData(StateSpanCategory.TemporaryTarget, 1)]
+    [InlineData(StateSpanCategory.PumpMode, 0)]
+    public async Task A_span_sent_again_in_another_category_is_held_as_reads_serve_it(StateSpanCategory category, int served)
+    {
+        StateSpan Span(StateSpanCategory of) => new()
+        {
+            Category = of, State = "Active", OriginalId = "span-1", Source = Source, StartTimestamp = Now.AddHours(-1), EndTimestamp = Now.AddHours(1),
+        };
+        await new Scope(this).Spans.UpsertStateSpanAsync(Span(StateSpanCategory.Override), WriteOrigin.Live);
+        await HoldsWhatReadsServeAsync(1);
+
+        await new Scope(this).Spans.UpsertStateSpanAsync(Span(category), WriteOrigin.Live);
+
+        await HoldsWhatReadsServeAsync(served);
+    }
+
+    private async Task SyncAsync(Func<Scope, Task> publish)
+    {
+        var scope = new Scope(this);
+        using (scope.Telling.OfASync())
+            await publish(scope);
+    }
+
+    private static CarbIntake InMeal(CarbIntake carbs, Guid meal) => (CarbIntake)carbs.InGroup(meal);
+
     [Fact]
     public async Task A_live_upload_is_told_of_once()
     {
@@ -437,6 +542,7 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
             Notes = new NoteRepository(contexts, linker, audit, NullLogger<NoteRepository>.Instance, changes);
             DeviceEvents = new DeviceEventRepository(contexts, linker, audit, NullLogger<DeviceEventRepository>.Instance, changes);
             TempBasals = new TempBasalRepository(contexts, linker, audit, NullLogger<TempBasalRepository>.Instance, changes);
+            Spans = new StateSpanRepository(contexts, linker, audit, NullLogger<StateSpanRepository>.Instance, changes);
             Calculations = new BolusCalculationRepository(contexts, linker, audit, NullLogger<BolusCalculationRepository>.Instance, changes);
             var foods = new Mock<ITreatmentFoodService>();
             foods.Setup(s => s.GetByCarbIntakeIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
@@ -468,6 +574,7 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
         public DeviceEventRepository DeviceEvents { get; }
         public TempBasalRepository TempBasals { get; }
         public BolusCalculationRepository Calculations { get; }
+        public StateSpanRepository Spans { get; }
 
         public Task CreateAsync(string kind, DateTime at) => kind switch
         {

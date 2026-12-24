@@ -101,6 +101,20 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// <summary><see cref="ReportWrittenAsync()"/> for each of <paramref name="recordTypes"/>.</summary>
     protected Task ReportWrittenAsync(IEnumerable<Type> recordTypes) => _changes.PublishWrittenAsync(recordTypes);
 
+    /// <summary>
+    /// Publishes the records a write moved to another group (<see cref="RecordTypeChange.Regrouped"/>), of every type at
+    /// once, since what a meal is served as depends on all of them.
+    /// </summary>
+    protected Task ReportRegroupedAsync(IReadOnlyCollection<RegroupedRecord> regrouped, WriteOrigin origin) =>
+        regrouped.Count == 0 || _changes is null
+            ? Task.CompletedTask
+            : _changes.PublishAsync(
+                new RecordsChanged(
+                [
+                    .. regrouped.GroupBy(record => record.RecordType)
+                        .Select(ofType => new RecordTypeChange(ofType.Key, origin, [], [], []) { Regrouped = [.. ofType] }),
+                ]), CancellationToken.None);
+
     private Task PublishAsync(
         IReadOnlyList<TModel> created,
         IReadOnlyList<TModel> updated,
@@ -1682,8 +1696,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         int SkippedDeleted,
         Dictionary<TEntity, TEntity> SentForHidden)
     {
-        /// <summary>The record types whose rows <see cref="SaveAsync"/>, or the bulk write, moved to another group.</summary>
-        public HashSet<Type> Regrouped { get; init; } = [];
+        /// <summary>The rows <see cref="SaveAsync"/>, or the bulk write, moved to another group.</summary>
+        public List<RegroupedRecord> Regrouped { get; init; } = [];
 
         public static UpsertSplit Empty(List<TEntity> toInsert, int skippedDeleted = 0) =>
             new([], [], [], [], toInsert, skippedDeleted, new(ReferenceEqualityComparer.Instance));
@@ -1733,8 +1747,9 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                 return;
 
             var left = TreatmentGroups.LeftBy(ctx, UpdatedInPlace);
+            Regrouped.AddRange(TreatmentGroups.MovedAmong(ctx, UpdatedInPlace));
             await ctx.WriteWithHistoryClampLiftedAsync(token => ctx.SaveChangesAsync(token), ct);
-            Regrouped.UnionWith(await TreatmentGroups.MoveAsync(ctx, left, ct));
+            Regrouped.AddRange(await TreatmentGroups.MoveAsync(ctx, left, ct));
         }
 
         /// <summary>
@@ -2053,7 +2068,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             e => e.LegacyId,
             (_, t) => BlockingLegacyIdsAsync(ctx, split.ToInsert, t),
             token);
-        HashSet<Type> regrouped =
+        List<RegroupedRecord> regrouped =
         [
             .. legacy.Regrouped, .. split.Regrouped,
             .. await JoinSentGroupsAsync(ctx, split.ToInsert.Except(toInsert), token),
@@ -2104,8 +2119,6 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             if (inserted.Count > 0 || upserts.UpdatedInPlace.Count > 0)
             {
                 var moves = await DedupCommittedAsync(inserted, upserts.MateriallyChanged, ct);
-                if (regrouped.Count > 0)
-                    await ReportWrittenAsync(regrouped);
                 await RaiseBroadcastAsync(
                     inserted.Select(ToDomain).ToList(),
                     upserts.MateriallyChanged.Select(e => Answered(upserts, e)).ToList(),
@@ -2114,6 +2127,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     vacated: upserts.Vacated,
                     hidden: moves.HiddenWith(HiddenCopies(upserts.MateriallyChanged)),
                     joined: moves.Joined);
+                await ReportRegroupedAsync(regrouped, origin);
                 await AnnounceShownAsync(moves, upserts.MateriallyChanged, origin, ct);
                 if (origin != WriteOrigin.Live && moves.Hidden.Count > 0)
                     await OnOutrankedAsync(moves.Hidden, ct);
@@ -2124,7 +2138,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             }
             else if (regrouped.Count > 0)
             {
-                await ReportWrittenAsync(regrouped);
+                await ReportRegroupedAsync(regrouped, origin);
             }
 
             await AnnounceReplacedAsync(ctx, dropped, origin);
@@ -2145,8 +2159,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// rest of the row's group (<see cref="TreatmentGroups"/>). Carbs a source adds to a bolus already stored come
     /// under the bolus's id, and would otherwise be stored apart from it.
     /// </summary>
-    /// <returns>The record types of the rows that changed their group.</returns>
-    private static async Task<IReadOnlyCollection<Type>> JoinSentGroupsAsync(
+    /// <returns>The rows that changed their group.</returns>
+    private static async Task<IReadOnlyCollection<RegroupedRecord>> JoinSentGroupsAsync(
         NocturneDbContext ctx, IEnumerable<TEntity> skipped, CancellationToken ct)
     {
         if (!TreatmentGroups.Holds<TEntity>())
@@ -2180,8 +2194,9 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             row.CorrelationId = sent[LegacyKeyCase.Stored<TEntity>(row.LegacyId!)!].CorrelationId;
 
         var left = TreatmentGroups.LeftBy(ctx, joined);
+        var moved = TreatmentGroups.MovedAmong(ctx, joined);
         await ctx.SaveChangesAsync(ct);
-        return [typeof(TModel), .. await TreatmentGroups.MoveAsync(ctx, left, ct)];
+        return [.. moved, .. await TreatmentGroups.MoveAsync(ctx, left, ct)];
     }
 
     /// <summary>

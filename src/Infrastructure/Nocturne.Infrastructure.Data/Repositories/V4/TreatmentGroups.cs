@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -34,7 +35,7 @@ internal static class TreatmentGroups
         [typeof(BasalInjectionEntity)] = (typeof(V4Models.BasalInjection), MoveAsync<BasalInjectionEntity>),
     };
 
-    private delegate Task<bool> Mover(NocturneDbContext ctx, IReadOnlyDictionary<Guid, Move> byGroup, CancellationToken ct);
+    private delegate Task<List<RegroupedRecord>> Mover(NocturneDbContext ctx, IReadOnlyDictionary<Guid, Move> byGroup, CancellationToken ct);
 
     /// <summary>Whether <typeparamref name="T"/> is a record that is grouped so.</summary>
     internal static bool Holds<T>() => Tables.ContainsKey(typeof(T));
@@ -52,12 +53,24 @@ internal static class TreatmentGroups
                     .Select(w => new Move(w.Stored!.Value, w.Row.CorrelationId!.Value, w.Row.DataSource)),
             ];
 
+    /// <summary>Those of the tracked, not yet saved <paramref name="written"/> that change their correlation id.</summary>
+    internal static List<RegroupedRecord> MovedAmong<T>(NocturneDbContext ctx, IEnumerable<T> written) where T : class, IV4TimeSeriesEntity =>
+        !Tables.TryGetValue(typeof(T), out var table)
+            ? []
+            :
+            [
+                .. written
+                    .Select(e => (From: ctx.Entry(e).Property(x => x.CorrelationId).OriginalValue, Row: e))
+                    .Where(w => w.From != w.Row.CorrelationId)
+                    .Select(w => new RegroupedRecord(table.Record, w.Row.Id, w.From, w.Row.Timestamp)),
+            ];
+
     /// <summary>
     /// Moves the other members of each group left, in the caller's transaction. A group that two records left
     /// follows the first of them. A member the history clamp hides from the writer moves too, and none is answered.
     /// </summary>
-    /// <returns>The record types of the members moved, for the caller to publish as written once it has committed.</returns>
-    internal static async Task<IReadOnlyCollection<Type>> MoveAsync(NocturneDbContext ctx, IReadOnlyCollection<Move> left, CancellationToken ct)
+    /// <returns>The members moved, for the caller to publish once it has committed.</returns>
+    internal static async Task<IReadOnlyList<RegroupedRecord>> MoveAsync(NocturneDbContext ctx, IReadOnlyCollection<Move> left, CancellationToken ct)
     {
         if (left.Count == 0)
             return [];
@@ -67,10 +80,9 @@ internal static class TreatmentGroups
         return await ctx.WriteWithHistoryClampLiftedAsync(
             async token =>
             {
-                List<Type> moved = [];
-                foreach (var (record, moveAsync) in Tables.Values)
-                    if (await moveAsync(ctx, byGroup, token))
-                        moved.Add(record);
+                List<RegroupedRecord> moved = [];
+                foreach (var (_, moveAsync) in Tables.Values)
+                    moved.AddRange(await moveAsync(ctx, byGroup, token));
                 if (moved.Count > 0)
                     await ctx.SaveChangesAsync(token);
                 return moved;
@@ -78,11 +90,12 @@ internal static class TreatmentGroups
             ct);
     }
 
-    private static async Task<bool> MoveAsync<T>(
+    private static async Task<List<RegroupedRecord>> MoveAsync<T>(
         NocturneDbContext ctx, IReadOnlyDictionary<Guid, Move> byGroup, CancellationToken ct)
         where T : class, IV4TimeSeriesEntity
     {
-        var moved = false;
+        var record = Tables[typeof(T)].Record;
+        List<RegroupedRecord> moved = [];
         foreach (var groups in byGroup.Keys.Chunk(1000))
         {
             var members = await ctx.Set<T>()
@@ -96,7 +109,7 @@ internal static class TreatmentGroups
                     continue;
 
                 member.CorrelationId = move.To;
-                moved = true;
+                moved.Add(new RegroupedRecord(record, member.Id, group, member.Timestamp));
             }
         }
 
