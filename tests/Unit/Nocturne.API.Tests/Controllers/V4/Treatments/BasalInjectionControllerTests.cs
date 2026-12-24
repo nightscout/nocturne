@@ -277,6 +277,58 @@ public class BasalInjectionControllerTests
         _repoMock.Verify(r => r.CreateAsync(It.IsAny<BasalInjection>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Theory]
+    [InlineData("2026-03-09", false)]
+    [InlineData("2026-03-10", true)]
+    [InlineData("2026-03-20", true)]
+    [InlineData("2026-03-21", false)]
+    public async Task Create_accepts_a_dose_from_the_insulins_first_day_through_its_last(string day, bool accepted)
+    {
+        var insulin = BasalInsulin(startDate: new DateOnly(2026, 3, 10), endDate: new DateOnly(2026, 3, 20));
+        _insulinRepoMock.Setup(r => r.GetByIdAsync(insulin.Id, It.IsAny<CancellationToken>())).ReturnsAsync(insulin);
+        SetupCreatePassthrough(_ => { });
+
+        var result = await CreateController().Create(new CreateBasalInjectionRequest
+        {
+            Timestamp = DateTimeOffset.Parse($"{day}T12:00:00Z", System.Globalization.CultureInfo.InvariantCulture),
+            PatientInsulinId = insulin.Id,
+            Units = 10,
+        });
+
+        result.Result.Should().BeAssignableTo<ObjectResult>().Which.StatusCode.Should().Be(accepted ? 201 : 400);
+    }
+
+    [Fact]
+    public async Task Create_accepts_an_insulin_used_for_both_basal_and_bolus()
+    {
+        var insulin = BasalInsulin(role: InsulinRole.Both);
+        _insulinRepoMock.Setup(r => r.GetByIdAsync(insulin.Id, It.IsAny<CancellationToken>())).ReturnsAsync(insulin);
+        BasalInjection? captured = null;
+        SetupCreatePassthrough(b => captured = b);
+
+        await CreateController().Create(new CreateBasalInjectionRequest
+        {
+            Timestamp = DateTimeOffset.UtcNow, PatientInsulinId = insulin.Id, Units = 10,
+        });
+
+        captured!.InsulinContext!.PatientInsulinId.Should().Be(insulin.Id);
+    }
+
+    [Fact]
+    public async Task CreateBulk_judges_each_dose_by_its_own_time()
+    {
+        var insulin = BasalInsulin(startDate: new DateOnly(2026, 3, 10), endDate: new DateOnly(2026, 3, 20));
+        _insulinRepoMock.Setup(r => r.GetByIdAsync(insulin.Id, It.IsAny<CancellationToken>())).ReturnsAsync(insulin);
+        CreateBasalInjectionRequest DoseOn(int day) => new()
+        {
+            Timestamp = new DateTimeOffset(2026, 3, day, 12, 0, 0, TimeSpan.Zero), PatientInsulinId = insulin.Id, Units = 10,
+        };
+
+        var result = await CreateController().CreateBulk([DoseOn(20), DoseOn(21)]);
+
+        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
+    }
+
     [Fact]
     public async Task Create_returns_existing_row_when_DataSource_and_SyncIdentifier_match_existing()
     {

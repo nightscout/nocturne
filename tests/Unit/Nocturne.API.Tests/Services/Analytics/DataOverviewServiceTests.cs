@@ -1826,6 +1826,27 @@ public class DataOverviewServiceTests : IDisposable
         day.TotalDailyDose.Should().Be(15.0);
     }
 
+    /// <summary>One hour at 3 U/h over a schedule of 1 U/h: 1 U of basal and 2 U of bolus, beside a bolus of 4 U.</summary>
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task TheYear_AddsAnExtendedBolusGivenAsATempBasalToTheBolusesAndTheDose()
+    {
+        var noon = DateTimeOffset.FromUnixTimeMilliseconds(June15_2024_Noon).UtcDateTime;
+        SeedGriReadings(2024, 6);
+        _dbContext.Boluses.Add(new BolusEntity { Id = Guid.NewGuid(), Timestamp = noon, Insulin = 4 });
+        _dbContext.TempBasals.Add(new TempBasalEntity
+        {
+            Id = Guid.NewGuid(), Timestamp = noon, EndTimestamp = noon.AddHours(1), Rate = 3, ScheduledRate = 1, Origin = "ExtendedBolus",
+        });
+        await _dbContext.SaveChangesAsync();
+
+        var day = (await _service.GetDailySummaryAsync(2024)).Days.Single(d => d.Date == "2024-06-15");
+        var june = (await _service.GetGriTimelineAsync(2024)).Periods.Single();
+
+        (day.TotalBolusUnits, day.TotalBasalUnits, day.TotalDailyDose).Should().Be((6, 1, 7));
+        june.TotalDailyDose.Should().Be(0.23, "7 U over the 30 days of June");
+    }
+
     [Fact]
     [Trait("Category", "Unit")]
     public async Task GetDailySummaryAsync_AlgorithmBoluses_FilteredByDataSource()

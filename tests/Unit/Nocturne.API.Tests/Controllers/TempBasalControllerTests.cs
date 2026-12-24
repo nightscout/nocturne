@@ -80,6 +80,16 @@ public class TempBasalControllerTests
         created[0].Origin.Should().Be(TempBasalOrigin.Algorithm);
     }
 
+    [Fact]
+    public async Task CreateBulk_ATimeSentWithAnOffset_EndsTheSpanItsDurationAfterThatInstant()
+    {
+        var result = await _controller.CreateBulk(
+            [Request(durationMinutes: 45, timestamp: T0.ToOffset(TimeSpan.FromHours(10)))], CancellationToken.None);
+
+        var created = ((ObjectResult)result.Result!).Value.Should().BeOfType<TempBasal[]>().Subject.Single();
+        (created.StartTimestamp, created.EndTimestamp).Should().Be((T0.UtcDateTime, T0.UtcDateTime.AddMinutes(45)));
+    }
+
     [Theory]
     [InlineData(TempBasalOrigin.Algorithm, true)]
     [InlineData(TempBasalOrigin.Manual, false)]
@@ -491,6 +501,20 @@ public class TempBasalControllerTests
         written.Origin.Should().Be(TempBasalOrigin.Algorithm);
         written.OriginEvidence.Should().Be(TempBasalOriginEvidence.Reported);
         TempBasalAutomaticFlag.Of(written.AdditionalProperties).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(0.8)]
+    [InlineData(null)]
+    public async Task Update_ReplacesTheScheduledRateWithTheOneSent_OrWithNone(double? sent)
+    {
+        var id = Guid.NewGuid();
+        var stored = SetupUpdate(id, new TempBasal { Id = id, StartTimestamp = T0.UtcDateTime, Rate = 2.0, ScheduledRate = 1.0 });
+
+        await _controller.Update(
+            id, new UpdateTempBasalRequest { Timestamp = T0, Rate = 0.5, ScheduledRate = sent }, CancellationToken.None);
+
+        stored.Single().ScheduledRate.Should().Be(sent);
     }
 
     [Fact]

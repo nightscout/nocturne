@@ -422,6 +422,17 @@ public sealed class NativeProfileSwitchesTests : IDisposable
     }
 
     [Fact]
+    public async Task ATemporarySwitchThatRanOut_IsNotStartedAgain()
+    {
+        var recorded = await CreateAsync(Request(percentage: 80, minutes: 120));
+        _time.Advance(TimeSpan.FromMinutes(120));
+
+        (await _native.RenewAsync(recorded.Id, default)).Outcome.Should().Be(NativeProfileSwitchOutcome.AlreadyEnded);
+
+        (await AppliesAtAsync(T0.AddMinutes(121))).Should().BeNull("80% would otherwise go on without an end");
+    }
+
+    [Fact]
     public async Task AnUnknownIdIsNotFound()
     {
         (await _native.EndAsync(Guid.CreateVersion7(), default)).Outcome.Should().Be(NativeProfileSwitchOutcome.NotFound);

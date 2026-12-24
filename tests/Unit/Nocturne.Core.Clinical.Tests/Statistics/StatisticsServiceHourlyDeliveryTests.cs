@@ -234,6 +234,19 @@ public class StatisticsServiceHourlyDeliveryTests
         basal.EveningNight.Percent.Should().Be(100.0);
     }
 
+    /// <summary>1 U/h on one day, and a bolus of 3 U on it and on each of the next two, for which no basal is known.</summary>
+    [Fact]
+    public void DaysWithNoKnownBasal_DoNotLowerTheAverageBasal()
+    {
+        var tempBasals = new[] { MakeTempBasal(rate: 1.0, startUtc: Utc(2024, 1, 1, 10, 0), endUtc: Utc(2024, 1, 1, 11, 0)) };
+        Bolus[] boluses = [.. Enumerable.Range(1, 3).Select(day => new Bolus { Timestamp = Utc(2024, 1, day, 10, 0), Insulin = 3 })];
+
+        var hour = _sut.CalculateHourlyInsulinDelivery(
+            tempBasals, PumpSuspensions.None, boluses, [], StartDate, EndDate, Mills(EndDate), TimeZoneInfo.Utc).Hours[10];
+
+        (hour.Basal, hour.ManualBolus).Should().Be((1.0, 3.0));
+    }
+
     [Fact]
     public void PeriodBlocks_SumTheUnroundedHourlyAverages()
     {
