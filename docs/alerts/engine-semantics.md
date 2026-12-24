@@ -759,7 +759,7 @@ points one way, and `threshold`'s `<` `<=` and `>` `>=` are the model. A `glucos
 for `of: min` with `<` or `<=`, and a high for `of: max` with `>` or `>=`. Every other pairing, such
 as `min` with `>` or `max` with `<`, says the window stayed in range and has no side, as `==` has
 none. A `glucose_count` takes the side of its `reading` operator, whether it tallies a `count` or a
-`percent`. A `predicted` against a number or a target takes the side of its operator.
+`percent`, and none when its tally holds at zero (no reading below 70 is no low). A `predicted` against a number or a target takes the side of its operator.
 
 A `rate_of_change` and a `predicted` whose limit names `latest_glucose` take the side of their operator
 too, although they say how glucose moves; a `glucose_change`, an `eventual_glucose` and every other
@@ -769,8 +769,7 @@ A mute of one side silences only a rule that needs a level of that side. So a ru
 glucose is at no low and no high is `undirected`, whatever else is in it: a fast fall can start at 250,
 and a signal loss says nothing about glucose, so a mute that silenced them for the "below 70" beside
 them would fail unsafe. A level is needed by a leaf above that says where glucose is and has a side
-(a `glucose_count` only when its tally fails at zero: no reading below 70 is no low; a
-`glucose_bucket` only when every bucket in it has a side), by an `and` with one child that needs one,
+(a `glucose_bucket` only when every bucket in it has a side), by an `and` with one child that needs one,
 by an `or` whose every child does, and by a `sustained` whose child does. A leaf with a side under a
 `not` makes the rule `undirected`, as for every other kind.
 

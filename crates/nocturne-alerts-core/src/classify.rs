@@ -11,7 +11,8 @@
 //!   (in_range/tight_range → neither; a set leaf can span both)
 //! - `glucose_extreme` by its `operator` where it agrees with `of`: `min` with
 //!   `<` `<=` → low, `max` with `>` `>=` → high; every other pairing → none
-//! - `glucose_count` by the `operator` of its `reading`, as a `threshold`'s
+//! - `glucose_count` by the `operator` of its `reading`, as a `threshold`'s;
+//!   none when its tally holds at zero
 //! - `rate_of_change`, and a `predicted` whose limit names `latest_glucose`, by
 //!   their `operator`: they say how glucose moves
 //!
