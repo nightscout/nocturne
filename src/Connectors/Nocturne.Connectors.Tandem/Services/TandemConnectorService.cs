@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -140,7 +139,7 @@ public partial class TandemConnectorService
         TandemConstants.RegionUrls region, string pumperId, TokenSession session, CancellationToken cancellationToken) =>
         await ExecuteWithRetryAsync(
             async () => await _apiClient.GetPumperAsync(region, session.Token, pumperId, cancellationToken)
-                ?? throw new JsonException("The answer holds no list of pumps."),
+                ?? throw new System.Text.Json.JsonException("The answer holds no list of pumps."),
             session.ReauthenticateAsync,
             maxRetries: 1,
             operationName: "FetchPumper",
