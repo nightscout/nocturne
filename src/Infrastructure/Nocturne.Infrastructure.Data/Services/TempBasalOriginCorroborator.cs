@@ -187,7 +187,8 @@ public static class TempBasalOriginCorroborator
 
         var match = rated
             .Where(p => p.Rates.Any(proposed => PumpStep.Same(proposed, r)))
-            .OrderBy(p => p.Distance)
+            .OrderByDescending(p => p.Rates.Any(proposed => PumpStep.LessThanAStepApart(proposed, r)))
+            .ThenBy(p => p.Distance)
             .Select(p => p.Proposal)
             .FirstOrDefault();
 

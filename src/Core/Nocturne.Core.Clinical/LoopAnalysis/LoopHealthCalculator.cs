@@ -362,7 +362,7 @@ public static class LoopHealthCalculator
     /// longest an algorithm's temp runs; with none, no cycle bears on it. An oref temp is judged by the cycle that set it:
     /// <paramref name="recordedSetter"/>, the snapshot the temp names, where it was read and kept, else, of
     /// the enacted cycles within <see cref="SetterWindowMs"/> of its start whose rate is the delivered
-    /// one (<see cref="PumpStep.Same"/>), the nearest. The rate decides before the
+    /// one (<see cref="PumpStep.Same"/>), the nearest, one a whole step away last. The rate decides before the
     /// time does: the record is often stamped after the next cycle has run and enacted another
     /// rate. With no such cycle the cap is unknown: an older cycle that set the same rate set a
     /// different temp, and its reason says nothing of this one.
@@ -404,13 +404,15 @@ public static class LoopHealthCalculator
     private static ApsSuggestedLoopCycle? NearestSetter(long tempStart, double rate, List<ApsSuggestedLoopCycle> enacted)
     {
         ApsSuggestedLoopCycle? setter = null;
+        (bool AStepAway, long Distance) best = default;
         for (var i = SortedSearch.FirstEndingAfter(enacted, tempStart - SetterWindowMs - 1, static c => c.Mills);
              i < enacted.Count && enacted[i].Mills <= tempStart + SetterWindowMs;
              i++)
         {
-            if (PumpStep.Same(enacted[i].EnactedRate!.Value, rate)
-                && (setter is null || Math.Abs(enacted[i].Mills - tempStart) < Math.Abs(setter.Mills - tempStart)))
-                setter = enacted[i];
+            var enactedRate = enacted[i].EnactedRate!.Value;
+            var fit = (AStepAway: !PumpStep.LessThanAStepApart(enactedRate, rate), Distance: Math.Abs(enacted[i].Mills - tempStart));
+            if (PumpStep.Same(enactedRate, rate) && (setter is null || fit.CompareTo(best) < 0))
+                (setter, best) = (enacted[i], fit);
         }
         return setter;
     }

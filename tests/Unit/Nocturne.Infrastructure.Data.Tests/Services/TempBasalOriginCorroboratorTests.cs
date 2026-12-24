@@ -47,6 +47,19 @@ public class TempBasalOriginCorroboratorTests
             .Should().Be(matches ? TempBasalOrigin.Algorithm : TempBasalOrigin.Manual);
     }
 
+    [Fact]
+    public void A_nearer_proposal_a_whole_step_away_does_not_take_the_link_from_the_one_of_the_rate()
+    {
+        Judge(2.45,
+                At(TimeSpan.FromMinutes(-4), enacted: 2.45),
+                At(TimeSpan.FromMinutes(1), enacted: 2.40, id: Other))
+            .SnapshotId.Should().Be(Snapshot);
+        Judge(2.42,
+                At(TimeSpan.FromMinutes(-4), enacted: 2.42),
+                At(TimeSpan.FromMinutes(1), enacted: 2.40, id: Other))
+            .SnapshotId.Should().Be(Other, "the pump rounds a proposal to its step");
+    }
+
     [Theory]
     [InlineData(5 * 60, true)]
     [InlineData(-5 * 60, true)]

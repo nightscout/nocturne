@@ -20,4 +20,10 @@ public static class PumpStep
 
     /// <summary>Whether two doses, or two rates, are the same one: at most one <see cref="Size"/> apart.</summary>
     public static bool Same(double a, double b) => Within(a, b, Size);
+
+    /// <summary>
+    /// Whether two amounts are less than a whole step apart. Among several that are the <see cref="Same"/> as one amount,
+    /// these fit it better than its neighbour a step away.
+    /// </summary>
+    public static bool LessThanAStepApart(double a, double b) => Math.Abs(a - b) < Size - Noise;
 }

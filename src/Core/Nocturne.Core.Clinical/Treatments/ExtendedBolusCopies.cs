@@ -38,6 +38,9 @@ public static class ExtendedBolusCopies
     /// <param name="basalSegments">The profile's schedule, for a temp basal that reports no scheduled rate.</param>
     /// <param name="stateSpans">The overrides that scale that schedule.</param>
     /// <param name="dataSources">The sources the caller counts boluses of, or null for all.</param>
+    /// <param name="bolusesUntil">
+    /// Where the caller stops counting boluses. One dated later, as by a pump clock that runs ahead, takes nothing yet.
+    /// </param>
     /// <param name="ct">Cancels the reads.</param>
     public static async Task<List<TempBasal>> CountOnceAsync(
         IEnumerable<TempBasal> temps,
@@ -45,6 +48,7 @@ public static class ExtendedBolusCopies
         IBasalSegmentService basalSegments,
         IStateSpanRepository stateSpans,
         IReadOnlyCollection<string>? dataSources,
+        DateTime bolusesUntil,
         CancellationToken ct)
     {
         List<TempBasal> all = [.. temps];
@@ -54,15 +58,15 @@ public static class ExtendedBolusCopies
 
         var skew = StatisticsService.MirrorSkewTolerance;
         var reported = (await boluses.GetExtendedStartedWithinAsync(
-                extended.Min(t => t.StartTimestamp) - skew, extended.Max(t => t.StartTimestamp) + skew, ct))
+                extended.Min(t => t.StartTimestamp) - skew, TimeBounds.Earlier(extended.Max(t => t.StartTimestamp) + skew, bolusesUntil), ct))
             .Where(b => dataSources is null || (b.DataSource is { } source && dataSources.Contains(source)))
             .ToList();
-        var near = extended.Where(t => reported.Any(b => MayBeOne(t, b))).ToList();
-        if (near.Count == 0)
-            return all;
 
         var scheduled = new ScheduledBasal([], []);
-        var unmeasured = near.Where(t => t.ScheduledRate is null).Select(t => t.StartMills).ToList();
+        var unmeasured = extended
+            .Where(t => t.ScheduledRate is null && reported.Any(b => MayBeOne(t, b)))
+            .Select(t => t.StartMills)
+            .ToList();
         if (unmeasured.Count > 0)
         {
             var (from, to) = (unmeasured.Min(), unmeasured.Max() + 1);
@@ -90,14 +94,15 @@ public static class ExtendedBolusCopies
             if (scheduled.Under(temp, temp.StartMills) is not { } rate)
                 continue;
 
-            var units = (temp.Rate!.Value - rate) * RanForMs(temp, starts[StatisticsService.TempBasalStreamKey(temp)]) / 3_600_000.0;
-            if (units <= 0)
+            var aboveSchedule = temp.Rate!.Value - rate;
+            var ranFor = RanForMs(temp, starts[StatisticsService.TempBasalStreamKey(temp)]);
+            if (aboveSchedule <= 0 || ranFor <= 0)
                 continue;
 
             // Each source reports a bolus once, so two like temp basals of one source need two boluses.
             var source = SourceOf(temp.DataSource).ToUpperInvariant();
             var copy = byStart.Find(b => MayBeOne(temp, b)
-                && PumpStep.Same(units, BolusDelivery.ExtendedUnits(b)!.Value)
+                && GaveTheSame(aboveSchedule, ranFor, b)
                 && !taken.Contains((b, source)));
             if (copy is null)
                 continue;
@@ -116,6 +121,22 @@ public static class ExtendedBolusCopies
         BolusDelivery.ExtendedUnits(bolus) is > 0
         && !string.Equals(SourceOf(temp.DataSource), SourceOf(bolus.DataSource), StringComparison.OrdinalIgnoreCase)
         && Math.Abs(temp.StartMills - bolus.Mills) <= StatisticsService.MirrorSkewTolerance.TotalMilliseconds;
+
+    /// <summary>
+    /// Whether a rate over <paramref name="ranFor"/> milliseconds gives the extended units of <paramref name="bolus"/>.
+    /// Two sources can time the end of one delivery up to a minute apart, and at a high rate that is more than a pump
+    /// step, so the rate over the length the bolus reports counts too.
+    /// </summary>
+    private static bool GaveTheSame(double rate, long ranFor, Bolus bolus)
+    {
+        var units = BolusDelivery.ExtendedUnits(bolus)!.Value;
+        return PumpStep.Same(rate * ranFor / 3_600_000.0, units)
+            || (bolus.Duration is > 0 and var minutes
+                && Math.Abs(minutes * 60_000 - ranFor) <= LengthTolerance.TotalMilliseconds
+                && PumpStep.Same(rate * minutes / 60, units));
+    }
+
+    private static readonly TimeSpan LengthTolerance = TimeSpan.FromMinutes(1);
 
     /// <summary>A record with no source is a direct upload, as AAPS sends its own, and those count as one source.</summary>
     private static string SourceOf(string? dataSource) => dataSource ?? DeduplicationInput.UnknownDataSource;

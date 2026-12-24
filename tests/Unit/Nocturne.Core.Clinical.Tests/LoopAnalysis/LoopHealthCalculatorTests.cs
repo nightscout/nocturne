@@ -233,6 +233,19 @@ public class LoopHealthCalculatorTests
         result.MaxBasal.AtCap.Percent.Should().Be(SlotSummary.Round(150.0 / 56));
     }
 
+    /// <summary>The cycle at the delivered rate was at its cap; the nearer one, a pump step lower, was not.</summary>
+    [Fact]
+    public void ATempRecordedAfterACycleAStepAway_IsJudgedByTheCycleAtItsRate()
+    {
+        var from = Day0;
+        var to = Day0 + Hour;
+        var result = Calculate(from, to,
+            [Cycle(from, rate: 2.45, limitReason: Capped), Cycle(from + 5 * Minute, rate: 2.40, limitReason: "COB: 0")],
+            [new(from + 4 * Minute, to, 2.45, BasalDeliveryOrigin.Algorithm)]);
+
+        result.MaxBasal!.AtCap.Percent.Should().Be(100);
+    }
+
     [Fact]
     public void ATempWhoseSetterIsMissing_IsNotJudgedByAnOlderCycleAtTheSameRate()
     {

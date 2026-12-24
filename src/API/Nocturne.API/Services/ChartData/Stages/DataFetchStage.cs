@@ -289,7 +289,7 @@ internal sealed class DataFetchStage(
         var deviceEventList = (await deviceEventTask).ToList();
         var basalInjectionList = (await basalInjectionTask).ToList();
         var tempBasalList = await ExtendedBolusCopies.CountOnceAsync(
-            await tempBasalTask, bolusRepository, basalSegments, stateSpanRepository, null, cancellationToken);
+            await tempBasalTask, bolusRepository, basalSegments, stateSpanRepository, null, window.ReadEnd.ToUtcDateTime(), cancellationToken);
         var apsSnapshotList = await apsSnapshotTask;
         var sleepSessionList = (await sleepSessionTask).ToList();
         var scopedReads = await scopedTask;

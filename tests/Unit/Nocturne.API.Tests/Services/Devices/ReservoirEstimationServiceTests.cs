@@ -86,6 +86,28 @@ public class ReservoirEstimationServiceTests
         estimate.Should().Be(new ReservoirEstimate(42m, IsLowerBound: false, IsEstimated: true, IsUpperBound: true, Floor: 34m));
     }
 
+    /// <summary>
+    /// 3 U over two hours on a 1.0 U/h schedule, with the pump's reading an hour in: 1.5 U of it and 1 U of the
+    /// schedule left the reservoir since, whether one source reports it or two.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task AnAnchorInsideAnExtendedBolus_CountsThePartGivenSince(bool asBolus, bool asTempBasal)
+    {
+        SetupSnapshots(new PumpSnapshot { Reservoir = 50, Timestamp = Now.AddHours(-1) });
+        SetupSegments(new BasalSegment(Mills(Now.AddDays(-3)), Mills(Now.AddDays(1)), 1.0, 1.0, "Default"));
+        PumpDeliveryStores.HoldBoluses(_boluses, asBolus
+            ? [new Bolus { Insulin = 3, BolusType = Core.Models.V4.BolusType.Square, Duration = 120, DataSource = "glooko-connector", Timestamp = Now.AddHours(-2) }]
+            : []);
+        PumpDeliveryStores.HoldTempBasals(_tempBasals, asTempBasal
+            ? [new TempBasal { StartTimestamp = Now.AddHours(-2), EndTimestamp = Now, Rate = 2.5, Origin = TempBasalOrigin.ExtendedBolus, Device = "openaps://AndroidAPS" }]
+            : []);
+
+        (await _sut.GetEstimateAsync(null))!.Units.Should().Be(47.5m);
+    }
+
     [Fact]
     public async Task CappedReadingsOnly_ReturnsLowerBound()
     {
@@ -567,7 +589,7 @@ public class ReservoirEstimationServiceTests
 
     private static long Mills(DateTime at) => new DateTimeOffset(at, TimeSpan.Zero).ToUnixTimeMilliseconds();
 
-    private static Bolus MakeBolus(double insulin) => new() { Insulin = insulin, Kind = BolusKind.Manual };
+    private static Bolus MakeBolus(double insulin) => new() { Insulin = insulin, Kind = BolusKind.Manual, Timestamp = Now.AddMinutes(-1) };
 
     private static TempBasal MakeTempBasal(double rate, DateTime start, DateTime end) => new()
     {

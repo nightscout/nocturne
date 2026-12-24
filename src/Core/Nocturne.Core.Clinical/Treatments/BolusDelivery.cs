@@ -87,6 +87,17 @@ public readonly record struct BolusDelivery(
     }
 
     /// <summary>
+    /// The units given after <paramref name="after"/> and up to <paramref name="until"/>: the part given at once when the
+    /// bolus started in that time, and the share of the extended part that ran in it.
+    /// </summary>
+    public double UnitsWithin(long after, long until)
+    {
+        var atStart = StartMills > after && StartMills <= until ? AtStart : 0;
+        var ran = Math.Min(EndMills, until) - Math.Max(StartMills, after);
+        return ran > 0 && ExtendedMs > 0 ? atStart + Extended * ran / ExtendedMs : atStart;
+    }
+
+    /// <summary>
     /// The units given up to <paramref name="until"/> and when: the part given at once, then the extended part in
     /// chunks of <see cref="IobCalculator.DELIVERY_CHUNK_MS"/>, the last one partial.
     /// </summary>

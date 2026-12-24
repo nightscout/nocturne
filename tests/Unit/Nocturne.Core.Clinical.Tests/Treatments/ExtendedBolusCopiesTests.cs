@@ -185,16 +185,55 @@ public class ExtendedBolusCopiesTests
         CountOnce([first, mirrored], Square(0.5)).Should().OnlyContain(t => t.Origin == TempBasalOrigin.Scheduled);
     }
 
+    [Theory]
+    [InlineData(40, 1.5, true)]
+    [InlineData(-40, 1.5, true)]
+    [InlineData(61, 1.5, false)]
+    [InlineData(-40, 1.6, false)]
+    [InlineData(0, 1.6, false)]
+    public void TwoSourcesMayTimeTheEndOfOneDeliveryAMinuteApart(double longerBySeconds, double units, bool copy)
+    {
+        var temp = Temp(1.5, minutes: 15);
+        temp.EndTimestamp = temp.EndTimestamp!.Value.AddSeconds(longerBySeconds);
+
+        IsCopy(temp, Square(units, minutes: 15)).Should().Be(copy);
+    }
+
+    [Theory]
+    [InlineData(-10, 0, 2)]
+    [InlineData(-10, 60, 3.5)]
+    [InlineData(0, 60, 1.5)]
+    [InlineData(5, 120, 2.875)]
+    [InlineData(-10, 500, 5)]
+    [InlineData(120, 500, 0)]
+    public void ADualBolusGivesItsPartsWhenTheyRan(int afterMinutes, int untilMinutes, double units)
+    {
+        BolusDelivery.Of(Dual(5, atOnce: 2))
+            .UnitsWithin(StartMills + afterMinutes * 60_000L, StartMills + untilMinutes * 60_000L)
+            .Should().BeApproximately(units, 1e-9);
+    }
+
     private readonly Mock<IBolusRepository> _boluses = new();
     private readonly Mock<IBasalSegmentService> _segments = MockBasalSegments.Flat(Schedule);
 
-    private Task<List<TempBasal>> ReadAsync(TempBasal temp, IReadOnlyCollection<string>? sources = null) =>
+    private Task<List<TempBasal>> ReadAsync(TempBasal temp, IReadOnlyCollection<string>? sources = null, DateTime? until = null) =>
         ExtendedBolusCopies.CountOnceAsync(
-            [temp], _boluses.Object, _segments.Object, MockStateSpans.Empty().Object, sources, CancellationToken.None);
+            [temp], _boluses.Object, _segments.Object, MockStateSpans.Empty().Object, sources, until ?? Start.AddDays(1), CancellationToken.None);
 
     private void Store(params Bolus[] boluses) =>
-        _boluses.Setup(r => r.GetExtendedStartedWithinAsync(Start.AddMinutes(-10), Start.AddMinutes(10), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(boluses);
+        _boluses.Setup(r => r.GetExtendedStartedWithinAsync(Start.AddMinutes(-10), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime _, DateTime to, CancellationToken _) => boluses.Where(b => b.Timestamp <= to));
+
+    [Theory]
+    [InlineData(8, false)]
+    [InlineData(9, true)]
+    public async Task ABolusDatedAfterTheReadTakesNothingYet(int readAtMinutes, bool copy)
+    {
+        Store(Square(3, startsAfterSeconds: 9 * 60));
+
+        ((await ReadAsync(Temp(3), until: Start.AddMinutes(readAtMinutes))).Single().Origin == TempBasalOrigin.Scheduled)
+            .Should().Be(copy);
+    }
 
     [Fact]
     public async Task AReadComparesWithTheBolusesAndTheScheduleAroundTheStart()

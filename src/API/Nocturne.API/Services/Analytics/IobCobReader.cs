@@ -65,7 +65,7 @@ public sealed class IobCobReader(
             await tempBasalRepository.GetAsync(
                 from: StatisticsService.TempBasalReadStart(insulinFrom), to: to, device: null, source: null,
                 limit: ChartDataService.TempBasalQueryLimit, offset: 0, descending: false, ct: ct),
-            bolusRepository, basalSegments, stateSpanRepository, null, ct);
+            bolusRepository, basalSegments, stateSpanRepository, null, to, ct);
 
     /// <inheritdoc />
     public Task<IobCobReading> ReadTotalAsync(long at, bool live, CancellationToken ct = default) =>

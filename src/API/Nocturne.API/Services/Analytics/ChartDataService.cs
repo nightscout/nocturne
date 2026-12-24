@@ -168,7 +168,7 @@ public class ChartDataService : IChartDataService
                 offset: 0,
                 descending: false,
                 ct: cancellationToken),
-            _bolusRepository, _basalSegments, _stateSpanRepository, null, cancellationToken);
+            _bolusRepository, _basalSegments, _stateSpanRepository, null, endTime.ToUtcDateTime(), cancellationToken);
         var suspensions = await StatisticsService.ReadPumpSuspensionsAsync(
             _stateSpanRepository, _tempBasalRepository, _bolusRepository, window.InsulinReadStart.ToUtcDateTime(), endTime.ToUtcDateTime(), cancellationToken);
         return SelectDisplayTempBasals(

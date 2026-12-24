@@ -1,6 +1,7 @@
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -183,11 +184,10 @@ internal sealed class ReservoirEstimationService(
     {
         // The anchor reading already reflects a bolus stamped at the same instant
         // (uploaders write device status after treatments), so the window opens
-        // just past it.
-        var bolusRecords = (await boluses.GetAsync(
-            from: from.AddMilliseconds(1), to: to, device: null, source: null,
-            limit: RecordFetchLimit, offset: 0, descending: false, ct: ct)).ToList();
-        if (bolusRecords.Count == RecordFetchLimit)
+        // just past it. An extended bolus that ran then left the reservoir only in part.
+        var bolusRecords = await boluses.ReadActingAsync(
+            from.AddMilliseconds(1), to, RecordFetchLimit, descending: false, ct);
+        if (bolusRecords.Count >= RecordFetchLimit)
         {
             logger.LogWarning(
                 "Bolus fetch returned exactly the fetch limit ({Limit}) for window {From:o}..{To:o}; " +
@@ -203,6 +203,6 @@ internal sealed class ReservoirEstimationService(
                 RecordFetchLimit, StatisticsService.TempBasalReadStart(from), to);
         }
 
-        return (bolusRecords.Sum(b => b.Insulin) + basal.BasalUnits, basal.UncountedTime);
+        return (bolusRecords.Sum(b => BolusDelivery.Of(b).UnitsWithin(from.ToMills(), to.ToMills())) + basal.BasalUnits, basal.UncountedTime);
     }
 }
