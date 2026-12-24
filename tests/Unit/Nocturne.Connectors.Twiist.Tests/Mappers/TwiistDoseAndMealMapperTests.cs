@@ -56,6 +56,26 @@ public class TwiistDoseAndMealMapperTests
     public void MapMeals_AMealWithoutCarbs_IsLeftOut() =>
         Meals(new TwiistMeal { StartDate = At, Grams = 0m }, new TwiistMeal { StartDate = At }).Should().BeEmpty();
 
+    /// <summary>A person changed the 30 g to 15 g. The meal of 15 g keeps its own row, and theirs stays the one of 30 g.</summary>
+    [Fact]
+    public void MapMeals_CarbsAPersonChanged_AreNotTakenForAnotherMeal()
+    {
+        List<TwiistMeal> meals =
+        [
+            new() { StartDate = At, AddedDate = At, Grams = 30m },
+            new() { StartDate = At, AddedDate = At.AddMinutes(1), Grams = 15m },
+        ];
+        var mapper = new TwiistMealMapper(NullLogger.Instance);
+        var ids = mapper.SharedStartIds(meals);
+
+        mapper.MapMeals(meals, new Dictionary<string, CarbIntake>
+            {
+                [ids[0]] = new() { Carbs = 15, EditedFields = [nameof(CarbIntake.Carbs)] },
+                [ids[1]] = new() { Carbs = 15 },
+            })
+            .Select(meal => (meal.LegacyId, meal.Carbs)).Should().BeEquivalentTo([(ids[0], 30.0), (ids[1], 15.0)]);
+    }
+
     private static List<Bolus> Boluses(params TwiistInsulinDose[] doses) =>
         [.. new TwiistInsulinMapper(NullLogger.Instance).MapBoluses([.. doses])];
 

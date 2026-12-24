@@ -57,7 +57,8 @@ public class TwiistMealMapper(ILogger logger)
 
     /// <summary>
     /// The meals of one start time, each under the id that holds its carbs in <paramref name="stored"/> or, for a meal not
-    /// stored, the next one left. The store never writes over a meal it holds, so one given the id of another is lost.
+    /// stored or changed since, the next one left. The store writes a meal over the one of its id, so one given the id of
+    /// another replaces it. Carbs a person changed say nothing of which meal of twiist they were.
     /// </summary>
     private IEnumerable<CarbIntake?> Named(
         DateTime start, List<TwiistMeal> meals, IReadOnlyDictionary<string, CarbIntake> stored)
@@ -65,7 +66,9 @@ public class TwiistMealMapper(ILogger logger)
         var free = IdsAt(start, meals.Count).ToList();
         var ids = new Dictionary<TwiistMeal, string>(ReferenceEqualityComparer.Instance);
         foreach (var meal in meals)
-            if (free.Find(id => stored.TryGetValue(id, out var row) && row.Carbs == (double)meal.Grams!.Value) is { } held)
+            if (free.Find(id => stored.TryGetValue(id, out var row)
+                    && row.EditedFields?.Contains(nameof(CarbIntake.Carbs)) != true
+                    && row.Carbs == (double)meal.Grams!.Value) is { } held)
             {
                 ids[meal] = held;
                 free.Remove(held);
@@ -92,6 +95,7 @@ public class TwiistMealMapper(ILogger logger)
             {
                 Timestamp = start,
                 LegacyId = legacyId,
+                SyncIdentifier = legacyId,
                 Device = DataSources.TwiistConnector,
                 Carbs = (double)meal.Grams!.Value,
                 AbsorptionTime = absorptionMinutes,
