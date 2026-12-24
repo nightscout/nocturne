@@ -455,19 +455,80 @@ public class TwiistConnectorServiceTests
         basal.Rate.Should().BeApproximately(1.37, 0.0001);
     }
 
-    /// <summary>The blob here holds three bytes, which is no whole record.</summary>
+    /// <summary>Not base64, base64 that is no deflate, three bytes, and one record cut off after its first field.</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task SyncDataAsync_ABlobThatHoldsNoWholeRecord_DoesNotCostTheInsulinHistoryAndMeals(bool glucose)
+    [InlineData(true, "%%%")]
+    [InlineData(true, "////")]
+    [InlineData(true, "Y2RiBgA=")]
+    [InlineData(true, "2+G3Q+mJ/w==")]
+    [InlineData(false, "%%%")]
+    [InlineData(false, "////")]
+    [InlineData(false, "Y2RiBgA=")]
+    [InlineData(false, "2+G3Q+mJ/w==")]
+    public async Task SyncDataAsync_ABlobThatCannotBeRead_IsAFailedRead_AndCostsNoOtherPart(
+        bool glucose, string blob)
     {
-        const string cut = "Y2RiBgA=";
-        var (_, stored) = await SyncPackageAsync(FakeHttpHandler.Json(
-            glucose ? PackageJson(glucoseBlob: cut) : PackageJson(deliveryBlob: cut)));
+        var (result, stored) = await SyncPackageAsync(FakeHttpHandler.Json(
+            glucose ? PackageJson(glucoseBlob: blob) : PackageJson(deliveryBlob: blob)));
 
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.AnswerUnreadable);
+        result.Errors.Should().ContainSingle().Which.Should().Contain(glucose ? "Glucose" : "TempBasals");
+        result.ItemsSynced.ContainsKey(SyncDataType.Glucose).Should().Be(!glucose);
+        stored.OfType<SensorGlucose>().Should().HaveCount(glucose ? 0 : 3);
         stored.OfType<Bolus>().Should().ContainSingle();
         stored.OfType<CarbIntake>().Should().ContainSingle();
-        stored.OfType<TempBasal>().Should().ContainSingle(t => t.Origin == TempBasalOrigin.Suspended);
+        stored.OfType<TempBasal>().Select(t => t.Origin).Should().BeEquivalentTo(
+            glucose ? [TempBasalOrigin.Algorithm, TempBasalOrigin.Suspended] : new[] { TempBasalOrigin.Suspended });
+    }
+
+    [Theory]
+    [InlineData("insulinHistory")]
+    [InlineData("mealHistory")]
+    public async Task SyncDataAsync_ANullRecord_IsPassedOver(string part)
+    {
+        var (result, stored) = await SyncPackageAsync(FakeHttpHandler.Json(
+            PackageJson().Replace($"\"{part}\": [", $"\"{part}\": [ null,")));
+
+        result.Success.Should().BeTrue(string.Join("; ", result.Errors));
+        stored.OfType<SensorGlucose>().Should().HaveCount(3);
+        stored.OfType<Bolus>().Should().ContainSingle();
+        stored.OfType<CarbIntake>().Should().ContainSingle();
+        stored.OfType<TempBasal>().Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_ANullAmongTheFollowedPeople_IsPassedOver()
+    {
+        var fixture = new ServiceFixture(responses: new()
+        {
+            [TwiistConstants.OverviewsPath] = Json(new List<TwiistOverview?> { null, new() { PwdId = PwdId } }),
+            ["/package"] = Json(new TwiistPackage { PwdId = PwdId, Status = new TwiistStatus() }),
+        });
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeTrue(string.Join("; ", result.Errors));
+    }
+
+    /// <summary>The suspension that a resume could end is stored, and the delivery after it may be what cannot be read.</summary>
+    [Theory]
+    [InlineData("Y2RiBgA=", false)]
+    [InlineData("", true)]
+    public async Task SyncDataAsync_WhenTheDeliveryCannotBeRead_AResumeEndsNoStoredSuspension(string blob, bool ends)
+    {
+        var store = new StoringConnectorPublisher();
+        var json = PackageJson(deliveryBlob: blob).Replace("\"doseType\": \"Resume\", \"startDate\": \"2026-06-16T23:05:00Z\"",
+            "\"doseType\": \"Resume\", \"startDate\": \"2026-06-16T22:41:00Z\"");
+        var fixture = new ServiceFixture(
+            responses: new(), patientId: PwdId, publisher: store, packageAnswers: [FakeHttpHandler.Json(json)]);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.TempBasals] }, fixture.Config, CancellationToken.None);
+
+        store.Resumes.Should().Equal(ends ? new DateTime(2026, 6, 16, 22, 41, 0, DateTimeKind.Utc) : null);
+        store.Stored.Values.OfType<TempBasal>().Should().ContainSingle(t => t.Origin == TempBasalOrigin.Suspended);
     }
 
     [Fact]

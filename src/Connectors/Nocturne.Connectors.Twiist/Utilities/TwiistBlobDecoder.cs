@@ -10,17 +10,32 @@ namespace Nocturne.Connectors.Twiist.Utilities;
 public static class TwiistBlobDecoder
 {
     /// <summary>
-    /// Decodes a base64+deflate blob into raw bytes.
+    /// Decodes a base64+deflate blob into the bytes of whole records of <paramref name="recordSize"/>.
     /// </summary>
-    public static byte[] DecodeRaw(string base64Data)
+    /// <exception cref="InvalidDataException">
+    /// The blob cannot be decoded, or its length does not fit its records: it is cut off, or its records have another
+    /// size, and then none of it can be read.
+    /// </exception>
+    private static byte[] DecodeRecords(string base64Data, int recordSize)
     {
-        var compressed = Convert.FromBase64String(base64Data);
+        byte[] compressed;
+        try
+        {
+            compressed = Convert.FromBase64String(base64Data);
+        }
+        catch (FormatException ex)
+        {
+            throw new InvalidDataException("The blob is not base64.", ex);
+        }
 
         // Raw deflate (no zlib header) — use DeflateStream
         using var input = new MemoryStream(compressed);
         using var deflate = new DeflateStream(input, CompressionMode.Decompress);
         using var output = new MemoryStream();
         deflate.CopyTo(output);
+        if (output.Length % recordSize != 0)
+            throw new InvalidDataException($"The blob holds {output.Length} bytes, which are no whole records of {recordSize}.");
+
         return output.ToArray();
     }
 
@@ -33,10 +48,7 @@ public static class TwiistBlobDecoder
         if (string.IsNullOrEmpty(base64Data))
             return [];
 
-        var data = DecodeRaw(base64Data);
-        if (data.Length % 8 != 0)
-            return [];
-
+        var data = DecodeRecords(base64Data, 8);
         var records = new List<GlucoseRecord>(data.Length / 8);
         for (var i = 0; i < data.Length; i += 8)
         {
@@ -62,10 +74,7 @@ public static class TwiistBlobDecoder
         if (string.IsNullOrEmpty(base64Data))
             return [];
 
-        var data = DecodeRaw(base64Data);
-        if (data.Length % 10 != 0)
-            return [];
-
+        var data = DecodeRecords(base64Data, 10);
         var records = new List<InsulinDeliveryRecord>(data.Length / 10);
         for (var i = 0; i < data.Length; i += 10)
         {
