@@ -277,13 +277,7 @@ public class ComboBolusIntegrationTests(ApiIntegrationTestFixture fixture, ITest
     [InlineData("delete")]
     public async Task A_write_of_carbs_with_an_extended_part_leaves_a_bolus_added_since(string write)
     {
-        await UploadAsync("v1", With(WithCarbs, "_id", Id));
-        var carbs = (await V4Async("nutrition/carbs")).Single();
-        await SendAsync(HttpMethod.Post, "/api/v4/insulin/boluses", new
-        {
-            timestamp = Iso(At), insulin = 3, correlationId = carbs["correlationId"]!.GetValue<string>(),
-        });
-        var meal = (await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Subject;
+        var meal = await MealWithABolusAddedSinceAsync();
         (meal["insulin"]!.GetValue<double>(), meal["relative"]!.GetValue<double>()).Should().Be((3, 1));
 
         Task written = write switch
@@ -311,6 +305,111 @@ public class ComboBolusIntegrationTests(ApiIntegrationTestFixture fixture, ITest
         extended.Should().ContainSingle().Subject["extendedBolusRate"]!.GetValue<double>().Should().Be(1);
         (left["carbs"]!.GetValue<double>(), left["relative"]!.GetValue<double>(), left["duration"]!.GetValue<double>())
             .Should().Be((write == "v3 patch of the notes" ? 40 : 50, 1, 120));
+    }
+
+    /// <summary>The meal is served under the id of the bolus, and its extended part is stored under the app's.</summary>
+    [Theory]
+    [InlineData("v1 put")]
+    [InlineData("v3 put")]
+    [InlineData("v3 patch")]
+    [InlineData("v1 post")]
+    public async Task An_edit_by_the_id_of_a_bolus_added_since_keeps_one_extended_part(string write)
+    {
+        var meal = await MealWithABolusAddedSinceAsync();
+        var id = meal["_id"]!.GetValue<string>();
+        var later = With(meal.ToJsonString(), "created_at", Iso(At.AddHours(1)));
+        later.Remove("mills");
+        later.Remove("date");
+        later["duration"] = 60;
+
+        Task written = write switch
+        {
+            "v1 put" => SendAsync(HttpMethod.Put, "/api/v1/treatments", later),
+            "v3 put" => SendAsync(HttpMethod.Put, $"/api/v3/treatments/{id}", With(meal.ToJsonString(), "duration", 60)),
+            "v3 patch" => SendAsync(HttpMethod.Patch, $"/api/v3/treatments/{id}", new { duration = 60 }),
+            _ => UploadAsync("v1", later),
+        };
+        await written;
+
+        var part = (await V4Async("insulin/temp-basals")).Should().ContainSingle("the insulin is given once").Subject;
+        (part["endMills"]!.GetValue<long>() - part["startMills"]!.GetValue<long>()).Should().Be(60 * 60_000);
+        var served = (await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Subject;
+        (served["insulin"]!.GetValue<double>(), served["carbs"]!.GetValue<double>(), served["relative"]!.GetValue<double>())
+            .Should().Be((3, 40, 1));
+
+        await UploadAsync("v1", With(WithCarbs, "_id", Id));
+        (await V4Async("insulin/temp-basals")).Should().ContainSingle("the app sends its own again");
+    }
+
+    [Theory]
+    [InlineData("without it")]
+    [InlineData("invalid")]
+    [InlineData("delete")]
+    public async Task An_extended_part_taken_away_by_the_id_of_a_bolus_added_since_is_gone(string write)
+    {
+        var meal = await MealWithABolusAddedSinceAsync();
+        var id = meal["_id"]!.GetValue<string>();
+        foreach (var field in new[] { "relative", "duration", "splitNow", "splitExt", "enteredinsulin" })
+        {
+            if (write == "without it")
+                meal.Remove(field);
+        }
+
+        Task written = write switch
+        {
+            "without it" => SendAsync(HttpMethod.Put, "/api/v1/treatments", meal),
+            "invalid" => SendAsync(HttpMethod.Put, "/api/v1/treatments", With(meal.ToJsonString(), "isValid", false)),
+            _ => SendAsync(HttpMethod.Delete, $"/api/v1/treatments/{id}"),
+        };
+        await written;
+
+        (await V4Async("insulin/temp-basals")).Should().BeEmpty();
+        (await V4Async("insulin/boluses")).Should().HaveCount(write == "without it" ? 1 : 0);
+    }
+
+    /// <summary>The bolus of a sent meal moved to a group of its own in v4, so its carbs and extended part are served apart from it.</summary>
+    [Theory]
+    [InlineData("patch")]
+    [InlineData("delete")]
+    public async Task Carbs_served_apart_from_their_bolus_take_their_extended_part_along(string write)
+    {
+        await UploadAsync("v1", With(Whole, "_id", Id));
+        var bolus = (await V4Async("insulin/boluses")).Single();
+        await SendAsync(HttpMethod.Put, $"/api/v4/insulin/boluses/{bolus["id"]}", new
+        {
+            timestamp = Iso(At), insulin = 1, correlationId = Guid.CreateVersion7(),
+        });
+        var apart = (await ReadAsync("/api/v1/treatments")).Single(t => t["carbs"] is not null);
+        apart["relative"]!.GetValue<double>().Should().Be(0.5);
+        var id = apart["_id"]!.GetValue<string>();
+
+        await (write == "patch"
+            ? SendAsync(HttpMethod.Patch, $"/api/v3/treatments/{id}", new { duration = 60 })
+            : SendAsync(HttpMethod.Delete, $"/api/v1/treatments/{id}"));
+
+        (await V4Async("insulin/boluses")).Should().ContainSingle();
+        var parts = await V4Async("insulin/temp-basals");
+        if (write == "delete")
+        {
+            parts.Should().BeEmpty();
+            return;
+        }
+
+        var part = parts.Should().ContainSingle().Subject;
+        (part["endMills"]!.GetValue<long>() - part["startMills"]!.GetValue<long>()).Should().Be(60 * 60_000);
+        (await V4Async("nutrition/carbs")).Should().ContainSingle();
+    }
+
+    /// <summary>An app's 40 g with 2 U over two hours, and a bolus of 3 U a person gave with them later, as v1 serves the meal.</summary>
+    private async Task<JsonObject> MealWithABolusAddedSinceAsync()
+    {
+        await UploadAsync("v1", With(WithCarbs, "_id", Id));
+        var carbs = (await V4Async("nutrition/carbs")).Single();
+        await SendAsync(HttpMethod.Post, "/api/v4/insulin/boluses", new
+        {
+            timestamp = Iso(At), insulin = 3, correlationId = carbs["correlationId"]!.GetValue<string>(),
+        });
+        return (await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Subject;
     }
 
     [Fact]

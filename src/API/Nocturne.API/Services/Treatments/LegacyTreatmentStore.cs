@@ -533,6 +533,10 @@ internal sealed class LegacyTreatmentStore(
             ? together.Where(r => r.Record.Id != stored.Record.Id && r.Record.LegacyId == key)
             : [];
 
+    /// <summary>The extended part among <see cref="SentWith"/>, whose insulin goes where <paramref name="stored"/> goes.</summary>
+    private static IEnumerable<StoredRecord> ExtendedWith(StoredRecord stored, IReadOnlyList<StoredRecord> together) =>
+        SentWith(stored, together).Where(r => r.Record is TempBasal { ExtendedBolusRate: not null });
+
     /// <summary>
     /// The carbs the id of <paramref name="stored"/> names by their record while they hold the legacy id of a bolus it
     /// does not name, with that bolus, or none (<see cref="MealCarbsApartScope"/>). They were sent with it as one
@@ -594,7 +598,7 @@ internal sealed class LegacyTreatmentStore(
         {
             IV4Record[] document = stored.Record is Bolus
                 ? [stored.Record, apart, .. SentWith(stored, together).Select(r => r.Record).Where(LegacyTreatmentTables.IsPartOfDose)]
-                : [apart];
+                : [apart, .. ExtendedWith(stored, together).Select(r => r.Record)];
             return (await _projection.GetProjectedTogetherAsync(document, ct)).FirstOrDefault();
         }
 
@@ -627,8 +631,18 @@ internal sealed class LegacyTreatmentStore(
         var meal = await ProjectAsync(bolus, ct);
         if (meal is { Carbs: not null } || await _repositories.CarbIntakes.GetByIdAsync(row, ct) is not { } carbs)
             return new UpstreamDocument(meal ?? written);
-        var parts = PartsOf(bolus, await CorrelatedAsync([bolus.CorrelationId], ct));
+        var correlated = await CorrelatedAsync([bolus.CorrelationId, carbs.CorrelationId], ct);
+        List<IV4Record> parts = [.. PartsOf(bolus, correlated)];
+        var extended = carbs.CorrelationId is { } group && group != bolus.CorrelationId
+            ? correlated[group].OfType<TempBasal>().FirstOrDefault(t => t.LegacyId == key)
+            : null;
         carbs.CorrelationId = bolus.CorrelationId ??= Guid.CreateVersion7();
+        if (extended is not null)
+        {
+            extended.CorrelationId = bolus.CorrelationId;
+            parts.Add(extended);
+        }
+
         return new UpstreamDocument((await _projection.GetProjectedTogetherAsync([.. parts, carbs], ct)).FirstOrDefault() ?? meal ?? written);
     }
 
@@ -777,6 +791,9 @@ internal sealed class LegacyTreatmentStore(
                 .ToHashSet(StringComparer.Ordinal));
             using var apart = MealCarbsApartScope.Open(
                 keyed.Where(k => k.Apart is not null).DistinctBy(k => k.Key).ToDictionary(k => k.Key, k => k.Apart!, StringComparer.Ordinal));
+            using var extended = ExtendedPartScope.Open(
+                keyed.Where(k => k.ExtendedApart is not null).DistinctBy(k => k.Key)
+                    .ToDictionary(k => k.Key, k => k.ExtendedApart!, StringComparer.Ordinal));
             return await write(applied);
         }
         finally
@@ -1029,6 +1046,10 @@ internal sealed class LegacyTreatmentStore(
         /// The carbs the write reaches by row, which keep their legacy id (<see cref="ApartAsync"/>), or none.
         /// </summary>
         internal CarbIntake? Apart { get; init; }
+
+        /// <summary>The extended part among <see cref="Records"/> that another legacy id than <see cref="Key"/> names, or none.</summary>
+        internal TempBasal? ExtendedApart => Records.Select(r => r.Record).OfType<TempBasal>()
+            .FirstOrDefault(t => t is { ExtendedBolusRate: not null, LegacyId.Length: > 0 } && t.LegacyId != Key);
     }
 
     /// <summary>A record of a keyed table, resolved from the client-sent id <paramref name="Id"/>.</summary>
@@ -1104,6 +1125,12 @@ internal sealed class LegacyTreatmentStore(
                 if (Record is Bolus)
                     await DeleteOneAsync(served, new HashSet<string>(), findUpstreamCopies: false, ct);
                 await LegacyTreatmentTables.KeyedTableOf<CarbIntake>().Records.DeleteAsync(Store._repositories, apart, ct);
+                if (Record is CarbIntake)
+                {
+                    foreach (var extended in ExtendedWith(this, together))
+                        await extended.Table.Records.DeleteAsync(Store._repositories, extended.Record, ct);
+                }
+
                 return new TreatmentDeletion(served) { LeftId = bolus.ToString() };
             }
 

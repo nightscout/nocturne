@@ -2405,7 +2405,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         stored = stored with { MealCarbs = mealCarbs.ToDictionary(m => m.Key, m => m.Value.Record, StringComparer.Ordinal) };
         using var restated = OpenRestatedScope(
-            [.. treatments.Select(t => t.Id), .. mealCarbs.Values.Select(c => c.Record.LegacyId)]);
+            [
+                .. treatments.Select(t => t.Id), .. mealCarbs.Values.Select(c => c.Record.LegacyId),
+                .. treatments.Select(t => ExtendedPartScope.Of(t.Id)?.LegacyId),
+            ]);
 
         var models = new BatchModels();
         models.CarbsTakenBack.UnionWith(writing
@@ -2621,6 +2624,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                     ExceptionDispatchInfo.Capture(refusal).Throw();
             });
             await DropAcceptedAsync(WritesAfterFirstDrop);
+            await DeleteExtendedPartsAsync(
+                writing.Where(w => w.Edits && w.Classification.Extended is null && !w.Treatment.UnreadDoses.HasFlag(UnreadDoses.Rate)
+                    && !result.Rejected.ContainsKey(w.Index)).Select(w => w.Treatment.Id),
+                origin);
             var handedOver = await HandOverTakenRowsAsync(stored, models, result, ct);
             appliedInPart = RemovesNothing ? KeepsAbsent(models, stored, handedOver) : [];
             await WriteSitePlacementsAsync(deviceEvents, writing, result, TreatmentOf, ct);
@@ -2946,8 +2953,29 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         using (SystemAttributedBatchWrites(_auditContext))
         {
-            return await DeleteByLegacyIdsAsync(
+            var deleted = await DeleteByLegacyIdsAsync(
                 legacyIds, origin, ct, DuplicateDelete.PromoteSurvivor, [.. keyedApart], withSpans: true);
+            await DeleteExtendedPartsAsync(legacyIds, origin);
+            return deleted;
+        }
+    }
+
+    /// <summary>
+    /// Deletes the extended part each of <paramref name="ids"/> reaches under another legacy id
+    /// (<see cref="ExtendedPartScope"/>). The treatment is written by then, so a cancelled request still deletes them.
+    /// </summary>
+    private async Task DeleteExtendedPartsAsync(IEnumerable<string?> ids, WriteOrigin origin)
+    {
+        foreach (var part in ids.Select(ExtendedPartScope.Of).OfType<V4Models.TempBasal>().DistinctBy(p => p.Id))
+        {
+            try
+            {
+                await _repositories.TempBasals.DeleteAsync(part.Id, origin, CancellationToken.None);
+            }
+            catch (KeyNotFoundException)
+            {
+                // A concurrent delete took it.
+            }
         }
     }
 
@@ -4613,6 +4641,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 stored.Of<V4Models.TempBasal>(), (m, d) => m.DeviceId = d));
             if (c.Extended is null)
                 SettleAgainstStored(tempBasal, treatment, storedTempBasal);
+            else if (ExtendedPartScope.Of(id) is { } part)
+            {
+                tempBasal.LegacyId = part.LegacyId;
+                tempBasal.PatientDeviceId ??= part.PatientDeviceId;
+                if (edit)
+                    SetKey(tempBasal, (part.DataSource, part.SyncIdentifier));
+                else if (!string.IsNullOrEmpty(part.SyncIdentifier))
+                    tempBasal.SyncIdentifier = part.SyncIdentifier;
+            }
         }
 
         // It holds insulin and carbs, so only a record of the treatments category keeps it, one per treatment.
