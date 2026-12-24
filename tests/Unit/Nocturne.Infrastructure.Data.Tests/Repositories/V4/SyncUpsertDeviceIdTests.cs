@@ -60,6 +60,7 @@ public class SyncUpsertDeviceIdTests : IDisposable
         Task BulkCreateAsync(params Guid?[] devices);
         Task UpsertByLegacyIdAsync(Guid? device);
         Task CreateOnceAsync(Guid? device, bool repeat);
+        Task ImportAsync(params (string LegacyId, Guid? Device)[] documents);
         Guid? Stored();
     }
 
@@ -78,6 +79,17 @@ public class SyncUpsertDeviceIdTests : IDisposable
             var model = record(device);
             model.LegacyId = "legacy-1";
             return repository.BulkUpsertAsync([model], WriteOrigin.Live);
+        }
+
+        public async Task ImportAsync(params (string LegacyId, Guid? Device)[] documents)
+        {
+            using var import = NightscoutImport.Begin();
+            await repository.BulkCreateAsync(documents.Select(document =>
+            {
+                var model = record(document.Device);
+                model.LegacyId = document.LegacyId;
+                return model;
+            }), WriteOrigin.Backfill);
         }
 
         public Task CreateOnceAsync(Guid? device, bool repeat)
@@ -197,6 +209,21 @@ public class SyncUpsertDeviceIdTests : IDisposable
         await writer.BulkCreateAsync(OtherPump, Pump, null);
 
         writer.Stored().Should().Be(Pump);
+    }
+
+    /// <summary>Of two documents of a Nightscout with one key the newest is kept, also when it is read first.</summary>
+    [Fact]
+    public async Task TheNewestDocumentOfAKey_KeepsItsOwnDevice_AndElseTakesTheOneOfTheOther()
+    {
+        const string newer = "6a0000020000000000000000", older = "6a0000010000000000000000";
+        var writer = Writers[nameof(Bolus)](this);
+
+        await writer.ImportAsync((newer, Pump), (older, OtherPump));
+        writer.Stored().Should().Be(Pump);
+
+        _context.Boluses.ExecuteDelete();
+        await writer.ImportAsync((newer, null), (older, OtherPump));
+        writer.Stored().Should().Be(OtherPump);
     }
 
     [Theory]

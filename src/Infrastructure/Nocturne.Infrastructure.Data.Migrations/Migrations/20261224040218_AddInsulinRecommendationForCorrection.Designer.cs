@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261223214100_AddInsulinRecommendationForCorrection")]
+    [Migration("20261224040218_AddInsulinRecommendationForCorrection")]
     partial class AddInsulinRecommendationForCorrection
     {
         /// <inheritdoc />
@@ -2806,6 +2806,48 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.ToTable("foods");
                 });
 
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.GlucoseProcessingSettingsEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("PreferredProcessing")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("preferred_processing");
+
+                    b.Property<string>("SourceDefaults")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("source_defaults");
+
+                    b.Property<DateTime>("SysCreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sys_created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<DateTime>("SysUpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sys_updated_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_glucose_processing_settings_tenant_id");
+
+                    b.ToTable("glucose_processing_settings");
+                });
+
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.GoalEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3765,6 +3807,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<DateTime?>("StarterAccessEndsAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("starter_access_ends_at");
+
+                    b.Property<bool>("StarterReadAsMember")
+                        .HasColumnType("boolean")
+                        .HasColumnName("starter_read_as_member");
 
                     b.Property<string>("State")
                         .IsRequired()
@@ -10281,6 +10327,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
 
+                    b.Property<bool>("Moved")
+                        .HasColumnType("boolean")
+                        .HasColumnName("moved");
+
                     b.Property<double?>("Scale")
                         .HasColumnType("double precision")
                         .HasColumnName("scale");
@@ -11024,6 +11074,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<double>("Mgdl")
                         .HasColumnType("double precision")
                         .HasColumnName("mgdl");
+
+                    b.Property<bool>("Moved")
+                        .HasColumnType("boolean")
+                        .HasColumnName("moved");
 
                     b.Property<Guid?>("PatientDeviceId")
                         .HasColumnType("uuid")
@@ -12334,6 +12388,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<double>("Mgdl")
                         .HasColumnType("double precision")
                         .HasColumnName("mgdl");
+
+                    b.Property<bool>("Moved")
+                        .HasColumnType("boolean")
+                        .HasColumnName("moved");
 
                     b.Property<int?>("Noise")
                         .HasColumnType("integer")
@@ -14138,6 +14196,15 @@ namespace Nocturne.Infrastructure.Data.Migrations
                 });
 
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.FoodEntity", b =>
+                {
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.TenantEntity", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.GlucoseProcessingSettingsEntity", b =>
                 {
                     b.HasOne("Nocturne.Infrastructure.Data.Entities.TenantEntity", null)
                         .WithMany()
