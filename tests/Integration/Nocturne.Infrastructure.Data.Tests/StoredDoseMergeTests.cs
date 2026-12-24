@@ -1,0 +1,169 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
+using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
+
+namespace Nocturne.Infrastructure.Data.Tests;
+
+/// <summary>
+/// Stored doses of two sources that an older rule left as two are merged once. Their links are pruned by then, or each
+/// leads a group of its own. Against PostgreSQL under the runtime role and Row Level Security.
+/// </summary>
+[Trait("Category", "Integration")]
+public class StoredDoseMergeTests(StoredDoseMergeTests.Database database) : IClassFixture<StoredDoseMergeTests.Database>
+{
+    public sealed class Database() : MigratedDatabase("stored_dose_merge");
+
+    private static readonly DateTime Day = new(2025, 3, 1, 8, 0, 0, DateTimeKind.Utc);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DosesAndRatesOneStepApartBecomeOne(bool linked)
+    {
+        var tenant = await SeedTenantAsync();
+        await SeedAsync(tenant, linked,
+            Bolus(tenant, "a", 0, 1.00), Bolus(tenant, "b", 10, 1.05),
+            Bolus(tenant, "a", 3600, 1.00), Bolus(tenant, "b", 3610, 1.10),
+            Bolus(tenant, "a", 7200, 2.00), Bolus(tenant, "a", 7210, 2.05),
+            Temp(tenant, "a", 0, 1.00), Temp(tenant, "b", 10, 1.05),
+            Temp(tenant, "a", 3600, 1.00), Temp(tenant, "b", 3610, 1.10));
+
+        (await RunAsync(tenant)).Should().Be(1);
+
+        await using var db = Context(tenant);
+        (await db.Boluses.AsNoTracking().Where(b => !b.IsDuplicate).OrderBy(b => b.Timestamp).Select(b => b.Insulin).ToListAsync())
+            .Should().Equal(1.00, 1.00, 1.10, 2.00, 2.05);
+        (await db.TempBasals.AsNoTracking().Where(t => !t.IsDuplicate).OrderBy(t => t.Timestamp).Select(t => t.Rate).ToListAsync())
+            .Should().Equal(1.00, 1.00, 1.10);
+
+        (await RunAsync(tenant)).Should().Be(1);
+        (await db.Boluses.AsNoTracking().CountAsync(b => !b.IsDuplicate)).Should().Be(5, "a second run changes nothing");
+    }
+
+    /// <summary>One slice per page, so each resumes from the cursor of the one before, across both types.</summary>
+    [Fact]
+    public async Task ALongHistoryIsWalkedInSlicesAndNoneIsLeftOut()
+    {
+        var tenant = await SeedTenantAsync();
+        const int pairs = LinkedRecordTypes.PageSize / 2 + 50;
+        await SeedAsync(tenant, linked: false,
+        [
+            .. Enumerable.Range(0, pairs).SelectMany(i => new object[]
+            {
+                Bolus(tenant, "a", 1 + i * 3600, 1.00), Bolus(tenant, "b", i * 3600 + 11, 1.05),
+            }),
+            Bolus(tenant, "a", 0, 7),
+            Temp(tenant, "a", 0, 1.00), Temp(tenant, "b", 10, 1.05),
+        ]);
+
+        (await RunAsync(tenant, TimeSpan.Zero)).Should().Be(4, "two pages of boluses, one of temp basals, and the end");
+
+        await using var db = Context(tenant);
+        (await db.Boluses.AsNoTracking().CountAsync(b => !b.IsDuplicate)).Should().Be(pairs + 1);
+        (await db.TempBasals.AsNoTracking().CountAsync(t => !t.IsDuplicate)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task AnotherTenantsDosesAreLeftAlone()
+    {
+        var (mine, theirs) = (await SeedTenantAsync(), await SeedTenantAsync());
+        await SeedAsync(theirs, linked: false, Bolus(theirs, "a", 0, 1.00), Bolus(theirs, "b", 10, 1.05));
+
+        await RunAsync(mine);
+
+        await using var db = Context(theirs);
+        (await db.Boluses.AsNoTracking().CountAsync(b => !b.IsDuplicate)).Should().Be(2);
+    }
+
+    /// <summary>Runs every slice as the scheduler would, and returns how many it took.</summary>
+    private async Task<int> RunAsync(Guid tenant, TimeSpan? slice = null)
+    {
+        JobCursor? cursor = null;
+        for (var slices = 1; ; slices++)
+        {
+            await using var db = Context(tenant);
+            var contexts = db.AsFactory();
+            var reconciler = new DuplicateReconciler(
+                contexts, DeduplicationModules.Linker(contexts), NullLogger<DuplicateReconciler>.Instance)
+            {
+                MergeSliceLength = slice ?? TimeSpan.FromMinutes(5),
+            };
+            cursor = await reconciler.MergeStoredDosesAsync(cursor);
+            if (cursor is null)
+                return slices;
+        }
+    }
+
+    private static BolusEntity Bolus(Guid tenant, string source, int seconds, double insulin) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        TenantId = tenant,
+        Timestamp = Day.AddSeconds(seconds),
+        LegacyId = Guid.NewGuid().ToString("N"),
+        DataSource = source,
+        Insulin = insulin,
+    };
+
+    private static TempBasalEntity Temp(Guid tenant, string source, int seconds, double rate) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        TenantId = tenant,
+        Timestamp = Day.AddSeconds(seconds),
+        EndTimestamp = Day.AddSeconds(seconds).AddMinutes(30),
+        LegacyId = Guid.NewGuid().ToString("N"),
+        DataSource = source,
+        Rate = rate,
+        Origin = "Manual",
+    };
+
+    private async Task SeedAsync(Guid tenant, bool linked, params object[] rows)
+    {
+        await using var db = Context(tenant);
+        db.AddRange(rows);
+        if (linked)
+        {
+            db.LinkedRecords.AddRange(rows.Select(row => row switch
+            {
+                BolusEntity b => Link(tenant, RecordType.Bolus, b.Id, b.Timestamp, b.DataSource!),
+                TempBasalEntity t => Link(tenant, RecordType.TempBasal, t.Id, t.Timestamp, t.DataSource!),
+                _ => throw new ArgumentOutOfRangeException(nameof(rows)),
+            }));
+        }
+
+        await db.SaveChangesAsync();
+        var stored = DateTime.UtcNow.AddDays(-30);
+        await db.Boluses.ExecuteUpdateAsync(s => s.SetProperty(b => b.SysCreatedAt, stored));
+        await db.TempBasals.ExecuteUpdateAsync(s => s.SetProperty(t => t.SysCreatedAt, stored));
+    }
+
+    private static LinkedRecordEntity Link(Guid tenant, RecordType type, Guid record, DateTime at, string source) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        TenantId = tenant,
+        CanonicalId = Guid.CreateVersion7(),
+        RecordType = RecordTypeKeys.Key(type),
+        RecordId = record,
+        SourceTimestamp = new DateTimeOffset(at).ToUnixTimeMilliseconds(),
+        DataSource = source,
+        IsPrimary = true,
+    };
+
+    private NocturneDbContext Context(Guid tenant) =>
+        TestContexts.Context(database.AppConnectionString, tenant, npgsql: TestContexts.Retrying);
+
+    private async Task<Guid> SeedTenantAsync()
+    {
+        var tenant = Guid.NewGuid();
+        await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
+        await conn.OpenAsync();
+        await conn.SeedTenantAsync(tenant, $"dose-merge-{tenant:N}", "stored-dose-merge-test");
+        return tenant;
+    }
+}

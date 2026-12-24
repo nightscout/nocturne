@@ -1394,6 +1394,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<DuplicateFlagAuditJob>();
         services.AddScheduledJob<DeduplicationRunJob>();
         services.AddScheduledJob<RelayPrimaryRepickJob>();
+        services.AddScheduledJob<StoredDoseMergeJob>();
         services.AddScheduledJob<GlucoseStreamRecomputeJob>();
         // Stryker disable once Statement : only ScheduledJobRegistrationTests resolves the registrations, an integration test Stryker.NET does not run
         services.AddScheduledJob<GlucoseStreamRequestedRecomputeJob>();

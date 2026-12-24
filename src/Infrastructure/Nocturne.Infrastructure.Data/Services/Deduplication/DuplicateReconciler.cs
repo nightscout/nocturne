@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Events;
@@ -209,6 +210,65 @@ public sealed class DuplicateReconciler(
         {
             await TrackerRepicks.TellAsync(contexts, reactor, outranked, logger, CancellationToken.None);
         }
+    }
+
+    private static readonly RecordType[] StoredDoseTypes = [RecordType.Bolus, RecordType.TempBasal];
+
+    /// <summary>How long one slice of <see cref="MergeStoredDosesAsync"/> lasts before it hands back to the scheduler.</summary>
+    internal TimeSpan MergeSliceLength { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The records and not the links are walked, since a dose that never gained a copy has no link once
+    /// <see cref="PruneSingletonLinksAsync"/> has passed it. <see cref="JobCursor.Page"/> is the type in
+    /// <see cref="StoredDoseTypes"/> and <see cref="JobCursor.At"/> the event time walked through.
+    /// </remarks>
+    public async Task<JobCursor?> MergeStoredDosesAsync(JobCursor? from, CancellationToken cancellationToken = default)
+    {
+        await using var db = await contexts.CreateAsync(cancellationToken);
+        var slice = Stopwatch.StartNew();
+        var after = from?.At?.UtcDateTime;
+        for (var index = from?.Page ?? 0; index < StoredDoseTypes.Length; index++, after = null)
+        {
+            var recordType = StoredDoseTypes[index];
+            var phase = TypePhases.Single(p => p.RecordType == recordType);
+            await foreach (var page in phase.Pages(db, after, cancellationToken))
+            {
+                var merged = await db.ExecuteInTransactionAsync(async token =>
+                {
+                    await LockTenantMergesAsync(db, token);
+                    return await MergeStoredBetweenAsync(
+                        db, recordType, page.Inputs.Min(i => i.Mills), page.Inputs.Max(i => i.Mills), token);
+                }, ct: cancellationToken);
+                if (merged > 0)
+                {
+                    logger.LogInformation(
+                        "Merged {Merged} stored {RecordType} groups through {Through:o}", merged, recordType, page.End);
+                    await RepickAnnouncement.PublishAsync(changes, [recordType]);
+                }
+
+                if (slice.Elapsed >= MergeSliceLength)
+                    return new JobCursor(At: new DateTimeOffset(DateTime.SpecifyKind(page.End, DateTimeKind.Utc)), Page: index);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Merges each group with a primary from <paramref name="fromMills"/> to <paramref name="toMills"/>, stored or not,
+    /// with its neighbours, as a candidate-bounded pass over them does.
+    /// </summary>
+    private async Task<int> MergeStoredBetweenAsync(
+        NocturneDbContext db, RecordType recordType, long fromMills, long toMills, CancellationToken ct)
+    {
+        var (minTs, maxTs) = (fromMills - 2 * WideMatchingWindowMillis, toMills + 2 * WideMatchingWindowMillis);
+        var loaded = await LoadNeighbourPrimariesAsync(db, recordType, minTs, maxTs, ct);
+        var candidates = loaded.Primaries
+            .Where(p => p.SourceTimestamp >= fromMills && p.SourceTimestamp <= toMills)
+            .Select(p => p.CanonicalId)
+            .ToHashSet();
+        return await MergePrimariesAsync(db, recordType, loaded.Primaries, loaded.Unlinked, candidates, minTs, maxTs, [], ct);
     }
 
     /// <inheritdoc />

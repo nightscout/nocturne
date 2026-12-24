@@ -67,6 +67,14 @@ public interface IDuplicateReconciler
     /// </summary>
     /// <returns>Where the next slice resumes, and the model types of the groups it moved.</returns>
     Task<RelayPrimaryRepickSlice> RepickRelayPrimariesAsync(JobCursor? from, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Merges the current tenant's stored boluses and temp basals that the matching rules now join, for groups left
+    /// apart under an older rule. Walks them in time order in small steps, each a transaction of its own, and announces
+    /// the types it merged. Merging again changes nothing. The caller's reads must not be history-clamped.
+    /// </summary>
+    /// <returns>Where the next slice resumes, or null when every dose has been walked.</returns>
+    Task<JobCursor?> MergeStoredDosesAsync(JobCursor? from, CancellationToken cancellationToken = default);
 }
 
 /// <summary>A run of <see cref="IDuplicateReconciler.LinkMissedAsync"/>.</summary>
