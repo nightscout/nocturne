@@ -148,6 +148,53 @@
    ]
   },
   {
+   "n": 5776,
+   "title": "A connector reason a newer build stored breaks an older build's reads of that connector (rollback, overlap)",
+   "why_first": "The fix for this column is in open PR #5801; only the other columns and the rule for the future are left.",
+   "today": "The reason of a failed sync is stored as a word, and the database layer throws when it reads a word the running build does not know (src/Infrastructure/Nocturne.Infrastructure.Data/EntityConfigurations/ConnectorConfigurations.cs:16). Example: a new build stores SignInAccountLocked for a Dexcom connector, the owner goes back one build, and every read of that connector's settings fails. PR #5801 makes this one column read an unknown word as Failed. The PR names nine more kinds of words that can grow, in about ten columns, and leaves them unchanged. The reason column is not in v0.4.1, so a return to that release is not affected.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#5776, other columns with the same weakness: PR #5801 fixes the reason of a failed connector sync. Other columns also store a word and fail on one they do not know. Example: alert rules made in setup store Low or High. If a later build adds a fifth kind and the owner goes back, the older build fails when it reads the site's rules together, so none of its alarms may sound (read in code). That column, and the reason a linked server was paused, may be empty, so an unknown word can safely read as \"none\". What should happen beyond #5801?",
+     "header": "More columns",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Those two, new PR (Recommended)",
+       "description": "#5801 merges as it is. A second small pull request makes the two columns that may be empty read an unknown word as none. Alarms survive a return to an older build. The rest waits until it grows."
+      },
+      {
+       "label": "All that can grow",
+       "description": "Each of about ten more gets its own answer. It is more than a default: the setup list fails if two rows read as the same item, and a sign-in code must never read as another kind."
+      },
+      {
+       "label": "Only this column",
+       "description": "The issue closes with #5801. The others are strict until one breaks. No failure in them has been reported in the issue. Going back a build stays a risk there."
+      }
+     ]
+    },
+    {
+     "question": "#5776, the next new word: the reason list grew at least twice this month, and nothing warned that an older build would fail on the new words. The same can happen when somebody adds a value to any other column that is stored as a word. The upgrade test that runs an old and a new build side by side only sees it if a new word is really stored during the test. How do we make sure that the next person thinks of it?",
+     "header": "Future words",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "A test that asks (Recommended)",
+       "description": "A test keeps the list of such columns and their words. A new word in a strict column fails it, with a text that says how to make the column safe first. Costs a line in the list for each new word."
+      },
+      {
+       "label": "A written rule",
+       "description": "A comment at the shared converter says when to use it, and the project rules point to it. No extra test to keep. It works only if the person reads it."
+      },
+      {
+       "label": "Nothing extra",
+       "description": "We trust review. An owner who goes back after a new word was stored may find that a page or a connector fails until they update again."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 7087,
    "title": "A repeat after a lost answer: history-limited members, repeats that overtake each other, tracker presets",
    "why_first": "Pull request #7102 is on main now, so all three remaining cases can be built.",
@@ -467,6 +514,76 @@
    ]
   },
   {
+   "n": 5635,
+   "title": "Remove the upper-case legacy id lookup arm after the lower-case backfill has run everywhere",
+   "why_first": "Decides what must be true before a cleanup that could otherwise duplicate treatments on instances that skipped a release.",
+   "today": "Ids in the UUID form are stored in lower case since v0.4.1, and two background jobs per site rewrite older rows (src/API/Nocturne.API/Services/BackgroundServices/LegacyIdCaseBackfillJob.cs). Until they are done, each lookup asks for both spellings (src/Core/Nocturne.Core.Models/LegacyIdCase.cs:59). Example: a phone sent a 45 g carb entry with id 7F3A...-9C21 in capitals last summer; the row may still hold capitals, and the lookup finds it only because it also asks for capitals. The second job, for profiles, merged on 2026-12-19 and is in no release yet. The oldest release an upgrade may start from is v0.3.0 (migration baseline).",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#5635, owners who skip releases: background jobs rewrite old ids from capitals to lower case, and until then each lookup asks for both. An owner may go from v0.3.0 straight to the build that asks for lower case only. A 45 g carb entry stored under a capital id is then not found, and when the phone sends it again it can be stored twice. The minimum version for upgrades proves that the database changes ran, but not that the jobs finished. How do we protect such an instance?",
+     "header": "Skipped jobs",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Finish it at startup (Recommended)",
+       "description": "The build checks the job record and rewrites what is left before it serves. No owner has to act. A large old database can start slowly once. The rewrite code stays until older upgrades are refused."
+      },
+      {
+       "label": "Wait for the minimum version",
+       "description": "We remove the extra lookup only when upgrades must start from a release that has both jobs. Nothing to build. It takes longer, and an instance that ran that release only briefly is still at risk."
+      },
+      {
+       "label": "Accept the risk",
+       "description": "Removed one release after both jobs ship. An instance that skipped them gets a late cleanup if the jobs stay, and can store some entries twice before that. We would learn of it from bug reports."
+      },
+      {
+       "label": "Always ask for both",
+       "description": "The cleanup is dropped and the issue closes. No risk for anybody. Each lookup goes on with a second spelling, and new code must remember it."
+      }
+     ]
+    },
+    {
+     "question": "#5635, carbs that were split off a meal: when a phone posts a meal with a pre-bolus time (say 4.5 units now, 45 g in 15 minutes), we store the carbs as their own entry. Its id is a hash of the meal's id. A hash made from a capital id differs from one made from lower case, and the jobs do not rewrite these. Without the extra lookup, a re-sent meal would add a second 45 g. How many such rows exist was not counted. What should happen to them?",
+     "header": "Split carbs",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Rewrite them too (Recommended)",
+       "description": "A job works out the old hash for each meal and gives its carbs the new id. After that no lookup of our own data needs the old form. Costs one more pass over the meals, with tests."
+      },
+      {
+       "label": "Count, then drop",
+       "description": "We count them on the hosted service. If there are none or few, the lookup goes. Cheap, but self-hosted instances are not counted, so a few people could see carbs twice after a re-send."
+      },
+      {
+       "label": "Keep this one lookup",
+       "description": "Only the lookup for split carbs still asks for both hashes. No risk and no work, but one exception stays in the code for good."
+      }
+     ]
+    },
+    {
+     "question": "#5635, copies in a connected Nightscout: when we write a meal with a pre-bolus time back to Nightscout, its 45 g of carbs go there as a separate entry, under a hash of the meal's id. Some went out under the old capital form. No job of ours rewrites data in someone else's Nightscout. The issue lists this lookup for removal as well. If it goes, an edit of an old meal could leave the old 45 g there and add a second one. What do you want for this lookup?",
+     "header": "Nightscout",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keep both forms (Recommended)",
+       "description": "Edits and deletes of old meals still find their copy in Nightscout. This matches the rule already in the code that Nightscout keeps the spelling it was sent. The issue gets one line less to do."
+      },
+      {
+       "label": "Remove it as listed",
+       "description": "The code has one form everywhere. An edit of an old meal can leave stale carbs in Nightscout that the person must delete by hand."
+      },
+      {
+       "label": "Remove after a year",
+       "description": "Old meals are rarely edited, so the risk shrinks with time. Someone has to remember it, so a dated issue replaces this item."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 6818,
    "title": "The Prelude links give a 404 to people outside the project",
    "why_first": "The watchface link must be right before the first Pebble store release, and servers already show the other two.",
@@ -768,6 +885,196 @@
       {
        "label": "Keep all rights reserved",
        "description": "The root file names this folder as an exception. Others then have no clear permission to share a built web app, unless they remove the library."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 4208,
+   "title": "Migration: the configured API secret and Mongo connection string are reported but never used",
+   "why_first": "One answer decides whether the server settings are finished or removed.",
+   "today": "An operator can name an old Nightscout in the server settings MIGRATION_MODE, MIGRATION_NS_URL, MIGRATION_NS_API_SECRET, MIGRATION_MONGO_CONNECTION_STRING and MIGRATION_MONGO_DATABASE_NAME (src/API/Nocturne.API/Services/Migration/ConfiguredMigrationSource.cs:17). The address is used when the form sends none (MigrationJobService.cs:534). The secret and the connection string are only reported as present (MigrationJobService.cs:527); a test or a start uses only what is typed. Example: the settings hold https://old-site.example and its secret; the page shows the address, the secret field is empty with the hint \"Leave blank if the site needs none\", and a site that needs a secret answers that one is missing. No compose bundle passes these settings on and no docs page names them.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#4208, the server's Nightscout secret is ignored: an operator puts the old site's address and API secret in the server settings. The import page shows the address, but the secret field is empty. Press Test, and a site that needs a secret says it is missing, though the server has it. The same holds for a MongoDB connection string. Only a platform admin, or somebody with full access to the only site on the server, is told of these settings. A stored secret would go only to the stored address, never to a typed one. What should an empty field do?",
+     "header": "Empty secret",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Use the server's secret (Recommended)",
+       "description": "The operator presses Test and Start without typing anything. Works for the secret and for MongoDB. Touches the API and the page, and needs tests that a typed address never gets the stored secret."
+      },
+      {
+       "label": "Ask for it always",
+       "description": "The server stops reporting that it has them. The operator types the secret once more on the page. Small change, and the two settings then serve no purpose, except to recognise a finished MongoDB import."
+      },
+      {
+       "label": "Remove all five settings",
+       "description": "The page and the setup wizard become the only way to import. Least code to keep. An operator who set them loses the shown address and the \"Migration Available\" notice."
+      }
+     ]
+    },
+    {
+     "question": "#4208, what the import page shows when the server holds the secret: today the address appears as plain text with a \"Change address\" button, but the API secret is an empty field with the hint \"Leave blank if the site needs none\". With a stored secret that hint would mislead: blank would mean \"use the server's\". What should the operator see for the secret, and for a MongoDB connection string?",
+     "header": "On screen",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Line with change button (Recommended)",
+       "description": "The page says that the server holds the secret, with a button to enter another one, just like the address. No empty field to wonder about. After \"Change address\" the normal empty field returns."
+      },
+      {
+       "label": "Empty field, new hint",
+       "description": "The field stays, and its hint says that blank uses the server's secret. Less to build. An operator can still think that something is missing."
+      }
+     ]
+    },
+    {
+     "question": "#4208, which MongoDB database a stored connection string may open: the settings hold the connection string and, separately, a database name such as \"nightscout\". Today the page fills in that name, and the operator can type another one. A connection string often opens a whole MongoDB server with several databases. If the server's string is used, may the operator still type a different database name?",
+     "header": "Database",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Only the configured one (Recommended)",
+       "description": "The stored string opens only the database named in the settings, shown as text. For another one, the operator types a connection string too. If the settings name none, the page asks for a name."
+      },
+      {
+       "label": "Any typed name",
+       "description": "More flexible, for example when the name in the settings is wrong. The person on the page can then read any database that the stored string can open."
+      }
+     ]
+    },
+    {
+     "question": "#4208, nobody can find these settings: neither the Docker Compose bundles nor the Home Assistant app passes the MIGRATION settings to the API, and no docs page names them (read in code). An operator who writes MIGRATION_NS_URL in the .env file of the bundle gets no effect, because the compose file does not hand it on. If the settings stay, how should an operator reach them?",
+     "header": "Reach them",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Bundles and docs (Recommended)",
+       "description": "The five settings appear in the bundle as optional, and a docs page explains them. An operator fills in .env and the import page is ready. Costs five more lines in a long file. The Home Assistant app needs options of its own, or stays without."
+      },
+      {
+       "label": "Docs only",
+       "description": "A docs page shows which lines to add to the compose file by hand. The bundle stays short. Only operators who edit compose files can use it."
+      },
+      {
+       "label": "Leave as is",
+       "description": "No extra work. Only people who read the source know the settings, so finishing them helps very few."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 2906,
+   "title": "Route /api/v1, v2 and v3 straight to the API at the gateway: the Node proxy hop costs about 1 ms per upload",
+   "why_first": "A contributor asked to take this and nobody has answered; the scope decides whether it is a small or a large change.",
+   "today": "The gateway sends /api/{**catch-all} to the web server (src/Aspire/Nocturne.Aspire.Host/Program.cs:844), whose proxyHandle in src/Web/packages/app/src/hooks.server.ts reads the whole body and sends it on to the API. Example: a phone posts one reading of 112 mg/dL to /api/v1/entries; it passes gateway, web server, API. The issue measured 5.61 ms that way and 5.31 ms without the web server; for a read of ten entries 9.05 ms and 7.68 ms. On the way the web server refuses form posts without a matching Origin header (src/Web/packages/app/src/lib/server/csrf.ts) passes on only the sign-in cookies and removes the headers that only our own servers may send (api-proxy-headers.ts), and marks answers of public share links as not to be indexed (security-headers.ts). /pebble and /hubs already go straight to the API.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#2906, uploads take a detour through the web server: a phone that posts a reading of 112 mg/dL to /api/v1/entries passes the gateway, the web server, then the API. The issue measured 5.61 ms that way and 5.31 ms without the web server; for a read of ten entries 9.05 and 7.68 ms. The web server also blocks form posts from other sites, which matters when a browser sends a sign-in cookie. Uploaders normally send a secret or token and no cookie. The web app's own browser code makes no v1 to v3 calls (read in code). Which requests should go straight to the API?",
+     "header": "Which calls",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Only calls without cookies (Recommended)",
+       "description": "Uploaders skip the web server and work while it restarts. Any cookie means today's path and its checks. The gateway must drop internal headers, the API must mark share links \"no index\". Forms sent by scripts, a 403 today, then work as in Nightscout."
+      },
+      {
+       "label": "All of v1 to v3",
+       "description": "One simple route for everybody. The cross-site check for sign-in cookies, the cookie filter and the setup-site cookie must first be rebuilt in the API or gateway, with tests. This is the large version of the work."
+      },
+      {
+       "label": "Keep the detour",
+       "description": "Nothing changes for anybody, and uploads still depend on the web server. Only the unused proxy package in the API project is removed. The issue then closes."
+      }
+     ]
+    },
+    {
+     "question": "#2906, the Home Assistant app: it has no gateway of its own. The release script turns the gateway's routes into routes for Caddy, the web server inside the app, and stops the release when it meets a rule it does not know. Today it knows paths and one fixed set of header settings, so \"only without a cookie\" and \"drop internal headers\" would both stop it. Caddy itself can do both. What should the app do with the new route?",
+     "header": "HA app",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Same route in the app (Recommended)",
+       "description": "Uploads in the Home Assistant app skip the web server too, and both installs behave the same. The release script must learn both new kinds of rule, with tests."
+      },
+      {
+       "label": "App keeps the detour",
+       "description": "The script leaves the new route out on purpose. App users see no change and get no gain. The two kinds of install then differ, which must be remembered when a bug is reported."
+      }
+     ]
+    },
+    {
+     "question": "#2906, who builds it: a contributor asked on 2026-10-28 to be assigned. Nobody has answered, and the issue has no assignee. The issue has a small safe part (remove a proxy package that no code in the API project uses) and a part that touches sign-in cookies, the gateway, the Home Assistant app and the browser tests. What should we answer?",
+     "header": "Contributor",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Small part first (Recommended)",
+       "description": "We thank them, offer the package removal now, and offer the route after that with your answers written in the issue. They get a quick first merge. You review two small pull requests."
+      },
+      {
+       "label": "Assign all of it",
+       "description": "They get the whole issue with your answers as the scope. Friendly and simple, but the first pull request already touches how sign-in cookies travel, so your review is longer."
+      },
+      {
+       "label": "Build it ourselves",
+       "description": "We thank them, say it touches sign-in, and point them to another open issue. Fastest to control, but the contributor has waited two months for a no."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 5262,
+   "title": "chore(gateway): follow-ups for the nocturne-gateway image",
+   "why_first": "The code part waits for Microsoft's YARP project; two answers can be given now.",
+   "today": "src/Gateway/Nocturne.Gateway/GatewayHost.cs:33 is our own build of the gateway. It is on main but in no release yet: v0.4.1 still uses the ready-made YARP image. It exists because the ready-made YARP image cannot change one limit: by default a body that arrives slower than 240 bytes per second after 5 seconds is cut off with error 408. Example: a phone starts an upload, changes from Wi-Fi to mobile and is silent for 20 seconds. The default cuts it off; ours waits 60 seconds. The pull request that would let the ready-made image do this (dotnet/yarp#3086) was still open on 2026-12-23, says the issue. The other two boxes of the issue are done.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#5262, slow uploads on the hosted platform: from the next release, self-hosted installs get our own gateway image, which lets an upload pause for 60 seconds. The usual default cuts it off after about 5 seconds. Example: a phone changes from Wi-Fi to mobile, is silent for 20 seconds, and gets error 408. The hosted platform has its own front end in another repository, which was not readable for this question, so its limit is unknown here. What should happen there?",
+     "header": "Hosted edge",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Test it, then decide (Recommended)",
+       "description": "Someone sends one upload that pauses 20 seconds to the hosted service. If it is cut off, the same limits are set there. Costs a short test. This issue then tracks a known fact."
+      },
+      {
+       "label": "Use our gateway image",
+       "description": "Hosted and self-hosted share one gateway and one set of limits. Costs a change to the hosted front end, and that has to be undone when we go back to the ready-made image."
+      },
+      {
+       "label": "Copy the limits only",
+       "description": "The hosted front end stays and gets the same two numbers: 60 seconds of silence, then 100 bytes per second. Works only if it is built on the same server software."
+      },
+      {
+       "label": "Not needed there",
+       "description": "You already know that slow uploads pass on the hosted service. The box is ticked with one line that says why, and nothing is built."
+      }
+     ]
+    },
+    {
+     "question": "#5262, old installs after we go back to the ready-made image: from the next release, the .env file of a new self-hosted install names our image, nocturne-gateway:latest (v0.4.1 does not have it yet). The issue says to stop publishing it once the ready-made one has the limits. An owner who only pulls new images and never refreshes the compose files would then stay on the last gateway we built, with no message and no more security fixes. How should our image end?",
+     "header": "Old installs",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Publish a while longer (Recommended)",
+       "description": "New bundles use the ready-made image at once. Ours is still built for some releases, and the release notes tell owners to refresh their files. Costs one more image per release. Who never refreshes is still left behind at the end."
+      },
+      {
+       "label": "Stop at once",
+       "description": "Least work for us. Owners who do not read the release notes keep an ageing gateway that still works but gets no fixes."
+      },
+      {
+       "label": "Keep the name, swap contents",
+       "description": "Our image name becomes a thin copy of the ready-made one with our limits set inside. Old installs keep getting fixes with no action. We go on publishing an image, only a much smaller one."
       }
      ]
     }
