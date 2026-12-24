@@ -524,7 +524,10 @@ internal class TreatmentService : ITreatmentService
             [.. deleted.Concat(reshaped.Removed).Where(treatment => !served.Contains(treatment.Id)).DistinctBy(treatment => treatment.Id)];
         await _told.TellAsync(
             written with { Changes = changes, Removed = removed },
-            [.. (rows ?? []).Concat(copies?.Deleted.SelectMany(ids => ids) ?? [])], began);
+            [
+                .. (rows ?? []).Concat(copies?.Deleted.SelectMany(ids => ids) ?? [])
+                    .Concat(copies?.Resized.Select(record => record.Id) ?? []),
+            ], began);
         return reshaped;
     }
 
