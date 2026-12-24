@@ -47,6 +47,7 @@ describe("FirstReadingEmptyStateLoader", () => {
         name: "Dexcom Share",
         hasDatabaseConfig: true,
         totalEntries: 288,
+        hasGlucoseOrTreatment: true,
       },
     ];
 
@@ -56,6 +57,26 @@ describe("FirstReadingEmptyStateLoader", () => {
     });
 
     await expect.element(page.getByTestId("first-reading-empty-state")).not.toBeInTheDocument();
+  });
+
+  it("shows the empty state when a connector has imported only steps", async () => {
+    state.mode = "value";
+    state.connectors = [
+      {
+        id: "googlehealth",
+        name: "Google Health",
+        hasDatabaseConfig: true,
+        totalEntries: 288,
+        hasGlucoseOrTreatment: false,
+      },
+    ];
+
+    await render(FirstReadingEmptyStateLoader, {
+      recentHistoryReady: true,
+      hasRecentHistory: false,
+    });
+
+    await expect.element(page.getByTestId("first-reading-empty-state")).toBeVisible();
   });
 
   it("does not show the empty state for a dormant uploader-only instance with recent history", async () => {

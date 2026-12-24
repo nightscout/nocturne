@@ -131,7 +131,7 @@ function failureText(
 }
 
 /** Whether a failed call can have reached the server and worked, its answer lost. */
-function mayHaveWorked({ reason }: Outcome["failed"][number]): boolean {
+export function mayHaveWorked(reason: unknown): boolean {
   const status = errorStatus(reason);
   return status === undefined || status >= 500;
 }
@@ -157,10 +157,10 @@ export async function deleteEntries(
 ): Promise<Deletion> {
   const { done, already, failed } = await each(records, ({ kind, id }) => REMOTES[kind].remove(id));
   const gone = [...done, ...already];
-  const lost = failed.filter(mayHaveWorked);
+  const lost = failed.filter((f) => mayHaveWorked(f.reason));
   const errors = [
     failureText(
-      failed.filter((f) => !mayHaveWorked(f)),
+      failed.filter((f) => !mayHaveWorked(f.reason)),
       (names) => `Nocturne did not delete ${names}. Try again.`
     ),
     failureText(lost, (names) => `Nocturne could not confirm that it deleted ${names}. Try again.`),

@@ -5,6 +5,7 @@ import {
   glucoseTileFill,
   glucoseTileVariant,
   isReadingStale,
+  pastRangeText,
 } from "@nocturne/ui/glucose";
 import { paintGlucoseIcon } from "@nocturne/ui/glucose-icon";
 import { relativeAge } from "@nocturne/ui/relative-time";
@@ -37,10 +38,12 @@ export async function showReading(
     return;
   }
 
-  const text = String(formatGlucoseValue(reading.sgv, display.units));
+  const word = pastRangeText(reading.outsideSensorRange);
+  const text = word ?? String(formatGlucoseValue(reading.sgv, display.units));
+  const shown = word ?? `${text} ${getUnitLabel(display.units)}`;
   const stale = isReadingStale(reading.mills, Date.now(), summary.staleAfterMills);
   const age = relativeAge(reading.mills, navigator.language);
-  await chrome.action.setTitle({ title: `Nocturne: ${text} ${getUnitLabel(display.units)}, ${age}` });
+  await chrome.action.setTitle({ title: `Nocturne: ${shown}, ${age}` });
 
   const colours = await readTileColours();
   if (!colours) {
