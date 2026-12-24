@@ -400,6 +400,12 @@ describe("TitleFaviconService", () => {
     });
 
     it("leaves the page its own title and icon when no value was shown", () => {
+      service.update(110, "Flat", 3, settings, "in-range");
+      service.destroy();
+      document.title = "Reports";
+      vi.mocked(renderGlucoseIcon).mockClear();
+      service.initialize();
+
       showNone();
 
       expect(document.title).toBe("Reports");

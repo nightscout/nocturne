@@ -10,7 +10,7 @@ import {
 import { noBasalScheduleLabel } from "../chart-labels.svelte.js";
 import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { bgLabel, formatCarbDisplay, formatInsulinDisplay, bgText } from "#lib/utils/formatting.js";
-import { rangeSideOf, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
+import { measuredMgdl, rangeSideOf, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
 import { chartSpanStateLabel } from "../chart-labels.svelte";
 
 // ===== Types =====
@@ -170,7 +170,7 @@ export function createPointInspection(
     readingTime: Date = time
   ): void {
     timestamp = time;
-    glucosePoint = point;
+    glucosePoint = point && measuredMgdl(point.sgv) !== null ? point : null;
 
     const basal = finders.findBasalValue(seriesData.basalData(), time);
     const iobVal = finders.findSeriesValue(seriesData.iobData(), time);
@@ -220,9 +220,12 @@ export function createPointInspection(
       // A delta from an invalid reading measures the sensor's error, and one from or to a reading past the
       // sensor's range measures its stand-in: neither is a change in glucose.
       previousGlucoseValue:
-        !point || point.invalid || point.outsideSensorRange || prevPoint?.outsideSensorRange
+        !glucosePoint ||
+        glucosePoint.invalid ||
+        glucosePoint.outsideSensorRange ||
+        prevPoint?.outsideSensorRange
           ? undefined
-          : prevPoint?.sgv,
+          : (measuredMgdl(prevPoint?.sgv) ?? undefined),
       dataSource,
     };
 

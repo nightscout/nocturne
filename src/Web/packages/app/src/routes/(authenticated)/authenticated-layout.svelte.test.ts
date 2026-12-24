@@ -54,6 +54,7 @@ import type { ShellSession } from "#lib/utils/shell-session.js";
 import { AuthStore } from "#lib/stores/auth-store.svelte.js";
 import { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import { keepSummaryFresh } from "#lib/stores/current-glucose-status.svelte.js";
+import { getTitleFaviconService } from "#lib/services/title-favicon-service.svelte.js";
 import ToolsLayout from "./tools/+layout.svelte";
 import { EngineHost } from "water-ui";
 import { illustrations } from "#lib/stores/illustrations.svelte.js";
@@ -530,11 +531,11 @@ describe("authenticated layout", () => {
   });
 
   it.each([
-    [GlucoseStatus.InRange, 110, "Nocturne - 110 →"],
-    [GlucoseStatus.UrgentLow, 45, /VERY LOW - 45$/],
+    [GlucoseStatus.InRange, 110, "Nocturne - 110 →", false],
+    [GlucoseStatus.UrgentLow, 45, /VERY LOW - 45$/, true],
   ])(
     "takes a reading with status %s off the tab when a newest one without a value arrives",
-    async (status, sgv, shown) => {
+    async (status, sgv, shown, flashes) => {
       const pageTitle = document.title;
       const initialize = vi.spyOn(RealtimeStore.prototype, "initialize").mockResolvedValue();
       try {
@@ -553,11 +554,13 @@ describe("authenticated layout", () => {
         };
         flushSync();
         expect(document.title).toMatch(shown);
+        expect(getTitleFaviconService().isFlashing).toBe(flashes);
 
         store.entries = [{ _id: "a", type: "sgv", mills: BASE, sgv: 0, direction: "Flat" }];
         store.currentReadingLoaded = true;
 
         await expect.poll(() => document.title, { timeout: 8000 }).toMatch(/^Nocturne - --/);
+        expect(getTitleFaviconService().isFlashing).toBe(false);
       } finally {
         document.title = pageTitle;
       }

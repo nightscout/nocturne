@@ -379,6 +379,7 @@ export class TitleFaviconService {
     this.classObserver?.disconnect();
     this.classObserver = null;
     this.lastFavicon = null;
+    this.currentTitle = "";
     this.pendingFavicon = null;
     this.canvas = null;
     this.ctx = null;

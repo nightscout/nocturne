@@ -494,6 +494,28 @@ describe("createPointInspection on a chart", () => {
     expect(inspection.activeDialog).toBe("glucose");
   });
 
+  it("gives no glucose for a reading without a value, and no change from one", () => {
+    const inspection = chart({
+      glucoseData: [
+        { time: at(295), sgv: 110 },
+        { time: at(300), sgv: 0 },
+        { time: at(305), sgv: 112 },
+      ],
+    });
+
+    inspection.inspectFromTrack(date(300));
+    expect(inspection.glucosePoint).toBeNull();
+    expect(inspection.context?.previousGlucoseValue).toBeUndefined();
+    expect(preview(inspection, "glucose")).toBe("No glucose reading");
+
+    inspection.inspect(date(300), { sgv: 0, color: "" });
+    expect(inspection.glucosePoint).toBeNull();
+
+    inspection.inspectFromTrack(date(305));
+    expect(preview(inspection, "glucose")).toBe("112 mg/dL");
+    expect(inspection.context?.previousGlucoseValue).toBeUndefined();
+  });
+
   it("gives a reading that is near", () => {
     const inspection = chart({ glucoseData: [{ time: at(296), sgv: 185 }] });
 
