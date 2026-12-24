@@ -134,6 +134,8 @@ public class ServicesController : ControllerBase
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(LatestRecords), 200)]
     [ProducesResponseType(404)]
+    [ProducesResponseType(500)]
+    [ErrorEnvelope]
     public async Task<ActionResult<LatestRecords>> GetLatestRecords(
         [FromServices] ILatestRecordsService latestRecords,
         [FromQuery] string source,
