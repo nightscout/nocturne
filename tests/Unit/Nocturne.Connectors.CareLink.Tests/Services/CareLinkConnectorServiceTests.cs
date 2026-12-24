@@ -54,19 +54,37 @@ public partial class CareLinkConnectorServiceTests
 
     /// <summary>An account's pump lacks some endpoints, whose 404 says nothing about why the others failed.</summary>
     [Theory]
-    [InlineData(CareLinkConstants.Endpoints.MonitorData)]
-    [InlineData(CareLinkConstants.Endpoints.CountrySettings)]
-    [InlineData(CareLinkConstants.Endpoints.ConnectData)]
-    public async Task SyncDataAsync_WhenOneEndpointNamesACause_AMissingOneDoesNotDisplaceIt(string failingPath)
+    [InlineData("PATIENT", null, CareLinkConstants.Endpoints.MonitorData, ConnectorSyncReason.RateLimited)]
+    [InlineData("PATIENT", null, CareLinkConstants.Endpoints.MonitorData, ConnectorSyncReason.SourceUnreachable)]
+    [InlineData("PATIENT", null, CareLinkConstants.Endpoints.CountrySettings, ConnectorSyncReason.RateLimited)]
+    [InlineData("PATIENT", null, CareLinkConstants.Endpoints.CountrySettings, ConnectorSyncReason.SourceUnreachable)]
+    [InlineData("PATIENT", null, PeriodicEndpoint, ConnectorSyncReason.RateLimited)]
+    [InlineData("PATIENT", null, PeriodicEndpoint, ConnectorSyncReason.AnswerUnreadable)]
+    [InlineData("PATIENT", null, CareLinkConstants.Endpoints.ConnectData, ConnectorSyncReason.RateLimited)]
+    [InlineData("PATIENT", null, CareLinkConstants.Endpoints.ConnectData, ConnectorSyncReason.SourceUnreachable)]
+    [InlineData("PATIENT", null, CareLinkConstants.Endpoints.ConnectData, ConnectorSyncReason.AnswerUnreadable)]
+    [InlineData("CARE_PARTNER", null, CareLinkConstants.Endpoints.LinkedPatients, ConnectorSyncReason.RateLimited)]
+    [InlineData("CARE_PARTNER", null, CareLinkConstants.Endpoints.LinkedPatients, ConnectorSyncReason.SourceUnreachable)]
+    [InlineData("CARE_PARTNER", null, CareLinkConstants.Endpoints.LinkedPatients, ConnectorSyncReason.AnswerUnreadable)]
+    [InlineData("CARE_PARTNER", "patient-1", "/connect/carepartner", ConnectorSyncReason.RateLimited)]
+    [InlineData("CARE_PARTNER", "patient-1", "/connect/carepartner", ConnectorSyncReason.SourceUnreachable)]
+    [InlineData("CARE_PARTNER", "patient-1", "/connect/carepartner", ConnectorSyncReason.AnswerUnreadable)]
+    public async Task SyncDataAsync_WhenOneEndpointNamesACause_AMissingOneDoesNotDisplaceIt(
+        string role, string? patientId, string failingPath, ConnectorSyncReason cause)
     {
-        var service = new FakeHttpHandler()
-            .On(failingPath, _ => FakeHttpHandler.Status(HttpStatusCode.TooManyRequests));
-        var fixture = new ServiceFixture(new CareLinkFakeHandler(), serviceHandler: service);
+        var service = Account(role)
+            .On(failingPath, _ => cause switch
+            {
+                ConnectorSyncReason.RateLimited => FakeHttpHandler.Status(HttpStatusCode.TooManyRequests),
+                ConnectorSyncReason.AnswerUnreadable => FakeHttpHandler.Status(HttpStatusCode.OK, "<html>"),
+                _ => throw new HttpRequestException(HttpRequestError.ConnectionError),
+            })
+            .On(CareLinkConstants.Endpoints.CountrySettings, _ => FakeHttpHandler.Json(
+                $$"""{ "blePereodicDataEndpoint": "{{PeriodicEndpoint}}" }"""));
 
-        var result = await fixture.Service.SyncDataAsync(
-            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+        var (_, result) = await SyncGlucoseAsync(service, patientId: patientId);
 
-        result.Reason.Should().Be(ConnectorSyncReason.RateLimited);
+        result.Reason.Should().Be(cause);
     }
 
     /// <summary>
@@ -118,26 +136,6 @@ public partial class CareLinkConnectorServiceTests
         service.CallsTo(refusedPath).Should().Be(1);
         result.Success.Should().BeFalse();
         result.Errors.Should().Contain(refusal);
-    }
-
-    [Theory]
-    [InlineData(HttpStatusCode.TooManyRequests, ConnectorSyncReason.RateLimited)]
-    [InlineData(null, ConnectorSyncReason.SourceUnreachable)]
-    public async Task SyncDataAsync_WhenTheLinkedPatientsLookupFails_NamesItsCause(
-        HttpStatusCode? status, ConnectorSyncReason expected)
-    {
-        var service = new FakeHttpHandler()
-            .On(CareLinkConstants.Endpoints.UsersMe, _ => FakeHttpHandler.Json(
-                $$"""{"role":"{{CareLinkConstants.CarePartnerRoles.CarePartner}}"}"""))
-            .On(CareLinkConstants.Endpoints.LinkedPatients, _ => status is { } answered
-                ? FakeHttpHandler.Status(answered)
-                : throw new HttpRequestException(HttpRequestError.ConnectionError));
-        var fixture = new ServiceFixture(new CareLinkFakeHandler(), serviceHandler: service);
-
-        var result = await fixture.Service.SyncDataAsync(
-            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
-
-        result.Reason.Should().Be(expected);
     }
 
     /// <summary>The connect endpoint is a fallback, so its refusal does not stand in for the outage before it.</summary>
@@ -218,6 +216,45 @@ public partial class CareLinkConnectorServiceTests
 
         var session = await fixture.TokenProvider.GetCachedSessionAsync();
         (session == null).Should().Be(expectTokenDropped);
+    }
+
+    /// <summary>A sign-in stored whole needs no discovery, which may be down.</summary>
+    [Fact]
+    public async Task SyncDataAsync_RefreshesTheStoredSignIn_WithItsOwnClientAndAddress()
+    {
+        var handler = new CareLinkFakeHandler();
+        var fixture = new ServiceFixture(handler, secrets: new Dictionary<string, string>
+        {
+            ["refresh_token"] = "stored-refresh-token",
+            ["client_id"] = "stored-client-id",
+            ["token_url"] = CareLinkFakeHandler.TokenUrl,
+            ["audience"] = "stored-audience",
+        });
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        handler.Requests.Should().ContainSingle(request => request.Url == CareLinkFakeHandler.TokenUrl)
+            .Which.Body.Should().Contain("client_id=stored-client-id").And.Contain("refresh_token=stored-refresh-token");
+        handler.Requests.Should().NotContain(request => request.Url.Contains("/discover/"));
+    }
+
+    [Theory]
+    [InlineData(SyncDataType.Glucose)]
+    [InlineData(SyncDataType.DeviceStatus)]
+    [InlineData(SyncDataType.Boluses)]
+    public async Task SyncDataAsync_WhenAPublishThrows_ReportsFailure(SyncDataType type)
+    {
+        var fixture = new ServiceFixture(
+            new CareLinkFakeHandler { MonitorDataJson = MonitorDataWithNoServerTime("2026-07-15T14:30:00") },
+            AllTimedStepsConfiguration(), withPublisher: true,
+            timezoneTimeline: TimelineService(SydneyTimeline()).Object) { PublishThrowsFor = type };
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [type] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Errors.Should().ContainSingle().Which.Should().Contain("The publish failed.");
     }
 
     /// <summary>
@@ -462,6 +499,7 @@ public partial class CareLinkConnectorServiceTests
             [SyncDataType.Glucose] = 0,
         });
         fixture.PublishedGlucose.Should().BeEmpty("stale readings are deliberately not published");
+        result.Success.Should().BeTrue();
     }
 
     /// <summary>
@@ -549,7 +587,8 @@ public partial class CareLinkConnectorServiceTests
                     { "type": "INSULIN", "dateTime": "2026-01-01T09:30:00", "id": 1,
                       "bolusType": "NORMAL", "programmedFastAmount": 2.5 },
                     { "type": "INSULIN", "dateTime": "2026-01-01T09:40:00", "id": 2,
-                      "bolusType": "NORMAL", "programmedFastAmount": 2.5, "deliveredFastAmount": 0 }
+                      "bolusType": "NORMAL", "programmedFastAmount": 2.5, "deliveredFastAmount": 0 },
+                    { "type": "MEAL", "dateTime": "2026-01-01T09:45:00" }
                   ]
                 }
                 """
@@ -775,6 +814,35 @@ public partial class CareLinkConnectorServiceTests
         publisher.Published[1].Change.Mills.Should().Be(publisher.Published[0].Change.Mills);
     }
 
+    [Fact]
+    public async Task SyncDataAsync_WhenTheReservoirChangePublishThrows_FailsAndOffersTheChangeNextSync()
+    {
+        var publisher = new LevelRisePublisher { Fault = new InvalidOperationException("The device event publish failed.") };
+
+        await SyncAsync(publisher, 12, FirstUpload);
+        publisher.ThrowsOn = DeviceEventType.ReservoirChange;
+        var failed = await SyncAsync(publisher, 300, FirstUpload + FiveMinutes);
+        publisher.ThrowsOn = null;
+        await SyncAsync(publisher, 299, FirstUpload + 2 * FiveMinutes);
+
+        failed.Success.Should().BeFalse();
+        publisher.Published.Should().ContainSingle().Which.Change.Mills.Should().Be(FirstUpload);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenAnOlderUploadArrivesAgain_RecordsNoSecondReservoirChange()
+    {
+        var publisher = new LevelRisePublisher();
+
+        await SyncAsync(publisher, 12, FirstUpload);
+        await SyncAsync(publisher, 11, FirstUpload + FiveMinutes);
+        await SyncAsync(publisher, 300, FirstUpload + 2 * FiveMinutes);
+        await SyncAsync(publisher, 12, FirstUpload);
+        await SyncAsync(publisher, 299, FirstUpload + 3 * FiveMinutes);
+
+        publisher.Published.Should().ContainSingle().Which.Change.Mills.Should().Be(FirstUpload + FiveMinutes);
+    }
+
     /// <summary>
     /// The store updates a record offered again under its key in place, so a time that moved with
     /// each offer would move the stored change away from the tracker run it started.
@@ -844,6 +912,24 @@ public partial class CareLinkConnectorServiceTests
         publisher.Published.Should().BeEmpty();
         (await publisher.Store.VendorAsync("CareLink", CareLinkLevelRise.Reservoir.StateKey))
             .Should().NotBeNull();
+    }
+
+    /// <summary>The stored level outlives the release that wrote it, so its key and its field names are fixed.</summary>
+    [Theory]
+    [InlineData("reservoir:level", 180, 178, null, null)]
+    [InlineData("reservoir:level", 12, 300, null, DeviceEventType.ReservoirChange)]
+    [InlineData("pump-battery:level", 50, null, 100, DeviceEventType.PumpBatteryChange)]
+    public async Task SyncDataAsync_ComparesTheLevelWithTheOneAnEarlierReleaseStored(
+        string key, int stored, int? units, int? batteryPercent, DeviceEventType? expected)
+    {
+        var publisher = new LevelRisePublisher();
+        await publisher.Store.SetVendorAsync("CareLink", key,
+            System.Text.Json.Nodes.JsonNode.Parse($$"""{"level": {{stored}}, "observedAt": {{FirstUpload}}, "pump": "NG1234567H"}"""));
+
+        await SyncAsync(publisher, units, FirstUpload + FiveMinutes, batteryPercent: batteryPercent);
+
+        (DeviceEventType, long)[] changes = expected is { } type ? [(type, FirstUpload)] : [];
+        publisher.Published.Select(p => (p.Change.EventType, p.Change.Mills)).Should().Equal(changes);
     }
 
     /// <summary>The captured swap of <see cref="CareLinkLevelRise.MinimumRisePercent"/>.</summary>
@@ -939,7 +1025,7 @@ public partial class CareLinkConnectorServiceTests
                 {
                     var changes = batch.ToList();
                     if (changes.Any(change => change.EventType == ThrowsOn))
-                        throw new HttpRequestException("The device event publish failed.");
+                        throw Fault;
 
                     Published.AddRange(changes.Select(change => (change, origin)));
                     return Task.FromResult(Accepts && !changes.Any(change => change.EventType == Refuses));
@@ -958,6 +1044,7 @@ public partial class CareLinkConnectorServiceTests
         internal bool Accepts { get; set; } = true;
         internal DeviceEventType? Refuses { get; set; }
         internal DeviceEventType? ThrowsOn { get; set; }
+        internal Exception Fault { get; init; } = new HttpRequestException("The device event publish failed.");
         internal List<(DeviceEvent Change, WriteOrigin Origin)> Published { get; } = [];
         internal List<Bolus> Boluses { get; } = [];
         internal FaultingStateStore Store { get; } = new();
@@ -1494,6 +1581,7 @@ public partial class CareLinkConnectorServiceTests
         internal List<Bolus> PublishedBoluses { get; } = [];
         internal List<SystemEvent> PublishedSystemEvents { get; } = [];
         internal bool SystemEventsLand { get; init; } = true;
+        internal SyncDataType? PublishThrowsFor { get; init; }
         internal List<TempBasal> PublishedTempBasals { get; } = [];
         internal List<TempBasal> RedatedTempBasals { get; } = [];
 
@@ -1508,7 +1596,9 @@ public partial class CareLinkConnectorServiceTests
             IConnectorPublisher? store = null,
             ILogger<CareLinkConnectorService>? logger = null,
             ITherapySettingsResolver? therapySettings = null,
-            HttpMessageHandler? serviceHandler = null)
+            HttpMessageHandler? serviceHandler = null,
+            Dictionary<string, string>? secrets = null,
+            TimeProvider? timeProvider = null)
         {
             Config = config ?? new CareLinkConnectorConfiguration
             {
@@ -1516,7 +1606,7 @@ public partial class CareLinkConnectorServiceTests
                 Server = "EU",
             };
 
-            var stored = new Dictionary<string, string> { ["refresh_token"] = "stored-refresh-token" };
+            var stored = secrets ?? new Dictionary<string, string> { ["refresh_token"] = "stored-refresh-token" };
             var configService = ConfigService;
             configService
                 .Setup(s => s.GetSecretsAsync("CareLink", It.IsAny<CancellationToken>()))
@@ -1525,7 +1615,7 @@ public partial class CareLinkConnectorServiceTests
                 .Setup(s => s.SaveRuntimeSecretsAsync(
                     "CareLink", It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
                 .Callback<string, Dictionary<string, string>, CancellationToken>(
-                    (_, secrets, _) => stored = new Dictionary<string, string>(secrets))
+                    (_, saved, _) => stored = new Dictionary<string, string>(saved))
                 .Returns(Task.CompletedTask);
 
             var serverResolver = new ConnectorServerResolver<CareLinkConnectorConfiguration>(
@@ -1549,7 +1639,7 @@ public partial class CareLinkConnectorServiceTests
                         It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<string>(),
                         It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                     .Callback<IEnumerable<SensorGlucose>, string, WriteOrigin, CancellationToken>(
-                        (batch, _, _, _) => PublishedGlucose.AddRange(batch))
+                        (batch, _, _, _) => Publish(SyncDataType.Glucose, PublishedGlucose, batch))
                     .ReturnsAsync(true);
 
                 var device = new Mock<IDevicePublisher>();
@@ -1558,7 +1648,7 @@ public partial class CareLinkConnectorServiceTests
                         It.IsAny<IEnumerable<Nocturne.Core.Models.DeviceStatus>>(), It.IsAny<string>(),
                         It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                     .Callback<IEnumerable<Nocturne.Core.Models.DeviceStatus>, string, WriteOrigin, CancellationToken>(
-                        (batch, _, _, _) => PublishedDeviceStatuses.AddRange(batch))
+                        (batch, _, _, _) => Publish(SyncDataType.DeviceStatus, PublishedDeviceStatuses, batch))
                     .ReturnsAsync(true);
 
                 var treatments = new Mock<ITreatmentPublisher>();
@@ -1567,7 +1657,7 @@ public partial class CareLinkConnectorServiceTests
                         It.IsAny<IEnumerable<Bolus>>(), It.IsAny<string>(),
                         It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                     .Callback<IEnumerable<Bolus>, string, WriteOrigin, CancellationToken>(
-                        (batch, _, _, _) => PublishedBoluses.AddRange(batch))
+                        (batch, _, _, _) => Publish(SyncDataType.Boluses, PublishedBoluses, batch))
                     .ReturnsAsync(true);
                 treatments
                     .Setup(p => p.RedateTempBasalsAsync(
@@ -1614,10 +1704,18 @@ public partial class CareLinkConnectorServiceTests
                 configService.Object,
                 logger ?? NullLogger<CareLinkConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
-                TimeProvider.System,
+                timeProvider ?? TimeProvider.System,
                 publisher,
                 timezoneTimeline,
                 therapySettings: therapySettings);
+        }
+
+        private void Publish<T>(SyncDataType type, List<T> published, IEnumerable<T> batch)
+        {
+            if (PublishThrowsFor == type)
+                throw new InvalidOperationException("The publish failed.");
+
+            published.AddRange(batch);
         }
     }
 

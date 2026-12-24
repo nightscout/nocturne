@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Connectors.CareLink.Mappers;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using System.Text.Json;
 using FluentAssertions;
@@ -30,6 +31,8 @@ public class CareLinkDataJsonTests
     {
         const string json = """
             {
+              "sensorState": "WARM_UP",
+              "conduitBatteryLevel": 15,
               "sensorDurationMinutes": 6266,
               "reservoirLevelPercent": 33,
               "pumpCommunicationState": true,
@@ -44,6 +47,9 @@ public class CareLinkDataJsonTests
         data.PumpCommunicationState.Should().BeTrue();
         data.GstCommunicationState.Should().BeTrue();
         data.PatientData.Should().BeNull();
+        var status = CareLinkDeviceStatusMapper.Map(data, pumpOffsetMs: 0)!;
+        status.Cgm!.SensorState.Should().Be("WARM_UP");
+        status.Uploader!.Battery.Should().Be(15);
     }
 
     [Fact]
@@ -82,6 +88,48 @@ public class CareLinkDataJsonTests
         }
     }
 
+    [Fact]
+    public void Deserialize_KnowsAGuardianByItsFamily_SoItsPhoneIsNotAPump()
+    {
+        var data = JsonSerializer.Deserialize<CareLinkData>("""
+            {
+              "medicalDeviceFamily": "GUARDIAN",
+              "medicalDeviceSerialNumber": "GT1234567H",
+              "lastMedicalDeviceDataUpdateServerTime": 1767261600000,
+              "medicalDeviceBatteryLevelPercent": 50
+            }
+            """, JsonDefaults.CaseInsensitive)!;
+
+        var status = CareLinkDeviceStatusMapper.Map(data, pumpOffsetMs: 0)!;
+        status.Pump.Should().BeNull();
+        status.Uploader!.Battery.Should().Be(50);
+        CareLinkLevelRise.PumpBattery.Read(data).Should().BeNull();
+    }
+
+    [Fact]
+    public void Deserialize_BindsTheNotificationsAndTheLastAlarm()
+    {
+        var data = JsonSerializer.Deserialize<CareLinkData>("""
+            {
+              "lastAlarm": { "type": "PUMP_SUSPEND", "code": 816, "datetime": "2026-06-10T09:00:00" },
+              "notificationHistory": {
+                "clearedNotifications": [
+                  { "referenceGUID": "b", "type": "ALERT", "dateTime": "2026-06-10T10:00:00",
+                    "faultId": 105, "messageId": "BC_SID_LOW_RESERVOIR" }
+                ]
+              }
+            }
+            """, JsonDefaults.CaseInsensitive)!;
+
+        CareLinkSystemEventMapper.Map(data.LastAlarm, pumpOffsetMs: 0)!.Description.Should().Be("PUMP_SUSPEND");
+        var cleared = CareLinkSystemEventMapper.MapNotifications(data.NotificationHistory, pumpOffsetMs: 0)
+            .Should().ContainSingle().Subject;
+        cleared.EventType.Should().Be(SystemEventType.Alarm);
+        cleared.Code.Should().Be("105");
+        cleared.Description.Should().Be("BC_SID_LOW_RESERVOIR");
+        cleared.Mills.Should().Be(new DateTimeOffset(2026, 6, 10, 10, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds());
+    }
+
     /// <summary>
     /// The doses and the pump state of a payload, under the names CareLink writes them. The insulin on board carries a
     /// time of its own, older than the pump's.
@@ -108,8 +156,10 @@ public class CareLinkDataJsonTests
             }
             """, JsonDefaults.CaseInsensitive)!;
 
-        CareLinkTreatmentMapper.MapBoluses(data, pumpOffsetMs: 0)
-            .Select(bolus => (bolus.Insulin, bolus.Programmed, bolus.Duration, bolus.Automatic))
+        var boluses = CareLinkTreatmentMapper.MapBoluses(data, pumpOffsetMs: 0);
+        boluses.Select(bolus => bolus.SyncIdentifier)
+            .Should().Equal("carelink:insulin:1:1781089200000", "carelink:insulin:2:1781091000000");
+        boluses.Select(bolus => (bolus.Insulin, bolus.Programmed, bolus.Duration, bolus.Automatic))
             .Should().Equal((4, 4, 90, false), (0.3, 0.3, null, true));
         new CareLinkSensorGlucoseMapper(NullLogger.Instance).Map(data, pumpOffsetMs: 0)
             .Should().ContainSingle().Which.Direction.Should().Be(GlucoseDirection.SingleDown);

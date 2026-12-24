@@ -1,5 +1,7 @@
+using System.Net;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.Extensions.Time.Testing;
 using Nocturne.Connectors.CareLink.Configurations;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Models;
@@ -19,13 +21,15 @@ public partial class CareLinkConnectorServiceTests
         }
         """;
 
+    private const string PeriodicEndpoint = "https://periodic.example/data";
+
     private static FakeHttpHandler Account(string role) =>
         new FakeHttpHandler().On("/patient/users/me", _ => FakeHttpHandler.Json($$"""{ "id": "own-id", "role": "{{role}}" }"""));
 
     /// <summary>The modern data source: the country settings name an address, which answers with a payload.</summary>
     private static FakeHttpHandler WithPeriodicData(FakeHttpHandler service) => service
-        .On("/patient/countries/settings", _ => FakeHttpHandler.Json("""{ "blePereodicDataEndpoint": "https://periodic.example/data" }"""))
-        .On("https://periodic.example/data", _ => FakeHttpHandler.Json(OneReading));
+        .On("/patient/countries/settings", _ => FakeHttpHandler.Json($$"""{ "blePereodicDataEndpoint": "{{PeriodicEndpoint}}" }"""))
+        .On(PeriodicEndpoint, _ => FakeHttpHandler.Json(OneReading));
 
     private static async Task<(ServiceFixture Fixture, SyncResult Result)> SyncGlucoseAsync(
         FakeHttpHandler service, string server = "EU", string? patientId = null)
@@ -64,6 +68,69 @@ public partial class CareLinkConnectorServiceTests
 
         result.Success.Should().BeTrue();
         fixture.PublishedGlucose.Should().ContainSingle().Which.Mgdl.Should().Be(120);
+        BodyOf(service, PeriodicEndpoint).Should().Equal(new Dictionary<string, string>
+        {
+            ["username"] = "user@example.com", ["role"] = "patient", ["patientId"] = "own-id",
+        });
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_ForAPatientWhoseMonitorCarriesReadings_StoresThem()
+    {
+        var service = Account("PATIENT").On("/patient/monitor/data", _ => FakeHttpHandler.Json(OneReading));
+
+        var (fixture, result) = await SyncGlucoseAsync(service);
+
+        result.Success.Should().BeTrue();
+        fixture.PublishedGlucose.Should().ContainSingle().Which.Mgdl.Should().Be(120);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_SendsTheTokenOfTheRunWithEveryRequest()
+    {
+        var service = WithPeriodicData(Account("PATIENT"));
+
+        await SyncGlucoseAsync(service);
+
+        service.CallsTo(PeriodicEndpoint).Should().Be(1);
+        service.Requests.Select(request => request.Authorization).Distinct().Should().Equal("Bearer new-access-token");
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenTheDataPostRejectsTheToken_DropsIt()
+    {
+        var service = Account("PATIENT").On(PeriodicEndpoint, _ => FakeHttpHandler.Status(HttpStatusCode.Unauthorized));
+
+        var (fixture, _) = await SyncGlucoseAsync(WithPeriodicData(service));
+
+        (await fixture.TokenProvider.GetCachedSessionAsync()).Should().BeNull();
+    }
+
+    /// <summary>Read as a payload, the error body would hold no data and the endpoint after it would not be asked.</summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenThePeriodicEndpointAnswersAnError_AsksTheNextOne()
+    {
+        var service = WithPeriodicData(Account("PATIENT")
+            .On(PeriodicEndpoint, _ => FakeHttpHandler.Json("""{ "message": "error" }""", HttpStatusCode.InternalServerError))
+            .On("/patient/connect/data", _ => FakeHttpHandler.Json(OneReading)));
+
+        var (fixture, _) = await SyncGlucoseAsync(service);
+
+        fixture.PublishedGlucose.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_AsksTheConnectEndpointForTheDataOfThePresent()
+    {
+        var now = new DateTimeOffset(2026, 1, 1, 10, 0, 0, TimeSpan.Zero);
+        var service = Account("PATIENT");
+        var fixture = new ServiceFixture(new CareLinkFakeHandler(), serviceHandler: service, timeProvider: new FakeTimeProvider(now));
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        service.Requests.Single(request => request.Url.Contains("/patient/connect/data")).Url
+            .Should().EndWith($"requestTime={now.ToUnixTimeMilliseconds()}");
     }
 
     [Theory]
@@ -76,7 +143,7 @@ public partial class CareLinkConnectorServiceTests
         var (fixture, _) = await SyncGlucoseAsync(service, patientId: "patient-2");
 
         fixture.PublishedGlucose.Should().ContainSingle();
-        BodyOf(service, "https://periodic.example/data").Should().Equal(new Dictionary<string, string>
+        BodyOf(service, PeriodicEndpoint).Should().Equal(new Dictionary<string, string>
         {
             ["username"] = "user@example.com", ["role"] = "carepartner", ["patientId"] = "patient-2",
         });
@@ -96,6 +163,18 @@ public partial class CareLinkConnectorServiceTests
         });
     }
 
+    [Fact]
+    public async Task SyncDataAsync_ForACarePartnerOfOnePatientWithNoneSet_ReadsThatPatient()
+    {
+        var service = WithPeriodicData(Account("CARE_PARTNER")
+            .On("/patient/m2m/links/patients", _ => FakeHttpHandler.Json("""[{ "username": "patient-1" }]""")));
+
+        var (fixture, _) = await SyncGlucoseAsync(service);
+
+        fixture.PublishedGlucose.Should().ContainSingle();
+        BodyOf(service, PeriodicEndpoint)["patientId"].Should().Be("patient-1");
+    }
+
     /// <summary>With two patients and no choice made, any pick could store another person's data.</summary>
     [Fact]
     public async Task SyncDataAsync_ForACarePartnerOfSeveralPatientsWithNoneSet_StoresNothingAndFails()
@@ -107,6 +186,6 @@ public partial class CareLinkConnectorServiceTests
 
         result.Success.Should().BeFalse();
         fixture.PublishedGlucose.Should().BeEmpty();
-        service.CallsTo("https://periodic.example/data").Should().Be(0);
+        service.CallsTo(PeriodicEndpoint).Should().Be(0);
     }
 }
