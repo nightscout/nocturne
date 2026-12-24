@@ -19,8 +19,8 @@ const inFlight = new Set<InFlight>();
 
 /**
  * Registers a delivery until `work` ends, however it ends. `work` must not reject, so a caller may
- * leave the returned promise running after it has answered the API. It calls `onTaken` once the chat
- * platform took the message.
+ * leave the returned promise running after it has answered the API. It calls `onTaken` once the
+ * chat platform took the message.
  */
 export function trackDelivery(
   deliveryId: string,
@@ -43,8 +43,8 @@ function after(ms: number): { elapsed: Promise<void>; cancel: () => void } {
 
 /**
  * Waits up to `waitMs` for every delivery in flight to settle, then records each one still in
- * flight as failed, except one the platform took: that one is in the chat. A delivery whose send completes after that reports itself delivered, which the
- * API accepts over this failure.
+ * flight as failed, except one the platform took: that one is in the chat. A delivery whose send
+ * completes after that reports itself delivered, which the API accepts over this failure.
  */
 export async function drainDeliveries(waitMs: number): Promise<void> {
   const wait = after(waitMs);
@@ -54,18 +54,20 @@ export async function drainDeliveries(waitMs: number): Promise<void> {
   const record = after(RECORD_BOUND_MS);
   await Promise.race([
     Promise.all(
-      [...inFlight].filter((d) => !d.taken).map(async ({ deliveryId, api }) => {
-        try {
-          await api.alerts.markFailed(deliveryId, {
-            error: STOPPED_BEFORE_CONFIRMED,
-          });
-        } catch (err) {
-          console.error(
-            `[bot] could not record delivery ${deliveryId} as failed on shutdown:`,
-            err
-          );
-        }
-      })
+      [...inFlight]
+        .filter((d) => !d.taken)
+        .map(async ({ deliveryId, api }) => {
+          try {
+            await api.alerts.markFailed(deliveryId, {
+              error: STOPPED_BEFORE_CONFIRMED,
+            });
+          } catch (err) {
+            console.error(
+              `[bot] could not record delivery ${deliveryId} as failed on shutdown:`,
+              err
+            );
+          }
+        })
     ),
     record.elapsed,
   ]);

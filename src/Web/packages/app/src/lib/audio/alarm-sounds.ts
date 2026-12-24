@@ -643,8 +643,8 @@ async function playTone(
  * {@link stopAlarmSound} stops every playback; {@link AlarmPlayback.stop} stops only its own.
  * {@link TrackedAlarm} states when an alarm whose playback was replaced or stopped comes back.
  *
- * A sound whose volume rises plays on through the rise, and then at its maximum volume for as long as
- * it plays without one.
+ * A sound whose volume rises plays on through the rise, and then at its maximum volume for as long
+ * as it plays without one.
  *
  * A null `soundId` plays the urgency's default sound. So does a sound that cannot be found, such as
  * a custom sound deleted or stored in another browser, in the same playback, so the alarm still
@@ -711,7 +711,10 @@ export class AlarmSoundNotFoundError extends Error {
   }
 }
 
-/** The volumes from 0 to 1, and how long the volume rises: 0 when it is at its maximum from the start. */
+/**
+ * The volumes from 0 to 1, and how long the volume rises: 0 when it is at its maximum from the
+ * start.
+ */
 function volumesOf(options: AlarmSoundOptions) {
   const baseVolume = (options.volume ?? 80) / 100;
   const startVolume = (options.startVolume ?? 20) / 100;
@@ -1328,7 +1331,8 @@ async function playCustom(
       element.onended = () => {
         const elapsed = performance.now() - startedAt;
         const onePlay = elapsed / ++plays;
-        const lastsLongEnough = elapsed >= Math.max(riseMs > 0 ? riseMs + onePlay : 0, minDurationMs);
+        const lastsLongEnough =
+          elapsed >= Math.max(riseMs > 0 ? riseMs + onePlay : 0, minDurationMs);
         if (lastsLongEnough || ended()) resolve();
         else element.play().catch(() => resolve());
       };

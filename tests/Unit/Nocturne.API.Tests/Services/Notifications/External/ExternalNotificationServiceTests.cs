@@ -73,9 +73,16 @@ public sealed class ExternalNotificationServiceTests : IDisposable
                 _beforeStore?.Invoke(userId);
                 var dto = new InAppNotificationDto
                 {
-                    Id = Guid.NewGuid(), Type = type.ToWireString(), Title = title, Subtitle = subtitle,
-                    Category = category!.Value, Urgency = urgency!.Value, Source = source, SourceId = sourceId,
-                    Actions = actions ?? [], Metadata = metadata,
+                    Id = Guid.NewGuid(),
+                    Type = type.ToWireString(),
+                    Title = title,
+                    Subtitle = subtitle,
+                    Category = category!.Value,
+                    Urgency = urgency!.Value,
+                    Source = source,
+                    SourceId = sourceId,
+                    Actions = actions ?? [],
+                    Metadata = metadata,
                 };
                 _stored[dto.Id] = dto;
                 Conditions[dto.Id] = conditions;
@@ -543,8 +550,14 @@ public sealed class ExternalNotificationServiceTests : IDisposable
         {
             db.ExternalNotifications.Add(new ExternalNotificationEntity
             {
-                Id = Guid.NewGuid(), SenderKind = App.KindName, SenderId = App.Id, SenderName = App.Name,
-                TenantId = Tenant, SubjectId = Viewer, Key = "k5", NotificationId = Guid.NewGuid(),
+                Id = Guid.NewGuid(),
+                SenderKind = App.KindName,
+                SenderId = App.Id,
+                SenderName = App.Name,
+                TenantId = Tenant,
+                SubjectId = Viewer,
+                Key = "k5",
+                NotificationId = Guid.NewGuid(),
             });
             await db.SaveChangesAsync();
         }
@@ -708,7 +721,12 @@ public sealed class ExternalNotificationServiceTests : IDisposable
 
         public static implicit operator ExternalNotificationRequest(TestRequest r) => new()
         {
-            Key = r.Key, Audience = r.Audience, Title = r.Title, Body = r.Body, Link = r.Link, ExpiresAt = r.ExpiresAt,
+            Key = r.Key,
+            Audience = r.Audience,
+            Title = r.Title,
+            Body = r.Body,
+            Link = r.Link,
+            ExpiresAt = r.ExpiresAt,
             Urgency = r.Urgency,
         };
     }
