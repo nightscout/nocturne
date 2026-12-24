@@ -144,6 +144,19 @@ public class LibrePeopleReaderTests
         refusing.Requests.Should().ContainSingle();
     }
 
+    [Fact]
+    public async Task ReadAsync_ASignInThatIsNotAnswered_IsNotRepeatedWhateverTheFormSays()
+    {
+        var down = new FakeHttpHandler().On(
+            LibreLinkUpConstants.ApiPaths.Login, FakeHttpHandler.Status(HttpStatusCode.ServiceUnavailable));
+
+        var result = await ReadAsync(
+            """{"username":"typed@example.com","maxRetryAttempts":5}""", new() { ["password"] = "typed" }, handler: down);
+
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
+        down.Requests.Should().ContainSingle();
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.OK, """{"status":0}""", ConnectorSyncReason.AnswerUnreadable)]
     [InlineData(HttpStatusCode.OK, """{"status":0,"data":null}""", ConnectorSyncReason.AnswerUnreadable)]
