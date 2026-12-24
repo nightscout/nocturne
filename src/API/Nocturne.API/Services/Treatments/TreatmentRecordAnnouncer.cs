@@ -39,8 +39,13 @@ internal sealed class TreatmentRecordAnnouncer(
         if (telling.IsByTheWriter)
             return;
 
-        foreach (var change in batch.Changes)
+        // What a meal was served as before depends on the group each of its records left, of either type.
+        var regrouped = batch.Changes.SelectMany(change => change.Regrouped).ToList();
+        foreach (var published in batch.Changes)
         {
+            var change = published with { Regrouped = published.Regrouped.Count == 0 ? [] : [.. regrouped] };
+            if (change.Regrouped.Count > 0)
+                regrouped.Clear();
             if ((change.Origin != WriteOrigin.Live && !telling.IsOfASync) || !LegacyTreatmentTables.Models.Contains(change.RecordType))
                 continue;
 

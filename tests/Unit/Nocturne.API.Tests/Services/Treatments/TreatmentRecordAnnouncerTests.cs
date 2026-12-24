@@ -292,11 +292,16 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
         StateSpan Span(StateSpanCategory of) => new()
         {
             Category = of, State = "Active", OriginalId = "span-1", Source = Source, StartTimestamp = Now.AddHours(-1), EndTimestamp = Now.AddHours(1),
+            Metadata = new Dictionary<string, object>
+            {
+                [StateSpanMetadataExtensions.CollectionKey] = StateSpanMetadataExtensions.TreatmentsCollection,
+                [StateSpanMetadataExtensions.UtcOffsetKey] = 0,
+            },
         };
         await new Scope(this).Spans.UpsertStateSpanAsync(Span(StateSpanCategory.Override), WriteOrigin.Live);
         await HoldsWhatReadsServeAsync(1);
 
-        await new Scope(this).Spans.UpsertStateSpanAsync(Span(category), WriteOrigin.Live);
+        await new Scope(this).Spans.BulkUpsertAsync([Span(category)], WriteOrigin.Live);
 
         await HoldsWhatReadsServeAsync(served);
     }
