@@ -59,7 +59,7 @@ public sealed class ServedTreatmentEventsTests : IDataEventSink<Treatment>
 
         await new ServedTreatmentEvents(this, Writes(), _ =>
             {
-                deleter.Forget(new HashSet<string> { id });
+                deleter.Forget(new HashSet<string> { id }, _recent.Next());
                 uploader.Note([again.RecordId!.Value]);
                 uploader.Tell([again.RecordId!.Value], id, new HashSet<string> { id }, creates: true).Should().Be(Telling.Unknown);
                 return Task.FromResult(new ServedByRows(
@@ -69,6 +69,33 @@ public sealed class ServedTreatmentEventsTests : IDataEventSink<Treatment>
             .TellAsync(new ToldChanges([new ServedChange(stored, Created: true)]), [Row]);
 
         _sent.Should().Equal("create", "delete", "update");
+        uploader.Sent().Should().Equal(id);
+    }
+
+    /// <summary>The carbs join a dose clients hold, so the meal is an update, and nothing of it is on its way once it is sent.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Nothing_of_a_write_is_on_its_way_once_its_send_ends(bool fails)
+    {
+        var carbs = Guid.CreateVersion7();
+        var meal = new Treatment { Id = Row.ToString(), RecordId = Row, CarbsRecordId = carbs, Insulin = 2.35, Carbs = 24 };
+        var creator = Writes();
+        creator.Note([Row]);
+        var writer = Writes();
+        creator.Tell([Row], meal.Id, new HashSet<string> { meal.Id }, creates: true);
+        creator.Sent();
+        if (fails)
+            _before[1] = () => throw new InvalidOperationException();
+
+        var tell = () => new ServedTreatmentEvents(this, writer, _ => throw new InvalidOperationException())
+            .TellAsync(new ToldChanges([new ServedChange(meal, Created: true)]), [Row, carbs]);
+
+        if (fails)
+            await tell.Should().ThrowAsync<InvalidOperationException>();
+        else
+            await tell();
+        Writes().Tell([carbs], meal.Id, new HashSet<string> { meal.Id }, creates: false).Should().Be(Telling.Unknown, "it is not coming");
     }
 
     public Task OnServedChangedAsync(

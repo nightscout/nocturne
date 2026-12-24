@@ -34,15 +34,20 @@ internal sealed class OverlappingWrites(
     /// <param name="sent">The documents the write sends together.</param>
     /// <param name="creates">Whether the write creates the document.</param>
     /// <param name="began">The write's <see cref="Begin"/>; the start of the scope when it has none.</param>
+    /// <param name="recreates">Whether the write deletes the document first.</param>
     public Telling Tell(
-        IReadOnlyCollection<Guid> rows, string document, IReadOnlySet<string> sent, bool creates, long? began = null) =>
-        recent.Tell(tenant.TenantId, _start, began ?? _start, rows, document, sent, creates);
+        IReadOnlyCollection<Guid> rows, string document, IReadOnlySet<string> sent, bool creates, long? began = null,
+        bool recreates = false) =>
+        recent.Tell(tenant.TenantId, _start, began ?? _start, rows, document, sent, creates, recreates);
 
     /// <summary><see cref="RecentWrites.Sent"/> for this scope.</summary>
-    public void Sent(IReadOnlySet<string> documents) => recent.Sent(tenant.TenantId, _start, documents);
+    public IReadOnlySet<string> Sent() => recent.Sent(tenant.TenantId, _start);
 
     /// <summary><see cref="RecentWrites.Forget"/> for this scope.</summary>
-    public void Forget(IReadOnlySet<string> documents) => recent.Forget(tenant.TenantId, _start, documents);
+    /// <param name="documents">The documents deleted.</param>
+    /// <param name="began"><see cref="Begin"/>, taken before the delete was sent.</param>
+    public IReadOnlySet<string> Forget(IReadOnlySet<string> documents, long began) =>
+        recent.Forget(tenant.TenantId, _start, began, documents);
 
     /// <summary>
     /// Runs <paramref name="correct"/>, which reads and sends again, for those of <paramref name="rows"/> another write

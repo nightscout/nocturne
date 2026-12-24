@@ -741,6 +741,34 @@ public class TreatmentServiceTests
         _mockStore.Verify(x => x.ReadServedCopiesAsync(It.IsAny<CopyWrite>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    /// <summary>A treatment stored before is served under a dose the write added to it, and what clients held cannot be read.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CreateTreatmentsAsync_WhenWhatItReshapedIsNotRead_CreatesADoseServedUnderANewRow(bool leadIsNew)
+    {
+        var bolus = new Bolus { Id = Guid.CreateVersion7() };
+        var other = new CarbIntake { Id = Guid.CreateVersion7() };
+        var meal = new Treatment { Id = bolus.Id.ToString(), RecordId = bolus.Id };
+        Stores(new HiddenTreatmentCopies(), new StoredTreatment.Named(meal, 0)
+        {
+            Updated = true,
+            NamedBy = new StoredTreatmentRow(typeof(Bolus), bolus.Id),
+            Records = [bolus, other],
+            InsertedRows = [leadIsNew ? bolus.Id : other.Id],
+        });
+        ReadsBack(meal);
+        _mockStore.Setup(x => x.ReadReshapedAsync(It.IsAny<LinkedCopies>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new Microsoft.EntityFrameworkCore.DbUpdateException("store down"));
+
+        await OverHiddenCopies(new HiddenTreatmentCopies()).CreateTreatmentsAsync([new Treatment()]);
+
+        _mockEvents.Verify(x => x.OnServedChangedAsync(
+            It.Is<IReadOnlyList<Treatment>>(told => told.Count == (leadIsNew ? 1 : 0)),
+            It.Is<IReadOnlyList<Treatment>>(told => told.Count == (leadIsNew ? 0 : 1)),
+            It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     private void ReadsCopies(bool fails, params Guid[] untold)
     {
         var read = _mockStore.Setup(x => x.ReadServedCopiesAsync(It.IsAny<CopyWrite>(), It.IsAny<CancellationToken>()));

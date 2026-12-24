@@ -621,13 +621,8 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             var stored = await db.Boluses.SingleAsync();
             db.Boluses.Add(new BolusEntity
             {
-                Id = Guid.CreateVersion7(),
-                TenantId = TenantId,
-                CorrelationId = stored.CorrelationId,
-                Insulin = 1,
-                Timestamp = stored.Timestamp,
-                DataSource = OtherPump,
-                LegacyId = "another-bolus",
+                Id = Guid.CreateVersion7(), TenantId = TenantId, CorrelationId = stored.CorrelationId, Insulin = 1,
+                Timestamp = stored.Timestamp, DataSource = OtherPump, LegacyId = "another-bolus",
             });
             await db.SaveChangesAsync();
             db.ChangeTracker.Clear();
@@ -975,11 +970,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             var shown = await db.CarbIntakes.AsNoTracking().SingleAsync(c => !c.IsDuplicate);
             db.Boluses.Add(new BolusEntity
             {
-                Id = Guid.CreateVersion7(),
-                TenantId = TenantId,
-                CorrelationId = shown.CorrelationId,
-                Insulin = 1,
-                Timestamp = shown.Timestamp,
+                Id = Guid.CreateVersion7(), TenantId = TenantId, CorrelationId = shown.CorrelationId, Insulin = 1, Timestamp = shown.Timestamp,
             });
             await db.SaveChangesAsync();
             db.ChangeTracker.Clear();
@@ -1905,8 +1896,14 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [InlineData(nameof(WriteStep.BeforeTheEvent))]
     [InlineData(nameof(WriteStep.AfterTheReadBack))]
     [InlineData(nameof(WriteStep.BeforeTheSend))]
+    [InlineData(nameof(WriteStep.OnceClientsHaveIt))]
     [InlineData(null)]
-    public async Task A_temp_basal_stored_again_before_a_late_delete_stays_on_clients(string? againHeldAt)
+    [InlineData(nameof(WriteStep.BeforeTheLink), nameof(WriteStep.OnceClientsHaveIt))]
+    [InlineData(nameof(WriteStep.BeforeTheSend), nameof(WriteStep.OnceClientsHaveIt))]
+    [InlineData(nameof(WriteStep.OnceClientsHaveIt), nameof(WriteStep.OnceClientsHaveIt))]
+    [InlineData(null, nameof(WriteStep.OnceClientsHaveIt))]
+    public async Task A_temp_basal_stored_again_before_a_late_delete_stays_on_clients(
+        string? againHeldAt, string deleteHeldAt = nameof(WriteStep.BeforeTheSend))
     {
         var temp = Dose("Temp Basal", Pump);
         var key = temp.Id!;
@@ -1921,7 +1918,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
                 held.SetResult();
                 return deleteSent.Task;
             }));
-        var deleter = Writer(new Between(WriteStep.BeforeTheSend, async () =>
+        var deleter = Writer(new Between(Enum.Parse<WriteStep>(deleteHeldAt), async () =>
         {
             again = againWriter.CreateTreatmentsAsync([Lasting(Dose("Temp Basal", Pump), key, minutes: 45)]);
             await Task.WhenAny(held.Task, again);
@@ -1933,6 +1930,27 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
         _v1.Should().ContainSingle();
         await HoldsWhatReadsServeAsync(key);
+    }
+
+    /// <summary>The upload of a temp basal is sent and still under way when it is taken back, and sent again or not.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_temp_basal_taken_back_while_its_create_is_sent_leaves_clients_what_reads_serve(bool again)
+    {
+        var temp = Dose("Temp Basal", Pump);
+        var key = temp.Id!;
+        var writer = Writer(new Between(WriteStep.OnceClientsHaveIt, async () =>
+        {
+            await Service.CreateTreatmentsAsync([Invalid(Dose("Temp Basal", Pump), key)]);
+            if (again)
+                await Service.CreateTreatmentsAsync([Lasting(Dose("Temp Basal", Pump), key, minutes: 45)]);
+        }));
+
+        await writer.CreateTreatmentsAsync([temp]);
+
+        _v1.Should().HaveCount(again ? 1 : 0);
+        await HoldsWhatReadsServeAsync();
     }
 
     /// <summary>The late create finds the row of the second upload before that upload has noted it or told a client of it.</summary>
@@ -2052,12 +2070,8 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
                 await calculations.CreateAsync(
                     new BolusCalculation
                     {
-                        Timestamp = stored.Timestamp,
-                        CarbInput = stored.CarbInput,
-                        BloodGlucoseInput = stored.BloodGlucoseInput,
-                        InsulinRecommendation = stored.InsulinRecommendation,
-                        DataSource = Pump,
-                        CorrelationId = meal,
+                        Timestamp = stored.Timestamp, CarbInput = stored.CarbInput, BloodGlucoseInput = stored.BloodGlucoseInput,
+                        InsulinRecommendation = stored.InsulinRecommendation, DataSource = Pump, CorrelationId = meal,
                     },
                     WriteOrigin.Live);
             else
@@ -2174,18 +2188,12 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
     private static Bolus V4Bolus(Guid? meal) => new()
     {
-        Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
-        Insulin = 2.35,
-        DataSource = Pump,
-        CorrelationId = meal,
+        Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Insulin = 2.35, DataSource = Pump, CorrelationId = meal,
     };
 
     private static CarbIntake V4CarbIntake(Guid? meal) => new()
     {
-        Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
-        Carbs = 24,
-        DataSource = Pump,
-        CorrelationId = meal,
+        Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Carbs = 24, DataSource = Pump, CorrelationId = meal,
     };
 
     /// <summary>Two copies stored in one write are served under the id of the pump's, which goes.</summary>
@@ -2717,6 +2725,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         {
             await between.ReachedAsync(WriteStep.BeforeTheSend);
             await sink.OnServedChangedAsync(created, updated, removed, ct);
+            await between.ReachedAsync(WriteStep.OnceClientsHaveIt);
         }
 
         public Task OnCreatedAsync(IReadOnlyList<Treatment> items, CancellationToken ct = default) => sink.OnCreatedAsync(items, ct);

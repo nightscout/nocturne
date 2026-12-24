@@ -445,7 +445,8 @@ internal class TreatmentReadService : ITreatmentStore
         var inserted = RowsOf(result.CreatedRecords);
         return result.UpdatedRecords.Concat(result.UnchangedRecords).Any(r =>
             (r is IV4Record record && !inserted.Contains(record.Id))
-            || (r is StateSpan { OriginalId: { Length: > 0 } originalId } && originalId == treatment.Id));
+            || (r is StateSpan { OriginalId: { Length: > 0 } originalId } span && originalId == treatment.Id
+                && !(span.RecordId is { } row && inserted.Contains(row))));
     }
 
     private static HashSet<int> HeldBefore(

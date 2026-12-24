@@ -43,7 +43,7 @@ internal sealed class ServedTreatmentEvents(
             .Concat(told.Untold).ToHashSet();
         overlapping.Note([.. all, .. documents.Select(document => document.Key)]);
         var changes = AsClientsHold(told, overlapping, began);
-        await SendAsync(changes, told.Removed);
+        var crossed = await SendAsync(changes, told.Removed);
         List<ServedChange> sent = [.. changes];
         var deleted = told.Removed.Select(t => t.Id).OfType<string>().ToHashSet();
         await overlapping.CorrectAsync([.. all.Except(heldElsewhere), .. documents.Select(document => document.Key)], async moved =>
@@ -70,6 +70,7 @@ internal sealed class ServedTreatmentEvents(
             var leftDocuments = gone.SelectMany(RowsOf)
                 .Concat(sent.Select(change => change.Served.CarbsRecordId).OfType<Guid>())
                 .SelectMany(CopiesOf).ToHashSet();
+            gone.AddRange(served.Where(t => crossed.Contains(t.Id!) && !goneIds.Contains(t.Id!)));
             var corrected = AsClientsHold(
                 new ToldChanges([.. served.Select(t => new ServedChange(t, Created: deleted.Contains(t.Id!) || TakesThePlaceOfOneSent(t)))])
                 {
@@ -82,8 +83,9 @@ internal sealed class ServedTreatmentEvents(
             gone.RemoveAll(t => now.Served.Any(meal => meal.CarbsRecordId == t.RecordId) && !carbs.Contains(t.RecordId));
             gone.AddRange(corrected.Select(CarbsThatTookOver).OfType<Treatment>().Where(t => !servedIds.Contains(t.Id)));
             gone = [.. gone.DistinctBy(t => t.Id)];
-            await SendAsync(corrected, [.. gone.Select(Deleted)]);
+            var crossedNow = await SendAsync(corrected, [.. gone.Select(Deleted)]);
             goneIds = gone.Select(t => t.Id!).ToHashSet();
+            crossed = [.. crossed.Except(goneIds), .. crossedNow];
             deleted.UnionWith(goneIds);
             deleted.ExceptWith(corrected.Select(change => change.Served.Id!));
             sent = [.. sent.Where(change => !goneIds.Contains(change.Served.Id!)), .. corrected];
@@ -138,11 +140,20 @@ internal sealed class ServedTreatmentEvents(
         MongoObjectId.TryGetGuidPrefixRange(served.Id, out var document, out _) ? document : null;
 
     /// <summary>Uncancellable, since the write has committed.</summary>
-    private async Task SendAsync(IReadOnlyList<ServedChange> changes, IReadOnlyList<Treatment> removed)
+    /// <returns>
+    /// The documents one write deleted while another created them. Clients may hold each or not, so it is deleted again
+    /// before it is created.
+    /// </returns>
+    private async Task<HashSet<string>> SendAsync(IReadOnlyList<ServedChange> changes, IReadOnlyList<Treatment> removed)
     {
         if (changes.Count + removed.Count == 0)
-            return;
+        {
+            overlapping?.Sent();
+            return [];
+        }
 
+        var began = overlapping?.Begin() ?? 0;
+        var crossed = new HashSet<string>();
         try
         {
             await events.OnServedChangedAsync(
@@ -153,11 +164,16 @@ internal sealed class ServedTreatmentEvents(
         }
         finally
         {
-            overlapping?.Sent(changes.Where(change => change.Created).Select(change => change.Served.Id).OfType<string>().ToHashSet());
+            crossed.UnionWith(overlapping?.Sent() ?? crossed);
         }
 
-        if (removed.Count > 0)
-            overlapping?.Forget(removed.Select(t => t.Id).Except(changes.Select(change => change.Served.Id)).OfType<string>().ToHashSet());
+        if (removed.Count > 0 && overlapping is not null)
+        {
+            var created = changes.Where(change => change.Created).Select(change => change.Served.Id);
+            crossed.UnionWith(overlapping.Forget(removed.Select(t => t.Id).Except(created).OfType<string>().ToHashSet(), began));
+        }
+
+        return crossed;
     }
 
     /// <summary>
@@ -184,7 +200,8 @@ internal sealed class ServedTreatmentEvents(
 
             var creates = change.Created || removed.Contains(document);
             var telling = overlapping.Tell(
-                DocumentOf(change.Served) is { } noted ? [.. CopiesOf(record), noted] : CopiesOf(record), document, sent, creates, began);
+                DocumentOf(change.Served) is { } noted ? [.. CopiesOf(record), noted] : CopiesOf(record), document, sent, creates, began,
+                recreates: removed.Contains(document));
             if (telling == Telling.Elsewhere)
                 continue;
 

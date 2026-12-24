@@ -549,6 +549,13 @@ internal class TreatmentService : ITreatmentService
             catch (Exception ex) when (StoreFailure.Is(ex))
             {
                 _logger.LogWarning(ex, "What reads serve of the records beside those a write changed could not be read");
+                // A client drops an update of a dose it does not hold, so one served under a new row is still created.
+                var started = (besideStored ?? new HashSet<Guid>()).Except(copies.Joined.SelectMany(ids => ids)).ToHashSet();
+                written = written with
+                {
+                    Changes = [.. written.Changes.Select(change =>
+                        change with { Created = change.Created || (change.Served.RecordId is { } lead && started.Contains(lead)) })],
+                };
             }
         }
 

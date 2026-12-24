@@ -126,9 +126,9 @@ public sealed class OverlappingWritesTests
 
         first.Tell([Row], "a", Documents("a"), creates: true).Should().Be(Telling.Here, "the create is its own");
         second.Tell([Row], "a", Documents("a"), creates: true).Should().Be(Telling.Coming);
-        second.Sent(Documents("a"));
+        second.Sent();
         second.Tell([Row], "a", Documents("a"), creates: true).Should().Be(Telling.Coming, "the first is to send it");
-        first.Sent(Documents("a"));
+        first.Sent();
         second.Tell([Row], "a", Documents("a"), creates: true).Should().Be(Telling.Here);
         second.Tell([Row], "b", Documents("b"), creates: true).Should().Be(Telling.Elsewhere);
         Writer().Tell([Row], "b", Documents("b"), creates: true).Should().Be(Telling.Unknown, "it began after the event");
@@ -143,7 +143,7 @@ public sealed class OverlappingWritesTests
         first.Tell([Row], "a", Documents("a"), creates: true);
 
         second.Tell([Row], "b", Documents("a", "b"), creates: false).Should().Be(Telling.Moved);
-        second.Sent(Documents("b"));
+        second.Sent();
 
         first.Tell([Row], "b", Documents("b"), creates: false).Should().Be(Telling.Here);
     }
@@ -156,10 +156,10 @@ public sealed class OverlappingWritesTests
         var second = Writer();
         first.Note([Row, OtherRow]);
         first.Tell([Row, OtherRow], "a", Documents("a"), creates: true);
-        Writer(OtherTenant).Forget(new HashSet<string> { "a" });
+        Writer(OtherTenant).Forget(Documents("a"), _recent.Next());
         second.Tell([OtherRow], "b", Documents("b"), creates: false).Should().Be(Telling.Elsewhere);
 
-        first.Forget(new HashSet<string> { "a" });
+        first.Forget(Documents("a"), _recent.Next());
 
         second.Tell([OtherRow], "b", Documents("b"), creates: false).Should().Be(Telling.Unknown);
     }
@@ -171,7 +171,7 @@ public sealed class OverlappingWritesTests
         var first = Writer();
         first.Note([Row]);
         first.Tell([Row], "a", Documents("a"), creates: true);
-        first.Sent(Documents("a"));
+        first.Sent();
         var later = Writer();
         later.Note([OtherRow]);
 
@@ -193,21 +193,53 @@ public sealed class OverlappingWritesTests
         writer.Tell([OtherRow], "b", Documents("b"), creates: false).Should().Be(Telling.Here);
     }
 
-    /// <summary>The create goes out after the delete that another write sent, whenever the asking write began.</summary>
+    /// <summary>Clients can have received the delete and the create in either order, so the sender of the create corrects it.</summary>
     [Fact]
-    public void A_document_whose_create_is_not_sent_yet_outlives_a_delete_of_it()
+    public async Task A_document_deleted_while_another_write_sends_its_create_is_the_senders_to_correct()
     {
-        var first = Writer();
-        var second = Writer();
-        first.Note([Row]);
-        first.Tell([Row], "a", Documents("a"), creates: true);
+        var sender = Writer();
+        var deleter = Writer();
+        sender.Note([Row]);
+        sender.Tell([Row], "a", Documents("a"), creates: true);
 
-        second.Forget(Documents("a"));
+        deleter.Forget(Documents("a"), _recent.Next()).Should().BeEmpty();
 
         Writer().Tell([Row], "a", Documents("a"), creates: true).Should().Be(Telling.Coming);
-        first.Sent(Documents("a"));
-        second.Forget(Documents("a"));
+        sender.Sent().Should().Equal("a");
+        (await CorrectedAsync(sender, Row)).Should().ContainSingle();
+        sender.Sent().Should().BeEmpty();
+        sender.Tell([Row], "a", Documents("a"), creates: true).Should().Be(Telling.Unknown);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_document_created_while_its_delete_was_sent_is_the_deleters_to_correct(bool during)
+    {
+        var sender = Writer();
+        var deleter = Writer();
+        sender.Note([Row]);
+        sender.Tell([Row], "a", Documents("a"), creates: true);
+        var before = _recent.Next();
+        sender.Sent();
+        var after = _recent.Next();
+
+        deleter.Forget(Documents("a"), during ? before : after).Should().HaveCount(during ? 1 : 0);
+
         Writer().Tell([Row], "a", Documents("a"), creates: true).Should().Be(Telling.Unknown);
+    }
+
+    [Fact]
+    public void A_document_deleted_and_created_again_by_one_write_is_on_its_way()
+    {
+        var writer = Writer();
+        writer.Note([Row]);
+        writer.Tell([Row], "a", Documents("a"), creates: true);
+        writer.Sent();
+
+        writer.Tell([Row], "a", Documents("a"), creates: true, recreates: true).Should().Be(Telling.Here);
+
+        Writer().Tell([Row], "a", Documents("a"), creates: true).Should().Be(Telling.Coming);
     }
 
     [Fact]

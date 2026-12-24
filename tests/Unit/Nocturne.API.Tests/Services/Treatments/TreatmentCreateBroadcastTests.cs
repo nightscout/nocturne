@@ -94,11 +94,7 @@ public class TreatmentCreateBroadcastTests
         var bolus = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 4, CorrelationId = correlation };
         var carbs = new CarbIntake
         {
-            Id = Guid.CreateVersion7(),
-            Timestamp = At,
-            Carbs = 40,
-            CorrelationId = correlation,
-            LegacyId = ClientId,
+            Id = Guid.CreateVersion7(), Timestamp = At, Carbs = 40, CorrelationId = correlation, LegacyId = ClientId,
         };
         Decomposes(carbs);
         _carbs.Setup(r => r.GetByIdAsync(carbs.Id, It.IsAny<CancellationToken>())).ReturnsAsync(carbs);
@@ -107,11 +103,7 @@ public class TreatmentCreateBroadcastTests
         _boluses.Setup(r => r.GetByIdAsync(bolus.Id, It.IsAny<CancellationToken>())).ReturnsAsync(bolus);
         Serves(new Treatment
         {
-            Id = bolus.Id.ToString(),
-            EventType = "Meal Bolus",
-            Insulin = 4,
-            Carbs = 40,
-            Mills = bolus.Mills,
+            Id = bolus.Id.ToString(), EventType = "Meal Bolus", Insulin = 4, Carbs = 40, Mills = bolus.Mills,
         });
 
         var created = await _service.CreateTreatmentsAsync(
@@ -136,11 +128,7 @@ public class TreatmentCreateBroadcastTests
         var bolus = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 4, CorrelationId = correlation };
         var carbs = new CarbIntake
         {
-            Id = Guid.CreateVersion7(),
-            Timestamp = At,
-            Carbs = 40,
-            CorrelationId = correlation,
-            LegacyId = ClientId,
+            Id = Guid.CreateVersion7(), Timestamp = At, Carbs = 40, CorrelationId = correlation, LegacyId = ClientId,
         };
         Decomposes(carbs);
         _carbs.Setup(r => r.GetByIdAsync(carbs.Id, It.IsAny<CancellationToken>())).ReturnsAsync(carbs);
@@ -149,11 +137,7 @@ public class TreatmentCreateBroadcastTests
         _boluses.Setup(r => r.GetByIdAsync(bolus.Id, It.IsAny<CancellationToken>())).ReturnsAsync(bolus);
         Serves(new Treatment
         {
-            Id = bolus.Id.ToString(),
-            EventType = "Meal Bolus",
-            Insulin = 4,
-            Carbs = 40,
-            Mills = bolus.Mills,
+            Id = bolus.Id.ToString(), EventType = "Meal Bolus", Insulin = 4, Carbs = 40, Mills = bolus.Mills,
         });
 
         var created = await _service.CreateTreatmentsAsync(
@@ -181,18 +165,11 @@ public class TreatmentCreateBroadcastTests
         var bolus = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 4, CorrelationId = correlation };
         var mealCarbs = new CarbIntake
         {
-            Id = Guid.CreateVersion7(),
-            Timestamp = At,
-            Carbs = 40,
-            CorrelationId = correlation,
+            Id = Guid.CreateVersion7(), Timestamp = At, Carbs = 40, CorrelationId = correlation,
         };
         var extra = new CarbIntake
         {
-            Id = Guid.CreateVersion7(),
-            Timestamp = At,
-            Carbs = 10,
-            CorrelationId = correlation,
-            LegacyId = ClientId,
+            Id = Guid.CreateVersion7(), Timestamp = At, Carbs = 10, CorrelationId = correlation, LegacyId = ClientId,
         };
         Decomposes(extra);
         _carbs.Setup(r => r.GetByIdAsync(extra.Id, It.IsAny<CancellationToken>())).ReturnsAsync(extra);
@@ -201,10 +178,7 @@ public class TreatmentCreateBroadcastTests
         _boluses.Setup(r => r.GetByCorrelationIdAsync(correlation, It.IsAny<CancellationToken>())).ReturnsAsync([bolus]);
         Serves(new Treatment
         {
-            Id = extra.Id.ToString(),
-            EventType = "Carb Correction",
-            Carbs = 10,
-            Mills = extra.Mills,
+            Id = extra.Id.ToString(), EventType = "Carb Correction", Carbs = 10, Mills = extra.Mills,
         });
         _decomposer
             .Setup(d => d.DeleteByLegacyIdAsync(ClientId, WriteOrigin.Live, It.IsAny<CancellationToken>()))
@@ -343,10 +317,7 @@ public class TreatmentCreateBroadcastTests
     {
         var activation = new ProfileActivation
         {
-            Id = Guid.CreateVersion7(),
-            Timestamp = At,
-            LegacyId = ClientId,
-            DataSource = Connector,
+            Id = Guid.CreateVersion7(), Timestamp = At, LegacyId = ClientId, DataSource = Connector,
         };
         Decomposes(activation);
         _activations.Setup(r => r.GetByIdAsync(activation.Id, It.IsAny<CancellationToken>())).ReturnsAsync(activation);
@@ -530,10 +501,7 @@ public class TreatmentCreateBroadcastTests
         var meal = Guid.CreateVersion7();
         var tempBasal = new TempBasal
         {
-            Id = Guid.CreateVersion7(),
-            StartTimestamp = At,
-            EndTimestamp = At.AddMinutes(30),
-            Rate = 1,
+            Id = Guid.CreateVersion7(), StartTimestamp = At, EndTimestamp = At.AddMinutes(30), Rate = 1,
         };
         var bolus = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At.AddYears(-1), Insulin = 4, CorrelationId = meal };
         var carbs = new CarbIntake { Id = Guid.CreateVersion7(), Timestamp = bolus.Timestamp, Carbs = 40, CorrelationId = meal };
@@ -541,10 +509,7 @@ public class TreatmentCreateBroadcastTests
         var correction = new Bolus { Id = Guid.CreateVersion7(), Timestamp = DateTime.UnixEpoch, Insulin = 2, LegacyId = ClientId };
         var correctionNote = new Note
         {
-            Id = Guid.CreateVersion7(),
-            Timestamp = DateTime.UnixEpoch,
-            Text = "Pre-meal",
-            LegacyId = ClientId,
+            Id = Guid.CreateVersion7(), Timestamp = DateTime.UnixEpoch, Text = "Pre-meal", LegacyId = ClientId,
         };
         const string targetKey = "65f0a1b2c3d4e5f601234568";
         var spanId = Guid.CreateVersion7().ToString();
@@ -652,13 +617,8 @@ public class TreatmentCreateBroadcastTests
         var id = Guid.CreateVersion7();
         TempBasal PercentOfSchedule(double scheduled) => new()
         {
-            Id = id,
-            StartTimestamp = At,
-            EndTimestamp = At.AddMinutes(30),
-            Percent = 50,
-            Rate = scheduled / 2,
-            ScheduledRate = scheduled,
-            RateFromSchedule = true,
+            Id = id, StartTimestamp = At, EndTimestamp = At.AddMinutes(30), Percent = 50,
+            Rate = scheduled / 2, ScheduledRate = scheduled, RateFromSchedule = true,
         };
         var stored = PercentOfSchedule(scheduled: 1);
         var activation = new ProfileActivation { Id = Guid.CreateVersion7(), Timestamp = At.AddHours(-1), LegacyId = ClientId };
@@ -700,10 +660,7 @@ public class TreatmentCreateBroadcastTests
         var tempBasals = Enumerable.Range(0, 25)
             .Select(i => new TempBasal
             {
-                Id = Guid.CreateVersion7(),
-                StartTimestamp = At.AddMinutes(i * 5),
-                EndTimestamp = At.AddMinutes(i * 5 + 30),
-                Rate = 1,
+                Id = Guid.CreateVersion7(), StartTimestamp = At.AddMinutes(i * 5), EndTimestamp = At.AddMinutes(i * 5 + 30), Rate = 1,
             })
             .ToList();
         _decomposer
