@@ -364,6 +364,20 @@ public class BasalInjectionControllerTests
     }
 
     [Fact]
+    public async Task Create_WithoutASyncIdentifier_StoresTheInjection_WhateverTheSourceStoredBefore()
+    {
+        _repoMock.Setup(r => r.FindBySyncIdentifierAsync("my-app", It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BasalInjection { Id = Guid.NewGuid(), Timestamp = DateTime.UtcNow.AddDays(-1), Units = 14 });
+        BasalInjection? stored = null;
+        SetupCreatePassthrough(b => stored = b);
+
+        await CreateController().Create(
+            new CreateBasalInjectionRequest { Timestamp = DateTimeOffset.UtcNow, Units = 16, DataSource = "my-app" });
+
+        stored!.Units.Should().Be(16);
+    }
+
+    [Fact]
     public async Task Create_creates_row_and_enriches_InsulinContext()
     {
         var insulinId = Guid.NewGuid();

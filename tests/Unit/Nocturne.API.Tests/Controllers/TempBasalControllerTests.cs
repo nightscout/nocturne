@@ -103,6 +103,22 @@ public class TempBasalControllerTests
 
         var created = ((ObjectResult)result.Result!).Value.Should().BeOfType<TempBasal[]>().Subject;
         TempBasalAutomaticFlag.Of(created[0].AdditionalProperties).Should().Be(expected);
+        created[0].OriginEvidence.Should().Be(TempBasalOriginEvidence.Reported);
+    }
+
+    [Fact]
+    public async Task CreateBulk_AttributesEachSpanToItsPump()
+    {
+        var pump = Guid.NewGuid();
+        _stamper.Setup(s => s.StampAsync(It.IsAny<IReadOnlyList<IDeviceAttributed>>(), DeviceAttributionCategories.TempBasal, "trio", It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyList<IDeviceAttributed>, IReadOnlyList<DeviceCategory>, string?, CancellationToken>(
+                (records, _, _, _) => records[0].PatientDeviceId = pump)
+            .Returns(Task.CompletedTask);
+
+        var result = await _controller.CreateBulk([Request(), Request(timestamp: T0.AddHours(1))], CancellationToken.None);
+
+        var created = ((ObjectResult)result.Result!).Value.Should().BeOfType<TempBasal[]>().Subject;
+        created.Select(t => t.PatientDeviceId).Should().Equal(pump, pump);
     }
 
     [Theory]
@@ -526,6 +542,7 @@ public class TempBasalControllerTests
             Id = id,
             StartTimestamp = T0.UtcDateTime,
             Origin = TempBasalOrigin.Algorithm,
+            OriginEvidence = TempBasalOriginEvidence.Uploader,
             AdditionalProperties = new() { ["automatic"] = true },
         };
         var stored = SetupUpdate(id, existing);
@@ -535,8 +552,26 @@ public class TempBasalControllerTests
 
         var written = stored.Single();
         written.Origin.Should().Be(TempBasalOrigin.Manual);
+        written.OriginEvidence.Should().Be(TempBasalOriginEvidence.Reported);
         TempBasalAutomaticFlag.Of(written.AdditionalProperties).Should().BeFalse();
         TempBasalAutomaticFlag.Of(existing.AdditionalProperties).Should().BeTrue("the stored record is not mutated");
+    }
+
+    [Fact]
+    public async Task Update_WithoutAnOrigin_LeavesADefaultedOriginADefault()
+    {
+        var id = Guid.NewGuid();
+        var stored = SetupUpdate(id, new TempBasal
+        {
+            Id = id,
+            StartTimestamp = T0.UtcDateTime,
+            Origin = TempBasalOrigin.Algorithm,
+            OriginEvidence = TempBasalOriginEvidence.Uploader,
+        });
+
+        await _controller.Update(id, new UpdateTempBasalRequest { Timestamp = T0, Rate = 0.5 }, CancellationToken.None);
+
+        stored.Single().OriginEvidence.Should().Be(TempBasalOriginEvidence.Uploader);
     }
 
     [Fact]
@@ -555,7 +590,7 @@ public class TempBasalControllerTests
         var stored = SetupUpdate(id, existing);
         _stamper.Setup(s => s.StampAsync(It.IsAny<IReadOnlyList<IDeviceAttributed>>(), DeviceAttributionCategories.TempBasal, "trio", It.IsAny<CancellationToken>()))
             .Callback<IReadOnlyList<IDeviceAttributed>, IReadOnlyList<DeviceCategory>, string?, CancellationToken>(
-                (records, _, _, _) => records[0].PatientDeviceId = newPatientDevice)
+                (records, _, _, _) => records[0].PatientDeviceId ??= newPatientDevice)
             .Returns(Task.CompletedTask);
 
         await _controller.Update(

@@ -338,6 +338,14 @@ public sealed class NativeProfileSwitchesTests : IDisposable
     }
 
     [Fact]
+    public async Task WhatAnAidSystemReports_IsNotARecordedSwitchToEnd()
+    {
+        await StoreAsync(ProfileActivationOrigin.Uploader, ProfileActivationPhase.Effective, legacyId: "6500000000000000000000c2");
+
+        (await _native.GetStatusAsync(default)).Recorded.Should().BeNull();
+    }
+
+    [Fact]
     public async Task WithNothingReportingARecordedSwitchApplies()
     {
         var recorded = await CreateAsync(Request(percentage: 120));
