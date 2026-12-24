@@ -84,11 +84,7 @@ public class PatientRecordControllerTests
 
     private static PatientDevice Cgm() => new()
     {
-        Id = Guid.NewGuid(),
-        DeviceCategory = DeviceCategory.CGM,
-        Manufacturer = "Dexcom",
-        Model = "G7",
-        CatalogId = "dexcom-g7",
+        Id = Guid.NewGuid(), DeviceCategory = DeviceCategory.CGM, Manufacturer = "Dexcom", Model = "G7", CatalogId = "dexcom-g7",
     };
 
     [Fact]
@@ -532,12 +528,7 @@ public class PatientRecordControllerTests
 
         await _controller.CreateInsulin(new PatientInsulin
         {
-            Id = Guid.NewGuid(),
-            Name = "Humalog",
-            Role = InsulinRole.Bolus,
-            IsCurrent = true,
-            Dia = 4,
-            IsPrimary = askedPrimary,
+            Id = Guid.NewGuid(), Name = "Humalog", Role = InsulinRole.Bolus, IsCurrent = true, Dia = 4, IsPrimary = askedPrimary,
         });
 
         sent!.IsPrimary.Should().Be(expectedPrimary);

@@ -34,7 +34,7 @@ vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
 }));
 
 vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
-  getSummary: () => remoteQuery(() => undefined),
+  getSummary: () => ({ refresh: () => Promise.reject(new Error("summary down")) }),
 }));
 
 let catalogCurrent: unknown[] = [];
@@ -391,6 +391,8 @@ describe("PatientDeviceManager", () => {
       await page.getByRole("alertdialog").getByRole("button", { name: "Make primary" }).click();
 
       expect(setPrimaryCgm).toHaveBeenCalledExactlyOnceWith({ patientDeviceId: libre });
+      // The summary read after it fails, which is no failure of the naming.
+      await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
     });
 
     it("shows the primary, says when it does not send, and lets no CGM pass it", async () => {

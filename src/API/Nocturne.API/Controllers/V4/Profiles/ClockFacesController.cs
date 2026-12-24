@@ -192,7 +192,8 @@ public class ClockFacesController : ControllerBase
         }
 
         var now = _time.GetUtcNow().UtcDateTime;
-        var newest = await _canonicalGlucose.GetPrimaryAsync(now, HttpContext.RequestAborted) ?? (await _sensorGlucoseRepository.GetAsync(
+        var newest = await _canonicalGlucose.GetPrimaryAsync(now, HttpContext.RequestAborted)
+            ?? (await _sensorGlucoseRepository.GetAsync(
             from: null, to: DeviceClockSkew.LatestCredible(now),
             device: null, source: null,
             limit: 1, offset: 0, descending: true, ct: HttpContext.RequestAborted,

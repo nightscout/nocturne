@@ -175,7 +175,10 @@ export class DeviceListState {
   namePrimary = async (id: string | null): Promise<void> => {
     if (id) await patientRemote.setPrimaryCgm({ patientDeviceId: id });
     else await patientRemote.clearPrimaryCgm();
-    await getSummary().refresh();
+    // The primary is stored by now, so a failure here is not one of the naming.
+    void getSummary()
+      .refresh()
+      .catch(() => {});
   };
 
   /** Known models, without the catalog's placeholder "custom" entries. */

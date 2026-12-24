@@ -66,7 +66,7 @@ describe("RealtimeStore currentEntry", () => {
     });
     const primary = { _id: "a", type: "sgv", mills: 1000, sgv: 66, direction: "Flat" };
     const other = { _id: "b", type: "sgv", mills: 2000, sgv: 84 };
-    const held = { type: "sgv", mills: 1000, sgv: 66, served: {} };
+    const held = { type: "sgv", mills: 1000, sgv: 66, served: {}, heldUntil: store.now + 60_000 };
     store.entries = [other];
     store.heldReading = held;
     expect(store.currentEntry).toEqual(held);
@@ -76,7 +76,11 @@ describe("RealtimeStore currentEntry", () => {
     expect(store.currentBG).toBe(66);
     expect(store.newestReadings).toBe("2000:84,1000:66");
 
-    store.heldReading = null;
+    const hiddenCopy = { ...held, mills: 2500 };
+    store.heldReading = hiddenCopy;
+    expect(store.currentEntry).toEqual(hiddenCopy);
+
+    store.now = held.heldUntil + 1;
     expect(store.currentEntry).toEqual(other);
   });
 });

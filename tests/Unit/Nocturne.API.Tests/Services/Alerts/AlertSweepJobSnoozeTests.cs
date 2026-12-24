@@ -803,4 +803,22 @@ public class AlertSweepJobSnoozeTests
         if (named) ShouldBeExtended(instance);
         else ShouldBeCleared(instance);
     }
+
+    /// <summary>Another app's copies can be the ones shown, so every reading of the primary CGM's own is hidden.</summary>
+    [NativeFact]
+    public async Task LowSnooze_ARiseOfAPrimaryCgmWhoseCopiesAreHidden_IsExtended()
+    {
+        FiveMinuteReadings(58, 60, 65, ageMinutes: 3);
+        var hidden = _readings;
+        hidden.ForEach(r => r.PatientDeviceId = Tenant);
+        _canonical.Setup(c => c.GetPrimaryAsync(Now, It.IsAny<CancellationToken>())).ReturnsAsync(hidden[^1]);
+        _canonical.Setup(c => c.GetStreamSeriesAsync(hidden[^1], It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([.. hidden.Select(r => (r, (Guid?)null))]);
+        _readings = [Reading(1, 50)];
+        var instance = Instance(SmartOn);
+
+        await SweepAsync(instance);
+
+        ShouldBeExtended(instance);
+    }
 }

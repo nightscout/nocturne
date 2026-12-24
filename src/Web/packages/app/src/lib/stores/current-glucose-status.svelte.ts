@@ -9,7 +9,7 @@ import { rangeSideOf } from "#lib/utils/shown-glucose.svelte.js";
 import {
   heldReadingOf,
   readingKey,
-  type FirstReading,
+  type HeldReading,
   type ReadingIdentity,
   type ServedReading,
 } from "./first-reading";
@@ -146,8 +146,8 @@ interface SummaryTriggers {
   readonly statusRevision: number;
   /** Changes when a reading arrives among the newest, one older than the current reading included. */
   readonly newestReadings: string;
-  /** Written here: the reading the server holds as the current one, null when that is the newest. */
-  heldReading: FirstReading | null;
+  /** Written here: the reading the server holds as the current one, null when it holds none. */
+  heldReading: HeldReading | null;
 }
 
 /**
@@ -305,15 +305,7 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
       source.heldReading = null;
       return;
     }
-    if (!held) return;
-    const until = held.currentHoldsUntilMills;
-    const left = until == null ? 0 : until - untrack(() => serverTime(Date.now()));
-    source.heldReading = left > 0 ? heldReadingOf(held) : null;
-    if (left <= 0) return;
-    const timer = setTimeout(() => {
-      source.heldReading = null;
-    }, left);
-    return () => clearTimeout(timer);
+    if (held) source.heldReading = heldReadingOf(held, serverAheadMs ?? 0);
   });
 
   $effect(() => {

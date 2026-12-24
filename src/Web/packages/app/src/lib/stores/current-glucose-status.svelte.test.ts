@@ -8,7 +8,7 @@ import {
   SUMMARY_DEADLINE_MS,
   SUMMARY_MAX_AGE_MS,
 } from "./current-glucose-status.svelte";
-import type { FirstReading } from "./first-reading";
+import type { HeldReading } from "./first-reading";
 
 type Store = typeof import("./current-glucose-status.svelte");
 
@@ -68,7 +68,7 @@ const source = $state({
   firstReading: null as SourceReading | null,
   statusRevision: 0,
   newestReadings: "",
-  heldReading: null as FirstReading | null,
+  heldReading: null as HeldReading | null,
 });
 
 const roots: Array<() => void> = [];
@@ -756,19 +756,17 @@ describe("keepSummaryFresh with a primary CGM", () => {
     flushSync();
   }
 
-  it("holds the summary's reading in the store until the time the server gave, and then reads", async () => {
+  it("holds the summary's reading by this device's clock, and reads when its time is over", async () => {
     startLoading();
-    const servedAt = Date.now();
+    const servedAt = Date.now() + 3_600_000;
     land(servedAt, { current: PRIMARY, currentHoldsUntilMills: servedAt + 60_000 });
-    expect(source.heldReading).toMatchObject(PRIMARY);
+    expect(source.heldReading).toMatchObject({ ...PRIMARY, heldUntil: Date.now() + 60_000 });
     summary.read.mockClear();
 
     await vi.advanceTimersByTimeAsync(59_000);
-    expect(source.heldReading).toMatchObject(PRIMARY);
     expect(summary.read).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(1_000 + CHANGE_SETTLE_MS);
-    expect(source.heldReading).toBeNull();
     expect(summary.read).toHaveBeenCalledTimes(1);
   });
 

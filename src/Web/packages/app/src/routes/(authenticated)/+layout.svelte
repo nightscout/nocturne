@@ -97,7 +97,12 @@
   if (data.canViewRealtimeData) {
     realtimeStore.firstReading ??= page.data.firstReading ?? null;
     realtimeStore.firstSummary ??= page.data.firstSummary ?? null;
-    realtimeStore.heldReading ??= heldReadingOf(realtimeStore.firstSummary);
+    // An old document's hold is over, and its clock says nothing of this device's.
+    if (isNewDocument(page.data.servedAt))
+      realtimeStore.heldReading ??= heldReadingOf(
+        realtimeStore.firstSummary,
+        (realtimeStore.firstSummary?.serverMills ?? 0) - Date.now()
+      );
   }
   if (browser) realtimeStore.grantedScopes = () => data.effectivePermissions;
   // Started while this layout initialises, ahead of the page beneath it: effects run only once

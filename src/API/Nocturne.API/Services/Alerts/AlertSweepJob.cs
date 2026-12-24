@@ -621,15 +621,23 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         await sweep.SelectionStandsAsync(ct)
         && (await ReadRecentReadingsAsync(sweep, ct)).SequenceEqual(readings);
 
-    /// <summary>The readings a snooze's trend is judged on: the primary CGM's alone while the run reads that one.</summary>
+    /// <summary>
+    /// The readings a snooze's trend is judged on: while the run reads the primary CGM, the recent readings of that one
+    /// alone (<see cref="RecentReadings.Of"/>).
+    /// </summary>
     private static async Task<List<RustTrendReading>> ReadRecentReadingsAsync(Sweep sweep, CancellationToken ct)
     {
         var canonical = sweep.Services.GetRequiredService<ICanonicalGlucoseService>();
         var bound = AlertReadings.Bound(sweep.Now);
         var selection = await sweep.SelectionAsync(ct);
-        return (await canonical.GetRecentAsync(sweep.Now - RustAlertEngine.SnoozeTrendHistory(), ct))
+        var since = sweep.Now - RustAlertEngine.SnoozeTrendHistory();
+        if (selection is { OfPrimary: true, Selected: { } primary })
+            return RecentReadings.Of(primary, await canonical.GetStreamSeriesAsync(primary, since, ct))
+                .Select(p => new RustTrendReading(p.At, p.Mgdl))
+                .ToList();
+
+        return (await canonical.GetRecentAsync(since, ct))
             .Where(r => r.Timestamp <= bound)
-            .Where(r => !selection.OfPrimary || r.PatientDeviceId == selection.Selected!.PatientDeviceId)
             .Select(r => new RustTrendReading(
                 r.Timestamp, double.IsFinite(r.Mgdl) && AlertReadings.HasValue(r) ? r.Mgdl.ToDecimal() : null))
             .ToList();

@@ -248,14 +248,9 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
             {
                 db.LinkedRecords.Add(new()
                 {
-                    Id = Guid.CreateVersion7(),
-                    TenantId = tenant,
-                    CanonicalId = Guid.CreateVersion7(),
-                    RecordType = RecordTypeKeys.Key(RecordType.SensorGlucose),
-                    RecordId = reading.Id,
-                    SourceTimestamp = reading.Timestamp.ToMills(),
-                    DataSource = reading.DataSource!,
-                    IsPrimary = true,
+                    Id = Guid.CreateVersion7(), TenantId = tenant, CanonicalId = Guid.CreateVersion7(),
+                    RecordType = RecordTypeKeys.Key(RecordType.SensorGlucose), RecordId = reading.Id,
+                    SourceTimestamp = reading.Timestamp.ToMills(), DataSource = reading.DataSource!, IsPrimary = true,
                     SysCreatedAt = DateTime.UtcNow,
                 });
             }
@@ -1120,31 +1115,19 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
 
     private static PatientDevice Cgm(int rank) => new()
     {
-        DeviceCategory = DeviceCategory.CGM,
-        Manufacturer = "Test",
-        Model = $"CGM {rank}",
-        Rank = rank,
+        DeviceCategory = DeviceCategory.CGM, Manufacturer = "Test", Model = $"CGM {rank}", Rank = rank,
     };
 
     private static SensorGlucose Model(DateTime at, string source, string device, double mgdl, Guid? patientDeviceId = null, SensorGlucoseQuality? quality = null) => new()
     {
-        Id = Guid.CreateVersion7(),
-        Timestamp = at,
-        Mgdl = mgdl,
-        DataSource = source,
-        Device = device,
+        Id = Guid.CreateVersion7(), Timestamp = at, Mgdl = mgdl, DataSource = source, Device = device,
         PatientDeviceId = patientDeviceId,
         Quality = quality,
     };
 
     private static SensorGlucoseEntity Reading(Guid tenant, DateTime at, string source) => new()
     {
-        Id = Guid.CreateVersion7(),
-        TenantId = tenant,
-        Timestamp = at,
-        Mgdl = 120,
-        DataSource = source,
-        Device = "sensor",
+        Id = Guid.CreateVersion7(), TenantId = tenant, Timestamp = at, Mgdl = 120, DataSource = source, Device = "sensor",
     };
 
     private static DateTime Bucket(DateTime at) =>

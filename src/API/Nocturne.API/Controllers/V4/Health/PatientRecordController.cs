@@ -330,7 +330,8 @@ public class PatientRecordController : ControllerBase
     /// <summary>
     /// Reassigns device priority in a single batch. Drag-to-reorder in the UI sends the full ordered
     /// list; each entry's position becomes its <see cref="PatientDevice.Rank"/>. One round trip instead
-    /// of one PUT per device. The CGM named the primary stays before every other CGM. An imperative command (no HTML form), mirroring the delete/restore surface.
+    /// of one PUT per device. The CGM named the primary stays before every other CGM.
+    /// An imperative command (no HTML form), mirroring the delete/restore surface.
     /// </summary>
     [HttpPost("devices/reorder")]
     [RequireScope(Scope.DevicesReadWrite)]

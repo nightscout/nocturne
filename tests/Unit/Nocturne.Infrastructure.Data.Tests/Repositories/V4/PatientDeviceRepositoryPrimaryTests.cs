@@ -84,6 +84,19 @@ public class PatientDeviceRepositoryPrimaryTests : IDisposable
         (await _repo.GetAllAsync()).Select(d => d.Id).Should().Equal(named, older);
     }
 
+    /// <summary>A connector adds devices with no rank, newest first among those.</summary>
+    [Fact]
+    public async Task NamingTheOnlyCgm_KeepsItBeforeOneAddedLater()
+    {
+        var named = Seed(null);
+        await _repo.NamePrimaryAsync(named, WriteOrigin.Live);
+
+        var added = await _repo.CreateAsync(
+            new PatientDevice { DeviceCategory = DeviceCategory.CGM, StartDate = new DateOnly(2026, 12, 1) }, WriteOrigin.Live);
+
+        (await _repo.GetAllAsync()).Select(d => d.Id).Should().Equal(named, added.Id);
+    }
+
     [Fact]
     public async Task NamingAnother_TakesTheNameFromTheFirst_AndNamingNoneMovesNothing()
     {

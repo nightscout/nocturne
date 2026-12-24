@@ -34,12 +34,23 @@ export function readingKey(reading: ReadingIdentity | null | undefined): string 
   return reading?.mills ? `${reading.mills}:${reading.sgv ?? reading.mgdl ?? 0}` : undefined;
 }
 
+/** The primary CGM's reading, current until `heldUntil` although another CGM can have a newer one. */
+export type HeldReading = FirstReading & {
+  /** By this device's clock. */
+  readonly heldUntil: number;
+};
+
 /**
- * The current reading while the server holds the primary CGM's as that, although another CGM can
- * have a newer one; null otherwise.
+ * The reading the server holds as the current one, null when it holds none. `serverAheadMs` is how
+ * far the server's clock is ahead of this device's.
  */
-export function heldReadingOf(summary: V4SummaryResponse | null | undefined): FirstReading | null {
-  return summary?.currentHoldsUntilMills ? firstReadingOf(summary) : null;
+export function heldReadingOf(
+  summary: V4SummaryResponse | null | undefined,
+  serverAheadMs: number
+): HeldReading | null {
+  const until = summary?.currentHoldsUntilMills;
+  const reading = until ? firstReadingOf(summary) : null;
+  return until && reading ? { ...reading, heldUntil: until - serverAheadMs } : null;
 }
 
 export function firstReadingOf(summary: V4SummaryResponse): FirstReading | null {

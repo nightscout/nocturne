@@ -3,7 +3,7 @@ import { WebSocketClient } from "#lib/websocket/websocket-client.svelte.js";
 import { entryIdentity, unseenEntries } from "./entry-identity";
 import { markedRead } from "./notification-read";
 import { answerOf } from "./read-answer";
-import { readingKey, type FirstReading } from "./first-reading";
+import { readingKey, type FirstReading, type HeldReading } from "./first-reading";
 import {
   GlucoseList,
   RecordList,
@@ -632,12 +632,15 @@ export class RealtimeStore {
    * The primary CGM's reading while the server holds it as the current one, although another CGM
    * can have a newer one. `keepSummaryFresh` writes it.
    */
-  heldReading = $state.raw<FirstReading | null>(null);
+  heldReading = $state.raw<HeldReading | null>(null);
 
-  /** {@link heldReading} as the store has it, when that is not the newest reading. */
+  /**
+   * {@link heldReading} as the store has it, until its time is over. The store can lack it: the
+   * CGM's newest reading can be a copy that deduplication hides.
+   */
   private heldEntry = $derived.by((): Entry | FirstReading | undefined => {
     const { heldReading, newestReading } = this;
-    if (!heldReading || (newestReading?.mills ?? 0) <= (heldReading.mills ?? 0)) return undefined;
+    if (!heldReading || !newestReading || this.now > heldReading.heldUntil) return undefined;
     const key = readingKey(heldReading);
     return this.sensorReadingsNewestFirst.find((e) => readingKey(e) === key) ?? heldReading;
   });

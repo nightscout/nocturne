@@ -294,15 +294,18 @@ public class PatientDeviceRepository : IPatientDeviceRepository
         NocturneDbContext ctx, List<PatientDeviceEntity> devices, Guid? first, CancellationToken ct)
     {
         var leader = devices.Where(e => IsCgm(e.DeviceCategory)).AsQueryable().InPriorityOrder(EntityPriorityKeys).FirstOrDefault();
-        var moved = leader?.Id == first ? null : devices.FirstOrDefault(e => e.Id == first);
-        if (moved is not null)
-            moved.Rank = devices.Min(e => e.Rank) - 1 ?? 0;
+        var named = devices.FirstOrDefault(e => e.Id == first);
+        var passes = named is not null && leader?.Id != first;
+        // A leader with no rank would lose its place to the next CGM a connector adds.
+        var ranked = passes || named is { Rank: null };
+        if (ranked)
+            named!.Rank = devices.Min(e => e.Rank) - 1 ?? 0;
 
         await ctx.SaveChangesAsync(ct);
-        if (moved is not null)
+        if (passes)
             // Stryker disable once Statement,Boolean : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
             await GlucoseStreamFlags.RequestHistoryAsync(ctx, stamp: true, ct);
-        return moved;
+        return ranked ? named : null;
     }
 
     /// <inheritdoc />

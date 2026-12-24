@@ -54,11 +54,12 @@ describe("heldReadingOf", () => {
   it("is the summary's reading only while the server holds it", () => {
     const served = summary({ mills: NOW, sgv: 66 });
 
-    expect(heldReadingOf(served)).toBeNull();
-    expect(heldReadingOf(null)).toBeNull();
-    expect(heldReadingOf({ ...served, currentHoldsUntilMills: NOW + 1 })).toMatchObject({
+    expect(heldReadingOf(served, 0)).toBeNull();
+    expect(heldReadingOf(null, 0)).toBeNull();
+    expect(heldReadingOf({ ...served, currentHoldsUntilMills: NOW + 1 }, 100)).toMatchObject({
       mills: NOW,
       sgv: 66,
+      heldUntil: NOW - 99,
     });
   });
 });
