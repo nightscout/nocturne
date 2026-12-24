@@ -187,11 +187,16 @@ describe("toastFor", () => {
         raisedOnDevice: false,
         title: NotificationLabel.MealMatchSuggested,
         subtitle: NotificationLabel.MealMatchSuggestedSubtitle,
-        metadata: { foodName: "Toast", mealName: "Breakfast", foodEntryCarbs: 30, carbIntakeMills: Date.now() },
+        metadata: {
+          foodName: "Toast",
+          mealName: "Breakfast",
+          foodEntryCarbs: 30,
+          carbIntakeMills: Date.now(),
+        },
       }),
       DEFAULT_SETTINGS,
       ICON,
-      CHROME,
+      CHROME
     );
 
     expect(toast?.options.title).toMatch(/^Confirm you ate "Toast" at \d/);

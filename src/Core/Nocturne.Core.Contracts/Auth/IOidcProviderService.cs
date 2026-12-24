@@ -27,8 +27,11 @@ public interface IOidcProviderService
     /// <param name="provider">Provider configuration</param>
     Task<OidcProvider> CreateProviderAsync(OidcProvider provider);
 
-    /// <param name="provider">Provider configuration. With no <see cref="OidcProvider.ClientSecret"/>, the
-    /// stored secret is kept unless <paramref name="removeClientSecret"/> is set.</param>
+    /// <summary>
+    /// Stores <paramref name="provider"/> over the provider with its id. With no
+    /// <see cref="OidcProvider.ClientSecret"/>, the stored secret is kept unless
+    /// <paramref name="removeClientSecret"/> is set.
+    /// </summary>
     /// <returns>Updated provider or null if not found</returns>
     Task<OidcProvider?> UpdateProviderAsync(OidcProvider provider, bool removeClientSecret = false);
 
