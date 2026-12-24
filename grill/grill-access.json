@@ -721,6 +721,238 @@
    ]
   },
   {
+   "n": 63,
+   "title": "Dynamic Access Control for OAuth",
+   "why_first": "A parent cannot switch a caregiver's access off and on again; today they can only remove them or set an end date. Several answers decide who still gets alerts.",
+   "today": "A member can be removed at once or given a future end date (PUT /api/v4/member-invites/members/{id}/access-end), but not paused. Example: Sam looks after Mia on weekdays. To shut Sam out for the weekend, an owner removes him, which deletes his API keys, connected apps and chat links, and on Monday he needs a new invite and must set those up again. Once an end date passes, the server refuses the member's web session, apps and API keys on the next request, an open live connection closes within one minute (HubConnectionRevalidator), and alerts to that member stop. A later date restores all of that, but not what the end date cut short, such as guest links the member made. A pause can use the same check (MembershipLiveness).",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#63, pause a member, access through a team. A person can have access to a site directly, through a team such as a camp or a clinic, or both. Example: Sam is a member of Mia's site and also staff of the team Lake Camp, which has access too. Removing Sam today ends only his direct access; he still sees Mia's data through the team. A separate owner-only control stops a person from coming in through any team. What does a pause stop?",
+     "header": "Team access",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "All access (Recommended)",
+       "description": "Sam sees nothing on this site until resume. For a person who comes in through a team, only an owner can pause, as with the team controls today. Cost: the pause must also cover people with team access only, whom the member controls refuse today."
+      },
+      {
+       "label": "Direct access only",
+       "description": "Sam still sees Mia's data as camp staff. Smaller change, but \"paused\" would not mean \"cannot see\". The owner must also use the separate team control."
+      }
+     ]
+    },
+    {
+     "question": "#63, pause a member, things they set up for others. Example: Sam, an administrator of Mia's site, made a 48-hour guest link for a school nurse, made an API key for the site that Mia's uploader uses, and added the family's Telegram group to the low alert. Sam's own keys and apps stop with any pause. An end date also ends these three things, and a later date does not bring them back. Pick all that apply: which of them stop while Sam is paused, and work again after resume?",
+     "header": "Made by them",
+     "multiSelect": true,
+     "options": [
+      {
+       "label": "Links that show data (Recommended)",
+       "description": "Guest links and public year-in-review links open nothing during the pause. The nurse loses the view too. Cost: a new check each time such a link is opened."
+      },
+      {
+       "label": "Alert channels they typed in",
+       "description": "The Telegram group, webhook or phone number gets no alerts during the pause. This also silences other people who depend on it. Left off, alerts go on to every address Sam typed in."
+      },
+      {
+       "label": "Site keys they set up",
+       "description": "API keys Sam made for the site stop too, and work again on resume. If Mia's uploader uses one, new glucose does not arrive and alerts have nothing to work with. Left off, her data goes on."
+      },
+      {
+       "label": "Nothing they made",
+       "description": "Only Sam's own access stops. Sam can still open a guest link he made before the pause, for up to 48 hours, or a year-in-review link until it expires."
+      }
+     ]
+    },
+    {
+     "question": "#63, pause a member, alerts to that person. An alert carries the glucose value. Example: Sam gets Mia's urgent low in the app and in his linked Telegram chat. When his end date passes today, both stop at once, and they start again without any setup if the date is moved. What does a paused person receive?",
+     "header": "Their alerts",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "No alerts (Recommended)",
+       "description": "Sam's app and linked chat get nothing about Mia during the pause, as after an end date. Cost: if Sam was the only person on a rule, nobody gets that alert. \"Lost cover\" asks what happens then."
+      },
+      {
+       "label": "Urgent alerts only",
+       "description": "Sam still gets urgent alerts, with the glucose value, but cannot open the site or confirm the alert there. Safer if a pause is left on by mistake. Cost: a new exception in every place that decides who receives an alert."
+      }
+     ]
+    },
+    {
+     "question": "#63, pause a member, when safety depends on them. Example: Mia's early low warning goes only to Sam, or her uploader signs in with Sam's own key, which stops with him. A phone automation pauses him every Friday. Today each owner gets a notice for each alert channel that stops sending, and it clears when the channel sends again, so these notices would come and go every week. No notice says that an uploader lost its access; only a no-data alert rule would show it, if there is one. What happens when somebody pauses Sam?",
+     "header": "Lost cover",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Pause, warn if uncovered (Recommended)",
+       "description": "The pause always works. Owners get a notice only if a rule now reaches nobody, or if recent glucose came through Sam's key. The web page says so before you confirm. Cost: a new check, and today's notice must skip other paused channels."
+      },
+      {
+       "label": "Notice for every channel",
+       "description": "No new work: today's notice covers it. Owners get one notice for each of Sam's channels at every pause, also when others still get the alert, so they may start to ignore them."
+      },
+      {
+       "label": "Refuse unless confirmed",
+       "description": "The call fails if a rule would reach nobody or uploads would stop, unless it says to go on. Nobody loses cover without knowing. Cost: a simple automation fails, and Sam keeps access when it was meant to end."
+      }
+     ]
+    },
+    {
+     "question": "#63, the key an automation uses. Tasker or Shortcuts needs a stored API key. Today a key can hold data permissions or full access, but not \"manage members\". So an owner can only give the phone a full-access key, and an administrator who is not an owner has no key that works. Which key can pause and resume?",
+     "header": "Automation",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "A pause-only key (Recommended)",
+       "description": "A new key permission that can only pause and resume, within what the key's owner may do. A lost phone exposes no data. The web page shows the address to call. Cost: one new permission, kept to API keys and not offered to connected apps."
+      },
+      {
+       "label": "A manage-members key",
+       "description": "Uses the permission that exists. A lost phone could then also remove people or change their roles. The key would also need every data permission that Sam holds, because a caller cannot act on a member who holds more than they do."
+      },
+      {
+       "label": "Full-access key only",
+       "description": "Nothing to build, and it works for owners only. A lost phone gives full control of the site and all of Mia's data."
+      }
+     ]
+    },
+    {
+     "question": "#63, what a paused person sees. When a member's access has ended, the web app signs them out of the site. A new sign-in with Google or another provider says that Nocturne has no member with this sign-in and to ask the site owner for an invite link. The page also shows \"Request membership\" if the site allows it. What does Sam see while he is paused?",
+     "header": "Their screen",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "\"Your access is paused\" (Recommended)",
+       "description": "Shown after Sam proves who he is, with no name and no reason, and with no request button. He knows it is not a fault. Cost: one new sign-in answer and one new text on each way to sign in."
+      },
+      {
+       "label": "Same text as today",
+       "description": "Nothing to build, and Sam is not told that somebody paused him. He may think his account is broken, ask for a new invite or send a membership request, which notifies everyone who can approve it."
+      }
+     ]
+    },
+    {
+     "question": "#63, what else belongs in this issue. Certain are the API calls to pause and resume, and a member list that says who is paused. Open are three extras. A web button: without it, if the phone that pauses Sam breaks, only another API call can resume him. Pausing one app, as the issue first asked: today each person sees and removes only their own apps. A record when an end date passes: today access just stops, and only the member card and that one member's history show it. Pick all that apply: which do you want?",
+     "header": "Extras",
+     "multiSelect": true,
+     "options": [
+      {
+       "label": "Web page buttons (Recommended)",
+       "description": "The member list in Sharing & privacy gets Pause and Resume, so an owner can fix a failed automation by hand and see why Sam has no access. Cost: a larger change, with new texts and a confirm step."
+      },
+      {
+       "label": "Pause one app",
+       "description": "A manager sees each member's connected apps and can pause, for example, only Sam's watch app. Cost: a list of other people's apps, a paused state on each, and rules on who may see them. Probably a second pull request."
+      },
+      {
+       "label": "End date in the history",
+       "description": "The full member history gets a line such as \"access ended Friday 18:00\". Cost: a job that runs every minute must write it once for each end. Owners get no notice, because they set the date."
+      },
+      {
+       "label": "API only",
+       "description": "None of the three. The smallest change, and automations can use it soonest. The web page shows a Paused badge but cannot resume anybody."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 756,
+   "title": "Instance administration has no home on a tenantless host",
+   "why_first": "On a server with several sites, the pages that manage the whole server open only from the address of one site. The first two steps in the issue need no answer; the last step waits for the first two questions here.",
+   "today": "A server with several sites has a main address that belongs to no site, for example example.com beside mia.example.com. There the menu, the search palette and the page guard allow only a short list (TENANTLESS_NAV_HREFS), so every Platform page goes back to the start page. A server with one site is not affected: its main address is that site. Some API routes already work with no site, including the ones for site invites, so that page can move early too. Sign-in providers, account requests, jobs and connector cursors cannot move yet, because their API still needs a site.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#756, \"Default roles\" of a sign-in provider. In the provider dialog this is free text, for example \"readable\", and says that new users get these roles. The code stores them as server-wide roles, but on a site only the member's own site roles count, so they change nothing that the person can see or do there. A new person also gets an account only through an invite link, and a site invite already carries its roles. What happens to the field?",
+     "header": "Roles field",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Remove the field (Recommended)",
+       "description": "This departs from the issue, which keeps the field: it does nothing on a site, even with a better text. Cost: it also goes from the API and the server config; roles already stored stay, unused."
+      },
+      {
+       "label": "Keep, explain the text",
+       "description": "The dialog says that these are server-wide roles and give no access to a site. This is the issue's suggestion and the smallest change. Admins keep a setting with no visible effect."
+      },
+      {
+       "label": "Make them per site",
+       "description": "Each site sets the roles that a new person from this provider gets. Cost: large. It also has no moment to act today, because nobody new gets into a site without an invite that already sets roles."
+      }
+     ]
+    },
+    {
+     "question": "#756, approving an account request. A visitor who has no account asks on one site, for example Lee on mia.example.com, and the request is stored with that site. Its member managers can approve it in their member list. A platform admin can also approve it on the page Access requests, which must move to the main address. An approval needs roles, and roles belong to a site, but the main address has no site: a request with no site is approved there with a role that is then not given. How does approval work on the main address?",
+     "header": "Requests",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Use the requested site (Recommended)",
+       "description": "The list shows \"Lee, asked for Mia's site\" and that site's roles. Only an old request that names no site needs a pick. Differs from the issue. Cost: requests read across sites, and a rule for which roles an admin with no access to that site may give."
+      },
+      {
+       "label": "Admin picks the site",
+       "description": "The admin picks any site, then its roles. This is the issue's suggestion. The admin must know which site Lee meant. Cost: the same rule about roles, and a site picker."
+      },
+      {
+       "label": "Approve the account only",
+       "description": "No site and no roles. Lee can sign in but sees nothing until a site's member manager also approves. Two approvals for each person."
+      },
+      {
+       "label": "Remove the platform page",
+       "description": "Only the site's own member managers decide, as they already can. Cost: server admins lose the overview, and an old request that names no site can no longer be decided."
+      }
+     ]
+    },
+    {
+     "question": "#756, Platform pages at a site's address. On a server with several sites, a platform admin now opens them from any site, for example mia.example.com/settings/admin. After this work they also open from the main address. They manage the whole server, not Mia's site. A server with one site keeps them where they are. Do they also stay at the site addresses?",
+     "header": "Old address",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keep them in both (Recommended)",
+       "description": "Old bookmarks and links go on working, and an admin does not have to change address. Cost: each page must work with and without a site, and must never use the open site by accident."
+      },
+      {
+       "label": "Main address only",
+       "description": "At a site, the Platform group becomes one link to the main address, so it is clear that these pages are not about Mia. Cost: redirects for old links, and it can only switch when all five pages have moved."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 3914,
+   "title": "Deactivating a subject revokes its sessions and grants in the same transaction",
+   "why_first": "The issue describes a rule for a feature that no screen or API uses. One answer either closes it with a small removal or turns it into a real feature.",
+   "today": "SubjectService.DeactivateSubjectAsync switches a whole account off on the server, on all its sites. Nothing calls it, and nothing calls its partner ActivateSubjectAsync. If it ran, the account's API keys and new sign-ins would be refused at once, but a web session already open would go on for up to 15 minutes, and its stored sessions and keys would not be deleted. The inactive state itself is in use: a person who asks for an account is inactive until somebody approves them.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#3914, switching off a whole account. The code has a method that deactivates a person's account on every site of the server, but no screen or API call uses it. The issue only says what must happen if somebody uses it one day: sessions, sign-in tokens and API keys end in the same step. Example: Sam's laptop is stolen. Today Sam can end his own sessions, and each site can remove him, but no server admin can switch his account off. What do you want?",
+     "header": "Deactivate",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Remove the unused methods (Recommended)",
+       "description": "The deactivate and activate methods go, and this issue closes. Accounts that wait for approval stay inactive as today. Nobody notices a change. If you want the feature later, it starts from a new issue with this rule in it."
+      },
+      {
+       "label": "Build it for admins",
+       "description": "A platform admin can switch an account off and on. Sessions and keys end at once, except a token already issued, which lasts up to 1 hour. Keys do not come back, so Sam sets up his apps again. Cost: a screen, an API and an account list."
+      },
+      {
+       "label": "Keep code, wait",
+       "description": "Nothing changes, and the issue stays open as a note for later. Cost: unused code stays that looks ready to use but leaves sessions and keys stored."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 7169,
    "title": "Enforce the web app's script-src Content-Security-Policy",
    "why_first": "Until this is enforced, a script that gets injected into a page still runs.",
@@ -1275,6 +1507,10 @@
   {
    "n": 3794,
    "why": "Its rule and slices are owner-agreed. #4174 and #4175 are closed. Only #4176 is left; it closes with it."
+  },
+  {
+   "n": 3861,
+   "why": "No decision left. The issue fixes the result (one named policy that reads AuthContext.IsPlatformAdmin, no role attribute left, tests that recognise it), and nobody using the product sees a difference. It is still open work: main now has 19 such attributes on 18 controllers, not 16 on 15."
   },
   {
    "n": 4107,
