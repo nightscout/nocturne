@@ -318,6 +318,24 @@ public sealed class ConnectorFoodEntryDataPurgeTests : IDisposable
         again.Entries.Select(e => e.Status).Should().Equal(ConnectorFoodEntryStatus.Matched, ConnectorFoodEntryStatus.Pending);
     }
 
+    [Fact]
+    public async Task A_line_with_the_carbs_of_the_entry_goes_before_one_with_a_part_of_them()
+    {
+        var small = await ImportAsync(Rice("small"));
+        var large = await ImportAsync(Rice("large", carbs: 60, servings: 3));
+        var intakeId = await MatchedMealAsync(small, carbs: 40);
+        (await _entries.AcceptMatchAsync(large.Id, new TreatmentFood
+        {
+            Id = Guid.CreateVersion7(), CarbIntakeId = intakeId, FoodId = large.FoodId, Portions = 100, Carbs = 60,
+        })).Should().Be(AcceptMatchOutcome.Linked);
+        _context.ChangeTracker.Clear();
+        await DeleteAsync("MyFitnessPal", allowReimport: true, expected: 2);
+
+        var again = await _entries.UpsertAsync([Rice("large", carbs: 60, servings: 3), Rice("small")]);
+
+        again.Entries.Should().OnlyContain(e => e.Status == ConnectorFoodEntryStatus.Matched);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)] // its carbs changed, so it is not matched again

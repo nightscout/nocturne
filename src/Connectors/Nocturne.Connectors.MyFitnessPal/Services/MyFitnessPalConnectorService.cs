@@ -99,7 +99,7 @@ public class MyFitnessPalConnectorService
         // pin the kind so the window is not reinterpreted as local.
         var owedFrom = await ResumeStampAsync(ConnectorReimport.FromStamp, cancellationToken);
         var lookbackStart = Clock.GetUtcNow().UtcDateTime.AddDays(-config.LookbackDays);
-        var from = AsUtc(request.From ?? TimeBounds.Earlier(lookbackStart, owedFrom));
+        var from = AsUtc(request.From ?? TimeBounds.Earlier(lookbackStart, owedFrom - MyFitnessPalConstants.ReimportMargin));
 
         // A background sync leaves the end open on purpose: clamping to "now" would discard
         // entries pre-logged for later today, whose resolved time is still in the future. The

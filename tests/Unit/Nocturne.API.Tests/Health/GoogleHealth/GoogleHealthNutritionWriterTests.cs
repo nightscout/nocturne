@@ -564,6 +564,27 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
         return (served.Id, (await EntriesAsync()).Single().Id);
     }
 
+    /// <summary>A delete of another connector's data left it, and names the intake whose food line the entry had.</summary>
+    [Fact]
+    public async Task What_a_delete_left_of_a_matched_entry_follows_the_food_lines_to_the_held_copy()
+    {
+        _time.Now = Morning.AddMinutes(5);
+        await Writer().WriteAsync(Day[..1], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
+        var served = (await Intakes().GetByIdAsync((await IntakesAsync()).Single().Id))!;
+        _db.ConnectorFoodEntries.Add(new ConnectorFoodEntryEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = _db.TenantId, ConnectorSource = "myfitnesspal-connector", ExternalEntryId = "left",
+            Status = ConnectorFoodEntryStatus.Deleted, MatchedCarbIntakeId = served.Id,
+        });
+        await _db.SaveChangesAsync();
+        _db.ChangeTracker.Clear();
+
+        var held = (await Holds().HoldAsync(served, FoodLogCarbHolds.CopyOf(served), WriteOrigin.Live, default))!;
+
+        _db.ChangeTracker.Clear();
+        (await _db.ConnectorFoodEntries.SingleAsync(e => e.ExternalEntryId == "left")).MatchedCarbIntakeId.Should().Be(held.Id);
+    }
+
     [Fact]
     public async Task A_change_in_Google_of_a_restored_served_entry_is_held_though_a_person_deleted_the_held_copy_before()
     {

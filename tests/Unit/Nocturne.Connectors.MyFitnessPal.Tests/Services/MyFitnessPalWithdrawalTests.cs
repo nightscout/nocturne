@@ -333,6 +333,17 @@ public class MyFitnessPalWithdrawalTests
         _imported.Select(e => e.ExternalEntryId).Should().Equal("kept");
     }
 
+    /// <summary>It was stored as a dinner, and comes back with neither a time nor a meal name, so it is read as midday.</summary>
+    [Fact]
+    public async Task The_oldest_deleted_entry_comes_back_also_at_an_earlier_hour_of_its_day()
+    {
+        _state.Resume[ConnectorReimport.FromStamp] = LongAgo.AddHours(18);
+
+        await SyncAsync(MyFitnessPalDiary.Of(new MyFitnessPalDiaryEntry("dinner", "2024-03-01")));
+
+        _imported.Select(e => e.ExternalEntryId).Should().Equal("dinner");
+    }
+
     [Fact]
     public async Task A_run_from_a_later_time_a_caller_named_leaves_the_deleted_entries_owed()
     {

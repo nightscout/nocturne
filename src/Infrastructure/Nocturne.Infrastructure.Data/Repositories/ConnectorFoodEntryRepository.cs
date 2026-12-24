@@ -424,7 +424,9 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
         foreach (var (entry, carbs) in entries)
         {
             var meal = lines.GetValueOrDefault(entry.MatchedCarbIntakeId!.Value);
-            if (entry.Carbs == carbs && meal?.Find(line => IsLineOf(line, entry)) is { } own)
+            if (entry.Carbs == carbs && meal is not null
+                && (meal.Find(line => line.Carbs == entry.Carbs && IsLineOf(line, entry))
+                    ?? meal.Find(line => IsLineOf(line, entry))) is { } own)
             {
                 meal.Remove(own);
                 entry.Status = ConnectorFoodEntryStatus.Matched;
@@ -822,7 +824,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
         string connectorSource, bool keepOut, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        return await db.ExecuteInTransactionAsync(async token =>
+        return await db.ExecuteInTransactionJudgedByCommitAsync(async token =>
         {
             db.ChangeTracker.Clear();
             var source = db.ConnectorFoodEntries.Where(e => e.ConnectorSource == connectorSource);
@@ -851,11 +853,14 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
                 await db.ReleaseAsync<ConnectorFoodEntryEntity>(new RecordSelector.BySource(connectorSource), token);
             }
 
-            // Judged by the row and not by the read above, so an entry that an accept links meanwhile is among the
-            // matched ones read next.
-            await source.Where(e => e.MatchedCarbIntakeId == null).ExecuteDeleteAsync(token);
+            // Only the rows read above, since a row a sync adds meanwhile has no block. Whether one is matched is judged
+            // by the row now, so an entry that an accept links meanwhile is among the matched ones read next.
+            var ids = stored.Select(e => e.Id).ToList();
+            var purged = db.ConnectorFoodEntries.Where(e => ids.Contains(e.Id));
+            await db.ReadPlannedForAsync(
+                ids.Count, t => purged.Where(e => e.MatchedCarbIntakeId == null).ExecuteDeleteAsync(t), token);
 
-            var matched = await source.ToListAsync(token);
+            var matched = await db.ReadPlannedForAsync(ids.Count, t => purged.ToListAsync(t), token);
             var intakeIds = matched.Select(e => e.MatchedCarbIntakeId!.Value).Distinct().ToList();
             var live = await db.ReadPlannedForAsync(intakeIds.Count, t => db.CarbIntakes
                 .Where(intake => intakeIds.Contains(intake.Id))
@@ -890,7 +895,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             return new ConnectorFoodEntryPurge(
                 stored.Count(e => e.Status != ConnectorFoodEntryStatus.Deleted),
                 [.. stored.Where(e => e.Status == ConnectorFoodEntryStatus.Pending).Select(e => e.Id)]);
-        }, ct: ct);
+        }, standsWithoutCheck: purge => purge.Count == 0, ct: ct);
     }
 
     private const string EntryTable = "connector_food_entries";
