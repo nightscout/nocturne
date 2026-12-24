@@ -6,6 +6,7 @@ import { remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.j
 import { page as appState } from "$app/state";
 import { missingScopeError } from "#lib/forms/submit-messages.svelte.js";
 import { collapsed } from "#lib/test-utils/words.js";
+import { servedRegionEnergyUnits } from "#lib/test-fixtures/served-region-energy-units.js";
 
 const { patchFeatureSettings, refresh, setPreference, sourceDefaults, toastError } = vi.hoisted(
   () => ({
@@ -58,7 +59,9 @@ import {
   energyUnit,
   getEnergyUnit,
   PREFERENCES_WRITE_THROUGH_DELAY_MS,
+  regionFormat,
   registerPreferencesWriteThrough,
+  registerRegionEnergyUnits,
 } from "#lib/stores/appearance-store.svelte.js";
 
 describe("settings/appearance page", () => {
@@ -166,9 +169,9 @@ describe("settings/appearance page", () => {
 
   it("offers the unit of the region, shows it as chosen until a unit is picked, and saves going back to it", async () => {
     energyUnit.forget();
-    const saved = vi.fn((prefs: { energyUnit?: string }) =>
-      Promise.resolve({ preferences: { effectiveEnergyUnit: prefs.energyUnit || "kJ" } })
-    );
+    regionFormat.current = "en-AU";
+    registerRegionEnergyUnits(servedRegionEnergyUnits);
+    const saved = vi.fn((_prefs: { energyUnit?: string }) => Promise.resolve());
     registerPreferencesWriteThrough(saved);
     const trigger = page.getByLabelText("Food energy units");
     const lastSaved = () =>
@@ -192,8 +195,9 @@ describe("settings/appearance page", () => {
       await page.getByRole("option", { name: "Automatic (from region)" }).click();
       await expect.element(trigger).toHaveTextContent("Automatic (from region)");
       await lastSaved().toBe("");
-      await expect.poll(() => getEnergyUnit()).toBe("kJ");
+      expect(getEnergyUnit()).toBe("kJ");
     } finally {
+      regionFormat.forget();
       registerPreferencesWriteThrough(null);
       energyUnit.forget();
     }
