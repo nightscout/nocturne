@@ -2,6 +2,67 @@
   "area": "Nightscout compatibility: v1, v2, v3, the sockets, write-back, uploaders and apps, and the move from Nightscout",
   "issues": [
     {
+      "n": 2130,
+      "title": "Replace the legacy event sinks with record-change subscribers and a write-back outbox",
+      "why_first": "A change that cannot reach Nightscout at that moment is lost today; #6692 and part of #6745 can be solved by the same queue.",
+      "today": "A change in Nocturne is sent to Nightscout once, right after it is saved (NightscoutWriteBackSink.cs and V4TreatmentChanges.cs). After five failures in a row sending stops for 60 seconds (NightscoutCircuitBreaker.cs), and nothing is kept to send again. Example: a 6 U dose is corrected to 4 U while Nightscout restarts. Nightscout keeps 6 U until someone edits that dose again, and an app that reads Nightscout counts 6 U. Your October decisions settle the design: a queue in the database (the outbox), saved together with the record, and a worker that sends what Nocturne holds at that moment, one change at a time per site. The two alert points of this issue are not asked here.",
+      "blocks": [
+        6692,
+        6745
+      ],
+      "questions": [
+        {
+          "question": "#2130, the queue for changes that go to Nightscout: when Nightscout does not answer, the queue tries again. Your October decision says that a change is set aside and shown after a number of failed attempts. The number is not set. Example: a Nightscout site is down from Friday to Monday, with about 900 readings and doses waiting. How long should Nocturne keep trying when the site does not answer?",
+          "header": "How long",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "7 days, then set aside (Recommended)",
+              "description": "Tries less and less often, at most once an hour, so a weekend outage repairs itself. A refused secret (401) stops the clock. A change that Nightscout refuses while it takes others is set aside after a few tries, or it blocks the rest."
+            },
+            {
+              "label": "1 day, then set aside",
+              "description": "The table stays small and a problem shows sooner. After a weekend outage Friday's and Saturday's changes are set aside. Until someone sends them again, Nightscout keeps old doses."
+            }
+          ]
+        },
+        {
+          "question": "#2130, the queue for changes that go to Nightscout: your October decision says that a change that failed too often is set aside and shown in the connector status. It does not say what a person can do then. Example: a dose corrected from 6 U to 4 U is set aside, and Nightscout still has 6 U. The import page also says when it is \"Safe to disconnect\" from Nightscout, and knows nothing of such changes. What should a person be able to do?",
+          "header": "On screen",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Send again (Recommended)",
+              "description": "A button sends all changes that were set aside once more, as Nocturne holds them now. The page does not say \"Safe to disconnect\" while any wait or are set aside. Needs new text and one new action."
+            },
+            {
+              "label": "Only see them",
+              "description": "The status shows how many were set aside. To send one, a person has to find and edit that record. Less work, but there is no simple way out after a long outage, and a deleted dose cannot be edited to send its delete."
+            }
+          ]
+        },
+        {
+          "question": "#2130, which kind moves to the queue first: in October you decided entries, device status and activity first, and treatments later, with the live events. Since then #6692 was found: a dose edited and deleted at the same moment can come back in Nightscout, because the edit is sent after the delete. The queue solves that only once treatments use it, since its worker reads the record again before it sends. What comes first?",
+          "header": "First step",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Queue, treatments first (Recommended)",
+              "description": "First pull request: table, worker and treatments, which also solves #6692. The other kinds follow, then the live events. Treatments are the hardest kind (split meals, copies), so the first pull request is large."
+            },
+            {
+              "label": "Keep the October order",
+              "description": "Entries, device status and activity prove the queue with simpler data. Doses that fail to send stay lost, and #6692 stays open, until the later part."
+            },
+            {
+              "label": "Small check now",
+              "description": "Before today's send, read the dose again and skip or correct it. Helps #6692 soon, though not a send that fails. That code is removed when the queue comes, in either order."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "n": 1899,
       "title": "v1 bulk delete of treatments/devicestatus and DELETE /activity/{id} require full access, so limited API keys get 403",
       "why_first": "With the key the guide recommends, carbs edited in Trio count twice in the totals and a deleted dose stays. #6906 and its ready PR #5976 wait on this.",
@@ -884,6 +945,135 @@
       ]
     },
     {
+      "n": 6592,
+      "title": "A treatment moved by more than a day in Nightscout can be stored a second time",
+      "why_first": "One dose can be stored at two times; if both are recent it counts twice in insulin on board, and it always counts twice in totals.",
+      "today": "Some doses are stored under a key such as pump-history-42, and Nightscout only gets a scrambled form of that key (a hash). To recognise the dose again, PlanStoredIdentitiesAsync in DecomposerBase.cs scrambles the keys of rows within 1 day of the documents it just read and compares. Example: 2 U stored three days ago is moved in Nightscout to one hour ago. The old row is outside that day, so the 2 U is stored again and Nocturne holds 4 U in total. Since #6650 a clean-up corrects this only when the old row is still in the last 12 to 24 hours. The issue already settles the fix itself: a stored, indexed form of the key, with no time limit.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6592, a dose moved by more than a day in Nightscout is stored twice: the fix stops new doubles. Doubles already stored stay: 2 U three days ago and the same 2 U at its new time. The rows do not say which two belong together; only the Nightscout document shows that. With the fix, Nocturne can remove the extra row whenever it reads that document again. A normal sync reads about the last day. The connector page has a button that downloads older history again. What should happen to doubles that are already stored?",
+          "header": "Old doubles",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Fix when read again (Recommended)",
+              "description": "The extra row goes when Nocturne next reads that treatment. The release note says how to download older history again. Older doubles stay in history and totals until someone does that. Least work, no extra load on Nightscout."
+            },
+            {
+              "label": "Read all history once",
+              "description": "After the update, each Nightscout connection reads its full treatment history once by itself. Finds all doubles that Nightscout still holds. Heavy for small Nightscout sites, and past totals change with no action by the person."
+            },
+            {
+              "label": "Leave them",
+              "description": "Only new doubles are prevented. Old ones stay in history and totals until a person deletes them by hand."
+            }
+          ]
+        },
+        {
+          "question": "#6592, a dose moved in Nightscout is stored twice, and one copy must go. A person may have changed the copy that goes. Example: Nightscout says 40 g, the person corrected that copy in Nocturne to 30 g and added the foods, and changes are not sent to Nightscout (the default). The clean-up from #6650 deletes such a copy without looking for corrections or foods, so both disappear. On a single record, a person's correction already stays whatever Nightscout sends. What should happen when the copy that goes holds a person's changes?",
+          "header": "Edited copy",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Move changes over (Recommended)",
+              "description": "The row that stays takes the corrected 30 g and the foods, and the copy goes. One dose, nothing lost. More work: each kind of record needs it. If both rows were corrected, the later correction counts."
+            },
+            {
+              "label": "Keep both rows",
+              "description": "A copy with a person's changes is never removed. Nothing is lost, but the dose still counts twice until the person deletes one."
+            },
+            {
+              "label": "Nightscout's version wins",
+              "description": "The copy goes and the row has 40 g again. Simplest, as today, but the person's correction and foods disappear without a message, and 10 g too many count in carbs on board if the meal is recent."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6537,
+      "title": "v3 reads cannot honor If-Modified-Since: no stamp covers every change",
+      "why_first": "A script can be told \"nothing changed\" while a dose was edited; the full repair is large and may not be needed.",
+      "today": "A v3 list of entries or treatments can be asked with if-modified-since in the address, and then answers 304 (\"nothing changed\") when no record on that page is dated later (GetLastModified in the v3 EntriesController.cs and TreatmentsController.cs). Example: a 5 U dose at 12:00 is corrected to 3 U at 12:20. A script that asks at 12:30 \"changed since 12:10?\" is told no, because the dose is still dated 12:00. Nightscout 15.0.9 has no such answer for v3 lists. It does have one for a read of one document by its id; Nocturne has that for food and settings only. It always sends the other four kinds (entries, treatments, device status, profiles) in full, which is safe.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6537, \"nothing changed\" answers (304) in v3: a list of treatments asked with if-modified-since in the address can say \"nothing changed\" after a 5 U dose was corrected to 3 U. Nightscout 15.0.9 never answers v3 lists that way. For one document read by its id Nightscout does, and Nocturne sends the full document instead, which is safe but larger. A correct answer needs a new change time per person and collection, moved by more than ten kinds of write that do not move one today. How far should this go?",
+          "header": "Scope",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Remove, build no stamp (Recommended)",
+              "description": "v3 lists ignore the two \"changed since\" parameters, which Nightscout does not have, and always send the data. One document by id stays sent in full, noted as an accepted difference from Nightscout. Small, no migration, and the issue closes."
+            },
+            {
+              "label": "Remove now, stamp later",
+              "description": "The same small fix first. The issue stays open for reads by id, to match Nightscout there too. The large part and its migration still have to be done, only to save download size."
+            },
+            {
+              "label": "Build the full stamp",
+              "description": "Lists and reads by id can both answer \"nothing changed\" correctly. Large: a migration, more than ten kinds of write and a guard. A forgotten write hides a changed dose. The wrong list answer stays until then."
+            }
+          ]
+        },
+        {
+          "question": "#6537, \"nothing changed\" answers (304) in v3. Only if you choose to build the stamp, now or later (one \"last changed\" time per person and collection): each write that changes a served dose, reading, status or profile has to move it. Some writes go through the normal save code, others change many rows with one direct database command. Either way, two uploads for one person and collection wait for each other for a moment. Who should move the stamp?",
+          "header": "If stamp",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Database trigger (Recommended)",
+              "description": "The database moves it for every write to the listed tables, direct commands too. Nothing is forgotten in code. The logic lives in a migration, where fewer people look, and each new table needs its trigger."
+            },
+            {
+              "label": "The app",
+              "description": "Normal C# code moves it, easy to read and test. Each direct command must do it by itself, so a guard test has to catch the ones that forget. One missed write means a client keeps an old dose."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6603,
+      "title": "A client cannot tell that the server was restored from a backup, or send a record back without overwriting one",
+      "why_first": "After a restore, a phone can delete the only copy of yesterday's dose, and a lost low alert rule is noticed by nobody.",
+      "today": "Nothing in an answer says that the database went back in time. Example: the server is restored from last week's backup, a phone reads the list of doses, yesterday's 4 U is missing, so the phone deletes its copy too. Sending it back is not safe either: a create with the same data source and sync identifier overwrites the stored record (UpsertStoredAsync in SyncUpsertRepositoryBase.cs). #7102 added recordId, with which a second create leaves the stored record alone, but it does not work with a sync identifier or in a bulk create. The issue already settles two separate parts: a create that refuses to overwrite, and a mark (a random id with a count of saves) that shows that history went back. Its form is left to the builder: a response header, since many v4 lists are plain arrays, and a request field like recordId.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6603, telling apps that the server was restored from a backup: an app that wants this protection sends back the last mark it got with each list request. When the mark shows that the server went back to an older state, the list lacks records that nobody deleted. An app that reads it as complete deletes its own copies, perhaps the only copy of a dose. Apps that send no mark notice nothing new. What should the server answer?",
+          "header": "Answer",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Refuse the list (Recommended)",
+              "description": "The app gets \"conflict, 409\" with a code for this case and no list, so it cannot delete by mistake. It asks the person, then reads again without the old mark. An app that sends marks but does not handle the refusal stops syncing."
+            },
+            {
+              "label": "List plus a warning",
+              "description": "The app gets the list and a sign that history went back. Syncing goes on. An app that overlooks the sign deletes the only copy of a dose."
+            }
+          ]
+        },
+        {
+          "question": "#6603, who hears that the server was restored from a backup: an app that keeps copies and uses the planned mark can warn its user. A person without such an app hears nothing. Example: a low alert at 70 mg/dL was added on Tuesday, the server gets Monday's backup on Wednesday, and the rule is gone. Should Nocturne's own web page also tell people?",
+          "header": "Who is told",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Notice in Nocturne too (Recommended)",
+              "description": "The browser also keeps the mark. When history went back, it shows: check alert rules, recent doses and carbs. More work, and it is a help, not a guarantee: only a browser that was used after the backup was made can notice."
+            },
+            {
+              "label": "Only apps with copies",
+              "description": "Each app warns its own user, and the docs tell the person who restores what to check. Less work. A person who only uses the website may not learn that an alert rule is gone."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "n": 6899,
       "title": "v2 authorization: LoopFollow cannot create its read-only token, and subjects and roles differ from Nightscout",
       "why_first": "LoopFollow setup with the API secret ends without an error but with a token that does not work. The answer also decides whether #7209 is possible.",
@@ -1545,7 +1735,7 @@
       "today": "Nightscout also takes the site password (secret, sent as a hash) or an access token from the body of an upload when the request holds none elsewhere, and removes it before it stores the record. Nocturne reads them only from headers and the address (ApiKeyHandler.cs, DirectGrantTokenHandler.cs). An upload like {\"eventType\": \"Note\", \"notes\": \"walk\", \"secret\": \"abc\"} with a valid header is stored with the secret as an unknown field. Everybody who can read treatments then reads it. Device status, activity, profile and v3 settings do the same; entries and food do not.",
       "questions": [
         {
-          "question": "#7085, a password or token inside an uploaded record: the fields named secret and token will be removed from treatments, device status, activity and profiles, on v1, v3 and the socket. v3 settings are different: apps such as AAPS keep their own data there, and Nightscout stores those as sent. In our tests AAPS keeps its pairing secret one level deeper, where the removal does not reach; AAPS itself was not checked. Should v3 settings lose top-level fields with these names too?",
+          "question": "#7085, a password or token inside an uploaded record: the fields named secret and token will be removed from treatments, device status, activity and profiles, on v1, v3 and the socket. v3 settings are different: apps such as AAPS keep their own data there, and Nightscout stores those as sent. Whether AAPS uses one of these two names at the top level of its settings was not checked. Should v3 settings lose top-level fields with these names too?",
           "header": "Settings",
           "multiSelect": false,
           "options": [
@@ -1594,6 +1784,77 @@
           ]
         }
       ]
+    },
+    {
+      "n": 4208,
+      "title": "Migration: the configured API secret and Mongo connection string are reported but never used",
+      "why_first": "An operator who configured the import must type the secret again, although the page says that it shows the server's settings.",
+      "today": "An operator can name an import source with the MIGRATION_ settings: a Nightscout address and API secret, or a MongoDB connection string. The import page then says \"The server settings give a migration source, and the form shows them\". Only the address is really used (ResolveNightscoutUrl in MigrationJobService.cs); the secret and the connection string are only reported as present, and the page does not even read that. Example: with a configured secret and a blank field, the test asks Nightscout without a secret, and a site that needs one refuses it. These settings are in no docs page and not in the published compose files.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#4208, import settings of the operator: the server can hold a Nightscout address, an API secret and a MongoDB connection string for an import. The page says it found them, but a blank secret field sends no secret and the connection string must be typed again. The configured address already works from a blank field, for the instance operator or the only site on the server. What should happen with the secret and the connection string?",
+          "header": "Saved secret",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Use the saved values (Recommended)",
+              "description": "A blank field uses them, and the page says so. Only for the same people as the address, and only with the configured address or database, so a typed address never gets the secret. Add a docs section. Your review: it handles a credential."
+            },
+            {
+              "label": "Ask on the page",
+              "description": "The server stops reporting them and the page asks for both. Small and no credential risk. The two settings then do nothing, so they have to go as well."
+            },
+            {
+              "label": "Remove all import settings",
+              "description": "The MIGRATION_ settings and the start-up notice go; people use the form or the setup wizard. Least code. An operator who uses the settings today loses them, and a release note must say so."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 4176,
+      "title": "Source addresses: key the stored source and API-secret digests with the instance key",
+      "why_first": "PR #4250 is written but conflicts with main; one answer makes it smaller, the other says who finishes it.",
+      "today": "Each import source is stored with a plain fingerprint (SHA-256) of its address and one of its API secret (UpsertSourceAsync in MigrationJobService.cs). As the issue says, somebody with a copy of the database can guess a short secret and check each guess. PR #4250 mixes the server's instance key into both, so guesses cannot be checked without that key. The fingerprint of the address is needed to recognise a site that is imported again. The one of the API secret is written once and no code reads it.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#4176, fingerprints of import secrets: Nocturne stores a plain fingerprint (SHA-256) of the Nightscout API secret for each import source. No code reads it. The issue and PR #4250 want to protect it with the server's instance key, as for the address fingerprint, which is really used. What should happen with the fingerprint of the API secret?",
+          "header": "Secret hash",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Stop storing it (Recommended)",
+              "description": "New imports store none and existing ones are blanked; the empty column goes in a later release. Nothing is left to guess and PR #4250 gets smaller. Nobody notices a difference. It cannot be brought back."
+            },
+            {
+              "label": "Protect it as planned",
+              "description": "PR #4250 keeps it, mixed with the instance key. Useful only if a later feature wants to know that a secret changed. More code for a value that nothing reads today."
+            }
+          ]
+        },
+        {
+          "question": "#4176, who finishes PR #4250: an outside contributor wrote it, is assigned to the issue, dealt with the notes on the issue on 1 December and signed the contributor agreement. The last update was on 18 December, and nobody has reviewed it since. Main has moved, so it conflicts now, and its migration file must be made again on the new main. Who should bring it up to date?",
+          "header": "PR #4250",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Ask, then take over (Recommended)",
+              "description": "Write to the contributor what is left. With no answer in 7 days, a session finishes it on their branch or a new one and keeps them as co-author. The weak fingerprints stay about a week longer."
+            },
+            {
+              "label": "Take it over now",
+              "description": "A session finishes it now and keeps them as co-author. Fastest. The contributor may already be working on the same thing, and gets no chance to finish their own work."
+            },
+            {
+              "label": "Leave it to them",
+              "description": "The contributor does it at their own speed. No work here, and no date for the fix."
+            }
+          ]
+        }
+      ]
     }
   ],
   "left_out": [
@@ -1608,6 +1869,10 @@
     {
       "n": 3440,
       "why": "Ready to build, no decision. The issue names the four treatment kinds, the lookup to change, the answer for a key limited to 24 hours, and what is out of scope."
+    },
+    {
+      "n": 4727,
+      "why": "Specified in full: refuse in v3 and v4, leave out only the bad record in v1. The one unclear case, a v1 treatment with an impossible mills and a good created_at, is answered by Nightscout 15.0.9, which times a treatment by created_at. The catch-all in DocumentProcessingService.ProcessTimestamp is still there, so the issue can start."
     },
     {
       "n": 4948,
@@ -1656,6 +1921,10 @@
     {
       "n": 6692,
       "why": "No decision, and work started on 24 December (branch sweep/held-deletes). The three acceptance points say what Nightscout must hold after overlapping edits and deletes. How it fits the planned send queue is part of #2130."
+    },
+    {
+      "n": 6745,
+      "why": "Nothing for the owner to decide. #6646 is merged, so OverlappingWrites is on main, and #6659 is closed: the live-event half can start as written. Its Nightscout half waits for the queue of #2130."
     },
     {
       "n": 6906,
@@ -1724,6 +1993,10 @@
     {
       "n": 7295,
       "why": "No decision open. Both ids must name the status, as entries and treatments already do. Ready to build."
+    },
+    {
+      "n": 7351,
+      "why": "Nothing for the owner to decide, and a session already works on it. MigrationJobService.cs has the rule for a part that fails: keep what came in, go on, and record the cause so that the run says something is missing. Only the per-page catch skips that rule. Trying the page again in smaller parts is an engineering choice."
     }
   ]
 }
