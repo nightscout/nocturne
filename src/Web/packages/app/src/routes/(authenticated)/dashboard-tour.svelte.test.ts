@@ -47,6 +47,7 @@ const pageData: HarnessProps["data"] = {
   opening: null,
   reportTimeZone: null,
   dataSourceLabels: [],
+  regionEnergyUnits: null,
   isAuthenticated: true,
   hasAccount: true,
   isShareHost: false,

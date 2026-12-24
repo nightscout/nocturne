@@ -1,6 +1,4 @@
-/**
- * Food energy unit conversion. Energy is stored in kilojoules and shown in the user's unit.
- */
+/** Food energy unit conversion. Energy is stored in kilojoules and shown in the user's unit. */
 
 export const ENERGY_UNITS = ["kJ", "kcal"] as const;
 

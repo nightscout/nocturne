@@ -137,25 +137,20 @@ export const load: LayoutServerLoad = async ({
 
   // Together with the scopes because on a share host both are API round-trips and neither
   // reads the other.
-  const [
-    tenantPresentation,
-    permissions,
-    dataSourceLabels,
-    regionEnergyUnits,
-    identityOffer,
-  ] = await Promise.all([
-    resolveTenantPresentation(locals),
-    resolvePermissions(locals),
-    resolveDataSourceLabels(locals, tenantless),
-    resolveRegionEnergyUnits(locals, tenantless),
-    // Untracked, so that a navigation does not run this whole load again.
-    resolveIdentityOffer(
-      locals,
-      cookies,
-      request,
-      untrack(() => url.pathname)
-    ),
-  ]);
+  const [tenantPresentation, permissions, dataSourceLabels, regionEnergyUnits, identityOffer] =
+    await Promise.all([
+      resolveTenantPresentation(locals),
+      resolvePermissions(locals),
+      resolveDataSourceLabels(locals, tenantless),
+      resolveRegionEnergyUnits(locals, tenantless),
+      // Untracked, so that a navigation does not run this whole load again.
+      resolveIdentityOffer(
+        locals,
+        cookies,
+        request,
+        untrack(() => url.pathname)
+      ),
+    ]);
   locals.tenantPresentation = tenantPresentation;
   const sources = displayPreferenceSources(locals, cookies, tenantPresentation);
   const displayPreferences = displayPreferenceLayers(sources);

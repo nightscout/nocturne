@@ -90,10 +90,7 @@ describe("appearance-store SSR resolution", () => {
   });
 
   it("renders the unit of the region for a person who follows it, whatever the device cookie holds", async () => {
-    const body = await ssr([
-      { energyUnit: "", regionFormat: "en-AU" },
-      { energyUnit: "kcal" },
-    ]);
+    const body = await ssr([{ energyUnit: "", regionFormat: "en-AU" }, { energyUnit: "kcal" }]);
 
     expect(body).toContain("energy:kJ");
   });
