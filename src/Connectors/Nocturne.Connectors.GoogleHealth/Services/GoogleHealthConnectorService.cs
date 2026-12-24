@@ -206,7 +206,7 @@ public sealed class GoogleHealthConnectorService(
 
     /// <summary>The resume point, or null when none is stored or the stored one is past <see cref="DeviceClockSkew.LatestCredible"/>.</summary>
     /// <remarks>
-    ///     Nothing tells how far the live sync had come before a point past now replaced its own. The historical
+    ///     The resume state does not tell how far the live sync had come before a point past now replaced its own. The historical
     ///     import is not started again to cover those days: it would bring back what a purge keeps out.
     /// </remarks>
     private async Task<DateTime?> LoadWatermarkAsync(CancellationToken ct)

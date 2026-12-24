@@ -78,7 +78,7 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
   [ConnectorSyncReason.LibreLinkUpFollowsSeveral]:
     "This account follows more than one person in LibreLinkUp, and Nocturne does not know which one to use. In the connector settings, set Patient ID to the ID of the person whose data you want. The administrator of the Nocturne server can find the name and ID of each person in the server log.",
   [ConnectorSyncReason.LibreLinkUpPersonNotFollowed]:
-    "This account does not follow the person in the Patient ID setting, so Nocturne stored no data. Make sure that this person shares data with the account in LibreLinkUp, or change Patient ID in the connector settings. The administrator of the Nocturne server can find the ID of each person that the account follows in the server log.",
+    "This account does not follow the person in the Patient ID setting, so Nocturne stored no data. Make sure that this person shares data with the account in LibreLinkUp, or change Patient ID in the connector settings. The administrator of the Nocturne server can find the name and ID of each person that the account follows in the server log.",
   [ConnectorSyncReason.TwiistFollowsNobody]:
     "Nobody shares Twiist data with this account. In the Twiist app, share the data with this account, or use the account that already gets the data. Then sync again.",
   [ConnectorSyncReason.TwiistFollowsSeveral]:
