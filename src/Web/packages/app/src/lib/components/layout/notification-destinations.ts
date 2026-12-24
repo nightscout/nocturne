@@ -33,9 +33,9 @@ type Opening =
 /**
  * What a client does for a press of an action.
  *
- * - `opens`: the page, link or dialog to open, or null. Each page is resolved here, from a literal, so
- *   the route is checked; a host whose `$app/paths` points at another origin (the browser extension)
- *   gets that origin's URL.
+ * - `opens`: the page, link or dialog to open, or null. Each page is resolved here, from a literal,
+ *   so the route is checked; a host whose `$app/paths` points at another origin (the browser
+ *   extension) gets that origin's URL.
  * - `then`: what happens to the notification. `run` sends the action to the server, `read` marks the
  *   notification read, `archive` dismisses it, and `keep` leaves it. Only `run` needs more than the
  *   right to see the notification, and the server serves only the actions this credential can run.

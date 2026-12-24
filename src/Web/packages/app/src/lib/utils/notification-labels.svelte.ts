@@ -3,6 +3,7 @@ import {
   NotificationLabel,
   type InAppNotificationDto,
 } from "@nocturne/api-client";
+import { parseDate } from "@internationalized/date";
 import { formatClockTime, type ChartFormat } from "@nocturne/charts/core";
 import { canChangeAlertRules } from "#lib/authorization/alert-rules.js";
 import { satisfiesScope } from "#lib/authorization/scopes.js";
@@ -113,10 +114,10 @@ function mealMatchText({ metadata, format }: LabelValues): string | undefined {
 
   const day = toDayString(mills);
   const at = formatClockTime(mills, format);
-  const yesterday = new Date();
-  yesterday.setDate(yesterday.getDate() - 1);
-  if (day === toDayString()) return `Confirm you ate "${food}" at ${at}`;
-  if (day === toDayString(yesterday)) return `Confirm you ate "${food}" yesterday at ${at}`;
+  const today = parseDate(toDayString());
+  if (day === today.toString()) return `Confirm you ate "${food}" at ${at}`;
+  if (day === today.subtract({ days: 1 }).toString())
+    return `Confirm you ate "${food}" yesterday at ${at}`;
   const date = new Date(mills).toLocaleDateString(format.locale, {
     month: "short",
     day: "numeric",
@@ -195,8 +196,8 @@ function ruleInstruction(label: string, granted: readonly string[]): string | un
 /**
  * Resolve a notification title/subtitle/action label, mapping known i18n keys to human text and
  * passing through anything already human-readable. A notice about an alert rule also says what to
- * do when the reader's `granted` scopes let them do it; unknown scopes read as none. A label that is
- * worded with values has its general text without them.
+ * do when the reader's `granted` scopes let them do it; unknown scopes read as none. A label that
+ * is worded with values has its general text without them.
  */
 export function resolveNotificationLabel(
   value: string | undefined | null,
@@ -223,10 +224,7 @@ export function isExternalNotice(notification: InAppNotificationDto): boolean {
 }
 
 /** The title a reader sees, with its values in the reader's `format`. */
-export function notificationTitle(
-  notification: InAppNotificationDto,
-  format: ChartFormat
-): string {
+export function notificationTitle(notification: InAppNotificationDto, format: ChartFormat): string {
   if (isExternalNotice(notification)) return notification.title ?? "";
   return (
     resolveNotificationLabel(notification.title, [], { metadata: notification.metadata, format }) ||
@@ -234,7 +232,10 @@ export function notificationTitle(
   );
 }
 
-/** The subtitle a reader with the `granted` scopes sees, as {@link resolveNotificationLabel} takes them. */
+/**
+ * The subtitle a reader with the `granted` scopes sees, as {@link resolveNotificationLabel} takes
+ * them.
+ */
 export function notificationSubtitle(
   notification: InAppNotificationDto,
   format: ChartFormat,

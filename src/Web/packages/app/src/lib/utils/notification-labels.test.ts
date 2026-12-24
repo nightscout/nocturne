@@ -83,11 +83,8 @@ describe("resolveNotificationLabel", () => {
   describe("for a label worded with values", () => {
     const at = (day: number, hour: number) => new Date(2026, 6, day, hour, 30).getTime();
     const british = { locale: "en-GB", hour12: false };
-    const text = (
-      label: NotificationLabel,
-      metadata?: Record<string, unknown>,
-      format = british
-    ) => resolveNotificationLabel(label, [], { metadata, format });
+    const text = (label: NotificationLabel, metadata?: Record<string, unknown>, format = british) =>
+      resolveNotificationLabel(label, [], { metadata, format });
 
     beforeEach(() => {
       vi.useFakeTimers({ now: at(21, 15) });
@@ -153,8 +150,8 @@ describe("resolveNotificationLabel", () => {
     const format = { locale: "en-GB", hour12: false };
     expect(notificationTitle(notice, format)).toBe("membership_requested");
     expect(notificationSubtitle(notice, format)).toBe("dismiss");
-    expect(notificationTitle({ ...notice, type: InAppNotificationType.MembershipRequested }, format)).toBe(
-      "Membership request from Ada"
-    );
+    expect(
+      notificationTitle({ ...notice, type: InAppNotificationType.MembershipRequested }, format)
+    ).toBe("Membership request from Ada");
   });
 });
