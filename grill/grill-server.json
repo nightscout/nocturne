@@ -891,6 +891,72 @@
    ]
   },
   {
+   "n": 5652,
+   "title": "Verify the Proxmox installer on Debian 13 and with Docker under AppArmor in an unprivileged LXC",
+   "why_first": "The installer is in no release yet, so the next release can still ship it with safe defaults.",
+   "today": "The Proxmox installer makes a protected (unprivileged) Debian container and installs Docker in it (deploy/proxmox/proxmox-install.sh:1579). It should take the newest Debian 12 or 13 template that the node accepts (lines 1537 and 1553). It reads the highest accepted version from one line in a Proxmox file. Checked against Proxmox's public source on 2026-12-24, not on a node: newer Proxmox packages no longer have that line, so the script falls back to 12. Older ones say 13, and the script then refuses template 13.1 because 13.1 is more than 13. Example: a node that offers 12.12 and 13.1 gets 12.12 in both cases. The only full test, according to the issue, was also with Debian 12. If Linux's security layer AppArmor stops Docker, the installer only says to fix what was reported and to run it again (line 1819). The latest release, v0.4.1, does not contain the script (measured: 404).",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#5652, which Debian the installer uses: the script is meant to take the newest version that the Proxmox node accepts, 12 or 13. In fact it ends on 12. Newer Proxmox versions dropped the line that it reads, and on older ones it finds '13' and refuses 13.1 as too new. Example: a node that offers 12.12 and 13.1 gets 12.12. This was checked in Proxmox's public source, not on a node. Only Debian 12 had a full test. What should new containers use?",
+     "header": "Debian",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "12 now, 13 after test (Recommended)",
+       "description": "The script says 12 openly, and we change it when a full install on Debian 13 has passed. Nothing changes for users now. Debian 12 is already in its long-term phase, with fewer security updates, so the test should not wait for years."
+      },
+      {
+       "label": "Repair it, use 13 now",
+       "description": "The script takes 13 wherever the node accepts it, as planned. People get the longest support from Debian. If something in Debian 13 breaks, the first users find it."
+      },
+      {
+       "label": "Let the user choose",
+       "description": "The container settings get one more question, with 12 as the default. Flexible, but most people cannot judge it, and both versions need testing."
+      }
+     ]
+    },
+    {
+     "question": "#5652, when AppArmor blocks Docker: AppArmor is a Linux security layer on the Proxmox node. Some Docker versions could not start containers inside a protected container because of it. Today the installer then stops with Docker's own error and 'fix what it reported and run this again'. The issue already asks that the installer finds this case and says what to do. Open is how far it goes: the usual workaround is to loosen AppArmor for this container. May the installer do that itself?",
+     "header": "AppArmor",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "No, only explain (Recommended)",
+       "description": "After it installs Docker, it starts one tiny container. If AppArmor blocks it, it says so and links to a help page: update Proxmox first, loosen AppArmor only as a last step. No security setting changes. The user must do the fix."
+      },
+      {
+       "label": "Ask, then do it",
+       "description": "It does the same test and then asks whether it may loosen AppArmor for this one container. Most people get a working install, but with less protection between the container and the node."
+      },
+      {
+       "label": "Loosen it always",
+       "description": "It turns the limit off for each new container. Fewest failures, but everybody loses protection, including people who never had the problem."
+      }
+     ]
+    },
+    {
+     "question": "#5652, when the Proxmox installer may ship: the guide is already written, but the newest release, v0.4.1, does not contain the script, so its command answers 404 (measured). The next release would include it by itself. A test needs a real Proxmox node, which our automatic checks do not have. What must be tested by hand before that release?",
+     "header": "Release",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Debian 12, current Proxmox (Recommended)",
+       "description": "One full install on today's Proxmox version, up to the first page. This also shows whether AppArmor is a problem now. Debian 13 can follow later, as long as new containers use 12."
+      },
+      {
+       "label": "Debian 12 and 13",
+       "description": "Two full installs, and the script must first be able to pick 13. The issue can then be closed in one go, but the release waits for both."
+      },
+      {
+       "label": "Nothing, mark as experimental",
+       "description": "The release does not wait. The guide warns the reader and asks for reports. Failed installs then happen on users' own servers."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 4208,
    "title": "Migration: the configured API secret and Mongo connection string are reported but never used",
    "why_first": "One answer decides whether the server settings are finished or removed.",
@@ -1399,6 +1465,298 @@
    ]
   },
   {
+   "n": 5961,
+   "title": "Update postgres to a newer version",
+   "why_first": "A new Helm install with the chart's own database cannot download that database today, so this is a fault and no longer only an old version.",
+   "today": "The Helm chart can bring its own Postgres (postgresql.enabled, off by default, deploy/helm/nocturne/values.yaml:156). It takes it from a chart by Bitnami, locked at 16.7.27 (deploy/helm/nocturne/Chart.lock). That chart asks for the image bitnami/postgresql:17.6.0-debian-12-r4. Measured on 2026-12-24: Docker Hub answers 404 for that image, and the only normal tag left there is latest, which now holds Postgres 18.7. Example: somebody sets postgresql.enabled: true on a new cluster. The API and web images download, but the database image does not, so the API waits for a database that never starts. No install was run on a cluster. Docker Compose is not affected: it uses the official postgres:17.12.",
+   "blocks": [
+    248
+   ],
+   "questions": [
+    {
+     "question": "#5961, Postgres in the Helm chart: with postgresql.enabled: true, the chart starts a Postgres 17.6 image made by the company Bitnami. That exact image is gone from Docker Hub (measured: 404), so a new install gets no database. Bitnami now gives only the tag latest there, which is Postgres 18.7 (measured), and the issue says that version 18 is not planned yet. A frozen copy of the 17.6 image still exists under the name bitnamilegacy. What should the chart's own database become?",
+     "header": "Database",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Official Postgres image (Recommended)",
+       "description": "The chart gets its own small database template with postgres:17.12, as in Docker Compose. One version everywhere and no Bitnami. Cost: we maintain about one more template."
+      },
+      {
+       "label": "Remove the built-in database",
+       "description": "Everybody brings their own Postgres. Least to maintain, but a home user must first set up a database, and existing users of the option must move."
+      },
+      {
+       "label": "Use the frozen copy",
+       "description": "One changed line makes new installs work again. The database stays on 17.6 and gets no security fixes, so this issue is not really solved. The copy can also disappear one day."
+      }
+     ]
+    },
+    {
+     "question": "#5961, people who already run the chart's database: their data was written by the Bitnami image, in its own folder layout. Example: a home cluster with a 10 GB volume and a year of readings, still running because the node has the old image stored. If the chart changes to another image or drops its database, the new version does not simply continue with this volume. Nobody has tested it. How should these people move?",
+     "header": "Old data",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Stop, then export and import (Recommended)",
+       "description": "The upgrade stops with a clear message when it finds the old database, before it changes anything. The guide gives the export and import commands. The data is safe, but the user has manual work and some downtime."
+      },
+      {
+       "label": "Reuse the old volume",
+       "description": "The new database opens the old folder by itself. Nobody has to do anything if it works. It needs special code for the Bitnami layout and a test with a real old volume."
+      },
+      {
+       "label": "Release note only",
+       "description": "The chart is marked alpha, so the note says to export first. Least work, but a person who misses the note sees an empty or broken Nocturne until they go back."
+      }
+     ]
+    },
+    {
+     "question": "#5961, two chart settings that do nothing: the help says that switching the built-in database on or off needs uninstallAcknowledge: true, to avoid silent data loss. No template reads it. Example: you set postgresql.enabled to false and enter your own empty database. The upgrade asks nothing, and Nocturne opens without your readings. They are still on the old volume. The setting retainOnUninstall: false should delete that volume, but is not read either; Kubernetes keeps it by default. If the built-in database stays, what should happen with them?",
+     "header": "Data guard",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Guard only, drop the other (Recommended)",
+       "description": "The switch stops with a message until you confirm it. The chart never deletes the volume; the guide shows the one command that does. Limit: tools that render the chart without a cluster, such as Argo CD, cannot see the old database."
+      },
+      {
+       "label": "Make both work",
+       "description": "As the help text says today. Kubernetes can delete the volume with the database, but then it also does so when you only switch the built-in database off, not just on uninstall."
+      },
+      {
+       "label": "Remove both settings",
+       "description": "The help text then tells the truth and there is less code. Nobody is warned before the database is switched off, but the volume still stays by default."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 594,
+   "title": "compose files do not work with podman(-compose)",
+   "why_first": "Podman users cannot start the bundle, and the work differs completely between the two ways to support Podman.",
+   "today": "The compose file carries two files inside itself as inline configs: the script that makes the database roles and the Caddy settings (deploy/docker-compose/docker-compose.yaml:31 and :263). According to the source check in the issue, podman-compose 1.6.0 ignores inline configs. Example: podman-compose up starts Postgres with an empty init folder, exactly as the log in the report shows, so the role nocturne_app is most likely never made and the API cannot sign in. Watchtower, which installs updates, also mounts /var/run/docker.sock with a fixed path (docker-compose.yaml:282, from src/Aspire/Nocturne.Aspire.Host/Program.cs:1034), which does not exist on a normal Podman host. Nobody has run this on a Podman host since the report.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#594, Nocturne on Podman: the bundle keeps the database role script inside the compose file. The separate tool podman-compose ignores that part, so the database starts without the roles that the API needs. Docker's own Compose tool can also talk to Podman, and it does read that part. This was read in the source, not run. Which way should we support?",
+     "header": "Podman route",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Docker Compose on Podman (Recommended)",
+       "description": "People install Docker's Compose tool and point it at Podman. The bundle stays one file and needs only small changes and a guide. podman-compose stays unsupported, and the guide says so."
+      },
+      {
+       "label": "Also podman-compose",
+       "description": "Both tools work. The bundle must then ship the script and the Caddy settings as extra files, so every download and the installer handle more files, and each release needs a test with both."
+      },
+      {
+       "label": "No Podman support",
+       "description": "The guide says that Docker is required. No work, but people on systems such as Fedora must install Docker next to Podman."
+      }
+     ]
+    },
+    {
+     "question": "#594, automatic updates on Podman: Watchtower downloads new Nocturne images once a day. It uses the fixed path /var/run/docker.sock. A Podman user without root has a path such as /run/user/1000/podman/podman.sock, so the start stops with 'no such file or directory'. Whether this Watchtower works well on Podman is not known. What should a Podman user get?",
+     "header": "Updates",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "A setting for the path (Recommended)",
+       "description": "One line in .env gives the path. Docker users see no change. Updates stay automatic if Watchtower works on Podman, which the test must show. SELinux systems may need one more setting."
+      },
+      {
+       "label": "Start without Watchtower",
+       "description": "An extra compose file turns Watchtower off for Podman. The start is simpler and safer, but the owner must run the update commands and can stay on an old version."
+      },
+      {
+       "label": "Both",
+       "description": "The path setting plus a way to turn Watchtower off. Covers every host, but it is two things to explain and test."
+      }
+     ]
+    },
+    {
+     "question": "#594, Podman without root: many people run Podman as a normal user. Linux by default does not let a normal user open ports below 1024, and the bundled Caddy needs 80 and 443. With your own proxy, Nocturne uses only port 8080, which works for a normal user. The person who reported this used their own proxy. What should the guide promise?",
+     "header": "Without root",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Own proxy only (Recommended)",
+       "description": "Without root: use your own proxy and port 8080. With root: the bundled Caddy can have its ports too. Two clear cases and no change to this port rule."
+      },
+      {
+       "label": "Both without root",
+       "description": "The guide also shows the system setting that opens ports 80 and 443 to normal users. More people can use Caddy, but we ask them to change the whole machine."
+      },
+      {
+       "label": "Only with root",
+       "description": "One case to test and explain. People who chose Podman to avoid root, probably including the reporter, are not helped."
+      }
+     ]
+    },
+    {
+     "question": "#594, proof that Podman works: nothing in our checks starts the bundle on Podman, and the question to the reporter in the issue (does it start for you?) has no answer yet. Example: a later change to the compose file could break Podman and nobody would notice until a user reports it. What must be true before we call this done?",
+     "header": "Proof",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Automatic start test (Recommended)",
+       "description": "A check on GitHub starts the bundle on Podman and waits for the status page. It also catches later breakage. Cost: a slower check, run only when the compose files change."
+      },
+      {
+       "label": "One run by hand",
+       "description": "Somebody starts it once on a real Podman machine and writes down the versions. Cheap, but later changes are not covered."
+      },
+      {
+       "label": "Publish as untested",
+       "description": "The guide goes out now and asks readers for reports. Fast, but the first users find the faults."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 248,
+   "title": "docs: add kubernetes setup instructions",
+   "why_first": "The chart is published with every release, but the docs site does not show how to install it, and the README's own command points to a version that does not exist.",
+   "today": "The install page lists eight guides, and none is for Kubernetes (src/Web/packages/portal/src/routes/docs/installation/+page.svelte). Instructions exist only in deploy/helm/nocturne/README.md. Its command asks for chart version 0.1.0-alpha.3; measured on 2026-12-24, the registry answers 404 for it, while 0.4.1 exists. From reading the chart, a first install with your own database also stops: the job that makes the database roles runs before the install and uses a service account that is made only during the install (templates/bootstrap-job.yaml:38-50, templates/serviceaccount.yaml). The README also creates the secrets without naming the namespace that the install uses. And the chart sends every path to the web app, while Docker Compose sends some, such as /hubs (live data for widgets and followers) and /pebble (watch faces, LoopFollow), straight to the API. These faults need a fix with any answer below. Nothing was run on a cluster. Example: a user copies the README step by step, gets 'not found', corrects the version, and then waits for a job that cannot start.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#248, proof before the Kubernetes guide: our checks only render the chart; none installs it. From reading, both database choices fail on a first install today: with your own database, the role job needs an account that does not exist yet, and with the built-in one, the image is gone (#5961). A guide would lead people into this. What must happen before the guide is published?",
+     "header": "Proof",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Fix, then automatic install (Recommended)",
+       "description": "We fix the faults, and a check on GitHub installs the chart on a small throwaway cluster whenever the chart changes. Later faults are caught too. Costs a few minutes per check."
+      },
+      {
+       "label": "Fix, then one hand test",
+       "description": "We fix the faults and somebody installs it once on a real cluster. Less to build, but the next change to the chart is again unproven."
+      },
+      {
+       "label": "Guide now, marked alpha",
+       "description": "The guide goes out with a workaround and a warning. Fast, but new users meet known faults."
+      }
+     ]
+    },
+    {
+     "question": "#248, what the Kubernetes guide covers: the docs site has no Kubernetes page. The chart's README on GitHub is long and written for experts: role names, Argo CD, monitoring. A person who opens the install page sees Portainer and Proxmox, but not Kubernetes. What should we add to the site?",
+     "header": "Page",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Short guide plus README (Recommended)",
+       "description": "A new card and page: what you need, one values file, install, first site, update. Everything rare stays in the README. The two must agree on versions and settings."
+      },
+      {
+       "label": "Only a card",
+       "description": "The card opens the README on GitHub. Almost no work and one text to maintain, but the reader leaves the site for a hard text."
+      },
+      {
+       "label": "Move everything to the site",
+       "description": "The whole README becomes site pages. One place and one style. Much more writing, and the chart's page in the repository only links to it."
+      }
+     ]
+    },
+    {
+     "question": "#248, the database in the Kubernetes guide: the chart can use a Postgres that you already have, which needs four secrets for the database and one for Nocturne itself. Or it starts its own, which needs one switch and only the secret for Nocturne. The README calls the second one 'quickstart, not for production': one copy, no backups. Which one should the guide teach as the main path?",
+     "header": "Database",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Your own database first (Recommended)",
+       "description": "The main steps use an existing Postgres, and the built-in one is a short 'try it' part. Safer for years of health data. More steps before the first page opens."
+      },
+      {
+       "label": "Built-in database first",
+       "description": "Fewer steps, so a home cluster is up quickly. It can only be written after #5961 is done, and the guide must explain backups."
+      },
+      {
+       "label": "Only your own database",
+       "description": "One path to test and explain. Home users without a Postgres must first learn to run one."
+      }
+     ]
+    },
+    {
+     "question": "#248, site addresses on Kubernetes: Nocturne gives each site its own address. The chart's entry rule (Ingress) covers only the names you list. Example: the README sets host: nocturne.example.com, so that opens, but mysite.nocturne.example.com and share links do not reach Nocturne. The chart already knows the main domain (baseDomain). Who should add the other names?",
+     "header": "Addresses",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "The chart, by itself (Recommended)",
+       "description": "If you list no name at all, the chart uses the domain, *.domain and *.share.domain. Names that people already set stay as they are. You need wildcard certificates, which most tools can only get with access to your DNS provider."
+      },
+      {
+       "label": "The user, from the guide",
+       "description": "The guide shows the three names to list. No chart change, but a person who skips it gets sites that do not open. The same wildcard certificates are needed."
+      }
+     ]
+    },
+    {
+     "question": "#248, which version a Kubernetes user gets: each release also publishes the chart under the release number, such as 0.4.1. But every chart starts the images marked latest. Example: you install chart 0.4.1 in December. In March a pod restarts on another node, downloads a newer latest and changes your version without an upgrade. What should chart 0.4.1 start?",
+     "header": "Version",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "The same release (Recommended)",
+       "description": "Chart 0.4.1 starts Nocturne 0.4.1, and you update with one Helm command. Both parts always have the same version. People who count on a restart to bring updates must now run the command."
+      },
+      {
+       "label": "Always latest",
+       "description": "No change. Some users get updates without doing anything, but the time is random, and the API and web pods can run different versions."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 292,
+   "title": "Add Cosmos Cloud deployment support",
+   "why_first": "A user asked in September for the decision and has no answer.",
+   "today": "Cosmos Cloud is a home server manager with its own HTTPS proxy. Nocturne already works behind another proxy: docker-compose.byo-proxy.yaml keeps the bundled Caddy off and opens the gateway on port 8080 (deploy/docker-compose/docker-compose.byo-proxy.yaml:40-45), and the install script does the same with EDGE=proxy. The proxy guide has examples for nginx, Traefik and Caddy, but not for Cosmos. Example: with the domain nocturne.example.com, Cosmos must send nocturne.example.com, *.nocturne.example.com and *.share.nocturne.example.com to http://192.168.1.20:8080. The install script opens that port only for the server itself unless PROXY_BIND names another address, so the guide must say this too. The issue says that the Cosmos importer ignores the part of our compose file that holds the database script; that was read in its source, not tested.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#292, Nocturne behind Cosmos Cloud: today a Cosmos user can install Nocturne with EDGE=proxy and add one Cosmos URL that points to port 8080, but no guide says so. Importing our compose file into Cosmos does not work: Caddy wants the ports that Cosmos uses, and the issue says the importer drops our database script. How much should we offer?",
+     "header": "Scope",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Section in proxy guide (Recommended)",
+       "description": "A short Cosmos part next to nginx, Traefik and Caddy. Nothing new to maintain. The user runs our install script first, then adds one URL in Cosmos."
+      },
+      {
+       "label": "One-step Cosmos bundle",
+       "description": "The user imports one file in Cosmos. Easiest for them. We must build another file at every release and find a new way to deliver the database script, and test it on Cosmos."
+      },
+      {
+       "label": "Close without support",
+       "description": "The general proxy guide has to be enough. No work, but the person who asked gets a no, and each Cosmos user must work out the settings alone."
+      }
+     ]
+    },
+    {
+     "question": "#292, testing the Cosmos guide: nobody has tried Nocturne on a real Cosmos server. Three things can fail: one Cosmos URL must catch every site name, Cosmos must pass on the original address and say that the browser used HTTPS, and it needs certificates for two levels of names. Example: if it does not pass on the address and HTTPS, the sign-in page opens but signing in answers 403. The issue asks for a real test. Must the guide wait for it?",
+     "header": "Testing",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "After one real test (Recommended)",
+       "description": "We ask in the issue for a volunteer with Cosmos, or set up a test server. The guide is right the first time, but nobody knows how long that takes."
+      },
+      {
+       "label": "Now, marked as untested",
+       "description": "People can start today, and the text asks them to report back. Some may lose an evening on a wrong setting."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 5746,
    "title": "Desktop app: show notices whose titles are label keys, then key the API key rotation notice",
    "why_first": "Urgent notices, such as alerts that no longer go out, do not reach the desktop today.",
@@ -1594,6 +1952,10 @@
   {
    "n": 7300,
    "why": "No owner decision. Render the two films again."
+  },
+  {
+   "n": 7349,
+   "why": "Covered by the questions under #7305: the same guard, the same rule after a hang and the same end condition for both issues."
   },
   {
    "n": 7352,
