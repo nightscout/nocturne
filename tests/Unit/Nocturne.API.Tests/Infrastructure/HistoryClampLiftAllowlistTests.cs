@@ -44,6 +44,8 @@ public class HistoryClampLiftAllowlistTests
         // The stream flag reads the whole of each bucket it decides, and returns only a count.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/GlucoseStreamFlags.cs: GlucoseStreamFlags.AfterRowsChangedAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/GlucoseStreamFlags.cs: GlucoseStreamFlags.RecomputeAsync",
+        // The mark of a loop's own records in a deleted source reaches each copy of them, hidden or not, and returns nothing.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/LoopRecords.cs: LoopRecords.WithholdAsync",
         // The restore's check of the unique keys a restored row would take: the index enforces them over the whole tenant, so the check reads hidden rows too.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/SoftDeleteRestoreExtensions.cs: SoftDeleteRestoreExtensions.FindLiveKeyClashesAsync",
         // The copies of a reopened span's group the clamp hides only decide whether the reopen is held; they are
