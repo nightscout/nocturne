@@ -24,6 +24,8 @@ interface TherapyFixture {
 }
 
 let therapySettings: TherapyFixture[] = [];
+/** The schedules the server lists by kind, newest first; a kind left out has none. */
+let schedules: Record<string, { profileName: string; entries: object[] }[]> = {};
 /** What the server names as the default, when it is not the marked profile. */
 let namedDefault: { name?: string } | undefined;
 const deleted: string[] = [];
@@ -51,6 +53,7 @@ vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
       carbRatioSchedules: [],
       sensitivitySchedules: [],
       targetRangeSchedules: [],
+      ...schedules,
     })),
   setDefaultProfile: () => Promise.resolve(),
   deleteProfileByName: (name: string) => {
@@ -91,6 +94,7 @@ const deleteButton = () => page.getByRole("button", { name: "Delete", exact: tru
 
 beforeEach(() => {
   therapySettings = [];
+  schedules = {};
   namedDefault = undefined;
   deleted.length = 0;
   (appState.url as URL).search = "";
@@ -297,6 +301,76 @@ describe("settings/profile default", () => {
     await expect.element(page.getByRole("link", { name: /Night/ })).toBeVisible();
     expect(page.getByText("11 g/hr").elements()).toHaveLength(0);
     expect(deleteButton().elements()).toHaveLength(0);
+  });
+});
+
+describe("settings/profile selection", () => {
+  const twoVersionsOfEach = () => {
+    therapySettings = [
+      therapy({ id: "day-2", profileName: "Day", isDefault: true, carbsHr: 11 }),
+      therapy({ id: "night-2", profileName: "Night", carbsHr: 22 }),
+      therapy({ id: "day-1", profileName: "Day", isDefault: true, carbsHr: 33 }),
+      therapy({ id: "night-1", profileName: "Night", carbsHr: 44 }),
+    ];
+  };
+
+  it.each([
+    ["basal rates", "basalSchedules", { value: 0.5 }],
+    ["carb ratios", "carbRatioSchedules", { value: 12 }],
+    ["insulin sensitivity", "sensitivitySchedules", { value: 54 }],
+    ["target range", "targetRangeSchedules", { low: 95, high: 125 }],
+  ])("shows the newest %s of the selected profile", async (_, kind, newest) => {
+    twoVersionsOfEach();
+    const version = (profileName: string, entry: object) => ({
+      profileName,
+      entries: [{ time: "00:00", ...entry }],
+    });
+    const other = { value: 1, low: 1, high: 1 };
+    schedules = {
+      [kind]: [
+        version("Day", other),
+        version("Night", newest),
+        version("Day", other),
+        version("Night", other),
+      ],
+    };
+    select("Night");
+
+    await render(ProfilePage, {});
+
+    await expect.element(page.getByRole("table")).toBeVisible();
+    const shown = page.getByRole("row").nth(1).getByRole("cell").elements();
+    expect(shown.map((cell) => cell.textContent?.trim())).toEqual([
+      "00:00",
+      ...Object.values(newest).map(String),
+    ]);
+  });
+
+  it("reads the newest settings of the selected profile", async () => {
+    twoVersionsOfEach();
+    select("Night");
+
+    await render(ProfilePage, {});
+
+    await expect.element(page.getByText("22 g/hr").first()).toBeVisible();
+    expect(page.getByText(/(11|33|44) g\/hr/).elements()).toHaveLength(0);
+  });
+
+  it("switches to the profile whose button was pressed, not to the default or the selected one", async () => {
+    therapySettings = [
+      therapy({ profileName: "Day", isDefault: true }),
+      therapy({ profileName: "Night" }),
+      therapy({ profileName: "Weekend" }),
+    ];
+    select("Weekend");
+    await render(ProfilePage, {});
+
+    await page
+      .getByRole("link", { name: /Night/ })
+      .getByRole("button", { name: "Switch…" })
+      .click();
+
+    await expect.element(page.getByRole("heading", { name: "Switch to Night" })).toBeVisible();
   });
 });
 

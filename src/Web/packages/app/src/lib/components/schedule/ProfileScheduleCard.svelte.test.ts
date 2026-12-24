@@ -116,6 +116,23 @@ describe("ProfileScheduleCard", () => {
       });
   });
 
+  it("opens a stored target in mmol/L on both edges, and takes a low equal to its high", async () => {
+    await render(ProfileScheduleCard, {
+      kind: "targetRange",
+      profileName: "Mine",
+      entries: [{ time: "00:00", low: 90, high: 144 }],
+      versionId: "v1",
+    });
+    await page.getByRole("button", { name: "Edit Target range" }).click();
+    await expect.element(field("Low from 00:00")).toHaveValue(5);
+    await expect.element(field("High from 00:00")).toHaveValue(8);
+
+    await type("High from 00:00", "5");
+
+    await expect.element(field("High from 00:00")).toHaveValue(5);
+    await expect.element(save()).toBeEnabled();
+  });
+
   it.each(["carbRatio", "sensitivity"] as const)("refuses a %s of zero", async (kind) => {
     const { title } = KINDS.find((k) => k.kind === kind)!;
     await render(ProfileScheduleCard, {
@@ -205,6 +222,20 @@ describe("ProfileScheduleCard", () => {
     await expect.element(page.getByText("mmol/L/U").first()).toBeVisible();
     expect(page.getByText("mg/dL").elements()).toHaveLength(0);
     await expect.element(field("Insulin sensitivity (ISF) from 00:00")).toHaveValue(3);
+
+    await save().click();
+    await expect
+      .poll(() => profiles.edit.mock.calls)
+      .toEqual([
+        [
+          {
+            profileName: "Mine",
+            versionId: "v1",
+            glucoseUnits: "mmol",
+            sensitivity: [{ time: "00:00", value: 3 }],
+          },
+        ],
+      ]);
   });
 
   it("flags a value that reads as the other unit", async () => {
@@ -219,6 +250,32 @@ describe("ProfileScheduleCard", () => {
     await type("Insulin sensitivity (ISF) from 00:00", "54");
 
     await expect.element(page.getByText(/This looks like a value in mg\/dL/)).toBeVisible();
+  });
+
+  it("checks a target by the limit of a target, and a sensitivity by its own", async () => {
+    glucoseUnits.current = "mg/dl";
+    const props = {
+      profileName: "Mine",
+      entries: [],
+      versionId: "v1",
+      wrongUnitRules: [
+        { field: TherapyGlucoseField.Sensitivity, glucoseUnits: "mg/dl", below: 8 },
+        { field: TherapyGlucoseField.Target, glucoseUnits: "mg/dl", below: 30 },
+      ],
+    };
+    const looksWrong = page.getByText(/This looks like a value in mmol\/L/);
+
+    const target = await render(ProfileScheduleCard, { ...props, kind: "targetRange" });
+    await page.getByRole("button", { name: "Set the target range" }).click();
+    await type("Low from 00:00", "20");
+    await expect.element(looksWrong).toBeVisible();
+    await target.unmount();
+
+    await render(ProfileScheduleCard, { ...props, kind: "sensitivity" });
+    await page.getByRole("button", { name: "Set the insulin sensitivity" }).click();
+    await type("Insulin sensitivity (ISF) from 00:00", "20");
+    await expect.element(save()).toBeEnabled();
+    await expect.element(looksWrong).not.toBeInTheDocument();
   });
 
   it("sends the version the values were read from, although a newer one arrived, then shows the stored values and takes the next try", async () => {

@@ -17,11 +17,11 @@ vi.mock("#lib/api/generated/profileActivations.generated.remote.js", () => ({
 }));
 
 import ProfileSwitchDialog from "./ProfileSwitchDialog.svelte";
-import { renderDialog } from "#lib/test-utils/overlay-focus.js";
+import { overlayFocused, renderDialog } from "#lib/test-utils/overlay-focus.js";
 import { words } from "#lib/test-utils/words.js";
 
 async function open_dialog() {
-  await renderDialog(ProfileSwitchDialog, { props: { open: true, profileName: "Rhys" } });
+  return renderDialog(ProfileSwitchDialog, { props: { open: true, profileName: "Rhys" } });
 }
 
 const percentageRule = CreateProfileActivationRequestSchema.shape.percentage.unwrap();
@@ -119,6 +119,48 @@ describe("ProfileSwitchDialog", () => {
         },
       ]);
   });
+
+  it("sends the length in the unit chosen last", async () => {
+    await open_dialog();
+
+    await page.getByLabelText("Temporary").click();
+    await page.getByLabelText("Duration").fill("90");
+    await page.getByRole("radio", { name: "Hours" }).click();
+    await page.getByRole("radio", { name: "Minutes" }).click();
+    await record().click();
+
+    await expect.poll(() => create_args).toMatchObject([{ durationMinutes: 90 }]);
+  });
+
+  it("refuses a temporary length of 0", async () => {
+    await open_dialog();
+
+    await page.getByLabelText("Temporary").click();
+    await page.getByLabelText("Duration").fill("0");
+
+    await expect.element(page.getByText(/^Enter a length from 1 minute to/)).toBeVisible();
+    await expect.element(record()).toBeDisabled();
+  });
+
+  it.each(["Cancel", "Record switch"])(
+    "opens at 100%, with no shift and not temporary, after %s closed an earlier switch",
+    async (closing) => {
+      const view = await open_dialog();
+      await page.getByLabelText("Percentage").fill("150");
+      await page.getByLabelText("Timeshift (hours)").fill("2");
+      await page.getByLabelText("Temporary").click();
+      await page.getByRole("button", { name: closing }).click();
+      await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+
+      await view.rerender({ open: false });
+      await view.rerender({ open: true });
+      await overlayFocused();
+
+      await expect.element(page.getByLabelText("Percentage")).toHaveValue(100);
+      await expect.element(page.getByLabelText("Timeshift (hours)")).toHaveValue(0);
+      await expect.element(page.getByLabelText("Temporary")).not.toBeChecked();
+    }
+  );
 
   it("offers the range the schema allows", async () => {
     await open_dialog();

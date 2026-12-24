@@ -310,6 +310,25 @@ describe("therapy settings, nothing yet", () => {
     await expect.poll(() => hubRefresh.mock.calls.length).toBe(1);
     expect(actionTime.refresh).toHaveBeenCalledOnce();
   });
+
+  it("sends the low as low and the high as high, and a basal rate left blank as unset", async () => {
+    await render(TherapyPage);
+
+    await userEvent.fill(page.getByRole("spinbutton", { name: "Low from 00:00" }), "5");
+    await userEvent.fill(page.getByRole("spinbutton", { name: "High from 00:00" }), "7");
+    await userEvent.tab();
+    await page.getByRole("button", { name: "Save these settings" }).click();
+
+    await expect.poll(() => therapy.enter.mock.calls.length).toBe(1);
+    expect(therapy.enter).toHaveBeenCalledWith({
+      glucoseUnits: "mmol",
+      basal: [{ time: "00:00", value: undefined }],
+      carbRatio: [{ time: "00:00", value: undefined }],
+      sensitivity: [{ time: "00:00", value: undefined }],
+      targetRange: [{ time: "00:00", low: 5, high: 7 }],
+      carbsHr: undefined,
+    });
+  });
 });
 
 describe("therapy settings, synced from an app", () => {

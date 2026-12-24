@@ -40,7 +40,10 @@ describe("PatientInsulinManager", () => {
   it.each(["inline", "dialog"] as const)(
     "deletes an insulin in the %s variant only after the reader confirms its name",
     async (variant) => {
-      insulinsCurrent = [{ id: "i1", name: "Fiasp", insulinCategory: "RapidActing" }];
+      insulinsCurrent = [
+        { id: "i0", name: "Lantus", insulinCategory: "LongActing" },
+        { id: "i1", name: "Fiasp", insulinCategory: "RapidActing" },
+      ];
       await render(PatientInsulinManager, { variant });
 
       await page.getByRole("button", { name: "Delete Fiasp" }).click();
@@ -51,6 +54,18 @@ describe("PatientInsulinManager", () => {
 
       expect(deleteInsulin).toHaveBeenCalledExactlyOnceWith("i1");
       await expect.element(confirm).not.toBeInTheDocument();
+    }
+  );
+
+  it.each(["inline", "dialog"] as const)(
+    "lists the action time of an insulin in the %s variant",
+    async (variant) => {
+      insulinsCurrent = [
+        { id: "i1", name: "Fiasp", insulinCategory: "RapidActing", dia: 4, peak: 75 },
+      ];
+      await render(PatientInsulinManager, { variant });
+
+      await expect.element(page.getByText(/DIA 4h/)).toBeVisible();
     }
   );
 
@@ -646,6 +661,37 @@ describe("PatientInsulinManager", () => {
 
       await expect.element(page.getByRole("alert")).toMatchTextContent("Duration is too long");
       await expect.element(page.getByRole("heading", { name: "Edit insulin" })).toBeVisible();
+    });
+
+    it("gives back every stored value of an insulin that is saved with no change", async () => {
+      const stored = {
+        name: "Toujeo (Insulin Glargine)",
+        insulinCategory: "UltraLongActing",
+        formulationId: "toujeo",
+        role: "Basal",
+        dia: 36,
+        peak: 720,
+        curve: "bilinear",
+        concentration: 300,
+        isPrimary: true,
+        startDate: "2026-01-15",
+        endDate: "2026-06-20",
+        notes: "In the evening",
+      };
+      catalogCurrent = [{ id: "toujeo", name: stored.name, category: "UltraLongActing" }];
+      insulinsCurrent = [{ id: "i1", ...stored, isCurrent: false }];
+      await render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Edit insulin" }).click();
+      await expect.element(page.getByLabelText("Category")).toMatchTextContent("Ultra long acting");
+      await expect.element(page.getByLabelText("Concentration")).toHaveValue(300);
+      await expect
+        .element(page.getByRole("checkbox", { name: "Currently in use" }))
+        .not.toBeChecked();
+      await page.getByRole("button", { name: "Update Insulin", exact: true }).click();
+
+      await vi.waitFor(() => expect(updateInsulin).toHaveBeenCalledOnce());
+      expect(updateInsulin.mock.calls[0][0]).toEqual({ id: "i1", request: stored });
     });
 
     it("opens an edit dialog filled from the insulin", async () => {
