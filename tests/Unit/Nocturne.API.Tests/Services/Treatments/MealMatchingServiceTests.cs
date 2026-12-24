@@ -456,7 +456,7 @@ public class MealMatchingServiceTests
     {
         var id = Guid.NewGuid();
         var entry = Entry(id);
-        entry.Food = new Food { Name = "Toast" };
+        entry.FoodName = "Toast";
         _foodEntryRepository
             .Setup(r => r.GetByIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([entry]);

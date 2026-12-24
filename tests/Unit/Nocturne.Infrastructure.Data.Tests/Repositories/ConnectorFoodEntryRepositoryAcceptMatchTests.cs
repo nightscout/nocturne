@@ -110,6 +110,21 @@ public class ConnectorFoodEntryRepositoryAcceptMatchTests : IDisposable
     }
 
     [Fact]
+    public async Task AFoodLineKeepsThatItsCarbsAreUnknownUntilTheyAreGiven()
+    {
+        var carbIntake = await SeedCarbIntakeAsync();
+        var line = Row(carbIntake);
+        (line.Carbs, line.CarbsUnknown) = (0, true);
+        await _repository.AcceptMatchAsync(await SeedEntryAsync(), line);
+        (await _breakdowns.GetByCarbIntakeIdAsync(carbIntake)).Should().ContainSingle().Which.CarbsUnknown.Should().BeTrue();
+
+        (line.Carbs, line.CarbsUnknown) = (12, false);
+        await _breakdowns.UpdateAsync(line);
+
+        (await _breakdowns.GetByCarbIntakeIdAsync(carbIntake)).Should().ContainSingle().Which.CarbsUnknown.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task AcceptingTheSameEntryTwiceForOneCarbIntake_LeavesOneRowAndTheBreakdownUnchanged()
     {
         var carbIntake = await SeedCarbIntakeAsync();

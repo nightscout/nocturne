@@ -112,6 +112,9 @@ describe("resolveNotificationLabel", () => {
           foodEntryCarbs: 30.4,
         })
       ).toBe("Breakfast · 30g carbs · via MyFitnessPal");
+      expect(text(NotificationLabel.MealMatchSuggestedSubtitle, { mealName: "Breakfast" })).toBe(
+        "Breakfast · carbs unknown · via MyFitnessPal"
+      );
       expect(text(NotificationLabel.MembershipRequested, { requesterName: "Ada" })).toBe(
         "Membership request from Ada"
       );

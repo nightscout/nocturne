@@ -1,0 +1,72 @@
+import { render } from "vitest-browser-svelte";
+import { page } from "vitest/browser";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CarbIntakeFoodInputMode, type TreatmentFood } from "#lib/api/index.js";
+
+const remote = vi.hoisted(() => ({ sent: undefined as unknown }));
+
+vi.mock("#lib/api/generated/nutritions.generated.remote.js", async () => {
+  const { remoteCommand } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    updateCarbIntakeFood: remoteCommand((update) => {
+      remote.sent = update;
+    }),
+  };
+});
+
+import TreatmentFoodEntryEditDialog from "./TreatmentFoodEntryEditDialog.svelte";
+
+const soup: TreatmentFood = { id: "line-1", note: "Soup", carbs: 0, carbsUnknown: true };
+
+async function open(entry: TreatmentFood) {
+  await render(TreatmentFoodEntryEditDialog, {
+    open: true,
+    onOpenChange: vi.fn(),
+    entry,
+    carbIntakeId: "carb-1",
+    totalCarbs: 48,
+    remainingCarbs: 48,
+  });
+}
+
+const save = () => page.getByRole("button", { name: "Save" }).click();
+
+beforeEach(() => {
+  remote.sent = undefined;
+});
+
+describe("TreatmentFoodEntryEditDialog, a food with unknown carbs", () => {
+  it.each([
+    ["that the food list does not hold", soup],
+    ["that the food list holds", { ...soup, foodId: "food-1", portions: 1, carbsPerPortion: 20 }],
+  ])("keeps the carbs unknown when only the time changes, for a food %s", async (_, entry) => {
+    await open(entry);
+    await expect.element(page.getByLabelText("Carbs (g)")).toHaveValue(null);
+
+    await page.getByLabelText("Time offset (min)").fill("5");
+    await save();
+
+    await vi.waitFor(() => expect(remote.sent).toBeDefined());
+    expect((remote.sent as { request: object }).request).toEqual({
+      foodId: null,
+      portions: undefined,
+      carbs: undefined,
+      timeOffsetMinutes: 5,
+      note: "Soup",
+      inputMode: undefined,
+    });
+  });
+
+  it("sends the carbs a person gives", async () => {
+    await open(soup);
+
+    await page.getByLabelText("Carbs (g)").fill("12");
+    await save();
+
+    await vi.waitFor(() =>
+      expect(remote.sent).toMatchObject({
+        request: { carbs: 12, inputMode: CarbIntakeFoodInputMode.Carbs },
+      })
+    );
+  });
+});

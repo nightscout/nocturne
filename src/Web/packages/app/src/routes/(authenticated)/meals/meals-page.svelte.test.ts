@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import type { MealEvent, SuggestedMealMatch } from "#lib/api/index.js";
+import type { ConnectorFoodEntry, MealEvent, SuggestedMealMatch } from "#lib/api/index.js";
 import { remoteCommand, remoteQuery, updatedBy } from "#lib/test-stubs/remote-resource.js";
 
 const fixture = (): MealEvent[] => [
@@ -28,8 +28,14 @@ const suggestionsFixture = (): SuggestedMealMatch[] => [
 const server = {
   meals: fixture(),
   dismissAnswer: (): Promise<unknown> => Promise.resolve(),
+  accepted: undefined as unknown,
 };
-const shown = $state({ meals: fixture(), suggestions: suggestionsFixture() });
+const shown = $state({
+  meals: fixture(),
+  suggestions: suggestionsFixture(),
+  foods: [] as ConnectorFoodEntry[],
+  foodsFailed: false,
+});
 const mealsResource = remoteQuery(() => shown.meals, {
   refresh: () => {
     shown.meals = server.meals;
@@ -71,7 +77,14 @@ vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
 vi.mock("#lib/api/generated/mealMatchings.generated.remote.js", () => ({
   getSuggestions: () => remoteQuery(() => shown.suggestions),
   getFoodEntry: () => remoteQuery(() => undefined),
-  acceptMatch: remoteCommand(() => {
+  getFoodsWithoutCarbs: () =>
+    Object.defineProperty(
+      remoteQuery(() => shown.foods),
+      "error",
+      { get: () => (shown.foodsFailed ? new Error("offline") : undefined) }
+    ),
+  acceptMatch: remoteCommand((request) => {
+    server.accepted = request;
     server.meals = mealsAfterAccept;
     shown.meals = server.meals;
     shown.suggestions = [];
@@ -89,7 +102,11 @@ vi.mock("svelte-sonner", async (original) => ({
 vi.mock("@nocturne/coach", () => ({ coachmark: () => () => {} }));
 
 import { getMeals } from "#lib/api/generated/nutritions.generated.remote.js";
-import { getSuggestions, acceptMatch } from "#lib/api/generated/mealMatchings.generated.remote.js";
+import {
+  getSuggestions,
+  getFoodsWithoutCarbs,
+  acceptMatch,
+} from "#lib/api/generated/mealMatchings.generated.remote.js";
 import MealsPage from "./+page.svelte";
 
 beforeEach(() => {
@@ -97,6 +114,8 @@ beforeEach(() => {
   server.meals = fixture();
   shown.meals = server.meals;
   shown.suggestions = suggestionsFixture();
+  shown.foods = [];
+  shown.foodsFailed = false;
   mealsAfterAccept = fixture();
   updatedBy(acceptMatch).length = 0;
   server.dismissAnswer = () => Promise.resolve();
@@ -110,7 +129,9 @@ describe("meals page", () => {
 
     await accept();
 
-    await vi.waitFor(() => expect(updatedBy(acceptMatch)).toEqual([[getSuggestions, getMeals]]));
+    await vi.waitFor(() =>
+      expect(updatedBy(acceptMatch)).toEqual([[getSuggestions, getFoodsWithoutCarbs, getMeals]])
+    );
   });
 
   it("takes a dismissed suggestion off the page before the server answers", async () => {
@@ -174,5 +195,111 @@ describe("meals page, accepting a match", () => {
     await expect.poll(() => toastSuccess.mock.calls.length).toBe(1);
     expect(toastSuccess).toHaveBeenCalledWith("Meal match accepted");
     await expect.element(page.getByText("No meals found in this range.")).toBeVisible();
+  });
+});
+
+describe("meals page, foods with no carbs of their own", () => {
+  const at = 1_700_000_000_000;
+  const food = (foodName: string, carbs: number | null, minutes = 30) =>
+    ({
+      id: foodName,
+      foodName,
+      mealName: "Lunch",
+      carbs,
+      protein: null,
+      fat: 0,
+      energy: 420,
+      consumedAt: new Date(at + minutes * 60_000).toISOString(),
+    }) as unknown as ConnectorFoodEntry;
+  const row = (name: string) => page.getByRole("row").filter({ hasText: name });
+  const collapse = () => page.getByText("1 meal").click();
+
+  it("lists a food with unknown carbs apart from one with 0 g, in the order eaten", async () => {
+    shown.foods = [food("Soup", null), food("Water", 0, -30)];
+    await render(MealsPage, {});
+
+    await expect.element(row("Soup")).toMatchTextContent("Carbs unknown");
+    await expect.element(row("Soup")).not.toMatchTextContent(/\dg/);
+    await expect.element(row("Water")).toMatchTextContent("0g");
+    await expect.element(row("Water")).not.toMatchTextContent("unknown");
+    const order = page
+      .getByRole("row")
+      .elements()
+      .map((r) => ["Soup", "4.0U", "Water"].find((name) => r.textContent?.includes(name)))
+      .filter(Boolean);
+    expect(order).toEqual(["Soup", "4.0U", "Water"]);
+    await expect.element(page.getByText("2 foods without a meal")).toBeVisible();
+  });
+
+  it("shows which nutrients of such a food are unknown", async () => {
+    shown.foods = [food("Soup", null)];
+    await render(MealsPage, {});
+
+    await page.getByRole("button", { name: "Show the nutrients of Soup" }).click();
+
+    const entry = page.getByTestId("meal-connector-entries");
+    await expect.element(entry).toMatchTextContent(/Carbs\s*Unknown/);
+    await expect.element(entry).toMatchTextContent(/Protein\s*Unknown/);
+    await expect.element(entry).toMatchTextContent(/Fat\s*0 g/);
+    await expect.element(entry).toMatchTextContent(/Energy\s*420 kJ/);
+  });
+
+  it("calls the total of the day a minimum when a food has unknown carbs", async () => {
+    shown.foods = [food("Soup", null)];
+    await render(MealsPage, {});
+    await collapse();
+
+    await expect.element(page.getByText("at least 40g")).toBeVisible();
+  });
+
+  it("does not call the total of the day a minimum for a food of 0 g", async () => {
+    shown.foods = [food("Water", 0)];
+    await render(MealsPage, {});
+    await collapse();
+
+    await expect.element(page.getByText("40g", { exact: true })).toBeVisible();
+    expect(page.getByText(/at least/).query()).toBeNull();
+  });
+
+  it("calls the totals of a meal and its day a minimum when the server says so", async () => {
+    server.meals = fixture().map((meal) => ({ ...meal, totalCarbsIsMinimum: true }));
+    shown.meals = server.meals;
+    await render(MealsPage, {});
+
+    await expect.element(page.getByText("at least 40g")).toBeVisible();
+    await collapse();
+    await expect.element(page.getByText("at least 40g")).toBeVisible();
+  });
+
+  it("leaves such a food out under the unattributed filter and finds it by name", async () => {
+    shown.foods = [food("Soup", null), food("Water", 0)];
+    await render(MealsPage, {});
+
+    await page.getByPlaceholder("Search meals...").fill("soup");
+    await expect.element(row("Soup")).toBeVisible();
+    await vi.waitFor(() => expect(row("Water").elements()).toHaveLength(0));
+
+    await page.getByPlaceholder("Search meals...").fill("");
+    await page.getByRole("button", { name: "Unattributed only" }).click();
+    await vi.waitFor(() => expect(row("Soup").elements()).toHaveLength(0));
+  });
+
+  it("says that a total can be too low when the foods cannot be read", async () => {
+    shown.foodsFailed = true;
+    await render(MealsPage, {});
+
+    await expect.element(page.getByText(/A carb total can be too low/)).toBeVisible();
+  });
+
+  it("accepts a match of unknown carbs without an amount", async () => {
+    shown.suggestions = [
+      { ...suggestionsFixture()[0], carbs: null } as unknown as SuggestedMealMatch,
+    ];
+    await render(MealsPage, {});
+
+    await expect.element(page.getByText("Carbs unknown · matched by time only")).toBeVisible();
+    await accept();
+
+    await vi.waitFor(() => expect(server.accepted).toMatchObject({ carbs: null }));
   });
 });
