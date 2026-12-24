@@ -16,7 +16,10 @@ public class TwiistDoseAndMealMapperTests
     {
         var bolus = Boluses(new TwiistInsulinDose
         {
-            DoseType = "Bolus", StartDate = At, EndDate = At.AddMinutes(3), Value = 0.35m,
+            DoseType = "Bolus",
+            StartDate = At,
+            EndDate = At.AddMinutes(3),
+            Value = 0.35m,
         }).Should().ContainSingle().Subject;
 
         bolus.Timestamp.Should().Be(At);
@@ -69,10 +72,10 @@ public class TwiistDoseAndMealMapperTests
         var ids = mapper.SharedStartIds(meals);
 
         mapper.MapMeals(meals, new Dictionary<string, CarbIntake>
-            {
-                [ids[0]] = new() { Carbs = 15, EditedFields = [nameof(CarbIntake.Carbs)] },
-                [ids[1]] = new() { Carbs = 15 },
-            })
+        {
+            [ids[0]] = new() { Carbs = 15, EditedFields = [nameof(CarbIntake.Carbs)] },
+            [ids[1]] = new() { Carbs = 15 },
+        })
             .Select(meal => (meal.LegacyId, meal.Carbs)).Should().BeEquivalentTo([(ids[0], 30.0), (ids[1], 15.0)]);
     }
 

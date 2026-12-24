@@ -175,6 +175,39 @@ public class TidepoolStoredTreatmentTests
         Carbs.Should().Equal(("tidepool_w1", 20), ("tidepool_w2", 20));
     }
 
+    [Fact]
+    public async Task OneFoodBetweenTwoWizards_RepeatsOneOfThem()
+    {
+        await SyncAsync(
+            [],
+            [
+                Food(20, "2026-03-01T12:01:00Z"),
+                Wizard("\"carbInput\": 20"),
+                Wizard("\"carbInput\": 20", "2026-03-01T12:02:00Z", "w2"),
+            ]);
+
+        Carbs.Should().Equal(("tidepool_w1", 20), ("tidepool_w2", 20));
+    }
+
+    [Fact]
+    public async Task EveryCarbOfABolus_IsInItsGroup()
+    {
+        await SyncAsync(
+            [Bolus("\"normal\": 5")],
+            [Food(10), Wizard("\"bolus\": \"b1\", \"carbInput\": 45", "2026-03-01T12:00:01Z")]);
+
+        _store.Stored.Values.OfType<CarbIntake>().Select(c => c.CorrelationId)
+            .Should().HaveCount(2).And.AllBeEquivalentTo(Boluses.Single().CorrelationId!.Value);
+    }
+
+    [Fact]
+    public async Task ABolusOfWhichNothingWasGiven_GroupsNoCarbs()
+    {
+        await SyncAsync([Bolus("\"normal\": 0, \"expectedNormal\": 5")], [Food(40)]);
+
+        _store.Stored.Values.OfType<CarbIntake>().Should().ContainSingle().Which.CorrelationId.Should().BeNull();
+    }
+
     private sealed class Handler(List<string> queries, string boluses, string carbs) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
