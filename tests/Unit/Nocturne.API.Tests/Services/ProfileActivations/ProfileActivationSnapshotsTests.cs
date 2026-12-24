@@ -71,6 +71,19 @@ public class ProfileActivationSnapshotsTests
     }
 
     [Fact]
+    public void TargetListsThatStartAtDifferentTimes_AreReadEachOnItsOwn()
+    {
+        var snapshot = ProfileActivationSnapshots.From(
+            """
+            {"units":"mg/dl","target_low":[{"time":"00:00","value":80},{"time":"06:00","value":90}],
+             "target_high":[{"time":"00:00","value":120},{"time":"22:00","value":140}]}
+            """, null)!;
+
+        snapshot.Targets!.Select(t => (t.TimeAsSeconds, t.Low, t.High)).Should().Equal(
+            (0, 80, 120), (21600, 90, 120), (79200, 90, 140));
+    }
+
+    [Fact]
     public void AMgdlProfile_IsLeftAsUploaded()
     {
         Read(Json("mg/dl", 1135, 1622, 1784)).Should().BeEquivalentTo((1622.0, 1784.0, new[] { 1135.0 }));
