@@ -17,6 +17,7 @@ import {
   BEYOND_CLOCK_SKEW_FIELD,
   DEFAULT_KEY,
   LegacyDeltaBuffer,
+  WITHHELD_FROM_V3_FIELD,
   compatibleEvent,
   legacyFamily,
   legacyFamilies,
@@ -1620,7 +1621,8 @@ class SocketIOServer {
    * no category reaches no default-namespace socket: the tenant room holds members whose scopes do
    * not cover every category. An event flagged {@link BEYOND_CLOCK_SKEW_FIELD} skips those sockets
    * alone: classic deltas and v3 `/storage` clients get it without the flag. Classic sockets, in
-   * the category's room or not, and `/storage` clients get {@link compatibleEvent}.
+   * the category's room or not, and `/storage` clients get {@link compatibleEvent}. An event flagged
+   * {@link WITHHELD_FROM_V3_FIELD} skips the `/storage` clients.
    */
   broadcastStorageEvent(eventType: StorageEventType, payload: Payload, tenantSlug?: string): void {
     if (!this.io) return;
@@ -1641,7 +1643,11 @@ class SocketIOServer {
       logger.debug("No Socket.IO clients connected - event will not be delivered to frontend");
     }
 
-    const { [BEYOND_CLOCK_SKEW_FIELD]: beyondClockSkew, ...data } = payload;
+    const {
+      [BEYOND_CLOCK_SKEW_FIELD]: beyondClockSkew,
+      [WITHHELD_FROM_V3_FIELD]: withheldFromV3,
+      ...data
+    } = payload;
     const broadcastCollection = stringField(data, "colName") ?? stringField(data, "collection");
     if (!broadcastCollection) return;
 
@@ -1663,7 +1669,7 @@ class SocketIOServer {
     // spelling of the collection has its own room and its own `colName`, since
     // AAPS routes the event by reading `colName` from the payload. A socket
     // joins one spelling only, so it never receives the event twice.
-    if (this.storageNsp) {
+    if (this.storageNsp && withheldFromV3 !== true) {
       for (const clientCollection of clientCollectionNames(broadcastCollection)) {
         this.storageNsp
           .to(storageRoom(tenantSlug, clientCollection))

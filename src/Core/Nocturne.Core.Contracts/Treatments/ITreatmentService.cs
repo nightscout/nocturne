@@ -393,8 +393,8 @@ public interface ITreatmentService
     /// <summary>
     /// Runs <paramref name="write"/>, which edits, deletes or restores the stored rows <paramref name="ids"/> of
     /// <paramref name="recordType"/> around this service, and tells v1 and v3 clients what it changed of the treatments
-    /// they hold. A type no treatment is served from is only written. A delete of a whole data source does not go
-    /// through here.
+    /// they hold. A type no treatment is served from is only written. A delete of a whole data source goes through
+    /// <see cref="AnnouncingPurgeAsync"/>.
     /// </summary>
     /// <param name="recordType">The records' type.</param>
     /// <param name="ids">The rows, looked up once the write has its turn.</param>
@@ -403,6 +403,19 @@ public interface ITreatmentService
     /// <param name="cancellationToken">Cancels the write.</param>
     Task<T> AnnouncingRowsAsync<T>(
         Type recordType, Func<Task<IReadOnlyCollection<Guid>>> ids, Func<Task<T>> write, Guid? joins = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Runs <paramref name="purge"/>, a delete of every record of a source, which can cover years. v1 and v3 clients are
+    /// told what it changed of the treatments in force, and once that the collection changed, so that one that keeps older
+    /// treatments reads them again.
+    /// </summary>
+    /// <param name="current">The rows the purge names that start from the first time on, or still run at the second.</param>
+    /// <param name="purge">The delete.</param>
+    /// <param name="deleted">How many treatment records it deleted.</param>
+    /// <param name="cancellationToken">Cancels the delete.</param>
+    Task<T> AnnouncingPurgeAsync<T>(
+        Func<DateTime, DateTime, Task<ILookup<Type, Guid>>> current, Func<Task<T>> purge, Func<T, long> deleted,
         CancellationToken cancellationToken = default);
 }
 

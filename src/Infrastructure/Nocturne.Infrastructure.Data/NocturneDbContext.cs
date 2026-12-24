@@ -55,6 +55,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// </summary>
     public const string DeletedByUserProperty = "DeletedByUser";
 
+    /// <summary>The mark of a treatment row v3 clients are not told of (<see cref="LoopRecords"/>).</summary>
+    public const string WithheldFromLoopsProperty = "WithheldFromLoops";
+
     /// <summary>
     /// The most rows of one entity type a single save will stamp with the same
     /// <see cref="ISystemTimestamped.SysUpdatedAt"/> millisecond. A bulk import of one type wider
@@ -1500,6 +1503,14 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
                 .Property<bool>(DeletedByUserProperty)
                 .HasColumnName("deleted_by_user")
                 .HasDefaultValue(false);
+
+            if (LoopRecords.Entities.Contains(entityType.ClrType))
+            {
+                entityBuilder
+                    .Property<bool>(WithheldFromLoopsProperty)
+                    .HasColumnName("withheld_from_loops")
+                    .HasDefaultValue(false);
+            }
         }
     }
 }

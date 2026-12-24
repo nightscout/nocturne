@@ -296,7 +296,8 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                 .Select(row => row with { Modified = changed[((IV4Record)row.Record).CorrelationId!.Value] }));
         }
 
-        return [.. page, .. partners];
+        var withheld = await LoopRecords.WithheldAsync(db, [.. partners.Select(RecordId)], ct);
+        return [.. page, .. partners.Where(row => !withheld.Contains(row.Id))];
     }
 
     private static Guid RecordId(FetchedRecord row) => row.Id;
@@ -752,6 +753,13 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         foreach (var treatment in removed)
             treatment.IsValid = false;
         return new ServedReshape(changes, removed, served);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<Guid>> GetWithheldFromLoopsAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        return await LoopRecords.WithheldAsync(db, rows, ct);
     }
 
     private static List<Guid> CorrelationsOf(IEnumerable<FetchedRecord> rows) =>

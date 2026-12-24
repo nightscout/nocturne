@@ -119,6 +119,9 @@ internal interface IV4ToLegacyProjectionService
     /// </summary>
     Task<ServedByRows> GetServedRowsAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default);
 
+    /// <summary>Those of <paramref name="rows"/> v3 clients are not told of (<see cref="Infrastructure.Data.Extensions.LoopRecords"/>).</summary>
+    Task<IReadOnlySet<Guid>> GetWithheldFromLoopsAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default);
+
     /// <summary>As <see cref="GetServedRowsAsync"/>, reading only the tables the rows are in.</summary>
     Task<ServedByRows> GetServedRecordsAsync(IReadOnlyCollection<StoredTreatmentRow> rows, CancellationToken ct = default);
 

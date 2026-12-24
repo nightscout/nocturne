@@ -63,6 +63,13 @@ public class Treatment : ProcessableDocumentBase
     public Guid? CarbsRecordId { get; set; }
 
     /// <summary>
+    /// Whether v3 clients are not told of the treatment: a loop app that recorded the dose keeps its own record. Never on
+    /// the wire.
+    /// </summary>
+    [JsonIgnore]
+    public bool WithheldFromLoops { get; set; }
+
+    /// <summary>
     /// The carbs a meal is served with that were not sent in one document with its insulin: a person or another upload
     /// put the two together. Null for a meal sent as one. Never on the wire.
     /// </summary>

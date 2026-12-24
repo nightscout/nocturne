@@ -2993,6 +2993,33 @@ describe("SocketIOServer v3 /storage broadcast fan-out", () => {
   });
 
   it.each(["create", "update", "delete"] as const)(
+    "keeps a %s that AAPS is not told of from /storage alone",
+    async (eventType) => {
+      const { server, port } = await listening();
+      try {
+        const member = await browser(port, grant(true, { categories: ["treatments"] }));
+        const emitted: unknown[] = [];
+        vi.spyOn(server.getIO()!.of("/storage"), "to").mockReturnValue({
+          emit: (_event: string, payload: unknown) => emitted.push(payload),
+        } as never);
+        const event = { colName: "treatments", identifier: "t1", doc: { _id: "t1", insulin: 2 } };
+
+        server.broadcastStorageEvent(eventType, { ...event, withheldFromV3: true }, "rhys");
+
+        await latestIs(member, eventType, event);
+        expect(member).toEqual([{ event: eventType, payload: event }]);
+        expect(emitted).toEqual([]);
+
+        server.broadcastStorageEvent(eventType, event, "rhys");
+
+        expect(emitted).toEqual([event]);
+      } finally {
+        await server.stop();
+      }
+    }
+  );
+
+  it.each(["create", "update", "delete"] as const)(
     "fans a %s out to /storage without the id of its record",
     async (eventType) => {
       const server = await startedServer();

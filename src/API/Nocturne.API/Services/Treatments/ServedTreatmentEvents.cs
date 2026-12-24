@@ -16,9 +16,11 @@ namespace Nocturne.API.Services.Treatments;
 /// What a write changed of the treatments beside those it stored; none for a caller that uses only <see cref="TellAsync"/>.
 /// </param>
 /// <param name="logger">Told of a failed read of <paramref name="reshape"/>.</param>
+/// <param name="withheld">Those of some rows v3 clients are not told of; none in tests that mark no row.</param>
 internal sealed class ServedTreatmentEvents(
     IDataEventSink<Treatment> events, OverlappingWrites? overlapping, Func<IReadOnlyCollection<Guid>, Task<ServedByRows>> read,
-    Func<LinkedCopies, IReadOnlySet<Guid>, Task<ServedReshape>>? reshape = null, ILogger? logger = null)
+    Func<LinkedCopies, IReadOnlySet<Guid>, Task<ServedReshape>>? reshape = null, ILogger? logger = null,
+    Func<IReadOnlyCollection<Guid>, Task<IReadOnlySet<Guid>>>? withheld = null)
 {
     /// <summary>
     /// Tells clients what a write changed of the treatments reads serve, each once: <paramref name="written"/>, what
@@ -181,12 +183,36 @@ internal sealed class ServedTreatmentEvents(
     private static IEnumerable<Guid> RowsOf(Treatment served) =>
         new[] { served.RecordId, served.CarbsRecordId }.OfType<Guid>();
 
+    /// <remarks>
+    /// When the marks cannot be read, no v3 client is told: one that misses a dose finds it in its change list, and a loop
+    /// that dropped its own could deliver it again.
+    /// </remarks>
+    private async Task WithholdAsync(IReadOnlyList<Treatment> treatments)
+    {
+        if (withheld is null)
+            return;
+
+        IReadOnlySet<Guid>? rows = null;
+        try
+        {
+            rows = await withheld([.. treatments.SelectMany(RowsOf).Distinct()]);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            logger?.LogWarning(ex, "Which treatments a loop keeps could not be read, so v3 clients are not told of {Count}", treatments.Count);
+        }
+
+        foreach (var treatment in treatments)
+            treatment.WithheldFromLoops = rows is null || RowsOf(treatment).Any(rows.Contains);
+    }
+
     /// <summary>Uncancellable, since the write has committed.</summary>
     private async Task SendAsync(IReadOnlyList<ServedChange> changes, IReadOnlyList<Treatment> removed)
     {
         if (changes.Count + removed.Count == 0)
             return;
 
+        await WithholdAsync([.. changes.Select(change => change.Served), .. removed]);
         await events.OnServedChangedAsync(
             [.. changes.Where(change => change.Created).Select(change => change.Served)],
             [.. changes.Where(change => !change.Created).Select(change => change.Served)],

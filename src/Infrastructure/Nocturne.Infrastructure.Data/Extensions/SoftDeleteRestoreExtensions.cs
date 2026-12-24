@@ -207,7 +207,11 @@ public static class SoftDeleteRestoreExtensions
                 ? await GlucoseStreamFlags.DeferIfWideAsync(ctx, restoring.Count + copies.Count + hidden.Count, token)
                 : null;
             foreach (var entity in restoring.Concat(copies))
+            {
                 entity.DeletedAt = null;
+                LoopRecords.Release(ctx, entity);
+            }
+
             await ctx.SaveRestoreAsync(recordType, token);
             List<Guid> restoredIds = [.. restoring.Concat(copies).Concat(hidden).Select(ctx.IdOf)];
             await ctx.RestoreHiddenAsync(hidden, recordType, token);

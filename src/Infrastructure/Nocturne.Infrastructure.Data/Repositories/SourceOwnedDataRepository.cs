@@ -362,6 +362,18 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     }
 
     /// <inheritdoc/>
+    public virtual async Task<ILookup<Type, Guid>> CurrentTreatmentRowsAsync(
+        RecordSelector selector, DateTime since, DateTime now, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        await db.HoldConnectionOpenAsync(ct);
+        var rows = new List<(Type Model, Guid Id)>();
+        foreach (var table in PurgedTables.Where(t => LoopRecords.Entities.Contains(t.Entity)))
+            rows.AddRange((await table.CurrentAsync(db, selector, since, now, ct)).Select(id => (table.Model, id)));
+        return rows.ToLookup(row => row.Model, row => row.Id);
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<SourcePurgeResult> SoftDeleteAsync(RecordSelector selector, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
@@ -426,7 +438,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
                 async token =>
                 {
                     await db.PlanForEachArrayAsync(ids, token);
-                    return await db.AuditedSoftDeleteAsync(spans, _audit, scope, reopened: reopened, ct: token);
+                    return await V4RecordTable<StateSpanEntity>.DeleteWithholdingAsync(db, spans, _audit, scope, reopened, token);
                 },
                 standsWithoutCheck: _ => false,
                 ct: ct);

@@ -423,6 +423,10 @@ internal class TreatmentReadService : ITreatmentStore
         _projection.GetServedRowsAsync(rows, ct);
 
     /// <inheritdoc />
+    public Task<IReadOnlySet<Guid>> ReadWithheldFromLoopsAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default) =>
+        _projection.GetWithheldFromLoopsAsync(rows, ct);
+
+    /// <inheritdoc />
     public Task<ServedReshape> ReadReshapedAsync(
         LinkedCopies write, IReadOnlySet<Guid> besideStored, CancellationToken ct = default) =>
         _projection.GetReshapedAsync(write, besideStored, ct);

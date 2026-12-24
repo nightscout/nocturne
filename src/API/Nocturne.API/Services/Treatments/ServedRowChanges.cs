@@ -13,7 +13,7 @@ namespace Nocturne.API.Services.Treatments;
 
 /// <summary>
 /// Tells v1 and v3 clients what a write that names stored rows, not one treatment, changed of the
-/// treatments reads serve: a time range, a v4 edit, delete or restore. A row need not be a treatment of its own. It
+/// treatments reads serve: a time range, a v4 edit, delete or restore, the recent part of a whole source. A row need not be a treatment of its own. It
 /// can be a copy another source's record is served in place of, half of a meal, or a treatment's Note, so what clients
 /// hold is read before the write and again after it, and the difference is sent.
 /// </summary>
@@ -145,7 +145,8 @@ internal sealed class ServedRowChanges(
         };
         await new ServedTreatmentEvents(
                 events, overlapping,
-                rows => ReadAsync(projection => projection.GetServedRowsAsync(rows, CancellationToken.None)))
+                rows => ReadAsync(projection => projection.GetServedRowsAsync(rows, CancellationToken.None)),
+                logger: logger, withheld: WithheldAsync)
             .TellAsync(told, [.. before.SelectMany(b => b.Written).Select(row => row.Id)], began);
     }
 
@@ -170,7 +171,7 @@ internal sealed class ServedRowChanges(
                 events, overlapping,
                 rows => ReadAsync(projection => projection.GetServedRowsAsync(rows, CancellationToken.None)),
                 (write, besideStored) => ReadAsync(projection => projection.GetReshapedAsync(write, besideStored, CancellationToken.None)),
-                logger)
+                logger, WithheldAsync)
             .TellWriteAsync(told, [], copies, began, inserted, written);
     }
 
@@ -208,6 +209,9 @@ internal sealed class ServedRowChanges(
             || (t.CarbsRecordId is { } carbs && written.Contains(carbs))
             || now.Calculations[lead].Any(written.Contains);
     }
+
+    private Task<IReadOnlySet<Guid>> WithheldAsync(IReadOnlyCollection<Guid> rows) =>
+        ReadAsync(projection => projection.GetWithheldFromLoopsAsync(rows, CancellationToken.None));
 
     private static Dictionary<string, Treatment> ById(IEnumerable<Treatment> served) =>
         served.Where(t => t.Id is not null).DistinctBy(t => t.Id).ToDictionary(t => t.Id!, StringComparer.Ordinal);

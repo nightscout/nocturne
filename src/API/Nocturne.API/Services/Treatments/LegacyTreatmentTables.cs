@@ -166,6 +166,7 @@ internal interface ILegacyTreatmentTable
     /// deleted is sent: the delete tombstones the old primary and stamps the promoted copy
     /// (<c>DuplicateGroupPrimaries.RepointAwayFromAsync</c>).
     /// </para>
+    /// <para>What a delete of a whole source took from a loop that recorded it is left out (<see cref="LoopRecords"/>).</para>
     /// </remarks>
     Task<IReadOnlyList<FetchedRecord>> ModifiedSinceAsync(
         NocturneDbContext context,
@@ -488,7 +489,7 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
     {
         var entities = await HistoryPage.GetAsync(
             context,
-            Table(context).IncludingDeleted().AsNoTracking().ExcludeDuplicatesKeepingDeleted(),
+            Table(context).IncludingDeleted().AsNoTracking().ExcludeDuplicatesKeepingDeleted().ToldToLoops(),
             e => e.SysUpdatedAt,
             e => e.Id,
             cursorMills,
@@ -777,7 +778,7 @@ internal sealed class LegacyStateSpanTable(
         var from = HistoryPage.From(cursorMills);
         var spans = await DuplicateGroupServing.ReadShownPageAsync(
             context,
-            Served(context.StateSpans.IncludingDeleted().AsNoTracking()).Where(s => s.SysUpdatedAt >= from),
+            Served(context.StateSpans.IncludingDeleted().AsNoTracking()).ToldToLoops().Where(s => s.SysUpdatedAt >= from),
             Rows(context),
             keepDeleted: true,
             new ShownPage(s => s.SysUpdatedAt, Descending: false, limit, HistoryPage.Through),
@@ -1060,7 +1061,7 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
     {
         var rows = await HistoryPage.GetAsync(
             context,
-            Served(context.ProfileActivations.IncludingDeleted().AsNoTracking()),
+            Served(context.ProfileActivations.IncludingDeleted().AsNoTracking()).ToldToLoops(),
             a => a.SysUpdatedAt, a => a.Id, cursorMills, limit, logger, RecordType, ct);
 
         return rows.Select(Fetched).ToList();

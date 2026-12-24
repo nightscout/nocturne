@@ -49,6 +49,7 @@ internal class TreatmentService : ITreatmentService
     private readonly V4TreatmentChanges? _meals;
     private readonly ServedRowChanges? _rowChanges;
     private readonly TreatmentTelling? _telling;
+    private readonly TimeProvider _clock;
 
     /// <summary>
     /// Initializes a new instance of <see cref="TreatmentService"/>.
@@ -67,6 +68,7 @@ internal class TreatmentService : ITreatmentService
     /// <param name="meals">Sends the meals that do not go upstream as one document; none in tests that send none.</param>
     /// <param name="rowChanges">Announces the writes that name rows; none in tests that do not look.</param>
     /// <param name="telling">Told that this service tells of its own writes; none in tests where no one else would.</param>
+    /// <param name="clock">Says which treatments are in force; the system's in tests that do not look.</param>
     public TreatmentService(
         ITreatmentStore store,
         ITreatmentDecomposer decomposer,
@@ -81,15 +83,18 @@ internal class TreatmentService : ITreatmentService
         OverlappingWrites? overlapping = null,
         V4TreatmentChanges? meals = null,
         ServedRowChanges? rowChanges = null,
-        TreatmentTelling? telling = null)
+        TreatmentTelling? telling = null,
+        TimeProvider? clock = null)
     {
         _meals = meals;
         _rowChanges = rowChanges;
         _overlapping = overlapping;
         _telling = telling;
+        _clock = clock ?? TimeProvider.System;
         _told = new ServedTreatmentEvents(
             events, overlapping, rows => store.ReadServedRowsAsync(rows, CancellationToken.None),
-            (copies, besideStored) => store.ReadReshapedAsync(copies, besideStored, CancellationToken.None), logger);
+            (copies, besideStored) => store.ReadReshapedAsync(copies, besideStored, CancellationToken.None), logger,
+            rows => store.ReadWithheldFromLoopsAsync(rows, CancellationToken.None));
         _hiddenCopies = hiddenCopies;
         _services = services;
         _rejected = rejected;
@@ -339,6 +344,32 @@ internal class TreatmentService : ITreatmentService
             ? AnnouncingAsync(
                 async () => [.. (await ids()).Select(id => new StoredTreatmentRow(recordType, id))], write, cancellationToken, joins)
             : write();
+
+    /// <inheritdoc />
+    public async Task<T> AnnouncingPurgeAsync<T>(
+        Func<DateTime, DateTime, Task<ILookup<Type, Guid>>> current, Func<Task<T>> purge, Func<T, long> deleted,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await AnnouncingAsync(async () => await PurgedRowsAsync(), purge, cancellationToken);
+        if (deleted(result) is > 0 and var count)
+            await _events.OnBulkDeletedAsync(count, CancellationToken.None);
+        return result;
+
+        async Task<IReadOnlyList<StoredTreatmentRow>> PurgedRowsAsync()
+        {
+            var now = _clock.GetUtcNow().UtcDateTime;
+            var rows = (await current(now - CurrentTreatments.Window, now))
+                .SelectMany(ofModel => ofModel.Select(id => new StoredTreatmentRow(ofModel.Key, id))).ToList();
+            foreach (var (eventType, within) in CurrentTreatments.LatestOf)
+            {
+                if (await _store.GetLatestOfTypeAsync(eventType, (now - within).ToMills(), now.ToMills(), cancellationToken) is { RecordId: { } latest })
+                    rows.Add(new StoredTreatmentRow(
+                        eventType == TreatmentTypes.ProfileSwitch ? typeof(ProfileActivation) : typeof(Core.Models.V4.DeviceEvent), latest));
+            }
+
+            return rows;
+        }
+    }
 
     /// <inheritdoc />
     public Task<int> RekeyClientIdRecordsAsync(
