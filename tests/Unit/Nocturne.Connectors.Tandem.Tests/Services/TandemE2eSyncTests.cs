@@ -1946,10 +1946,12 @@ public partial class TandemE2eSyncTests
         string? timesOutOn = null,
         CancellationTokenSource? cancelsOnTimeout = null,
         bool honoursEventCodes = false,
-        string? leavesUnanswered = null)
+        string? leavesUnanswered = null,
+        HttpStatusCode? unansweredWith = null,
+        Func<Task>? beforeUnanswered = null)
         : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(
+        protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var pathAndQuery = request.RequestUri?.PathAndQuery ?? string.Empty;
@@ -1972,10 +1974,15 @@ public partial class TandemE2eSyncTests
                 {
                     if (leavesUnanswered is not null && key.Contains("pump-logs", StringComparison.Ordinal)
                         && pathAndQuery.Contains(leavesUnanswered, StringComparison.Ordinal))
-                        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        if (beforeUnanswered is not null)
+                            await beforeUnanswered();
+                        cancellationToken.ThrowIfCancellationRequested();
+                        return new HttpResponseMessage(unansweredWith ?? HttpStatusCode.OK)
                         {
                             Content = new StringContent("null", Encoding.UTF8, "application/json"),
-                        });
+                        };
+                    }
 
                     var body = key.Contains("pump-logs", StringComparison.Ordinal) && !servesEveryWindow
                         ? WithinWindow(json, pathAndQuery)
@@ -1983,13 +1990,13 @@ public partial class TandemE2eSyncTests
                     if (honoursEventCodes && key.Contains("pump-logs", StringComparison.Ordinal))
                         body = OfCodes(body, pathAndQuery);
 
-                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                    return new HttpResponseMessage(HttpStatusCode.OK)
                     {
                         Content = new StringContent(body, Encoding.UTF8, "application/json"),
-                    });
+                    };
                 }
 
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
         }
 
         /// <summary>
@@ -2095,6 +2102,10 @@ public partial class TandemE2eSyncTests
 
         /// <summary>The ids each batch of <see cref="TempBasalBatches"/> was told to keep besides its own.</summary>
         public List<IReadOnlySet<string>?> TempBasalsKept { get; } = [];
+        
+        /// <summary>The store refuses a glucose batch that holds a reading from before this time.</summary>
+        public DateTime? FailGlucoseBefore { get; set; }
+
         public List<TempBasal> RedatedTempBasals { get; } = [];
         public List<BolusCalculation> RedatedBolusCalculations { get; } = [];
         public List<DeviceEvent> DeviceEvents { get; } = [];
@@ -2153,7 +2164,7 @@ public partial class TandemE2eSyncTests
         public Task<int> DeleteEntriesAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken ct = default) =>
             Task.FromResult(0);
         public Task<bool> PublishSensorGlucoseAsync(IEnumerable<SensorGlucose> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
-            Record(SensorGlucoses, records);
+            records.Any(r => r.Timestamp < FailGlucoseBefore) ? Task.FromResult(false) : Record(SensorGlucoses, records);
         public Task<DateTime?> GetLatestEntryTimestampAsync(string source, DateTime notAfter, CancellationToken ct = default) =>
             GlucoseWatermarkFails ? Task.FromException<DateTime?>(new HttpRequestException("watermark store down")) :
             Task.FromResult(Latest(FollowsPublishes && SensorGlucoses.Count > 0
@@ -2408,7 +2419,9 @@ public partial class TandemE2eSyncTests
             string region = "US",
             string pumpSerialNumber = "11111111", // tconnectsync's "no serial chosen" sentinel
             bool ignoreZeroUnitBasal = false,
-            SyncDataType[]? only = null)
+            SyncDataType[]? only = null,
+            HttpStatusCode? unansweredWith = null,
+            Func<Task>? beforeUnanswered = null)
         {
             _cancellation = cancellation;
             // Default watermarks put the catch-up start just before the pump's available range so
@@ -2452,7 +2465,8 @@ public partial class TandemE2eSyncTests
                 ["/api/reports/bff/pump-logs/"] = pumpLogsJson,
             };
             var handler = new CapturingHandler(
-                _responses, Requests, servesEveryWindow, timesOutOn, cancellation, honoursEventCodes, leavesUnanswered);
+                _responses, Requests, servesEveryWindow, timesOutOn, cancellation, honoursEventCodes, leavesUnanswered,
+                unansweredWith, beforeUnanswered);
 
             _service = new TandemConnectorService(
                 new HttpClient(handler),

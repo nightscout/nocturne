@@ -28,10 +28,12 @@ public partial class TandemConnectorService
     /// run whose own windows were all answered, reads one piece of the rest.
     /// </summary>
     /// <remarks>
-    /// A piece that is not answered is given up as a window of the main read is (<see cref="TandemFailedSyncs"/>),
-    /// or the days below it would never be read.
+    /// A piece that is not answered fails no run, which has stored the new records, and is given up as a window of the
+    /// main read is (<see cref="TandemFailedSyncs"/>), or the days below it would never be read. A piece the store does
+    /// not take fails the run and stays owed. A piece starts and asks only within the run's backfill budget.
     /// </remarks>
-    private async Task ReadOwedHistoryAsync(
+    /// <returns>What the piece has to say about a span it could not close, or <c>null</c>.</returns>
+    private async Task<string?> ReadOwedHistoryAsync(
         SyncRequest request, EventsRead main, TandemConstants.RegionUrls region, string pumperId, TandemBffPump device,
         TandemPumpKey pump, TandemTimeResolver time, SyncResult result, TandemConnectorConfiguration config,
         TokenSession session, CancellationToken cancellationToken)
@@ -43,22 +45,29 @@ public partial class TandemConnectorService
             () => VendorStateAsync<TandemOwedHistory>(key, cancellationToken),
             cancellationToken);
         if (stored is null)
-            return;
+            return null;
+
+        string? unclosed = null;
 
         var owed = main.CompleteFrom is { } from && (request.To is null || request.To >= stored.To) ? stored.Below(from) : stored;
-        if (owed is not null && request.Resume.Scheduled && main.CompleteFrom is not null)
+        if (owed is not null && request.Resume.Scheduled && main.CompleteFrom is not null && !BackfillBudgetSpent)
             owed = await ReadPieceAsync(owed);
 
         if (owed != stored)
             await WriteStateBestEffortAsync(
                 "record the owed history", () => SetVendorStateAsync(key, owed, cancellationToken), cancellationToken);
 
+        return unclosed;
+
         async Task<TandemOwedHistory?> ReadPieceAsync(TandemOwedHistory history)
         {
             var piece = history.Piece;
+            using var budget = new CancellationTokenSource(BackfillBudgetLeft, Clock);
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
             var read = await SyncEventsAsync(
                 new SyncRequest { From = piece.From, To = piece.To }, region, pumperId, device, pump,
-                EnabledTypes(config), time, result, config, session, cancellationToken, readsOwed: true);
+                EnabledTypes(config), time, result, config, session, cancellationToken, limit.Token);
+            unclosed = read.Unclosed;
             if (!result.Success)
                 return history;
             if (read.CompleteFrom is not null)

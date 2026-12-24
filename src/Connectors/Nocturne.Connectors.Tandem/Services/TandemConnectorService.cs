@@ -111,14 +111,15 @@ public partial class TandemConnectorService
 
             var read = await SyncEventsAsync(
                 request, region, pumperId, device, pump, activeTypes, time, result, config, session, cancellationToken);
-            if (result.Success)
-                await ReadOwedHistoryAsync(
-                    request, read, region, pumperId, device, pump, time, result, config, session, cancellationToken);
+            var unclosedOwed = result.Success
+                ? await ReadOwedHistoryAsync(
+                    request, read, region, pumperId, device, pump, time, result, config, session, cancellationToken)
+                : null;
 
             // Assigned here, after everything that can fail: on a run that did, Message is the
             // failure summary the tenant's card reads and must not be a coverage notice instead.
             if (result.Success)
-                result.Message = string.Join(" ", new[] { ClampNotice(request, device, time), read.Unclosed }
+                result.Message = string.Join(" ", new[] { ClampNotice(request, device, time), read.Unclosed, unclosedOwed }
                     .Where(notice => notice is not null));
         }
         catch (OperationCanceledException ex) when (!CallerCancellation.IsTimeout(ex, cancellationToken))
@@ -219,14 +220,18 @@ public partial class TandemConnectorService
     /// The types the run was asked for. All types share the pump's log and its resume point, so the others
     /// that are switched on are stored from that point on as well.
     /// </param>
-    /// <param name="readsOwed">
-    /// Whether <paramref name="request"/> is a piece of the owed history, which moves no position and owes nothing itself.
+    /// <param name="owedReadLimit">
+    /// Given when <paramref name="request"/> is a piece of the owed history, which moves no position and owes nothing
+    /// itself. It cancels the piece's requests; one it cancels, or whose request fails, is a piece not answered.
     /// </param>
     private async Task<EventsRead> SyncEventsAsync(
         SyncRequest request, TandemConstants.RegionUrls region, string pumperId, TandemBffPump device,
         TandemPumpKey pump, HashSet<SyncDataType> asked, TandemTimeResolver time, SyncResult result,
-        TandemConnectorConfiguration config, TokenSession session, CancellationToken cancellationToken, bool readsOwed = false)
+        TandemConnectorConfiguration config, TokenSession session, CancellationToken cancellationToken,
+        CancellationToken? owedReadLimit = null)
     {
+        var readsOwed = owedReadLimit is not null;
+
         // The pump's newest event is a hard ceiling: there is nothing above it to ask for. So is now,
         // since a pump whose clock ran ahead reports a newest event that has not happened yet.
         var now = Clock.GetUtcNow().UtcDateTime;
@@ -286,8 +291,19 @@ public partial class TandemConnectorService
         // tconnectsync, which processes the whole requested range in one pass. The pump's clock
         // changes are read over the same set.
         var windows = Chunk(fetchFrom, fetchTo).ToList();
-        var fetched = await FetchEventsAsync(
-            region, pumperId, device.AssignmentId, windows, eventIdsFilter, config, session, cancellationToken);
+        FetchedEvents fetched;
+        try
+        {
+            fetched = await FetchEventsAsync(
+                region, pumperId, device.AssignmentId, windows, eventIdsFilter, config, session, owedReadLimit ?? cancellationToken);
+        }
+        catch (Exception ex) when (readsOwed && !ConnectorFaults.IsFinalRefusal(ex)
+            && (ex is HttpRequestException || CallerCancellation.IsTimeout(ex, cancellationToken)))
+        {
+            _logger.LogWarning(ex, "[{Source}] The owed pump-logs of device {Device} were not answered", ConnectorSource, device.AssignmentId);
+            return new EventsRead(null, null);
+        }
+
         var (allEvents, clockChanges, answered) = (fetched.Events, fetched.ClockChanges, fetched.Answered);
         var heldBoluses = window is null
             ? await ReadHeldBolusesAsync(
@@ -310,8 +326,8 @@ public partial class TandemConnectorService
                 region, pumperId, device, pump, time, follows, position, fetchFrom, now, config, session, cancellationToken);
 
         DropEventsAhead(allEvents, clock, now);
-        if (!fetched.Answered)
-            completeFrom = null;
+        // What is published starts with the first day of the read.
+        completeFrom = fetched.Answered ? completeFrom?.Date : null;
         if (allEvents.Count == 0)
         {
             if (!readsOwed)
@@ -320,8 +336,8 @@ public partial class TandemConnectorService
             return new EventsRead(null, completeFrom);
         }
 
-        if (readsLog && !readsOwed && start > resumePoint)
-            await OweHistoryAsync(device, new HistoryStretch(resumePoint, start), cancellationToken);
+        if (readsLog && !readsOwed && start.Date > resumePoint)
+            await OweHistoryAsync(device, new HistoryStretch(resumePoint, start.Date), cancellationToken);
 
         // What the payload is complete through: the ceiling only when the fetch reached it.
         var fetchedThrough = fetchTo < ceiling ? null : (DateTime?)ceiling;

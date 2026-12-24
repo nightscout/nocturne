@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Time.Testing;
@@ -17,7 +18,8 @@ public partial class TandemE2eSyncTests
     /// <summary>A pump with a reading every ten days from January on, all stored up to <paramref name="storedUpTo"/>.</summary>
     private static Fixture ReadingsSinceJanuary(
         DateTime storedUpTo, TimeProvider? clock = null, string? leavesUnanswered = null, SyncDataType[]? only = null,
-        Action<CancellationToken>? stateOnWrite = null) => new(
+        Action<CancellationToken>? stateOnWrite = null, HttpStatusCode? unansweredWith = null,
+        Func<Task>? beforeUnanswered = null) => new(
         PumperUpTo("2026-05-20T10:00:00", first: "2026-01-01T00:00:00"),
         PumpLogsOf([
             .. ReadingDays.Select((day, i) => Logs.Cgm(1000 + (10 * i), $"{day}T08:00:00", $"{day}T08:00:00", 120)),
@@ -26,7 +28,8 @@ public partial class TandemE2eSyncTests
             Completed(20, 1204, "2026-05-15T09:01:00", 1),
         ]),
         latestEntry: storedUpTo, latestTreatment: storedUpTo, clock: clock ?? At(5, 20, 15),
-        watermarksFollowPublishes: true, leavesUnanswered: leavesUnanswered, only: only, stateOnWrite: stateOnWrite);
+        watermarksFollowPublishes: true, leavesUnanswered: leavesUnanswered, only: only, stateOnWrite: stateOnWrite,
+        unansweredWith: unansweredWith, beforeUnanswered: beforeUnanswered);
 
     private static string[] ReadingDays =>
         [.. Enumerable.Range(0, 14).Select(i => new DateTime(2026, 1, 5).AddDays(10 * i).ToString("yyyy-MM-dd"))];
@@ -145,11 +148,14 @@ public partial class TandemE2eSyncTests
         Owed(fixture)!.To.Should().Be(Utc(2026, 4, 1, 0, 0, 0), "the days above the range are still unread");
     }
 
-    [Fact]
-    public async Task Owed_days_the_source_never_answers_are_given_up_and_the_days_before_them_read()
+    [Theory]
+    [InlineData(HttpStatusCode.OK)]
+    [InlineData(HttpStatusCode.GatewayTimeout)]
+    public async Task Owed_days_the_source_never_answers_fail_no_sync_and_are_given_up(HttpStatusCode answer)
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(SyncedAt));
-        var fixture = ReadingsSinceJanuary(Utc(2026, 1, 1, 12, 0, 0), clock, leavesUnanswered: "startDate=2026-04-14");
+        var fixture = ReadingsSinceJanuary(
+            Utc(2026, 1, 1, 12, 0, 0), clock, leavesUnanswered: "startDate=2026-04-14", unansweredWith: answer);
         await fixture.RunAsync(FromMayTenth);
 
         for (var sync = 1; sync < TandemFailedSyncs.Limit; sync++)
@@ -165,6 +171,51 @@ public partial class TandemE2eSyncTests
 
         await fixture.RunScheduledAsync();
         Read(fixture).Should().Contain("2026-04-05");
+    }
+
+    [Fact]
+    public async Task Owed_days_that_do_not_come_within_the_backfill_budget_leave_the_sync_successful()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(SyncedAt));
+        var fixture = ReadingsSinceJanuary(
+            Utc(2026, 1, 1, 12, 0, 0), clock, leavesUnanswered: "startDate=2026-04-14",
+            beforeUnanswered: () =>
+            {
+                clock.Advance(TimeSpan.FromMinutes(2));
+                return Task.CompletedTask;
+            });
+        await fixture.RunAsync(FromMayTenth);
+
+        (await fixture.RunScheduledAsync()).Success.Should().BeTrue();
+
+        Owed(fixture)!.Unanswered!.Count.Should().Be(1);
+        Owed(fixture)!.To.Should().Be(Utc(2026, 5, 10, 0, 0, 0));
+    }
+
+    [Fact]
+    public async Task Owed_days_the_store_does_not_take_fail_the_sync_and_stay_owed()
+    {
+        var fixture = ReadingsSinceJanuary(Utc(2026, 1, 1, 12, 0, 0));
+        await fixture.RunAsync(FromMayTenth);
+        var owed = Owed(fixture);
+        fixture.Publisher.FailGlucoseBefore = Utc(2026, 5, 10, 0, 0, 0);
+
+        (await fixture.RunScheduledAsync()).Success.Should().BeFalse();
+
+        Owed(fixture).Should().Be(owed);
+    }
+
+    /// <summary>A range stores whole days, so what its first day holds is not owed.</summary>
+    [Fact]
+    public async Task A_range_later_on_the_day_of_the_resume_point_owes_nothing()
+    {
+        var fixture = ReadingsSinceJanuary(Utc(2026, 5, 15, 8, 0, 0));
+
+        var result = await fixture.RunAsync(new SyncRequest { From = Utc(2026, 5, 15, 11, 0, 0), To = SyncedAt });
+
+        result.HistoryToCome.Should().BeNull();
+        Owed(fixture).Should().BeNull();
+        Read(fixture).Should().Equal("2026-05-15");
     }
 
     /// <summary>All types share the log and the resume point, so a run of one stores the others from that point on.</summary>

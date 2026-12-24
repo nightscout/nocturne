@@ -64,6 +64,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
             .Serve(NocturneRemoteConstants.SensorGlucose, RemoteFakeHandler.GlucosePage(total: 1, "2026-01-03T08:00:00Z"));
         var config = NewConfig();
         config.SyncHeartRate = true;
+        config.SyncActivity = false;
         var fixture = new ServiceFixture(handler, config, latestGlucose: stored,
             latestByType: new Dictionary<SyncDataType, DateTime> { [SyncDataType.Boluses] = stored });
         fixture.Marks["HeartRate.Through"] = stored;
@@ -87,6 +88,38 @@ public class NocturneRemoteConnectorServiceCrawlTests
             ["Boluses.GapTo"] = from,
             ["HeartRate.Through"] = stored,
         });
+    }
+
+    /// <summary>
+    /// The activity point reads the heart rates and the activity spans of every crawl, so a range of those alone
+    /// records the activity it did not ask for, up to its end.
+    /// </summary>
+    [Theory]
+    [InlineData(SyncDataType.HeartRate, true, true)]
+    [InlineData(SyncDataType.StateSpans, true, true)]
+    [InlineData(SyncDataType.HeartRate, false, false)]
+    [InlineData(SyncDataType.Boluses, true, false)]
+    public async Task SyncDataAsync_ARangeThatMovesTheActivityPoint_OwesTheActivityItDidNotRead(
+        SyncDataType type, bool activityOn, bool owes)
+    {
+        var stored = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var config = NewConfig();
+        config.SyncHeartRate = true;
+        config.SyncActivity = activityOn;
+        var fixture = new ServiceFixture(new RemoteFakeHandler(), config, latestActivity: stored);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { From = stored.AddDays(2), To = stored.AddDays(3), DataTypes = [type] },
+            fixture.Config, CancellationToken.None);
+
+        if (owes)
+            fixture.Marks.Should().Contain(new Dictionary<string, DateTime>
+            {
+                ["Activity.GapFrom"] = stored.AddMinutes(-5),
+                ["Activity.GapTo"] = stored.AddDays(3),
+            });
+        else
+            fixture.Marks.Keys.Should().NotContain(key => key.StartsWith("Activity"));
     }
 
     /// <summary>
@@ -523,9 +556,11 @@ public class NocturneRemoteConnectorServiceCrawlTests
             TimeProvider.System,
             publisher.Object);
 
+        var config = NewConfig();
+        config.SyncActivity = false;
         var result = await service.SyncDataAsync(
             new SyncRequest { DataTypes = [SyncDataType.HeartRate, SyncDataType.Sleep] },
-            NewConfig(), CancellationToken.None);
+            config, CancellationToken.None);
 
         NocturneRemoteConnectorService.CrawlStateResumed.Should().BeEquivalentTo(
             [SyncDataType.HeartRate, SyncDataType.Sleep]);

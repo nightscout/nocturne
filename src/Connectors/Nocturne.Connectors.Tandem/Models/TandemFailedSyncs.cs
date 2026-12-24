@@ -5,7 +5,7 @@ namespace Nocturne.Connectors.Tandem.Models;
 /// answers would hold the read for good, so after <see cref="Limit"/> of them over <see cref="MinimumSpan"/>
 /// the read gives it up.
 /// </summary>
-/// <param name="Id">What the window was asked for: an exercise's id, or the first day of a window of the main read.</param>
+/// <param name="Id">What the window was asked for: an exercise's id, or the first day of a window of the main read or of a piece of the owed history.</param>
 /// <param name="Count">How many syncs.</param>
 /// <param name="FirstAt">
 /// When the first of them failed, or <c>null</c> for a count stored before it was kept: its span then starts

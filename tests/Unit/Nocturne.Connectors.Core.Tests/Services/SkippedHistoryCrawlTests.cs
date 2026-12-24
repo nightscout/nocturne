@@ -193,9 +193,25 @@ public class SkippedHistoryCrawlTests
         await RunAsync(May(15), May(20));
 
         await RunAsync(May(10), May(20));
+
+        _probe.Requested.Should().Equal((May(10), May(20)));
+        Days.Should().Equal([May(1), .. Daily(10, 20)]);
+
         await RunAsync();
 
         Days.Should().Equal(Daily(1, 20));
+    }
+
+    [Fact]
+    public async Task A_second_range_after_a_first_sync_of_one_reads_none_of_the_older_history()
+    {
+        _probe.Source = Daily(1, 20);
+        await RunAsync(May(15), May(20));
+
+        await RunAsync(May(19), May(20));
+
+        _probe.Requested.Should().Equal((May(19), May(20)));
+        _state.Resume[Mark].Should().Be(May(15));
     }
 
     private sealed class CrawlProbe(StoringConnectorPublisher publisher)

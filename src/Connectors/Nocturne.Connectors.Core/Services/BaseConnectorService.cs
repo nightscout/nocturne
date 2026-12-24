@@ -203,6 +203,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         _redatedRecordTypes.Clear();
         _resumedFrom.Clear();
         _historyToCome = null;
+        _boundedByCaller = false;
         _requestRefusal = null;
         _requestFailure = null;
         var skippedBefore = _publisher?.SkippedDeleted ?? 0;
@@ -1407,6 +1408,9 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     private protected virtual IEnumerable<ResumeKey> RunResumesFrom(SyncRequest request, TConfig config) =>
         ResumesFrom(request, config);
 
+    /// <summary>Whether a caller named a bound of the run (<see cref="ResumePoints.Scheduled"/>).</summary>
+    private bool _boundedByCaller;
+
     /// <summary>
     ///     One run: resolves its resume points, then syncs. The request is always a new one, since a
     ///     tenant-wide reset hands the same request to every connector it fans out to and each run
@@ -1430,6 +1434,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         SyncRequest Request(ResumePoints resume) =>
             new() { From = from, To = to, DataTypes = dataTypes, Resume = resume };
 
+        _boundedByCaller = !scheduled;
         var unresolved = new ResumePoints(scheduled);
         var resume = unresolved.Resolved(await ReadResumePointsAsync(
             RunResumesFrom(Request(unresolved), config), config, cancellationToken), _estimatedPoints.ToHashSet());

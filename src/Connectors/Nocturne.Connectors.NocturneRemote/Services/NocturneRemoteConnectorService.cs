@@ -208,7 +208,25 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
     /// </summary>
     protected override IEnumerable<ResumeKey> ResumesFrom(
         SyncRequest request, NocturneRemoteConnectorConfiguration config) =>
-        ResolveActiveTypes(request, config).Where(WatermarkResumed.ContainsKey).Select(type => WatermarkResumed[type]);
+        TypesPointed(ResolveActiveTypes(request, config), config)
+            .Where(WatermarkResumed.ContainsKey).Select(type => WatermarkResumed[type]);
+
+    /// <summary>The active types, and activity when the run leaves it out but moves its point (<see cref="LeavesActivityOut"/>).</summary>
+    private IEnumerable<SyncDataType> TypesPointed(
+        HashSet<SyncDataType> activeTypes, NocturneRemoteConnectorConfiguration config) =>
+        LeavesActivityOut(activeTypes, config) ? activeTypes.Append(SyncDataType.Activity) : activeTypes;
+
+    /// <summary>
+    ///     The other types that move the activity point, which reads the heart rates and the spans of its categories
+    ///     whichever crawl stored them.
+    /// </summary>
+    private static readonly SyncDataType[] MovesActivityPoint = [SyncDataType.HeartRate, SyncDataType.StateSpans];
+
+    /// <summary>Whether the run moves the activity point and does not crawl activity though it is switched on.</summary>
+    private bool LeavesActivityOut(HashSet<SyncDataType> activeTypes, NocturneRemoteConnectorConfiguration config) =>
+        activeTypes.Overlaps(MovesActivityPoint)
+        && !activeTypes.Contains(SyncDataType.Activity)
+        && EnabledTypes(config).Contains(SyncDataType.Activity);
 
     protected override async Task<SyncResult> PerformSyncInternalAsync(
         SyncRequest request,
@@ -252,12 +270,19 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
                 page => PublishByRouteAsync(ImportHelper.PrepareForImport(page), config, cancellationToken),
                 config, result, cancellationToken);
 
-        foreach (var type in activeTypes)
+        var leavesActivityOut = LeavesActivityOut(activeTypes, config);
+
+        // Activity first: what other crawls store moves its resume point.
+        foreach (var type in activeTypes.OrderByDescending(type => type == SyncDataType.Activity))
         {
             cancellationToken.ThrowIfCancellationRequested();
 
             try
             {
+                if (leavesActivityOut && MovesActivityPoint.Contains(type))
+                    await OweUnreadAsync(
+                        request, nameof(SyncDataType.Activity), request.Resume.Point(ResumeFamily.Activity), cancellationToken);
+
                 await (type switch
                 {
                     SyncDataType.Glucose => CrawlV4Async<SensorGlucose>(type, NocturneRemoteConstants.SensorGlucose, await GlucoseFromAsync(request, type.ToString(), cancellationToken)),

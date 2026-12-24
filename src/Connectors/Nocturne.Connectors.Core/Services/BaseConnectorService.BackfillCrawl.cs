@@ -29,6 +29,14 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
     protected bool BackfillBudgetSpent => _backfillDeadline is { } deadline && Clock.GetUtcNow() >= deadline;
 
     /// <summary>
+    ///     What is left of the backfill budget, or <see cref="Timeout.InfiniteTimeSpan"/> on a run without one, for
+    ///     history a run reads in one piece rather than in a crawl's pages.
+    /// </summary>
+    protected TimeSpan BackfillBudgetLeft => _backfillDeadline is { } deadline
+        ? TimeBounds.Longer(deadline - Clock.GetUtcNow(), TimeSpan.Zero)
+        : Timeout.InfiniteTimeSpan;
+
+    /// <summary>
     ///     Starts the backfill budget when <paramref name="armed"/>, for a run that crawls like the
     ///     scheduled poll; disposing the result ends it. Both entry points that run the scheduled
     ///     path take it here, so they cannot budget differently.
@@ -115,8 +123,8 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
     private HistoryStretch? _historyToCome;
 
     /// <summary>
-    ///     Crawls a collection newest-first, publishing each page as it lands, then crawls what earlier
-    ///     crawls of the collection left owed. Pages descend from the newest record, so whatever a
+    ///     Crawls a collection newest-first, publishing each page as it lands, then, unless a caller bounded the
+    ///     run, crawls what earlier crawls of the collection left owed. Pages descend from the newest record, so whatever a
     ///     crawl never reached sits below the newest stored record, where an ordinary catch-up never
     ///     returns. Three entries of the source's crawl state carry the collection across runs, each
     ///     written in one update with whatever else changes alongside it:
@@ -170,50 +178,83 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
         await ForgetCrawlForResetAsync(collection, cancellationToken);
         var marks = await ResumeStateAsync(cancellationToken);
         DateTime? mark = marks.TryGetValue(collection, out var held) ? held : null;
-        var gap = marks.TryGetValue(GapToKey(collection), out var gapTo)
-                  && marks.TryGetValue(GapFromKey(collection), out var gapFrom)
-            ? new Gap(gapFrom, gapTo)
-            : null;
+        var gap = GapOf(marks, collection);
 
         if (from is not { } floor)
             return await CrawlFullAsync(collection, to, mark, gap, crawl, reachesNow: to is null);
 
         // Recorded before the crawl stores anything: another collection of the run can move the same resume point.
         var skipped = SkippedBelow(collection, floor);
-        if (skipped is { From: { } resumePoint })
-        {
-            gap = new Gap(resumePoint, floor).Hull(gap);
-            await WriteResumeStateAsync(AddGap([], collection, gap), cancellationToken);
-        }
-        else if (skipped is not null)
-        {
-            mark = TimeBounds.Later(floor, mark);
-            await WriteResumeStateAsync(new() { [collection] = mark }, cancellationToken);
-        }
+        if (skipped is not null)
+            (mark, gap) = await OweAsync(collection, skipped, mark, gap, cancellationToken);
 
         var outcome = await CatchUpAsync(
             collection, floor, to, gap, ReachedThrough(marks, collection), crawl);
 
-        if (skipped is not null)
+        if (skipped is not null && outcome.Count > 0)
+            ReportHistoryToCome(skipped);
+
+        if (outcome.Success && gap?.From >= floor && (to is null || gap.To <= to))
         {
-            if (outcome.Count > 0)
-                ReportHistoryToCome(skipped);
-            return outcome;
+            await WriteResumeStateAsync(AddGap([], collection, null), CancellationToken.None);
+            gap = null;
         }
+
+        // A range reads what it was asked for; the runs no caller bounded work off what is owed, within their budget.
+        if (_boundedByCaller)
+            return outcome;
 
         // A store that is failing right now shouldn't be hammered with the deep history too.
         if (outcome.Success && gap is not null)
-        {
-            if (gap.From >= floor && (to is null || gap.To <= to))
-                await WriteResumeStateAsync(AddGap([], collection, null), CancellationToken.None);
-            else
-                outcome = outcome.Plus(await ResumeGapAsync(collection, gap, crawl));
-        }
+            outcome = outcome.Plus(await ResumeGapAsync(collection, gap, crawl));
         if (outcome.Success && mark is not null)
             outcome = outcome.Plus(await CrawlFullAsync(collection, mark, mark, null, crawl, reachesNow: false));
 
         return outcome;
     }
+
+    /// <summary>Adds <paramref name="stretch"/> to what the crawls of <paramref name="collection"/> owe.</summary>
+    /// <returns>The collection's mark and gap with the stretch in them.</returns>
+    private async Task<(DateTime? Mark, Gap? Gap)> OweAsync(
+        string collection, HistoryStretch stretch, DateTime? mark, Gap? gap, CancellationToken cancellationToken)
+    {
+        if (stretch.From is { } from)
+        {
+            gap = new Gap(from, stretch.To).Hull(gap);
+            await WriteResumeStateAsync(AddGap([], collection, gap), cancellationToken);
+        }
+        else
+        {
+            mark = TimeBounds.Later(stretch.To, mark);
+            await WriteResumeStateAsync(new() { [collection] = mark }, cancellationToken);
+        }
+
+        return (mark, gap);
+    }
+
+    /// <summary>
+    ///     Records that the run leaves out all of <paramref name="collection"/> from <paramref name="resumePoint"/>
+    ///     to the run's end, for a run that does not crawl the collection but stores records of another one that move
+    ///     its resume point. Call it before the run stores anything.
+    /// </summary>
+    protected async Task OweUnreadAsync(
+        SyncRequest request, string collection, DateTime? resumePoint, CancellationToken cancellationToken)
+    {
+        var to = request.To ?? Clock.GetUtcNow().UtcDateTime;
+        var point = await ResumePointAsync(collection, resumePoint, cancellationToken);
+        if (point >= to)
+            return;
+
+        var marks = await ResumeStateAsync(cancellationToken);
+        await OweAsync(
+            collection, new HistoryStretch(point, to),
+            marks.TryGetValue(collection, out var mark) ? mark : null, GapOf(marks, collection), cancellationToken);
+    }
+
+    private static Gap? GapOf(IReadOnlyDictionary<string, DateTime> marks, string collection) =>
+        marks.TryGetValue(GapToKey(collection), out var to) && marks.TryGetValue(GapFromKey(collection), out var from)
+            ? new Gap(from, to)
+            : null;
 
     /// <summary>
     ///     A crawl with an open lower bound. It moves the mark down after every page, so a run that
