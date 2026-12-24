@@ -56,30 +56,6 @@
       ]
     },
     {
-      "n": 7121,
-      "title": "Realtime: carbs count twice or go missing on clients when a meal takes over carbs, or its carbs have another time",
-      "why_first": "Apps that follow the live updates can count the same carbs twice, so carbs on board are too high until the next full read.",
-      "today": "The Nightscout connection brings 24 g, which clients hold as a Carb Correction. An app then uploads the same 24 g to Nocturne in a meal with 2.35 U. The app's own copy ranks above one that came through another server (src/Infrastructure/Nocturne.Infrastructure.Data/Services/Deduplication/DuplicateMatching.cs:385), so reads show only the meal. The live update sends the meal and no removal, because what the store reports has no field for removed treatments (src/API/Nocturne.API/Services/Treatments/V4ToLegacyProjectionService.cs:429, src/API/Nocturne.API/Services/Treatments/ServedCopies.cs:56), so clients hold 48 g; v3 history already sends a removal for the old carbs (V4ToLegacyProjectionService.cs:1338). The issue names Tidepool and mylife, as the tests do, but those two connectors store their records without any live update to v1 and v3 apps (src/API/Nocturne.API/Services/ConnectorPublishing/TreatmentPublisher.cs:113 and 126). The second case of the issue, a bolus sent again whose carbs have another time, needs no decision.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#7121, carbs that count twice in live updates: The Nightscout connection brings 24 g, and apps show a Carb Correction. Then an app uploads the same 24 g to Nocturne in a meal with 2.35 U. Nocturne shows only the meal. The live update sends the meal but does not remove the old entry, so apps count 48 g until their next full read. The v3 history list already sends that removal. A test forbids live removals here, because AAPS marks its own carbs as deleted when it gets one for them. How should apps get back to 24 g?",
-          "header": "Old entry",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Remove the old entry (Recommended)",
-              "description": "Apps drop the old 24 g and get the meal. Sent only when no read shows the entry any more, never for carbs AAPS itself sent to Nocturne. First to check: an app that takes only the insulin from a meal would then show 0 g. A test changes."
-            },
-            {
-              "label": "Keep it, send insulin apart",
-              "description": "No removal is sent. Apps hold 24 g and 2.35 U as two entries, while Nocturne shows one meal. Totals are right until an app reads the meal again beside the old entry. Every later update of the meal needs special handling."
-            }
-          ]
-        }
-      ]
-    },
-    {
       "n": 6715,
       "title": "Taking back one of two boluses in a correlation also deletes the carbs of the other",
       "why_first": "Carbs that belong to a bolus that stays can disappear, so carbs on board are too low.",
@@ -147,6 +123,103 @@
       ]
     },
     {
+      "n": 7121,
+      "title": "Realtime: carbs count twice or go missing on clients when a meal takes over carbs, or its carbs have another time",
+      "why_first": "Apps that follow the live updates can count the same carbs twice, so carbs on board are too high until the next full read.",
+      "today": "The Nightscout connection brings 24 g, which clients hold as a Carb Correction. An app then uploads the same 24 g to Nocturne in a meal with 2.35 U. The app's own copy ranks above one that came through another server (src/Infrastructure/Nocturne.Infrastructure.Data/Services/Deduplication/DuplicateMatching.cs:385), so reads show only the meal. The live update sends the meal and no removal, because what the store reports has no field for removed treatments (src/API/Nocturne.API/Services/Treatments/V4ToLegacyProjectionService.cs:429, src/API/Nocturne.API/Services/Treatments/ServedCopies.cs:56), so clients hold 48 g; v3 history already sends a removal for the old carbs (V4ToLegacyProjectionService.cs:1338). The issue names Tidepool and mylife, as the tests do, but those two connectors store their records without any live update to v1 and v3 apps (src/API/Nocturne.API/Services/ConnectorPublishing/TreatmentPublisher.cs:113 and 126). The second case of the issue, a bolus sent again whose carbs have another time, needs no decision.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7121, carbs that count twice in live updates: The Nightscout connection brings 24 g, and apps show a Carb Correction. Then an app uploads the same 24 g to Nocturne in a meal with 2.35 U. Nocturne shows only the meal. The live update sends the meal but does not remove the old entry, so apps count 48 g until their next full read. The v3 history list already sends that removal. A test forbids live removals here, because AAPS marks its own carbs as deleted when it gets one for them. How should apps get back to 24 g?",
+          "header": "Old entry",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Remove the old entry (Recommended)",
+              "description": "Apps drop the old 24 g and get the meal. Sent only when no read shows the entry any more, never for carbs AAPS itself sent to Nocturne. First to check: an app that takes only the insulin from a meal would then show 0 g. A test changes."
+            },
+            {
+              "label": "Keep it, send insulin apart",
+              "description": "No removal is sent. Apps hold 24 g and 2.35 U as two entries, while Nocturne shows one meal. Totals are right until an app reads the meal again beside the old entry. Every later update of the meal needs special handling."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7098,
+      "title": "v1 treatments: a dose that cannot be read is left out without telling the owner when the rest is stored",
+      "why_first": "Insulin or carbs can be missing or out of date, and neither the owner nor the app is told.",
+      "today": "A v1 upload with a dose that is not a number is marked (NightscoutUploadBody.cs, MarkUnreadDoses), a stored dose is kept, and the rest is written (TreatmentDecomposer.cs:500-507). Example: 5 U and 40 g are stored, and the app sends insulin \"abc\" with 50 g: the record becomes 5 U and 50 g. Only a record of which nothing can be stored gets nocturneError and a row under Rejected uploads (TreatmentDecomposer.cs:3098-3107). A correction with insulin \"abc\" and a note is stored without insulin, and nobody is told. This came with pull request #7100, which left the keep or remove question open in #6900. If the same upload also moves the meal, the carbs take the new time, the kept insulin stays at the old one, and reads show the whole meal at the time of the insulin (LegacyTreatmentTables.cs:1999). An uploaded temp basal instead follows each field that can be read (V1UploadShapesIntegrationTests.cs:76-99).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7098, a dose that is not a number: Nocturne has a meal with 5 U and 40 g. An app sends it again with insulin \"abc\" and 50 g. Nightscout removes the insulin from the record. Nocturne keeps the 5 U and stores the 50 g, on purpose, as it does for records pulled from Nightscout. An empty or missing insulin field still removes the dose. Should Nocturne go on keeping the stored dose?",
+          "header": "Stored dose",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Keep the stored dose (Recommended)",
+              "description": "As built. The 5 U stays in insulin on board, so a loop does not dose for it again. If the app meant another amount, insulin on board is wrong by the difference until a good upload comes."
+            },
+            {
+              "label": "Remove it like Nightscout",
+              "description": "The record then has 50 g and no insulin. The 5 U that was given is missing from insulin on board, so a loop may give too much insulin. Pulled records would follow another rule."
+            }
+          ]
+        },
+        {
+          "question": "#7098, telling someone about a damaged dose: a correction bolus arrives with insulin \"5,5\" and a note. Nocturne stores the note without the insulin and answers as if all went well. Without the note nothing is stored, and then the owner gets a notification and a row under Rejected uploads, and the answer has an error field. It is also silent when a damaged dose leaves an older stored dose in place. Who should be told in these silent cases?",
+          "header": "Who is told",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Owner and app (Recommended)",
+              "description": "A notification, a row that shows the text sent (\"5,5\") and says what was stored, and the error field in the answer. The page text must change, as it now says such records are not in your data."
+            },
+            {
+              "label": "Owner only",
+              "description": "The same notification and row, but the app gets a plain success. The error field then keeps its one meaning, nothing was stored, but a developer who tests an uploader does not see the fault."
+            }
+          ]
+        },
+        {
+          "question": "#7098, which values to report: v1 uploads leave out any value that cannot be read, not only insulin and carbs. A new temp basal with rate \"abc\" is stored with no rate. A glucose entry can lose its number. None of this is reported when the rest is stored. Which values that were left out should the owner hear about?",
+          "header": "Which values",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Insulin, carbs, temp basals (Recommended)",
+              "description": "Covers every damaged amount of insulin or carbs, and the rate and length of a temp basal. Other damaged values, such as glucose or the absorption time of carbs, stay silent."
+            },
+            {
+              "label": "Insulin and carbs only",
+              "description": "The smallest change, and what the issue describes. A temp basal without its rate is still not reported, although its insulin is then unknown."
+            },
+            {
+              "label": "Every value",
+              "description": "Also glucose, device status and activity. The owner sees every fault of an uploader, but the list can fill with values that do not matter, and it is much more work."
+            }
+          ]
+        },
+        {
+          "question": "#7098, a meal that moves in time: 5 U and 40 g are stored at 10:00. The app corrects the meal to 13:00 with 50 g, but the insulin is \"abc\". Nocturne stores the 50 g at 13:00 and leaves the 5 U at 10:00. Other apps, loops too, then read the whole meal at 10:00. The new time can be read, only the amount cannot. For a temp basal, Nocturne already takes each value it can read and keeps only the damaged one. If the stored 5 U is kept, should it move to 13:00?",
+          "header": "Meal time",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Yes, move it too (Recommended)",
+              "description": "The meal stays together at 13:00, as in the app, and loops count insulin and carbs from there. The amount is still the old 5 U. Records pulled from Nightscout keep their old time unless they are changed too."
+            },
+            {
+              "label": "No, leave it as stored",
+              "description": "No work, and the same as for pulled records. At 13:00 most of the 5 U counts as used up and loops read the carbs 3 hours too early, until a good upload comes."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "n": 6972,
       "title": "COB leaves out the carbs of a Bolus Wizard that gave no insulin",
       "why_first": "A person without a loop sees 0 g on board after carbs they entered, while Nightscout and follower apps show them.",
@@ -180,6 +253,49 @@
             {
               "label": "Add the missing carbs",
               "description": "A one-time repair adds a carb entry to each. Old totals go up to what Nightscout has. It needs a data migration. It also adds carbs of cancelled wizards, and doubles carbs the person entered again by hand because they were missing."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7201,
+      "title": "Carbs on board drops to 0 when a meal is six hours old, while Nightscout still counts it",
+      "why_first": "A person without a loop sees 0 g on a watch, in a follower app and in alerts while a large or slow meal still acts.",
+      "today": "The figure at one time reads carbs from 6 hours back (src/Core/Nocturne.Core.Contracts/Treatments/IIobCobReader.cs:13, src/API/Nocturne.API/Services/Analytics/IobCobReader.cs:57). The chart reads 8 hours before its first tick (src/Core/Nocturne.Core.Clinical/Treatments/IobCobSeriesWindow.cs:25) but also drops carbs over 6 hours old at each tick (IobCobSeries.cs:55, 140). At 20 g/h, 140 g shows 28.3 g after 355 minutes and 0 g after 365 minutes, where 25 g is right. Insulin is read 24 hours back since #7183 (IIobCobReader.cs:19). Nocturne's own oref forecast has a 6 hour limit of its own, taken from oref (PredictionService.cs:29, 233); it does not use this look-back, is off by default, and stays as it is. Older meals also need the older boluses on the chart, so the second cause in #6931 (the chart about 1 g off live in our example) then lasts longer; fix it first or together. That carbs must count until they are absorbed is stated in the issue; how far back to read is only proposed.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7201, how far back carbs are read: Nocturne forgets a meal at 6 hours. Example at 20 g/h: 140 g shows 28 g after 5 h 55 min, then 0 g after 6 h 05 min, though 25 g are left. The issue asks to count carbs until absorbed and proposes 24 hours, as insulin has now. Nightscout holds over two days. 24 and 48 hours differ only at very low rates: with three meals of 60 g a day, no insulin and 5 g/h, 24 hours gives 112 g on day four at 22:00, 48 hours 172 g. At 8 g/h or more both give the same. How far back?",
+          "header": "Look-back",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "24 hours (Recommended)",
+              "description": "Same as insulin, and the chart already loads settings that far back. Covers normal rates. Each figure and chart point reads up to four times more hours of carbs; the cost is not measured yet."
+            },
+            {
+              "label": "48 hours",
+              "description": "Closer to Nightscout for very low rates. More to read for each figure and alert check, and the chart must load settings and insulin from further back too."
+            },
+            {
+              "label": "12 hours",
+              "description": "Less to read. Covers one large meal, 200 g at 20 g/h. Meals that wait for each other still drop out in one step: the three meals a day at 10 g/h show 33 g at 22:00, where 43 g is right."
+            }
+          ]
+        },
+        {
+          "question": "#7201, old meals that are absorbed: without a loop, the web app shows 0g for 6 hours after a meal is eaten, then ---g (no value). Clocks and reports do the same. If the profile lacks a setting the figure needs, such as the absorption rate, it is unknown for those 6 hours. If carbs are read 24 hours back, both would last a day by themselves: lunch at 12:00, absorbed by 15:00, would show 0g until noon the next day, not until 18:00. Insulin already has a shorter limit for this. How long should an old meal have this effect?",
+          "header": "Old meals",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Keep 6 hours (Recommended)",
+              "description": "As today: 0g, or unknown if a setting is missing, until 6 hours after the last meal, then no value. A meal that still acts always shows its grams. Needs a small extra rule, as insulin has."
+            },
+            {
+              "label": "Follow the look-back",
+              "description": "0g for a day after the last meal; no extra rule. With a setting missing, carbs are unknown for a day, and the check for false sensor lows cannot judge any night after a logged dinner."
             }
           ]
         }
@@ -238,49 +354,6 @@
             {
               "label": "Refuse it on entry",
               "description": "The form and our own API ask for 1 minute or more. Old uploads and stored entries with 0 still come in, and count as not set."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 7201,
-      "title": "Carbs on board drops to 0 when a meal is six hours old, while Nightscout still counts it",
-      "why_first": "A person without a loop sees 0 g on a watch, in a follower app and in alerts while a large or slow meal still acts.",
-      "today": "The figure at one time reads carbs from 6 hours back (src/Core/Nocturne.Core.Contracts/Treatments/IIobCobReader.cs:13, src/API/Nocturne.API/Services/Analytics/IobCobReader.cs:57). The chart reads 8 hours before its first tick (src/Core/Nocturne.Core.Clinical/Treatments/IobCobSeriesWindow.cs:25) but also drops carbs over 6 hours old at each tick (IobCobSeries.cs:55, 140). At 20 g/h, 140 g shows 28.3 g after 355 minutes and 0 g after 365 minutes, where 25 g is right. Insulin is read 24 hours back since #7183 (IIobCobReader.cs:19). Nocturne's own oref forecast has a 6 hour limit of its own, taken from oref (PredictionService.cs:29, 233); it does not use this look-back, is off by default, and stays as it is. Older meals also need the older boluses on the chart, so the second cause in #6931 (the chart about 1 g off live in our example) then lasts longer; fix it first or together. That carbs must count until they are absorbed is stated in the issue; how far back to read is only proposed.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#7201, how far back carbs are read: Nocturne forgets a meal at 6 hours. Example at 20 g/h: 140 g shows 28 g after 5 h 55 min, then 0 g after 6 h 05 min, though 25 g are left. The issue asks to count carbs until absorbed and proposes 24 hours, as insulin has now. Nightscout holds over two days. 24 and 48 hours differ only at very low rates: with three meals of 60 g a day, no insulin and 5 g/h, 24 hours gives 112 g on day four at 22:00, 48 hours 172 g. At 8 g/h or more both give the same. How far back?",
-          "header": "Look-back",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "24 hours (Recommended)",
-              "description": "Same as insulin, and the chart already loads settings that far back. Covers normal rates. Each figure and chart point reads up to four times more hours of carbs; the cost is not measured yet."
-            },
-            {
-              "label": "48 hours",
-              "description": "Closer to Nightscout for very low rates. More to read for each figure and alert check, and the chart must load settings and insulin from further back too."
-            },
-            {
-              "label": "12 hours",
-              "description": "Less to read. Covers one large meal, 200 g at 20 g/h. Meals that wait for each other still drop out in one step: the three meals a day at 10 g/h show 33 g at 22:00, where 43 g is right."
-            }
-          ]
-        },
-        {
-          "question": "#7201, old meals that are absorbed: without a loop, the web app shows 0g for 6 hours after a meal is eaten, then ---g (no value). Clocks and reports do the same. If the profile lacks a setting the figure needs, such as the absorption rate, it is unknown for those 6 hours. If carbs are read 24 hours back, both would last a day by themselves: lunch at 12:00, absorbed by 15:00, would show 0g until noon the next day, not until 18:00. Insulin already has a shorter limit for this. How long should an old meal have this effect?",
-          "header": "Old meals",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Keep 6 hours (Recommended)",
-              "description": "As today: 0g, or unknown if a setting is missing, until 6 hours after the last meal, then no value. A meal that still acts always shows its grams. Needs a small extra rule, as insulin has."
-            },
-            {
-              "label": "Follow the look-back",
-              "description": "0g for a day after the last meal; no extra rule. With a setting missing, carbs are unknown for a day, and the check for false sensor lows cannot judge any night after a logged dinner."
             }
           ]
         }
@@ -405,6 +478,265 @@
             {
               "label": "Leave the text",
               "description": "No new text to translate. People find out from the numbers."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7265,
+      "title": "Deleting a profile that a profile switch uses, or that becomes the default for a time, is not refused",
+      "why_first": "A delete can change the basal rate, carb ratio and sensitivity behind today's insulin figures without a word, also while the pump still runs the old profile.",
+      "today": "The delete checks only for the only profile, the default now and the default of the newest document (ProfileDeletionService.cs:143-167); it does not look at switches. Example: a pump reported a switch to \"Night\" (0.60 U/h) with no end. Delete \"Night\", and the calculations read the default \"Day\" (0.90 U/h) (ProfileStoreTimeline.cs:338-345), while the profile page still shows \"Night\" as the active switch (ActiveProfileActivation.svelte:120-126). A switch recorded in Nocturne from a complete profile keeps its own copy; an uploaded one with schedules goes back to those it was sent with (ProfileActivationResolver.cs:146-158). A reported switch cannot be ended in Nocturne (NativeProfileSwitches.cs:249).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7265, deleting a profile that a switch uses: a pump reported a switch to \"Night\" (0.60 U/h) and never ended it. Delete \"Night\", and the calculations use the default \"Day\" (0.90 U/h). The profile page still shows \"Night\" as active. That is fine if the pump is retired, but insulin on board and forecast are wrong if it still runs \"Night\". A switch that starts later has the same problem. A plain refusal would trap the person, because a switch from an app or pump cannot be ended in Nocturne. What should the delete do?",
+          "header": "In use",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Warn, then keep a notice (Recommended)",
+              "description": "The dialog names the switch, who reported it and the profile used next. After the delete, the profile page says that \"Night\" is gone and \"Day\" is used. If the pump still runs \"Night\", figures stay wrong until the profile is sent again."
+            },
+            {
+              "label": "Refuse, allow ending switches",
+              "description": "Delete stays blocked until the switch ends. People get a new way to end a switch of an app or pump. More work, and an app still in use can report it again."
+            },
+            {
+              "label": "Delete, keep the values",
+              "description": "The current schedules are copied into the switch first, so today's figures stay. But a retired pump's profile stays in use with no way to edit it, and a new report from the pump can replace the copy."
+            },
+            {
+              "label": "Warn once, then allow",
+              "description": "Only the dialog warns. Least work. Later, and for other people who look, the page shows \"Night\" while the figures use \"Day\"."
+            }
+          ]
+        },
+        {
+          "question": "#7265, which switches count: deleting a profile does not change the figures of every switch. One recorded in Nocturne normally has its own copy and stays at 0.60 U/h. One that holds only a name, as many pumps report it, moves to the default profile, for example 0.90 U/h. One that an app uploaded with schedules goes back to those, for example 0.55 U/h, if the profile was changed after it. For which running or planned switches should a delete give the warning or refusal?",
+          "header": "Which switch",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Only if figures change (Recommended)",
+              "description": "No message when the delete has no effect. The check must compare the values before and after, because a switch with its own schedules can change too."
+            },
+            {
+              "label": "Every running or planned one",
+              "description": "Simple rule. People also see it when nothing changes, so the text must say which case it is, and they can learn to ignore it."
+            }
+          ]
+        },
+        {
+          "question": "#7265, a profile that is the default only for a time: uploaded profile documents can start later. Example: \"Day\" is the default now, \"Travel\" from 1 January, \"Day\" again from 10 January. \"Travel\" can be deleted today with no message, and 1 to 10 January then uses another profile. The existing advice to make another profile the default first does not help, because it does not change the document in the middle. What should the delete do?",
+          "header": "Later use",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Warn with the dates (Recommended)",
+              "description": "The dialog says that \"Travel\" is the default from 1 to 10 January and which profile replaces it. The person can still delete."
+            },
+            {
+              "label": "Refuse the delete",
+              "description": "Safest for those days, but the only way out is to change the upload in the app that sent it, or to wait."
+            },
+            {
+              "label": "Leave as it is",
+              "description": "No work. It is rare, because few people upload profiles that start later."
+            }
+          ]
+        },
+        {
+          "question": "#7265, the past after a delete: a delete removes all versions of a profile. If \"Night\" was in use last month, as the default or through a switch that holds only its name, last month's basal and insulin on board are then calculated with another profile, for example 0.90 in place of 0.60 U/h. The dialog says that the history of the profile goes and that nothing about your glucose readings or treatments changes. It does not say that past figures can change. What should happen?",
+          "header": "Past reports",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Say past figures change (Recommended)",
+              "description": "One more sentence, only when figures of the past change: reports and charts of that time will use another profile. No block."
+            },
+            {
+              "label": "Leave the text",
+              "description": "No work. Past insulin figures can change and the person does not know why."
+            },
+            {
+              "label": "Keep the old versions",
+              "description": "The delete hides the profile from now on and past figures stay. Much more work, and a person who wants it gone still has it stored."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6747,
+      "title": "A long-acting injection saved with a meal is not shown when the meal is opened",
+      "why_first": "A person who does not see the injection can think it was not stored and enter it, or inject it, again.",
+      "today": "The live store holds boluses, carbs, BG checks, notes and device events, but no long-acting injections (src/Web/packages/app/src/lib/stores/realtime-store.svelte.ts:201-222), so findCorrelatedEntries (1421) cannot find one, and getEntryByTreatmentId (lib/api/entries.remote.ts) does not look for one. Example: 4 U, 45 g and 18 U of long-acting insulin are saved together; opening the 4 U on the dashboard shows only 4 U and 45 g. The dialog itself can show, save and delete an injection, and its delete message names it since #7084 (entry-deletion.svelte.ts, phrase). The store starts with the last 24 hours (window-list.svelte.ts:241), so for an older meal opened from the chart in Day in Review not even the carbs are linked.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6747, meals older than a day: a person saves 4 U, 45 g and 18 U of long-acting insulin together. The dashboard looks for the linked entries only in a list in the browser that starts with the last 24 hours, and that list has no injections. The chart in Day in Review and the Readings report uses the same list. So a tap on last week's 4 U opens the bolus alone: the injection is missing, and the 45 g too. The person can add them again, and Delete takes only the 4 U. How should the dialog find what belongs together?",
+          "header": "Older meals",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Ask the server (Recommended)",
+              "description": "Every linked entry shows at any age, in all charts. The dialog waits a moment, and must say so if the read fails. It needs a new read in the API for all entries of one meal."
+            },
+            {
+              "label": "Add to the browser list",
+              "description": "Smallest, and what the issue names. The injection shows for meals of about the last day. Older meals still open without injection and carbs."
+            },
+            {
+              "label": "List first, then server",
+              "description": "Recent meals open at once, and older ones ask the server. Best to use, but there are two ways to find entries, and both need tests."
+            }
+          ]
+        },
+        {
+          "question": "#6747, opening a long-acting injection by itself: the issue wants the meal to show when the injection is opened. On the dashboard nothing opens an injection today. The chart draws 18 U as a mark, but a tap on it does nothing, and the recent treatments card does not list it. Only the treatments report can open it. Where should a person be able to open one?",
+          "header": "Open it",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Chart and recent list (Recommended)",
+              "description": "The mark opens the dialog like a bolus mark, and the card lists \"18 U\" as its own row. A person can check at a glance that it was stored. It takes one of the five rows of the card."
+            },
+            {
+              "label": "Chart mark only",
+              "description": "The card stays as it is. A person must find the mark on the chart to check or correct the injection."
+            },
+            {
+              "label": "Only with its meal",
+              "description": "The injection shows inside the meal's dialog. An injection saved alone can still be opened only on the treatments report."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 3692,
+      "title": "The web app does not offer restore for a deleted carb intake",
+      "why_first": "A meal or dose deleted by mistake on the treatments report is gone for the person, and the page wrongly says that this cannot be undone.",
+      "today": "The undo of #7084 is merged, but only in the entry dialog: 'Deleted 4 U and 45 g' with Undo for 10 seconds (src/Web/packages/app/src/lib/components/entries/entry-deletion.svelte.ts:188-245). The treatments report deletes one or many rows without Undo and says 'This action cannot be undone' (routes/(authenticated)/reports/treatments/+page.svelte:507, 592-594), and the bolus delete on the Meals page has no Undo either (components/meals/MealBolusDialog.svelte:146-157). The API can list and restore deleted rows (V4CrudControllerBase.cs:291-378), but no page lists them. A restore is refused only when a live entry holds the same id, or the same source and sync id (SoftDeleteRestoreExtensions.cs, FindLiveKeyClashesAsync): 4 U deleted and entered again by hand would count as 8 U after a restore. Deleted boluses, carbs, notes and temp basals are kept until the person erases them; long-acting injections are erased for good after 30 days by default (V3CollectionTables.cs:23-31, SoftDeleteRetentionPolicy.cs).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#3692, bringing back a deleted meal or dose: the entry dialog now shows \"Deleted 4 U and 45 g\" with Undo for 10 seconds. The treatments report does not: a person who deletes 12 rows there is told \"This action cannot be undone\", although all 12 are still stored and the API can restore them. The bolus delete on the Meals page has no Undo either. After those 10 seconds no page lists what was deleted. Where should a person be able to restore?",
+          "header": "Where",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Undo first, then view (Recommended)",
+              "description": "Two pull requests. First the same Undo on the report and the Meals page. Then a Deleted view on the treatments report, for older deletes and for temp basals."
+            },
+            {
+              "label": "Deleted view only",
+              "description": "One place for every type at any time. A person who made a slip must find the view first. The report and the Meals page get no Undo."
+            },
+            {
+              "label": "Undo only",
+              "description": "Small and quick. After 10 seconds an entry can be restored only through the API. Temp basals stay without restore, because no page deletes them."
+            }
+          ]
+        },
+        {
+          "question": "#3692, the list of deleted entries: if the treatments report gets a Deleted view, the API behind it returns every deleted row: rows a person deleted, rows an app such as AAPS or Trio deleted, and rows Nocturne removed by itself, for example in a cleanup. It does not say which is which, or when it happened. No page can delete a single temp basal, so those rows come from apps, the API, or a delete of all data of one source. Whose deletes should the view show?",
+          "header": "Whose",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "People and apps (Recommended)",
+              "description": "Temp basals can be restored. Nocturne's cleanups stay hidden. The API must also send who deleted a row and when. Some app deletes are stored like Nocturne's own: old ones stay hidden, new ones need a mark."
+            },
+            {
+              "label": "People only",
+              "description": "A short list of a person's own mistakes. It needs a look into the audit log for each row. Temp basals that an app deleted never show, so they still have no restore, which the issue asks for."
+            },
+            {
+              "label": "Everything, with a label",
+              "description": "Nothing is hidden, and each row says who removed it. The list can be long and can offer duplicates that Nocturne removed on purpose."
+            }
+          ]
+        },
+        {
+          "question": "#3692, how far back the deleted list goes: deleted boluses, carbs, notes and temp basals are kept until the person erases them, so a carb entry deleted in March can still be restored in December. Long-acting injections are different: they are erased for good 30 days after the delete, unless a setting gives another time. The API gives the newest deletes first, in pages, with no filter by date. Which deleted entries should the Deleted view offer?",
+          "header": "How far back",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "All, newest delete first (Recommended)",
+              "description": "Nothing that can be restored is hidden, and today's mistake is at the top even if the meal is months old. The view says that injections are erased after a time."
+            },
+            {
+              "label": "Last 30 days",
+              "description": "One simple rule for every type, and a short list. Older deletes are still stored but can be restored only through the API."
+            },
+            {
+              "label": "Dates of the report",
+              "description": "Follows the date range already chosen on the page. A person must know the day of the meal, not of the delete. The API needs a new date filter."
+            }
+          ]
+        },
+        {
+          "question": "#3692, restoring a meal made of several entries: a meal of 4 U and 45 g is stored as two entries that share one id. Undo in the entry dialog restores all that one Delete took. On the treatments report a person can also delete only the 45 g. In a Deleted view the two entries would be two rows. If a person restores only the 45 g of a recent meal, the 4 U stay out of insulin on board, and a calculator or a loop can suggest insulin for that meal again. How should the view restore a meal?",
+          "header": "Meals",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Together, with a choice (Recommended)",
+              "description": "Entries of one meal deleted within a short time show as one row, \"4 U and 45 g\", and come back together. The row can be opened to restore only one of them."
+            },
+            {
+              "label": "Each row alone",
+              "description": "Simplest to build and exact. A person must see that two rows belong together and restore both, or the insulin or the carbs on board are wrong."
+            },
+            {
+              "label": "Always the whole meal",
+              "description": "One tap brings back everything that is deleted from that meal, also a part that was deleted on purpose at another time. That part then counts again."
+            }
+          ]
+        },
+        {
+          "question": "#3692, restoring something that was entered again: a person deletes 4 U, then enters the same 4 U by hand. Or an app corrects a dose by deleting it and sending a new one. The API refuses a restore only if a live entry has the same id. Here the ids differ, so both entries stand: 8 U count in insulin on board, or 90 g instead of 45 g, and apps that read Nocturne get both. Nothing on screen warns of it. What should the Deleted view do when a similar entry is there?",
+          "header": "Counts twice",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Show it and ask (Recommended)",
+              "description": "If a live entry of the same type is within some minutes, the view shows both and asks first: \"This will count as 8 U.\" Needs one more read of the entries near that time."
+            },
+            {
+              "label": "Always ask",
+              "description": "Every restore says that the 4 U will count again. No search for a similar entry, so the person must remember that it was entered again."
+            },
+            {
+              "label": "Refuse it",
+              "description": "No dose can count twice by a restore. Two real doses close together also look alike, so a true one could then come back only through the API."
+            },
+            {
+              "label": "Restore at once",
+              "description": "As the API does now. Fastest, but a dose or carbs can count twice, and the person does not see it."
+            }
+          ]
+        },
+        {
+          "question": "#3692, the question before a delete: on the treatments report, Delete first asks \"Are you sure you want to delete this record? This action cannot be undone.\" In the entry dialog, Delete asks nothing, deletes at once and offers Undo for 10 seconds. If the report gets the same Undo, its text is wrong and a person meets two different ways to delete the same 45 g. What should the report do?",
+          "header": "Confirm",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Ask, with true text (Recommended)",
+              "description": "Both the question and the Undo. The text no longer says that a delete is final. One more tap than in the entry dialog, but a table row is easy to hit by mistake."
+            },
+            {
+              "label": "Ask only for many",
+              "description": "One row is deleted at once with Undo, as in the entry dialog. Two or more selected rows still ask first."
+            },
+            {
+              "label": "Never ask",
+              "description": "The same as the entry dialog everywhere, and the fastest. A slip on 200 selected rows is saved only by an Undo that is gone after 10 seconds."
             }
           ]
         }
@@ -620,154 +952,81 @@
       ]
     },
     {
-      "n": 7098,
-      "title": "v1 treatments: a dose that cannot be read is left out without telling the owner when the rest is stored",
-      "why_first": "Insulin or carbs can be missing or out of date, and neither the owner nor the app is told.",
-      "today": "A v1 upload with a dose that is not a number is marked (NightscoutUploadBody.cs, MarkUnreadDoses), a stored dose is kept, and the rest is written (TreatmentDecomposer.cs:500-507). Example: 5 U and 40 g are stored, and the app sends insulin \"abc\" with 50 g: the record becomes 5 U and 50 g. Only a record of which nothing can be stored gets nocturneError and a row under Rejected uploads (TreatmentDecomposer.cs:3098-3107). A correction with insulin \"abc\" and a note is stored without insulin, and nobody is told. This came with pull request #7100, which left the keep or remove question open in #6900. If the same upload also moves the meal, the carbs take the new time, the kept insulin stays at the old one, and reads show the whole meal at the time of the insulin (LegacyTreatmentTables.cs:1999). An uploaded temp basal instead follows each field that can be read (V1UploadShapesIntegrationTests.cs:76-99).",
+      "n": 6788,
+      "title": "write-back: a person's delete of a sent device status, food or profile is not sent upstream",
+      "why_first": "A food or profile that a person deletes in Nocturne stays in Nightscout, where apps and followers can still use it.",
+      "today": "Write-back sends foods, profiles and device statuses to Nightscout, but a delete of one sends nothing (NightscoutWriteBackSink.OnDeletedAsync; FoodService.cs:392, ProfileWriteService.cs:191, DeviceStatusService.cs:194). Example: \"Pizza, 80 g\" made in Nocturne is sent; after a delete here, Nightscout still offers it. Nothing stored says that a food, profile or device status was accepted by Nightscout. But since #7130 a food or profile made here with a long id of Nocturne goes out with a pair of ids that other apps do not write (UpstreamObjectId.RecordOf). The pair shows that a Nocturne wrote the copy, not that this one did: a second Nocturne that imports the same Nightscout takes over the same ids. The Delete button on the profile page uses a different path (ProfileDeletionService.cs:77) that the issue does not name.",
       "blocks": [],
       "questions": [
         {
-          "question": "#7098, a dose that is not a number: Nocturne has a meal with 5 U and 40 g. An app sends it again with insulin \"abc\" and 50 g. Nightscout removes the insulin from the record. Nocturne keeps the 5 U and stores the 50 g, on purpose, as it does for records pulled from Nightscout. An empty or missing insulin field still removes the dose. Should Nocturne go on keeping the stored dose?",
-          "header": "Stored dose",
+          "question": "#6788, deletes sent to Nightscout: when a person deletes one treatment or reading that Nocturne sent, its copy in Nightscout goes too. For foods and profiles the copy stays: delete \"Pizza, 80 g\" here and Nightscout still offers it. For a profile it matters more. An app can delete the newest profile document through the API, and if the copy goes too, Nightscout falls back to the one before. Should a delete of one sent food or profile also remove the copy?",
+          "header": "Which types",
           "multiSelect": false,
           "options": [
             {
-              "label": "Keep the stored dose (Recommended)",
-              "description": "As built. The 5 U stays in insulin on board, so a loop does not dose for it again. If the app meant another amount, insulin on board is wrong by the difference until a good upload comes."
+              "label": "Yes, both (Recommended)",
+              "description": "Same rule as treatments and readings. Nightscout falls back to the profile before, which can differ from the one here if edits were not sent. Its only profile is never removed. Bulk deletes stay local."
             },
             {
-              "label": "Remove it like Nightscout",
-              "description": "The record then has 50 g and no insulin. The 5 U that was given is missing from insulin on board, so a loop may give too much insulin. Pulled records would follow another rule."
+              "label": "Both, except current profile",
+              "description": "Nightscout keeps the newest profile even when it is deleted here, so the two can calculate with different values until a new one is sent."
+            },
+            {
+              "label": "Foods only",
+              "description": "No delete here can change the profile in Nightscout. Deleted profiles stay there, and a person must remove them by hand."
             }
           ]
         },
         {
-          "question": "#7098, telling someone about a damaged dose: a correction bolus arrives with insulin \"5,5\" and a note. Nocturne stores the note without the insulin and answers as if all went well. Without the note nothing is stored, and then the owner gets a notification and a row under Rejected uploads, and the answer has an error field. It is also silent when a damaged dose leaves an older stored dose in place. Who should be told in these silent cases?",
-          "header": "Who is told",
+          "question": "#6788, deletes sent to Nightscout: one profile document can hold several profiles, for example \"Default\" and \"Weekend\". The Delete button on the profile page removes \"Weekend\" from every stored document, which can be hundreds. The default profile cannot be deleted, so the documents stay with \"Default\" only. Nothing is sent, so Nightscout still lists \"Weekend\". Edits on that page are not sent today either. What should this button do in Nightscout?",
+          "header": "Page delete",
           "multiSelect": false,
           "options": [
             {
-              "label": "Owner and app (Recommended)",
-              "description": "A notification, a row that shows the text sent (\"5,5\") and says what was stored, and the error field in the answer. The page text must change, as it now says such records are not in your data."
+              "label": "Update the current document (Recommended)",
+              "description": "The newest document goes out as it is here, without \"Weekend\". Other edits in it that were never sent go too, such as a changed basal rate. Older documents in Nightscout keep \"Weekend\"."
             },
             {
-              "label": "Owner only",
-              "description": "The same notification and row, but the app gets a plain success. The error field then keeps its one meaning, nothing was stored, but a developer who tests an uploader does not see the fault."
+              "label": "Update every sent document",
+              "description": "\"Weekend\" goes from all of them. This can mean hundreds of requests for one click, and some can fail part way."
+            },
+            {
+              "label": "Send nothing",
+              "description": "Only deletes of a whole document through the API are sent. The dialog should say that Nightscout keeps the profile."
             }
           ]
         },
         {
-          "question": "#7098, which values to report: v1 uploads leave out any value that cannot be read, not only insulin and carbs. A new temp basal with rate \"abc\" is stored with no rate. A glucose entry can lose its number. None of this is reported when the rest is stored. Which values that were left out should the owner hear about?",
-          "header": "Which values",
+          "question": "#6788, deletes sent to Nightscout: Nocturne may remove only a copy that it made itself. What it sends under its own long id carries two matching ids that other apps do not write. But a second Nocturne on the same Nightscout writes them too, and this one can have imported its foods and profiles. A food or profile with a 24-digit Nightscout id has no such sign. How should Nocturne know its own copy?",
+          "header": "Proof",
           "multiSelect": false,
           "options": [
             {
-              "label": "Insulin, carbs, temp basals (Recommended)",
-              "description": "Covers every damaged amount of insulin or carbs, and the rate and length of a temp basal. Other damaged values, such as glucose or the absorption time of carbs, stay silent."
+              "label": "Two ids plus a mark (Recommended)",
+              "description": "Foods and profiles also store that Nightscout accepted them. Device statuses already store enough. Safest: when in doubt the copy stays, such as one sent before this change or one with a 24-digit id."
             },
             {
-              "label": "Insulin and carbs only",
-              "description": "The smallest change, and what the issue describes. A temp basal without its rate is still not reported, although its insulin is then unknown."
+              "label": "The two ids only",
+              "description": "No new columns, and copies sent earlier count too. But with a second Nocturne on the same Nightscout, a delete here can remove a food or profile which that one made, even the profile in use."
             },
             {
-              "label": "Every value",
-              "description": "Also glucose, device status and activity. The owner sees every fault of an uploader, but the list can fill with values that do not matter, and it is much more work."
+              "label": "A stored mark only",
+              "description": "Covers 24-digit ids too. But an edit here of a food made in Nightscout also sets the mark, so a later delete can remove the original. Adds a write per device status, about 288 a day with a loop."
             }
           ]
         },
         {
-          "question": "#7098, a meal that moves in time: 5 U and 40 g are stored at 10:00. The app corrects the meal to 13:00 with 50 g, but the insulin is \"abc\". Nocturne stores the 50 g at 13:00 and leaves the 5 U at 10:00. Other apps, loops too, then read the whole meal at 10:00. The new time can be read, only the amount cannot. For a temp basal, Nocturne already takes each value it can read and keeps only the damaged one. If the stored 5 U is kept, should it move to 13:00?",
-          "header": "Meal time",
+          "question": "#6788, deletes sent to Nightscout: an app can delete a food or profile by uploading it again marked as not valid (isValid: false). Nocturne then deletes its own copy, but counts this as a delete by the system, and system deletes are not sent. So \"Pizza\" is gone here and stays in Nightscout. For a bolus that an app takes back this way, issue #7011 already asks to take it back there too. Should such an upload also remove the copy of a food or profile?",
+          "header": "isValid",
           "multiSelect": false,
           "options": [
             {
-              "label": "Yes, move it too (Recommended)",
-              "description": "The meal stays together at 13:00, as in the app, and loops count insulin and carbs from there. The amount is still the old 5 U. Records pulled from Nightscout keep their old time unless they are changed too."
+              "label": "Yes, remove the copy (Recommended)",
+              "description": "The app said the record is gone, so it goes in both places. The same as #7011 asks for a bolus. Only copies that Nocturne made, and never when the mark came from Nightscout."
             },
             {
-              "label": "No, leave it as stored",
-              "description": "No work, and the same as for pulled records. At 13:00 most of the 5 U counts as used up and loops read the carbs 3 hours too early, until a good upload comes."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 7208,
-      "title": "v1 treatments: a Loop edit of a carb entry leaves the old food type and food grams",
-      "why_first": "After an edit in Loop, Nocturne and LoopFollow show the old food, and a later edit in LoopFollow can send it back to Loop.",
-      "today": "An upload's food label becomes one food line, written only for a new carb entry with no line yet (TreatmentDecomposer.cs:4836-4859). Example: Loop sends 45 g \"Pasta\", then edits it to 30 g \"Apple\". The entry becomes 30 g, the line stays \"Pasta\" 45 g, every read serves \"Pasta\" (LegacyTreatmentTables.cs:2066), and the breakdown shows Attributed 45g, Unspecified -15g (TreatmentFoodService.cs:57-66, FoodBreakdown.svelte:142). A label that first arrives with the edit is dropped. A line that a person adds as \"Other\" with a note is stored exactly like an uploaded one (NutritionController.cs:392-405), so only the time it was made can tell old ones apart.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#7208, a carb edit in Loop keeps the old food: Loop sends 45 g \"Pasta\" and Nocturne makes one food line from it: Pasta, 45 g. The person then changes it in Loop to 30 g \"Apple\". The entry becomes 30 g, but the line stays Pasta 45 g, so the page says \"Unspecified -15g\" and LoopFollow still shows Pasta. Nightscout shows Apple. Nocturne keeps the line because a person may have edited it. What should a Loop edit do?",
-          "header": "Loop edit",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Update untouched lines only (Recommended)",
-              "description": "The line becomes Apple 30 g, and goes away if Loop removes the label. A line a person added, changed or linked to a food stays, even if its grams no longer match. Nocturne must store which lines came from an upload."
-            },
-            {
-              "label": "Always follow Loop",
-              "description": "The label always matches Nightscout. A food breakdown that a person made in Nocturne is lost at the next Loop edit of that entry."
-            },
-            {
-              "label": "Keep as today",
-              "description": "No line ever changes by an upload. Nocturne records this as a known difference from Nightscout, and the wrong label stays."
-            }
-          ]
-        },
-        {
-          "question": "#7208, a food label that Loop adds later: Loop sends 45 g with no food, and the person then adds \"Apple\" in Loop. Nightscout shows Apple. Nocturne drops it, because it makes a food line only for a new entry. An entry without a line can also be one where a person deleted the line in Nocturne, and Nocturne cannot tell the two apart today. What should happen when an edit brings a label and there is no line?",
-          "header": "New label",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Add it if new (Recommended)",
-              "description": "Nocturne remembers the last label Loop sent. Another label adds a line, the same one does not, so a deleted line stays deleted. For entries from before the update, nothing is remembered, so a deleted line can come back once."
-            },
-            {
-              "label": "Always add it",
-              "description": "Simple, and always matches Nightscout. A line that a person deleted in Nocturne comes back when Loop sends that entry again."
-            },
-            {
-              "label": "Never add it",
-              "description": "As today. A deleted line never comes back, but a label added later in Loop never shows."
-            }
-          ]
-        },
-        {
-          "question": "#7208, the same fault after an edit in Nocturne: Loop sent 45 g \"Pasta\", so the entry has one food line of 45 g that no person made. If a person changes the entry to 30 g in Nocturne, the line stays at 45 g and the page says \"Unspecified -15g\". The help page says Nocturne does not silently change the grams of a food line. Should a line that came from the upload, and that no person changed, follow an edit in Nocturne too?",
-          "header": "In Nocturne",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Yes, same rule (Recommended)",
-              "description": "The line becomes 30 g. One rule for Loop and Nocturne edits, and no negative number. Lines a person made or changed stay. The help page needs one more sentence."
-            },
-            {
-              "label": "No, only uploads",
-              "description": "The line stays 45 g after an edit in Nocturne, and the person corrects it by hand. Matches the help page as written."
-            }
-          ]
-        },
-        {
-          "question": "#7208, entries that already show the wrong food grams: a past Loop edit from 45 g to 30 g left a food line of 45 g, so the page says \"Unspecified -15g\". The new label was not stored, so Nocturne cannot repair the name, only the grams. A line a person typed in, such as \"Bread, 20 g\" of a 45 g meal, is stored like an uploaded one. Only a line made together with its entry, and never changed, is surely from the upload. What should happen to those?",
-          "header": "Old entries",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Repair the grams once (Recommended)",
-              "description": "At the update, each line that is surely from the upload gets the grams of its entry. Lines a person may have typed in stay. The food name can still be the old one, and a few wrong lines can remain."
-            },
-            {
-              "label": "Wait for next edit",
-              "description": "Nothing changes now. An old entry is corrected, name included, only if Loop sends it again. Most old entries stay wrong."
-            },
-            {
-              "label": "Remove those lines",
-              "description": "At the update, each line that is surely from the upload, with other grams than its entry, is removed. No wrong food or number remains there, but a correct name is lost too."
+              "label": "No, keep it local",
+              "description": "Smaller change. The food or profile stays in Nightscout until someone deletes it there, unless the app also writes to Nightscout itself."
             }
           ]
         }
@@ -844,85 +1103,237 @@
       ]
     },
     {
-      "n": 7265,
-      "title": "Deleting a profile that a profile switch uses, or that becomes the default for a time, is not refused",
-      "why_first": "A delete can change the basal rate, carb ratio and sensitivity behind today's insulin figures without a word, also while the pump still runs the old profile.",
-      "today": "The delete checks only for the only profile, the default now and the default of the newest document (ProfileDeletionService.cs:143-167); it does not look at switches. Example: a pump reported a switch to \"Night\" (0.60 U/h) with no end. Delete \"Night\", and the calculations read the default \"Day\" (0.90 U/h) (ProfileStoreTimeline.cs:338-345), while the profile page still shows \"Night\" as the active switch (ActiveProfileActivation.svelte:120-126). A switch recorded in Nocturne from a complete profile keeps its own copy; an uploaded one with schedules goes back to those it was sent with (ProfileActivationResolver.cs:146-158). A reported switch cannot be ended in Nocturne (NativeProfileSwitches.cs:249).",
+      "n": 5138,
+      "title": "Override presets of a v1/v3 profile upload are not readable on v4, and uploader fields are copied onto every store row",
+      "why_first": "Presets that Trio and Loop send through the old API cannot be read on v4, and the presets part of #3415 waits for this.",
+      "today": "A Trio profile upload with the preset Exercise (60 minutes, 80 %, target 140 mg/dL) and two profiles, default and Weekend, is stored as two rows, and each row holds a copy of the presets as raw JSON (ProfileUploaderFields.cs:102-116, ProfileDecomposer.cs:681). The v1 and v3 reads give it back. The v4 route /api/v4/profile/remote-control lists only what an app wrote to that route (RemoteControlRegistrationsController.cs:40-46), so for this person it is empty. Loop keeps its presets in another place, loopSettings, with seconds and a target range (LoopModels.cs:138-178). When both an upload and a v4 registration exist, the old API serves the one written last on the newest profile (ProfileProjectionService.cs:812-817).",
+      "blocks": [
+        3415
+      ],
+      "questions": [
+        {
+          "question": "#5138, Trio and Loop override presets on v4: a Trio user on the old API uploads the preset Exercise (60 min, 80 %, target 140) inside the profile. The v4 list of presets stays empty, because only an app that writes to v4 fills it. The old API shows presets from the newest profile only. If a pump connector such as Tandem then stores a newer profile, that one has no presets. Where should v4 get the presets of an old-style upload?",
+          "header": "Source",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Copy into v4 list (Recommended)",
+              "description": "Each upload also updates the v4 entry of that app. Presets stay when a pump profile arrives, and the old API then shows them too. Cost: the data is in two places, so a deleted entry must not come back from the stored profile."
+            },
+            {
+              "label": "Read newest profile",
+              "description": "No copy and nothing to fill in for old uploads. Presets disappear from v4 as soon as a newer profile without presets arrives from a pump connector."
+            },
+            {
+              "label": "Newest profile with presets",
+              "description": "No copy either. v4 looks back to the last profile that has presets, so a pump profile does not hide them. Presets of an app that the person stopped using stay visible."
+            }
+          ]
+        },
+        {
+          "question": "#5138, override presets on v4: Trio sends a preset as minutes, a percentage and one target (Exercise, 60 min, 80 %, 140 mg/dL). Loop sends its presets in its own Loop settings, as seconds, a factor, a target range and a symbol (Running, 3600 s, 0.8, 140 to 160). The v4 list has the Trio shape only, with one target. Should Loop presets become readable in the same v4 list?",
+          "header": "Loop presets",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Yes, one common list (Recommended)",
+              "description": "A Loop user sees the same list as a Trio user. The v4 preset gets a low and a high target. The old API still returns what Loop sent."
+            },
+            {
+              "label": "Trio shape only now",
+              "description": "Smaller change. Loop presets stay readable only inside the raw Loop settings, and a Loop user gets no list until a later change."
+            }
+          ]
+        },
+        {
+          "question": "#5138, the copy on every stored profile: one Trio upload with 3 profiles stores the presets, edit limits and list of pump rates 3 times, once for each profile. Nobody sees this. It costs storage. The issue asks to keep them once. That needs a new place to store them, a move of all old rows, and proof that the old API still returns the same content. When should this be done?",
+          "header": "Copies",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Later, own pull request (Recommended)",
+              "description": "The presets arrive first, with less risk. The storage change stays open as an issue of its own."
+            },
+            {
+              "label": "Now, before the presets",
+              "description": "One clean place from the start. The presets wait for the data move."
+            },
+            {
+              "label": "Not at all",
+              "description": "The copies stay. No data move and no risk for the old API. The item is removed from the issue."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7088,
+      "title": "Deleting the data of MyFitnessPal or Glooko leaves the food entries it stored",
+      "why_first": "A person cannot delete MyFitnessPal data at all, and a Glooko delete that says it takes everything leaves the food log.",
+      "today": "The delete clears the record tables and then runs the extra delete steps a connector has (DataSourceService.cs:895-900). Only Google Health, Oura and the sleep data of the two Nightscout-type connectors have such a step (Program.cs:179-188), so food entries of MyFitnessPal and Glooko stay. The delete button needs a count above 0, so MyFitnessPal gets no button. Example: after a Glooko delete with 300 readings and 40 foods, the readings go, the 40 foods stay linked to deleted carb records, and meals that are imported again have no food lines, because only pending entries are linked (GlookoConnectorService.cs:1282). The function that deletes and blocks food entries exists already (ConnectorFoodEntryRepository.cs:710).",
       "blocks": [],
       "questions": [
         {
-          "question": "#7265, deleting a profile that a switch uses: a pump reported a switch to \"Night\" (0.60 U/h) and never ended it. Delete \"Night\", and the calculations use the default \"Day\" (0.90 U/h). The profile page still shows \"Night\" as active. That is fine if the pump is retired, but insulin on board and forecast are wrong if it still runs \"Night\". A switch that starts later has the same problem. A plain refusal would trap the person, because a switch from an app or pump cannot be ended in Nocturne. What should the delete do?",
-          "header": "In use",
+          "question": "#7088, delete the data of MyFitnessPal or Glooko: a person typed 45 g for lunch and accepted the link to the MyFitnessPal food \"Pasta\". Lunch now has the person's own 45 g and a food line \"Pasta, 45 g\". The delete will take the MyFitnessPal log entry. (Carb records that Glooko itself sent are deleted today already.) What should happen to the person's 45 g and to the food line?",
+          "header": "Own carbs",
           "multiSelect": false,
           "options": [
             {
-              "label": "Warn, then keep a notice (Recommended)",
-              "description": "The dialog names the switch, who reported it and the profile used next. After the delete, the profile page says that \"Night\" is gone and \"Day\" is used. If the pump still runs \"Night\", figures stay wrong until the profile is sent again."
+              "label": "Keep both (Recommended)",
+              "description": "Lunch still shows 45 g and \"Pasta\", and carbs on board do not change. Only the connector's log entry goes, with its extra nutrient details. The Google Health delete works this way today."
             },
             {
-              "label": "Refuse, allow ending switches",
-              "description": "Delete stays blocked until the switch ends. People get a new way to end a switch of an app or pump. More work, and an app still in use can report it again."
+              "label": "Keep carbs, remove line",
+              "description": "Lunch still shows 45 g, but no longer says what it was. Nothing from MyFitnessPal is left on the meal. Needs extra work, as the line does not record which entry made it."
             },
             {
-              "label": "Delete, keep the values",
-              "description": "The current schedules are copied into the switch first, so today's figures stay. But a retired pump's profile stays in use with no way to edit it, and a new report from the pump can replace the copy."
-            },
-            {
-              "label": "Warn once, then allow",
-              "description": "Only the dialog warns. Least work. Later, and for other people who look, the page shows \"Night\" while the figures use \"Day\"."
+              "label": "Delete both",
+              "description": "Lunch disappears. Carbs that the person typed are lost, and carbs on board and reports change. For a recent meal, an app that reads carbs from Nocturne stops counting it."
             }
           ]
         },
         {
-          "question": "#7265, which switches count: deleting a profile does not change the figures of every switch. One recorded in Nocturne normally has its own copy and stays at 0.60 U/h. One that holds only a name, as many pumps report it, moves to the default profile, for example 0.90 U/h. One that an app uploaded with schedules goes back to those, for example 0.55 U/h, if the profile was changed after it. For which running or planned switches should a delete give the warning or refusal?",
-          "header": "Which switch",
+          "question": "#7088, delete the data of MyFitnessPal or Glooko: with \"allow re-import\" the food entries come back as new. Say your lunch of 45 g kept its line \"Pasta, 45 g\" after the delete. The returned pasta entry is then suggested for that same lunch in a notification. If you accept, lunch has the pasta twice: 90 g of foods on 45 g of carbs, so \"Unspecified: -45g\". What should happen to an entry that comes back when the meal still has its line?",
+          "header": "Re-import",
           "multiSelect": false,
           "options": [
             {
-              "label": "Only if figures change (Recommended)",
-              "description": "No message when the delete has no effect. The check must compare the values before and after, because a switch with its own schedules can change too."
+              "label": "Link it again silently (Recommended)",
+              "description": "If a meal near that time has a line with the same food and carbs, the entry joins that line. No notification, no double line, and the 45 g stay 45 g. Some matching work."
             },
             {
-              "label": "Every running or planned one",
-              "description": "Simple rule. People also see it when nothing changes, so the text must say which case it is, and they can learn to ignore it."
+              "label": "Do not suggest it",
+              "description": "No double line. The entry stays unlinked, so its extra nutrient details do not come back on the meal. Less work."
+            },
+            {
+              "label": "Suggest it as new",
+              "description": "No extra work. After a re-import a person can get many notifications for meals already done, and each accept adds a second line."
             }
           ]
         },
         {
-          "question": "#7265, a profile that is the default only for a time: uploaded profile documents can start later. Example: \"Day\" is the default now, \"Travel\" from 1 January, \"Day\" again from 10 January. \"Travel\" can be deleted today with no message, and 1 to 10 January then uses another profile. The existing advice to make another profile the default first does not help, because it does not change the document in the middle. What should the delete do?",
-          "header": "Later use",
+          "question": "#7088, delete the data of MyFitnessPal or Glooko: the sync also puts each food in the food library, for example 300 MyFitnessPal foods. The delete does not touch the library, and neither does the Google Health delete. Food lines on meals take their name from it: without the library food, \"Pasta, 45 g\" becomes \"Other, 45 g\". But the page promises to delete \"all data synced by this connector\". What should happen to these library foods?",
+          "header": "Food library",
           "multiSelect": false,
           "options": [
             {
-              "label": "Warn with the dates (Recommended)",
-              "description": "The dialog says that \"Travel\" is the default from 1 to 10 January and which profile replaces it. The person can still delete."
+              "label": "Keep them and say so (Recommended)",
+              "description": "The library and the names on meals stay. The delete dialog says that foods in the library stay. The same for Google Health. Least work."
             },
             {
-              "label": "Refuse the delete",
-              "description": "Safest for those days, but the only way out is to change the upload in the app that sent it, or to wait."
+              "label": "Delete the unused ones",
+              "description": "Foods on no remaining meal and not marked as favorite go, the others stay. The dialog names the count. A food you planned to use later can be lost."
             },
             {
-              "label": "Leave as it is",
-              "description": "No work. It is rare, because few people upload profiles that start later."
+              "label": "Delete them all",
+              "description": "Nothing of the connector is left in the library. Lines on the meals you keep lose their name and show \"Other\"."
             }
           ]
         },
         {
-          "question": "#7265, the past after a delete: a delete removes all versions of a profile. If \"Night\" was in use last month, as the default or through a switch that holds only its name, last month's basal and insulin on board are then calculated with another profile, for example 0.90 in place of 0.60 U/h. The dialog says that the history of the profile goes and that nothing about your glucose readings or treatments changes. It does not say that past figures can change. What should happen?",
-          "header": "Past reports",
+          "question": "#7088, delete the data of MyFitnessPal or Glooko: people who already deleted their Glooko data still have the old food entries, tied to carb records that are gone. If they imported again, those meals came back without food lines, and no later sync repairs that. After this fix, a new delete and import cleans it up. Should Nocturne also repair it without a new delete?",
+          "header": "Old deletes",
           "multiSelect": false,
           "options": [
             {
-              "label": "Say past figures change (Recommended)",
-              "description": "One more sentence, only when figures of the past change: reports and charts of that time will use another profile. No block."
+              "label": "No, delete again (Recommended)",
+              "description": "No extra code. People with such meals must delete the Glooko data once more and import it again. That also deletes corrections they made to Glooko records since. The release note says so."
             },
             {
-              "label": "Leave the text",
-              "description": "No work. Past insulin figures can change and the person does not know why."
+              "label": "Repair at next sync",
+              "description": "Entries whose carb record is gone become free, and the sync links them to the meals it reads again. Entries of carbs that a person deleted on purpose can then be suggested again."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6661,
+      "title": "Keep a connector food that has no carbs value, with its carbs shown as unknown",
+      "why_first": "A person who logs a food without a carbs value cannot see it in Nocturne, and the day's carbs look complete when they are not.",
+      "today": "MyFitnessPal entries and Glooko foods with no carbs value are left out and only counted in the sync result (MyFitnessPalFoodEntryMapper.cs:58, GlookoV4TreatmentMapper.cs:127-129 and 835). The food log and the food library both need a number for carbs (ConnectorFoodEntryEntity.cs:77, FoodEntity.cs:87), and a log entry takes the food's name from the library. Example: pasta 45 g and tomato sauce with no value from older Glooko data become one carb record of 45 g, the day total says 45g, and the sauce is only \"1 could not be read\". Google Health reads the same missing value as 0 g (GoogleHealthNutritionWriter.cs:509).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6661, foods with no carbs value: when MyFitnessPal or Glooko sends \"Tomato sauce\" without carbs, the sync leaves it out and only counts it as not readable. To keep it, its name needs a place. Today the log takes the name from the food library. There, carbs must be a number, and Nightscout apps read that library too. Stored there as 0 g, the sauce would add 0 g to each later meal that uses it. Where should such a food be kept?",
+          "header": "Where kept",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Only in the food log (Recommended)",
+              "description": "The log entry gets its own name and shows unknown carbs. The food is not offered when you build a meal. Nightscout apps see no change."
             },
             {
-              "label": "Keep the old versions",
-              "description": "The delete hides the profile from now on and past figures stay. Much more work, and a person who wants it gone still has it stored."
+              "label": "Also in the food library",
+              "description": "The library shows it with unknown carbs, so you can fill in the value there. It must be hidden from Nightscout apps, which expect a number. More screens change."
+            }
+          ]
+        },
+        {
+          "question": "#6661, foods with no carbs value: fat, protein and energy have the same fault as carbs. When MyFitnessPal, Glooko or Google Health sends a food with 45 g carbs and no fat value, Nocturne stores and shows \"Fat 0 g\", as if the food had no fat. The issue changes carbs so that they can be unknown. Should fat, protein and energy change at the same time?",
+          "header": "Nutrients",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Yes, all together (Recommended)",
+              "description": "The food log shows unknown fat, protein and energy as unknown. One database change in place of two. Foods stored before stay at 0, as they look the same as a real 0."
+            },
+            {
+              "label": "Carbs only",
+              "description": "Smaller change. The food log still shows 0 g fat for a food whose fat is not known, until a second change is made."
+            }
+          ]
+        },
+        {
+          "question": "#6661, foods with no carbs value: the Meals page lists carb records. A logged food shows there only when it is linked to one. A MyFitnessPal food never makes a carb record by itself, and an older-style Glooko food makes one only above 0 g. So \"Tomato sauce, 12:30\" with unknown carbs, or a tea with 0 g, would be stored but shown nowhere. Where should a person see such a food?",
+          "header": "Where shown",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Own row on the day (Recommended)",
+              "description": "The Meals page shows \"Tomato sauce, 12:30, carbs unknown\", and 0 g foods as 0 g. This is a new kind of row. An unlinked food with known carbs, such as an apple of 30 g, still has no row."
+            },
+            {
+              "label": "Row for every unlinked food",
+              "description": "An unlinked apple of 30 g, which has no row of its own today, gets one too. The day then shows carbs that its total does not include, which needs a clear label."
+            },
+            {
+              "label": "Only inside linked meals",
+              "description": "Least work. A food with unknown carbs is visible only when it belongs to a meal. Most such MyFitnessPal and older-style Glooko foods stay out of sight."
+            }
+          ]
+        },
+        {
+          "question": "#6661, foods with no carbs value: the day total on the Meals page adds up carb records. With pasta 45 g and a sauce with unknown carbs from older-style Glooko data it says \"45g\". The issue asks for \"at least 45 g\". But some totals are not a sum of foods: the carbs a person typed, or the meal total that Glooko itself sends. Those may already include the sauce. Which totals should say \"at least\"?",
+          "header": "Totals",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Only sums of foods (Recommended)",
+              "description": "A day with such a food on no meal says \"at least 45 g\". A meal total that you or Glooko gave stays as it is, and the food in it is marked as unknown."
+            },
+            {
+              "label": "Every total with one",
+              "description": "Also a meal where you typed 60 g becomes \"at least 60 g\", even if you counted the sauce. One simple rule, but sometimes wrong."
+            },
+            {
+              "label": "Sums, also in reports",
+              "description": "As the first option, and daily carbs in reports say it too. Every report that adds carbs must then know about such foods. Much more work."
+            }
+          ]
+        },
+        {
+          "question": "#6661, foods with no carbs value: Nocturne suggests a link between a MyFitnessPal food and a carb record when they are at most 30 minutes apart and their carbs are close (within 10 g or 20 percent, by default). A food with unknown carbs has nothing to compare. The same check runs for an older-style Glooko food with unknown carbs, as it has no carb record of its own. Should Nocturne suggest a link for a food with unknown carbs?",
+          "header": "Matching",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "No suggestion (Recommended)",
+              "description": "The food is kept and shown, but not linked to a carb record. No wrong guesses, and the least work."
+            },
+            {
+              "label": "Suggest by time only",
+              "description": "The sauce is offered for any carb record within 30 minutes, and you decide. The link adds the name and leaves the carbs of the meal as they are. Expect more wrong suggestions, and more work."
             }
           ]
         }
@@ -1057,318 +1468,173 @@
       ]
     },
     {
-      "n": 7088,
-      "title": "Deleting the data of MyFitnessPal or Glooko leaves the food entries it stored",
-      "why_first": "A person cannot delete MyFitnessPal data at all, and a Glooko delete that says it takes everything leaves the food log.",
-      "today": "The delete clears the record tables and then runs the extra delete steps a connector has (DataSourceService.cs:895-900). Only Google Health, Oura and the sleep data of the two Nightscout-type connectors have such a step (Program.cs:179-188), so food entries of MyFitnessPal and Glooko stay. The delete button needs a count above 0, so MyFitnessPal gets no button. Example: after a Glooko delete with 300 readings and 40 foods, the readings go, the 40 foods stay linked to deleted carb records, and meals that are imported again have no food lines, because only pending entries are linked (GlookoConnectorService.cs:1282). The function that deletes and blocks food entries exists already (ConnectorFoodEntryRepository.cs:710).",
+      "n": 7208,
+      "title": "v1 treatments: a Loop edit of a carb entry leaves the old food type and food grams",
+      "why_first": "After an edit in Loop, Nocturne and LoopFollow show the old food, and a later edit in LoopFollow can send it back to Loop.",
+      "today": "An upload's food label becomes one food line, written only for a new carb entry with no line yet (TreatmentDecomposer.cs:4836-4859). Example: Loop sends 45 g \"Pasta\", then edits it to 30 g \"Apple\". The entry becomes 30 g, the line stays \"Pasta\" 45 g, every read serves \"Pasta\" (LegacyTreatmentTables.cs:2066), and the breakdown shows Attributed 45g, Unspecified -15g (TreatmentFoodService.cs:57-66, FoodBreakdown.svelte:142). A label that first arrives with the edit is dropped. A line that a person adds as \"Other\" with a note is stored exactly like an uploaded one (NutritionController.cs:392-405), so only the time it was made can tell old ones apart.",
       "blocks": [],
       "questions": [
         {
-          "question": "#7088, delete the data of MyFitnessPal or Glooko: a person typed 45 g for lunch and accepted the link to the MyFitnessPal food \"Pasta\". Lunch now has the person's own 45 g and a food line \"Pasta, 45 g\". The delete will take the MyFitnessPal log entry. (Carb records that Glooko itself sent are deleted today already.) What should happen to the person's 45 g and to the food line?",
-          "header": "Own carbs",
+          "question": "#7208, a carb edit in Loop keeps the old food: Loop sends 45 g \"Pasta\" and Nocturne makes one food line from it: Pasta, 45 g. The person then changes it in Loop to 30 g \"Apple\". The entry becomes 30 g, but the line stays Pasta 45 g, so the page says \"Unspecified -15g\" and LoopFollow still shows Pasta. Nightscout shows Apple. Nocturne keeps the line because a person may have edited it. What should a Loop edit do?",
+          "header": "Loop edit",
           "multiSelect": false,
           "options": [
             {
-              "label": "Keep both (Recommended)",
-              "description": "Lunch still shows 45 g and \"Pasta\", and carbs on board do not change. Only the connector's log entry goes, with its extra nutrient details. The Google Health delete works this way today."
+              "label": "Update untouched lines only (Recommended)",
+              "description": "The line becomes Apple 30 g, and goes away if Loop removes the label. A line a person added, changed or linked to a food stays, even if its grams no longer match. Nocturne must store which lines came from an upload."
             },
             {
-              "label": "Keep carbs, remove line",
-              "description": "Lunch still shows 45 g, but no longer says what it was. Nothing from MyFitnessPal is left on the meal. Needs extra work, as the line does not record which entry made it."
+              "label": "Always follow Loop",
+              "description": "The label always matches Nightscout. A food breakdown that a person made in Nocturne is lost at the next Loop edit of that entry."
             },
             {
-              "label": "Delete both",
-              "description": "Lunch disappears. Carbs that the person typed are lost, and carbs on board and reports change. For a recent meal, an app that reads carbs from Nocturne stops counting it."
+              "label": "Keep as today",
+              "description": "No line ever changes by an upload. Nocturne records this as a known difference from Nightscout, and the wrong label stays."
             }
           ]
         },
         {
-          "question": "#7088, delete the data of MyFitnessPal or Glooko: with \"allow re-import\" the food entries come back as new. Say your lunch of 45 g kept its line \"Pasta, 45 g\" after the delete. The returned pasta entry is then suggested for that same lunch in a notification. If you accept, lunch has the pasta twice: 90 g of foods on 45 g of carbs, so \"Unspecified: -45g\". What should happen to an entry that comes back when the meal still has its line?",
-          "header": "Re-import",
+          "question": "#7208, a food label that Loop adds later: Loop sends 45 g with no food, and the person then adds \"Apple\" in Loop. Nightscout shows Apple. Nocturne drops it, because it makes a food line only for a new entry. An entry without a line can also be one where a person deleted the line in Nocturne, and Nocturne cannot tell the two apart today. What should happen when an edit brings a label and there is no line?",
+          "header": "New label",
           "multiSelect": false,
           "options": [
             {
-              "label": "Link it again silently (Recommended)",
-              "description": "If a meal near that time has a line with the same food and carbs, the entry joins that line. No notification, no double line, and the 45 g stay 45 g. Some matching work."
+              "label": "Add it if new (Recommended)",
+              "description": "Nocturne remembers the last label Loop sent. Another label adds a line, the same one does not, so a deleted line stays deleted. For entries from before the update, nothing is remembered, so a deleted line can come back once."
             },
             {
-              "label": "Do not suggest it",
-              "description": "No double line. The entry stays unlinked, so its extra nutrient details do not come back on the meal. Less work."
+              "label": "Always add it",
+              "description": "Simple, and always matches Nightscout. A line that a person deleted in Nocturne comes back when Loop sends that entry again."
             },
             {
-              "label": "Suggest it as new",
-              "description": "No extra work. After a re-import a person can get many notifications for meals already done, and each accept adds a second line."
+              "label": "Never add it",
+              "description": "As today. A deleted line never comes back, but a label added later in Loop never shows."
             }
           ]
         },
         {
-          "question": "#7088, delete the data of MyFitnessPal or Glooko: the sync also puts each food in the food library, for example 300 MyFitnessPal foods. The delete does not touch the library, and neither does the Google Health delete. Food lines on meals take their name from it: without the library food, \"Pasta, 45 g\" becomes \"Other, 45 g\". But the page promises to delete \"all data synced by this connector\". What should happen to these library foods?",
-          "header": "Food library",
+          "question": "#7208, the same fault after an edit in Nocturne: Loop sent 45 g \"Pasta\", so the entry has one food line of 45 g that no person made. If a person changes the entry to 30 g in Nocturne, the line stays at 45 g and the page says \"Unspecified -15g\". The help page says Nocturne does not silently change the grams of a food line. Should a line that came from the upload, and that no person changed, follow an edit in Nocturne too?",
+          "header": "In Nocturne",
           "multiSelect": false,
           "options": [
             {
-              "label": "Keep them and say so (Recommended)",
-              "description": "The library and the names on meals stay. The delete dialog says that foods in the library stay. The same for Google Health. Least work."
+              "label": "Yes, same rule (Recommended)",
+              "description": "The line becomes 30 g. One rule for Loop and Nocturne edits, and no negative number. Lines a person made or changed stay. The help page needs one more sentence."
             },
             {
-              "label": "Delete the unused ones",
-              "description": "Foods on no remaining meal and not marked as favorite go, the others stay. The dialog names the count. A food you planned to use later can be lost."
-            },
-            {
-              "label": "Delete them all",
-              "description": "Nothing of the connector is left in the library. Lines on the meals you keep lose their name and show \"Other\"."
+              "label": "No, only uploads",
+              "description": "The line stays 45 g after an edit in Nocturne, and the person corrects it by hand. Matches the help page as written."
             }
           ]
         },
         {
-          "question": "#7088, delete the data of MyFitnessPal or Glooko: people who already deleted their Glooko data still have the old food entries, tied to carb records that are gone. If they imported again, those meals came back without food lines, and no later sync repairs that. After this fix, a new delete and import cleans it up. Should Nocturne also repair it without a new delete?",
-          "header": "Old deletes",
+          "question": "#7208, entries that already show the wrong food grams: a past Loop edit from 45 g to 30 g left a food line of 45 g, so the page says \"Unspecified -15g\". The new label was not stored, so Nocturne cannot repair the name, only the grams. A line a person typed in, such as \"Bread, 20 g\" of a 45 g meal, is stored like an uploaded one. Only a line made together with its entry, and never changed, is surely from the upload. What should happen to those?",
+          "header": "Old entries",
           "multiSelect": false,
           "options": [
             {
-              "label": "No, delete again (Recommended)",
-              "description": "No extra code. People with such meals must delete the Glooko data once more and import it again. That also deletes corrections they made to Glooko records since. The release note says so."
+              "label": "Repair the grams once (Recommended)",
+              "description": "At the update, each line that is surely from the upload gets the grams of its entry. Lines a person may have typed in stay. The food name can still be the old one, and a few wrong lines can remain."
             },
             {
-              "label": "Repair at next sync",
-              "description": "Entries whose carb record is gone become free, and the sync links them to the meals it reads again. Entries of carbs that a person deleted on purpose can then be suggested again."
+              "label": "Wait for next edit",
+              "description": "Nothing changes now. An old entry is corrected, name included, only if Loop sends it again. Most old entries stay wrong."
+            },
+            {
+              "label": "Remove those lines",
+              "description": "At the update, each line that is surely from the upload, with other grams than its entry, is removed. No wrong food or number remains there, but a correct name is lost too."
             }
           ]
         }
       ]
     },
     {
-      "n": 6788,
-      "title": "write-back: a person's delete of a sent device status, food or profile is not sent upstream",
-      "why_first": "A food or profile that a person deletes in Nocturne stays in Nightscout, where apps and followers can still use it.",
-      "today": "Write-back sends foods, profiles and device statuses to Nightscout, but a delete of one sends nothing (NightscoutWriteBackSink.OnDeletedAsync; FoodService.cs:392, ProfileWriteService.cs:191, DeviceStatusService.cs:194). Example: \"Pizza, 80 g\" made in Nocturne is sent; after a delete here, Nightscout still offers it. Nothing stored says that a food, profile or device status was accepted by Nightscout. But since #7130 a food or profile made here with a long id of Nocturne goes out with a pair of ids that other apps do not write (UpstreamObjectId.RecordOf). The pair shows that a Nocturne wrote the copy, not that this one did: a second Nocturne that imports the same Nightscout takes over the same ids. The Delete button on the profile page uses a different path (ProfileDeletionService.cs:77) that the issue does not name.",
+      "n": 7073,
+      "title": "The Time spans page cuts its days in the viewer's time zone, not the patient's",
+      "why_first": "A caregiver in another time zone sees other days here than in the reports for the same dates.",
+      "today": "The page is now titled Therapy timeline. Its range and bounds use the browser's zone (src/Web/packages/app/src/routes/(authenticated)/time-spans/+page.svelte:47-65), and so do the shared date picker (src/lib/components/ui/date-range-picker.svelte:79, :122) and the Meals page (routes/(authenticated)/meals/+page.svelte, localDayStart and localDayEnd). Reports use the patient's zone (src/lib/reports/report-day.ts). Example: patient in Berlin, viewer in New York. 24 December on the timeline runs from 06:00 on the 24th to 06:00 on the 25th in Berlin, while the report for 24 December runs from midnight to midnight in Berlin. With no time zone set for the patient, reports cut their days in UTC (src/lib/server/patient-timezone.ts, readReportTimeZone).",
       "blocks": [],
       "questions": [
         {
-          "question": "#6788, deletes sent to Nightscout: when a person deletes one treatment or reading that Nocturne sent, its copy in Nightscout goes too. For foods and profiles the copy stays: delete \"Pizza, 80 g\" here and Nightscout still offers it. For a profile it matters more. An app can delete the newest profile document through the API, and if the copy goes too, Nightscout falls back to the one before. Should a delete of one sent food or profile also remove the copy?",
-          "header": "Which types",
+          "question": "#7073, Therapy timeline clock times: the page cuts days in the viewer's time zone, and the issue moves them to the patient's, as in reports. The clock times are a separate choice. Patient in Berlin, viewer in New York: 24 December then runs from midnight to midnight in Berlin. With New York times on the axis, that day starts at 18:00 on 23 December. The chart in Day in review does this today. Custom reports show the patient's times. Which clock should the timeline show?",
+          "header": "Clock times",
           "multiSelect": false,
           "options": [
             {
-              "label": "Yes, both (Recommended)",
-              "description": "Same rule as treatments and readings. Nightscout falls back to the profile before, which can differ from the one here if edits were not sent. Its only profile is never removed. Bulk deletes stay local."
+              "label": "Patient's clock (Recommended)",
+              "description": "The day starts at 00:00, and lunch is at lunch time. Axis, change list and hover texts all use the patient's zone. The live dashboard still shows the viewer's times, so the same event has two times. More work."
             },
             {
-              "label": "Both, except current profile",
-              "description": "Nightscout keeps the newest profile even when it is deleted here, so the two can calculate with different values until a new one is sent."
-            },
-            {
-              "label": "Foods only",
-              "description": "No delete here can change the profile in Nightscout. Deleted profiles stay there, and a person must remove them by hand."
+              "label": "Viewer's clock, with a note",
+              "description": "Times match the dashboard and the viewer's own watch. A selected day starts at an odd hour such as 18:00, and a note must explain it. Less work."
             }
           ]
         },
         {
-          "question": "#6788, deletes sent to Nightscout: one profile document can hold several profiles, for example \"Default\" and \"Weekend\". The Delete button on the profile page removes \"Weekend\" from every stored document, which can be hundreds. The default profile cannot be deleted, so the documents stay with \"Default\" only. Nothing is sent, so Nightscout still lists \"Weekend\". Edits on that page are not sent today either. What should this button do in Nightscout?",
-          "header": "Page delete",
+          "question": "#7073, a note about the time zone: the Therapy timeline does not say whose time zone it shows. Patient in Berlin, viewer in New York: a profile change at 20:00 in Berlin is 14:00 in New York, and a reader cannot tell which one they see. The Hourly stats report names its zone when one is set: \"Hours follow the time zone set in the profile settings (Europe/Berlin)\". When should the timeline name the zone?",
+          "header": "Zone note",
           "multiSelect": false,
           "options": [
             {
-              "label": "Update the current document (Recommended)",
-              "description": "The newest document goes out as it is here, without \"Weekend\". Other edits in it that were never sent go too, such as a changed basal rate. Older documents in Nightscout keep \"Weekend\"."
+              "label": "Only when clocks differ (Recommended)",
+              "description": "One line, such as \"Times are in the patient's time zone (Europe/Berlin)\", shows when the viewer's clock differs from the patient's. Most people never see it. It also shows to a patient who travels."
             },
             {
-              "label": "Update every sent document",
-              "description": "\"Weekend\" goes from all of them. This can mean hundreds of requests for one click, and some can fail part way."
+              "label": "Always",
+              "description": "The line is always there, as in Hourly stats. Nobody has to guess, also on a screenshot. It adds a line that most people do not need."
             },
             {
-              "label": "Send nothing",
-              "description": "Only deletes of a whole document through the API are sent. The dialog should say that Nightscout keeps the profile."
+              "label": "Never",
+              "description": "The page stays as it is. A caregiver in another zone cannot see which clock the page uses."
             }
           ]
         },
         {
-          "question": "#6788, deletes sent to Nightscout: Nocturne may remove only a copy that it made itself. What it sends under its own long id carries two matching ids that other apps do not write. But a second Nocturne on the same Nightscout writes them too, and this one can have imported its foods and profiles. A food or profile with a 24-digit Nightscout id has no such sign. How should Nocturne know its own copy?",
-          "header": "Proof",
+          "question": "#7073, no time zone set: setup asks for the patient's time zone, but an older site can have none, in the settings or in the profile. Reports then cut their days in UTC. If the Therapy timeline does the same, a person in Berlin who looks at their own data sees days that start at 01:00, and with the patient's clock a lunch at 12:00 shows as 11:00. Today the timeline uses the clock of their browser, which is right for them. What should the timeline use when no zone is set?",
+          "header": "No zone set",
           "multiSelect": false,
           "options": [
             {
-              "label": "Two ids plus a mark (Recommended)",
-              "description": "Foods and profiles also store that Nightscout accepted them. Device statuses already store enough. Safest: when in doubt the copy stays, such as one sent before this change or one with a 24-digit id."
+              "label": "The viewer's zone (Recommended)",
+              "description": "As today: right for a person who looks at their own data. A line says that no time zone is set and where to set it. Until then the days can differ from the reports by some hours."
             },
             {
-              "label": "The two ids only",
-              "description": "No new columns, and copies sent earlier count too. But with a second Nocturne on the same Nightscout, a delete here can remove a food or profile which that one made, even the profile in use."
-            },
-            {
-              "label": "A stored mark only",
-              "description": "Covers 24-digit ids too. But an edit here of a food made in Nightscout also sets the mark, so a later delete can remove the original. Adds a write per device status, about 288 a day with a loop."
+              "label": "UTC, as in reports",
+              "description": "Days match the reports in every case, and there is one rule. Until a zone is set, times are 1 or 2 hours off in Berlin and 4 or 5 in New York. A line must say that the times are in UTC."
             }
           ]
         },
         {
-          "question": "#6788, deletes sent to Nightscout: an app can delete a food or profile by uploading it again marked as not valid (isValid: false). Nocturne then deletes its own copy, but counts this as a delete by the system, and system deletes are not sent. So \"Pizza\" is gone here and stays in Nightscout. For a bolus that an app takes back this way, issue #7011 already asks to take it back there too. Should such an upload also remove the copy of a food or profile?",
-          "header": "isValid",
+          "question": "#7073, saved links to the Therapy timeline and Meals: the 7d button writes \"7 days\" and the two dates into the address. Open a link saved on 1 December again on 24 December. The timeline covers 25 November to 1 December, but its date button says 18 to 24 December. Meals shows 18 to 24 December. Reports keep the dates in the link. What should a link saved with a 7d button mean?",
+          "header": "Saved links",
           "multiSelect": false,
           "options": [
             {
-              "label": "Yes, remove the copy (Recommended)",
-              "description": "The app said the record is gone, so it goes in both places. The same as #7011 asks for a bolus. Only copies that Nocturne made, and never when the mark came from Nightscout."
+              "label": "Always the last 7 days (Recommended)",
+              "description": "A bookmark or a reload shows the current days on both pages. Dates picked in the calendar stay fixed. To show someone exact days, pick them in the calendar. Reports still keep their dates."
             },
             {
-              "label": "No, keep it local",
-              "description": "Smaller change. The food or profile stays in Nightscout until someone deletes it there, unless the app also writes to Nightscout itself."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 5138,
-      "title": "Override presets of a v1/v3 profile upload are not readable on v4, and uploader fields are copied onto every store row",
-      "why_first": "Presets that Trio and Loop send through the old API cannot be read on v4, and the presets part of #3415 waits for this.",
-      "today": "A Trio profile upload with the preset Exercise (60 minutes, 80 %, target 140 mg/dL) and two profiles, default and Weekend, is stored as two rows, and each row holds a copy of the presets as raw JSON (ProfileUploaderFields.cs:102-116, ProfileDecomposer.cs:681). The v1 and v3 reads give it back. The v4 route /api/v4/profile/remote-control lists only what an app wrote to that route (RemoteControlRegistrationsController.cs:40-46), so for this person it is empty. Loop keeps its presets in another place, loopSettings, with seconds and a target range (LoopModels.cs:138-178). When both an upload and a v4 registration exist, the old API serves the one written last on the newest profile (ProfileProjectionService.cs:812-817).",
-      "blocks": [
-        3415
-      ],
-      "questions": [
-        {
-          "question": "#5138, Trio and Loop override presets on v4: a Trio user on the old API uploads the preset Exercise (60 min, 80 %, target 140) inside the profile. The v4 list of presets stays empty, because only an app that writes to v4 fills it. The old API shows presets from the newest profile only. If a pump connector such as Tandem then stores a newer profile, that one has no presets. Where should v4 get the presets of an old-style upload?",
-          "header": "Source",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Copy into v4 list (Recommended)",
-              "description": "Each upload also updates the v4 entry of that app. Presets stay when a pump profile arrives, and the old API then shows them too. Cost: the data is in two places, so a deleted entry must not come back from the stored profile."
-            },
-            {
-              "label": "Read newest profile",
-              "description": "No copy and nothing to fill in for old uploads. Presets disappear from v4 as soon as a newer profile without presets arrives from a pump connector."
-            },
-            {
-              "label": "Newest profile with presets",
-              "description": "No copy either. v4 looks back to the last profile that has presets, so a pump profile does not hide them. Presets of an app that the person stopped using stay visible."
+              "label": "The dates when saved",
+              "description": "Same as in reports: two people who open one link see the same days. A Meals bookmark made today shows old meals tomorrow, which is new, because opening Meals writes the dates by itself."
             }
           ]
         },
         {
-          "question": "#5138, override presets on v4: Trio sends a preset as minutes, a percentage and one target (Exercise, 60 min, 80 %, 140 mg/dL). Loop sends its presets in its own Loop settings, as seconds, a factor, a target range and a symbol (Running, 3600 s, 0.8, 140 to 160). The v4 list has the Trio shape only, with one target. Should Loop presets become readable in the same v4 list?",
-          "header": "Loop presets",
+          "question": "#7073, the Meals page: it shares the date picker with the Therapy timeline, so moving the picker to the patient's day touches Meals too. Today Meals uses the viewer's clock for everything. Patient in Berlin, viewer in New York: a breakfast of two foods at 08:00 in Berlin shows as 02:00 with the name \"Late Night\", and a meal at 01:00 on 24 December is listed under 23 December. What should happen to Meals?",
+          "header": "Meals page",
           "multiSelect": false,
           "options": [
             {
-              "label": "Yes, one common list (Recommended)",
-              "description": "A Loop user sees the same list as a Trio user. The v4 preset gets a low and a high target. The old API still returns what Loop sent."
+              "label": "Move all of Meals (Recommended)",
+              "description": "Days, headings, clock times and meal names follow the patient: 08:00, Breakfast, on the right day. The window that sets a food's time must move too, or foods land hours off. A larger change, and Meals needs its own tests."
             },
             {
-              "label": "Trio shape only now",
-              "description": "Smaller change. Loop presets stay readable only inside the raw Loop settings, and a Loop user gets no list until a later change."
-            }
-          ]
-        },
-        {
-          "question": "#5138, the copy on every stored profile: one Trio upload with 3 profiles stores the presets, edit limits and list of pump rates 3 times, once for each profile. Nobody sees this. It costs storage. The issue asks to keep them once. That needs a new place to store them, a move of all old rows, and proof that the old API still returns the same content. When should this be done?",
-          "header": "Copies",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Later, own pull request (Recommended)",
-              "description": "The presets arrive first, with less risk. The storage change stays open as an issue of its own."
+              "label": "Move only the days",
+              "description": "The list holds the patient's day, but times and names stay the viewer's: 02:00, Late Night. The day headings can then name another date than the picker."
             },
             {
-              "label": "Now, before the presets",
-              "description": "One clean place from the start. The presets wait for the data move."
-            },
-            {
-              "label": "Not at all",
-              "description": "The copies stay. No data move and no risk for the old API. The item is removed from the issue."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 6661,
-      "title": "Keep a connector food that has no carbs value, with its carbs shown as unknown",
-      "why_first": "A person who logs a food without a carbs value cannot see it in Nocturne, and the day's carbs look complete when they are not.",
-      "today": "MyFitnessPal entries and Glooko foods with no carbs value are left out and only counted in the sync result (MyFitnessPalFoodEntryMapper.cs:58, GlookoV4TreatmentMapper.cs:127-129 and 835). The food log and the food library both need a number for carbs (ConnectorFoodEntryEntity.cs:77, FoodEntity.cs:87), and a log entry takes the food's name from the library. Example: pasta 45 g and tomato sauce with no value from older Glooko data become one carb record of 45 g, the day total says 45g, and the sauce is only \"1 could not be read\". Google Health reads the same missing value as 0 g (GoogleHealthNutritionWriter.cs:509).",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#6661, foods with no carbs value: when MyFitnessPal or Glooko sends \"Tomato sauce\" without carbs, the sync leaves it out and only counts it as not readable. To keep it, its name needs a place. Today the log takes the name from the food library. There, carbs must be a number, and Nightscout apps read that library too. Stored there as 0 g, the sauce would add 0 g to each later meal that uses it. Where should such a food be kept?",
-          "header": "Where kept",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Only in the food log (Recommended)",
-              "description": "The log entry gets its own name and shows unknown carbs. The food is not offered when you build a meal. Nightscout apps see no change."
-            },
-            {
-              "label": "Also in the food library",
-              "description": "The library shows it with unknown carbs, so you can fill in the value there. It must be hidden from Nightscout apps, which expect a number. More screens change."
-            }
-          ]
-        },
-        {
-          "question": "#6661, foods with no carbs value: fat, protein and energy have the same fault as carbs. When MyFitnessPal, Glooko or Google Health sends a food with 45 g carbs and no fat value, Nocturne stores and shows \"Fat 0 g\", as if the food had no fat. The issue changes carbs so that they can be unknown. Should fat, protein and energy change at the same time?",
-          "header": "Nutrients",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Yes, all together (Recommended)",
-              "description": "The food log shows unknown fat, protein and energy as unknown. One database change in place of two. Foods stored before stay at 0, as they look the same as a real 0."
-            },
-            {
-              "label": "Carbs only",
-              "description": "Smaller change. The food log still shows 0 g fat for a food whose fat is not known, until a second change is made."
-            }
-          ]
-        },
-        {
-          "question": "#6661, foods with no carbs value: the Meals page lists carb records. A logged food shows there only when it is linked to one. A MyFitnessPal food never makes a carb record by itself, and an older-style Glooko food makes one only above 0 g. So \"Tomato sauce, 12:30\" with unknown carbs, or a tea with 0 g, would be stored but shown nowhere. Where should a person see such a food?",
-          "header": "Where shown",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Own row on the day (Recommended)",
-              "description": "The Meals page shows \"Tomato sauce, 12:30, carbs unknown\", and 0 g foods as 0 g. This is a new kind of row. An unlinked food with known carbs, such as an apple of 30 g, still has no row."
-            },
-            {
-              "label": "Row for every unlinked food",
-              "description": "An unlinked apple of 30 g, which has no row of its own today, gets one too. The day then shows carbs that its total does not include, which needs a clear label."
-            },
-            {
-              "label": "Only inside linked meals",
-              "description": "Least work. A food with unknown carbs is visible only when it belongs to a meal. Most such MyFitnessPal and older-style Glooko foods stay out of sight."
-            }
-          ]
-        },
-        {
-          "question": "#6661, foods with no carbs value: the day total on the Meals page adds up carb records. With pasta 45 g and a sauce with unknown carbs from older-style Glooko data it says \"45g\". The issue asks for \"at least 45 g\". But some totals are not a sum of foods: the carbs a person typed, or the meal total that Glooko itself sends. Those may already include the sauce. Which totals should say \"at least\"?",
-          "header": "Totals",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Only sums of foods (Recommended)",
-              "description": "A day with such a food on no meal says \"at least 45 g\". A meal total that you or Glooko gave stays as it is, and the food in it is marked as unknown."
-            },
-            {
-              "label": "Every total with one",
-              "description": "Also a meal where you typed 60 g becomes \"at least 60 g\", even if you counted the sauce. One simple rule, but sometimes wrong."
-            },
-            {
-              "label": "Sums, also in reports",
-              "description": "As the first option, and daily carbs in reports say it too. Every report that adds carbs must then know about such foods. Much more work."
-            }
-          ]
-        },
-        {
-          "question": "#6661, foods with no carbs value: Nocturne suggests a link between a MyFitnessPal food and a carb record when they are at most 30 minutes apart and their carbs are close (within 10 g or 20 percent, by default). A food with unknown carbs has nothing to compare. The same check runs for an older-style Glooko food with unknown carbs, as it has no carb record of its own. Should Nocturne suggest a link for a food with unknown carbs?",
-          "header": "Matching",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "No suggestion (Recommended)",
-              "description": "The food is kept and shown, but not linked to a carb record. No wrong guesses, and the least work."
-            },
-            {
-              "label": "Suggest by time only",
-              "description": "The sauce is offered for any carb record within 30 minutes, and you decide. The link adds the name and leaves the carbs of the meal as they are. Expect more wrong suggestions, and more work."
+              "label": "Leave Meals as is",
+              "description": "Meals keeps the viewer's days and clock, and the picker gets a setting for each page. This change stays small. The wrong meal names stay until a separate issue."
             }
           ]
         }
@@ -1467,272 +1733,6 @@
             {
               "label": "Show names and values",
               "description": "A closed section shows everything that is not known. Most complete, but a private value can appear on the screen of each person who can open the page."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 3692,
-      "title": "The web app does not offer restore for a deleted carb intake",
-      "why_first": "A meal or dose deleted by mistake on the treatments report is gone for the person, and the page wrongly says that this cannot be undone.",
-      "today": "The undo of #7084 is merged, but only in the entry dialog: 'Deleted 4 U and 45 g' with Undo for 10 seconds (src/Web/packages/app/src/lib/components/entries/entry-deletion.svelte.ts:188-245). The treatments report deletes one or many rows without Undo and says 'This action cannot be undone' (routes/(authenticated)/reports/treatments/+page.svelte:507, 592-594), and the bolus delete on the Meals page has no Undo either (components/meals/MealBolusDialog.svelte:146-157). The API can list and restore deleted rows (V4CrudControllerBase.cs:291-378), but no page lists them. A restore is refused only when a live entry holds the same id, or the same source and sync id (SoftDeleteRestoreExtensions.cs, FindLiveKeyClashesAsync): 4 U deleted and entered again by hand would count as 8 U after a restore. Deleted boluses, carbs, notes and temp basals are kept until the person erases them; long-acting injections are erased for good after 30 days by default (V3CollectionTables.cs:23-31, SoftDeleteRetentionPolicy.cs).",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#3692, bringing back a deleted meal or dose: the entry dialog now shows \"Deleted 4 U and 45 g\" with Undo for 10 seconds. The treatments report does not: a person who deletes 12 rows there is told \"This action cannot be undone\", although all 12 are still stored and the API can restore them. The bolus delete on the Meals page has no Undo either. After those 10 seconds no page lists what was deleted. Where should a person be able to restore?",
-          "header": "Where",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Undo first, then view (Recommended)",
-              "description": "Two pull requests. First the same Undo on the report and the Meals page. Then a Deleted view on the treatments report, for older deletes and for temp basals."
-            },
-            {
-              "label": "Deleted view only",
-              "description": "One place for every type at any time. A person who made a slip must find the view first. The report and the Meals page get no Undo."
-            },
-            {
-              "label": "Undo only",
-              "description": "Small and quick. After 10 seconds an entry can be restored only through the API. Temp basals stay without restore, because no page deletes them."
-            }
-          ]
-        },
-        {
-          "question": "#3692, the list of deleted entries: if the treatments report gets a Deleted view, the API behind it returns every deleted row: rows a person deleted, rows an app such as AAPS or Trio deleted, and rows Nocturne removed by itself, for example in a cleanup. It does not say which is which, or when it happened. No page can delete a single temp basal, so those rows come from apps, the API, or a delete of all data of one source. Whose deletes should the view show?",
-          "header": "Whose",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "People and apps (Recommended)",
-              "description": "Temp basals can be restored. Nocturne's cleanups stay hidden. The API must also send who deleted a row and when. Some app deletes are stored like Nocturne's own: old ones stay hidden, new ones need a mark."
-            },
-            {
-              "label": "People only",
-              "description": "A short list of a person's own mistakes. It needs a look into the audit log for each row. Temp basals that an app deleted never show, so they still have no restore, which the issue asks for."
-            },
-            {
-              "label": "Everything, with a label",
-              "description": "Nothing is hidden, and each row says who removed it. The list can be long and can offer duplicates that Nocturne removed on purpose."
-            }
-          ]
-        },
-        {
-          "question": "#3692, how far back the deleted list goes: deleted boluses, carbs, notes and temp basals are kept until the person erases them, so a carb entry deleted in March can still be restored in December. Long-acting injections are different: they are erased for good 30 days after the delete, unless a setting gives another time. The API gives the newest deletes first, in pages, with no filter by date. Which deleted entries should the Deleted view offer?",
-          "header": "How far back",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "All, newest delete first (Recommended)",
-              "description": "Nothing that can be restored is hidden, and today's mistake is at the top even if the meal is months old. The view says that injections are erased after a time."
-            },
-            {
-              "label": "Last 30 days",
-              "description": "One simple rule for every type, and a short list. Older deletes are still stored but can be restored only through the API."
-            },
-            {
-              "label": "Dates of the report",
-              "description": "Follows the date range already chosen on the page. A person must know the day of the meal, not of the delete. The API needs a new date filter."
-            }
-          ]
-        },
-        {
-          "question": "#3692, restoring a meal made of several entries: a meal of 4 U and 45 g is stored as two entries that share one id. Undo in the entry dialog restores all that one Delete took. On the treatments report a person can also delete only the 45 g. In a Deleted view the two entries would be two rows. If a person restores only the 45 g of a recent meal, the 4 U stay out of insulin on board, and a calculator or a loop can suggest insulin for that meal again. How should the view restore a meal?",
-          "header": "Meals",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Together, with a choice (Recommended)",
-              "description": "Entries of one meal deleted within a short time show as one row, \"4 U and 45 g\", and come back together. The row can be opened to restore only one of them."
-            },
-            {
-              "label": "Each row alone",
-              "description": "Simplest to build and exact. A person must see that two rows belong together and restore both, or the insulin or the carbs on board are wrong."
-            },
-            {
-              "label": "Always the whole meal",
-              "description": "One tap brings back everything that is deleted from that meal, also a part that was deleted on purpose at another time. That part then counts again."
-            }
-          ]
-        },
-        {
-          "question": "#3692, restoring something that was entered again: a person deletes 4 U, then enters the same 4 U by hand. Or an app corrects a dose by deleting it and sending a new one. The API refuses a restore only if a live entry has the same id. Here the ids differ, so both entries stand: 8 U count in insulin on board, or 90 g instead of 45 g, and apps that read Nocturne get both. Nothing on screen warns of it. What should the Deleted view do when a similar entry is there?",
-          "header": "Counts twice",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Show it and ask (Recommended)",
-              "description": "If a live entry of the same type is within some minutes, the view shows both and asks first: \"This will count as 8 U.\" Needs one more read of the entries near that time."
-            },
-            {
-              "label": "Always ask",
-              "description": "Every restore says that the 4 U will count again. No search for a similar entry, so the person must remember that it was entered again."
-            },
-            {
-              "label": "Refuse it",
-              "description": "No dose can count twice by a restore. Two real doses close together also look alike, so a true one could then come back only through the API."
-            },
-            {
-              "label": "Restore at once",
-              "description": "As the API does now. Fastest, but a dose or carbs can count twice, and the person does not see it."
-            }
-          ]
-        },
-        {
-          "question": "#3692, the question before a delete: on the treatments report, Delete first asks \"Are you sure you want to delete this record? This action cannot be undone.\" In the entry dialog, Delete asks nothing, deletes at once and offers Undo for 10 seconds. If the report gets the same Undo, its text is wrong and a person meets two different ways to delete the same 45 g. What should the report do?",
-          "header": "Confirm",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Ask, with true text (Recommended)",
-              "description": "Both the question and the Undo. The text no longer says that a delete is final. One more tap than in the entry dialog, but a table row is easy to hit by mistake."
-            },
-            {
-              "label": "Ask only for many",
-              "description": "One row is deleted at once with Undo, as in the entry dialog. Two or more selected rows still ask first."
-            },
-            {
-              "label": "Never ask",
-              "description": "The same as the entry dialog everywhere, and the fastest. A slip on 200 selected rows is saved only by an Undo that is gone after 10 seconds."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 6747,
-      "title": "A long-acting injection saved with a meal is not shown when the meal is opened",
-      "why_first": "A person who does not see the injection can think it was not stored and enter it, or inject it, again.",
-      "today": "The live store holds boluses, carbs, BG checks, notes and device events, but no long-acting injections (src/Web/packages/app/src/lib/stores/realtime-store.svelte.ts:201-222), so findCorrelatedEntries (1421) cannot find one, and getEntryByTreatmentId (lib/api/entries.remote.ts) does not look for one. Example: 4 U, 45 g and 18 U of long-acting insulin are saved together; opening the 4 U on the dashboard shows only 4 U and 45 g. The dialog itself can show, save and delete an injection, and its delete message names it since #7084 (entry-deletion.svelte.ts, phrase). The store starts with the last 24 hours (window-list.svelte.ts:241), so for an older meal opened from the chart in Day in Review not even the carbs are linked.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#6747, meals older than a day: a person saves 4 U, 45 g and 18 U of long-acting insulin together. The dashboard looks for the linked entries only in a list in the browser that starts with the last 24 hours, and that list has no injections. The chart in Day in Review and the Readings report uses the same list. So a tap on last week's 4 U opens the bolus alone: the injection is missing, and the 45 g too. The person can add them again, and Delete takes only the 4 U. How should the dialog find what belongs together?",
-          "header": "Older meals",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Ask the server (Recommended)",
-              "description": "Every linked entry shows at any age, in all charts. The dialog waits a moment, and must say so if the read fails. It needs a new read in the API for all entries of one meal."
-            },
-            {
-              "label": "Add to the browser list",
-              "description": "Smallest, and what the issue names. The injection shows for meals of about the last day. Older meals still open without injection and carbs."
-            },
-            {
-              "label": "List first, then server",
-              "description": "Recent meals open at once, and older ones ask the server. Best to use, but there are two ways to find entries, and both need tests."
-            }
-          ]
-        },
-        {
-          "question": "#6747, opening a long-acting injection by itself: the issue wants the meal to show when the injection is opened. On the dashboard nothing opens an injection today. The chart draws 18 U as a mark, but a tap on it does nothing, and the recent treatments card does not list it. Only the treatments report can open it. Where should a person be able to open one?",
-          "header": "Open it",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Chart and recent list (Recommended)",
-              "description": "The mark opens the dialog like a bolus mark, and the card lists \"18 U\" as its own row. A person can check at a glance that it was stored. It takes one of the five rows of the card."
-            },
-            {
-              "label": "Chart mark only",
-              "description": "The card stays as it is. A person must find the mark on the chart to check or correct the injection."
-            },
-            {
-              "label": "Only with its meal",
-              "description": "The injection shows inside the meal's dialog. An injection saved alone can still be opened only on the treatments report."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 7073,
-      "title": "The Time spans page cuts its days in the viewer's time zone, not the patient's",
-      "why_first": "A caregiver in another time zone sees other days here than in the reports for the same dates.",
-      "today": "The page is now titled Therapy timeline. Its range and bounds use the browser's zone (src/Web/packages/app/src/routes/(authenticated)/time-spans/+page.svelte:47-65), and so do the shared date picker (src/lib/components/ui/date-range-picker.svelte:79, :122) and the Meals page (routes/(authenticated)/meals/+page.svelte, localDayStart and localDayEnd). Reports use the patient's zone (src/lib/reports/report-day.ts). Example: patient in Berlin, viewer in New York. 24 December on the timeline runs from 06:00 on the 24th to 06:00 on the 25th in Berlin, while the report for 24 December runs from midnight to midnight in Berlin. With no time zone set for the patient, reports cut their days in UTC (src/lib/server/patient-timezone.ts, readReportTimeZone).",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#7073, Therapy timeline clock times: the page cuts days in the viewer's time zone, and the issue moves them to the patient's, as in reports. The clock times are a separate choice. Patient in Berlin, viewer in New York: 24 December then runs from midnight to midnight in Berlin. With New York times on the axis, that day starts at 18:00 on 23 December. The chart in Day in review does this today. Custom reports show the patient's times. Which clock should the timeline show?",
-          "header": "Clock times",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Patient's clock (Recommended)",
-              "description": "The day starts at 00:00, and lunch is at lunch time. Axis, change list and hover texts all use the patient's zone. The live dashboard still shows the viewer's times, so the same event has two times. More work."
-            },
-            {
-              "label": "Viewer's clock, with a note",
-              "description": "Times match the dashboard and the viewer's own watch. A selected day starts at an odd hour such as 18:00, and a note must explain it. Less work."
-            }
-          ]
-        },
-        {
-          "question": "#7073, a note about the time zone: the Therapy timeline does not say whose time zone it shows. Patient in Berlin, viewer in New York: a profile change at 20:00 in Berlin is 14:00 in New York, and a reader cannot tell which one they see. The Hourly stats report names its zone when one is set: \"Hours follow the time zone set in the profile settings (Europe/Berlin)\". When should the timeline name the zone?",
-          "header": "Zone note",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Only when clocks differ (Recommended)",
-              "description": "One line, such as \"Times are in the patient's time zone (Europe/Berlin)\", shows when the viewer's clock differs from the patient's. Most people never see it. It also shows to a patient who travels."
-            },
-            {
-              "label": "Always",
-              "description": "The line is always there, as in Hourly stats. Nobody has to guess, also on a screenshot. It adds a line that most people do not need."
-            },
-            {
-              "label": "Never",
-              "description": "The page stays as it is. A caregiver in another zone cannot see which clock the page uses."
-            }
-          ]
-        },
-        {
-          "question": "#7073, no time zone set: setup asks for the patient's time zone, but an older site can have none, in the settings or in the profile. Reports then cut their days in UTC. If the Therapy timeline does the same, a person in Berlin who looks at their own data sees days that start at 01:00, and with the patient's clock a lunch at 12:00 shows as 11:00. Today the timeline uses the clock of their browser, which is right for them. What should the timeline use when no zone is set?",
-          "header": "No zone set",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "The viewer's zone (Recommended)",
-              "description": "As today: right for a person who looks at their own data. A line says that no time zone is set and where to set it. Until then the days can differ from the reports by some hours."
-            },
-            {
-              "label": "UTC, as in reports",
-              "description": "Days match the reports in every case, and there is one rule. Until a zone is set, times are 1 or 2 hours off in Berlin and 4 or 5 in New York. A line must say that the times are in UTC."
-            }
-          ]
-        },
-        {
-          "question": "#7073, saved links to the Therapy timeline and Meals: the 7d button writes \"7 days\" and the two dates into the address. Open a link saved on 1 December again on 24 December. The timeline covers 25 November to 1 December, but its date button says 18 to 24 December. Meals shows 18 to 24 December. Reports keep the dates in the link. What should a link saved with a 7d button mean?",
-          "header": "Saved links",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Always the last 7 days (Recommended)",
-              "description": "A bookmark or a reload shows the current days on both pages. Dates picked in the calendar stay fixed. To show someone exact days, pick them in the calendar. Reports still keep their dates."
-            },
-            {
-              "label": "The dates when saved",
-              "description": "Same as in reports: two people who open one link see the same days. A Meals bookmark made today shows old meals tomorrow, which is new, because opening Meals writes the dates by itself."
-            }
-          ]
-        },
-        {
-          "question": "#7073, the Meals page: it shares the date picker with the Therapy timeline, so moving the picker to the patient's day touches Meals too. Today Meals uses the viewer's clock for everything. Patient in Berlin, viewer in New York: a breakfast of two foods at 08:00 in Berlin shows as 02:00 with the name \"Late Night\", and a meal at 01:00 on 24 December is listed under 23 December. What should happen to Meals?",
-          "header": "Meals page",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Move all of Meals (Recommended)",
-              "description": "Days, headings, clock times and meal names follow the patient: 08:00, Breakfast, on the right day. The window that sets a food's time must move too, or foods land hours off. A larger change, and Meals needs its own tests."
-            },
-            {
-              "label": "Move only the days",
-              "description": "The list holds the patient's day, but times and names stay the viewer's: 02:00, Late Night. The day headings can then name another date than the picker."
-            },
-            {
-              "label": "Leave Meals as is",
-              "description": "Meals keeps the viewer's days and clock, and the picker gets a setting for each page. This change stays small. The wrong meal names stay until a separate issue."
             }
           ]
         }
