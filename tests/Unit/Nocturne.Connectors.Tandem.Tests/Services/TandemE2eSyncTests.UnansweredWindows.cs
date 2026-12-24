@@ -737,7 +737,7 @@ public partial class TandemE2eSyncTests
 
         StartDates(later).Should().Equal("2026-05-20");
         later.Publisher.SensorGlucoses.Select(r => r.Timestamp).Should().Equal(Utc(2026, 5, 20, 16, 0, 0));
-        PositionOf(later).Should().Be(new TandemPosition(0, 1400, Utc(2026, 5, 20, 16, 0, 0)));
+        PositionOf(later).Should().Be(new TandemPosition(0, 1400, Utc(2026, 5, 20, 16, 0, 0), NotBefore: Utc(2026, 5, 20, 14, 0, 0)));
     }
 
     [Fact]

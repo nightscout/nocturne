@@ -730,7 +730,7 @@ public partial class TandemConnectorService
             : published && reached is not null && reached.IsAfter(position) && (openEnded || position?.Unanswered is null)
                 ? reached
                 : position;
-        next = next is null ? null : next with { Unanswered = failed, NotBefore = notBefore ?? next.NotBefore };
+        next = next is null ? null : next with { Unanswered = failed, NotBefore = notBefore ?? position?.NotBefore };
         if (next is null || next.Equals(position))
             return read;
 

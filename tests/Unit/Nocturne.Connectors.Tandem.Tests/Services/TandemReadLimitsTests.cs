@@ -88,8 +88,10 @@ public class TandemReadLimitsTests
         _source.Meets = (window, cancellationToken) => !bad.Contains(window) ? Task.FromResult(HttpStatusCode.OK)
             : hang ? HangAsync(cancellationToken) : Task.FromResult(HttpStatusCode.ServiceUnavailable);
 
+        var givenUp = false;
         for (var run = 0; run < 12; run++)
         {
+            _source.Asked.Clear();
             using var stopped = new CancellationTokenSource(ConnectorRunLimits.PerTenantSyncTimeout, _clock);
             var result = await RunAsync(stopped.Token);
             if (run == 0)
@@ -99,8 +101,13 @@ public class TandemReadLimitsTests
                     Readings.Should().Contain(new DateTime(2026, 5, 20), "a source that is not out is asked for every window");
             }
 
+            if (givenUp)
+                _source.Asked.Should().NotContain(window => bad.Contains(window), "the stored points stay before the window");
+            givenUp = result.Success;
             _clock.Advance(TimeSpan.FromHours(7));
         }
+
+        givenUp.Should().BeTrue();
 
         Readings.Should().Contain(new DateTime(2026, 5, 20));
         Position.Unanswered.Should().BeNull();
@@ -156,6 +163,9 @@ public class TandemReadLimitsTests
 
     private sealed class Source : HttpMessageHandler
     {
+        /// <summary>The first day of each window asked for.</summary>
+        public List<string> Asked { get; } = [];
+
         /// <summary>The oldest event the pump holds.</summary>
         public DateTime First { get; set; } = new(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
 
@@ -168,6 +178,7 @@ public class TandemReadLimitsTests
                 return Of(TandemPumpLogJson.Pumper(Assignment, "2026-05-20T10:00:00", $"{First:yyyy-MM-ddTHH:mm:ss}", "2026-05-20T10:00:00"));
 
             var window = url.Split("startDate=")[1][..10];
+            Asked.Add(window);
             var status = await Meets(window, cancellationToken);
             return status is HttpStatusCode.OK
                 ? Of(TandemPumpLogJson.PumpLogs(
