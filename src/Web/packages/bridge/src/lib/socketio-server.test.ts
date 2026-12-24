@@ -825,8 +825,8 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
   it("hears nothing of the relay of another tenant", async () => {
     admitting(FULL_GRANT);
     const { server, port } = await listening();
-    const waiting = await loopFollow(port, TOKEN);
     server.setRelayState('sam', true);
+    const waiting = await loopFollow(port, TOKEN);
     const relay = new MessageTranslator(server, 'rhys');
     relay.handleStorageCreate({ colName: 'treatments', doc: { _id: 't1', mills: 1000 } });
     await waiting.deltasArrived(1);

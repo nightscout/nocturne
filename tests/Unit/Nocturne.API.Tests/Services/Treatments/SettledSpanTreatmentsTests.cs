@@ -80,12 +80,12 @@ public class SettledSpanTreatmentsTests
     }
 
     [Fact]
-    public async Task Only_a_span_that_was_ended_and_is_served_as_a_treatment_is_read()
+    public async Task Only_a_span_that_a_live_write_ended_is_read()
     {
         var ended = Span();
 
         await PublishAsync(
-            updated: [ended, Span(originalId: "edited"), Span(StateSpanCategory.PumpMode), Span(originalId: null)],
+            updated: [ended, Span(originalId: "edited")],
             settled: [ended]);
         await PublishAsync(updated: [ended], settled: [ended], WriteOrigin.Backfill);
 

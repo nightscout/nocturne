@@ -566,14 +566,28 @@ describe("a page that is closed", () => {
     socket.connected = true;
 
     store.destroy();
+    expect(vi.getTimerCount()).toBe(0);
     const { reads } = served;
     await vi.advanceTimersByTimeAsync(20 * MINUTE);
 
     expect(socket.connected).toBe(false);
     expect(served.reads).toBe(reads);
     expect(store.entries).toEqual([]);
-    expect(vi.getTimerCount()).toBe(0);
     expect(page.removeEventListener.mock.calls).toEqual(page.addEventListener.mock.calls);
     expect(win.removeEventListener.mock.calls).toEqual(win.addEventListener.mock.calls);
+  });
+  it("leaves no notice, read or refresh pending when closed in view after a failed read", async () => {
+    const store = await openPage();
+    socket.receive("create", { colName: "devicestatus", doc: { _id: "d1", pump: {} } });
+    served.offline = true;
+    socket.drop();
+    socket.connect();
+    await settle();
+    socket.drop();
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+    store.destroy();
+
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

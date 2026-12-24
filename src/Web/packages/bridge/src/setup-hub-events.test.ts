@@ -187,6 +187,7 @@ describe('what the clients of a tenant hear of the events its hubs send', () => 
   it.each(['notificationCreated', 'notificationArchived', 'notificationUpdated'])(
     'sends %s to the web app of the member it names',
     async (event) => {
+      expect(await heardOf(() => hubs.built.data.send(event, { id: 'n1' }, 'another-member'))).toEqual({});
       expect(await heardOf(() => hubs.built.data.send(event, { id: 'n1' }, SUBJECT))).toEqual({ web: [[event, { id: 'n1' }]] });
     },
   );

@@ -574,10 +574,17 @@ public sealed class ServedRowChangesTests : IDisposable
         asNoOne.Setup(p => p.GetServedAroundAsync(It.IsAny<IReadOnlyCollection<StoredTreatmentRow>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ServedRows([], [], [old]));
         asNoOne.Setup(p => p.GetServedNowAsync(It.IsAny<ServedRows>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        var readers = new List<(bool Clamped, Guid Tenant)>();
         await using var provider = new ServiceCollection()
             .AddScoped<ITenantAccessor>(_ => new SettableTenantAccessor())
             .AddScoped(_ => ReadContext())
-            .AddScoped(_ => asNoOne.Object)
+            .AddScoped(scope =>
+            {
+                readers.Add((
+                    scope.GetRequiredService<ICategoryReadContext>().IsHistoryClamped,
+                    scope.GetRequiredService<ITenantAccessor>().TenantId));
+                return asNoOne.Object;
+            })
             .BuildServiceProvider();
         await using var writer = provider.CreateAsyncScope();
         writer.ServiceProvider.GetRequiredService<ITenantAccessor>().SetTenant(SettableTenantAccessor.Resolved().Context!);
@@ -597,6 +604,7 @@ public sealed class ServedRowChangesTests : IDisposable
             It.Is<IReadOnlyList<Treatment>>(updated => updated.Count == 0),
             It.Is<IReadOnlyList<Treatment>>(removed => removed.Single() == old && old.IsValid == false),
             It.IsAny<CancellationToken>()), Times.Once);
+        readers.Should().NotBeEmpty().And.OnlyContain(r => !r.Clamped && r.Tenant == SettableTenantAccessor.DefaultTenantId);
     }
 
     private static ICategoryReadContext ReadContext()
