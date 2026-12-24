@@ -890,6 +890,95 @@
       ]
     },
     {
+      "n": 6728,
+      "title": "Glooko boluses that are already stored twice stay in the totals",
+      "why_first": "Insulin and carb totals of past days stay too high until somebody decides how the extra rows go.",
+      "today": "The id of a pump bolus from Glooko is made from its time, its amount and its carbs (GlookoV4TreatmentMapper.cs, V2BolusId and V3BolusId). When Glooko changes the amount, the bolus gets a new id and is stored as a new row. Example: 5 U with 45 g is stored, and Glooko later says 4.2 U was delivered. The day then shows 9.2 U and 90 g instead of 4.2 U and 45 g. For temp basals the connector already removes rows that Glooko no longer reports, after a complete read (TempBasalRepository.SoftDeleteAbsentBySourceAndDateRangeAsync). For boluses and carbs nothing does this.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6728, Glooko boluses stored twice: Glooko changes a bolus from 5 U to 4.2 U. Both rows stay, so the day shows 9.2 U. A full read of the day shows which row is old: its id was made from 5 U at that second, and Glooko now sends 4.2 U there and no 5 U. Two real boluses at one second are both in a full read, so both stay. Nothing is removed after a partial read, or when the 4.2 U row is not stored or was deleted. A removed row is only marked as deleted. How must the clean-up run?",
+          "header": "Clean-up",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "By itself, during sync (Recommended)",
+              "description": "The connector already removes old temp basals this way. Past totals fall without a question. A person can restore a row only through the API, and the clean-up must then leave that row alone, or the next daily read removes it again."
+            },
+            {
+              "label": "Only in a manual sync",
+              "description": "Old rows go only when a person starts a sync for a date range. Nothing changes unasked, but most people will not know that they must do it, so their totals stay too high."
+            },
+            {
+              "label": "After a person confirms",
+              "description": "A list shows each pair, and the person confirms it. This is the most careful way. It needs a new list and dialog, and the totals stay too high until somebody looks at it."
+            }
+          ]
+        },
+        {
+          "question": "#6728, Glooko boluses stored twice: the daily long read of the Glooko connector goes back 6 months. A pair of 5 U and 4.2 U from 8 months ago is not in that read, so a clean-up during sync does not reach it. The newer Glooko sync that only asks for changes has no such read at all, and it cannot prove a pair, because it does not send unchanged boluses. Our own data shows which days hold two Glooko boluses at one time. What must happen with days that the daily read does not reach?",
+          "header": "Older days",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Read only suspect days (Recommended)",
+              "description": "One time, the connector reads again only the 14-day periods with two Glooko boluses at one time. Most old days become right with few requests. It needs a small job that finds these periods and remembers what is done."
+            },
+            {
+              "label": "Clean in a manual sync",
+              "description": "The rule runs only when a person syncs a date range. No extra requests and little new code. Older days stay too high until somebody does this, and most people will not know that they must."
+            },
+            {
+              "label": "Read all history once",
+              "description": "After the update the connector reads all stored Glooko days one time. It finds every pair. It costs about 26 reads of 14 days for each year, and Glooko can slow down or refuse."
+            },
+            {
+              "label": "Leave older days",
+              "description": "Only the daily read cleans. A manual sync stores new data but removes nothing. The simplest rule, but old reports stay too high for good."
+            }
+          ]
+        },
+        {
+          "question": "#6728, Glooko boluses stored twice: a person may have changed one of the two rows, for example chose another insulin for the old 5 U row or linked foods to its 45 g. On a normal sync, a value that a person changed on a connector's bolus stays, and the other values follow the source. The clean-up would remove the row with that change. If the person changed the amount or the time, the row can now stand for another real dose. What must happen with such a pair?",
+          "header": "Edited row",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Merge, keep the change (Recommended)",
+              "description": "One bolus stays, with the 4.2 U from Glooko and the person's insulin or foods, as after a normal sync. These must be copied to the row that stays. If the amount or the time was changed, both rows stay, so no real dose is lost."
+            },
+            {
+              "label": "Leave both rows",
+              "description": "Nothing that a person touched is removed. The simplest rule. The dose counts twice until the person deletes one row."
+            },
+            {
+              "label": "Remove the old row",
+              "description": "The row that Glooko no longer has always goes. The chosen insulin or the foods are then only on the deleted row. A real dose that a person entered by changing the old row is lost from the totals."
+            }
+          ]
+        },
+        {
+          "question": "#6728, Glooko boluses stored twice: a clean-up changes figures that a person has already seen. A day that showed 9.2 U shows 4.2 U the next morning, and the averages of that month fall too. Earlier repair jobs in Nocturne changed stored rows without telling anybody. The same answer can be used for the clean-ups of #6592 (totals fall) and #1660 (totals rise). Must Nocturne tell the owner of the site?",
+          "header": "Tell owner",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "One notice after clean-up (Recommended)",
+              "description": "The owner gets one in-app notice with the number of removed doses and the range of days. It explains why reports changed. It needs a new notice text and a count."
+            },
+            {
+              "label": "Release notes only",
+              "description": "The text for the new version says that Glooko totals can fall. Little work. It cannot say if this site is affected, and a person who compares an old printout can think that data was lost."
+            },
+            {
+              "label": "No notice",
+              "description": "The figures change, and only the audit log shows which rows went. No extra work. A person who sees lower totals has no reason to look there."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "n": 7118,
       "title": "Dedup: two sources whose doses or basal rates differ by exactly 0.05 match at some sizes and not at others",
       "why_first": "The fix alone reaches new records only; what happens to doses that already count twice needs an answer.",
@@ -1193,6 +1282,34 @@
       ]
     },
     {
+      "n": 6592,
+      "title": "A treatment moved by more than a day in Nightscout can be stored a second time",
+      "why_first": "Without an answer the fix for new pairs can be built, but old doses stay in every total.",
+      "today": "An upload with a key such as pump-history-42 is sent to Nightscout under a hash of that key. A pull finds the row of a hash only within one day of the documents it reads (DecomposerBase.PulledWindowMargin). Example: 2 U from three days ago is moved in Nightscout to one hour ago. The pull does not find the row and stores 2 U again, so there are 2 U at both times. The pull repairs this only while the old row is in its window of 12 or 24 hours (#6650).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6592, a dose stored twice after a move in Nightscout: 2 U is moved from three days ago to one hour ago, and Nocturne keeps 2 U at both times. For some pairs our own data proves it: the second row is stored under the hash of the first row's key. For the others Nightscout gave the dose an id of its own, as 15.0.7 and later always do, and only Nightscout can say that both are one. A proven pair becomes one dose at the new time, as the pull does already for recent rows. What must happen with pairs that are already stored?",
+          "header": "Old pairs",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Check store, then Nightscout (Recommended)",
+              "description": "A background job joins the pairs our data proves. For other rows of one size that could be a pair, it asks Nightscout in small steps. Finds the most pairs. Costs requests on a long history, and needs a connected Nightscout."
+            },
+            {
+              "label": "Only what we can prove",
+              "description": "The job uses our own data and sends no request. Quick and simple. It finds almost no pairs from Nightscout 15.0.7 or later, so these stay double, as in the example of the issue."
+            },
+            {
+              "label": "Leave stored pairs",
+              "description": "Only new moves are handled. No job. The old 2 U stays in the history and in the totals until a person finds it and deletes it."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "n": 7264,
       "title": "The total daily dose is missing when the sensor has few readings, and a share's total can lack scheduled basal",
       "why_first": "A share link can show a total daily dose that is 10 U too low and not say so.",
@@ -1277,6 +1394,34 @@
             {
               "label": "No split without access",
               "description": "The owner sees 2 U and 2 U on all pages. A reader with no access to therapy settings sees only the total, with no basal and bolus amounts, for a period with such a dose. Every page needs a text for the missing split."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 5131,
+      "title": "AAPS pump.extended: type the scheduled basal, active profile and last pump contact, and fill temp_basals.scheduled_rate",
+      "why_first": "Decides which scheduled rate net insulin, and the insulin on board that Nocturne calculates itself, are measured against for AAPS users.",
+      "today": "AAPS sends the scheduled basal rate of the pump with every status (BaseBasalRate), but temp basals from AAPS are stored with no scheduled rate. Nocturne shows the insulin on board that AAPS reports, and calculates it only for times without such a report. That calculation uses the stored scheduled rate of a temp basal first, and the profile in Nocturne when there is none (ScheduledBasal.cs). Example: a temp basal of 2.0 U/h for 30 minutes, 0.8 U/h in the profile that Nocturne has, 1.0 U/h in the pump. Nocturne counts 0.6 U above the schedule today, and 0.5 U with the rate of the pump.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#5131, scheduled rate of AAPS temp basals: AAPS sends the scheduled rate of the pump every 5 minutes, but its temp basals are stored without one. Reports, and insulin on board when AAPS reports none, then use the profile in Nocturne. A temp basal of 2.0 U/h for 30 minutes counts 0.6 U above a profile of 0.8 U/h. If the pump really runs 1.0 U/h, only 0.5 U is above it. The issue allows the rate of the nearest pump status or the rate of the active profile. Which rate must be stored with the temp basal?",
+          "header": "Which rate",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Pump rate, else empty (Recommended)",
+              "description": "The rate of the pump status near the start is stored. With no such status it stays empty and the profile is used, as today. Right also where Nocturne has an old profile. One rate then counts to the end, also if the schedule changes in between."
+            },
+            {
+              "label": "Pump rate, else profile",
+              "description": "As the first, but with no pump status the profile's rate is stored too. Every row is filled and all pages agree. A later correction of the profile does not reach these rows."
+            },
+            {
+              "label": "Always the profile rate",
+              "description": "The rate that Nocturne's profile gives at the start is stored. Figures change little today. Where the profile differs from the pump, net insulin and the calculated insulin on board stay wrong."
             }
           ]
         }
@@ -1528,9 +1673,96 @@
           ]
         }
       ]
+    },
+    {
+      "n": 1660,
+      "title": "Dedup: split stored groups that hide a second real dose of the same source",
+      "why_first": "Decides which stored groups the job may split, and so if old totals become right or too high.",
+      "today": "Since September 2026, two doses of one size from one source, seconds apart, stay two (DuplicateMatching.RefusesTightJoin). Groups that were stored before that still hide one of them. Example: 2 U and 2 U, 20 seconds apart, read as 2 U instead of 4 U. The full deduplication run in Data maintenance only joins groups and never splits one. The opposite error is possible too: some connectors stored one dose under two ids, and a split of that group shows 4 U where 2 U was given.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#1660, stored groups that hide a second real dose: two boluses of 2 U, 20 seconds apart, stored before September 2026, still read as 2 U instead of 4 U. A job can split them. The issue starts with apps, imports and records with no source, after a count. Connectors wait, because some stored one dose under two ids, and a split then shows 4 U where 2 U was given. You can count on your own server only, and people run their own servers too. Who decides which connectors are split?",
+          "header": "Who decides",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "You, from your count (Recommended)",
+              "description": "You look at the groups on your server and name the connectors. A later release splits those on every server. A connector that you do not use stays joined, so its old totals stay too low."
+            },
+            {
+              "label": "Each site for itself",
+              "description": "Data maintenance shows the count of the site for each connector and splits when the person confirms. No choice for others, but it needs a new screen, and history stays too low until somebody presses the button."
+            },
+            {
+              "label": "All connectors at once",
+              "description": "The first release splits every connector except Tidepool carbs. Fastest. Where a connector stored one dose under two ids with different times, the insulin totals of those days become too high."
+            }
+          ]
+        },
+        {
+          "question": "#1660, stored groups that hide a second real dose: a group can hold two records of one source with one size. If they are 20 seconds apart, they are most likely two doses. If they are at the same second, they can be one dose stored under two ids, for example after a change of the Glooko sync mode (#3355), or two real doses. The data does not say which. What must the job do with two records at the same second?",
+          "header": "Same second",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Keep them joined (Recommended)",
+              "description": "Only records with different times are split. No dose is shown twice by mistake. Two real doses at one second still read as one, so those few totals stay too low."
+            },
+            {
+              "label": "Split them too",
+              "description": "Follows the rule for new doses, and the earlier repair of Tidepool groups did this. No real dose stays hidden, but one dose with two ids then counts twice."
+            },
+            {
+              "label": "Split, except Glooko",
+              "description": "Glooko is the connector with known double ids, so its pairs at one second stay joined. All other sources are split. A connector with the same fault that nobody has found yet shows doses twice."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7045,
+      "title": "Wrapped and flag facts keep figures made from the old profile basal after a profile save",
+      "why_first": "Small, but the issue is only waiting for a yes or no on two short delays.",
+      "today": "A save of a profile clears the kept period statistics (LegacyReadCacheInvalidation.cs, since #7046). Two other kept results that read the basal schedule are not cleared. A Wrapped story is kept for 1 hour (WrappedLimits.StoryLifetime). The figures behind the flags of the People overview are kept for up to 15 minutes in the memory of each server process (FlagFactEvaluator.PeriodKeep). Example: a person uploads the missing profile at 10:00. Statistics are right at once, and Wrapped can show the old basal until 11:00.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7045, kept figures after a profile save: a person uploads a missing basal profile at 10:00. Reports are right at once. Wrapped can show the old basal until 11:00, and the insulin flags in the People overview until 10:15. Wrapped is in the cache that a save can clear. The flags are in the memory of each server process, which a save cannot clear now. An edit in Nocturne counts only from the moment of the edit, so past days change only with an upload, a switch or a timezone. What must a save clear?",
+          "header": "Clear what",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Wrapped only (Recommended)",
+              "description": "A few lines, as for the statistics. Wrapped is right on the next open. The flags stay up to 15 minutes old, and a comment in the code gives the reason."
+            },
+            {
+              "label": "Wrapped and flags",
+              "description": "Both are right at once. The flags need a new way to tell every server process, or a move to the shared cache, which can make the People overview slower."
+            },
+            {
+              "label": "Accept both delays",
+              "description": "No behaviour changes, and a comment gives the reason. A person who opens Wrapped just after an upload can see old basal figures for up to an hour."
+            }
+          ]
+        }
+      ]
     }
   ],
   "left_out": [
+    {
+      "n": 4774,
+      "why": "Waits for a real CareLink answer with a manual temp basal."
+    },
+    {
+      "n": 4824,
+      "why": "Waits for a real MyLife answer with a suspension, not for a decision."
+    },
+    {
+      "n": 4835,
+      "why": "Waits for a real CareLink answer, as decided in the issue."
+    },
     {
       "n": 4901,
       "why": "The design is agreed in the issue. It waits for a Prelude release that reads empty basal and target values, not for an answer."
@@ -1538,6 +1770,38 @@
     {
       "n": 4933,
       "why": "The design is agreed in the issue: which insulin a dose uses, each fallback, the stored rows and the two pull requests. No open choice left; can be built."
+    },
+    {
+      "n": 5018,
+      "why": "No open choice left; can be built."
+    },
+    {
+      "n": 5087,
+      "why": "No open choice left; can be built."
+    },
+    {
+      "n": 5115,
+      "why": "The rule is recorded in the issue and in open pull request #5230."
+    },
+    {
+      "n": 6649,
+      "why": "Closed as done; alerts already stop counting an open exercise after 24 hours."
+    },
+    {
+      "n": 6668,
+      "why": "No open choice left; can be built."
+    },
+    {
+      "n": 6676,
+      "why": "No open choice left. PR #7298 fixes it and is ready to merge."
+    },
+    {
+      "n": 6716,
+      "why": "No open choice left; can be built. #6728 comes after it."
+    },
+    {
+      "n": 6747,
+      "why": "No open choice left; can be built."
     },
     {
       "n": 6805,
@@ -1548,20 +1812,48 @@
       "why": "No open choice left; can be built. The issue already says to count records and not pieces, to count a temp basal that two devices report once, and to use the matching of the daily profile (ExtendedBolusStarts). Only the number of insulin events and the temp basal counts change, no units. PR #7165 already counts the pieces of one extended bolus once, so it is best built after that merge."
     },
     {
+      "n": 7037,
+      "why": "Belongs to the alerts area."
+    },
+    {
+      "n": 7058,
+      "why": "Belongs to the meals, profiles and therapy settings area: it is about the carb absorption rate and timezone of a profile."
+    },
+    {
       "n": 7072,
       "why": "No open choice left; can be built. The issue names the fix, and #6949, which had to come first, is merged."
+    },
+    {
+      "n": 7114,
+      "why": "No open choice left; can be built."
     },
     {
       "n": 7180,
       "why": "No open choice left; can be built. The issue already says what must happen: wait for the longest insulin action time in play and never less than 8 hours, and let each dose count for its own action time when that is longer."
     },
     {
+      "n": 7215,
+      "why": "No open choice left; case 1 is done and case 2 can be built."
+    },
+    {
       "n": 7220,
       "why": "The open PR #7282 answers it: \"IOB at the event\" is read just before the event, for the figure and for the group. It also states that a bolus given ahead of the meal still counts."
     },
     {
+      "n": 7265,
+      "why": "Belongs to the meals, profiles and therapy settings area: it is about which profiles a person can delete."
+    },
+    {
       "n": 7278,
       "why": "No open choice left; can be built. The issue gives the rule for each case: the same result as when the statuses arrive in order, or a remark in the code that says why not. PR #7298 changes the same code, so build after it is merged and check each case again."
+    },
+    {
+      "n": 7326,
+      "why": "No open choice left; can be built."
+    },
+    {
+      "n": 7334,
+      "why": "No open choice left; can be built."
     },
     {
       "n": 7336,
