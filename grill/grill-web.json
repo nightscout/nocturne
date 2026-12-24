@@ -122,6 +122,87 @@
    ]
   },
   {
+   "n": 7264,
+   "title": "The total daily dose is missing when the sensor has few readings, and a share's total can lack scheduled basal",
+   "why_first": "A caregiver can read a total on a share link that is several units too low or too high, and nothing says so.",
+   "today": "The dashboard's daily total comes from /statistics/periods, which skips all insulin and carb figures when the period has fewer than 10 glucose readings (StatisticsService.Reports.cs). For a share link the server never reads the basal schedule (InsulinDeliveryReader.ScheduleOver), so the time a pump reported nothing adds no units. Example: temp basals cover 18 of 24 hours and the other 6 hours ran at 0.9 U/h. The owner sees 42.0 U and the share sees 36.6 U, without a note. That the figures will no longer need glucose readings is settled by the issue.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7264 (share total with basal missing): a share link never reads the basal schedule, because therapy settings are not shared. Example: 16.0 U of boluses, temp basals of 20.6 U for 18 of 24 hours, and 6 silent hours at 0.9 U/h. You see 42.0 U with 62% basal. The share sees 36.6 U with 56% basal, and nothing says that 5.4 U are missing. What should the share show, on the dashboard and in the reports?",
+     "header": "Share total",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Total with a note (Recommended)",
+       "description": "36.6 U stays, with the line \"Basal not known: 6 h\", the words of the chart on a share. The percentages are left out, because they would be wrong. No setting is shared. Each page that shows percentages needs work."
+      },
+      {
+       "label": "Note, and keep percentages",
+       "description": "36.6 U and 56% stay, with the same line. Less work, but you and the share still see different percentages for the same day."
+      },
+      {
+       "label": "The full total",
+       "description": "The share shows 42.0 U and 62% like you. A viewer can take the recorded basal off and learn your schedule: 5.4 U in 6 hours is 0.9 U/h. Shares never get that setting now."
+      },
+      {
+       "label": "No total",
+       "description": "The share shows bolus and carbs, and no total or basal. Nobody reads a wrong number, but shares of most pump users lose a figure they have now."
+      }
+     ]
+    },
+    {
+     "question": "#7264 (no basal known at all): a pump that runs its schedule all day sends no temp basal. Example: 18.5 U of boluses and 23.5 U of scheduled basal. You see 42.0 U. A share sees 18.5 U as the total daily dose, and \"Basal 0.0 U\". A share of a person who injects and does not log the basal dose looks the same. If shares do not get the full total, what should the tile show when no basal is known for the whole period?",
+     "header": "No basal",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Boluses, but no total (Recommended)",
+       "description": "The tile shows 18.5 U as bolus, and \"Basal not known\" instead of 0.0 U. Nobody takes 18.5 U for the whole day. One more case to build and test."
+      },
+      {
+       "label": "Same total with note",
+       "description": "One rule for every case and less code. \"Total 18.5 U, Basal 0.0 U\" stays on screen, and only a small line below corrects it."
+      }
+     ]
+    },
+    {
+     "question": "#7264 (pump paused, on a share): a share also does not read when the pump was suspended. Example: a temp basal of 1.5 U/h was recorded, and the pump was suspended for 2 hours of it. Your total leaves out those 3.0 U and says 42.0 U. The share says 45.0 U, so here its total is too high. The issue does not mention this. What should happen?",
+     "header": "Pump pauses",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Take the pause out (Recommended)",
+       "description": "The share shows 42.0 U. The server reads the pause for the sum only. A viewer who adds up the basal on the chart, which still shows 1.5 U/h, can find that there was a pause of about 2 hours."
+      },
+      {
+       "label": "Only widen the note",
+       "description": "No extra read. Each share total would need a general line that it can be too high or too low, because the server does not look whether there was a pause."
+      },
+      {
+       "label": "A separate issue",
+       "description": "This fix stays small. Until then a share can show more basal than was given, and nothing says so."
+      }
+     ]
+    },
+    {
+     "question": "#7264 (days without a sensor in the calendar): the calendar has the same fault as the tile. Example: the sensor is off on Tuesday and you give 42.0 U. The server sends Tuesday's insulin, but the page draws an empty dashed circle with no details, because it draws a day only when it has glucose readings. A month with no readings has no insulin average. Should this fix cover the calendar too?",
+     "header": "Calendar",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Yes, in this fix (Recommended)",
+       "description": "A day without readings but with insulin or carbs can be opened and shows them. A month without readings shows its averages. More work on the server and the page in the same pull request."
+      },
+      {
+       "label": "Tile only",
+       "description": "A smaller change. The calendar still looks as if nothing was recorded on that day, and needs its own issue."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 3692,
    "title": "The web app does not offer restore for a deleted carb intake",
    "why_first": "A wrong delete in the treatment log can be taken back only through the API, although the server keeps the record.",
@@ -226,6 +307,138 @@
    ]
   },
   {
+   "n": 6858,
+   "title": "Some insulin averages leave out time with no basal schedule and do not say so",
+   "why_first": "This one answer is all that keeps the issue open: a total without any basal can still look complete.",
+   "today": "Since 24 December every figure that the issue lists prints the hours without a basal schedule, for example \"Basal schedule missing for 36.5 h\" under the month's average. One case is left. The hours count only when there is a sign of a pump: a temp basal, an automatic bolus or a suspension (BasalRecords.HoldsAPumpRecord). A pump status upload does not count, although the glucose chart accepts it (InsulinDeliveryReader.ShowsAPumpAsync). Example: a pump sends only its status and boluses of 18.5 U, and no schedule is stored: the chart draws a hatched basal row, and the daily total says 18.5 U, Basal 0.0 U, without a note.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#6858 (total when no basal is known): a pump sends only its status and 18.5 U of boluses, and no basal schedule is stored. The chart hatches the basal row as not known. The daily total says 18.5 U, Basal 0.0 U, with no note. The note \"Basal schedule missing for 24 h\" needs a sign of a pump, and a status does not count there: it is device data, and the built-in Viewer role reads insulin totals but not device data. What should the total say?",
+     "header": "No basal",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Basal not known, for everyone (Recommended)",
+       "description": "The tile shows 18.5 U as bolus, and \"Basal not known\" instead of 0.0 U, with or without a pump. It says nothing about devices, so all readers get the same. People who inject and do not log their basal see it too."
+      },
+      {
+       "label": "Hours, only with device access",
+       "description": "The rule the chart uses, and the advice in the issue. No device fact gets out, but a Viewer still reads 18.5 U as the whole dose. The server must keep two answers for one total."
+      },
+      {
+       "label": "Hours, for every reader",
+       "description": "A Viewer also sees that 18.5 U is not the whole dose. But the note tells them that there is a pump, which their role does not show. The least code of the three changes."
+      },
+      {
+       "label": "No note, as now",
+       "description": "No work, and the issue closes with that reason. The chart and the total go on saying different things for such a pump."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7263,
+   "title": "The calendar, the chart and the reports show 0 or nothing for data that is not shared",
+   "why_first": "A viewer with part of the access can read \"0 U\" or an empty chart as \"no insulin was given\".",
+   "today": "The dashboard tiles already say \"Not available with your access\", because the server marks what it left out. The calendar, the chart and the reports do not. Example: a guest link with only glucose opens the calendar, and the details of a day say \"Carbs 0g, Bolus 0.0U, Basal 0.0U\" (CalendarDayCell.svelte) although 42 U were given. For the chart the server empties the insulin and carb rows and sends no mark (AnalyticsReadScopeGuards.cs). The calendar and the notes in the treatment log can copy the dashboard's words, so they need no decision.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7263 (where the chart says it): a new share link shares only glucose. Its chart then has no basal, insulin on board or carb rows, but the buttons Basal, IOB, COB, Bolus and Carbs are still in the legend and do nothing. The built-in Viewer role gets the same chart. No text says why. A viewer can think that no insulin was given. Where should the chart say that these are not shared?",
+     "header": "Chart text",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "One line, no dead buttons (Recommended)",
+       "description": "The legend leaves out every button that has no data to show, and one line says \"Not available with your access: Insulin, Carbs\". The glucose curve keeps all the height. Each such viewer sees this line all the time."
+      },
+      {
+       "label": "Text in each empty row",
+       "description": "The basal row and the insulin and carb row come back, each with its own text. Very clear, but they take 30% of the chart height, which hurts on a phone."
+      },
+      {
+       "label": "Only drop the buttons",
+       "description": "The cleanest screen. A viewer is not misled by dead buttons, but still does not learn that insulin exists and is not shared."
+      }
+     ]
+    },
+    {
+     "question": "#7263 (what the chart names): the chart joins 8 kinds of data, and a viewer may lack any of them. Example: a share with glucose and treatments has no pump events, profile, heart rate, steps or sleep on its chart. Overrides are hidden from every share, even one that shows treatments. Which missing kinds should the chart name?",
+     "header": "Which kinds",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Insulin and carbs only (Recommended)",
+       "description": "Names only what a viewer could read as \"none was given\". The text stays short. A viewer does not learn that pump events or overrides can be missing."
+      },
+      {
+       "label": "Also overrides and device events",
+       "description": "A viewer also learns that a missing override or site change means nothing. Every share then shows a line for ever, since no share gets overrides."
+      },
+      {
+       "label": "Every missing kind",
+       "description": "Complete, but a glucose share would list up to seven names, most of which the viewer does not look for."
+      }
+     ]
+    },
+    {
+     "question": "#7263 (reports without their data): the menu offers a share every report that needs only the reports permission. Example: a share has glucose and reports, but not treatments. It opens \"Insulin delivery\" and reads \"Avg TDD 0.0 units/day\" although you gave 42 U a day. A signed-in Viewer has the same permissions and gets the real figures. What should a share get for a report whose data it lacks?",
+     "header": "Reports",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Hide it and explain (Recommended)",
+       "description": "The menu leaves out a report that is only about insulin, and its address says \"Not available with your access\". In a report with other data, only the insulin figures say it. Signed-in members see no change."
+      },
+      {
+       "label": "Keep it and explain",
+       "description": "The report stays in the menu and its page says that it is not available. The viewer learns that you have it, but opens a page with nothing on it."
+      },
+      {
+       "label": "Show the real totals",
+       "description": "A share with reports gets the insulin totals, like a Viewer. This gives existing links more than they show now, without asking the owner of the link."
+      }
+     ]
+    },
+    {
+     "question": "#7263 (Windows widget): the issue wants the statistics cards to say when glucose is not shared. The server marks missing glucose only for share links, and the widget always signs in as a person. If that person has no glucose access, the server refuses the request, and the card says \"Unable to connect to Nocturne server\". The loop and device age cards say the same to a person with the built-in Viewer role, which has no device access. What should be done?",
+     "header": "Widget",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Say it is the access (Recommended)",
+       "description": "All cards tell a refused request from a lost connection, and say \"Not available with your access\". A small change in the widget only, and it needs a widget release."
+      },
+      {
+       "label": "Drop it from the issue",
+       "description": "No work. A Viewer who adds the loop card keeps a wrong message about the connection, and can look for a network fault that is not there."
+      }
+     ]
+    },
+    {
+     "question": "#7263 (clock faces): a face serves a part only while the person who made it still has that access. Example: a face shows glucose, IOB and a chart with boluses, and its maker loses access to treatments. The glucose number stays and the IOB place becomes empty, never a wrong 0. But the whole chart goes empty, its glucose curve too, although the maker may still show glucose. What should the face do?",
+     "header": "Clock faces",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keep the glucose curve (Recommended)",
+       "description": "The chart draws what the maker may still show, so only the boluses go. Text places stay empty, as now. A small change on the server. A person at the wall clock does not see why a value is gone."
+      },
+      {
+       "label": "Curve, and a short text",
+       "description": "As the first, and the empty places say \"Not shared\". Clear, but the text is long for a small place, and anyone who has the link reads it."
+      },
+      {
+       "label": "Leave all as it is",
+       "description": "No work. The face loses its chart when one part of it is no longer allowed, and nothing says why."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 7303,
    "title": "Recent readings: a meter reading is a row without a value",
    "why_first": "A fingerstick appears as an empty row with only a time, and takes one of the five places in the list.",
@@ -248,6 +461,144 @@
       {
        "label": "Show it only when live",
        "description": "The row gets its value and the word Fingerstick, with a small change in the web app. But it still disappears after a reload, so two open screens can show different lists."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 2437,
+   "title": "CONGA and MAGE deviate from their published definitions",
+   "why_first": "MAGE, the average size of the big glucose swings, can show 0 for a swing of 120 mg/dL. The MAGE part of #7170 waits for this rule.",
+   "today": "CalculateMAGE in StatisticsService.cs walks through all readings of the range without their times, ends a swing at every change of direction, and averages each move larger than one standard deviation (SD, the usual spread of the readings). Readings of 100, 130, 125, 160, 155, 190, 185, 220, 160, 100 mg/dL rise and fall by 120, but today's MAGE is 0: each small dip cuts the rise into moves of at most 35, under the SD of 39, and the last fall is never checked. The Executive Summary, the comparison report, goals, people flags and the report builder can show this figure. CONGA, the other figure in this issue, is already fixed by #7173. Goals on CONGA kept their limits then, so goals on MAGE keep theirs too.",
+   "blocks": [
+    7170
+   ],
+   "questions": [
+    {
+     "question": "#2437 MAGE, small dips inside a swing: MAGE is the average size of the big glucose swings. Today every change of direction ends a swing. A rise from 100 to 220 mg/dL with three dips of 5 on the way counts as four small rises, all too small to count, so MAGE shows 0. When does a dip end a swing?",
+     "header": "Small dips",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Dips over 1 SD (Recommended)",
+       "description": "A dip smaller than one standard deviation (SD, the usual spread of the readings) stays part of the swing. The example gives 120. The same limit already decides whether a swing counts, so there is no new number to defend."
+      },
+      {
+       "label": "Dips over 18 mg/dL",
+       "description": "A fixed limit of 1 mmol/L (18 mg/dL) for everyone. Easy to explain, but real wobbles of 20 mg/dL still cut a swing of a person with large swings, and the limit is our own choice."
+      },
+      {
+       "label": "Smooth the readings first",
+       "description": "Average neighboring readings, then look for turns. Removes sensor noise, but also makes real peaks lower, so MAGE comes out smaller. We must also choose how much to smooth."
+      }
+     ]
+    },
+    {
+     "question": "#2437 MAGE, one day or the whole range: MAGE is the average size of the big glucose swings. The code comment says 24 hours, but it runs over the whole range at once. Take 14 made-up days, half with meal swings of about 125 mg/dL, half calm. With dips joined, one pass gives about 120, and the mean of the days gives about 67. A swing counts when it is larger than one standard deviation (SD, the usual spread). How do we calculate MAGE?",
+     "header": "Day or range",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Each day alone (Recommended)",
+       "description": "MAGE per local day with that day's SD, then the mean of the days: about 67. A day gives the same figure in every report. A swing that crosses midnight is cut in two and can be lost."
+      },
+      {
+       "label": "Days, swings cross midnight",
+       "description": "As the first option, but a swing over midnight counts for the day it started. No late swing is lost, but a day then needs readings of the next day, and its figure can change later. More code and tests."
+      },
+      {
+       "label": "Days, SD of the range",
+       "description": "As the first option, but the limit is the SD of the whole range (35 in the example, 6 on a calm day). Small moves on calm days never count, but a day's figure changes with the period you open."
+      },
+      {
+       "label": "One pass over the range",
+       "description": "About 120. It says how big the big swings are, and calm days hardly count. Midnight does not matter. It is not the 24-hour figure of the paper, so the docs must say so."
+      }
+     ]
+    },
+    {
+     "question": "#2437 MAGE, which days count: if MAGE (the average size of the big glucose swings) is the mean of the days, some days are hard to judge. At noon, today has 12 hours of readings and no dinner swing yet. A day that is flat, or only rises, has no swing to measure. Say one full day has a MAGE of 120 and the next full day has no swing. Which days go into the mean?",
+     "header": "Which days",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Full days with a swing (Recommended)",
+       "description": "A day needs 70% of its readings (about 17 hours), the app's limit for enough data, and a swing. The example stays 120. If no day counts, there is no MAGE. A goal over only 1 day will often have no figure."
+      },
+      {
+       "label": "Full days, flat as 0",
+       "description": "The same 70%, but a day with no swing adds 0. The example gives 60. Flat days bring the figure down, but so does a day that rose all day."
+      },
+      {
+       "label": "Any day with a swing",
+       "description": "No minimum of readings. There is almost always a figure, but a day with 4 hours of readings weighs as much as a full day."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7170,
+   "title": "Variability figures serve a made-up value when there is too little data",
+   "why_first": "With too little data, several figures show the best possible number, so missing data can look like an improvement.",
+   "today": "CalculateGlycemicVariability in StatisticsService.cs gives no figures below two readings, but above that some figures fill in a number of their own. CONGA (the spread of 2-hour changes) is 0 without two pairs of readings two hours apart, GVI (how far the glucose line travels) is 1.00 when no neighboring readings are within 15 minutes, and time in fluctuation is 0% when none are within 6 minutes. If CONGA is 40 mg/dL in one period and the next has one hour of readings, the comparison shows a fall to 0 and calls it better. The screens can already show an empty figure, and the comparison already says neither better nor worse when one side is empty. When MAGE has no value is decided in #2437; how that looks is decided here.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7170 Variability figures with too little data: with one hour of readings, CONGA (the spread of 2-hour changes) shows 0. With readings 20 minutes apart, GVI (how far the glucose line travels) shows 1.00. Both are the best values there are. The comparison report then colors a fall of CONGA from 40 to 0 as better. What should a person see for a figure that cannot be calculated?",
+     "header": "What to show",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "No value, existing words (Recommended)",
+       "description": "Glucose Distribution says No estimate and the Executive Summary shows a dash, as they already can. The comparison says neither better nor worse. PGS, made from GVI, goes empty too. Other apps must accept an empty field."
+      },
+      {
+       "label": "No value, with the reason",
+       "description": "As the first option, plus a short reason such as Needs readings two hours apart. Clearer, but one more text to translate and one more field for each figure."
+      },
+      {
+       "label": "Keep number, add warning",
+       "description": "The number stays and a warning sits beside it. Other apps see no change, but the comparison still colors 0 as better unless it also checks the warning."
+      }
+     ]
+    },
+    {
+     "question": "#7170 Time in fluctuation: the share of readings that moved more than 15 mg/dL from a reading at most 6 minutes earlier. A sensor that sends every 15 minutes never has such a pair, so it always shows 0%. The share is taken of all readings: one day at 5 minutes with 20 fast changes and 13 days at 15 minutes gives 20 of 1,536, so 1.3%. Of the readings that have a close neighbor it is about 7%. How do we count?",
+     "header": "Fluctuation",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Only close readings (Recommended)",
+       "description": "The example shows about 7%. A 15-minute sensor alone counts as too little data and never gets this figure. For a 5-minute sensor with few gaps almost nothing changes. One day can speak for 14."
+      },
+      {
+       "label": "Judge the speed",
+       "description": "A change over 45 mg/dL in 15 minutes counts as fast too. Every sensor gets a figure, but short jumps between readings stay hidden, so a slow sensor reads lower than a 5-minute one."
+      },
+      {
+       "label": "All readings, as now",
+       "description": "Only a period with no close readings at all counts as too little data. The example stays 1.3%, and one pair of close readings is enough to show about 0% again."
+      }
+     ]
+    },
+    {
+     "question": "#7170 Mean total daily change on a short period: it adds up all ups and downs and divides by the days, but never by less than one. Six hours with 180 mg/dL of ups and downs show 180 as a daily figure. A full day from 00:00 to 23:55 is also just under 24 hours, so a strict 24-hour limit would empty every one-day report. From when do we have enough data for it?",
+     "header": "Part day",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "From 22 hours (Recommended)",
+       "description": "Below 22 hours from first to last reading it counts as too little data. Full days still show, also with a 15-minute sensor and on the 23-hour day in spring. Today has no figure until late evening."
+      },
+      {
+       "label": "From 17 hours",
+       "description": "The 70% limit used elsewhere. The figure shows earlier in the evening, but the total of a part day is still called a day, so it can miss up to 30% of the day."
+      },
+      {
+       "label": "Scale up to a day",
+       "description": "Six hours with 180 show 720. There is always a figure, but the hours after breakfast then count as if the whole day were like that."
       }
      ]
     }
@@ -319,6 +670,524 @@
       {
        "label": "Whole for every app",
        "description": "The AAPS kind also counts whole on the day it starts, so all apps agree. Cost: a special rule for these temp basals, and one that still runs would count insulin that is not given yet."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7169,
+   "title": "Enforce the web app's script-src Content-Security-Policy",
+   "why_first": "A script that someone slips into a page still runs today. A rule that is wrong would leave a page blank or stuck, so the order of steps matters.",
+   "today": "With each page the web app sends a content security policy: a list that tells the browser which scripts may run and which addresses the page may contact. Today it is a trial run (content-security-policy.ts): the browser reports what it would refuse, and refuses nothing. For example, a slipped-in button script runs, and the server only gets a report. A server keeps these reports only if its owner has set up a telemetry collector (OTEL_EXPORTER_OTLP_ENDPOINT); a default install throws them away. PR #7186 stopped the app's own pages from breaking the rules, but it was merged on December 24, after v0.4.1 of December 12, so no release has it yet.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7169, when to switch on. A content security policy is a list the browser gets with each page: which scripts may run, which addresses may be contacted. Today it only reports, and only a server with a telemetry collector keeps the reports. In v0.4.1 the app's own scripts still cause reports; #7186 fixed that after the release. Its author opened 118 pages with no report, but only a few pages with an id in the address, such as one clock. When should the browser start to refuse?",
+     "header": "When",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "After one clean release (Recommended)",
+       "description": "The next release only reports, now with the clean-up. You read the reports of your own server for two weeks, fix what is ours, and the release after that refuses. Injected scripts keep running until then."
+      },
+      {
+       "label": "In the next release",
+       "description": "Protection comes one release sooner. Only our own tests stand between a missed page and people, so a page we did not open can break for everyone at once."
+      },
+      {
+       "label": "After a month of reports",
+       "description": "Rarely used pages get more time to show up. Protection comes later, and you have to keep reading the reports of your server."
+      }
+     ]
+    },
+    {
+     "question": "#7169, reading the reports. A report keeps only what was refused (often just the word \"inline\") and which rule refused it. It leaves out the page and the script's own address, because an address can hold a share token or guest code. So a report caused by a visitor's browser extension can look the same as one from a broken clock page. What should a report also keep, so that you can tell if the reports are clean?",
+     "header": "Reports",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Page area and source (Recommended)",
+       "description": "Adds the area, such as \"clock\" or \"reports\", and, if the browser tells it, whether the script was ours, an extension's or another site's. No ids or tokens are kept. Small change, best made before the waiting time starts."
+      },
+      {
+       "label": "Source only",
+       "description": "You can ignore extensions, but for a report of our own you must search for the page yourself."
+      },
+      {
+       "label": "Nothing more",
+       "description": "No work. You see that something was refused, not where, so \"the reports are clean\" is hard to show."
+      }
+     ]
+    },
+    {
+     "question": "#7169, the way back. The rules are fixed when the app is built, so a site owner cannot change them. Suppose the refusing version breaks the dashboard on one site, for example because a proxy in front of it rewrites the scripts in each page. The owner can then only go back to the old version or wait for a new release. How should it reach the sites, and how can one go back?",
+     "header": "Way back",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "On, with a switch (Recommended)",
+       "description": "Every site refuses by default. One server setting puts a site back to reports only, after a restart. Costs one more setting in the install files and docs."
+      },
+      {
+       "label": "Off, with a switch",
+       "description": "The setting exists but starts at reports only. You turn it on for your own site first and change the default later. Most self-hosted sites stay unprotected until then."
+      },
+      {
+       "label": "On, no switch",
+       "description": "Nothing to explain or maintain. A site that breaks stays broken until it goes back a version or you publish a fix."
+      }
+     ]
+    },
+    {
+     "question": "#7169, year-in-review links. Published \"wrapped\" pages have their own host, with no sign-in. The app removes the policy there, because in trial mode all it does is send reports, and by design these pages send the app no report of any kind. A policy that refuses can also work without reports. The automatic policy test does not open one of these pages today. What should they get?",
+     "header": "Wrapped",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Refuse, send no reports (Recommended)",
+       "description": "These pages are protected and still send no reports. If something breaks there, no report tells you, so the automatic test must also open one of these pages."
+      },
+      {
+       "label": "Refuse and send reports",
+       "description": "You also see problems. The pages then send something to the app when a script is refused, which today's design rules out."
+      },
+      {
+       "label": "No policy, as today",
+       "description": "Nothing can break. A script injected into a public page would still run in the reader's browser."
+      }
+     ]
+    },
+    {
+     "question": "#7169, translation editor. The rules allow a page to contact only its own site. But the page where volunteers translate reads the text files straight from raw.githubusercontent.com. Example: open German, and the browser loads en.po and de.po from there. Once the browser refuses, that page shows an error and no texts. #7186 does not mention it; it did not check most pages with a changing part in the address, such as the language. How should the page get the files?",
+     "header": "Translations",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Allow that one address (Recommended)",
+       "description": "One more address in the rules, and the editor works as now. Every page of the app may then also read public files from GitHub, but still contact no other site."
+      },
+      {
+       "label": "Load through our server",
+       "description": "The rules stay at \"own site only\". Needs a new server call that fetches and passes on the files, and a change of the page."
+      },
+      {
+       "label": "Only refuse scripts for now",
+       "description": "The rule on addresses stays in trial mode and only the script rules refuse. An injected script is stopped, but the address rule needs its own later step."
+      }
+     ]
+    },
+    {
+     "question": "#7169, browsers. The automatic policy test opens sign-in, five member pages and a share, only in Chromium, the base of Chrome and Edge. #7186 says that Firefox and Safari were not checked. Browsers on an iPhone or iPad nearly all work like Safari, so a difference there would show first on phones. A clock is not in the test yet; it will be added, because the issue asks for that check. Which browsers must be checked before the browser refuses?",
+     "header": "Browsers",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Test all three automatically (Recommended)",
+       "description": "The policy test also runs in Firefox and in WebKit, the engine of Safari, each time the browser tests run. Costs extra downloads and a longer test run."
+      },
+      {
+       "label": "One check by hand",
+       "description": "Someone opens sign-in, dashboard, clock and share once in Firefox and on an iPhone. Cheap, but a later change can break them unseen."
+      },
+      {
+       "label": "Chromium is enough",
+       "description": "No extra work. You learn about a Safari or Firefox problem from reports or from people."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 6818,
+   "title": "The Prelude links give a 404 to people outside the project",
+   "why_first": "People who want the Android app reach a \"not found\" page. The first Pebble store release waits for this, because the address inside a published watch app changes only with a new release of it.",
+   "today": "Three places send people to github.com/nightscout/prelude, which the issue says gives \"not found\" to a person who is not signed in to GitHub. The connect page (/connect/prelude) has \"Download Prelude\" to its releases (quick-connect-apps.svelte.ts), the page that asks to approve an app shows the address (KnownOAuthClients.cs), and the Pebble watch app names it (src/Pebble/package.json). Example: a person without the app opens the connect page, waits 2 seconds, taps \"Download Prelude\" and gets \"not found\". Nothing is stored per person, so a change reaches people when their server is updated, except for the watch app.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#6818, where the links go. Prelude is the Android app for Nocturne. Three places link to its code on GitHub, which gives \"not found\" to outsiders: the connect page (\"Download Prelude\"), the page that asks to approve the app, and the Pebble watch app. The release steps in #6768 say that the watch link must open for everyone before the first Pebble store release. An address inside a published watch app changes only with a new watch release. Where should the links go?",
+     "header": "Link target",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Our own Prelude page (Recommended)",
+       "description": "A new page on getnocturne.dev says what Prelude is and how to get it. All three links go there. You can change the page later without a new watch or server release. Costs one page to write."
+      },
+      {
+       "label": "Make the repository public",
+       "description": "No link changes. People can read the code and download any release that is there. You must first check its history for secrets, and the Pebble store release waits until it is public."
+      },
+      {
+       "label": "Remove the links",
+       "description": "Nobody meets a 404. The connect page and approve page show no link, and the watch app names no companion. People must find Prelude another way."
+      }
+     ]
+    },
+    {
+     "question": "#6818, how to get Prelude. If you choose our own page for the links, that page must say how to get the app. Today the connect page says \"Prelude not installed?\" with a download link that gives \"not found\" to outsiders, and nothing in this repository names another way to get it. What should the page say?",
+     "header": "Get the app",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Not for everyone yet (Recommended)",
+       "description": "The page says what Prelude is, and that it cannot be downloaded by everyone yet. Nothing to host or answer. You change it on the day the app opens up."
+      },
+      {
+       "label": "Testers can ask",
+       "description": "The page says that the app is in testing and where to ask for a place, such as Discord. You get requests and need someone to answer them."
+      },
+      {
+       "label": "Download from a public place",
+       "description": "The page links to an app file or a store page that you name. You must have that place ready first, and keep it up to date."
+      }
+     ]
+    },
+    {
+     "question": "#6818, the list of connections. When a person adds a connection, Prelude is one of the choices, next to xDrip+ and AndroidAPS, as \"CGM follower app for Android\". A new user can pick it, get a QR code, and only then find that the app cannot be downloaded. Until everyone can get Prelude, what should the list do?",
+     "header": "App list",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Show it with a note (Recommended)",
+       "description": "Prelude stays in the list with a short note that not everyone can get it yet. People who have it still get their QR code, and others know before they start. One new text to translate."
+      },
+      {
+       "label": "Hide it for now",
+       "description": "New users never meet it. People who have the app must type the address of their site into it by hand, and you must remember to bring it back."
+      },
+      {
+       "label": "Leave it as it is",
+       "description": "No work. People still pick an app that they may not be able to install, and learn it only after the QR code."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 5189,
+   "title": "Change lower and upper threshold &toggle off comments",
+   "why_first": "People who follow a tighter range cannot pick the figure they use, and nobody can turn off the met, not met and target comments.",
+   "today": "Reports count time in range at 70 to 180 mg/dL, or 63 to 140 for the pregnancy target groups (StatisticsModels.cs, ClinicalTargets), and most range bars also mark a fixed tight range of 70 to 140. No setting picks a range, but the reports overview also gives time in the range of the person's own profile. Example: 1% below 63, 3% from 63 to 69, 52% from 70 to 140 and 20% from 141 to 180 gives 72% in range, 52% in tight range and 55% from 63 to 140 (called normoglycemia), and the last figure is shown only if the own range is 63 to 140. The executive summary prints targets, a Target met or Target not met mark for A1c and variability, and a card named What your data is telling us (ClinicalInsights.svelte), with no setting to hide any of them. Nightscout 15.0.9 has two free number fields for the range on its report page, not named choices, and Trio lets the user pick 70 or 63 as the low limit.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#5189 choice of range: a person at 72% in range (70 to 180 mg/dL) also has 52% in tight range (70 to 140) and 55% in normoglycemia (63 to 140). Today most range bars mark the tight range, normoglycemia is not offered outside the pregnancy target groups, and the reports overview adds a line for the person's own profile range. What must the choice do?",
+     "header": "Range choice",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Add a second figure (Recommended)",
+       "description": "Time in range stays first. The person picks tight range or normoglycemia, and that figure stands beside it with its limits. The server must count 63 to 140 too. In pregnancy groups that is already the main range, so only tight range is offered."
+      },
+      {
+       "label": "Replace the main figure",
+       "description": "The large figure becomes 52% or 55% and drops from 72%. Every place must name its range, and the 70% target no longer fits it."
+      },
+      {
+       "label": "Type any limits",
+       "description": "Two number fields, as on the Nightscout report page. Most freedom, but the figures of two people no longer compare, and people already have an own range in the profile."
+      },
+      {
+       "label": "Use the profile range",
+       "description": "No new figure. Help text points to the own range line on the overview. Cheapest, but a profile sent by another app cannot be edited here."
+      }
+     ]
+    },
+    {
+     "question": "#5189 who holds the choice: Nocturne has display settings that follow each user, such as mg/dL or mmol/L, and settings of the person with the data, such as the target group. A parent and a nurse can both open one child's reports. Where do the range choice and the hidden comments belong?",
+     "header": "Whose choice",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Each viewer's display settings (Recommended)",
+       "description": "The parent hides comments and the nurse still sees them. No new table: it joins the saved display settings. A public share page can follow the owner's choice."
+      },
+      {
+       "label": "The person with the data",
+       "description": "One choice for everybody who opens the reports. Good if a family wants no comments for anyone, but a nurse then loses them too."
+      },
+      {
+       "label": "Range shared, comments per viewer",
+       "description": "All readers talk about the same range, and each hides comments alone. Two places to set and explain."
+      }
+     ]
+    },
+    {
+     "question": "#5189 places for a second figure, if one is added: today the bar marks the tight range on the executive summary, reports overview, day in review, dashboard tile and a few other pages. The glucose distribution page also gives it as a number. The AGP report leaves it out, because you asked for its standard layout. Where must the chosen figure stand as a number?",
+     "header": "Where shown",
+     "multiSelect": true,
+     "options": [
+      {
+       "label": "Executive summary and overview (Recommended)",
+       "description": "The two pages people read first and print. One more figure in each."
+      },
+      {
+       "label": "Dashboard time in range tile",
+       "description": "Seen each day, but the tile is small: it already holds the share in range, below, above and the count of readings."
+      },
+      {
+       "label": "Glucose distribution",
+       "description": "The page already lists the tight range. It would list normoglycemia in its place when chosen."
+      },
+      {
+       "label": "Day in review",
+       "description": "A daily figure beside the bar. A single day swings a lot, so it can jump from 30% to 80%."
+      }
+     ]
+    },
+    {
+     "question": "#5189 the overlap at the low end, if normoglycemia is offered: it starts at 63 mg/dL, but low starts at 70. With 3% of time from 63 to 69, that 3% is in the low band and also in the 55% normoglycemia figure. The bar draws the tight range as a part inside the in range band. How is normoglycemia drawn?",
+     "header": "Low overlap",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Number only, bar unchanged (Recommended)",
+       "description": "The bar keeps 70 to 140 inside in range. The 55% stands beside it with the words 63 to 140. Low time stays 4% on every page."
+      },
+      {
+       "label": "Two marker lines",
+       "description": "Lines cross the bar at the edges of 63 to 140, as the own range has now on the overview. Exact, but the overview could then have four lines on one bar."
+      },
+      {
+       "label": "Low starts at 63",
+       "description": "In range, low and tight all use 63, as in Trio when its lower limit is set to 63. Time low falls from 4% to 1% and in range rises to 75%, so they no longer match other reports."
+      }
+     ]
+    },
+    {
+     "question": "#5189 which comments the switch hides: the executive summary has a card named What your data is telling us, and marks that say Target met or Target not met. Reports also print lines such as Consensus target: at least 70%, and the AGP report adds: Each 5% increase gives a clinical benefit. Goals a person set and zone names on charts would stay. What must the switch hide?",
+     "header": "Hide what",
+     "multiSelect": true,
+     "options": [
+      {
+       "label": "Card and met marks (Recommended)",
+       "description": "The card and the green and amber words beside A1c and variability go away. These are the parts that say too much or too low, as the reporter asks. The figures stay on the page."
+      },
+      {
+       "label": "The standard target numbers",
+       "description": "Lines such as Consensus target: at least 70% go away on all reports. The AGP report then differs from its standard printed form."
+      },
+      {
+       "label": "The explaining sentences",
+       "description": "The AGP benefit line and the What to look for text on the site change report go away."
+      }
+     ]
+    },
+    {
+     "question": "#5189 start state of the comments: today everybody sees them. The product rules say Nocturne shows the data and leaves the conclusions to the user. The summary card only compares figures with targets, for example Time in range below target. What does a person see who has never touched the switch?",
+     "header": "Default",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Comments shown (Recommended)",
+       "description": "Nothing changes for current users. A person who does not want them finds the switch in the settings."
+      },
+      {
+       "label": "Comments hidden",
+       "description": "New and current users see figures only and can turn comments on. Some will ask where the card went."
+      },
+      {
+       "label": "Remove the card for all",
+       "description": "The switch then hides only the other comments. The card repeats figures from the same page, but people who like it cannot bring it back."
+      }
+     ]
+    },
+    {
+     "question": "#5189 order of work: the issue holds two wishes. The switch for comments needs a display setting and changes a few pages. The range choice also needs the pages that show it, a new count on the server if 63 to 140 is offered, and tests at the limits. How must this be delivered?",
+     "header": "Delivery",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Two changes, switch first (Recommended)",
+       "description": "The switch reaches people sooner. The issue closes when the range choice is in too."
+      },
+      {
+       "label": "One change",
+       "description": "Both arrive together under one settings heading. A longer review, and the switch waits for the range work."
+      },
+      {
+       "label": "Split the issue",
+       "description": "This issue keeps the range choice and a new one holds the switch. Each closes alone, with one more issue to track."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 1459,
+   "title": "Report figures that contradict each other (site change 'improvement', avg per bolus, time breakdown, …)",
+   "why_first": "The same glucose gives 5.8% in one report and 5.29% in another, and nothing on screen says why.",
+   "today": "The app estimates the lab HbA1c from average glucose with two formulas: GMI, and the older ADAG formula, shown as eHbA1c or eA1c. At an average of 105 mg/dL GMI gives 5.8% and ADAG 5.29%; near 154 both give about 7.0%, and at 200 they give 8.1% and 8.60%. AGP, Glucose Distribution, Day in Review, the comparison and the People review show GMI. The reports overview (reports/+page.svelte), Executive Summary, Insulin Dosing Profile and the Estimated HbA1c report show ADAG. Every other item of this issue is done.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#1459 Two HbA1c estimates: for an average of 105 mg/dL, AGP, Glucose Distribution, Day in Review and the comparison show 5.8% (GMI). The reports overview, Executive Summary and Insulin Dosing Profile show 5.29% (the older ADAG formula, named eHbA1c). Near 154 mg/dL both give about 7.0%. Which one is the main figure of a report?",
+     "header": "Headline",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "GMI in every report (Recommended)",
+       "description": "The three other reports change to GMI. eHbA1c stays in its own report beside lab results. The AGP standard needs GMI. In those three, 5.29% becomes 5.8% with no change in glucose, and films and docs need an update."
+      },
+      {
+       "label": "Both, side by side",
+       "description": "Each report shows GMI and eHbA1c with their names. Nothing people know goes away, but every report has two answers to one question, and the AGP page moves away from its standard."
+      },
+      {
+       "label": "Keep both, explain",
+       "description": "No figure changes. A line beside each one says which formula it uses. Little work, but two reports of the same days still disagree."
+      }
+     ]
+    },
+    {
+     "question": "#1459 GMI for people who chose mmol/mol: today GMI, the HbA1c estimate on AGP and other pages, shows in percent for everyone. At an average of 154 mg/dL the Executive Summary shows eHbA1c as 52.9 mmol/mol, and AGP shows GMI as 7.0%. If the main figure becomes GMI, these people lose mmol/mol in the summary. The app already has the conversion: 7.0% is 53 mmol/mol. What do they see?",
+     "header": "mmol/mol",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "mmol/mol everywhere (Recommended)",
+       "description": "GMI follows the setting on every report and the People page, also on AGP. It is then in the same unit as their lab results. The API must send the value. Goals and flags on GMI stay in percent."
+      },
+      {
+       "label": "mmol/mol, but AGP percent",
+       "description": "As the first option, but the AGP page keeps percent as printed in its standard. One person then sees 53 and 7.0% for the same days."
+      },
+      {
+       "label": "Percent for everyone",
+       "description": "No API work, and GMI looks the same for everyone. People who chose mmol/mol get a percentage in the summary and must convert it to compare with the lab."
+      }
+     ]
+    },
+    {
+     "question": "#1459 Explain the two estimates: the Estimated HbA1c report keeps the older formula and gives recent days of the last 90 more weight. At a steady 105 mg/dL it says 5.29%, and GMI says 5.8%. Its page names its formula but not GMI. The Executive Summary has a text What is eHbA1c?, the other reports only a label. If those reports change to GMI, where do we say what GMI is and why the two differ?",
+     "header": "Explain",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Where people look (Recommended)",
+       "description": "The label is GMI, as in most reports. The Executive Summary text explains GMI, and one line on the Estimated HbA1c report says GMI uses another formula. The docs name the estimate too. Two texts to translate."
+      },
+      {
+       "label": "Beside every GMI",
+       "description": "As the first option, plus a short line under each GMI: HbA1c estimated from average glucose. Nobody can miss it, but every report gets more text, also on a phone."
+      },
+      {
+       "label": "Docs only",
+       "description": "The Executive Summary text changes to GMI, and only the docs say why the two differ. Someone who sees two numbers in the app finds no reason there."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 3275,
+   "title": "LICENSE file is missing",
+   "why_first": "The repository has no LICENSE file, and its texts give different answers on how the code may be used.",
+   "today": "There is no LICENSE file at the root. In April, #12 was closed with \"AGPL + commercial dual-licensing\", and the README of v0.4.1 said the same. PR #7110, merged on December 23, removed that text from the README, terms, FAQ and website; it says that it \"changes no licence\" and gives no reason. The FAQ now says \"You can self-host Nocturne non-commercially at no cost\", while the terms still say \"use it as you see fit\". The package files still name AGPL: \"version 3 only\" for the web app, the server packages and the alert engine, \"version 3 or later\" for the Pebble app and the client SDKs, which have their own sdk/LICENSE.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#3275, which license. AGPL is an open source license: it allows commercial use, and asks people who pass on or host a changed version to share its code. #12 chose AGPL plus paid licenses for companies. On December 23, PR #7110 removed that from the README and the site, \"changes no licence\", and gives no reason. The FAQ now says you can self-host \"non-commercially at no cost\". The package files still say AGPL. No LICENSE file exists. What should it say?",
+     "header": "License",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Not decided yet (Recommended)",
+       "description": "No file for now, and the issue waits. The comment there that promises an AGPL file is corrected. Outsiders still find no clear answer. Listed first only because it is easy to change later, and the texts disagree today."
+      },
+      {
+       "label": "AGPL plus paid licenses",
+       "description": "As #12 decided. The file holds the AGPL text and matches the package files. The README says again that companies can ask you for other terms."
+      },
+      {
+       "label": "AGPL only",
+       "description": "The same file, and it matches the package files. No text offers paid licenses, so this changes the decision in #12."
+      },
+      {
+       "label": "Non-commercial use only",
+       "description": "Matches the FAQ line, but not the package files or the SDKs, which must change. Other people wrote parts of the code, and one part is adapted from an AGPL project, so get legal advice first."
+      }
+     ]
+    },
+    {
+     "question": "#3275, \"only\" or \"or later\". If you choose AGPL: \"version 3 only\" means that today's text counts. \"Or later\" lets people also choose a future version, written by the Free Software Foundation. Today the package files of the web app, server and alert engine say \"only\". The Pebble app and the client SDKs (code packages for other developers) say \"or later\". The AI skills just say \"AGPL-3.0\". What should hold?",
+     "header": "Version",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keep the split (Recommended)",
+       "description": "The root file is for version 3 only, and the README names the two exceptions. No package file changes; only the skills get the exact name."
+      },
+      {
+       "label": "Or later everywhere",
+       "description": "One rule for all. You accept future versions that nobody has written yet, and the package files that say \"only\" change."
+      },
+      {
+       "label": "Only everywhere",
+       "description": "One rule for all, and no future version counts. The Pebble app and new SDK versions change. SDKs that are already published keep saying \"or later\"."
+      }
+     ]
+    },
+    {
+     "question": "#3275, the picture library. If you choose AGPL: the web app and the website contain water-ui, the watercolor pictures, copied into src/Web/vendor from its own repository. Its README says \"No licence is granted. All rights reserved.\" A root file that says AGPL for the whole project would then say something else than this folder. What should happen with water-ui?",
+     "header": "water-ui",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Give it the AGPL (Recommended)",
+       "description": "The license is changed in the water-ui repository, and it is copied in again. The whole app then gives one answer. The owner of water-ui must do this."
+      },
+      {
+       "label": "Give it MIT",
+       "description": "The same step, but with a short license that lets other projects use the pictures without sharing their code."
+      },
+      {
+       "label": "Name it as an exception",
+       "description": "The README says that this folder is not covered. Quick, and you keep all rights to the pictures. A person who wants to copy the whole app must then ask about this part."
+      }
+     ]
+    },
+    {
+     "question": "#3275, what people read. If you choose AGPL: PR #7110 removed the license from the README, terms, FAQ, website footer and support page. The new FAQ line \"You can self-host Nocturne non-commercially at no cost\" does not say that AGPL also allows commercial use. The website still says \"open source\" in many places. Where should the license be named again?",
+     "header": "Where named",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "README and FAQ (Recommended)",
+       "description": "The README gets a short License section with a link to the file, and the FAQ line is changed to match it. Terms, footer and support page stay as they are now. Few texts to keep in step."
+      },
+      {
+       "label": "Everywhere it was",
+       "description": "README, terms, FAQ, footer and support page name it again. Easy to find, but the terms get a new date and more texts must stay in step."
+      },
+      {
+       "label": "Only the LICENSE file",
+       "description": "GitHub shows the license by itself. The FAQ line stays, and still speaks only of non-commercial use."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 3457,
+   "title": "Web app sends no script-src Content-Security-Policy",
+   "why_first": "The code is done and the issue is closed. One small question to you was left open in PR #7186.",
+   "today": "The rules on which scripts a page may run are in content-security-policy.ts, with a comment that says what to do in place of an inline script. An inline script is code written straight into the page, such as an image with onerror. CLAUDE.md has a list, \"Read the comment before you change\", with 28 lines that point to such comments, but none points to this one. A test (inline-handler-guard.test.ts) already fails when a component adds an inline script or handler.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#3457, a line in CLAUDE.md. That file has a list of 28 lines that tell a coding session where each rule of the code is explained. The rule \"no inline scripts\" (no code written straight into a page, such as an image with onerror) is explained in content-security-policy.ts, but the list does not name it. A test already fails when a component breaks the rule. Should CLAUDE.md get one line that points to it?",
+     "header": "CLAUDE.md",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Yes, one line (Recommended)",
+       "description": "The line says: inline scripts and handlers, or contact with another site, see content-security-policy.ts. A session knows the rule before it writes the code. The list grows to 29 lines."
+      },
+      {
+       "label": "No",
+       "description": "CLAUDE.md stays as it is. A session that adds an inline script learns the rule from the failed test."
       }
      ]
     }
@@ -536,6 +1405,161 @@
       {
        "label": "Finished bars only",
        "description": "December 2025 to November 2026: 12 complete bars, all fair to compare. But the current week or month is missing, and that is often what a person wants to see."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 1404,
+   "title": "Glucose heatmap and colour-focus colours are categorised on the frontend",
+   "why_first": "For a pregnancy target group, the year overview gives one day two meanings: a green to yellow cell, but a high mark and a high colored number.",
+   "today": "The average glucose cells and the legend use nine fixed colors at 40, 54, 72, 100, 140, 180, 220, 260 and 350 mg/dL (GLUCOSE_HEATMAP_STOPS in packages/charts/src/colors.ts). The number in the day popup and the hatch marks use the limits of the target group, which the server sends (DataOverviewService.cs). Example: with a pregnancy group the range is 63 to 140, so a day with an average of 150 has a number in the high color, but its cell is 75% lime and 25% yellow. For the standard range of 70 to 180 the two nearly agree. A user can already move and pick colors by hand, and the open PR #3080 adds a start and an end value, but both keep the fixed list as the default.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#1404 year overview colors: the cells use fixed colors, for example lime at 140 mg/dL and yellow at 180. The day popup and hatch marks follow the person's target group. In a pregnancy group the range ends at 140, so an average of 150 is high in the popup but still lime to yellow in the cell. Must the default cell colors follow the target group's range?",
+     "header": "Follow range",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Follow the target range (Recommended)",
+       "description": "Yellow starts where high starts: 180, or 140 in pregnancy. In the standard group cyan moves from 72 to 70 and red from 260 to 250, which is hard to see. The server sends the list."
+      },
+      {
+       "label": "Fixed, sent by the server",
+       "description": "No color changes, and the list moves out of the web app. A cell and its popup number can still disagree. Small work."
+      },
+      {
+       "label": "Leave it and close",
+       "description": "The color is only a picture, and a user can already change it by hand. The web app keeps its own list, against the project rule, and a pregnancy group keeps the mismatch."
+      }
+     ]
+    },
+    {
+     "question": "#1404 colors inside the range, if the cells follow it: today green is at 100 mg/dL and lime at 140, between cyan at 72 and yellow at 180. Only two ranges exist, 70 to 180 and, in pregnancy, 63 to 140. In pregnancy yellow moves to 140 and lands on lime, so lime must move too. How must the colors between move?",
+     "header": "Mid colors",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keep green at 100 (Recommended)",
+       "description": "Green keeps its value and lime sits halfway to yellow: 140 as today, or 120 in pregnancy. The standard group keeps both colors, and 100 is near the middle of 63 to 140. An average of 110 in pregnancy is half green, half lime."
+      },
+      {
+       "label": "Keep their proportions",
+       "description": "In pregnancy green lands near 83 and lime near 112, so an average of 110 turns from mostly green to almost lime. In the standard group green and lime also move, by less than 2 mg/dL."
+      },
+      {
+       "label": "One color in range",
+       "description": "All days in range get one color, as the number in the popup has. Clear, but a day of 80 and a day of 130 look the same."
+      }
+     ]
+    },
+    {
+     "question": "#1404 saved color settings, if the default colors move: a user can save color boundaries that tie a place on the color bar to a value. In a pregnancy group, a saved boundary without a color of its own stays at its value but gets a new color. What happens to people who saved one?",
+     "header": "Saved colors",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Saved picks win, defaults move (Recommended)",
+       "description": "Values and colors the user picked stay. Only colors never picked follow the range. No data changes, but a few pages look a little different."
+      },
+      {
+       "label": "Old list for saved users",
+       "description": "Anyone with saved color settings keeps today's list until they press Reset. Nothing changes for them, but two lists must be kept and tested."
+      },
+      {
+       "label": "Clear saved boundaries",
+       "description": "Everybody starts from the new colors. Simple, but users lose work they did by hand."
+      }
+     ]
+    },
+    {
+     "question": "#1404 number color in the day popup: the average there uses the five range colors of the app, for example the in range color, while the cell uses the nine color bar or colors the user picked. So one day can show a number and a cell in two colors. Must the number take the color of its cell?",
+     "header": "Popup color",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keep the five range colors (Recommended)",
+       "description": "The number says low, in range or high in the same color as the rest of the app. If the cells follow the range too, both change at the same limits."
+      },
+      {
+       "label": "Use the cell color",
+       "description": "Popup and cell look the same. A white or pale yellow number can be hard to read, and high no longer looks the same as on other pages."
+      },
+      {
+       "label": "Plain text, colored dot",
+       "description": "The number is always readable and a dot shows the cell color. A new small element to design and test."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 5204,
+   "title": "Actogram draws a daily step total stamped at midnight as one burst at 00:00",
+   "why_first": "A person whose app sends one step total per day sees the whole day's walking drawn at midnight.",
+   "today": "ActogramReportService.cs turns each step record into one bar at its own time, and a record holds no length of time. A day total of 9,000 steps stamped 00:00 is drawn as one full height bar at midnight, and the number 9,000 already stands under the date. The bar heights follow the largest record, so an hourly record of 800 steps in the same view shrinks to about 6 of 64 pixels. Two sources in the code also send day totals, not always at midnight: an Oura import (at the start of Oura's day, or 12:00 UTC when the file has no time) and the Glooko connector (at the time Glooko gives).",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#5204 finding a day total: an app sends 9,000 steps stamped 00:00 local time, and nothing in the record says it covers a day. An hourly app can also send a record at 00:00, for the first hour. Oura imports and Glooko send day totals too, often at another time. How does Nocturne tell them apart?",
+     "header": "Recognition",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Known sources or lone midnight (Recommended)",
+       "description": "Oura and Glooko always count as day totals. Others count if stamped at local midnight and the only record of that source that day. Works on stored data."
+      },
+      {
+       "label": "Alone at midnight only",
+       "description": "One simple rule. Oura and Glooko totals at other times are still drawn as a burst, for example at 04:00."
+      },
+      {
+       "label": "Only record that day",
+       "description": "Any time of day. Also catches a phone in another time zone, but a watch worn for one hour loses its true bar."
+      },
+      {
+       "label": "Sender states the length",
+       "description": "A new optional field on upload. Exact, but stored records and today's apps lack it, so the reported case stays wrong."
+      }
+     ]
+    },
+    {
+     "question": "#5204 what the row shows: the Steps report already prints 9,000 steps under the date, next to the row. If the bar at 00:00 goes away, a day with only a day total has the number and the glucose line but no step bars, which can look like missing data. What must the row show?",
+     "header": "Row display",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "No bar, short note (Recommended)",
+       "description": "The number stays and a small mark and key say: day total, no times sent. Bars of other days grow back, because the 9,000 no longer sets the scale."
+      },
+      {
+       "label": "Pale band over the day",
+       "description": "A flat band from 00:00 to 24:00 shows that steps exist. It can look like even walking all night, so it needs a key too."
+      },
+      {
+       "label": "No bar, no note",
+       "description": "Only the number is left. Least work, but people may ask why the row has no bars."
+      }
+     ]
+    },
+    {
+     "question": "#5204 walks after meals: the Meal habits part of custom reports and the yearly summary count a walk when 1,000 steps fall in the 90 minutes after a meal. With only day totals at midnight, meals at 08:00, 13:00 and 19:00 count as no walk, and a meal at 23:00 counts as a walk because of the next day's total. Must this change fix that too?",
+     "header": "Other places",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Fix both with one rule (Recommended)",
+       "description": "A day with only a day total gives no walk answer, as a day with no steps does now. One shared rule in the code, and a few more tests."
+      },
+      {
+       "label": "Actogram only",
+       "description": "The issue closes sooner. The walk percentages stay wrong for these people, and a new issue is needed."
+      },
+      {
+       "label": "Also custom step charts",
+       "description": "Fixes walks and also takes day totals out of the timed bars of custom reports. Complete, but those bars then add up to less than the total."
       }
      ]
     }
