@@ -296,6 +296,16 @@ describe('setupBridge tenant discovery', () => {
     expect(socketsOf('sam')).toHaveLength(1);
   });
 
+  it('opens the relay of a tenant again after its connection drops', async () => {
+    api.tenants = [{ id: 't1', slug: 'rhys', isActive: true }];
+    await start();
+
+    hubsFor('rhys.nocturne.run')[0].drop();
+
+    await vi.waitFor(() => expect(hubsFor('rhys.nocturne.run')).toHaveLength(2));
+    await vi.waitFor(() => expect(hubsFor('rhys.nocturne.run')[1].state).toBe('Connected'));
+  });
+
   it("takes a reused slug's old sockets out of its rooms before its new relay opens", async () => {
     api.tenants = [{ id: 'old', slug: 'rhys', isActive: true }];
     const port = await start();

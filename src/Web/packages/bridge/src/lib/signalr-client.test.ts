@@ -230,6 +230,22 @@ describe("SignalRClient connection lifecycle", () => {
     expect(retryAlarm.start).toHaveBeenCalledTimes(1);
   });
 
+  it("reconnects when the alarm hub alone closes, and again after each later loss", async () => {
+    const hubs = Array.from({ length: 6 }, () => new FakeHubConnection());
+    queueConnections(...hubs);
+    const client = createClient(true);
+    await client.connect();
+
+    for (const alarm of [hubs[1], hubs[3]]) {
+      alarm.emitClose();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(client.isConnected()).toBe(false);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(client.isConnected()).toBe(true);
+    }
+    expect(hubs[5].start).toHaveBeenCalledTimes(1);
+  });
+
   it("stops remaining hubs when one hub closes before retrying", async () => {
     const data = new FakeHubConnection();
     const alarm = new FakeHubConnection();

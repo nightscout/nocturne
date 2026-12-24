@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import type { Socket as ClientSocket } from 'socket.io-client';
 import SocketIOServer, {
   ADMISSION_RECHECK_INTERVAL_MS,
+  TICKET_RETRY_MS,
   UNANSWERED_COLLECTION_RETRY_MS,
 } from './socketio-server.js';
 import {
@@ -317,6 +318,40 @@ describe('SocketIOServer re-admission of a socket admitted on its own credential
     fetchMock.mockResolvedValue({ ok: true, status: 200 });
     await server.readmit(socket as never);
     expect(socket.join.mock.calls.map(([room]) => room)).toEqual(['storage:rhys:entries', 'storage:rhys:treatments']);
+  });
+
+  it('keeps a /storage socket in its rooms while the API gives no answer, and re-checks it after', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
+    vi.stubGlobal('fetch', fetchMock);
+    const server = makeServer();
+    const socket = admittedSocket();
+    await server.handleStorageSubscribe(socket as never, { accessToken: 'aaps', collections: ['entries'] });
+
+    fetchMock.mockResolvedValue(failing);
+    await server.readmit(socket as never);
+    expect(socket.leave).not.toHaveBeenCalled();
+    expect(socket.disconnect).not.toHaveBeenCalled();
+
+    fetchMock.mockResolvedValue(refused);
+    await server.readmit(socket as never);
+    expect(socket.leave.mock.calls).toEqual([['storage:rhys:entries']]);
+    expect(socket.disconnect).toHaveBeenCalledWith(true);
+  });
+
+  it('goes on re-checking a /storage collection that the API granted only after an outage', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(failing);
+    vi.stubGlobal('fetch', fetchMock);
+    const server = makeServer();
+    const socket = admittedSocket();
+    await server.handleStorageSubscribe(socket as never, { accessToken: 'aaps', collections: ['entries'] });
+
+    fetchMock.mockResolvedValue({ ok: true, status: 200 });
+    await server.readmit(socket as never);
+    expect(socket.disconnect).not.toHaveBeenCalled();
+
+    fetchMock.mockResolvedValue(refused);
+    await server.readmit(socket as never);
+    expect(socket.leave.mock.calls).toEqual([['storage:rhys:entries']]);
   });
 
   it('disconnects a /storage socket once the API refuses every collection it could not answer for', async () => {
@@ -862,7 +897,7 @@ describe('SocketIOServer re-admission of a ticket socket over several ticket lif
       () => signOverviewTicket(SECRET, HOST, { subjectId: '0a5f2c1e-1111-4222-8333-444455556666', tenantIds: [TENANT_ID] }),
       (server: SocketIOServer, socket: unknown) => server.authorizeOverviewHandshake(socket as never, () => {}),
     ],
-  ])('asks a socket on a %s ticket for a fresh one each time its ticket lapses, and closes it on a denial', async (_kind, ticket, admit) => {
+  ])('asks a socket on a %s ticket for a fresh one each time its ticket lapses, bears a failed fetch, and closes it on a denial', async (_kind, ticket, admit) => {
     vi.useFakeTimers();
     const server = makeServer();
     const answer = vi.fn(async (): Promise<{ token: string | null; denied: boolean }> => ({ token: ticket(), denied: false }));
@@ -879,9 +914,14 @@ describe('SocketIOServer re-admission of a ticket socket over several ticket lif
     expect(answer).toHaveBeenCalledTimes(1);
     expect(socket.conn.close).not.toHaveBeenCalled();
 
-    answer.mockResolvedValue({ token: null, denied: true });
+    answer.mockResolvedValue({ token: null, denied: false });
     await vi.advanceTimersByTimeAsync(HANDSHAKE_TICKET_LIFETIME_MS);
     expect(answer).toHaveBeenCalledTimes(2);
+    expect(socket.conn.close).not.toHaveBeenCalled();
+
+    answer.mockResolvedValue({ token: null, denied: true });
+    await vi.advanceTimersByTimeAsync(TICKET_RETRY_MS);
+    expect(answer).toHaveBeenCalledTimes(3);
     expect(socket.conn.close).toHaveBeenCalledOnce();
   });
 });
