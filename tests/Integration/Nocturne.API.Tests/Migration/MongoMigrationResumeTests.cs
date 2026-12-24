@@ -270,6 +270,79 @@ public class MongoMigrationResumeTests : ApiIntegrationTestBase, IClassFixture<M
     }
 
     /// <summary>
+    /// The store takes no write of one document. Its part, or it alone where each document is stored on its own, is
+    /// left out and the collection says so, and the next import brings it across.
+    /// </summary>
+    [Theory]
+    [InlineData("entries", "sensor_glucose", "legacy_id", 2 * MigrationJob.StorePartSize + 5, MigrationJob.StorePartSize)]
+    [InlineData("profile", "therapy_settings", "legacy_id", 2, 1)]
+    [InlineData("food", "foods", "original_id", 2, 1)]
+    public async Task DocumentsThatCouldNotBeStored_GiveACauseAndAreImportedAgain(
+        string collection, string table, string idColumn, int documents, int failed)
+    {
+        if (collection == "entries")
+        {
+            await Source.GetCollection<BsonDocument>(collection).InsertManyAsync(Enumerable.Range(1, documents).Select(n => new BsonDocument
+            {
+                ["_id"] = ObjectIdOf(n),
+                ["type"] = "sgv",
+                ["sgv"] = 120,
+                ["date"] = new DateTimeOffset(Start.AddMinutes(-5 * n)).ToUnixTimeMilliseconds(),
+            }));
+        }
+        else
+        {
+            await SeedAsync(collection);
+        }
+
+        MigrationJobStatus status;
+        await ExecuteAsMigratorAsync(
+            $"ALTER TABLE {table} ADD CONSTRAINT takes_no_second CHECK ({idColumn} NOT LIKE '{ObjectIdOf(2)}%') NOT VALID");
+        try
+        {
+            var job = await StartAsync(collection);
+            await RunToEndAsync();
+            status = await Service.GetStatusAsync(Fixture.TenantId, job);
+        }
+        finally
+        {
+            await ExecuteAsMigratorAsync($"ALTER TABLE {table} DROP CONSTRAINT takes_no_second");
+        }
+
+        status.State.Should().Be(MigrationJobState.Completed);
+        status.HasUnimportedCollections.Should().BeTrue();
+        var progress = status.CollectionProgress[collection];
+        progress.FailureCause.Should().Be(MigrationFailureCause.Internal);
+        (progress.DocumentsMigrated, progress.DocumentsFailed).Should().Be((documents - failed, failed));
+        (await CountAsync()).Should().Be(documents - failed);
+
+        var again = await StartAsync(collection);
+        await RunToEndAsync();
+
+        (await CompletedAsync(again, collection)).DocumentsFailed.Should().Be(0);
+        (await CountAsync()).Should().Be(documents);
+
+        async Task<int> CountAsync()
+        {
+            await using var db = Database();
+            return collection switch
+            {
+                "entries" => await db.SensorGlucose.CountAsync(),
+                "profile" => await db.TherapySettings.CountAsync(),
+                _ => await db.Foods.CountAsync(),
+            };
+        }
+    }
+
+    private async Task ExecuteAsMigratorAsync(string sql)
+    {
+        await using var connection = new NpgsqlConnection(Fixture.MigratorConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    /// <summary>
     /// A version that knew no position left the counts of the collection it was in and none, or, where it took over
     /// from one that did, the tally of the pull without it. Either way the collection starts over.
     /// </summary>

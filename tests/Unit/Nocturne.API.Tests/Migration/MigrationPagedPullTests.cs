@@ -155,18 +155,18 @@ public class MigrationPagedPullTests
                     : $$"""{"date":{{oldestMs + i}}}""")),
                 (HttpStatusCode.OK, $$"""[{"date":{{oldestMs - 10}}},{"date":{{oldestMs - 20}}}]"""),
             ]));
-        var decomposedPageSizes = new List<int>();
+        var decomposed = 0;
 
         await using var provider = MigrationJobHarness.BuildProvider(handler, entryOutcome: page =>
         {
-            decomposedPageSizes.Add(page.Count);
+            decomposed += page.Count;
             return new DecompositionResult();
         });
         var status = await MigrationJobHarness.RunAsync(provider, "entries");
 
         handler.Requests.Should().HaveCount(2);
         handler.Requests[1].Should().Contain($"find[date][$lte]={oldestMs}");
-        decomposedPageSizes.Should().Equal(LegacyReadLimits.MaxMergedCount - 1, 2);
+        decomposed.Should().Be(LegacyReadLimits.MaxMergedCount - 1 + 2);
 
         var entries = status.CollectionProgress["entries"];
         entries.DocumentsFailed.Should().Be(1);
