@@ -19,8 +19,8 @@ const inFlight = new Set<InFlight>();
 
 /**
  * Registers a delivery until `work` ends, however it ends. `work` must not reject, so a caller may
- * leave the returned promise running after it has answered the API. It calls `onOutcome` with
- * the report of the outcome once that is known.
+ * leave the returned promise running after it has answered the API. It calls `onOutcome` with the
+ * report of the outcome once that is known.
  */
 export function trackDelivery(
   deliveryId: string,
