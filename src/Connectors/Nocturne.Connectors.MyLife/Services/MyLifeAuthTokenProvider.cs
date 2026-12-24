@@ -172,18 +172,20 @@ public class MyLifeAuthTokenProvider(
     /// <summary>
     ///     The one person the setting names, or the only one there is when it is empty. Null when that is nobody or
     ///     more than one: mylife can send the list in any order, so the first would not always be the same person.
+    ///     A row with no ID counts for nobody, since nothing can be read for it.
     /// </summary>
     private static MyLifePatient? ResolvePatient(
         IReadOnlyList<MyLifePatient> patients,
         string configuredPatientId)
     {
         var configured = configuredPatientId.Trim();
-        var people = patients.DistinctBy(p => p.OnlinePatientId).ToList();
+        var rows = patients.Where(p => !string.IsNullOrWhiteSpace(p.OnlinePatientId)).ToList();
         if (configured.Length > 0)
-            people = people.Where(p => p.OnlinePatientId == configured).ToList() is { Count: > 0 } byId
+            rows = rows.Where(p => p.OnlinePatientId == configured).ToList() is { Count: > 0 } byId
                 ? byId
-                : [.. people.Where(p => string.Equals(p.Email, configured, StringComparison.OrdinalIgnoreCase))];
+                : [.. rows.Where(p => string.Equals(p.Email, configured, StringComparison.OrdinalIgnoreCase))];
 
+        var people = rows.DistinctBy(p => p.OnlinePatientId).ToList();
         return people.Count == 1 ? people[0] : null;
     }
 }
