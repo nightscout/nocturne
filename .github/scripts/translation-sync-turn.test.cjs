@@ -11,7 +11,7 @@ const commit = (hours, message = SYNC_MESSAGE) => ({
 });
 
 /** Runs the decision against a repository with `groups` waiting and `commits`, newest first. */
-async function turn({ groups = 1, commits }) {
+async function turn({ groups = 1, commits, ...clock }) {
   const asked = {};
   const warnings = [];
   const github = {
@@ -33,7 +33,7 @@ async function turn({ groups = 1, commits }) {
     },
   };
   const core = { warning: (message) => warnings.push(message) };
-  const result = await syncTurn({ github, core, owner: "o", repo: "r", branch: "main", now: NOW });
+  const result = await syncTurn({ github, core, owner: "o", repo: "r", branch: "main", now: NOW, ...clock });
   return { ...result, asked, warnings };
 }
 
@@ -77,9 +77,14 @@ test("lands when it cannot tell the age", async () => {
   }
 });
 
+test("reads the real clock when it is given none, as the workflow does", async () => {
+  const landed = (hours) => ({ commit: { message: SYNC_MESSAGE, committer: { date: new Date(Date.now() - hours * 60 * 60 * 1000).toISOString() } } });
+  assert.equal((await turn({ commits: [landed(1)], now: undefined })).land, false);
+  assert.equal((await turn({ commits: [landed(21)], now: undefined })).land, true);
+});
+
 test("reads the branch's queue and the branch's catalogues", async () => {
   const { asked } = await turn({ commits: [commit(1)] });
-  assert.equal(asked.refs.ref, "heads/gh-readonly-queue/main/");
-  assert.equal(asked.commits.sha, "main");
-  assert.equal(asked.commits.path, "src/Web/locales");
+  assert.deepEqual(asked.refs, { owner: "o", repo: "r", ref: "heads/gh-readonly-queue/main/", per_page: 100 });
+  assert.deepEqual(asked.commits, { owner: "o", repo: "r", sha: "main", path: "src/Web/locales", per_page: 100 });
 });
