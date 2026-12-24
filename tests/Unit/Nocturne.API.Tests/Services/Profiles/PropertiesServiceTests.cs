@@ -1382,13 +1382,13 @@ public class PropertiesServiceTests
         root.GetProperty("rawbg").GetProperty("mgdl").GetDouble().Should().Be(150);
     }
 
-    /// <summary>120 is 6.7 mmol/L, a sensitivity of 100 is 5.5 and a low target of 100 is 5.5. The insulin is that of a mg/dL site.</summary>
+    /// <summary>120 is 6.7 mmol/L, a sensitivity of 99 is 5.5 and a low target of 100 is 5.5. The insulin is that of a mg/dL site.</summary>
     [Fact]
     public async Task Bwp_OnAMmolSite_HasItsGlucoseInMmolAndTheSameInsulin()
     {
         SiteInMmol();
 
-        var bwp = await BwpAsync(readingAgeMinutes: 0, iob: 3.9, hasProfile: true);
+        var bwp = await BwpAsync(readingAgeMinutes: 0, iob: 3.9, hasProfile: true, sensitivity: 99);
 
         bwp.GetProperty("scaledSGV").GetDouble().Should().Be(6.7);
         bwp.GetProperty("effect").GetDouble().Should().BeApproximately(3.9 * 5.5, 1e-9);
