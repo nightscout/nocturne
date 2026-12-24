@@ -26,6 +26,7 @@ const handlers = vi.hoisted(() => {
     id: string;
     correlationId?: string;
     duration?: number;
+    immediateInsulin?: number;
     insulin?: number;
     insulinType?: string;
   };
