@@ -2,10 +2,12 @@
   import type {
     BasalSchedule,
     CarbRatioSchedule,
+    InsulinActionTime,
     SensitivitySchedule,
     TargetRangeSchedule,
     WrongUnitRule,
   } from "@nocturne/api-client";
+  import ProfileActionTimeCard from "./ProfileActionTimeCard.svelte";
   import ProfileScheduleCard, { type ScheduleKind } from "./ProfileScheduleCard.svelte";
 
   interface Props {
@@ -14,6 +16,8 @@
     carbRatio?: CarbRatioSchedule | null;
     sensitivity?: SensitivitySchedule | null;
     targetRange?: TargetRangeSchedule | null;
+    /** The profile's own insulin action time and the one in use now; left out, no card shows it */
+    actionTime?: { hours?: number; inUse?: InsulinActionTime };
     /** The id of the profile's newest settings row when the reader can change its values here */
     versionId?: string;
     wrongUnitRules?: WrongUnitRule[];
@@ -25,11 +29,12 @@
     carbRatio,
     sensitivity,
     targetRange,
+    actionTime,
     versionId,
     wrongUnitRules,
   }: Props = $props();
 
-  let open = $state<ScheduleKind | null>(null);
+  let open = $state<ScheduleKind | "actionTime" | null>(null);
 
   const cards = $derived(
     (
@@ -55,4 +60,16 @@
       onediting={(editing) => (open = editing ? kind : null)}
     />
   {/each}
+  {#if actionTime}
+    {#key profileName}
+      <ProfileActionTimeCard
+        {profileName}
+        hours={actionTime.hours}
+        inUse={actionTime.inUse}
+        {versionId}
+        locked={open !== null && open !== "actionTime"}
+        onediting={(editing) => (open = editing ? "actionTime" : null)}
+      />
+    {/key}
+  {/if}
 </div>
