@@ -79,7 +79,7 @@ public partial class TandemConnectorService
                 return result;
             }
 
-            var pumper = await _apiClient.GetPumperAsync(region, session.Token, pumperId, cancellationToken);
+            var pumper = await FetchPumperAsync(region, pumperId, config, session, cancellationToken);
             var pumps = pumper?.Pumps ?? [];
             var device = ChooseDevice(pumps, config.PumpSerialNumber);
             if (device == null)
@@ -130,6 +130,21 @@ public partial class TandemConnectorService
 
         return result;
     }
+
+    /// <summary>
+    /// The account's pumps. Every read of the source starts here, so this is where a session that ended early is met:
+    /// it is signed in again once, as for the pump log.
+    /// </summary>
+    private async Task<TandemBffPumper> FetchPumperAsync(
+        TandemConstants.RegionUrls region, string pumperId, TandemConnectorConfiguration config, TokenSession session,
+        CancellationToken cancellationToken) =>
+        await ExecuteWithRetryAsync(
+            () => _apiClient.GetPumperAsync(region, session.Token, pumperId, cancellationToken),
+            session.ReauthenticateAsync,
+            maxRetries: config.MaxRetryAttempts,
+            operationName: "FetchPumper",
+            cancellationToken: cancellationToken)
+        ?? throw FetchFailed("Tandem pump list");
 
     private async Task<TandemTimeResolver> ResolveTimeAsync(
         TandemConnectorConfiguration config, CancellationToken cancellationToken)
@@ -371,7 +386,7 @@ public partial class TandemConnectorService
             return null;
 
         var region = TandemConstants.ForRegion(config.Region);
-        var pumper = await _apiClient.GetPumperAsync(region, session.Token, pumperId, cancellationToken);
+        var pumper = await FetchPumperAsync(region, pumperId, config, session, cancellationToken);
         if (ChooseDevice(pumper?.Pumps ?? [], config.PumpSerialNumber) is not { } device)
             return null;
 
