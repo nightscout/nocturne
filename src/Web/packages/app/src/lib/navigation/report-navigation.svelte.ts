@@ -626,12 +626,14 @@ function reportSubRoutes(): Record<string, ReportSubRoute> {
       description: "Make a report from the charts and figures of your data",
       scopes: [READ.reports],
       memberOnly: true,
+      fullHistory: true,
     },
     "/reports/custom/[id]/edit": {
       title: "Edit custom report",
       description: "Change the blocks of a saved custom report",
       scopes: [READ.reports],
       memberOnly: true,
+      fullHistory: true,
     },
     "/reports/custom/[id]": {
       title: "Custom report",

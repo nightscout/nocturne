@@ -27,7 +27,8 @@ const kit = vi.hoisted(() => {
 });
 // Each looks the router up when it is called: Kit's client imports this module itself, so a mock
 // that waited for the client would wait for ever.
-vi.mock("$app/navigation", () => ({
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
   afterNavigate: (callback: never) => kit.router.afterNavigate(callback),
   beforeNavigate: (callback: never) => kit.router.beforeNavigate(callback),
   goto: (url: URL) => kit.router.goto(url),

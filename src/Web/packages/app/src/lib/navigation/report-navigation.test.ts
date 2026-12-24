@@ -198,6 +198,18 @@ describe("canOpenReport", () => {
     ).toBe(true);
   });
 
+  it("offers a member limited to 24 hours a saved custom report, and not the builder", () => {
+    const member = { grantedScopes: VIEWER, anonymous: false };
+    const limited = { ...member, limitTo24Hours: true };
+
+    for (const path of ["/reports/custom/new", "/reports/custom/abc/edit"]) {
+      expect(canOpenReport(path, member)).toBe(true);
+      expect(canOpenReport(path, limited)).toBe(false);
+      expect(canOpenReport(path, { ...member, anonymous: true })).toBe(false);
+    }
+    expect(canOpenReport("/reports/custom/abc", limited)).toBe(true);
+  });
+
   it("offers no unknown page, even to an owner", () => {
     expect(canOpenReport("/reports/unknown", { grantedScopes: OWNER, anonymous: false })).toBe(
       false
