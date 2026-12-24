@@ -341,6 +341,304 @@
      ]
     }
    ]
+  },
+  {
+   "n": 4845,
+   "title": "Cross-server following: link a clinic to a site on another server",
+   "why_first": "The first slice where a user action creates a link between two servers. The People rows, the sign-in, clinic links, alert destinations and the caregiver case all wait for it.",
+   "today": "Both servers already have an identity key and a record of the servers they have met, but no user action uses them. PeerDirectory.PinAsync, which records another server's key at an owner's first approval, has no caller. Example: a clinic on clinic.example.org would become a team row on the person's server, and each staff member would hold a membership that ends a few hours later unless the clinic's server renews it. The minute job that ends such access exists (MembershipLapseJob), and so does the rule that stops a member's chat alerts when their access is over (AlertChannelStates).",
+   "blocks": [
+    4846,
+    4847,
+    4848,
+    4849,
+    4850,
+    4851
+   ],
+   "questions": [
+    {
+     "question": "#4845, another server shows a new key. Your server keeps one record per other server, shared by all its sites. If clinic.example.org is reinstalled and has a new key nobody announced, the next look at it suspends that record for every site, and only the operator can lift it. An owner's approval is refused until then. A nurse from there has one account for all sites here, so one owner's trust is hard to keep to one site. Who accepts the changed key?",
+     "header": "Changed key",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Operator only (Recommended)",
+       "description": "As built. The operator checks the key with the clinic once and all links work again. No keys on the link to store. Cost: on a server with 400 sites, owners wait for the operator."
+      },
+      {
+       "label": "Operator, then each owner",
+       "description": "The operator lifts the suspension, then each owner confirms their own link. Safest for owners. Cost: staff lose a site until its owner answers, and it needs a new waiting state and notice."
+      },
+      {
+       "label": "Each owner, own link",
+       "description": "An owner re-approves and only that site's link works again. No wait for the operator. Cost: accepted keys stored per link, and accounts and sessions that hold for one site only."
+      }
+     ]
+    },
+    {
+     "question": "#4845, how long a clinic's access lasts without renewal. The issue says \"a few hours\". Each staff member's access gets an end time, and the clinic's server keeps moving it forward. Example with 4 hours: the clinic's server stops at 22:00, and at 02:00 at the latest its staff lose the site. The same time is the longest that a staff member removed at the clinic keeps access if the two servers cannot reach each other. How long should it be?",
+     "header": "Lease length",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "4 hours (Recommended)",
+       "description": "Renewed about every 30 minutes, so an update or a short fault is not noticed. A night-long fault ends access and alerts until the clinic's server is back."
+      },
+      {
+       "label": "12 hours",
+       "description": "A fault overnight is not noticed. Cost: a staff member removed during a fault can still read glucose for up to 12 hours."
+      },
+      {
+       "label": "24 hours",
+       "description": "Survives a day-long fault. Cost: a removed staff member can keep access for a day, which is longer than the \"few hours\" in the issue."
+      }
+     ]
+    },
+    {
+     "question": "#4845, alerts when the other server goes silent. A follower's alerts are sent by the person's server. When access runs out, chat alerts to them stop at once. The site's owners get a notice in the app that the channel does not send. The follower gets nothing, so a quiet night looks like a good night. What should the follower get?",
+     "header": "Lost alerts",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Warn, then stop (Recommended)",
+       "description": "Halfway through the lease, their own destinations get a message with no glucose: alerts stop at 02:00 unless your server answers. One more says when they stop or are safe. Cost: new messages, built with #4850."
+      },
+      {
+       "label": "Keep alerts 24 hours more",
+       "description": "Pages close when access runs out, but alerts go on for another day. Fewer missed lows. Cost: a person removed at a silent server still receives glucose values for that day."
+      },
+      {
+       "label": "Stop, tell only the owner",
+       "description": "Nothing new to build. The owners see the notice in the app. Cost: the follower does not know that lows no longer reach them."
+      }
+     ]
+    },
+    {
+     "question": "#4845, access that is already running when the other server is refused. A suspension happens by itself when your server looks at another one and finds an unknown key. The operator can also suspend or block a server, or turn the feature off. Today each of these only refuses new requests. With links, staff who got 4 hours at 13:50 could still read until 17:50 after a block at 14:00. When does running access end?",
+     "header": "Cut access",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Operator's action: at once (Recommended)",
+       "description": "Block, suspend, unlist and off end access within a minute. A suspension that happens by itself only stops renewals, so a reinstalled clinic server does not cut staff and alerts at once."
+      },
+      {
+       "label": "Always at once",
+       "description": "Every suspension ends access within a minute. Simplest to explain. Cost: a clinic that reinstalls its server loses all its people and alerts at that moment."
+      },
+      {
+       "label": "Always run out",
+       "description": "Nothing extra to build. Cost: after an operator blocks a stolen key, sessions and alerts can go on for up to one full lease."
+      }
+     ]
+    },
+    {
+     "question": "#4845, what a user sees when this slice ships alone. An owner could approve a clinic, and its staff would appear as members of the site. But they could not open the site before the sign-in (#4847), and it would not be on their People page before #4846. The operator's pages (#4874) do not exist yet either. How should #4845 land?",
+     "header": "Shipping",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Merge without screens (Recommended)",
+       "description": "First pull request: records, signed requests, lease and tests, with nothing to click. A second adds the screens once #4846, #4847 and #4874 are in. Nobody can make a link that does nothing."
+      },
+      {
+       "label": "Ship the screens at once",
+       "description": "Owners and clinics can link early and you get feedback on the approval screen. Cost: a link gives staff nothing they can open, and support questions follow."
+      },
+      {
+       "label": "Behind an operator setting",
+       "description": "Same as shipping at once, but off until the operator turns it on for a trial. Cost: a second setting beside open, listed only and off, to remove later."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 4852,
+   "title": "Cross-server following: follow a person whose site is on another Nocturne server (tracker)",
+   "why_first": "The name on screen is the first item under Undecided. The approval screen, the People page and the docs need it.",
+   "today": "Code calls another server a \"peer\". No page uses a word for it yet. \"Connections\" already means data sources, and \"link\" is used for share links, invite links and linked chat accounts. For a clinic on the same server, the page already says \"Give a team access\".",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#4852, what people see this called. The code says \"peer\", which no user should read. \"Connection\" already means a data source, and \"link\" already means share links and linked chat accounts. The page for a clinic on the same server is called \"Give a team access\". Example to word: the clinic at clinic.example.org gets access to a site. Which words should the screens use?",
+     "header": "Name",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "\"Another server\" (Recommended)",
+       "description": "\"Give access to a team on another server\", then the address. No new term to learn, and it is close to the page that exists. Cost: longer labels."
+      },
+      {
+       "label": "\"Linked server\"",
+       "description": "\"Linked servers\" as a heading and \"Link a clinic\" as the action. Short. Cost: one more meaning for \"link\", and it sounds as if the whole server is joined, not one site."
+      },
+      {
+       "label": "\"Partner server\"",
+       "description": "\"Partner servers\" as a heading. Clearly a separate thing. Cost: sounds like an endorsement, while the approval screen says that the server does not vouch for the clinic."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 4847,
+   "title": "Cross-server following: open a person on their own server with a peer sign-in",
+   "why_first": "The issue lists where the other server reads the key as undecided, and the sign-in cannot be built without it.",
+   "today": "A server publishes its public key at /.well-known/nocturne-peer, and other servers store it. The usual OpenID page (/.well-known/openid-configuration) describes something else: the server that gives apps access to one site. It names the issuer in every access token and a shared-secret signature that no other server can check. Example: a nurse signed in at clinic.example.org opens a person on home.example.net, which must check a signed statement about who the nurse is.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#4847, checking the sign-in from another server. A nurse at clinic.example.org opens a person on home.example.net, which must check that the clinic's server signed the statement about her. It already stores the clinic's key from linking. The usual OpenID page describes app access to one site, and its issuer is in every access token, so changing it affects all apps. Where does it read the key and the issuer?",
+     "header": "Sign-in key",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keys stored at linking (Recommended)",
+       "description": "The issuer is the server's address, the key is the stored one. A blocked or suspended server fails here too. Cost: our own check instead of the ready-made OpenID one, and a key changed without notice fails until it is read again (#4874)."
+      },
+      {
+       "label": "A separate OpenID page",
+       "description": "A new page only for other servers, so the ready-made OpenID code can be used. Cost: a second place that states keys, which must also obey blocks and suspensions."
+      },
+      {
+       "label": "Change the usual OpenID page",
+       "description": "One standard page for all. Cost: the issuer in every access token changes, so apps that compare it can break and tokens in use must be handled."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 4851,
+   "title": "Cross-server following: a caregiver follows a person on another server",
+   "why_first": "The issue says that direct access has no lease and needs one, with the same rules as a clinic. A home server that is off for a night matters more to a parent than to a clinic.",
+   "today": "Direct access has only the end date its owner chose. Nothing renews it. Under the clinic's rules, a parent whose own small server fails on Friday evening would lose the child's pages and alerts the same night, although the child's server works. A new sign-in also needs the parent's server, so without it only a session that is already open keeps working.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#4851, a parent whose own server is down. The parent signs in on a small server at home and follows a child on another server. The issue gives them the clinic's rule, so that a silent server cannot leave access open: it ends a few hours after the last renewal. If the parent's server fails on Friday at 20:00, the child's pages and alerts are gone that night, although the child's server works. The child's owner can remove the parent there at any time. How long does the access hold?",
+     "header": "Caregiver",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "3 days (Recommended)",
+       "description": "Differs from the issue. Lease and open session last 3 days without contact, so a weekend fault does not stop alerts. Cost: an account deleted on a silent server keeps access up to 3 days. A new sign-in still needs the parent's server."
+      },
+      {
+       "label": "Alerts 3 days, pages shorter",
+       "description": "Alerts go on for 3 days, but pages close when the session of about a working day ends. Cost: a parent gets a low alert at night and cannot open the graph."
+      },
+      {
+       "label": "No lease",
+       "description": "Access lasts until its end date or until the owner removes the parent, so a fault never stops alerts. Cost: if the parent's server is gone for good or taken over, access stays open until somebody notices."
+      },
+      {
+       "label": "Same as a clinic",
+       "description": "One rule for all, as the issue says. Cost: a parent loses pages and alerts a few hours after their own server fails."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 4874,
+   "title": "Cross-server following: operator pages and the server's own key operations",
+   "why_first": "#4847 needs the key operations. The issue asks for two decisions: a schedule for reading other servers again, and what removing a server does to its accounts.",
+   "today": "Your server reads another server's keys only when an owner approves a link or the operator asks for a refresh through the API. No release can change its own key yet; this issue adds that. An announcement of a new key has a date, but nothing checks it. A server record cannot be deleted while accounts from it exist here (the database refuses). Example: clinic.example.org retires a key on Monday, and your server goes on accepting that key until somebody refreshes.",
+   "blocks": [
+    4847
+   ],
+   "questions": [
+    {
+     "question": "#4874, noticing that another server changed its key. With this issue, a server announces its new key with the old one, then retires the old one. Your server learns this only when an owner approves a link or the operator asks for a refresh. Example: clinic.example.org retires a key on Monday, and in March your server still accepts it. An announcement also never gets too old. When does your server look again?",
+     "header": "Key refresh",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Daily, no age limit (Recommended)",
+       "description": "Each linked server is read once a day, so a retired key stops counting within a day if that server answers. The key page tells operators to wait 2 days before they retire the old key. Cost: one small request a day per server."
+      },
+      {
+       "label": "Daily, 30-day age limit",
+       "description": "Also ignores announcements older than 30 days. Cost: a server that was off for longer than that is suspended after a normal key change, and an operator must look."
+      },
+      {
+       "label": "Weekly, no age limit",
+       "description": "Fewer requests. Cost: a retired or stolen key can count for up to a week, and operators must wait longer between the two steps of a key change."
+      }
+     ]
+    },
+    {
+     "question": "#4874, forgetting another server. An operator wants to remove clinic.example.org because it is gone, or because its key history reached the limit of 256. Accounts of its staff exist here, and the member history gets their names from those accounts. The database refuses to delete a server that still has such accounts. What should \"Forget\" do?",
+     "header": "Forget",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Drop keys, keep names (Recommended)",
+       "description": "Ends its links and deletes its keys, but keeps the address and the accounts without access. The member history still says who it was. Cost: a later link starts as new and trusts the key the address shows then."
+      },
+      {
+       "label": "Delete the accounts too",
+       "description": "Nothing is left of the server. Cost: each site's member history shows no name for its staff. The lists of changes and reads keep the name as text, but no longer say which server it came from."
+      },
+      {
+       "label": "Refuse while accounts exist",
+       "description": "Little to build. Cost: a server that ever had one follower here can never be forgotten, so one that reached the limit through a long key history stays refused."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 4910,
+   "title": "Cross-server following: follow-ups from the last review of the server identity slice",
+   "why_first": "Items 1 to 4 can start now. Item 5 asks for a decision.",
+   "today": "When an operator blocks a stolen key, every key that the stolen key announced is blocked too. Your server keeps one parent for each key. If another server's document says that new key F was announced by both good key A and blocked key B, only the first statement in the list is read. A server that wants to avoid the block can also leave out the statement and show F with no parent.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#4910 item 5, a new key with two parents. If you block stolen key B, every key that B announced is blocked too. A server can list new key F twice: announced by good key A, and by blocked key B. Your server reads only the first statement, so F passes if A comes first. The issue notes that this gives nothing beyond showing a fresh key with no parent at all. Should any blocked parent be enough to refuse F?",
+     "header": "Two parents",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keep the first parent (Recommended)",
+       "description": "No code change, only a comment that says why. A server that hides its past can do so anyway, and the operator can block its address."
+      },
+      {
+       "label": "Any blocked parent refuses",
+       "description": "The rule is easier to state: a key that a blocked key announced is never accepted. Cost: several parents stored per key, a migration, and new tests of blocking and reinstating."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 4176,
+   "title": "Source addresses: key the stored source and API-secret digests with the instance key",
+   "why_first": "The last open slice of #3794. Pull request #4250 does the work, but it also carries a stored value that nothing uses.",
+   "today": "The first import from a Nightscout site stores two SHA-256 values: one of the source address, which finds the same source at the next import, and one of the Nightscout API secret. Nothing in the code reads the second one (MigrationJobService.UpsertSourceAsync only writes it, and the list of sources leaves it out). Example: with a copy of the database, someone can test guesses for a short API secret offline. #4250 protects both values with the instance key.",
+   "blocks": [
+    3794
+   ],
+   "questions": [
+    {
+     "question": "#4176, the stored hash of the Nightscout API secret. The first import from a site saves a hash of its address, which finds that site again next time, and a hash of the API secret. No code uses the second one. With a database copy, someone could test guesses for a short secret. The issue asks to protect both hashes with the server's instance key, and pull request #4250 does that. What should happen to the secret's hash?",
+     "header": "Secret hash",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Stop storing it (Recommended)",
+       "description": "Imports stop writing it and the update clears the stored ones. The empty column goes in a later release, so an older version still runs during the update. No user notices. Cost: #4250 must change."
+      },
+      {
+       "label": "Keep it, protected",
+       "description": "As #4250 does now. Guessing then also needs the instance key. Cost: code and a stored value that nothing uses."
+      }
+     ]
+    }
+   ]
   }
  ],
  "left_out": [
@@ -349,12 +647,72 @@
    "why": "Closed. The last open choice, if state is also hidden in logged addresses, was made when #7191 was merged, and a test pins it. A side effect: the state filter of the list of pump modes reads ...&state={state} in the log, the category stays readable. Nothing needs to be decided."
   },
   {
+   "n": 2174,
+   "why": "Closed. #7191 hides state, code and user_code in logs and a test pins it. CodeQL alert 1796 could not be read from this session (403), so whether it is a false positive was not checked: dismiss it by hand on GitHub."
+  },
+  {
+   "n": 3794,
+   "why": "Its rule and slices are owner-agreed. #4174 and #4175 are closed. Only #4176 is left; it closes with it."
+  },
+  {
    "n": 4107,
    "why": "The claim holds on main: an account that is joining cannot hold an authenticator, tests pin that and what happens if a code were owed anyway, and the comments on both actions say so. The second option of the acceptance is met. No decision left, it can be closed."
   },
   {
+   "n": 4412,
+   "why": "The rule is decided in #4414 (a 400, and never wider than the column) and each action is listed. Needs only the owner's review."
+  },
+  {
+   "n": 4445,
+   "why": "The target is specified. The one choice left to the builder is to be stated in the pull request."
+  },
+  {
+   "n": 4576,
+   "why": "Acceptance criteria are complete and name the patterns to copy. No decision left."
+  },
+  {
+   "n": 4577,
+   "why": "One audit table and the shared time format are both specified. No decision left."
+  },
+  {
+   "n": 4846,
+   "why": "No owner decision of its own: it waits for the answers on #4845."
+  },
+  {
+   "n": 4848,
+   "why": "No owner decision of its own: it waits for the answers on #4845."
+  },
+  {
+   "n": 4849,
+   "why": "Its choices (role, 24-hour limit, end date, staff rule, redirect, block list) are in the issue. It waits for #4845."
+  },
+  {
+   "n": 4850,
+   "why": "No owner decision of its own: it waits for the answers on #4845."
+  },
+  {
+   "n": 4946,
+   "why": "Nothing open: the tracker says to show the home server beside the name, and the issue lists every place. Alert acknowledgements can get the account from the timeline event, which stores its id. Can start now."
+  },
+  {
    "n": 5302,
    "why": "Already has recorded owner decisions: a provider in use cannot be deleted, and the page offers Disable. That also settles the order of the dialogs that #7086 asked about. Ready to build."
+  },
+  {
+   "n": 5376,
+   "why": "Decided on 2026-12-10: one rule everywhere, a reader without alerts.read gets the default thresholds."
+  },
+  {
+   "n": 5789,
+   "why": "Permission for personal alert rules: left to the alerts session, which has the personal rules."
+  },
+  {
+   "n": 5981,
+   "why": "The change is specified, with what to do if the cookie test fails. Needs only the owner's review."
+  },
+  {
+   "n": 6400,
+   "why": "The issue names the fix and leaves no choice open."
   },
   {
    "n": 6558,
