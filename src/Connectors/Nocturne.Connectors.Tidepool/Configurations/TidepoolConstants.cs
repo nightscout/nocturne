@@ -6,8 +6,8 @@ public static class TidepoolConstants
 {
     /// <summary>
     ///     How far back a scheduled run reads the treatments and the finger-stick readings once per
-    ///     <see cref="LookBackInterval"/>, and the sensor glucose once per <see cref="SensorLookBackInterval"/>. A pump uploaded later than this, behind a newer record from another
-    ///     device, needs a sync of that range.
+    ///     <see cref="LookBackInterval"/>, and the sensor glucose once per <see cref="SensorLookBackInterval"/>.
+    ///     A pump uploaded later than this, behind a newer record from another device, needs a sync of that range.
     /// </summary>
     public static readonly TimeSpan LookBack = TimeSpan.FromDays(30);
 
