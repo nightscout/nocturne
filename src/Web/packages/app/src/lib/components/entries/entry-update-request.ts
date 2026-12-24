@@ -4,6 +4,7 @@
  * here, from the whole stored record with the person's changes laid over it. A field they cleared
  * is empty in that record, and is left out.
  */
+import { BolusType } from "#lib/api/index.js";
 import type {
   BasalInjection,
   BGCheck,
@@ -65,6 +66,7 @@ export const toUpdateRequest = {
     delivered: data.delivered,
     automatic: data.automatic,
     duration: data.duration,
+    immediateInsulin: data.bolusType === BolusType.Dual ? data.immediateInsulin : undefined,
     insulinType: data.insulinType || undefined,
     patientInsulinId: data.insulinContext?.patientInsulinId,
     unabsorbed: data.unabsorbed,

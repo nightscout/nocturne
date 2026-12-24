@@ -48,6 +48,7 @@
   import { randomUUID } from "#lib/utils/index.js";
   import { canWriteEntryKind } from "./can-log-events";
   import { keepsInsulin, toUpdateRequest } from "./entry-update-request";
+  import { missingBolusParts } from "./extended-bolus-parts.svelte";
   import RequestFields from "./RequestFields.svelte";
   import { unreadableNumbers, type NumberFields } from "./unreadable-numbers";
   import {
@@ -234,7 +235,7 @@
   );
 
   type StoredRecord = Pick<EntryRecord["data"], "id" | "correlationId"> &
-    Pick<Bolus, "duration" | "insulinType" | "insulinContext"> & { amount?: number };
+    Pick<Bolus, "duration" | "immediateInsulin" | "insulinType" | "insulinContext"> & { amount?: number };
 
   /** The sections saved since the dialog opened, so that a second save updates them. */
   let savedRecords = $state<Partial<Record<EntryCategoryId, StoredRecord>>>({});
@@ -353,6 +354,9 @@
   const bolusDuration = $derived(
     bolusIsNormal ? existingBolus?.duration : sections.bolus?.duration
   );
+  const bolusImmediateInsulin = $derived(
+    sections.bolus?.bolusType === BolusType.Dual ? sections.bolus.immediateInsulin : undefined
+  );
   const bolusKeepsInsulin = $derived(
     keepsInsulin(existingBolus ?? {}, sections.bolus?.insulinType)
   );
@@ -413,6 +417,10 @@
     }
     if (key === "carbs" && carbsIncomplete) {
       return "Enter the carbs for these foods. You cannot save them without an amount.";
+    }
+    if (key === "bolus" && sections.bolus && !bolusBlank) {
+      const missing = missingBolusParts(sections.bolus, existingBolus);
+      if (missing.length > 0) return missing;
     }
     return undefined;
   }
@@ -833,6 +841,8 @@
             amount: typeof amount === "number" ? amount : undefined,
             correlationId: nonEmptyString(saved.correlationId),
             duration: typeof saved.duration === "number" ? saved.duration : undefined,
+            immediateInsulin:
+              typeof saved.immediateInsulin === "number" ? saved.immediateInsulin : undefined,
             insulinType: nonEmptyString(saved.insulinType),
             insulinContext: isRecord(saved.insulinContext) ? saved.insulinContext : undefined,
           };
@@ -909,6 +919,9 @@
       />
       {#if bolusDuration != null}
         <input {...createBolusForm.fields.duration.as("hidden", bolusDuration)} />
+      {/if}
+      {#if bolusImmediateInsulin != null}
+        <input {...createBolusForm.fields.immediateInsulin.as("hidden", bolusImmediateInsulin)} />
       {/if}
       {#if sections.bolus?.programmed != null}
         <input {...createBolusForm.fields.programmed.as("hidden", sections.bolus.programmed)} />

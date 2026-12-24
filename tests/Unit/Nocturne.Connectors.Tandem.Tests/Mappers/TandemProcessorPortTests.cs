@@ -284,7 +284,7 @@ public static class TandemProcessorPortTests
             // 4.69 of the 6.247 U programmed for 180 minutes.
             bolus.Duration.Should().BeApproximately(135.1, 0.2);
             bolus.ImmediateInsulin.Should().Be(2.08);
-            bolus.PumpRecordId.Should().Be("502769,502747,502748,502749,503184");
+            bolus.PumpRecordId.Should().Be("502769,502747,502748,502749,502771,503184");
             bolus.AdditionalProperties!["notes"].Should().Be("BLE Extended Bolus");
 
             result.CarbIntakes.Should().ContainSingle().Which.Carbs.Should().Be(50);
@@ -292,12 +292,66 @@ public static class TandemProcessorPortTests
         }
 
         [Fact]
-        public void In_progress_extended_bolus_carries_only_the_initial_portion()
+        public void A_running_extended_bolus_is_stored_as_it_was_programmed()
         {
-            // A sync running before the extended portion finishes (no LID_BOLEX_COMPLETED yet)
-            // publishes the initial delivered amount; the later sync re-publishes the same SyncIdentifier
-            // with the full totals, so the record self-corrects via upsert.
-            var withoutBolex = Extended.Where(e => e.Id != 21).ToArray();
+            // 2.083 U given at once and 6.247 U over three hours; the later sync writes what was given over this.
+            var bolus = Map(Extended.Where(e => e.Id != 21).ToArray()).Boluses.Should().ContainSingle().Subject;
+
+            (bolus.Insulin, bolus.Programmed, bolus.ImmediateInsulin, bolus.Duration).Should().Be((8.33, 8.33, 2.08, 180));
+            bolus.Delivered.Should().BeNull("the pump has not said what it gave");
+            bolus.BolusType.Should().Be(Nocturne.Core.Models.V4.BolusType.Dual);
+            bolus.SyncIdentifier.Should().Be("tandem_bolus_2046");
+        }
+
+        [Fact]
+        public void A_running_square_bolus_is_stored_with_all_of_its_insulin_still_to_give()
+        {
+            var bolus = Map(
+                RequestedShape(percentNow: 0, minutes: 120), Completed(20, 7, ", \"insulinDelivered\": 0, \"insulinRequested\": 0"),
+                Activated(size: 3)).Boluses.Should().ContainSingle().Subject;
+
+            (bolus.Insulin, bolus.Programmed, bolus.ImmediateInsulin, bolus.Duration).Should().Be((3, 3, null, 120));
+            bolus.BolusType.Should().Be(Nocturne.Core.Models.V4.BolusType.Square);
+        }
+
+        [Theory]
+        // Longer than an extended bolus can be: with its length not known, all of it would count at its start.
+        [InlineData(721, "3", ", \"insulinDelivered\": 1", 1.0)]
+        [InlineData(0, "3", ", \"insulinDelivered\": 1", 1.0)]
+        [InlineData(120, "null", ", \"insulinDelivered\": 1", 1.0)]
+        [InlineData(120, "3", "", null)]
+        public void A_running_extended_bolus_without_a_known_plan_holds_only_what_is_known_to_be_given(
+            int minutes, string size, string immediate, double? expected)
+        {
+            var boluses = Map(RequestedShape(percentNow: 25, minutes), Completed(20, 7, immediate), Activated(size)).Boluses;
+
+            boluses.Select(b => (double?)b.Insulin).Should().Equal(expected is null ? [] : [expected]);
+            boluses.Should().OnlyContain(b => b.ImmediateInsulin == null && b.Delivered == b.Insulin);
+        }
+
+        [Fact]
+        public void The_end_of_an_extended_bolus_replaces_what_was_programmed()
+        {
+            // Stopped before the extended part gave anything.
+            var bolus = Map(
+                RequestedShape(percentNow: 25, minutes: 120), Completed(20, 7, ", \"insulinDelivered\": 1, \"insulinRequested\": 1"),
+                Activated(size: 3), Completed(21, 7, ", \"insulinDelivered\": 0, \"insulinRequested\": 3")).Boluses.Should().ContainSingle().Subject;
+
+            (bolus.Insulin, bolus.Delivered, bolus.Programmed, bolus.ImmediateInsulin).Should().Be((1, 1, 4, 1));
+        }
+
+        private static TandemPumpEvent RequestedShape(int percentNow, int minutes) => Ev(
+            $$$"""{"eventCode": 65, "sequenceGroup": 0, "sequenceNumber": 2, "pumpDateTime": "2026-05-18T10:15:21", "eventProperties": {"bolusId": 7, "options": 1, "standardPercent": {{{percentNow}}}, "duration": {{{minutes}}}}}""");
+
+        private static TandemPumpEvent Activated(double size) => Activated(FormattableString.Invariant($"{size}"));
+
+        private static TandemPumpEvent Activated(string size) => Ev(
+            $$$"""{"eventCode": 59, "sequenceGroup": 0, "sequenceNumber": 30, "pumpDateTime": "2026-05-18T10:15:39", "eventProperties": {"bolusId": 7, "bolexSize": {{{size}}}}}""");
+
+        [Fact]
+        public void In_progress_extended_bolus_carries_only_the_initial_portion_until_the_extended_part_starts()
+        {
+            var withoutBolex = Extended.Where(e => e.Id is not (21 or 59)).ToArray();
 
             var result = new TandemBolusMapper(NullLogger.Instance, TandemPumpClock.Of(Est, [], []), TandemTestPump.Bare).Map(withoutBolex);
 

@@ -16,6 +16,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Xunit;
 using Nocturne.Core.Contracts.V4;
+using BolusType = Nocturne.Core.Models.V4.BolusType;
 
 namespace Nocturne.API.Tests.Controllers.V4;
 
@@ -401,6 +402,29 @@ public class BolusControllerTests
             It.IsAny<IReadOnlyList<DeviceCategory>>(),
             It.IsAny<string?>(),
             It.IsAny<CancellationToken>()), Times.Never);
+
+    [Theory]
+    [InlineData(BolusType.Dual, null, 1.5, 1.5)]
+    [InlineData(BolusType.Dual, 2d, 1.5, 1.5)]
+    [InlineData(BolusType.Dual, 2d, null, 2d)]
+    [InlineData(BolusType.Dual, null, null, null)]
+    [InlineData(BolusType.Square, null, 1.5, null)]
+    [InlineData(BolusType.Normal, null, 1.5, null)]
+    [InlineData(null, null, 1.5, null)]
+    public async Task Update_takes_the_part_given_at_once_of_a_dual_bolus_and_keeps_the_stored_one_when_it_is_left_out(
+        BolusType? type, double? stored, double? sent, double? expected)
+    {
+        var id = Guid.NewGuid();
+        var before = new Bolus { Id = id, Timestamp = new DateTime(2026, 10, 27, 7, 30, 0, DateTimeKind.Utc), Insulin = 4, BolusType = type, ImmediateInsulin = stored };
+        _repoMock.Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(before);
+        Bolus? after = null;
+        CaptureUpdate(id, b => after = b);
+
+        await CreateController().Update(id, new UpdateBolusRequest { Timestamp = before.Timestamp, Insulin = 4, Duration = 60, ImmediateInsulin = sent });
+
+        after!.ImmediateInsulin.Should().Be(expected);
+        after.BolusType.Should().Be(type);
+    }
 
     private static readonly Guid LinkedInsulin = Guid.Parse("0192f0e4-0000-7000-8000-000000000001");
 

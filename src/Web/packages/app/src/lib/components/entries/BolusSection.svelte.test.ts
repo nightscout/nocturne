@@ -61,6 +61,29 @@ describe("BolusSection", () => {
     await expect.element(page.getByText("Rate (U/hr)")).toBeVisible();
   });
 
+  it.each([
+    [BolusType.Normal, false],
+    [BolusType.Square, false],
+    [BolusType.Dual, true],
+  ])("asks a %s bolus for the part given at once: %s", async (bolusType, asked) => {
+    await render(BolusSection, { bolus: { bolusType } });
+
+    await expect.element(page.getByLabelText("Bolus type")).toBeVisible();
+    expect(page.getByLabelText("Given at once (U)").elements()).toHaveLength(asked ? 1 : 0);
+  });
+
+  it.each([
+    ["the extended part of a dual bolus", BolusType.Dual, 2, "1.500"],
+    ["no rate for a dual bolus of unknown split", BolusType.Dual, undefined, "-"],
+    ["all of a square bolus", BolusType.Square, undefined, "2.500"],
+  ])("shows the rate of %s", async (_, bolusType, immediateInsulin, rate) => {
+    await render(BolusSection, {
+      bolus: { bolusType, insulin: 5, duration: 120, immediateInsulin },
+    });
+
+    await expect.element(page.getByLabelText("Rate (U/hr)")).toHaveValue(rate);
+  });
+
   it("locks the type and says why when it is told to", async () => {
     render(BolusSection, { bolus: { bolusType: BolusType.Dual }, typeLocked: true });
 
