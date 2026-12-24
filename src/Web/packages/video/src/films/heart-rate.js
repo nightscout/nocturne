@@ -1,13 +1,22 @@
 /** Figures quoted here come from src/fixtures/heart-rate.json; re-capturing means re-reading them. */
 export default {
-  intro: { title: "Heart Rate", line: "Your heart rate through each day, with your glucose on the same line." },
+  intro: {
+    title: "Heart Rate",
+    line: "Your heart rate through each day, with your glucose on the same line.",
+  },
   scenes: [
     {
       selector: 'div[data-slot="card"]:has(dl)',
       heading: "Your heart rate in numbers",
       beats: [
-        { element: "dl > div:nth-child(1)", note: "Your average heart rate over these 14 days is 67 bpm." },
-        { element: "dl > div:nth-child(2)", note: "Your resting estimate is 53 bpm. Only one reading in ten is lower." },
+        {
+          element: "dl > div:nth-child(1)",
+          note: "Your average heart rate over these 14 days is 67 bpm.",
+        },
+        {
+          element: "dl > div:nth-child(2)",
+          note: "Your resting estimate is 53 bpm. Only one reading in ten is lower.",
+        },
       ],
     },
     {
@@ -15,7 +24,11 @@ export default {
       focus: [9, 10, 11],
       heading: "One row for each day",
       beats: [
-        { chart: 10, at: [0.0625, 0.8], note: "The orange dots are your heart rate. At night it stays low: 53 bpm at 3 AM on Dec 13." },
+        {
+          chart: 10,
+          at: [0.0625, 0.8],
+          note: "The orange dots are your heart rate. At night it stays low: 53 bpm at 3 AM on Dec 13.",
+        },
         {
           chart: 10,
           at: [0.3698, 0.12],

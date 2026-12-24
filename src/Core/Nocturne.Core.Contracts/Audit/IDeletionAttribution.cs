@@ -13,8 +13,10 @@ public enum DeletionActor
     Unknown,
 }
 
-/// <summary>A soft-deleted row: who deleted it, the time its time column holds, and when it was deleted.</summary>
-/// <param name="TimeByPerson">Whether a person set that time, so it says nothing about the source's.</param>
+/// <summary>
+/// A soft-deleted row: who deleted it, the time its time column holds, and when it was deleted.
+/// <paramref name="TimeByPerson"/> says whether a person set that time, so it says nothing about the source's.
+/// </summary>
 public sealed record DeletedRow(DeletionActor Actor, DateTime At, DateTime DeletedAt, bool TimeByPerson = false);
 
 /// <summary>Who soft-deleted stored rows.</summary>

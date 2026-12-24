@@ -169,10 +169,7 @@
     const ch = containerEl.offsetHeight;
     CHIP_DEFS.forEach((def, i) => {
       cs[i].cy = ch * (def.topPct / 100);
-      cs[i].cx =
-        "left" in def.hPos
-          ? cw * (def.hPos.left / 100)
-          : cw * (1 - def.hPos.right / 100);
+      cs[i].cx = "left" in def.hPos ? cw * (def.hPos.left / 100) : cw * (1 - def.hPos.right / 100);
     });
     applyTransforms();
   }
@@ -222,7 +219,7 @@
     qx: number,
     qy: number,
     x: number,
-    y: number,
+    y: number
   ): [number, number] {
     const dx = qx - px,
       dy = qy - py;
@@ -241,7 +238,7 @@
     b0x: number,
     b0y: number,
     b1x: number,
-    b1y: number,
+    b1y: number
   ): { cx: number; cy: number; dx: number; dy: number; dist2: number } {
     // Sample all four endpoint-to-segment projections and pick the closest pair
     let bestD2 = Infinity,
@@ -457,12 +454,10 @@
     }
 
     // Collisions
-    for (let i = 0; i < cs.length; i++)
-      if (!cs[i].isDragged) wallCollide(cs[i]);
+    for (let i = 0; i < cs.length; i++) if (!cs[i].isDragged) wallCollide(cs[i]);
     for (let i = 0; i < cs.length - 1; i++)
       for (let j = i + 1; j < cs.length; j++) chipCollide(cs[i], cs[j]);
-    for (let i = 0; i < cs.length; i++)
-      if (!cs[i].isDragged) textCollide(cs[i]);
+    for (let i = 0; i < cs.length; i++) if (!cs[i].isDragged) textCollide(cs[i]);
 
     applyTransforms();
     rafId = requestAnimationFrame(tick);
@@ -488,7 +483,8 @@
   // Touch is excluded here and from stirring in onPointerMove: a scroll flick
   // through the hero is a pointer stroke too.
   function onBackgroundPointerDown(e: PointerEvent) {
-    if (!flow || !containerEl || !e.isPrimary || e.button !== 0 || e.pointerType === "touch") return;
+    if (!flow || !containerEl || !e.isPrimary || e.button !== 0 || e.pointerType === "touch")
+      return;
     const cr = containerEl.getBoundingClientRect();
     flow.poke((e.clientX - cr.left) / cr.width, (e.clientY - cr.top) / cr.height);
   }
@@ -506,7 +502,7 @@
         y / cr.height,
         (x - paddle.x) / cr.width,
         (y - paddle.y) / cr.height,
-        (e.timeStamp - paddle.t) / 1000,
+        (e.timeStamp - paddle.t) / 1000
       );
     }
     paddle = { x, y, t: e.timeStamp };
@@ -562,14 +558,8 @@
         <div
           class="flex items-center gap-1.5 bg-sunken/85 border border-foreground/20 rounded-full py-0.5 pr-2 pl-0.5 backdrop-blur-sm max-w-full"
         >
-          <img
-            src="/logos/{def.file}"
-            alt=""
-            class="size-3.5 rounded object-cover shrink-0"
-          />
-          <span class="text-2xs font-semibold text-white whitespace-nowrap"
-            >{def.name}</span
-          >
+          <img src="/logos/{def.file}" alt="" class="size-3.5 rounded object-cover shrink-0" />
+          <span class="text-2xs font-semibold text-white whitespace-nowrap">{def.name}</span>
         </div>
       {/each}
     </div>
@@ -584,18 +574,13 @@
     -->
   {#each CHIP_DEFS as def, i (def.id)}
     <div
-      class="hidden md:flex absolute top-0 left-0 items-center gap-1.75
-                   bg-sunken/85 border border-foreground/20
-                   rounded-full py-1.25 pr-3 pl-1.5 backdrop-blur-sm mix-blend-screen
-                   pointer-events-auto cursor-grab active:cursor-grabbing select-none touch-none"
+      class="hidden md:flex absolute top-0 left-0 items-center gap-1.75 bg-sunken/85 border border-foreground/20 rounded-full py-1.25 pr-3 pl-1.5 backdrop-blur-sm mix-blend-screen pointer-events-auto cursor-grab active:cursor-grabbing select-none touch-none"
       use:assignRef={i}
       onpointerdown={(e) => onPointerDown(e, i)}
       onpointerup={onPointerUp}
     >
       <img src="/logos/{def.file}" alt="" class="size-5 rounded object-cover" />
-      <span class="text-xs font-semibold text-white whitespace-nowrap"
-        >{def.name}</span
-      >
+      <span class="text-xs font-semibold text-white whitespace-nowrap">{def.name}</span>
     </div>
   {/each}
 </div>

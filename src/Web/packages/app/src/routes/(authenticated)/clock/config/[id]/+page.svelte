@@ -544,19 +544,20 @@
   <title>Edit clock - Nocturne</title>
 </svelte:head>
 
-{#snippet removeButton(rowIndex: number, elementId: string)}
-  <Button
-    variant="destructive"
-    size="icon-2xs"
-    class="absolute -right-2 -top-2 z-10"
-    onclick={(e) => {
-      e.stopPropagation();
-      removeElement(rowIndex, elementId);
-    }}
-    aria-label="Remove element"
-  >
-    <X />
-  </Button>
+{#snippet removeButton(rowIndex: number, elementId: string, offset: string)}
+  <div class="absolute z-10 {offset}">
+    <Button
+      variant="destructive"
+      size="icon-2xs"
+      onclick={(e) => {
+        e.stopPropagation();
+        removeElement(rowIndex, elementId);
+      }}
+      aria-label="Remove element"
+    >
+      <X />
+    </Button>
+  </div>
 {/snippet}
 
 {#snippet editElement(rowIndex: number, elementIndex: number, content: Snippet)}
@@ -590,7 +591,7 @@
       {@render content()}
     </button>
     {#if selectedElementId === element._id}
-      {@render removeButton(rowIndex, element._id)}
+      {@render removeButton(rowIndex, element._id, "-right-5 -top-5")}
     {/if}
   </div>
 {/snippet}
@@ -609,7 +610,7 @@
   >
     {@render content()}
     {#if config.rows[rowIndex].elements.filter((e) => !isBackgroundChart(e)).length === 0}
-      <span class="text-sm text-white/30">Drop elements here</span>
+      <span class="text-sm text-white/70">Drop elements here</span>
     {/if}
   </div>
 {/snippet}
@@ -635,7 +636,8 @@
   </button>
 
   {#if selectedElementId === element._id}
-    {@render removeButton(rowIndex, element._id)}
+    <!-- Nearer, as this button is at the canvas's top edge, which cuts off what is above it. -->
+    {@render removeButton(rowIndex, element._id, "-right-2 -top-2")}
   {/if}
 {/snippet}
 

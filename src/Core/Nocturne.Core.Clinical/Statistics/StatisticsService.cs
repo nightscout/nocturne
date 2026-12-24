@@ -2,6 +2,7 @@ using System.Globalization;
 using Nocturne.Core.Clinical.Devices;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Schedules;
+using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Repositories;
@@ -3216,7 +3217,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         foreach (var b in boluses.Where(b => b.Insulin > 0))
         {
             var hour = LocalHourOfDay(b.Mills, tz);
-            manualBolus[hour] += b.Insulin;
+            AddBolusAcrossHourOfDay(b, tz, manualBolus);
             manualBolusCounts[hour]++;
             counts[hour]++;
             bolusDays.Add(LocalSlotBinning.LocalDay(b.Mills, tz));
@@ -3225,7 +3226,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         foreach (var ab in algorithmBoluses.Where(ab => ab.Insulin > 0))
         {
             var hour = LocalHourOfDay(ab.Mills, tz);
-            automaticBolus[hour] += ab.Insulin;
+            AddBolusAcrossHourOfDay(ab, tz, automaticBolus);
             counts[hour]++;
             bolusDays.Add(LocalSlotBinning.LocalDay(ab.Mills, tz));
         }
@@ -3334,6 +3335,18 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             insulinBuckets[localStart.Hour] += rate * sliceMs / LocalSlotBinning.HourMs;
             localDays.Add(DateOnly.FromDateTime(localStart));
         });
+    }
+
+    /// <summary>
+    /// Adds a bolus's insulin to the local hours of day it was given in (<see cref="BolusDelivery"/>). All of it is
+    /// added, also what is given after the window or not yet, since every total counts a bolus whole where it starts.
+    /// </summary>
+    private static void AddBolusAcrossHourOfDay(Bolus bolus, TimeZoneInfo tz, double[] insulinBuckets)
+    {
+        var delivery = BolusDelivery.Of(bolus);
+        insulinBuckets[LocalHourOfDay(delivery.StartMills, tz)] += delivery.AtStart;
+        LocalSlotBinning.Distribute(delivery.StartMills, delivery.EndMills, tz, 60, (localStart, sliceMs) =>
+            insulinBuckets[localStart.Hour] += delivery.Extended * sliceMs / delivery.ExtendedMs);
     }
 
     private static int LocalHourOfDay(long mills, TimeZoneInfo tz) => LocalSlotBinning.LocalTime(mills, tz).Hour;

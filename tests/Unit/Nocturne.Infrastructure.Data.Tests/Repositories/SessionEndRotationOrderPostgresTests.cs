@@ -43,7 +43,7 @@ public class SessionEndRotationOrderPostgresTests(SessionEndRotationOrderPostgre
         new SubjectRepository(Contexts(), AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject($"sessions-{Guid.NewGuid():N}"), Ct);
 
-    /// <summary>One with a last login: a prune keeps the unreplaced tokens of a subject that has none.</summary>
+    /// <summary>One with a last login: a prune keeps a token of a subject that has none.</summary>
     private async Task<Guid> SignedInSubjectAsync()
     {
         var subjectId = await SubjectAsync();
@@ -120,13 +120,13 @@ public class SessionEndRotationOrderPostgresTests(SessionEndRotationOrderPostgre
             await SignInAsync(subjectId, Current);
         var gate = new HoldAfterStatement(BeforeStatement.UpdateOf("refresh_tokens"));
 
-        var refresh = Tokens(gate).TryRotateAsync(presented.Id, Token(subjectId, Refreshed));
+        var refresh = Tokens(gate).RedeemSessionTokenAsync(presented.Id, Token(subjectId, Refreshed));
         await gate.Reached.Task.WaitAsync(Eventually.DefaultPatience);
         var ending = EndAsync(Tokens(), end, subjectId);
         await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, ending);
         gate.Release.SetResult();
 
-        (await refresh.WaitAsync(Eventually.DefaultPatience)).Should().BeTrue();
+        (await refresh.WaitAsync(Eventually.DefaultPatience)).Should().Be(RefreshTokenStanding.Live);
         (await ending.WaitAsync(Eventually.DefaultPatience)).Should().Be(1);
         (await IsLiveAsync(subjectId, Refreshed)).Should().BeFalse();
         (await IsLiveAsync(subjectId, Current)).Should().Be(end == End.Others);
@@ -147,12 +147,12 @@ public class SessionEndRotationOrderPostgresTests(SessionEndRotationOrderPostgre
         var ending = EndAsync(Tokens(hold), end, subjectId);
         await reached.Task.WaitAsync(Eventually.DefaultPatience);
         var successor = Token(subjectId, Refreshed);
-        var refresh = Tokens().TryRotateAsync(presented.Id, successor);
+        var refresh = Tokens().RedeemSessionTokenAsync(presented.Id, successor);
         await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, refresh);
         release.SetResult();
 
         (await ending.WaitAsync(Eventually.DefaultPatience)).Should().Be(1);
-        (await refresh.WaitAsync(Eventually.DefaultPatience)).Should().BeFalse();
+        (await refresh.WaitAsync(Eventually.DefaultPatience)).Should().Be(RefreshTokenStanding.SignedOut);
         var rows = await RowsAsync(subjectId);
         rows.Should().NotContain(t => t.Id == successor.Id);
         var ended = rows.Single(t => t.Id == presented.Id);
@@ -228,7 +228,7 @@ public class SessionEndRotationOrderPostgresTests(SessionEndRotationOrderPostgre
             {
                 var sessionId = $"session-{session}";
                 var presented = await SignInAsync(subjectId, sessionId);
-                work.Add(() => Tokens().TryRotateAsync(presented.Id, Token(subjectId, sessionId)));
+                work.Add(() => Tokens().RedeemSessionTokenAsync(presented.Id, Token(subjectId, sessionId)));
             }
 
             await Task.WhenAll(work.Select(each => Task.Run(each))).WaitAsync(Eventually.DefaultPatience);
@@ -244,12 +244,12 @@ public class SessionEndRotationOrderPostgresTests(SessionEndRotationOrderPostgre
     {
         var subjectId = await SubjectAsync();
         var presented = await SignInAsync(subjectId, Refreshed);
-        Task<bool> refresh;
+        Task<RefreshTokenStanding> refresh;
         Task<SubjectChange> deletion;
         if (refreshFirst)
         {
             var gate = new HoldAfterStatement(BeforeStatement.UpdateOf("refresh_tokens"));
-            refresh = Tokens(gate).TryRotateAsync(presented.Id, Token(subjectId, Refreshed));
+            refresh = Tokens(gate).RedeemSessionTokenAsync(presented.Id, Token(subjectId, Refreshed));
             await gate.Reached.Task.WaitAsync(Eventually.DefaultPatience);
             deletion = SubjectDeletions.DeleteAsync(Contexts(), AccountLinkRoutes.Off, subjectId, Ct);
             await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, deletion);
@@ -260,12 +260,12 @@ public class SessionEndRotationOrderPostgresTests(SessionEndRotationOrderPostgre
             var (hold, reached, release) = HoldBeforeWriteOf("subjects");
             deletion = SubjectDeletions.DeleteAsync(Contexts(hold), AccountLinkRoutes.Off, subjectId, Ct);
             await reached.Task.WaitAsync(Eventually.DefaultPatience);
-            refresh = Tokens().TryRotateAsync(presented.Id, Token(subjectId, Refreshed));
+            refresh = Tokens().RedeemSessionTokenAsync(presented.Id, Token(subjectId, Refreshed));
             await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, refresh);
             release.SetResult();
         }
 
-        (await refresh.WaitAsync(Eventually.DefaultPatience)).Should().Be(refreshFirst);
+        (await refresh.WaitAsync(Eventually.DefaultPatience)).Should().Be(refreshFirst ? RefreshTokenStanding.Live : RefreshTokenStanding.SignedOut);
         (await deletion.WaitAsync(Eventually.DefaultPatience)).Should().BeOfType<SubjectChange.Changed>();
         (await RowsAsync(subjectId)).Should().BeEmpty();
     }
@@ -337,6 +337,84 @@ public class SessionEndRotationOrderPostgresTests(SessionEndRotationOrderPostgre
         (await IsLiveAsync(subjectId, "kept")).Should().BeFalse();
     }
 
+    /// <summary>A token rotated longer ago than the grace, and the replacement nobody used.</summary>
+    private async Task<(RefreshTokenRecord Presented, RefreshTokenRecord Unused)> LostAnswerAsync(Guid subjectId)
+    {
+        var presented = await SignInAsync(subjectId, Refreshed);
+        var unused = Token(subjectId, Refreshed);
+        (await Tokens().RedeemSessionTokenAsync(presented.Id, unused)).Should().Be(RefreshTokenStanding.Live);
+        await using var db = TestContexts.Context(database.AppConnectionString);
+        await db.RefreshTokens.Where(t => t.Id == presented.Id).ExecuteUpdateAsync(
+            s => s.SetProperty(t => t.RevokedAt, DateTime.UtcNow - RefreshTokenRotation.GracePeriod * 2), Ct);
+        return (presented, unused);
+    }
+
+    /// <summary>Redeems <paramref name="second"/> while the redemption of <paramref name="first"/> has written and not committed.</summary>
+    private async Task<(RefreshTokenStanding First, RefreshTokenStanding Second)> OverlapAsync(
+        Guid subjectId, RefreshTokenRecord first, RefreshTokenRecord second)
+    {
+        var gate = new HoldAfterStatement(BeforeStatement.UpdateOf("refresh_tokens"));
+        var firstRun = Tokens(gate).RedeemSessionTokenAsync(first.Id, Token(subjectId, Refreshed));
+        await gate.Reached.Task.WaitAsync(Eventually.DefaultPatience);
+        var secondRun = Tokens().RedeemSessionTokenAsync(second.Id, Token(subjectId, Refreshed));
+        await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, secondRun);
+        gate.Release.SetResult();
+        return (await firstRun.WaitAsync(Eventually.DefaultPatience), await secondRun.WaitAsync(Eventually.DefaultPatience));
+    }
+
+    [Fact]
+    public async Task Two_retries_of_one_lost_answer_at_once_store_one_replacement()
+    {
+        var subjectId = await SubjectAsync();
+        var (presented, unused) = await LostAnswerAsync(subjectId);
+
+        (await OverlapAsync(subjectId, presented, presented))
+            .Should().Be((RefreshTokenStanding.AnswerLost, RefreshTokenStanding.Concurrent));
+
+        (await RowsAsync(subjectId)).Where(t => t.RevokedAt is null).Should().ContainSingle()
+            .Which.Id.Should().NotBe(unused.Id);
+    }
+
+    [Fact]
+    public async Task An_old_token_presented_while_its_replacement_is_refreshed_is_reuse()
+    {
+        var subjectId = await SubjectAsync();
+        var (presented, unused) = await LostAnswerAsync(subjectId);
+
+        (await OverlapAsync(subjectId, unused, presented))
+            .Should().Be((RefreshTokenStanding.Live, RefreshTokenStanding.Reused));
+    }
+
+    [Fact]
+    public async Task A_replacement_refreshed_while_the_old_token_retires_it_is_retired()
+    {
+        var subjectId = await SubjectAsync();
+        var (presented, unused) = await LostAnswerAsync(subjectId);
+
+        (await OverlapAsync(subjectId, presented, unused))
+            .Should().Be((RefreshTokenStanding.AnswerLost, RefreshTokenStanding.Retired));
+
+        (await RowsAsync(subjectId)).Should().ContainSingle(t => t.RevokedAt == null);
+    }
+
+    [Fact]
+    public async Task An_end_during_a_retry_of_a_lost_answer_ends_what_the_retry_stored()
+    {
+        var subjectId = await SubjectAsync();
+        var (presented, _) = await LostAnswerAsync(subjectId);
+        var gate = new HoldAfterStatement(BeforeStatement.UpdateOf("refresh_tokens"));
+
+        var retry = Tokens(gate).RedeemSessionTokenAsync(presented.Id, Token(subjectId, Refreshed));
+        await gate.Reached.Task.WaitAsync(Eventually.DefaultPatience);
+        var ending = EndAsync(Tokens(), End.One, subjectId);
+        await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, ending);
+        gate.Release.SetResult();
+
+        (await retry.WaitAsync(Eventually.DefaultPatience)).Should().Be(RefreshTokenStanding.AnswerLost);
+        (await ending.WaitAsync(Eventually.DefaultPatience)).Should().Be(1);
+        (await RowsAsync(subjectId)).Should().OnlyContain(t => t.RevokedAt != null);
+    }
+
     [Fact]
     public async Task A_refresh_reads_the_subject_once_in_the_statement_that_locks_it()
     {
@@ -344,7 +422,7 @@ public class SessionEndRotationOrderPostgresTests(SessionEndRotationOrderPostgre
         var presented = await SignInAsync(subjectId, Refreshed);
         var statements = new StatementRecorder();
 
-        (await Tokens(statements).TryRotateAsync(presented.Id, Token(subjectId, Refreshed))).Should().BeTrue();
+        (await Tokens(statements).RedeemSessionTokenAsync(presented.Id, Token(subjectId, Refreshed))).Should().Be(RefreshTokenStanding.Live);
 
         statements.All.Where(s => s.Contains("FROM subjects")).Should().ContainSingle()
             .Which.Should().Contain("FOR KEY SHARE");

@@ -2,13 +2,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
-  import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-  } from "@nocturne/ui/ui/card";
+  import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@nocturne/ui/ui/card";
   import { Button } from "@nocturne/ui/ui/button";
   import { Textarea } from "@nocturne/ui/ui/textarea";
   import { Label } from "@nocturne/ui/ui/label";
@@ -191,7 +185,9 @@
         <Button onclick={acceptPendingLink} disabled={busy}>
           {busy ? "Linking…" : "Link this site"}
         </Button>
-        <Button variant="ghost" size="sm" onclick={rejectPendingLink} disabled={busy}>Cancel</Button>
+        <Button variant="ghost" size="sm" onclick={rejectPendingLink} disabled={busy}>
+          Cancel
+        </Button>
       </div>
     </CardContent>
   </Card>
@@ -204,8 +200,8 @@
         <Link2 class="h-4 w-4" /> Link your Nocturne site
       </CardTitle>
       <CardDescription>
-        In Nocturne, open Connectors → CareLink and choose “Generate link code”, then paste it
-        here. The code is valid for 10 minutes.
+        In Nocturne, open Connectors → CareLink and choose “Generate link code”, then paste it here.
+        The code is valid for 10 minutes.
       </CardDescription>
     </CardHeader>
     <CardContent class="space-y-3">
@@ -232,8 +228,8 @@
         <KeyRound class="h-4 w-4" /> Connect your CareLink account
       </CardTitle>
       <CardDescription>
-        A CareLink sign-in window will open. Sign in and solve the captcha there — this app
-        captures the result automatically. Your password never leaves Medtronic's page.
+        A CareLink sign-in window will open. Sign in and solve the captcha there — this app captures
+        the result automatically. Your password never leaves Medtronic's page.
       </CardDescription>
     </CardHeader>
     <CardContent class="space-y-4">
@@ -247,14 +243,18 @@
             variant={region === "EU" ? "default" : "outline"}
             size="sm"
             onclick={() => (region = "EU")}
-            disabled={busy}>EU / Outside-US</Button
+            disabled={busy}
           >
+            EU / Outside-US
+          </Button>
           <Button
             variant={region === "US" ? "default" : "outline"}
             size="sm"
             onclick={() => (region = "US")}
-            disabled={busy}>US</Button
+            disabled={busy}
           >
+            US
+          </Button>
         </div>
         <p class="text-muted-foreground text-xs">
           Australia, NZ, Europe and most of the world use EU. Choose US only for a US CareLink

@@ -6,6 +6,7 @@ using Moq;
 using Nocturne.API.Services.Notifications;
 using Nocturne.API.Services.Notifications.External;
 using Nocturne.API.Services.NotificationTemplates;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Repositories;
@@ -31,6 +32,7 @@ public sealed class ExternalNotificationServiceTests : IDisposable
     private readonly SqliteTestDatabase _database = TestDbContextFactory.CreateSqlite();
     private readonly Mock<IInAppNotificationService> _notifications = new();
     private readonly Mock<ITenantMembershipRepository> _memberships = new();
+    private readonly Mock<ISubjectRepository> _subjects = new();
     private readonly List<TenantMemberRecord> _people = [];
     private readonly Dictionary<Guid, InAppNotificationDto> _stored = [];
     private readonly List<(Guid Id, NotificationArchiveReason Reason, string UserId)> _archived = [];
@@ -68,9 +70,16 @@ public sealed class ExternalNotificationServiceTests : IDisposable
             {
                 var dto = new InAppNotificationDto
                 {
-                    Id = Guid.NewGuid(), Type = type.ToWireString(), Title = title, Subtitle = subtitle,
-                    Category = category!.Value, Urgency = urgency!.Value, Source = source, SourceId = sourceId,
-                    Actions = actions ?? [], Metadata = metadata,
+                    Id = Guid.NewGuid(),
+                    Type = type.ToWireString(),
+                    Title = title,
+                    Subtitle = subtitle,
+                    Category = category!.Value,
+                    Urgency = urgency!.Value,
+                    Source = source,
+                    SourceId = sourceId,
+                    Actions = actions ?? [],
+                    Metadata = metadata,
                 };
                 _stored[dto.Id] = dto;
                 Conditions[dto.Id] = conditions;
@@ -121,6 +130,71 @@ public sealed class ExternalNotificationServiceTests : IDisposable
 
         result.Recipients.Select(r => r.SubjectId).Should().BeEquivalentTo([Owner, Admin, Viewer]);
         Recipients.Values.Should().BeEquivalentTo([Owner.ToString(), Admin.ToString(), Viewer.ToString()]);
+    }
+
+    [Fact]
+    public async Task EachMemberGetsEveryTextInTheirOwnLanguageElseEnglish()
+    {
+        Speaks((Owner, "de"), (Admin, "fr"), (Viewer, null));
+
+        await SendAsync(Operator, new TestRequest
+        {
+            Key = "renewal",
+            Audience = ExternalNotificationAudience.Members,
+            Title = ByLanguage(("fr", "Titre"), ("en", "Title"), ("DE", "Titel")),
+            Body = ByLanguage(("de", "Text"), ("en", "Body")),
+            Link = new ExternalNotificationLink
+            {
+                Label = ByLanguage(("en", "Open"), ("de", "Öffnen")),
+                Url = "https://billing.nocturne.run/plan",
+            },
+        });
+
+        Received(Owner).Should().Be(("Titel", "Text", "Öffnen", "Öffnen"));
+        Received(Admin).Should().Be(("Titre", "Body", "Open", "Open"));
+        Received(Viewer).Should().Be(("Title", "Body", "Open", "Open"));
+    }
+
+    [Fact]
+    public async Task WithNeitherTheMembersLanguageNorEnglishTheFirstTextIsSent()
+    {
+        Speaks((Owner, "nl"));
+
+        await SendAsync(Operator, Request("renewal", ExternalNotificationAudience.Owners) with
+        {
+            Title = ByLanguage(("ja", "J"), ("de", "D")),
+        });
+
+        _stored.Values.Single().Title.Should().Be("J");
+    }
+
+    [Fact]
+    public async Task ANoticeInOneLanguageAsksForNobodysLanguage()
+    {
+        await SendAsync(Operator, Request("renewal", ExternalNotificationAudience.Members, link: true));
+
+        _subjects.VerifyNoOtherCalls();
+    }
+
+    private static LocalizedText ByLanguage(params (string Language, string Text)[] texts) =>
+        LocalizedText.Of(texts.Select(t => KeyValuePair.Create(t.Language, t.Text)));
+
+    private void Speaks(params (Guid Subject, string? Language)[] members) =>
+        _subjects
+            .Setup(s => s.GetManyAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
+                [.. members.Where(m => ids.Contains(m.Subject)).Select(m => Subject(m.Subject, m.Language))]);
+
+    private static SubjectRecord Subject(Guid id, string? language) => new(
+        id, "Member", Username: null, Email: null, EmailConfirmedAt: null, Notes: null, IsActive: true, IsSystemSubject: false,
+        IsDemoSubject: false, Kind: SubjectKind.Local, IsPlatformAdmin: false, ApprovalStatus: "Approved", AccessRequestMessage: null,
+        PreferredLanguage: language, Preferences: null, AvatarUrl: null, CreatedAt: DateTime.UtcNow, UpdatedAt: DateTime.UtcNow,
+        LastLoginAt: null, Roles: []);
+
+    private (string Title, string? Body, string Action, string? LinkLabel) Received(Guid member)
+    {
+        var notice = _stored[Recipients.Single(r => r.Value == member.ToString()).Key];
+        return (notice.Title, notice.Subtitle, notice.Actions[0].Label, notice.Metadata!["linkLabel"].ToString());
     }
 
     [Fact]
@@ -464,6 +538,7 @@ public sealed class ExternalNotificationServiceTests : IDisposable
         _provider.GetRequiredService<IServiceScopeFactory>(),
         new ExternalNotificationLedger(_provider.GetRequiredService<INocturneDbContextFactory>()),
         _memberships.Object,
+        _subjects.Object,
         _clock,
         NullLogger<ExternalNotificationService>.Instance);
 
@@ -485,15 +560,20 @@ public sealed class ExternalNotificationServiceTests : IDisposable
     {
         public string Key { get; init; } = "";
         public ExternalNotificationAudience? Audience { get; init; }
-        public string Title { get; init; } = "";
-        public string Body { get; init; } = "";
+        public LocalizedText Title { get; init; } = "";
+        public LocalizedText Body { get; init; } = "";
         public ExternalNotificationLink? Link { get; init; }
         public DateTimeOffset? ExpiresAt { get; init; }
         public ExternalNotificationUrgency? Urgency { get; init; }
 
         public static implicit operator ExternalNotificationRequest(TestRequest r) => new()
         {
-            Key = r.Key, Audience = r.Audience, Title = r.Title, Body = r.Body, Link = r.Link, ExpiresAt = r.ExpiresAt,
+            Key = r.Key,
+            Audience = r.Audience,
+            Title = r.Title,
+            Body = r.Body,
+            Link = r.Link,
+            ExpiresAt = r.ExpiresAt,
             Urgency = r.Urgency,
         };
     }

@@ -2,12 +2,15 @@ import type { StateAdapter } from "chat";
 import { WhatsAppApiError } from "@chat-adapter/whatsapp";
 
 /**
- * Meta delivers a free-form message only within 24 hours of the user's last message to the
- * business number (the customer service window); outside it, only an approved template.
+ * Meta delivers a free-form message only within 24 hours of the user's last message to the business
+ * number (the customer service window); outside it, only an approved template.
  */
 const WINDOW_MS = 24 * 60 * 60 * 1000;
 
-/** Meta's error code for a free-form message sent outside the customer service window ("Re-engagement message"). */
+/**
+ * Meta's error code for a free-form message sent outside the customer service window
+ * ("Re-engagement message").
+ */
 export const WINDOW_CLOSED_ERROR_CODE = 131047;
 
 /** Long enough to tell "closed" from "never seen" for a user who writes less than daily. */
@@ -28,10 +31,16 @@ export const WINDOW_CLOSED_REASON =
 /** Long enough for an alert's send to be remembered after Meta answered it. */
 const EARLY_FAILURE_TTL_MS = 10 * 60 * 1000;
 
-/** Longer than the bot keeps asking Meta to deliver a failed status again; see `NocturneWhatsAppAdapter`. */
+/**
+ * Longer than the bot keeps asking Meta to deliver a failed status again; see
+ * `NocturneWhatsAppAdapter`.
+ */
 const REPORT_ATTEMPT_TTL_MS = 24 * 60 * 60 * 1000;
 
-/** The alert delivery a sent WhatsApp message carries, so a later failed status can be reported on it. */
+/**
+ * The alert delivery a sent WhatsApp message carries, so a later failed status can be reported on
+ * it.
+ */
 export interface SentAlert {
   deliveryId: string;
   tenantSlug: string;
@@ -52,7 +61,10 @@ const earlyFailureKey = (messageId: string) => `nocturne:whatsapp:early-failure:
 const reportAttemptKey = (messageId: string) => `nocturne:whatsapp:report-attempt:${messageId}`;
 const fallbackKey = (cardId: string) => `nocturne:whatsapp:fallback:${cardId}`;
 
-/** A failed status for a message no sent alert was remembered for yet; see {@link WhatsAppWindow.rememberEarlyFailure}. */
+/**
+ * A failed status for a message no sent alert was remembered for yet; see
+ * {@link WhatsAppWindow.rememberEarlyFailure}.
+ */
 export interface EarlyFailure {
   reason: string;
   windowClosed: boolean;
@@ -66,7 +78,10 @@ export interface EarlyFailure {
 export class WhatsAppWindow {
   constructor(private readonly state: StateAdapter) {}
 
-  /** Records a message from the user, which opens (or extends) the window. `at` is epoch milliseconds. */
+  /**
+   * Records a message from the user, which opens (or extends) the window. `at` is epoch
+   * milliseconds.
+   */
   async recordInbound(threadId: string, at: number): Promise<void> {
     const previous = await this.state.get<number>(inboundKey(threadId));
     if (previous !== null && previous >= at) return;
@@ -89,9 +104,9 @@ export class WhatsAppWindow {
   }
 
   /**
-   * True only when the window is known to be closed; a thread never seen is not. There is no
-   * margin before the end: Meta checks the window when it sends, and a late failure still comes
-   * back as a failed status.
+   * True only when the window is known to be closed; a thread never seen is not. There is no margin
+   * before the end: Meta checks the window when it sends, and a late failure still comes back as a
+   * failed status.
    */
   async isClosed(threadId: string, now: number): Promise<boolean> {
     const lastInbound = await this.state.get<number>(inboundKey(threadId));
@@ -121,7 +136,10 @@ export class WhatsAppWindow {
     return failure;
   }
 
-  /** When the bot first tried to report a failed status, in epoch milliseconds; `now` when this is the first. */
+  /**
+   * When the bot first tried to report a failed status, in epoch milliseconds; `now` when this is
+   * the first.
+   */
   async firstReportAttempt(messageId: string, now: number): Promise<number> {
     await this.state.setIfNotExists(reportAttemptKey(messageId), now, REPORT_ATTEMPT_TTL_MS);
     return (await this.state.get<number>(reportAttemptKey(messageId))) ?? now;
@@ -147,14 +165,17 @@ export class WhatsAppWindow {
   }
 }
 
-/** Whether Meta refused a send outright because the window is closed. It usually accepts and fails it later instead. */
+/**
+ * Whether Meta refused a send outright because the window is closed. It usually accepts and fails
+ * it later instead.
+ */
 export function isWindowClosedError(err: unknown): boolean {
   return err instanceof WhatsAppApiError && err.errorCode === WINDOW_CLOSED_ERROR_CODE;
 }
 
 /**
- * Whether Meta certainly sent nothing: it answered the request with a 4xx refusal. A network
- * error, a 5xx or an answer that could not be read can follow a message that went out.
+ * Whether Meta certainly sent nothing: it answered the request with a 4xx refusal. A network error,
+ * a 5xx or an answer that could not be read can follow a message that went out.
  */
 export function isRefusedUnsent(err: unknown): boolean {
   return err instanceof WhatsAppApiError && err.status >= 400 && err.status < 500;

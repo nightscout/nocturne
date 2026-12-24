@@ -88,6 +88,15 @@ externalDatabase:
     existingSecret: ""         # optional in v0 (web only needs DB if bot adapters are used)
     existingSecretKey: password
 
+# The names of the three Postgres roles, external or bundled. Change them where the database requires
+# it, for an operator that allows no underscore (Crunchy PGO: nocturne-app, nocturne-migrator,
+# nocturne-web), before the first install: the tables belong to the migrator role that made them (see
+# the README, "Role names"). Letters, digits, `_` and `-` only, and each name different.
+databaseRoles:
+  app: nocturne_app
+  migrator: nocturne_migrator
+  web: nocturne_web
+
 # Bootstrap Job: creates the three Postgres roles before API/Web start.
 # Runs as a Helm pre-install/pre-upgrade hook. Idempotent — safe to re-run.
 # Disable if you cannot grant superuser/CREATEROLE to a Kubernetes secret
@@ -131,10 +140,10 @@ ingress:
 #
 # When enabled, the chart deploys an in-cluster PostgreSQL StatefulSet, a
 # chart-managed Secret holding all four passwords (postgres superuser plus
-# nocturne_app / nocturne_migrator / nocturne_web), and runs the existing
+# the app / migrator / web roles), and runs the existing
 # bootstrap-roles.sql as a post-install/post-upgrade hook against it. The API
 # Deployment gets a wait-for-postgres initContainer that blocks until the
-# nocturne_app role is reachable.
+# app role is reachable.
 #
 # DO NOT use bundled mode AND set externalDatabase.host — the chart will fail
 # the render. Toggle bundled→external in either direction is supported only
@@ -178,7 +187,7 @@ postgresql:
   # Set to true to allow toggling postgresql.enabled in either direction —
   # acknowledges that data on disk may be lost or stranded.
   uninstallAcknowledge: false
-  # Strict ordering for the API initContainer: psql -U nocturne_app probe.
+  # Strict ordering for the API initContainer: psql probe as the app role.
   # Set to false to use only pg_isready (lighter, but pods may briefly
   # CrashLoopBackOff until the bootstrap Job finishes).
   waitForBootstrap: true

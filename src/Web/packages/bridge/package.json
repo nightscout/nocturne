@@ -21,8 +21,9 @@
     "clean": "rimraf dist",
     "test": "vitest run",
     "prepublishOnly": "pnpm run build",
-    "lint": "eslint .",
-    "lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error"
+    "lint": "eslint . && oxfmt --check .",
+    "lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error && oxfmt --check .",
+    "format": "oxfmt ."
   },
   "keywords": [
     "nightscout",
@@ -40,6 +41,7 @@
     "winston": "^3.11.0"
   },
   "devDependencies": {
+    "@nocturne/api-client": "workspace:*",
     "@nocturne/eslint-config": "workspace:*",
     "@types/node": "^20.10.6",
     "@types/tough-cookie": "^4.0.5",

@@ -43,20 +43,9 @@ public class AlertReplayController : ControllerBase
     public async Task<ActionResult<AlertReplayResult>> Replay(
         [FromBody] AlertReplayRequest request, CancellationToken ct)
     {
-        try
-        {
-            var result = await _replayService.ReplayAsync(
-                request.Date, request.Timezone, request.From, request.To, ct);
-            return Ok(AlertReplayReadScopeGuard.Redact(result, HttpContext.GetGrantedScopes()));
-        }
-        catch (ReplayWindowTooLargeException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
-        }
-        catch (ReplayStepLimitException ex)
-        {
-            return StepLimit(ex);
-        }
+        var result = await _replayService.ReplayAsync(
+            request.Date, request.Timezone, request.From, request.To, ct);
+        return Ok(AlertReplayReadScopeGuard.Redact(result, HttpContext.GetGrantedScopes()));
     }
 
     /// <summary>
@@ -73,20 +62,10 @@ public class AlertReplayController : ControllerBase
     {
         if (Invalid(request.Rule) is { } invalid)
             return invalid;
-        try
-        {
-            var result = await _replayService.ReplayDryRunAsync(
-                request.Date, request.Timezone, request.From, request.To, ToOverride(request.Rule), ct);
-            return Ok(AlertReplayReadScopeGuard.Redact(result, HttpContext.GetGrantedScopes()));
-        }
-        catch (ReplayWindowTooLargeException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
-        }
-        catch (ReplayStepLimitException ex)
-        {
-            return StepLimit(ex);
-        }
+
+        var result = await _replayService.ReplayDryRunAsync(
+            request.Date, request.Timezone, request.From, request.To, ToOverride(request.Rule), ct);
+        return Ok(AlertReplayReadScopeGuard.Redact(result, HttpContext.GetGrantedScopes()));
     }
 
     /// <summary>
@@ -102,18 +81,9 @@ public class AlertReplayController : ControllerBase
     {
         if (Invalid(request.Rule) is { } invalid)
             return invalid;
-        try
-        {
-            return Ok(await _replayService.FindFiringsAsync(ToOverride(request.Rule), HttpContext.IsCallerHistoryClamped(), ct));
-        }
-        catch (ReplayStepLimitException ex)
-        {
-            return StepLimit(ex);
-        }
-    }
 
-    /// <summary>A 400 naming the rule the replay stopped at.</summary>
-    private ObjectResult StepLimit(ReplayStepLimitException ex) => this.BadRequestProblem(ex.Message);
+        return Ok(await _replayService.FindFiringsAsync(ToOverride(request.Rule), HttpContext.IsCallerHistoryClamped(), ct));
+    }
 
     /// <summary>
     /// A 400 for an <c>on_unknown</c> naming none of <see cref="AlertRuleOnUnknown"/>, or a

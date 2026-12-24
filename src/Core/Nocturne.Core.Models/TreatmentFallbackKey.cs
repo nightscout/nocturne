@@ -36,5 +36,52 @@ public static class TreatmentFallbackKey
                 || (Amount(write.Carbs) == Amount(stored.Carbs) && Amount(write.Insulin) == Amount(stored.Insulin)));
     }
 
+    /// <summary>
+    /// Whether a v3 create that names no document is of the one <paramref name="stored"/> is, as Nightscout 15.0.9's
+    /// v3 API derives an identifier from the device, the time and the event type
+    /// (<c>lib/api3/shared/operationTools.js</c>), so an upload repeated with another dose replaces the first.
+    /// </summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout refuses the second of two apps that send the same time and event type with no
+    /// device. Here each keeps its treatment, since a refusal would lose a dose.
+    /// A stored treatment with no device or app, as a v1 write leaves it, takes a sent one of the same dose; another
+    /// dose is another uploader's. A write with none is not of a stored treatment that has one.
+    /// Nor is a dose of insulin alone the same as one of carbs alone: AAPS uploads the two of one meal as a document
+    /// each, which can have one event type and time. That holds too once the insulin is served with food that was sent
+    /// apart from it (<see cref="Treatment.CarbsSentApart"/>).
+    /// </remarks>
+    public static bool IsSameV3Document(Treatment write, Treatment stored) =>
+        Matches(write, stored, withAmounts: !IsSameUploader(write, stored))
+        && !AreHalvesOfAMeal(write, stored)
+        && !IsOneHalfOf(stored, write)
+        && (DeviceOf(stored) is not { } device || device == DeviceOf(write))
+        && (AppOf(stored) is not { } app || app == AppOf(write));
+
+    private static bool AreHalvesOfAMeal(Treatment one, Treatment other) =>
+        (HoldsOnlyInsulin(one) && HoldsOnlyCarbs(other)) || (HoldsOnlyCarbs(one) && HoldsOnlyInsulin(other));
+
+    private static bool IsOneHalfOf(Treatment meal, Treatment write) =>
+        meal.CarbsSentApart is { } carbs
+        && (HoldsOnlyCarbs(write)
+            || (HoldsOnlyInsulin(write) && ColumnText.DeviceOrApp(carbs.App) is { } app && app == AppOf(write)));
+
+    private static bool HoldsOnlyInsulin(Treatment treatment) => HoldsInsulin(treatment) && !HoldsFood(treatment);
+
+    private static bool HoldsOnlyCarbs(Treatment treatment) => HoldsFood(treatment) && !HoldsInsulin(treatment);
+
+    private static bool HoldsInsulin(Treatment treatment) =>
+        treatment.Insulin is > 0 || treatment.UnreadDoses.HasFlag(UnreadDoses.Insulin);
+
+    private static bool HoldsFood(Treatment treatment) =>
+        treatment.Carbs is > 0 || treatment.Fat is > 0 || treatment.Protein is > 0 || treatment.UnreadDoses.HasFlag(UnreadDoses.Carbs);
+
+    /// <summary>Whether both name the same device and app, or both name none.</summary>
+    public static bool IsSameUploader(Treatment write, Treatment stored) =>
+        DeviceOf(write) == DeviceOf(stored) && AppOf(write) == AppOf(stored);
+
+    private static string? DeviceOf(Treatment treatment) => ColumnText.DeviceOrApp(UploadedAppFields.DeviceOf(treatment));
+
+    private static string? AppOf(Treatment treatment) => ColumnText.DeviceOrApp(UploadedAppFields.AppOf(treatment));
+
     private static double? Amount(double? value) => value is 0 ? null : value;
 }

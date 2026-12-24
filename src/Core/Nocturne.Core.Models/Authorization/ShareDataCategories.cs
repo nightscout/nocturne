@@ -128,7 +128,7 @@ public static class ShareDataCategories
     /// rows a history-clamped member still reads only the last 24 hours of. <c>notes</c> holds the
     /// Note and Announcement treatments the legacy treatment reads serve;
     /// <c>compression_low_suggestions</c> holds glucose-derived regions (nadir, drop rate) of past
-    /// nights. A <c>discrepancy_details</c> row is recorded with its analysis, so the two clamp together.
+    /// nights.
     /// </summary>
     public static readonly IReadOnlyDictionary<string, string> HiddenRecencyColumns =
         new Dictionary<string, string>(StringComparer.Ordinal)
@@ -139,8 +139,6 @@ public static class ShareDataCategories
             ["lab_hba1c_results"] = "measured_at",
             ["system_events"] = "mills",
             ["device_clock_observations"] = "observed_at",
-            ["discrepancy_analyses"] = "analysis_timestamp",
-            ["discrepancy_details"] = "recorded_at",
         };
 
     /// <summary>

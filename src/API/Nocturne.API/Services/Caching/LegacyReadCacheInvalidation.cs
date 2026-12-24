@@ -15,11 +15,22 @@ namespace Nocturne.API.Services.Caching;
 /// <see cref="LegacyTreatmentTables.StateSpanTables"/> are served as one.
 /// The five profile-scoped schedule models clear <see cref="TenantCacheFamily.ProfileVersions"/>, and
 /// <see cref="ProfileActivation"/> clears <see cref="TenantCacheFamily.ProfileActivations"/>, and a
-/// <see cref="PatientRecord"/> whose timezone changed clears <see cref="TenantCacheFamily.PatientRecord"/>.
+/// <see cref="PatientRecord"/> whose timezone changed clears <see cref="TenantCacheFamily.PatientRecord"/>. All
+/// seven then clear <see cref="TenantCacheFamily.Statistics"/>, whose basal is read from the schedule in force.
 /// </summary>
 internal sealed class LegacyReadCacheInvalidation(
     ITenantCache cache, ILogger<LegacyReadCacheInvalidation> logger) : ILegacyReadCacheInvalidation
 {
+    private static readonly Type[] ProfileScopedModels =
+    [
+        typeof(TherapySettings), typeof(BasalSchedule), typeof(CarbRatioSchedule),
+        typeof(SensitivitySchedule), typeof(TargetRangeSchedule),
+    ];
+
+    /// <summary>The models that decide which schedule is in force at a time.</summary>
+    private static readonly Type[] ScheduleModels =
+        [.. ProfileScopedModels, typeof(ProfileActivation), typeof(PatientRecord)];
+
     internal static readonly IReadOnlyDictionary<Type, string[]> FamiliesByModel =
         LegacyTreatmentTables.All.Select(table => table.Model)
             .Append(typeof(TreatmentFood))
@@ -28,22 +39,26 @@ internal sealed class LegacyReadCacheInvalidation(
             .Select(model => (Model: model, Family: TenantCacheFamily.Treatments))
             .Concat(new[] { typeof(SensorGlucose), typeof(MeterGlucose), typeof(Calibration) }
                 .Select(model => (Model: model, Family: TenantCacheFamily.Entries)))
-            .Concat(new[]
-                {
-                    typeof(TherapySettings), typeof(BasalSchedule), typeof(CarbRatioSchedule),
-                    typeof(SensitivitySchedule), typeof(TargetRangeSchedule),
-                }
+            .Concat(ProfileScopedModels
                 .Select(model => (Model: model, Family: TenantCacheFamily.ProfileVersions)))
             .Append((Model: typeof(ProfileActivation), Family: TenantCacheFamily.ProfileActivations))
             .Append((Model: typeof(PatientRecord), Family: TenantCacheFamily.PatientRecord))
+            .Concat(ScheduleModels.Select(model => (Model: model, Family: TenantCacheFamily.Statistics)))
             .GroupBy(pair => pair.Model)
             .ToDictionary(g => g.Key, g => g.Select(pair => pair.Family).Distinct().ToArray());
+
+    /// <summary>
+    /// Cleared after every other family: a value made from another family's kept value between the two clears would
+    /// otherwise stay.
+    /// </summary>
+    private static readonly HashSet<string> BuiltFromOtherFamilies = [TenantCacheFamily.Statistics];
 
     public async Task WrittenAsync(IReadOnlyCollection<Type> models)
     {
         var families = models
             .SelectMany(model => FamiliesByModel.GetValueOrDefault(model) ?? [])
-            .Distinct();
+            .Distinct()
+            .OrderBy(BuiltFromOtherFamilies.Contains);
         foreach (var family in families)
         {
             try

@@ -35,20 +35,33 @@ export default {
       selector: IN_RANGE,
       fill: 0.98,
       heading: "What changed",
-      beats: [{ element: BAR, note: "The table updates at once. Over 30 days, time in range went from 81.0% to 78.7%." }],
+      beats: [
+        {
+          element: BAR,
+          note: "The table updates at once. Over 30 days, time in range went from 81.0% to 78.7%.",
+        },
+      ],
     },
     {
       selector: RISK_INDEX,
       fill: 0.98,
       heading: "What changed",
-      beats: [{ element: BAR, note: "Your Glycemia Risk Index rose from 21 to 24. A bar to the right means higher, and here lower is better." }],
+      beats: [
+        {
+          element: BAR,
+          note: "Your Glycemia Risk Index rose from 21 to 24. A bar to the right means higher, and here lower is better.",
+        },
+      ],
     },
     {
       selector: '.grid:has(> [data-testid="comparison-side"])',
       heading: "Time in range, side by side",
       beats: [
         { element: SIDE(1), note: "In the earlier 30 days, 81% of your readings were in range." },
-        { element: SIDE(2), note: "In the last 30 days, 79% are in range, and the red very high band is larger." },
+        {
+          element: SIDE(2),
+          note: "In the last 30 days, 79% are in range, and the red very high band is larger.",
+        },
       ],
     },
   ],

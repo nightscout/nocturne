@@ -11,7 +11,8 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// initializer (whether or not it names the type) or after it, and sees English anywhere in the value.
 /// The same holds for the <c>title</c> and <c>subtitle</c> a notification is created with: an argument of
 /// <c>CreateNotificationAsync</c> or <c>CreateNotificationUnlessActiveAsync</c> found by the parameter it is
-/// passed to (named or by position) fails unless <see cref="Interpolated"/> names its method. English is a
+/// passed to (named or by position), or a value given to <c>InAppNotification.Title</c> or
+/// <c>InAppNotification.Subtitle</c>, fails unless <see cref="KeptInEnglish"/> names its method. English is a
 /// string literal or an interpolated string, a constant of any type whose value is a string, or a local, a
 /// <c>const</c> field or a <c>static readonly</c> field that is the whole argument, or a branch of it, and
 /// whose initialiser holds English. A title or subtitle read from a parameter, another member or a call
@@ -22,6 +23,8 @@ namespace Nocturne.API.Tests.Infrastructure;
 public class NotificationActionLabelGuardTests
 {
     private const string ActionDto = "Nocturne.Core.Models.NotificationActionDto";
+
+    private const string Stored = "Nocturne.Core.Models.InAppNotification";
 
     private const string Support = """
         global using Nocturne.Core.Contracts.Notifications;
@@ -98,29 +101,26 @@ public class NotificationActionLabelGuardTests
     public void ALabelItCannotBindFails() =>
         Of("new Missing { Label = \"x\" }").Unbound.Should().NotBeEmpty();
 
-    private const string NeedsParameters = "interpolated: needs notification parameters";
     private const string MirroredToDesktop = "mirrored to desktop, which cannot show keys (#5746)";
 
-    private static readonly IReadOnlyDictionary<(string File, string Member), string> Interpolated =
+    private static readonly IReadOnlyDictionary<(string File, string Member), string> KeptInEnglish =
         new Dictionary<(string, string), string>
         {
-            [("src/API/Nocturne.API/Services/Identity/MembershipRequestService.cs", "TellDecidersAsync")] = NeedsParameters,
-            [("src/API/Nocturne.API/Services/Treatments/MealMatchingService.cs", "CreateMatchNotificationAsync")] = NeedsParameters,
             [("src/API/Nocturne.API/Middleware/Handlers/ApiKeyHandler.cs", "SendRotationNudgeAsync")] = MirroredToDesktop,
         };
 
     [Fact]
     public void NoNotificationTitleOrSubtitleIsEnglishText()
     {
-        Src.Value.Copy.Where(hit => !Interpolated.ContainsKey((hit.File, hit.Member))).Select(hit => hit.ToString())
+        Src.Value.Copy.Where(hit => !KeptInEnglish.ContainsKey((hit.File, hit.Member))).Select(hit => hit.ToString())
             .Should().BeEmpty("store NotificationLabel.X.ToWireString() and add the key to the web label map");
     }
 
     [Fact]
-    public void EveryAllowedInterpolatedSiteStillHoldsEnglishCopy()
+    public void EveryAllowedSiteStillHoldsEnglishCopy()
     {
         var found = Src.Value.Copy.Select(hit => (hit.File, hit.Member)).ToHashSet();
-        Interpolated.Keys.Where(site => !found.Contains(site)).Should().BeEmpty("delete the entry once the site is keyed");
+        KeptInEnglish.Keys.Where(site => !found.Contains(site)).Should().BeEmpty("delete the entry once the site is keyed");
     }
 
     [Fact]
@@ -186,6 +186,18 @@ public class NotificationActionLabelGuardTests
             copy: 0);
 
     [Fact]
+    public void EnglishInAStoredNotificationIsReported() =>
+        Expect("new InAppNotification { Title = \"Low\", Subtitle = $\"After {name}\" }", copy: 2);
+
+    [Fact]
+    public void AKeyInAStoredNotificationPasses() =>
+        Expect("new InAppNotification { Title = Name(), Subtitle = NotificationLabel.Review.ToWireString() }", copy: 0);
+
+    [Fact]
+    public void ATitleOfAnotherTypePasses() =>
+        Expect("new Request { Title = \"x\" }", copy: 0);
+
+    [Fact]
     public void ALiteralInAnotherArgumentPasses() =>
         Expect("n.CreateNotificationAsync(u, t, key, icon: \"key\", source: \"api-key-handler\")", copy: 0);
 
@@ -235,7 +247,8 @@ public class NotificationActionLabelGuardTests
         var unbound = new List<string>();
         var text = tree.GetText().ToString();
 
-        if (!text.Contains("Label", StringComparison.Ordinal) && !text.Contains("CreateNotification", StringComparison.Ordinal))
+        if (!text.Contains("Label", StringComparison.Ordinal) && !text.Contains("CreateNotification", StringComparison.Ordinal)
+            && !text.Contains("InAppNotification", StringComparison.Ordinal))
             return new Scan(labels, copy, unbound);
 
         var model = compilation.GetSemanticModel(tree);
@@ -249,6 +262,13 @@ public class NotificationActionLabelGuardTests
                 else if (property.IsMember(ActionDto, "Label") && HoldsText(compilation, model, assignment.Right, 0))
                     labels.Add(Located(tree, node, ""));
             }
+            else if (node is AssignmentExpressionSyntax stored && NameOf(stored.Left) is { Identifier.ValueText: "Title" or "Subtitle" } copyName
+                && model.Bound(copyName) is { } copied
+                && (copied.IsMember(Stored, "Title") || copied.IsMember(Stored, "Subtitle")))
+            {
+                if (HoldsText(compilation, model, stored.Right, 0))
+                    copy.Add(Located(tree, node, MemberOf(node)));
+            }
             else if (node is InvocationExpressionSyntax call && NameOf(call.Expression) is { } called && Creators.Contains(called.Identifier.ValueText))
             {
                 if (model.Bound(call) is not IMethodSymbol method)
@@ -260,7 +280,7 @@ public class NotificationActionLabelGuardTests
                 foreach (var argument in call.ArgumentList.Arguments.Where(argument => CopyParameters.Contains(ParameterOf(argument, call, method)?.Name ?? "")))
                 {
                     if (HoldsText(compilation, model, argument.Expression, 0))
-                        copy.Add(Located(tree, argument, call.Ancestors().OfType<MemberDeclarationSyntax>().Select(MemberName).FirstOrDefault() ?? ""));
+                        copy.Add(Located(tree, argument, MemberOf(call)));
                 }
             }
         }
@@ -325,6 +345,9 @@ public class NotificationActionLabelGuardTests
 
     private static string Describe(SyntaxTree tree, SyntaxNode node) =>
         $"{tree.FilePath}:{node.GetLocation().GetLineSpan().StartLinePosition.Line + 1} {string.Join(' ', node.ToString().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))}";
+
+    private static string MemberOf(SyntaxNode node) =>
+        node.Ancestors().OfType<MemberDeclarationSyntax>().Select(MemberName).FirstOrDefault() ?? "";
 
     private static string MemberName(MemberDeclarationSyntax member) => member switch
     {

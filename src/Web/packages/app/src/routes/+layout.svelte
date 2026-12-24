@@ -52,7 +52,8 @@
   });
 </script>
 
-<ModeWatcher />
+<!-- app.html runs its script, with the nonce (head-scripts.ts). -->
+<ModeWatcher disableHeadScriptInjection />
 <NavigationProgress />
 <Toaster />
 
