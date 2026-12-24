@@ -31,9 +31,10 @@ namespace Nocturne.API.Tests.Infrastructure;
 [Trait("Category", "Guard")]
 public class NightscoutPullGuardTests
 {
+    /// <remarks>The state store and the keeper of what could not be read hold no record that write-back could send.</remarks>
     private static readonly Type[] Publishers = [.. typeof(IConnectorPublisher).GetProperties()
         .Select(p => p.PropertyType)
-        .Where(t => t.IsInterface && t != typeof(IConnectorStateStore))];
+        .Where(t => t.IsInterface && t != typeof(IConnectorStateStore) && t != typeof(IUnreadRecordKeeper))];
 
     /// <summary>What the connector and its sinks may be given. None but the publisher stores a record.</summary>
     private static readonly Type[] GivenToTheConnector =

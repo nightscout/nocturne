@@ -23,7 +23,6 @@ namespace Nocturne.API.Controllers.V4;
 // Reports the outcome of a fetch to a tenant-configured host — the readback half of the
 // request-forgery shape gated on ConfigurationController.
 [DenyDemoSubject]
-[RequireScope(Scope.ConnectorsRead)]
 [ApiController]
 [Tags("Connectors")]
 [Route("api/v4/connectors")]
@@ -48,6 +47,7 @@ public class ConnectorStatusController : ControllerBase
     /// Gets the current status and metrics for all registered connectors
     /// </summary>
     [HttpGet("status")]
+    [RequireScope(Scope.ConnectorsRead)]
     [RemoteQuery]
     [ProducesResponseType(typeof(IEnumerable<ConnectorStatusDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IEnumerable<ConnectorStatusDto>>> GetStatus(
