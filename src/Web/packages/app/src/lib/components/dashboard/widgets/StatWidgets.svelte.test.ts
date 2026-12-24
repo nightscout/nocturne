@@ -3,6 +3,7 @@ import { page } from "vitest/browser";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   GlycemicVariabilityStatus,
+  SensorRangeSide,
   StatisticsPart,
   TimeZoneUnavailableReason,
 } from "#lib/api/index.js";
@@ -321,6 +322,36 @@ describe("stat widgets", () => {
     await expect.element(page.getByText("70%", { exact: true })).toBeVisible();
     await expect.element(page.getByText("Moderate (40% CV)")).toBeVisible();
     await expect.element(page.getByText("288 readings")).toBeVisible();
+  });
+
+  it("Last 24h summary shows LOW and HIGH, and that its figures are estimates, for readings past the sensor's range", async () => {
+    await page.viewport(1440, 900);
+    await render(DailySummaryWidget);
+    const analytics = stats.lastDay!.analytics!;
+    statistics.resolve({
+      ...stats,
+      lastDay: {
+        ...stats.lastDay,
+        analytics: {
+          ...analytics,
+          basicStats: {
+            ...analytics.basicStats,
+            minOutsideSensorRange: SensorRangeSide.Below,
+            maxOutsideSensorRange: SensorRangeSide.Above,
+          },
+          timeInRange: {
+            ...analytics.timeInRange,
+            outsideSensorRange: { belowPercent: 1, abovePercent: 4 },
+          },
+        },
+      },
+    });
+
+    await expect.element(page.getByText("↓ LOW", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("↑ HIGH", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByTestId("sensor-range-note"))
+      .toMatchTextContent("LOW for 1.0% and HIGH for 4.0% of the time");
   });
 
   it.each([

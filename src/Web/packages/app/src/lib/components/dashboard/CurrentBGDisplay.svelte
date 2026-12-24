@@ -14,7 +14,7 @@
     glucoseUnits,
     hiddenLegacyFallbacks,
   } from "#lib/stores/appearance-store.svelte.js";
-  import { directionGlyph } from "@nocturne/ui/glucose";
+  import { directionGlyph, shownDirection } from "@nocturne/ui/glucose";
   import StatusPill from "#lib/components/status-pills/StatusPill.svelte";
   import IOBPill from "#lib/components/status-pills/IOBPill.svelte";
   import COBPill from "#lib/components/status-pills/COBPill.svelte";
@@ -148,7 +148,8 @@
   // ---- Nightscout layout ----
   /** The focus ranges of Nightscout's "Hours" row. */
   const FOCUS_HOURS = [2, 3, 4, 6, 12, 24, 48] as const;
-  const arrow = $derived(directionGlyph(glucose.direction));
+  const direction = $derived(shownDirection(glucose.direction, glucose.outsideSensorRange));
+  const arrow = $derived(direction === null ? "" : directionGlyph(direction));
   const readingTone = $derived(
     isStale || isDisconnected ? "" : getGlucoseStatusClass(glucose.status)
   );

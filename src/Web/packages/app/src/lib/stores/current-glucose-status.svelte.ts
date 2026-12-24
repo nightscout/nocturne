@@ -1,5 +1,6 @@
 import { untrack } from "svelte";
 import { getSummary } from "#lib/api/generated/summaries.generated.remote.js";
+import { readSummary } from "#lib/api/summary-read.remote.js";
 import type { GlucoseStatus, SensorRangeSide, V4SummaryResponse } from "@nocturne/api-client";
 import { isReadingStale, staleAfterMs } from "@nocturne/ui/glucose";
 import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
@@ -67,8 +68,11 @@ let held = $state.raw<V4SummaryResponse | undefined>();
  */
 let serverAheadMs = $state<number | undefined>();
 
-/** When each summary read that has not ended was asked, oldest first. */
-let asks: number[] = [];
+/**
+ * When the first load was asked for. No request of the query is older, so this dates the first of
+ * its answers, whichever request that is for. Later ones show no time of their own.
+ */
+let firstAsk: number | undefined;
 
 /** The summary {@link keepSummaryFresh} keeps, undefined before its first answer. */
 export function keptSummary(): V4SummaryResponse | undefined {
@@ -81,32 +85,23 @@ export function serverTime(now: number): number {
 }
 
 /**
- * Holds an answer the query shows, unless it is the one held or an older one. False when the time
- * it was asked is not known and no earlier answer gave the clocks' difference.
+ * Holds an answer asked for at `asked` or later, unless it is the one held or an older one. False
+ * when that time is not known and no earlier answer gave the clocks' difference.
  */
-function hold(answer: V4SummaryResponse): boolean {
+function hold(answer: V4SummaryResponse, asked: number | undefined): boolean {
   const servedAt = answer.serverMills;
   if (!servedAt || servedAt <= (held?.serverMills ?? 0)) return true;
 
-  // An answer does not say which of several open reads it is for. The oldest gives the largest
-  // difference there can be, and the difference known before stands while it is possible.
-  const most = asks.length > 0 ? servedAt - asks[0] : undefined;
+  // Each is the most the difference can be, unless a clock was set since it was taken.
   const least = servedAt - Date.now();
-  let ahead = most;
-  if (serverAheadMs !== undefined && asks.length !== 1 && serverAheadMs >= least) {
-    ahead = Math.min(serverAheadMs, most ?? serverAheadMs);
-  }
-  if (ahead === undefined) return false;
+  const most = [serverAheadMs, asked === undefined ? undefined : servedAt - asked]
+    .filter((ahead) => ahead !== undefined)
+    .filter((ahead) => ahead >= least);
+  if (most.length === 0) return false;
 
-  serverAheadMs = ahead;
+  serverAheadMs = Math.min(...most);
   held = answer;
-  asks = asks.filter((asked) => asked + ahead > servedAt);
   return true;
-}
-
-function forgetAsk(asked: number): void {
-  const index = asks.indexOf(asked);
-  if (index !== -1) asks.splice(index, 1);
 }
 
 /** When the first of the summary's values stops holding, by the server's clock. */
@@ -117,19 +112,13 @@ function firstHoldEnd({ iobDetail, cobDetail, basal }: V4SummaryResponse): numbe
   return ends.length > 0 ? Math.min(...ends) : undefined;
 }
 
-async function readSummary(asked: number): Promise<void> {
-  asks.push(asked);
-  const answer = summaryQuery().refresh();
-  // An answer older than the one held leaves its ask behind, which would stop the clocks'
-  // difference from being taken again once the server's clock has caught up.
-  answer.then(
-    () => {
-      const { current } = summaryQuery();
-      if (kept && current) hold(current);
-      forgetAsk(asked);
-    },
-    () => forgetAsk(asked)
-  );
+async function readAndShow(): Promise<void> {
+  const asked = Date.now();
+  const answer = readSummary().then((summary) => {
+    if (!kept) return;
+    hold(summary, asked);
+    summaryQuery().set(summary);
+  });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error("summary deadline")), SUMMARY_DEADLINE_MS);
@@ -168,7 +157,7 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
   // A new `enabled` answer of the same value, as any layout data gives, restarts nothing.
   const on = $derived(enabled());
   let askedAt = Date.now();
-  let firstAsk: number | undefined = askedAt;
+  let firstLoadAsk: number | undefined = askedAt;
   let failed = false;
   let firstLoadFailed = false;
   let settling: ReturnType<typeof setTimeout> | undefined;
@@ -181,11 +170,13 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
   const isDocumentReading = (reading: Reading) => !!reading && reading === source.firstReading;
 
   const read = singleFlightWithRerun(async () => {
+    // One that waited for the read before it can start after the store is no longer kept.
+    if (!kept) return;
     const key = readingKey(source.currentEntry);
     askedAt = Date.now();
     failed = false;
     try {
-      await readSummary(askedAt);
+      await readAndShow();
     } catch {
       // The values shown stay until they no longer hold; the next check reads again.
       failed = true;
@@ -203,26 +194,25 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
 
   function readWhenDue() {
     const old = Math.abs(Date.now() - askedAt) >= SUMMARY_MAX_AGE_MS;
-    const firstLate = firstAsk !== undefined && Date.now() - firstAsk >= SUMMARY_DEADLINE_MS;
+    const firstLate =
+      firstLoadAsk !== undefined && Date.now() - firstLoadAsk >= SUMMARY_DEADLINE_MS;
     if (failed || firstLoadFailed || firstLate || old) readNow();
   }
 
   $effect(() => {
     if (!on) {
-      firstAsk = undefined;
+      firstLoadAsk = undefined;
       return;
     }
     heldQuery = getSummary();
+    firstLoadAsk ??= Date.now();
     // A summary already here was asked for at a time nobody noted.
-    const answered = untrack(() => summaryQuery().ready);
-    firstAsk ??= Date.now();
-    asks = answered ? [] : [firstAsk];
+    if (!untrack(() => summaryQuery().ready)) firstAsk ??= firstLoadAsk;
     kept = true;
     return () => {
       kept = false;
       held = undefined;
       heldQuery = undefined;
-      asks = [];
     };
   });
 
@@ -232,11 +222,8 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
     const { current } = summary;
     firstLoadFailed = !summary.ready && !summary.loading;
     untrack(() => {
-      const dated = !current || hold(current);
-      if (firstAsk !== undefined && (summary.ready || firstLoadFailed)) {
-        forgetAsk(firstAsk);
-        firstAsk = undefined;
-      }
+      const dated = !current || hold(current, serverAheadMs === undefined ? firstAsk : undefined);
+      if (summary.ready || firstLoadFailed) firstLoadAsk = undefined;
       if (!dated) {
         datingFirst = true;
         readNow();

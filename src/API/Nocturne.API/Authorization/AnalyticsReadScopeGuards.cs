@@ -178,6 +178,7 @@ internal static class RetrospectiveReadScopeGuard
             {
                 point.Glucose = null;
                 point.GlucoseDirection = null;
+                point.OutsideSensorRange = null;
             }
 
             if (!treatments)
@@ -214,6 +215,7 @@ internal static class PredictionReadScopeGuard
             data.CurrentBg = null;
             data.Delta = null;
             data.EventualBg = null;
+            data.IsEstimate = false;
             data.Predictions = new PredictionCurves();
         }
 
@@ -384,6 +386,7 @@ internal static class WidgetSummaryReadScopeGuard
                 WarnFromMills = loop.WarnFromMills,
                 UrgentFromMills = loop.UrgentFromMills,
                 EventualBg = glucose ? loop.EventualBg : null,
+                EventualBgIsEstimate = glucose && loop.EventualBgIsEstimate,
                 Iob = treatments ? loop.Iob : null,
                 Cob = treatments ? loop.Cob : null,
                 Enacted = loop.Enacted is { } enacted
@@ -437,7 +440,10 @@ internal static class WidgetSummaryReadScopeGuard
             data.Predictions = null;
             data.Thresholds = null;
             if (data.Loop is { } cycle)
+            {
                 cycle.EventualBg = null;
+                cycle.EventualBgIsEstimate = false;
+            }
         }
 
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead))

@@ -29,6 +29,15 @@ public class BasicGlucoseStats
     public double Max { get; set; }
 
     /// <summary>
+    /// The side of the sensor's range the lowest reading was past, so <see cref="Min"/> is a stand-in. Null for a
+    /// measurement, and for values given without their readings.
+    /// </summary>
+    public SensorRangeSide? MinOutsideSensorRange { get; set; }
+
+    /// <summary>As <see cref="MinOutsideSensorRange"/>, for the highest reading.</summary>
+    public SensorRangeSide? MaxOutsideSensorRange { get; set; }
+
+    /// <summary>
     /// Standard deviation of glucose values, rounded to one decimal place
     /// </summary>
     public double StandardDeviation { get; set; }
@@ -251,7 +260,20 @@ public class TimeInRangeMetrics
     /// Episodes per covered day
     /// </summary>
     public AverageDailyEpisodes AverageDailyEpisodes { get; set; } = new();
+
+    /// <summary>
+    /// How much of the covered time glucose was past what the sensor can measure. Those readings count with a stand-in
+    /// number, so a mean, GMI, A1C or spread over them is only an estimate. Null when there was none.
+    /// </summary>
+    public SensorRangeShare? OutsideSensorRange { get; set; }
 }
+
+/// <summary>
+/// The share of covered time with readings past the sensor's range (<see cref="V4.SensorRangeSide"/>).
+/// </summary>
+/// <param name="BelowPercent">Percent of the covered time the sensor showed LOW.</param>
+/// <param name="AbovePercent">Percent of the covered time the sensor showed HIGH.</param>
+public sealed record SensorRangeShare(double BelowPercent, double AbovePercent);
 
 /// <summary>
 /// Detailed statistics for each glucose range

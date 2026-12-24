@@ -92,7 +92,26 @@ public class ConnectorHealthEnabledStateTests
             s => s.GetConfigurationAsync(It.Is<string>(name => name != "dexcom"), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    private static ConnectorHealthService Service(params (string Key, string Value)[] settings)
+    [Fact]
+    public async Task AConnectorWithNoGlucoseOrTreatmentShowsItsRecordsAndSaysSo()
+    {
+        var glooko = ConnectorMetadataService.GetByConnectorId("Glooko")!.DataSourceId;
+        var latest = DateTime.UtcNow.AddHours(-1);
+        DataSourceStats Holding(string type) => DataSourceStats.Empty(glooko) with
+        {
+            TypeBreakdown = new() { [type] = 5 }, TypeBreakdownLast24Hours = new() { [type] = 2 }, LastOtherTime = latest,
+        };
+
+        var steps = (await Service(NoStoredConfiguration(), Holding("Steps")).GetConnectorStatusesAsync()).Should().ContainSingle().Subject;
+        var meter = (await Service(NoStoredConfiguration(), Holding("ManualBG")).GetConnectorStatusesAsync()).Should().ContainSingle().Subject;
+
+        (steps.TotalEntries, steps.EntriesLast24Hours, steps.LastEntryTime).Should().Be((5, 2, latest));
+        steps.TotalItemsBreakdown.Should().BeEquivalentTo(new Dictionary<string, long> { ["Steps"] = 5 });
+        steps.HasGlucoseOrTreatment.Should().BeFalse();
+        meter.HasGlucoseOrTreatment.Should().BeTrue();
+    }
+
+    private static Mock<IConnectorConfigurationService> NoStoredConfiguration()
     {
         var connectorConfig = new Mock<IConnectorConfigurationService>();
         connectorConfig
@@ -101,11 +120,18 @@ public class ConnectorHealthEnabledStateTests
         connectorConfig
             .Setup(s => s.GetConfigurationAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((ConnectorConfigurationResponse?)null);
-        return Service(connectorConfig, settings);
+        return connectorConfig;
     }
 
+    private static ConnectorHealthService Service(params (string Key, string Value)[] settings) =>
+        Service(NoStoredConfiguration(), null, settings);
+
     private static ConnectorHealthService Service(
-        Mock<IConnectorConfigurationService> connectorConfig, params (string Key, string Value)[] settings)
+        Mock<IConnectorConfigurationService> connectorConfig, params (string Key, string Value)[] settings) =>
+        Service(connectorConfig, null, settings);
+
+    private static ConnectorHealthService Service(
+        Mock<IConnectorConfigurationService> connectorConfig, DataSourceStats? held, params (string Key, string Value)[] settings)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(settings.Select(s => new KeyValuePair<string, string?>(s.Key, s.Value)))
@@ -115,7 +141,9 @@ public class ConnectorHealthEnabledStateTests
         dataSources
             .Setup(s => s.GetDataSourceStatsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<string> asked, CancellationToken _) =>
-                asked.ToDictionary(dataSource => dataSource, DataSourceStats.Empty));
+                asked.ToDictionary(
+                    dataSource => dataSource,
+                    dataSource => dataSource == held?.DataSource ? held : DataSourceStats.Empty(dataSource)));
         dataSources
             .Setup(s => s.ConnectorsWithRecordsSinceAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HashSet<string>());
