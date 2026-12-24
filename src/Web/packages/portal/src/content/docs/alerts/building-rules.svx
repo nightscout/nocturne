@@ -136,7 +136,7 @@ appears once that chat app is connected.
 
 If a chat channel or email cannot send an alert, Nocturne sends the alert at once
 to your fallback channels, and to the owners of the site in the app. It does this
-one time for each alert. You set the fallback channels on the **Alerts** page.
+one time for each time that the rule sends the alert, so a repeat can do it again. You set the fallback channels on the **Alerts** page.
 
 Nocturne also tries the channel again: first after 30 seconds, then with more time
 between tries, up to 5 minutes. Each try shows the latest reading. The tries stop

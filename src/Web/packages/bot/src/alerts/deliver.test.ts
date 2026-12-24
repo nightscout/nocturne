@@ -853,6 +853,21 @@ describe("AlertDeliveryHandler on WhatsApp with an alert template", () => {
   });
 });
 
+describe("AlertDeliveryHandler and an API that cannot record a sent alert", () => {
+  it("does not report the alert as failed, which would send it again", async () => {
+    const { bot, post } = createBot();
+    const { api, markDelivered, markFailed } = createApi();
+    markDelivered.mockRejectedValue(
+      Object.assign(new Error("fetch failed"), { code: "ECONNREFUSED" })
+    );
+
+    await new AlertDeliveryHandler(bot, api).deliver(createEvent("telegram_dm", "123"));
+
+    expect(post).toHaveBeenCalledOnce();
+    expect(markFailed).not.toHaveBeenCalled();
+  });
+});
+
 describe("AlertDeliveryHandler.deliverNotice", () => {
   const notice = {
     deliveryId: "notice-1",

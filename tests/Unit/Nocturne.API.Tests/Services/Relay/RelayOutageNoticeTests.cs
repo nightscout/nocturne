@@ -176,21 +176,64 @@ public sealed class RelayOutageNoticeTests : IAsyncLifetime
     public async Task TheFallbackChannelsAreToldOnceThatItStoppedAndOnceThatItDeliversAgain()
     {
         await ConnectAndLoseTheSocketAsync();
+        var job = Job();
         var lost = _rig.Time.GetUtcNow() - RelayOutageNoticeJob.NoticeAfter - TimeSpan.FromSeconds(1);
 
-        await Job().CheckAsync(CancellationToken.None);
-        await Job().CheckAsync(CancellationToken.None);
+        await job.CheckAsync(CancellationToken.None);
+        await job.CheckAsync(CancellationToken.None);
         _outbox.Verify(o => o.StoppedAsync(
-            It.Is<DateTimeOffset>(since => since <= lost), It.Is<RelayHealth>(h => h.Hold == RelayHold.NotReachable),
+            It.IsAny<DateTimeOffset>(), It.Is<DateTimeOffset>(since => since <= lost), It.Is<RelayHealth>(h => h.Hold == RelayHold.NotReachable),
             It.IsAny<CancellationToken>()), Times.Once);
         _outbox.VerifyNoOtherCalls();
 
         await OpenSocketAsync();
-        await Job().CheckAsync(CancellationToken.None);
-        await Job().CheckAsync(CancellationToken.None);
+        await job.CheckAsync(CancellationToken.None);
+        await job.CheckAsync(CancellationToken.None);
         _outbox.Verify(o => o.EndedAsync(true, It.IsAny<CancellationToken>()), Times.Once);
         _outbox.VerifyNoOtherCalls();
     }
+
+    [Fact]
+    public async Task AnInAppMessageThatFailsDoesNotKeepTheOutageFromTheFallbackChannels()
+    {
+        _notifications.Setup(n => n.CreateNotificationAsync(
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(),
+                It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(), It.IsAny<string?>(),
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
+                It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException());
+        await ConnectAndLoseTheSocketAsync();
+
+        await Job().CheckAsync(CancellationToken.None);
+
+        VerifyStopped(Times.Once());
+    }
+
+    [Fact]
+    public async Task AnotherProcessQueuesTheMessagesOfAnOutageThatTheFirstDidNotReach()
+    {
+        _outbox.SetupSequence(o => o.StoppedAsync(
+                It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<RelayHealth>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException())
+            .Returns(Task.CompletedTask);
+        await ConnectAndLoseTheSocketAsync();
+        var recordedAt = _rig.Time.GetUtcNow();
+        await Job().CheckAsync(CancellationToken.None);
+        _rig.Time.Advance(RelayOutageNoticeJob.CheckInterval);
+
+        var second = Job();
+        await second.CheckAsync(CancellationToken.None);
+        await second.CheckAsync(CancellationToken.None);
+
+        VerifyStopped(Times.Exactly(2));
+        _outbox.Verify(o => o.StoppedAsync(
+            recordedAt, It.IsAny<DateTimeOffset>(), It.IsAny<RelayHealth>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    private void VerifyStopped(Times times) =>
+        _outbox.Verify(o => o.StoppedAsync(
+            It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<RelayHealth>(), It.IsAny<CancellationToken>()), times);
 
     [Fact]
     public async Task ADisconnectTellsTheFallbackChannelsNothing()

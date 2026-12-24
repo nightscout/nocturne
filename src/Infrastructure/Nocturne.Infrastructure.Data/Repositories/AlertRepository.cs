@@ -898,7 +898,8 @@ public class AlertRepository : IAlertRepository
                         && ((d.Status == "pending" && d.CreatedAt <= pendingBefore)
                             || (d.Status == "failed" && d.FallbackReason != null))
                         && d.AlertInstance!.ResolvedAt == null
-                        && d.AlertInstance!.AlertExcursion!.AcknowledgedAt == null
+                        && (d.AlertInstance!.AlertExcursion!.AcknowledgedAt == null
+                            || d.AlertInstance!.AlertExcursion!.AcknowledgedBy == AlertExcursion.AutoAcknowledgedBy)
                         && !context.AlertDeliveries.Any(f => f.AlertInstanceId == d.AlertInstanceId
                                                              && f.FallbackForDeliveryId != null
                                                              && f.CreatedAt >= d.CreatedAt))

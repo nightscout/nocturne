@@ -193,7 +193,8 @@ public sealed class RelayChat(RelayConnectionState connection, TimeProvider time
     /// <summary>
     /// Sends a frame of <paramref name="type"/> with <paramref name="id"/>, and returns the relay's
     /// answer, or <see cref="RelayChatAnswer.NotConnected"/> when no socket answered it within
-    /// <paramref name="deadline"/>.
+    /// <paramref name="deadline"/>. A <c>send</c> that a socket took before it closed is a
+    /// <see cref="RelayProtocol.ChatErrors.Timeout"/> then: the relay may have passed it on.
     /// </summary>
     public async Task<RelayChatAnswer> RequestAsync(
         string type, string id, Action<Utf8JsonWriter> body, bool control, TimeSpan deadline, CancellationToken ct)
@@ -201,14 +202,18 @@ public sealed class RelayChat(RelayConnectionState connection, TimeProvider time
         var started = time.GetTimestamp();
         TimeSpan Left() => deadline - time.GetElapsedTime(started);
 
+        var mayHaveArrived = false;
+        RelayChatAnswer Unanswered(Func<RelayChatAnswer> refusal) =>
+            mayHaveArrived ? new RelayChatAnswer(false, RelayProtocol.ChatErrors.Timeout, default) : refusal();
+
         while (Left() > TimeSpan.Zero)
         {
             if (connection.IsHeldElsewhere)
-                return NotHeldHere(type);
+                return Unanswered(() => NotHeldHere(type));
 
             var session = await SessionAsync(Min(Left(), RelayProtocol.ReconnectWait), ct);
             if (session is null)
-                return connection.IsHeldElsewhere ? NotHeldHere(type) : RelayChatAnswer.NotConnected;
+                return Unanswered(() => connection.IsHeldElsewhere ? NotHeldHere(type) : RelayChatAnswer.NotConnected);
 
             // A socket can open just as the deadline passes.
             var left = Left();
@@ -221,6 +226,7 @@ public sealed class RelayChat(RelayConnectionState connection, TimeProvider time
             }
             catch (RelaySessionEndedException)
             {
+                mayHaveArrived = type == RelayProtocol.Frames.Send;
                 logger.LogInformation("The relay socket closed before it answered {Type} {Id}; sending it again on the next", type, id);
             }
             catch (RelayFrameIdInUseException)
@@ -235,7 +241,7 @@ public sealed class RelayChat(RelayConnectionState connection, TimeProvider time
             }
         }
 
-        return RelayChatAnswer.NotConnected;
+        return Unanswered(() => RelayChatAnswer.NotConnected);
     }
 
     /// <summary>

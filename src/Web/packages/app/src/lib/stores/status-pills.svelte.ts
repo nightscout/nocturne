@@ -27,7 +27,7 @@ export interface StatusPills {
   cob: COBPillData | null;
   basal: BasalPillData | null;
   loop: LoopPillData | null;
-  /** The server has no IOB because no insulin action time is set. */
+  /** The settings the server has no IOB without; empty when it has one or lacks it for another reason. */
   iobMissingSettings: readonly MissingTherapySetting[];
   /** The settings whose absence leaves the server with no COB. */
   cobMissingSettings: readonly MissingTherapySetting[];

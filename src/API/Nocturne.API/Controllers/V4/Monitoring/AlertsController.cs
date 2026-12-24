@@ -753,7 +753,7 @@ public class HistoryExcursionResponse
     /// </summary>
     public List<AlertTimelineEntryResponse> Timeline { get; set; } = [];
 
-    /// <summary>The sends that went to a fallback channel because a channel on Nocturne Relay did not deliver.</summary>
+    /// <summary>The sends that went to a fallback channel because a chat channel did not deliver.</summary>
     public List<AlertFallbackResponse> Fallbacks { get; set; } = [];
 }
 

@@ -794,13 +794,13 @@ internal sealed class AlertDeliveryService(
         await using var db = await contextFactory.CreateAsync(ct);
         var from = await db.AlertDeliveries.AsNoTracking()
             .Where(d => d.Id == deliveryId)
-            .Select(d => new { d.Status, d.AlertInstanceId, d.Payload, d.ViaRelay })
+            .Select(d => new { d.Status, d.AlertInstanceId, d.Payload, d.ViaRelay, d.CreatedAt })
             .FirstOrDefaultAsync(ct);
         if (from is null || (onlyWhilePending && from.Status != "pending"))
             return (null, null);
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
-        if (await UnansweredAsync(db, from.AlertInstanceId, now, ct) is not { } alert)
+        if (await UnansweredAsync(db, from.AlertInstanceId, now, ct) is not { } alert || !alert.Stands(from.CreatedAt))
             return (null, null);
 
         var since = alert.RenotifiedAt;
@@ -857,7 +857,8 @@ internal sealed class AlertDeliveryService(
 
     /// <summary>
     /// The alert of <paramref name="alertInstanceId"/> while it may still fall back, or null once it is
-    /// resolved, acknowledged, silenced or snoozed.
+    /// resolved, acknowledged, silenced or snoozed. The acknowledgement an info alert gets with its send is no
+    /// one's answer.
     /// </summary>
     private static async Task<UnansweredAlert?> UnansweredAsync(
         NocturneDbContext db, Guid alertInstanceId, DateTime now, CancellationToken ct)
@@ -867,7 +868,8 @@ internal sealed class AlertDeliveryService(
             .Select(i => new
             {
                 i.ResolvedAt, i.RenotifiedAt, i.SnoozedUntil, i.SuppressionReason,
-                Acknowledged = i.AlertExcursion!.AcknowledgedAt != null,
+                Acknowledged = i.AlertExcursion!.AcknowledgedAt != null
+                               && i.AlertExcursion.AcknowledgedBy != AlertExcursion.AutoAcknowledgedBy,
                 Silenced = i.AlertExcursion!.SilencedAt != null,
             })
             .FirstOrDefaultAsync(ct);
@@ -879,7 +881,14 @@ internal sealed class AlertDeliveryService(
 
     /// <param name="RenotifiedAt">When its latest re-notification started, or null before the first.</param>
     /// <param name="Held">Do Not Disturb holds back its next send, which goes to every channel once it ends.</param>
-    private sealed record UnansweredAlert(DateTime? RenotifiedAt, bool Held);
+    private sealed record UnansweredAlert(DateTime? RenotifiedAt, bool Held)
+    {
+        /// <summary>
+        /// Whether a delivery written at <paramref name="createdAt"/> is of the alert's latest send, with no other
+        /// held back: only that one is tried again or falls back.
+        /// </summary>
+        public bool Stands(DateTime createdAt) => !Held && (RenotifiedAt is null || createdAt >= RenotifiedAt);
+    }
 
     public async Task DispatchFallbackAsync(Guid deliveryId, CancellationToken ct)
     {
@@ -891,7 +900,7 @@ internal sealed class AlertDeliveryService(
                     d => d.Id == deliveryId && d.FallbackForDeliveryId != null
                          && d.Status == "pending" && d.DispatchedAt == null, ct);
             if (row is not null
-                && await UnansweredAsync(db, row.AlertInstanceId, timeProvider.GetUtcNow().UtcDateTime, ct) is null)
+                && (await UnansweredAsync(db, row.AlertInstanceId, timeProvider.GetUtcNow().UtcDateTime, ct))?.Stands(row.CreatedAt) != true)
             {
                 row.Status = "expired";
                 await db.SaveChangesAsync(ct);
@@ -959,8 +968,8 @@ internal sealed class AlertDeliveryService(
 
                 due.RetryAt = null;
                 var claimed = channel is not null
-                    && await UnansweredAsync(db, due.AlertInstanceId, now, token) is { Held: false } alert
-                    && (alert.RenotifiedAt is null || due.CreatedAt >= alert.RenotifiedAt);
+                    && await UnansweredAsync(db, due.AlertInstanceId, now, token) is { } alert
+                    && alert.Stands(due.CreatedAt);
                 if (claimed)
                 {
                     due.Status = "pending";

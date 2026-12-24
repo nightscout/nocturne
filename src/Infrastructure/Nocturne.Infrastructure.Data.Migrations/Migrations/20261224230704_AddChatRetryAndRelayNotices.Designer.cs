@@ -5532,6 +5532,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("next_try_at");
 
+                    b.Property<DateTime>("OutageAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("outage_at");
+
                     b.Property<DateTime>("Since")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("since");

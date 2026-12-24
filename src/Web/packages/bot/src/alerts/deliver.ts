@@ -99,11 +99,11 @@ export class AlertDeliveryHandler {
         }
       }
 
-      await this.api.alerts.markDelivered(deliveryId, {
-        platformMessageId: sent?.id,
-      });
-
-      logger.info(`Alert delivered via ${channelType} to ${destination}`);
+      // A record that fails is no failed send: reported as one, the alert would go out twice.
+      await this.api.alerts
+        .markDelivered(deliveryId, { platformMessageId: sent?.id })
+        .then(() => logger.info(`Alert delivered via ${channelType} to ${destination}`))
+        .catch((e: unknown) => logger.error("Failed to record an alert as sent:", e));
     } catch (err) {
       logger.error(`Alert delivery failed for ${deliveryId}:`, err);
       if (window && threadId && isWindowClosedError(err)) {

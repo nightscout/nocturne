@@ -23,6 +23,11 @@ describe("sendFailureOf", () => {
       new TypeError("fetch failed", { cause: refusedConnection }),
       NotSent,
     ],
+    [
+      "a WhatsApp account limit, which comes with status 400",
+      Object.assign(adapterError("RATE_LIMITED"), { status: 400, errorCode: 80007 }),
+      NotSent,
+    ],
     ["a blocked bot", adapterError("PERMISSION_DENIED"), Refused],
     ["a status 403", Object.assign(new Error("no"), { status: 403 }), Refused],
     ["a status 429", Object.assign(new Error("slow down"), { status: 429 }), NotSent],

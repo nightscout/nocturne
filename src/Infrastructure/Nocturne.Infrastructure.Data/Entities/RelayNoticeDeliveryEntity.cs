@@ -24,6 +24,10 @@ public class RelayNoticeDeliveryEntity : ITenantScoped, IEntityCreated
     [MaxLength(32)]
     public RelayNoticeKind Kind { get; set; }
 
+    /// <summary>When the outage was recorded (<c>relay_registration.outage_since</c>), which tells it from another.</summary>
+    [Column("outage_at")]
+    public DateTime OutageAt { get; set; }
+
     /// <summary>When the relay stopped.</summary>
     [Column("since")]
     public DateTime Since { get; set; }
@@ -41,7 +45,7 @@ public class RelayNoticeDeliveryEntity : ITenantScoped, IEntityCreated
     [MaxLength(512)]
     public string Destination { get; set; } = string.Empty;
 
-    /// <summary>"pending" | "delivered" | "failed"</summary>
+    /// <summary>"pending" | "delivered" | "owners_owed" | "failed"</summary>
     [Column("status")]
     [MaxLength(16)]
     public string Status { get; set; } = "pending";

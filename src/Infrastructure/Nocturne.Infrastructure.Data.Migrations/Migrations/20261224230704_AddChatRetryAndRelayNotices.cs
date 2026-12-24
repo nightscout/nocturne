@@ -33,6 +33,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     id = table.Column<Guid>(type: "uuid", nullable: false),
                     tenant_id = table.Column<Guid>(type: "uuid", nullable: false),
                     kind = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: false),
+                    outage_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                     since = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                     cause = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: true),
                     channel_type = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: false),

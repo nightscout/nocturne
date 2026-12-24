@@ -31,8 +31,11 @@ namespace Nocturne.API.Services.Relay;
 /// </remarks>
 public interface IRelayNoticeOutbox
 {
-    /// <summary>Tells the tenant's fallback channels that <paramref name="current"/> does not carry that the relay stopped at <paramref name="since"/>.</summary>
-    Task StoppedAsync(DateTimeOffset since, RelayHealth current, CancellationToken ct);
+    /// <summary>
+    /// Tells the tenant's fallback channels that <paramref name="current"/> does not carry that the relay stopped at
+    /// <paramref name="since"/>, once for the outage recorded at <paramref name="outageAt"/> however often it is called.
+    /// </summary>
+    Task StoppedAsync(DateTimeOffset outageAt, DateTimeOffset since, RelayHealth current, CancellationToken ct);
 
     /// <summary>
     /// Ends the outage: what was still owed of it is dropped, and with <paramref name="restored"/> each
@@ -65,43 +68,46 @@ internal sealed class RelayNoticeOutbox(
 
     internal const int MaxAttempts = 4;
 
+    /// <summary>The status of a message that failed for good and that the owners have yet to hear about.</summary>
+    private const string OwnersOwed = "owners_owed";
+
     private const int NoticeLockClass = 0x4E52_4E44;
 
     private DateTime Now => time.GetUtcNow().UtcDateTime;
 
-    public async Task StoppedAsync(DateTimeOffset since, RelayHealth current, CancellationToken ct)
+    public async Task StoppedAsync(DateTimeOffset outageAt, DateTimeOffset since, RelayHealth current, CancellationToken ct)
     {
+        var at = outageAt.UtcDateTime;
         var channels = (await fallbackChannels.ChannelsAsync(tenantAccessor.TenantId, ct))
             .Where(c => c.ChannelType != ChannelType.InApp && !current.IsRelayed(c.ChannelType))
-            .DistinctBy(c => ChannelDestinations.Key(c.ChannelType, c.Destination));
-        await QueueAsync(
-            channels.Select(c => Row(
-                RelayNoticeKind.RelayStopped, since.UtcDateTime, EnumWireNames<RelayHold>.Of(current.Hold), c.ChannelType, c.Destination)),
-            ended: [], ct);
+            .DistinctBy(c => ChannelDestinations.Key(c.ChannelType, c.Destination))
+            .ToList();
+        await ReplaceAsync(
+            standing => standing.Any(d => d.Kind == RelayNoticeKind.RelayStopped && d.OutageAt == at)
+                ? null
+                : [.. channels.Select(c => Row(
+                    RelayNoticeKind.RelayStopped, at, since.UtcDateTime, EnumWireNames<RelayHold>.Of(current.Hold), c.ChannelType, c.Destination))],
+            ct);
     }
 
-    public async Task EndedAsync(bool restored, CancellationToken ct)
-    {
-        List<RelayNoticeDeliveryEntity> told;
-        await using (var db = await contexts.CreateAsync(ct))
-            told = await db.RelayNoticeDeliveries.AsNoTracking()
-                .Where(d => d.Kind == RelayNoticeKind.RelayStopped)
-                .OrderBy(d => d.CreatedAt).ThenBy(d => d.Id)
-                .ToListAsync(ct);
-
+    public Task EndedAsync(bool restored, CancellationToken ct) =>
         // A chat message the bot has yet to report was handed over, so the people in it may have read it.
-        var restoredTo = told
-            .Where(d => restored && (d.Status == "delivered" || (d.Status == "pending" && d.NextTryAt is null)))
-            .Select(d => Row(RelayNoticeKind.RelayRestored, d.Since, cause: null, d.ChannelType, d.Destination));
-        await QueueAsync(restoredTo, ended: [.. told.Select(d => d.Id)], ct);
-    }
+        ReplaceAsync(
+            standing =>
+            [
+                .. standing
+                    .Where(d => restored && d.Kind == RelayNoticeKind.RelayStopped
+                                && (d.Status == "delivered" || (d.Status == "pending" && d.NextTryAt is null)))
+                    .Select(d => Row(RelayNoticeKind.RelayRestored, d.OutageAt, d.Since, cause: null, d.ChannelType, d.Destination)),
+            ], ct);
 
     private RelayNoticeDeliveryEntity Row(
-        RelayNoticeKind kind, DateTime since, string? cause, ChannelType channelType, string destination) => new()
+        RelayNoticeKind kind, DateTime outageAt, DateTime since, string? cause, ChannelType channelType, string destination) => new()
         {
             Id = Guid.CreateVersion7(),
             TenantId = tenantAccessor.TenantId,
             Kind = kind,
+            OutageAt = outageAt,
             Since = since,
             Cause = cause,
             ChannelType = channelType,
@@ -109,18 +115,33 @@ internal sealed class RelayNoticeOutbox(
             NextTryAt = Now,
         };
 
-    /// <summary>Stores <paramref name="messages"/> in the write that removes the <paramref name="ended"/> ones, then sends them.</summary>
-    private async Task QueueAsync(IEnumerable<RelayNoticeDeliveryEntity> messages, IReadOnlyList<Guid> ended, CancellationToken ct)
+    /// <summary>
+    /// Replaces every message of the tenant with the ones <paramref name="next"/> makes of them, or leaves them
+    /// when it gives null, then sends the new ones. No message of an outage outlives it, so none is sent in the
+    /// next. Each message is locked, so none is handed over between the two.
+    /// </summary>
+    private async Task ReplaceAsync(
+        Func<IReadOnlyList<RelayNoticeDeliveryEntity>, IReadOnlyList<RelayNoticeDeliveryEntity>?> next, CancellationToken ct)
     {
-        var rows = messages.ToList();
-        if (rows.Count == 0 && ended.Count == 0)
-            return;
-
+        IReadOnlyList<RelayNoticeDeliveryEntity> rows;
         await using (var db = await contexts.CreateAsync(ct))
         {
-            db.RelayNoticeDeliveries.RemoveRange(await db.RelayNoticeDeliveries.Where(d => ended.Contains(d.Id)).ToListAsync(ct));
-            db.RelayNoticeDeliveries.AddRange(rows);
-            await db.SaveChangesAsync(ct);
+            rows = await db.ExecuteInTransactionJudgedByCommitAsync<IReadOnlyList<RelayNoticeDeliveryEntity>>(
+                async token =>
+                {
+                    await db.LockForTransactionAsync(NoticeLockClass, tenantAccessor.TenantId, token);
+                    foreach (var id in await db.RelayNoticeDeliveries.OrderBy(d => d.Id).Select(d => d.Id).ToListAsync(token))
+                        await db.LockForTransactionAsync(NoticeLockClass, id, token);
+                    var standing = await db.RelayNoticeDeliveries.OrderBy(d => d.CreatedAt).ThenBy(d => d.Id).ToListAsync(token);
+                    if (next(standing) is not { } replacing)
+                        return [];
+                    db.RelayNoticeDeliveries.RemoveRange(standing);
+                    db.RelayNoticeDeliveries.AddRange(replacing);
+                    await db.SaveChangesAsync(token);
+                    return replacing;
+                },
+                standsWithoutCheck: _ => false,
+                ct: ct);
         }
 
         foreach (var row in rows)
@@ -131,22 +152,23 @@ internal sealed class RelayNoticeOutbox(
     {
         var now = Now;
         var unreportedBefore = now - ChatBotProvider.ReportBound;
-        List<(Guid Id, bool Due)> owed;
+        List<RelayNoticeDeliveryEntity> owed;
         await using (var db = await contexts.CreateAsync(ct))
-            owed = [.. (await db.RelayNoticeDeliveries.AsNoTracking()
-                    .Where(d => d.Status == "pending"
-                                && (d.NextTryAt <= now || (d.NextTryAt == null && d.HandedOverAt < unreportedBefore)))
-                    .OrderBy(d => d.CreatedAt).ThenBy(d => d.Id)
-                    .Select(d => new { d.Id, d.NextTryAt })
-                    .ToListAsync(ct))
-                .Select(d => (d.Id, d.NextTryAt is not null))];
+            owed = await db.RelayNoticeDeliveries.AsNoTracking()
+                .Where(d => d.Status == OwnersOwed
+                            || (d.Status == "pending"
+                                && (d.NextTryAt <= now || (d.NextTryAt == null && d.HandedOverAt < unreportedBefore))))
+                .OrderBy(d => d.CreatedAt).ThenBy(d => d.Id)
+                .ToListAsync(ct);
 
-        foreach (var (id, due) in owed)
+        foreach (var row in owed)
         {
-            if (due)
-                await SendIsolatedAsync(id, ct);
+            if (row.Status == OwnersOwed)
+                await GiveUpAsync(row, ct);
+            else if (row.NextTryAt is not null)
+                await SendIsolatedAsync(row.Id, ct);
             else
-                await MarkFailedAsync(id, ChatBotProvider.NoReport, ChatSendFailure.Unknown, ct);
+                await MarkFailedAsync(row.Id, ChatBotProvider.NoReport, ChatSendFailure.Unknown, ct);
         }
     }
 
@@ -238,9 +260,17 @@ internal sealed class RelayNoticeOutbox(
         if (row is null)
             return true;
 
-        foreach (var owner in await owners.GetOwnerSubjectIdsAsync(row.TenantId, ct))
-            await notifications.ArchiveBySourceAsync(
-                owner, InAppNotificationType.SystemFallbackFailed, ChannelKey(row), NotificationArchiveReason.ConditionMet, ct);
+        try
+        {
+            foreach (var owner in await owners.GetOwnerSubjectIdsAsync(row.TenantId, ct))
+                await notifications.ArchiveBySourceAsync(
+                    owner, InAppNotificationType.SystemFallbackFailed, ChannelKey(row), NotificationArchiveReason.ConditionMet, ct);
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        {
+            logger.LogError(ex, "Could not archive the notice about a fallback channel that works again, of tenant {TenantId}", row.TenantId);
+        }
+
         if (row.Kind == RelayNoticeKind.RelayRestored)
             await RemoveAsync(deliveryId, ct);
         return true;
@@ -263,15 +293,28 @@ internal sealed class RelayNoticeOutbox(
                 ? ChatRetry.NextAt(again, AlertRuleSeverity.Warning, d.Attempts, Now)
                 : null;
             if (d.NextTryAt is null)
-                d.Status = "failed";
+                d.Status = OwnersOwed;
         }, ct);
-        if (row is not { Status: "failed" })
-            return true;
-
-        await TellOwnersAsync(row, ct);
-        if (row.Kind == RelayNoticeKind.RelayRestored)
-            await RemoveAsync(deliveryId, ct);
+        if (row is { Status: OwnersOwed })
+            await GiveUpAsync(row, ct);
         return true;
+    }
+
+    /// <summary>Tells the owners about a message that is tried no more, and settles it after that, so that the sweep does it when this fails.</summary>
+    private async Task GiveUpAsync(RelayNoticeDeliveryEntity row, CancellationToken ct)
+    {
+        try
+        {
+            await TellOwnersAsync(row, ct);
+            if (row.Kind == RelayNoticeKind.RelayRestored)
+                await RemoveAsync(row.Id, ct);
+            else
+                await ChangeAsync(row.Id, d => d.Status == OwnersOwed, d => d.Status = "failed", ct);
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        {
+            logger.LogError(ex, "Could not tell the owners that relay notice {NoticeId} failed; the alert sweep does it", row.Id);
+        }
     }
 
     private async Task TellOwnersAsync(RelayNoticeDeliveryEntity row, CancellationToken ct)

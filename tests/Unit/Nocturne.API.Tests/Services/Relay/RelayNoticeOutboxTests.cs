@@ -90,7 +90,11 @@ public class RelayNoticeOutboxTests
             NullLogger<RelayNoticeOutbox>.Instance);
     }
 
-    private Task StopAsync(params string[] relayed) => Outbox().StoppedAsync(Since, Down(relayed), CancellationToken.None);
+    private Task StopAsync(params string[] relayed) =>
+        Outbox().StoppedAsync(Since.AddMinutes(2), Since, Down(relayed), CancellationToken.None);
+
+    private Task StopAgainAsync() =>
+        Outbox().StoppedAsync(Since.AddHours(3), Since.AddHours(2), Down(), CancellationToken.None);
 
     private async Task<List<RelayNoticeDeliveryEntity>> RowsAsync()
     {
@@ -175,6 +179,67 @@ public class RelayNoticeOutboxTests
         _webhook.Received[1].Body.TryGetProperty("Cause", out _).Should().BeFalse();
         _bot.Received.Should().ContainSingle("the email never got the first message, and it is not sent late");
         (await RowsAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task The_same_outage_queued_again_sends_nothing_more()
+    {
+        await StopAsync();
+
+        await StopAsync();
+
+        _webhook.Received.Should().ContainSingle();
+        (await RowsAsync()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task What_an_earlier_outage_left_is_not_sent_in_the_next()
+    {
+        await StopAsync();
+        _webhook.Status = HttpStatusCode.InternalServerError;
+        await Outbox().EndedAsync(restored: true, CancellationToken.None);
+        _webhook.Status = HttpStatusCode.OK;
+        _webhook.Received.Clear();
+
+        await StopAgainAsync();
+        _time.Advance(TimeSpan.FromMinutes(1));
+        await Outbox().SendDueAsync(CancellationToken.None);
+
+        _webhook.Received.Should().ContainSingle().Which.Body.GetProperty("Kind").GetString().Should().Be("relay_stopped");
+    }
+
+    [Fact]
+    public async Task An_outage_whose_end_was_never_handled_adds_no_message_to_the_end_of_the_next()
+    {
+        await StopAsync();
+        await StopAgainAsync();
+        _webhook.Received.Clear();
+
+        await Outbox().EndedAsync(restored: true, CancellationToken.None);
+
+        _webhook.Received.Should().ContainSingle().Which.Body.GetProperty("Since").GetDateTime()
+            .Should().Be(Since.AddHours(2).UtcDateTime);
+    }
+
+    [Fact]
+    public async Task The_owners_are_told_by_the_sweep_when_it_failed_the_first_time()
+    {
+        _channels = [Channel(ChannelType.ResendEmail, Email)];
+        await StopAsync();
+        var row = (await RowsAsync()).Single();
+        var tell = _notifications.SetupSequence(n => n.CreateNotificationUnlessActiveAsync(
+            It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+            It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()));
+        tell.ThrowsAsync(new TimeoutException());
+        tell.ReturnsAsync(true);
+
+        await Outbox().MarkFailedAsync(row.Id, "refused", ChatSendFailure.Refused, CancellationToken.None);
+        await Outbox().SendDueAsync(CancellationToken.None);
+        await Outbox().SendDueAsync(CancellationToken.None);
+
+        VerifyOwnerTold("resend_email", Email, Times.Exactly(2));
+        (await RowsAsync()).Single().Status.Should().Be("failed");
     }
 
     [Fact]

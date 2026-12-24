@@ -42,7 +42,7 @@ const RELAY_NOT_SENT = new Set([
 const RELAY_UNKNOWN = new Set(["api_unreachable", "discord_unavailable", "timeout"]);
 
 /** Meta's error codes for a message it did not deliver for a reason that can pass. */
-const META_TRANSIENT = new Set([1, 2, 4, 130429, 131000, 131016, 131048, 131056, 133004]);
+const META_TRANSIENT = new Set([1, 2, 4, 80007, 130429, 131000, 131016, 131048, 131056, 133004]);
 
 const field = (source: unknown, name: string): unknown =>
   typeof source === "object" && source !== null ? Reflect.get(source, name) : undefined;
@@ -66,6 +66,11 @@ function ofOne(error: unknown): ChatSendFailure | null {
   const metaCode = field(error, "errorCode");
   if (typeof metaCode === "number" && META_TRANSIENT.has(metaCode)) return ChatSendFailure.NotSent;
 
+  // Meta's rate limits come with status 400, so the code is read first.
+  const code = field(error, "code");
+  if (code === "RATE_LIMITED" || code === "slack_webapi_rate_limited_error")
+    return ChatSendFailure.NotSent;
+
   const status = field(error, "status") ?? field(error, "statusCode");
   if (typeof status === "number") return ofStatus(status);
 
@@ -75,10 +80,7 @@ function ofOne(error: unknown): ChatSendFailure | null {
     return SLACK_FAULTS.has(slackError) ? ChatSendFailure.Unknown : ChatSendFailure.Refused;
   }
 
-  const code = field(error, "code");
   if (typeof code !== "string") return null;
-  if (code === "RATE_LIMITED" || code === "slack_webapi_rate_limited_error")
-    return ChatSendFailure.NotSent;
   if (NOT_CONNECTED.has(code)) return ChatSendFailure.NotSent;
   return ADAPTER_REFUSALS.has(code) ? ChatSendFailure.Refused : null;
 }

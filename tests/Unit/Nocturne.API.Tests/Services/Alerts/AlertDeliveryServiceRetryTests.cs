@@ -258,6 +258,63 @@ public class AlertDeliveryServiceRetryTests
         (await OwnRowAsync()).Should().Match<AlertDeliveryEntity>(d => d.Status == "failed" && d.RetryAt == null, because);
     }
 
+    [Theory]
+    [MemberData(nameof(Answers))]
+    public async Task A_failure_reported_after_the_alert_was_answered_over_or_sent_again_does_not_fall_back(
+        string because, Action<AlertInstanceEntity> edit)
+    {
+        var sent = await SentAsync();
+        await EditAsync(edit);
+
+        await Service().MarkFailedAsync(sent.Id, "The platform did not take it", ChatSendFailure.NotSent, CancellationToken.None);
+
+        (await OwnRowAsync()).Status.Should().Be("failed", because);
+        VerifyOwnerTold(Times.Never());
+    }
+
+    [Theory]
+    [MemberData(nameof(Answers))]
+    public async Task A_fallback_never_sent_expires_once_the_alert_is_answered_over_or_sent_again(
+        string because, Action<AlertInstanceEntity> edit)
+    {
+        var sent = await SentAsync();
+        var fallback = Guid.CreateVersion7();
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            db.AlertDeliveries.Add(new AlertDeliveryEntity
+            {
+                Id = fallback, TenantId = Tenant, AlertInstanceId = _instance, ChannelType = ChannelType.InApp,
+                Destination = Owner.ToString(), Payload = sent.Payload, CreatedAt = Now, FallbackForDeliveryId = sent.Id,
+                FallbackReason = "send_failed",
+            });
+            await db.SaveChangesAsync();
+        }
+        await EditAsync(edit);
+
+        await Service().DispatchFallbackAsync(fallback, CancellationToken.None);
+
+        (await RowsAsync()).Single(d => d.Id == fallback).Status.Should().Be("expired", because);
+        VerifyOwnerTold(Times.Never());
+    }
+
+    [Fact]
+    public async Task An_info_alert_acknowledged_with_its_send_falls_back_and_is_sent_again()
+    {
+        var sent = await SentAsync(AlertRuleSeverity.Info);
+        await EditAsync(i =>
+        {
+            i.AlertExcursion!.AcknowledgedAt = Now;
+            i.AlertExcursion.AcknowledgedBy = AlertExcursion.AutoAcknowledgedBy;
+        });
+
+        await Service().MarkFailedAsync(sent.Id, "The platform did not take it", ChatSendFailure.NotSent, CancellationToken.None);
+        VerifyOwnerTold(Times.Once());
+        _time.Advance(TimeSpan.FromSeconds(30));
+        await Service().RetryAsync(sent.Id, Reading(47), CancellationToken.None);
+
+        _bot.Sent.Should().HaveCount(2);
+    }
+
     [Fact]
     public async Task The_tries_end_once_the_channel_is_removed_from_the_rule()
     {
