@@ -255,53 +255,6 @@
    ]
   },
   {
-   "n": 7169,
-   "title": "Enforce the web app's script-src Content-Security-Policy",
-   "why_first": "You already decided to enforce it when the reports are clean. Two cases that the reports cannot answer are open.",
-   "today": "Each page of the web app tells the browser which scripts belong to it, but in a report-only mode: a foreign script still runs and the server gets a report (content-security-policy.ts:7,30). #7186 stopped the app from causing reports itself and is on main, but not in a release yet. When the policy is enforced, the browser refuses such a script. Example: a self-hoster has a proxy that adds a visitor counter to each page. Today it works; after the change it does not run. Pages of public year-in-review links (the \"wrapped\" address) remove the policy completely, because they send no reports (security-headers.ts:73).",
-   "blocks": [],
-   "questions": [
-    {
-     "question": "#7169, block foreign scripts in the web app: today a script that does not belong to the app only causes a report. Soon the browser will refuse it. A self-hoster can have a proxy that adds its own script to each page, for example a visitor counter, or one that rewrites how scripts load. The second kind could stop the app from starting. How many have one is not known, because reports from their servers do not reach you. Should a server be able to switch the block off?",
-     "header": "Off switch",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Yes, a server setting (Recommended)",
-       "description": "Blocking is on for everybody. A setting returns that server to reports only, so a broken site works again without waiting for a release. One more setting to document."
-      },
-      {
-       "label": "No switch",
-       "description": "Every server is protected in the same way. A self-hoster with such a proxy must change the proxy, and until then the app can stay broken."
-      },
-      {
-       "label": "Off unless switched on",
-       "description": "Nothing breaks for self-hosters, and the hosted server turns it on. Most self-hosted servers then stay without the protection."
-      }
-     ]
-    },
-    {
-     "question": "#7169, public year-in-review links: these pages are open to anybody with the link and send the server no reports of any kind, on purpose. So today the web app removes the script policy, which only reports, from them. The issue leaves open what they do when the policy starts to block on the other pages. What should these public pages do?",
-     "header": "Public links",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Block, send no report (Recommended)",
-       "description": "The pages get the protection and still send nothing about the visitor. If the block ever breaks something, only a test or a visitor tells you."
-      },
-      {
-       "label": "Block and send reports",
-       "description": "You see problems yourself. A visitor's browser then sends a message to your server when something is refused, which these pages avoid today."
-      },
-      {
-       "label": "Leave them without it",
-       "description": "No change and no risk to the year-in-review film. These pages then have less protection than the rest of the app, although anybody with the link can open them."
-      }
-     ]
-    }
-   ]
-  },
-  {
    "n": 1569,
    "title": "Stress test Nocturne on low-end hardware (Raspberry Pi, small VPS)",
    "why_first": "Nobody has posted a measurement yet, and the issue does not say how many results are enough.",
@@ -521,6 +474,10 @@
    "why": "The order of the work is written in the issue. No decision needed."
   },
   {
+   "n": 1583,
+   "why": "Asked by the session for the area connectors."
+  },
+  {
    "n": 3926,
    "why": "Measurements with a fixed rule (use the helper only where a gain shows). Two of the five items are already done on main: the linker (DuplicateLinker.cs:89) and the bounded reconcile (DuplicateReconciler.cs:350), both with tests. The issue text is out of date."
   },
@@ -571,6 +528,10 @@
   {
    "n": 7119,
    "why": "Waits for a release only. No decision needed."
+  },
+  {
+   "n": 7169,
+   "why": "Asked by the session for the area access."
   },
   {
    "n": 7182,
