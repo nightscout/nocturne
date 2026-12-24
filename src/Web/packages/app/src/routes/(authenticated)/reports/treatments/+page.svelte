@@ -547,7 +547,10 @@
             {...deleteForm.enhance(async ({ submit }) => {
               isLoading = true;
               try {
-                await submit();
+                if (!(await submit())) {
+                  toast.error(deleteForm.fields.allIssues()?.[0]?.message ?? "Failed to delete");
+                  return;
+                }
                 toast.success("Deleted successfully");
                 showDeleteConfirm = false;
                 rowToDelete = null;

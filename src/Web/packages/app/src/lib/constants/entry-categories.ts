@@ -50,7 +50,10 @@ export const ENTRY_CATEGORIES = {
 
 export type EntryCategoryId = keyof typeof ENTRY_CATEGORIES;
 
-/** The kinds the Treatment Log lists beside the entries: they can be deleted there, not added or edited. */
+/**
+ * The kinds the Treatment Log lists beside the entries: they can be deleted there, not added or
+ * edited.
+ */
 export const SPAN_CATEGORIES = {
   override: {
     id: "override" as const,
@@ -101,6 +104,11 @@ export type LogRecord = EntryRecord | SpanRecord;
 
 export function isEntryRecord(record: LogRecord): record is EntryRecord {
   return Object.hasOwn(ENTRY_CATEGORIES, record.kind);
+}
+
+/** Whether a span is the record an app sends to end a temporary target early. */
+export function isTargetCancel(span: StateSpan): boolean {
+  return span.state === "Cancelled";
 }
 
 /** When a record of the log was taken, or started. */

@@ -110,9 +110,7 @@
   };
 
   // Compute unique sources from data
-  let uniqueSources = $derived(
-    distinct(rows.map((r) => recordSource(r) || null)).sort()
-  );
+  let uniqueSources = $derived(distinct(rows.map((r) => recordSource(r) || null)).sort());
 
   // Format functions
   function formatNumber(value: number | undefined | null, unit?: string): string {
@@ -216,7 +214,8 @@
       accessorFn: recordMills,
       header: ({ column }) => renderSnippet(sortableHeaderSnippet, { column, label: "Time" }),
       cell: ({ row }) => formatMills(recordMills(row.original)),
-      sortingFn: (rowA, rowB) => (recordMills(rowA.original) ?? 0) - (recordMills(rowB.original) ?? 0),
+      sortingFn: (rowA, rowB) =>
+        (recordMills(rowA.original) ?? 0) - (recordMills(rowB.original) ?? 0),
     },
     // Type column
     {

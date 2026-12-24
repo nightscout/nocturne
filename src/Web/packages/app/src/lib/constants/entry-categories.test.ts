@@ -35,7 +35,13 @@ const records: LogRecord[] = mergeLogRecords(entries, {
     { id: "override-1", state: "Custom", givenName: "Jogging", startMills: 1_500, source: "Loop" },
   ],
   temporaryTargets: [
-    { id: "target-1", state: "Active", givenName: "Eating soon", startMills: 7_000, source: "aaps" },
+    {
+      id: "target-1",
+      state: "Active",
+      givenName: "Eating soon",
+      startMills: 7_000,
+      source: "aaps",
+    },
   ],
 });
 

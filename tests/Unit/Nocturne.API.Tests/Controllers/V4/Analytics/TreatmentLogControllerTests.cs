@@ -60,12 +60,16 @@ public class TreatmentLogControllerTests
 
         SetupSpans(StateSpanCategory.Override, new StateSpan
         {
-            Category = StateSpanCategory.Override, State = "Custom", Source = "Loop",
+            Category = StateSpanCategory.Override,
+            State = "Custom",
+            Source = "Loop",
             Metadata = new Dictionary<string, object> { ["name"] = "Jogging" },
         });
         SetupSpans(StateSpanCategory.TemporaryTarget, new StateSpan
         {
-            Category = StateSpanCategory.TemporaryTarget, State = "Active", Source = "aaps",
+            Category = StateSpanCategory.TemporaryTarget,
+            State = "Active",
+            Source = "aaps",
         });
 
         var services = new ServiceCollection()
@@ -104,8 +108,15 @@ public class TreatmentLogControllerTests
 
         stats.Counts.Should().BeEquivalentTo(new TreatmentLogCounts
         {
-            All = 10, Bolus = 2, Carbs = 2, BgCheck = 1, Note = 1, DeviceEvent = 1, BasalInjection = 1,
-            Override = 1, TemporaryTarget = 1,
+            All = 10,
+            Bolus = 2,
+            Carbs = 2,
+            BgCheck = 1,
+            Note = 1,
+            DeviceEvent = 1,
+            BasalInjection = 1,
+            Override = 1,
+            TemporaryTarget = 1,
         });
         stats.TreatmentSummary!.BolusCount.Should().Be(2);
         stats.TreatmentSummary.CarbEntryCount.Should().Be(2);
@@ -176,7 +187,7 @@ public class TreatmentLogControllerTests
     [Theory]
     [InlineData(TreatmentLogCategory.Note, "evening", 1)]
     [InlineData(TreatmentLogCategory.All, null, 10)]
-    [InlineData(TreatmentLogCategory.All, "  ", 8)]
+    [InlineData(TreatmentLogCategory.All, "  ", 10)]
     public async Task Named_kinds_neither_widen_the_category_nor_narrow_a_blank_search(
         TreatmentLogCategory category, string? search, int expected)
     {
@@ -239,7 +250,13 @@ public class TreatmentLogControllerTests
 
         stats.Counts.Should().BeEquivalentTo(new TreatmentLogCounts
         {
-            All = 8, Bolus = 2, Carbs = 2, Note = 1, BasalInjection = 1, Override = 1, TemporaryTarget = 1,
+            All = 8,
+            Bolus = 2,
+            Carbs = 2,
+            Note = 1,
+            BasalInjection = 1,
+            Override = 1,
+            TemporaryTarget = 1,
         });
         stats.TreatmentSummary.Should().NotBeNull();
         _bgChecks.VerifyNoOtherCalls();

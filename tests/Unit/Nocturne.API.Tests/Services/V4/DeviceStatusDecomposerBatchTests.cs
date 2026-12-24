@@ -426,7 +426,9 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
     {
         DeviceStatus Observation(string id, long mills) => new()
         {
-            Id = id, Mills = mills, Device = "loop://iPhone",
+            Id = id,
+            Mills = mills,
+            Device = "loop://iPhone",
             Override = new OverrideStatus { Active = true, Name = "Exercise" },
         };
 
@@ -478,6 +480,7 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
             ["spans.GetStateSpansAroundAsync"] = 1,
             ["spans.GetStateSpansAroundPastClampAsync"] = 1,
             ["spans.GetStateSpansKeyedOrEndingPastClampAsync"] = 1,
+            ["spans.GetDeletedOverridesAsync"] = 1,
             ["spans.UpdateStateSpansAsync"] = 1,
             ["spans.UpsertStateSpansAsync"] = 1,
             ["loop.AfterSnapshotsWrittenAsync"] = 1,
@@ -545,7 +548,8 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
             Loop = new LoopStatus { Iob = new LoopIob { Iob = 1 } },
             Pump = new PumpStatus
             {
-                Manufacturer = "Insulet", Model = "Omnipod DASH",
+                Manufacturer = "Insulet",
+                Model = "Omnipod DASH",
                 Status = new PumpStatusDetails { Suspended = i % 2 == 0 },
             },
             Uploader = new UploaderStatus { Name = "iPhone", Type = "phone", Battery = 50 },

@@ -1117,12 +1117,12 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
             .Which.EndTimestamp.Should().Be(At(12));
     }
 
+    /// <summary>The delete, with the mark a person's request leaves on it, which the system's own does not.</summary>
     private async Task DeleteAsAPersonAsync(string id)
     {
-        var asAPerson = new StateSpanRepository(
-            _context.AsFactory(), Mock.Of<IDuplicateLinker>(), Mock.Of<IAuditContext>(),
-            NullLogger<StateSpanRepository>.Instance);
-        (await asAPerson.DeleteStateSpanAsync(id, WriteOrigin.Live)).Should().NotBeEmpty();
+        (await _spans.DeleteStateSpanAsync(id, WriteOrigin.Live)).Should().NotBeEmpty();
+        await _context.StateSpans.IgnoreQueryFilters().Where(s => s.LegacyId == id && s.DeletedAt != null)
+            .ExecuteUpdateAsync(set => set.SetProperty(s => EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty), true));
     }
 
     [Theory]

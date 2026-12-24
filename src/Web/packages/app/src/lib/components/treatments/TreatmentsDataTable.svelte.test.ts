@@ -11,7 +11,13 @@ const end = Date.UTC(2026, 0, 5, 11, 0);
 const bolus: LogRecord = { kind: "bolus", data: { id: "bolus-1", insulin: 3, mills: start } };
 const override: LogRecord = {
   kind: "override",
-  data: { id: "override-1", state: "Custom", givenName: "Jogging", startMills: start, source: "Loop" },
+  data: {
+    id: "override-1",
+    state: "Custom",
+    givenName: "Jogging",
+    startMills: start,
+    source: "Loop",
+  },
 };
 const target: LogRecord = {
   kind: "temporaryTarget",
@@ -28,7 +34,9 @@ describe("TreatmentsDataTable", () => {
     await expect.element(shown).toMatchTextContent("Override");
     await expect.element(shown).toMatchTextContent("No end");
     await expect.element(shown).toMatchTextContent("Loop");
-    await expect.element(shown).toMatchTextContent(formatDateTimeCompact(new Date(start).toISOString()));
+    await expect
+      .element(shown)
+      .toMatchTextContent(formatDateTimeCompact(new Date(start).toISOString()));
     await expect
       .element(rowOf("Temporary target"))
       .toMatchTextContent(`Until ${formatDateTimeCompact(new Date(end).toISOString())}`);

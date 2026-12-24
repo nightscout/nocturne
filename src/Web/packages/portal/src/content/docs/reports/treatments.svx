@@ -9,8 +9,9 @@ title: Treatment log
 # Treatment Log
 
 The Treatment log answers the question "what did I record in this period?". It
-lists every insulin dose, carb entry, BG check, note and device event. You can
-search the list, add records, correct them and delete them.
+lists every insulin dose, carb entry, BG check, note, device event, override and
+temporary target. You can search the list, add records, correct them and delete
+them.
 
 <Screenshot id="report-treatments" />
 
@@ -29,14 +30,17 @@ The strip at the top shows three figures for the period:
 ### The categories
 
 The tiles under the totals filter the list by type: **All**, **Insulin**,
-**Carbs**, **BG checks**, **Notes**, **Device events** and **Long-acting
-injection**. Each tile shows its count.
+**Carbs**, **BG checks**, **Notes**, **Device events**, **Long-acting
+injection**, **Overrides** and **Temporary targets**. Each tile shows its count.
 
 ### The list
 
 The table lists the records of the period. Select a row to open the record and
 edit it. If a connector stored the record, a later sync does not replace the
 values that you changed.
+
+An override or a temporary target shows its name and its end. You can delete it
+here, but you cannot add or edit it.
 
 ## How to use it
 
@@ -62,6 +66,8 @@ at the start of the rows, and then select **Delete selected**.
 
 - A delete cannot be undone. The confirmation shows the time, type and value of
   the record before you delete it.
+- An override that you delete does not come back while your app goes on with it.
+  The delete does not stop the override in the app. To stop it, use the app.
 - The **Carbs** figure counts each carb entry as one meal, so a snack or a
   treatment for a low counts too.
 - The printed report shows the filters that were active.
