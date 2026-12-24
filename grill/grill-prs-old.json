@@ -2,6 +2,112 @@
   "area": "Older pull requests that nobody finishes",
   "issues": [
     {
+      "n": 5976,
+      "title": "fix(api): allow scoped replacement of one Trio reading or override",
+      "why_first": "It is up to date with main and its checks pass, but it changes a rule that #1899 records as your decision, so only you can release it.",
+      "today": "A delete with a filter needs a key with All permissions (TreatmentsController.BulkDeleteTreatments and EntriesController.BulkDeleteEntries). Trio replaces an override with such a delete: a 45 minute override ended after 10 minutes gives 403 with the key our guide describes, so the 45 minute record stays beside the 10 minute one. Trio's delete of a reading fails with every key: EntryDecomposer.BulkDeleteAsync does not support its filter (this id, or this exact time), so even All permissions answers 200 with 0 deleted (#6906). The pull request supports both requests, for one record at most, and stores the id Trio gives a reading. Still to do: the answers below and the Trio warning in the key guide, which the pull request does not touch.",
+      "blocks": [
+        6906
+      ],
+      "questions": [
+        {
+          "question": "#5976 lets Trio replace an override or delete a reading with a normal key. Today a delete with a filter needs a key with All permissions. Example: a 45 minute override ended after 10 minutes gives 403, and the old record can stay active until its planned end. #1899 was closed from your account in September with the note that this rule is the owner's decision, because one filter can empty a whole collection. The pull request opens only these two exact requests, for one record at most. What should happen to it?",
+          "header": "Fate",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Allow both and merge (Recommended)",
+              "description": "Trio replaces overrides and deletes readings with the key our guide describes. This changes the #1899 decision for two exact requests. All other filtered deletes still need All permissions. We also update the guide."
+            },
+            {
+              "label": "Merge only the reading fix",
+              "description": "Trio's delete of a reading works, but only with an All permissions key. Normal keys still get 403, and old overrides can stay active. The author must split the pull request."
+            },
+            {
+              "label": "Close it",
+              "description": "The #1899 rule stays whole. A reading deleted in Trio stays in Nocturne with every key, and people remove old overrides by hand in the Treatment log. #6906 needs another fix."
+            }
+          ]
+        },
+        {
+          "question": "#5976 does not cover carbs and insulin. When a person changes 30 g to 45 g in Trio, Trio asks to delete the old record by its id and sends a new one. With the key our guide describes, Nocturne refuses the delete today, so both records stay and the totals count 75 g. The guide warns about this. The closing note of #1899 names a delete by id for normal keys as an option that was not taken. Should a normal key now be allowed to delete carbs and insulin by one Trio id?",
+          "header": "Carbs, doses",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Yes, separate pull request (Recommended)",
+              "description": "This one can merge first. Edited carbs and deleted doses count twice until the second one ships. The guide keeps that part of its warning until then."
+            },
+            {
+              "label": "Yes, in this one",
+              "description": "One release fixes all the Trio cases in the guide. The pull request grows and needs more tests and a new review before it can merge."
+            },
+            {
+              "label": "No, keep refusing",
+              "description": "People still delete the old carbs or dose by hand in Nocturne, or give Trio an All permissions key. The warning in the guide stays."
+            }
+          ]
+        },
+        {
+          "question": "#5976 lets a normal key delete one record per request. Carbs would not fit that limit. Trio turns the fat and protein of a meal into later carb entries that all have the same id. Example: 10 g at 13:00 and 10 g at 13:30 share one id, and one request must remove both. If a normal key may delete carbs by Trio id, now or in a later pull request, how many records may one request remove?",
+          "header": "Shared id",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "All with that id (Recommended)",
+              "description": "Fat and protein edits work as in Nightscout. One request can remove several records, but only those with exactly that id, and copies of them from other apps, as each delete by id does today."
+            },
+            {
+              "label": "Only those Trio entered",
+              "description": "The same, but a record that has this id and an \"entered by\" other than Trio is not matched. Safer if another app reuses the id. Costs one more check and its tests."
+            },
+            {
+              "label": "One, else refuse",
+              "description": "The one record limit holds everywhere. Meals without fat and protein entries work, but old entries for fat and protein stay and still count."
+            }
+          ]
+        },
+        {
+          "question": "#5976 and two readings that fit one delete. Trio sends the id of its reading and its exact time, and a reading that fits either one matches. Say Trio's 142 and another app's 142 are both stored for 10:05:00.000. Nocturne shows them as one. But the second match can also be a different record, such as a finger-stick of 118 at that time. Nightscout deletes all that match. The pull request does so only for an All permissions key; a normal key deletes none and gets 403. What should a normal key delete?",
+          "header": "Two matches",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Trio's reading and copies (Recommended)",
+              "description": "Both 142s go, the finger-stick stays, as with Nocturne's own delete by id. If no reading has the id, one match by time is deleted, and two give 403. A repeated request must delete nothing more. Needs a change and tests."
+            },
+            {
+              "label": "Everything that matches",
+              "description": "Same as Nightscout, and the smallest change. The finger-stick of 118, or another app's different value at that exact time, is deleted too, and Trio does not say so."
+            },
+            {
+              "label": "Only Trio's reading",
+              "description": "Other apps' data is never touched when the id is known. Nocturne then shows the other app's 142 at 10:05, so the person may think the delete failed."
+            },
+            {
+              "label": "Delete none, answer 403",
+              "description": "As the pull request does now. Nothing is deleted by mistake here, but a person with two sources cannot remove such a reading from Trio."
+            }
+          ]
+        },
+        {
+          "question": "#5976 is tested with requests written to look like Trio's. Its text lists checks of permissions, separate sites, repeated requests and database speed, but no check with a real Trio app. Trio treats a 200 answer as done, even when nothing was deleted, so a small difference in the request would stay unseen. When does this count as done?",
+          "header": "Done when",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Checked with real Trio (Recommended)",
+              "description": "The author ends one override early and deletes one reading in Trio with a normal key, and confirms both in Nocturne. Costs one message and perhaps a few days."
+            },
+            {
+              "label": "Tests are enough",
+              "description": "It can merge as soon as the review is done. If Trio sends something slightly different, we learn it from users."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "n": 2487,
       "title": "feat(selfhost): first-boot setup page for one-click cloud images",
       "why_first": "The cloud images of #2488 cannot be set up without this page, and main has since gained an installer that does much of the same work.",
@@ -466,6 +572,102 @@
             {
               "label": "Later, with #5543",
               "description": "The Android fix goes in sooner. Until then a change can break the watchface and all checks stay green."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 3273,
+      "title": "fix(data-sources): a device that went quiet no longer holds the shared non-glucose bucket",
+      "why_first": "The faulty code is still on main, but the screen the author describes was replaced after they opened this.",
+      "today": "DataSourceService.GetActiveDataSourcesAsync lists the devices that sent readings in the last 30 days, in order of name. Devices that came in through one connector share its boluses, carbs and loop records, and the first name gets them all. Example: old sensor A stopped a week ago, new sensor B is live, and the connector stored 40 boluses today. A gets the 40 boluses and looks active, B gets none. The \"Active data sources\" cards that showed this were replaced on 2026-11-16 by the Connections list (#3451), which counts by the key or connector that wrote each record. The old list still feeds the app setup screen and the API. The pull request merges cleanly, but its author has not signed the contributor agreement.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#3273 fixes a wrong count: an old sensor that sorts first by name gets all boluses and carbs of its connector, and the live sensor gets none. The cards that showed this were replaced in November by the Connections list, which counts another way. The faulty code is still on main and feeds the app setup screen (\"is sending data. 12 entries in the last 24 hours\") and the API. The author has not signed the contributor agreement, and nobody has replied to them. What should happen?",
+          "header": "Fate",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Close, fix it ourselves (Recommended)",
+              "description": "We thank the author, explain that the screen is gone, and write our own small fix with a test. The setup screen and the API then count correctly. No wait for a signature."
+            },
+            {
+              "label": "Ask the author to sign",
+              "description": "The author keeps the credit. It merges cleanly once signed. They opened it on 3 November and may not answer, so the wrong count can stay for longer."
+            },
+            {
+              "label": "Close, change nothing",
+              "description": "No work. The setup screen and the API can still give the records to an old sensor. The Connections list is not affected."
+            }
+          ]
+        },
+        {
+          "question": "#3273 and which sensor gets the shared records. Today the first name wins. The pull request puts sensors with a reading in the last 24 hours first, then goes by name. Example: a person stops sensor A at 09:00 and starts sensor B at 11:00. Both have readings from the last 24 hours and A sorts first, so A still gets all boluses and carbs until 09:00 the next day. If we fix the count, which rule should decide?",
+          "header": "Who gets it",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Live in last 24 hours (Recommended)",
+              "description": "The rule of the pull request. The result is the same at each refresh while two sensors are live. After a sensor change, the old one can keep the records for up to a day."
+            },
+            {
+              "label": "Newest reading wins",
+              "description": "The new sensor gets the records with its first reading. If two sensors are live at the same time, the records can jump between them at each refresh."
+            },
+            {
+              "label": "Neither, own entry",
+              "description": "The connector's boluses and carbs get their own line in the list. No sensor shows records it did not make. A larger change, and existing tests must change."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 5971,
+      "title": "refactor(members): share the in-force reason projection",
+      "why_first": "Issue #5965 is still open and main still has the rule twice, but the author has not signed and main has changed the same lines.",
+      "today": "A member can have several reasons for access, for example a personal invitation until 18:00 and a team. When a reason ends, Nocturne must work out the access again before it trusts the stored reasons. The check \"no reason has ended yet\" is written twice: in OAuthGrantRepository.cs:683 and TenantMembershipRepository.cs:906. At 17:59 both use the stored reasons; at 18:01 both skip them and the access is worked out again. The copy in TenantMembershipRepository now also has a switch to read ended reasons for one special check. The pull request moves the rule to one place with no visible change. It conflicts with main in that file and in its test file.",
+      "blocks": [
+        5965
+      ],
+      "questions": [
+        {
+          "question": "#5971 puts one membership rule in one place. Today the check \"has none of this member's reasons for access ended yet?\" is written in two files. If access ends at 18:00, both copies must agree at 18:01, and a later change must find both. Users see no difference. It is a first contribution. The author has not signed the contributor agreement, and main has since changed one of the two copies, so it conflicts. What should happen?",
+          "header": "Fate",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Ask author to finish (Recommended)",
+              "description": "We ask the author to sign and to update to main, and say what changed there. If nothing comes in two weeks, we do it ourselves. Costs one message."
+            },
+            {
+              "label": "Do it ourselves now",
+              "description": "A small change of our own closes #5965 soon. We close this one with thanks. A first contributor sees their work replaced."
+            },
+            {
+              "label": "Close both",
+              "description": "The rule stays in two places, and #5965 closes as not needed. No work now, but a later change to the rule must find both copies."
+            }
+          ]
+        },
+        {
+          "question": "#5971 also adds two tests. One searches the source text and fails if anybody writes the rule a second time. The other fails if one of the two files stops using the shared rule. Main has since changed how such tests work: they must look at what the code refers to, not at its text (#7094). So the two tests cannot stay as they are. #5965 asks only for one copy and for the existing tests to pass. Which tests should the finished change have?",
+          "header": "Tests",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "No new tests (Recommended)",
+              "description": "The existing tests of members and keys must still pass. The change stays small for a first contributor. Nothing stops a new copy later except review."
+            },
+            {
+              "label": "One test, new style",
+              "description": "A new copy of the rule fails the checks. This test is more work than the change itself, and hard for a first contributor without help."
+            },
+            {
+              "label": "Both tests, new style",
+              "description": "A new copy and a file that leaves the shared rule both fail the checks. The most work, and two more tests to keep up to date."
             }
           ]
         }
