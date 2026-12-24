@@ -736,13 +736,18 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         // xDrip4iOS names the readings it thins out by their exact dates.
         if (findQuery.GetListedDates("type") is { } dates)
         {
-            var listed = 0L;
-            foreach (var mills in dates.Where(mills => mills <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds()))
-            {
-                var instant = mills.ToUtcDateTime();
-                listed += await DeleteWindowAsync(typeFilter, instant, instant, origin, ct);
-            }
+            var latest = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
+            DateTime[] instants = [.. dates.Where(mills => mills <= latest).Select(mills => mills.ToUtcDateTime())];
+            if (instants.Length == 0)
+                return 0;
 
+            var listed = 0L;
+            if (typeFilter is null or "sgv")
+                listed += await _sensorGlucoseRepository.DeleteAtInstantsAsync(instants, origin, ct);
+            if (typeFilter is null or "mbg")
+                listed += await _meterGlucoseRepository.DeleteAtInstantsAsync(instants, origin, ct);
+            if (typeFilter is null or "cal")
+                listed += await _calibrationRepository.DeleteAtInstantsAsync(instants, origin, ct);
             return listed;
         }
 
@@ -766,12 +771,6 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             return 0;
         }
 
-        return await DeleteWindowAsync(typeFilter, from, to, origin, ct);
-    }
-
-    private async Task<long> DeleteWindowAsync(
-        string? typeFilter, DateTime? from, DateTime? to, WriteOrigin origin, CancellationToken ct)
-    {
         var sgDeleted = typeFilter is null or "sgv"
             ? await _sensorGlucoseRepository.DeleteByTimeRangeAsync(from, to, origin, ct) : 0;
         var mgDeleted = typeFilter is null or "mbg"

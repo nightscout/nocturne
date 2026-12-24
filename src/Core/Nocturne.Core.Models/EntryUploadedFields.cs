@@ -17,7 +17,7 @@ public static class EntryUploadedFields
     {
         var record = KeptField.Add(null, Units, entry.Units);
         record = KeptField.Add(record, UploadedAppFields.IsReadOnlyKey, entry.IsReadOnly);
-        record = KeptField.Add(record, IsCalibration, entry.IsCalibration ? true : null);
+        record = KeptField.Add(record, IsCalibration, entry.IsCalibration is true ? true : null);
         record = KeptField.Add(record, SensorMgdlAtPairing, entry.SensorMgdlAtPairing);
         return KeptField.Add(record, CreatedAt, entry.CreatedAtIsStored ? entry.CreatedAt : null);
     }
@@ -26,7 +26,7 @@ public static class EntryUploadedFields
     {
         entry.Units = KeptField.String(record, Units);
         entry.IsReadOnly = KeptField.Bool(record, UploadedAppFields.IsReadOnlyKey);
-        entry.IsCalibration = KeptField.Bool(record, IsCalibration) ?? false;
+        entry.IsCalibration = KeptField.Bool(record, IsCalibration);
         entry.SensorMgdlAtPairing = KeptField.Double(record, SensorMgdlAtPairing);
         entry.CreatedAt = KeptField.String(record, CreatedAt);
         entry.CreatedAtIsStored = entry.CreatedAt is not null;

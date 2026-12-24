@@ -280,6 +280,10 @@ public interface ISensorGlucoseRepository
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteByTimeRangeAsync(DateTime? from, DateTime? to, WriteOrigin origin, CancellationToken ct = default);
 
+    /// <summary>Soft-deletes every <see cref="SensorGlucose"/> record whose time is one of <paramref name="instants"/>.</summary>
+    /// <returns>Number of records deleted.</returns>
+    Task<int> DeleteAtInstantsAsync(IReadOnlyCollection<DateTime> instants, WriteOrigin origin, CancellationToken ct = default);
+
     /// <summary>
     /// Every live reading attributed to <paramref name="patientDeviceId"/> in [<paramref name="from"/>,
     /// <paramref name="to"/>], oldest first, carrying only <see cref="V4RecordBase.Timestamp"/>,

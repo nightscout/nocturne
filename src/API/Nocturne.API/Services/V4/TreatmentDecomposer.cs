@@ -681,23 +681,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         Category = StateSpanCategory.Override,
         State = OverrideState.Custom.ToString(),
         StartTimestamp = treatment.Mills.ToUtcDateTime(),
-        EndTimestamp = treatment.Duration is > 0 ? SentEnd(treatment) : null,
+        EndTimestamp = treatment.Duration is > 0 and var minutes ? SentDuration.EndOf(treatment.Mills, minutes) : null,
         Source = treatment.DataSource,
         OriginalId = treatment.Id,
         Metadata = BuildOverrideMetadata(treatment)
     };
-
-    /// <summary>
-    /// When the sent duration ends, or null when no date can hold that: AAPS sends <c>Long.MAX_VALUE</c>, cut to
-    /// 153722867280912 minutes, for a temporary target or an exercise that runs until it is ended.
-    /// </summary>
-    private static DateTime? SentEnd(Treatment treatment)
-    {
-        var length = Math.Max(treatment.Duration ?? 0, 0) * 60 * 1000;
-        return length > DateTimeOffset.MaxValue.ToUnixTimeMilliseconds() - treatment.Mills
-            ? null
-            : (treatment.Mills + (long)length).ToUtcDateTime();
-    }
 
     private static StateSpan BuildExerciseSpan(Treatment treatment) => new()
     {
@@ -706,7 +694,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         StartTimestamp = treatment.Mills.ToUtcDateTime(),
         // With no duration it ends where it starts: an open span would run, in every later window, as
         // exercise that never stopped.
-        EndTimestamp = SentEnd(treatment),
+        EndTimestamp = SentDuration.EndOf(treatment.Mills, treatment.Duration ?? 0),
         Source = treatment.DataSource,
         OriginalId = treatment.Id,
         Metadata = BuildExerciseMetadata(treatment)
@@ -737,7 +725,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 ? TemporaryTargetState.Cancelled.ToString()
                 : TemporaryTargetState.Active.ToString(),
             StartTimestamp = treatment.Mills.ToUtcDateTime(),
-            EndTimestamp = !isCancelled && treatment.Duration is > 0 ? SentEnd(treatment) : null,
+            EndTimestamp = !isCancelled && treatment.Duration is > 0 and var minutes
+                ? SentDuration.EndOf(treatment.Mills, minutes)
+                : null,
             Source = treatment.DataSource,
             OriginalId = treatment.Id,
             Metadata = BuildTemporaryTargetMetadata(treatment)

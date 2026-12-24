@@ -23,6 +23,7 @@ public class AppReplayIntegrationTests : ApiIntegrationTestBase
 
     [Theory]
     [InlineData("Temporary Target")]
+    [InlineData("Temporary Override")]
     [InlineData("Exercise")]
     public async Task AapsStartsWithoutAnEndAndEndsItLater(string eventType)
     {
@@ -74,6 +75,46 @@ public class AppReplayIntegrationTests : ApiIntegrationTestBase
             read!["isCalibration"]!.GetValue<bool>().Should().BeTrue();
             read["sensorMgdlAtPairing"]!.GetValue<double>().Should().Be(111.4);
         }
+    }
+
+    [Fact]
+    public async Task ACalibrationSentAgainWithoutItsFieldsKeepsThem()
+    {
+        var client = CreateAuthenticatedClient();
+        var reading = new JsonObject
+        {
+            ["type"] = "mbg", ["mbg"] = 118, ["device"] = "meter",
+            ["date"] = DateTimeOffset.UtcNow.AddMinutes(-10).ToUnixTimeMilliseconds(),
+        };
+        var calibration = reading.DeepClone().AsObject();
+        calibration["isCalibration"] = true;
+        calibration["sensorMgdlAtPairing"] = 111.4;
+
+        foreach (var body in new[] { calibration, reading })
+            (await client.PostAsJsonAsync("/api/v1/entries", new[] { body })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var read = (await GetAsync(client, "/api/v1/entries?find[type]=mbg")).AsArray().Should().ContainSingle().Subject!;
+        read["isCalibration"]!.GetValue<bool>().Should().BeTrue();
+        read["sensorMgdlAtPairing"]!.GetValue<double>().Should().Be(111.4);
+    }
+
+    [Fact]
+    public async Task ACalRetypedToAMeterReadingIsNoCalibration()
+    {
+        var client = CreateAuthenticatedClient();
+        var post = await client.PostAsJsonAsync("/api/v3/entries", new JsonObject
+        {
+            ["type"] = "cal", ["slope"] = 800, ["intercept"] = 30000, ["scale"] = 1, ["app"] = "test",
+            ["date"] = DateTimeOffset.UtcNow.AddMinutes(-10).ToUnixTimeMilliseconds(),
+        });
+        post.StatusCode.Should().Be(HttpStatusCode.Created, await post.Content.ReadAsStringAsync());
+        var identifier = (await post.Content.ReadFromJsonAsync<JsonObject>())!["identifier"]!.GetValue<string>();
+
+        var patch = await client.PatchAsJsonAsync($"/api/v3/entries/{identifier}", new { type = "mbg", mbg = 120 });
+        patch.StatusCode.Should().Be(HttpStatusCode.OK, await patch.Content.ReadAsStringAsync());
+
+        var read = (await GetAsync(client, "/api/v1/entries?find[type]=mbg")).AsArray().Should().ContainSingle().Subject!;
+        read["isCalibration"].Should().BeNull();
     }
 
     [Fact]

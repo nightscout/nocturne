@@ -186,7 +186,8 @@ public class Entry : ProcessableDocumentBase
     public double? TrendRate { get; set; }
 
     [JsonPropertyName("isCalibration")]
-    public bool IsCalibration { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? IsCalibration { get; set; }
 
     /// <summary>The sensor glucose in mg/dL that AAPS paired a calibration with, its <c>mbg</c> being the meter's.</summary>
     [JsonPropertyName("sensorMgdlAtPairing")]

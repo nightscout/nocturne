@@ -431,6 +431,9 @@ internal class EntryService : IEntryService
         entry.Id = originalId;
         if (EntryTypePatch.KeepsStoredType(patchData))
             entry.Type = originalType;
+        // Every stored cal reads as a calibration, whether or not its uploader said so.
+        if (originalType == "cal" && entry.Type != originalType && !patchData.TryGetProperty("isCalibration", out _))
+            entry.IsCalibration = null;
     }
 
     private static void CarrySgvAndMgdl(Entry patched, JsonElement patchData)

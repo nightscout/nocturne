@@ -70,6 +70,16 @@ public class MeterGlucoseRepository : V4RepositoryBase<MeterGlucose, MeterGlucos
     }
 
     /// <inheritdoc />
+    public async Task<int> DeleteAtInstantsAsync(
+        IReadOnlyCollection<DateTime> instants, WriteOrigin origin, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await AuditedSoftDeleteAndBroadcastAsync(
+            ctx, ctx.MeterGlucose.AtInstants(instants), $"timestamp in {instants.Count} instants",
+            DuplicateDelete.PromoteSurvivor, origin, ct);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<MeterGlucose>> GetUnattributedAsync(DateTime? from, DateTime? to, int limit, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
