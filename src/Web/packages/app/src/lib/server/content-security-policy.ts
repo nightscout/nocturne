@@ -27,7 +27,6 @@ const DIRECTIVES = {
   "report-uri": [CSP_REPORT_URI],
 } satisfies NonNullable<NonNullable<Config["csp"]>["directives"]>;
 
-/** The `kit.csp` option. */
 export const KIT_CSP = { mode: "auto", directives: DIRECTIVES } as const;
 
 /** `policy` without the directive that has the browser post its violations to the app. */

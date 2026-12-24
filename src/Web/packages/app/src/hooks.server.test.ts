@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { RequestEvent } from "@sveltejs/kit";
 import type { ResolveOptions } from "@sveltejs/kit/hooks";
 // @ts-expect-error SvelteKit publishes no types for this entry point.
@@ -50,13 +50,16 @@ vi.mock("#lib/api/remote-messages.svelte.js", () => remoteMessages);
 const env = vi.hoisted(() => ({
   instanceKey: undefined as string | undefined,
   devAutoLogin: undefined as string | undefined,
+  frameAncestors: undefined as string | undefined,
 }));
 // `$app/env/public` resolves to the same stub module, so this mocks both.
 vi.mock("$app/env/private", () => ({
   PUBLIC_DEFAULT_LANGUAGE: undefined,
   PUBLIC_API_URL: undefined,
   MARKETING_URL: undefined,
-  ALLOWED_FRAME_ANCESTORS: undefined,
+  get ALLOWED_FRAME_ANCESTORS() {
+    return env.frameAncestors;
+  },
   NOCTURNE_API_URL: undefined,
   get INSTANCE_KEY() {
     return env.instanceKey;
@@ -1201,6 +1204,24 @@ describe("hooks: response headers", () => {
       expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
       expect(response.headers.get("X-Frame-Options")).toBe("DENY");
     }
+  });
+
+  it("keeps SvelteKit's policy on a page beside the configured frame ancestors", async () => {
+    getStatus.mockResolvedValue(ready);
+    env.frameAncestors = "https://ha.example.com";
+    onTestFinished(() => {
+      env.frameAncestors = undefined;
+    });
+    const policy = "script-src 'self' 'nonce-abc'; report-uri /api/otel/errors";
+
+    const { response } = await run(
+      requestEvent(freshHost(), "/", signedIn),
+      () => new Response("", { headers: { "Content-Security-Policy": policy } })
+    );
+
+    expect(response.headers.get("Content-Security-Policy")).toBe(
+      `${policy}, frame-ancestors 'self' https://ha.example.com`
+    );
   });
 
   it("names the stylesheets and fonts of a page in its Link header", async () => {
