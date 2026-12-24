@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Treatments;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Models;
@@ -71,7 +72,7 @@ public class TreatmentPublisherTests
         _publisher = CreatePublisher(new AuditContext());
     }
 
-    private TreatmentPublisher CreatePublisher(IAuditContext auditContext)
+    private TreatmentPublisher CreatePublisher(IAuditContext auditContext, TreatmentTelling? telling = null)
     {
         return new TreatmentPublisher(
             _mockTreatmentService.Object,
@@ -91,7 +92,26 @@ public class TreatmentPublisherTests
             new PublishSkipTally(),
             new SettableTenantAccessor(),
             Mock.Of<IDocumentProcessingService>(),
-            NullLogger<TreatmentPublisher>.Instance);
+            NullLogger<TreatmentPublisher>.Instance,
+            telling);
+    }
+
+    [Theory]
+    [InlineData(WriteOrigin.Live)]
+    [InlineData(WriteOrigin.Backfill)]
+    public async Task PublishTreatmentsAsync_StoresThemAsASync(WriteOrigin origin)
+    {
+        var telling = new TreatmentTelling();
+        var ofASync = false;
+        _mockTreatmentService
+            .Setup(s => s.CreateTreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), origin, It.IsAny<CancellationToken>()))
+            .Callback(() => ofASync = telling.IsOfASync)
+            .ReturnsAsync(new BulkWrite<Treatment>([], 0));
+
+        await CreatePublisher(new AuditContext(), telling).PublishTreatmentsAsync([new Treatment { Id = "a" }], "nightscout-connector", origin);
+
+        ofASync.Should().BeTrue();
+        telling.IsOfASync.Should().BeFalse();
     }
 
     [Fact]

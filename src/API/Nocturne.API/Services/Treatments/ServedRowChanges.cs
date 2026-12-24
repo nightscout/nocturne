@@ -165,7 +165,7 @@ internal sealed class ServedRowChanges(
         var inserted = copies.Inserted[change.RecordType].ToHashSet();
         var updated = change.Updated.Select(HiddenTreatmentCopies.RowOf).OfType<Guid>().ToHashSet();
         Guid[] written = [.. inserted.Union(updated).Except(copies.Deleted[change.RecordType])];
-        var told = await ReadAsync(projection => WrittenAsync(projection, change.RecordType, written, copies, inserted, updated));
+        var told = await ReadAsync(projection => WrittenAsync(projection, change, written, copies, inserted, updated));
         await new ServedTreatmentEvents(
                 events, overlapping,
                 rows => ReadAsync(projection => projection.GetServedRowsAsync(rows, CancellationToken.None)),
@@ -185,12 +185,14 @@ internal sealed class ServedRowChanges(
     ];
 
     private static async Task<ToldChanges> WrittenAsync(
-        IV4ToLegacyProjectionService projection, Type model, IReadOnlyCollection<Guid> written, LinkedCopies copies,
+        IV4ToLegacyProjectionService projection, RecordTypeChange change, IReadOnlyCollection<Guid> written, LinkedCopies copies,
         IReadOnlySet<Guid> inserted, IReadOnlySet<Guid> updated)
     {
         if (written.Count == 0)
             return ToldChanges.None;
 
+        var model = change.RecordType;
+        var noted = change.Created.Concat(change.Updated).OfType<Note>().Select(note => note.LegacyId).OfType<string>().ToHashSet();
         var now = await projection.GetServedRecordsAsync(
             [.. written.Select(id => new StoredTreatmentRow(model, id))], CancellationToken.None);
         var grouped = now.Groups.SelectMany(group => group).Where(written.Contains).ToList();
@@ -204,8 +206,8 @@ internal sealed class ServedRowChanges(
             .Concat(linked?.Changes ?? []);
         return new ToldChanges(
         [
-            .. changes.GroupBy(change => change.Served.Id)
-                .Select(same => new ServedChange(same.First().Served, same.Any(change => change.Created))),
+            .. changes.GroupBy(served => served.Served.Id)
+                .Select(same => new ServedChange(same.First().Served, same.Any(served => served.Created))),
         ])
         {
             Groups = now.Groups,
@@ -216,6 +218,7 @@ internal sealed class ServedRowChanges(
             t.RecordId is not { } lead
             || written.Contains(lead)
             || (t.CarbsRecordId is { } carbs && written.Contains(carbs))
+            || (t.LegacyId is { } key && noted.Contains(key))
             || now.Calculations[lead].Any(written.Contains);
     }
 

@@ -312,6 +312,63 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
         _v3.Values.Should().Equal(Wire(recent));
     }
 
+    [Fact]
+    public async Task A_note_stored_by_the_retry_of_a_sync_reaches_the_dose_clients_hold()
+    {
+        await SyncAsync(scope => scope.Boluses.BulkCreateAsync([Legacy(Bolus(Now, source: Source), "dose")], WriteOrigin.Backfill));
+
+        await SyncAsync(scope => scope.Notes.BulkCreateAsync(
+            [new Note { Timestamp = Now, Text = "lunch", LegacyId = "dose", DataSource = Source }], WriteOrigin.Backfill));
+
+        (await new Scope(this).Service.GetTreatmentsAsync(find: null, count: 100)).Should().ContainSingle().Which.Notes.Should().Be("lunch");
+        await HoldsWhatReadsServeAsync(1);
+    }
+
+    [Fact]
+    public async Task A_batch_that_fails_part_way_still_tells_of_what_it_stored()
+    {
+        var scope = new Scope(this);
+        using var sync = scope.Telling.OfASync();
+        Func<Task> publish = () => scope.Telling.TogetherAsync<int>(async () =>
+        {
+            await scope.Boluses.BulkCreateAsync([Bolus(Now, source: Source, key: "dose")], WriteOrigin.Backfill);
+            _sent.Should().BeEmpty();
+            throw new InvalidOperationException("lost");
+        });
+
+        await publish.Should().ThrowAsync<InvalidOperationException>().WithMessage("lost");
+
+        await HoldsWhatReadsServeAsync(1);
+    }
+
+    [Fact]
+    public async Task A_meal_whose_note_an_upload_brings_is_not_sent_upstream_again()
+    {
+        var upstream = new List<string?>();
+        _writeBack.Setup(s => s.OnCreatedAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        _writeBack.Setup(s => s.OnUpdatedAsync(It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
+            .Callback((Treatment t, CancellationToken _) => upstream.Add(t.Id)).Returns(Task.CompletedTask);
+        Treatment Upload(double? insulin) => new()
+        {
+            Id = "65f000000000000000000003", EventType = "Meal Bolus", Mills = Now.ToMills(), Carbs = 20, Insulin = insulin, Notes = "lunch",
+            DataSource = DataSources.AndroidAps,
+        };
+        await new Scope(this).Service.CreateTreatmentsAsync([Upload(null)]);
+        var meal = Guid.NewGuid();
+        var dose = await new Scope(this).Boluses.CreateAsync(Bolus(Now, meal, insulin: 5), WriteOrigin.Live);
+        var edit = new Scope(this);
+        var carbs = (await edit.Carbs.GetAsync(null, null, null, null, 10, 0, true)).Single();
+        carbs.CorrelationId = meal;
+        await edit.Service.AnnouncingRowsAsync(
+            typeof(CarbIntake), () => Task.FromResult<IReadOnlyCollection<Guid>>([carbs.Id]),
+            () => edit.Carbs.UpdateAsync(carbs.Id, carbs, WriteOrigin.Live), joins: meal);
+
+        await new Scope(this).Service.CreateTreatmentsAsync([Upload(1)]);
+
+        upstream.Should().NotContain(dose.Id.ToString());
+        await HoldsWhatReadsServeAsync(2);
+    }
+
     /// <summary>A food uploaded before its bolus is stored alone, and named in the bolus's group by the next sync.</summary>
     [Theory]
     [InlineData(WriteOrigin.Live)]

@@ -742,7 +742,9 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         var joined = write.Joined.SelectMany(ids => ids)
             .Except(deletes.Select(d => d.Left?.Id).OfType<Guid>()).ToHashSet();
         var unfilled = deletes.Where(d => d.Unfilled).Select(d => (Guid?)d.Shown.Id).ToHashSet();
-        var changedGroups = regrouped.Select(r => ((IV4Record)r.Record).CorrelationId).Concat(leftGroup.Values).OfType<Guid>().ToHashSet();
+        // Of the records a treatment is served from, only a calculation can move without changing which they are.
+        var changedGroups = regrouped.Where(r => r.Record is BolusCalculation)
+            .SelectMany(r => new[] { ((IV4Record)r.Record).CorrelationId, leftGroup[r.Id] }).OfType<Guid>().ToHashSet();
         var touched = now.Where(r => r.Record is IV4Record { CorrelationId: { } group } && changedGroups.Contains(group)).Select(RecordId).ToHashSet();
         var changes = new List<ServedChange>();
         foreach (var treatment in after)
