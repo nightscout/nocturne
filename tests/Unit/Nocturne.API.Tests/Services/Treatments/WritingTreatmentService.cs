@@ -38,7 +38,8 @@ internal static class WritingTreatmentService
         IDataEventSink<Treatment>? events = null,
         HiddenTreatmentCopies? hiddenCopies = null,
         OverlappingWrites? overlapping = null,
-        Between? between = null)
+        Between? between = null,
+        TreatmentTelling? telling = null)
     {
         IV4ToLegacyProjectionService projection = contexts is null
             ? new Mock<IV4ToLegacyProjectionService>().AnswersNoDuplicateGroups().AnswersSpanIdsPerId().AnswersProjectedSpansPerId().Object
@@ -82,7 +83,8 @@ internal static class WritingTreatmentService
             rowChanges: contexts is null
                 ? null
                 : new ServedRowChanges(
-                    projection, events, Mock.Of<IServiceProvider>(), NullLogger<ServedRowChanges>.Instance, overlapping));
+                    projection, events, Mock.Of<IServiceProvider>(), NullLogger<ServedRowChanges>.Instance, overlapping, telling),
+            telling: telling);
     }
 
     /// <summary>The store, in which <paramref name="between"/> runs before a create and after its read-back.</summary>

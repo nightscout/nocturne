@@ -45,7 +45,7 @@ public class V4CrudEnrichmentFailureTests
         factory.Setup(f => f.CreateLogger(It.IsAny<string>())).Returns(_logger);
         var treatments = new Mock<ITreatmentService>();
         treatments.Setup(t => t.AnnouncingRowsAsync(
-                It.IsAny<Type>(), It.IsAny<Func<Task<IReadOnlyCollection<Guid>>>>(), It.IsAny<Func<Task<It.IsAnyType>>>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Type>(), It.IsAny<Func<Task<IReadOnlyCollection<Guid>>>>(), It.IsAny<Func<Task<It.IsAnyType>>>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .Returns(new InvocationFunc(call => ((Delegate)call.Arguments[2]!).DynamicInvoke()!));
         var services = new ServiceCollection().AddSingleton(factory.Object).AddSingleton(treatments.Object).BuildServiceProvider();
 
