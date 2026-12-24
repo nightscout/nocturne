@@ -380,7 +380,7 @@ public class DataOverviewServiceTests : IDisposable
             });
     }
 
-    private DataOverviewService ServiceWithBasalSchedule(bool spanOnlySuspension = false, TimeProvider? time = null, bool injection = false, bool acrossMonths = false, bool allYear = false)
+    private DataOverviewService ServiceWithBasalSchedule(bool spanOnlySuspension = false, TimeProvider? time = null, bool injection = false, bool acrossMonths = false, bool allYear = false, DateTime? injectedAt = null)
     {
         var segments = new Mock<IBasalSegmentService>();
         segments.Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
@@ -409,7 +409,7 @@ public class DataOverviewServiceTests : IDisposable
                 It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(injection ? [new Nocturne.Core.Models.V4.BasalInjection
             {
-                Timestamp = new DateTime(2024, 6, 15, 12, 0, 0, DateTimeKind.Utc), Units = 10,
+                Timestamp = injectedAt ?? new DateTime(2024, 6, 15, 12, 0, 0, DateTimeKind.Utc), Units = 10,
             }] : []);
         var reader = InsulinDeliveryReaders.Over(tempBasals: temps.Object, stateSpans: spans.Object,
             basalSegments: segments.Object, basalInjections: injections.Object, time: time);
@@ -1845,6 +1845,40 @@ public class DataOverviewServiceTests : IDisposable
 
         (day.TotalBolusUnits, day.TotalBasalUnits, day.TotalDailyDose).Should().Be((6, 1, 7));
         june.TotalDailyDose.Should().Be(0.23, "7 U over the 30 days of June");
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task ADoseAtTheNewYear_CountsInTheYearItBegins()
+    {
+        var service = ServiceWithBasalSchedule(injection: true, injectedAt: new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        (await service.GetDailySummaryAsync(2024)).Days.Should().BeEmpty();
+        (await service.GetDailySummaryAsync(2025)).Days.Single().TotalBasalUnits.Should().Be(10);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task GetGriTimelineAsync_UnknownBasalOfToday_LeavesTheDaysThatAreOverExact()
+    {
+        SeedGriReadings(2024, 6);
+        _dbContext.TempBasals.AddRange(
+            new TempBasalEntity
+            {
+                Id = Guid.NewGuid(), Timestamp = new DateTime(2024, 5, 31, 12, 0, 0, DateTimeKind.Utc),
+                EndTimestamp = new DateTime(2024, 5, 31, 13, 0, 0, DateTimeKind.Utc), Rate = 1, Origin = "Manual",
+            },
+            new TempBasalEntity
+            {
+                Id = Guid.NewGuid(), Timestamp = new DateTime(2024, 6, 20, 8, 0, 0, DateTimeKind.Utc),
+                EndTimestamp = new DateTime(2024, 6, 20, 9, 0, 0, DateTimeKind.Utc), Rate = null, Origin = "Manual",
+            });
+        await _dbContext.SaveChangesAsync();
+
+        var june = (await ServiceWithBasalSchedule(allYear: true, time: At("2024-06-20T12:00:00Z")).GetGriTimelineAsync(2024))
+            .Periods.Single(p => p.TotalDailyDose is not null);
+
+        (june.TotalDailyDose, june.IsBasalEstimated).Should().Be((24, false));
     }
 
     [Fact]

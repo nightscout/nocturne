@@ -87,6 +87,18 @@ public class ReservoirEstimationServiceTests
     }
 
     [Fact]
+    public async Task ABolusAtTheInstantOfTheReading_IsAlreadyInIt()
+    {
+        var read = Now.AddMinutes(-30);
+        SetupSnapshots(new PumpSnapshot { Reservoir = 50, Timestamp = read });
+        SetupSegments(new BasalSegment(Mills(read), Mills(Now), 0, 0, "Default"));
+        PumpDeliveryStores.HoldBoluses(
+            _boluses, new Bolus { Timestamp = read, Insulin = 5 }, new Bolus { Timestamp = read.AddMinutes(10), Insulin = 2 });
+
+        (await _sut.GetEstimateAsync(null))!.Units.Should().Be(48m);
+    }
+
+    [Fact]
     public async Task CappedReadingsOnly_ReturnsLowerBound()
     {
         SetupSnapshots(new PumpSnapshot { Reservoir = 50, ReservoirDisplay = "50+U", Timestamp = Now.AddMinutes(-5) });

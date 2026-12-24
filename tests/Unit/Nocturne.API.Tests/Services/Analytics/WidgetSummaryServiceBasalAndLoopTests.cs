@@ -784,6 +784,29 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
     }
 
     [Fact]
+    public async Task ATempBasalRecordOlderThanADay_GivesWayToAnEnactedCommand()
+    {
+        Schedule("Default", (0, 0.8));
+        _temps.Add(Temp(28 * 60, -27 * 60, 2.0));
+        _cycles.Add(Cycle(5, enacted: true, rate: 1.4, duration: 30));
+
+        var basal = (await SummaryAsync()).Basal!;
+
+        (basal.Rate, basal.Origin).Should().Be((1.4, BasalDeliveryOrigin.Algorithm));
+    }
+
+    [Fact]
+    public async Task ACycleStampedInTheFuture_DoesNotGiveTheRunningCommand()
+    {
+        Schedule("Default", (0, 0.8));
+        _cycles.Add(Cycle(8, enacted: true, rate: 1.4, duration: 30));
+        _cycles.Add(Cycle(3));
+        _cycles.Add(Cycle(-180, enacted: true, rate: 3.0, duration: 30));
+
+        (await SummaryAsync()).Basal!.Rate.Should().Be(1.4);
+    }
+
+    [Fact]
     public async Task ATempBasalRecordOfTheLastDay_OutranksAnEnactedCommand()
     {
         Schedule("Default", (0, 0.8));

@@ -52,6 +52,29 @@ public class DeliveredStreamRankingTests
         Delivered([first, second]).Should().Equal(("pump", 0, 30));
     }
 
+    /// <summary>The copy is stamped up to two loop cycles late and closed, and its source has an earlier record.</summary>
+    [Theory]
+    [InlineData(7, 60)]
+    [InlineData(10, 60)]
+    [InlineData(11, 11)]
+    public void ARunningTemp_IsNotEndedByItsCopyWithinTenMinutes(int copiedAt, int endsAt)
+    {
+        var running = Temp("loop", 0, 0, 2);
+        (running.EndTimestamp, running.App) = (null, "Trio");
+
+        Delivered([running, Temp("mirror", -30, 5, 1), Temp("mirror", copiedAt, 5, 2)])
+            .Where(p => p.Device == "loop").Should().Equal(("loop", 0, endsAt));
+    }
+
+    [Fact]
+    public void ARunningTemp_IsNotEndedByASourceWhoseFirstCopyStartsWithIt()
+    {
+        var running = Temp("loop", 0, 0, 2);
+        (running.EndTimestamp, running.App) = (null, "Trio");
+
+        Delivered([running, Temp("mirror", 0, 5, 2), Temp("mirror", 5, 30, 2)]).Should().Equal(("loop", 0, 60));
+    }
+
     /// <summary>Three temps over the half hour, which would win by count.</summary>
     private static TempBasal[] Mirror() => [Temp("pump-b", 0, 10, 1), Temp("pump-b", 10, 10, 1), Temp("pump-b", 20, 10, 1)];
 

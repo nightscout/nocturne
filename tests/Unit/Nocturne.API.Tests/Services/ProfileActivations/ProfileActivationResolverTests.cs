@@ -226,6 +226,20 @@ public sealed class ProfileActivationResolverTests : IDisposable
         (await resolver.GetPermanentAtAsync(T0 - Hour)).Should().BeNull("no permanent activation has started");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OfTwoActivationsAtOneInstant_TheOneRecordedLastApplies(bool lastIsReadFirst)
+    {
+        var first = Store(0, "Rhys");
+        var last = Store(0, "Default");
+        (first.Id, last.Id) = (Guid.Parse("00000000-0000-7000-8000-000000000001"), Guid.Parse("00000000-0000-7000-8000-000000000002"));
+        if (lastIsReadFirst)
+            _stored.Reverse();
+
+        (await Resolver().GetAtAsync(T0 + Hour))!.Activation.Id.Should().Be(last.Id);
+    }
+
     [Fact]
     public async Task APermanentActivationStartedDuringATemporaryOneWins()
     {
