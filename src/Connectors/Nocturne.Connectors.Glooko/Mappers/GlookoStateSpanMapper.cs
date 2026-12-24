@@ -292,7 +292,7 @@ public class GlookoStateSpanMapper
                     Metadata = new Dictionary<string, object>
                     {
                         { "suspendReason", span.Record.SuspendReason ?? "unknown" },
-                        { "durationSeconds", span.Record.Duration }
+                        { "durationSeconds", span.Record.Duration ?? 0 }
                     }
                 }
             );

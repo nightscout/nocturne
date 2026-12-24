@@ -6,6 +6,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
@@ -35,6 +36,7 @@ public class GlookoDeletedBasalSyncTests
     {
         var account = new GlookoAccount
         {
+            LatestStored = GlookoAccount.Now,
             History = { GlookoAccount.From("America/New_York", DateTime.MinValue) },
             Answers =
             {
@@ -63,12 +65,10 @@ public class GlookoDeletedBasalSyncTests
         account.Removed.Distinct().Should().BeEquivalentTo([.. BasalIds, SuspensionId]);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_deleted_basal_with_a_live_one_at_its_time_removes_nothing(bool ssv2)
+    [Fact]
+    public async Task A_windowed_read_keeps_the_stored_row_of_a_time_with_a_deleted_and_a_live_basal()
     {
-        var account = Account(ssv2, Record(deleted: true), Record(deleted: false));
+        var account = Account(ssv2: false, Record(deleted: true), Record(deleted: false));
 
         await account.SyncAsync();
 
@@ -158,7 +158,7 @@ public class GlookoDeletedBasalSyncTests
 
         account.Of<Bolus>().Should().HaveCount(boluses);
         account.Of<CarbIntake>().Select(intake => intake.Carbs).Should().Equal(Enumerable.Repeat(45.0, carbs));
-        account.State.Vendor.Should().ContainKey(GlookoConstants.Ssv2ExtendedBolusesPath);
+        account.State.Vendor.ContainsKey(GlookoConstants.Ssv2ExtendedBolusesPath).Should().Be(boluses > 0);
     }
 
     [Theory]
@@ -175,5 +175,135 @@ public class GlookoDeletedBasalSyncTests
         (await account.SyncAsync()).Success.Should().BeFalse();
 
         account.State.Vendor.Should().NotContainKey(GlookoConstants.Ssv2ExtendedBolusesPath);
+    }
+
+    private static string PageAt(string guid, params string[] records) =>
+        $$"""{"scheduledBasals":[{{string.Join(',', records)}}],"lastPage":true,"lastUpdatedAt":"2026-07-20T12:00:00Z","lastGuid":"{{guid}}"}""";
+
+    /// <summary>An SSV2 account whose cursor stands at "c1", with what is changed since and what the feed holds in all.</summary>
+    private static async Task<GlookoAccount> ReadOnAsync(string first, string changed, string all)
+    {
+        var account = Account(ssv2: true);
+        account.Answers[GlookoConstants.ScheduledBasalsPath] = PageAt("c1", first);
+        await account.SyncAsync(SyncDataType.TempBasals);
+        account.Published.Clear();
+
+        account.NextPages[(GlookoConstants.ScheduledBasalsPath, "c1")] = PageAt("c2", changed);
+        account.Answers[GlookoConstants.ScheduledBasalsPath] = all;
+        return account;
+    }
+
+    [Fact]
+    public async Task A_deletion_read_alone_puts_the_live_basal_Glooko_has_at_its_time_in_place_of_the_stored_one()
+    {
+        var account = await ReadOnAsync(
+            Record(deleted: false), changed: Record(deleted: true), all: PageAt("c2", Record(deleted: false), Record(deleted: true)));
+
+        (await account.SyncAsync(SyncDataType.TempBasals)).Success.Should().BeTrue();
+
+        account.Removed.Should().Equal(BasalIds[0]);
+        account.Of<TempBasal>().Select(span => span.LegacyId).Should().Equal(BasalIds[0]);
+    }
+
+    [Fact]
+    public async Task A_deletion_read_alone_removes_the_stored_basal_when_Glooko_has_no_live_one_at_its_time()
+    {
+        var account = await ReadOnAsync(Record(deleted: false), changed: Record(deleted: true), all: PageAt("c2", Record(deleted: true)));
+
+        (await account.SyncAsync(SyncDataType.TempBasals)).Success.Should().BeTrue();
+
+        account.Removed.Should().Equal(BasalIds[0]);
+        account.Asked(GlookoConstants.ScheduledBasalsPath, "startDate")[^1].Should().Be("2026-07-20T09:00:00.000Z");
+        account.State.Vendor[GlookoConstants.ScheduledBasalsPath].Deserialize<GlookoSsv2Cursor>()!.LastGuid.Should().Be("c2");
+    }
+
+    [Theory]
+    [InlineData("""{"message":"x"}""")]
+    [InlineData("""{"scheduledBasals":[{"timestamp":"2026-07-20T10:00:00.000Z","softDeleted":true}],"lastPage":false}""")]
+    public async Task A_deletion_that_cannot_be_checked_removes_nothing(string all)
+    {
+        var account = await ReadOnAsync(Record(deleted: false), changed: Record(deleted: true), all);
+
+        (await account.SyncAsync(SyncDataType.TempBasals)).Success.Should().BeFalse();
+
+        account.Removed.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_windowed_read_that_was_cut_off_removes_nothing()
+    {
+        var account = Account(ssv2: false);
+        account.Answers[GlookoConstants.ScheduledBasalsPath] =
+            $$"""{"scheduledBasals":[{{Record(deleted: true)}}],"lastPage":false}""";
+
+        await account.SyncAsync(SyncDataType.TempBasals);
+
+        account.Removed.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task The_second_hour_of_the_night_is_stored_when_it_comes_in_a_later_run()
+    {
+        const string first = """{"guid":"a","timestamp":"2025-11-02T01:00:00.000Z","rate":0.5,"duration":3600}""";
+        const string second = """{"guid":"b","timestamp":"2025-11-02T01:00:00.000Z","rate":0.9,"duration":3600}""";
+        var account = await ReadOnAsync(first, changed: second, all: PageAt("c2", first, second));
+
+        await account.SyncAsync(SyncDataType.TempBasals);
+
+        var raw = new DateTime(2025, 11, 2, 1, 0, 0).Ticks;
+        account.Of<TempBasal>().Select(span => (span.LegacyId, span.Rate, span.StartTimestamp.Hour)).Should().Equal(
+            (GlookoTempBasalId.V2Scheduled.Of(raw), 0.5, 5), (GlookoTempBasalId.V2Scheduled.Of(raw, again: true), 0.9, 6));
+    }
+
+    [Fact]
+    public async Task A_deleted_record_with_nothing_but_its_guid_does_not_stop_the_feed()
+    {
+        var account = Account(ssv2: true, """{"guid":"g","softDeleted":true,"timestamp":null,"duration":null,"rate":null}""", Record(deleted: false));
+
+        (await account.SyncAsync()).Success.Should().BeTrue();
+
+        account.Of<TempBasal>().Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task On_V3_foods_without_their_list_only_leave_out_the_extra_food_data()
+    {
+        var account = new GlookoAccount
+        {
+            Answers =
+            {
+                [GlookoAccount.Graph] = """{"series":{"scheduledBasal":[]}}""",
+                [GlookoAccount.Histories] =
+                    """{"histories":[{"type":"meals","item":{"guid":"m1","timestamp":"2026-07-20T10:00:00.000Z","carbs":30,"foods":[{"guid":"f1","name":"Toast","carbs":30}]}}]}""",
+                [GlookoConstants.FoodsPath] = """{"message":"x"}""",
+            },
+        };
+        account.Config.UseV3Api = true;
+
+        var result = await account.SyncAsync(SyncDataType.Food);
+
+        account.Requests.Should().Contain(uri => uri.AbsolutePath == GlookoConstants.FoodsPath);
+        result.Errors.Should().BeEmpty();
+    }
+
+    /// <summary>An update from a version that stored no carbs, and a time with carbs switched off, both leave them out.</summary>
+    [Fact]
+    public async Task The_carbs_of_extended_boluses_read_without_them_are_read_once_from_the_start()
+    {
+        const string path = GlookoConstants.Ssv2ExtendedBolusesPath;
+        var account = Account(ssv2: true);
+        account.Answers[path] = Page("extendedBoluses",
+            """{"guid":"old","pumpTimestamp":"2026-07-10T18:00:00.000Z","insulinDelivered":5,"carbsInput":45}""",
+            """{"guid":"new","pumpTimestamp":"2026-07-20T18:00:00.000Z","insulinDelivered":5,"carbsInput":30}""");
+        await account.SyncAsync(SyncDataType.Boluses);
+        account.Of<CarbIntake>().Should().BeEmpty();
+
+        await account.SyncAsync();
+        await account.SyncAsync();
+
+        account.Published.Where(p => p.Record is CarbIntake).Select(p => (((CarbIntake)p.Record).Carbs, p.Origin)).Should().Equal(
+            (45.0, (WriteOrigin?)WriteOrigin.Backfill), (30.0, WriteOrigin.Live));
+        account.Asked(path, "lastGuid")[^1].Should().Be(GlookoAccount.LastGuid);
+        account.Asked(path, "lastGuid").Count(guid => guid != GlookoAccount.LastGuid).Should().Be(2);
     }
 }

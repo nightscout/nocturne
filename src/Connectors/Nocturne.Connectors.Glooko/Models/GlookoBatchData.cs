@@ -80,8 +80,10 @@ public interface IGlookoV2Span
     /// <summary>The start on the wall clock of the pump, stamped as UTC.</summary>
     string Timestamp { get; }
 
-    /// <summary>In seconds; 0 when the end is not known.</summary>
-    int Duration { get; }
+    string? Guid { get; }
+
+    /// <summary>In seconds; 0 or null when the end is not known.</summary>
+    int? Duration { get; }
 
     /// <summary>Whether Glooko deleted the record, so its insulin does not count.</summary>
     bool? SoftDeleted { get; }
@@ -92,6 +94,8 @@ public interface IGlookoV2Span
 
 public class GlookoBasal : IGlookoV2Span
 {
+    [JsonPropertyName("guid")] public string? Guid { get; set; }
+
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
     [JsonPropertyName("pumpTimestamp")] public string PumpTimestamp { get; set; } = string.Empty;
@@ -100,7 +104,7 @@ public class GlookoBasal : IGlookoV2Span
     [JsonConverter(typeof(FlexibleNullableDoubleConverter))]
     public double? Rate { get; set; }
 
-    [JsonPropertyName("duration")] public int Duration { get; set; }
+    [JsonPropertyName("duration")] public int? Duration { get; set; }
 
     [JsonPropertyName("startTime")] public int? StartTime { get; set; }
 
@@ -149,9 +153,11 @@ public class GlookoCgmReading
 
 public class GlookoSuspendBasal : IGlookoV2Span
 {
+    [JsonPropertyName("guid")] public string? Guid { get; set; }
+
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
-    [JsonPropertyName("duration")] public int Duration { get; set; }
+    [JsonPropertyName("duration")] public int? Duration { get; set; }
 
     [JsonPropertyName("suspendReason")] public string? SuspendReason { get; set; }
 
@@ -160,13 +166,15 @@ public class GlookoSuspendBasal : IGlookoV2Span
 
 public class GlookoTempBasal : IGlookoV2Span
 {
+    [JsonPropertyName("guid")] public string? Guid { get; set; }
+
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
     [JsonPropertyName("rate")]
     [JsonConverter(typeof(FlexibleNullableDoubleConverter))]
     public double? Rate { get; set; }
 
-    [JsonPropertyName("duration")] public int Duration { get; set; }
+    [JsonPropertyName("duration")] public int? Duration { get; set; }
 
     [JsonPropertyName("percent")] public int? Percent { get; set; }
 

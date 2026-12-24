@@ -16,6 +16,9 @@ public sealed record GlookoTempBasals(List<TempBasal> Spans, int SkippedRecords)
     /// </summary>
     public IReadOnlySet<string> LeftOutIds { get; init; } = new HashSet<string>();
 
-    /// <summary>The legacy ids of the spans Glooko sent as deleted.</summary>
+    /// <summary>The legacy ids of the spans Glooko sent as deleted and that no span of <see cref="Spans"/> has.</summary>
     public IReadOnlySet<string> DeletedIds { get; init; } = new HashSet<string>();
+
+    /// <summary>The legacy ids of the spans Glooko sent as deleted and that one of <see cref="Spans"/> has too.</summary>
+    public IReadOnlySet<string> ReplacedIds { get; init; } = new HashSet<string>();
 }

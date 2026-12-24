@@ -262,6 +262,12 @@ public static class GlookoConstants
     public const string Ssv2InitialLastUpdatedAt = "1970-01-01T00:00:00.000Z";
 
     /// <summary>
+    ///     Whether the SSV2 extended boluses up to their cursor were read with their carbs. False or missing where carbs
+    ///     were not stored from them, so the feed is read from its start once.
+    /// </summary>
+    public const string Ssv2ExtendedCarbsReadKey = "extendedBolusCarbsRead";
+
+    /// <summary>
     ///     Records requested per SSV2 page. The app uses a few hundred; this bounds memory per call.
     /// </summary>
     public const int Ssv2PageSize = 500;

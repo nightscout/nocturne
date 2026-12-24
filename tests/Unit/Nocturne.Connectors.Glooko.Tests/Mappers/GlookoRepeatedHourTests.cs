@@ -77,37 +77,22 @@ public class GlookoRepeatedHourTests
             .Should().Equal("05:00-06:00 0.5", "06:00-07:00 0.9");
 
     [Fact]
-    public void Short_basals_of_both_hours_are_told_apart_whatever_order_they_come_in() =>
-        Runs(Basal("01:30", 0.3, 30), Basal("01:01", 0.4, 29), Basal("01:00", 0.1, 30), Basal("01:31", 0.6, 29))
-            .Order().Should().Equal("05:00-05:30 0.1", "05:30-06:00 0.3", "06:01-06:30 0.4", "06:31-07:00 0.6");
+    public void A_temp_basal_that_was_cut_short_does_not_move_the_next_one() =>
+        Runs(Basal("01:00", 0.5, 120), Basal("01:30", 0.9)).Should().Equal("05:00-07:00 0.5", "05:30-06:30 0.9");
 
     [Fact]
-    public void A_basal_from_before_the_hour_that_runs_through_it_leaves_the_second_showing_to_the_next() =>
-        Runs(Basal("01:30", 0.9, 30), Basal("00:30", 0.3, 120)).Should().Equal("06:30-07:00 0.9", "04:30-06:30 0.3");
+    public void A_record_that_comes_twice_is_one_basal_with_what_was_sent_last()
+    {
+        var (first, last) = (Basal("01:00", 0.5), Basal("01:00", 0.6));
+        first.Guid = last.Guid = "g";
+
+        Runs(first, last).Should().Equal("05:00-06:00 0.6");
+    }
 
     [Fact]
     public void A_third_basal_at_one_time_fits_neither_hour_and_stays_in_the_first() =>
         Runs(Basal("01:00", 0.5), Basal("01:00", 0.9), Basal("01:00", 0.7))
             .Should().Equal("05:00-06:00 0.5", "06:00-07:00 0.9", "05:00-06:00 0.7");
-
-    /// <summary>The clocks of the Azores go back from 01:00 to 00:00, so the basal before comes from the day before.</summary>
-    [Fact]
-    public void A_basal_of_the_day_before_that_runs_through_the_hour_counts_too()
-    {
-        var spans = Map(
-            new GlookoBatchData
-            {
-                ScheduledBasals =
-                [
-                    new GlookoBasal { Timestamp = "2026-10-24T23:30:00.000Z", Rate = 0.3, Duration = 7200 },
-                    new GlookoBasal { Timestamp = "2026-10-25T00:45:00.000Z", Rate = 0.9, Duration = 900 },
-                ],
-            },
-            OneZoneGlookoTime.In("Atlantic/Azores"));
-
-        spans.Select(span => span.StartTimestamp).Should().Equal(
-            new DateTime(2026, 10, 24, 23, 30, 0, DateTimeKind.Utc), new DateTime(2026, 10, 25, 1, 45, 0, DateTimeKind.Utc));
-    }
 
     [Theory]
     [InlineData("+01:00", 0)]
@@ -128,11 +113,6 @@ public class GlookoRepeatedHourTests
 
         spans.Select(span => span.StartTimestamp.Hour).Should().Equal(1 - utcHour, utcHour);
     }
-
-    /// <summary>A pump whose lengths are a few seconds long does not run two basals at a time.</summary>
-    [Fact]
-    public void Basals_that_only_touch_stay_in_the_first_hour() =>
-        Runs(Basal("01:00", 0.5, 31), Basal("01:30", 0.9, 31)).Should().Equal("05:00-05:31 0.5", "05:30-06:01 0.9");
 
     [Fact]
     public void Two_basals_at_one_time_of_an_ordinary_hour_keep_one_id() =>
