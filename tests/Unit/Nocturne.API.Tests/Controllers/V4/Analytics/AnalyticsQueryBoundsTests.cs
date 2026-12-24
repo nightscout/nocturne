@@ -12,6 +12,7 @@ using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Analytics;
+using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -99,6 +100,16 @@ public class AnalyticsQueryBoundsTests
 
     private const string TreatmentLogRange = "from=2026-01-01T00:00:00Z&to=2026-01-02T00:00:00Z";
 
+    private static IStateSpanService StateSpans(MockBehavior behavior)
+    {
+        var spans = new Mock<IStateSpanService>(behavior);
+        if (behavior == MockBehavior.Loose)
+            spans.Setup(s => s.GetTemporaryTargetRunsAsync(
+                    It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([]);
+        return spans.Object;
+    }
+
     private static TreatmentLogController TreatmentLog(MockBehavior repositories = MockBehavior.Loose) =>
         new(
             new TreatmentRecordsReader(new ServiceCollection()
@@ -108,6 +119,7 @@ public class AnalyticsQueryBoundsTests
                 .AddSingleton(new Mock<INoteRepository>(repositories).Object)
                 .AddSingleton(new Mock<IDeviceEventRepository>(repositories).Object)
                 .AddSingleton(new Mock<IBasalInjectionRepository>(repositories).Object)
+                .AddSingleton(StateSpans(repositories))
                 .BuildServiceProvider()),
             new StatisticsService(TimeProvider.System));
 

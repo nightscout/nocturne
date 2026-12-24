@@ -294,6 +294,18 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The <see cref="StateSpanCategory.Override"/> spans a person deleted that an override reported from
+    /// <paramref name="from"/> through <paramref name="through"/> can repeat: those that overlap that time, and of
+    /// each of <paramref name="sources"/> the last <paramref name="around"/> that start before it and the first
+    /// <paramref name="around"/> that start after it. One that a live span of its source follows before
+    /// <paramref name="from"/> is left out.
+    /// </summary>
+    /// <remarks>Reads past the caller's history clamp, as <see cref="GetDeletedPumpSuspensionsAsync"/> does.</remarks>
+    Task<IReadOnlyList<StateSpan>> GetDeletedOverridesAsync(
+        IReadOnlyCollection<string?> sources, DateTime from, DateTime through, int around,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Those of <paramref name="originalIds"/> that no other span may be keyed to: a live span has the key, or a
     /// span a person deleted had it, whose record then reports nothing. Each is returned as it is stored.
     /// </summary>
@@ -465,9 +477,22 @@ public interface IStateSpanRepository
     /// filtered by <paramref name="state"/> unless it is <c>null</c>, which matches any state. When
     /// multiple spans overlap the instant, the one with the most recent <c>StartTimestamp</c> wins.
     /// Returns <c>null</c> if no span is active. A temporary target is active until it ends or the next target
-    /// or cancel starts, and a cancel never is (<see cref="TemporaryTargetRuns"/>).
+    /// or cancel starts, and a cancel never is (<see cref="TemporaryTargetRuns"/>). A span with no end is active for
+    /// at most the <see cref="StateSpanLongestRun"/> of its category.
     /// </summary>
     Task<StateSpan?> GetActiveAtAsync(
+        StateSpanCategory category,
+        string? state,
+        DateTime at,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Where <see cref="GetActiveAtAsync"/> finds no span, whether that is because it is not known: a span of
+    /// <paramref name="category"/> and <paramref name="state"/> has no end and is past its
+    /// <see cref="StateSpanLongestRun"/>. A later start of the category by <paramref name="at"/>, in any state and
+    /// ended or not, makes it known that the open one is over. Always false for a category with no longest run.
+    /// </summary>
+    Task<bool> IsOverrunAtAsync(
         StateSpanCategory category,
         string? state,
         DateTime at,

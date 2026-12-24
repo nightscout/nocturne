@@ -173,6 +173,72 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         (await ServedNearAsync(gone)).Should().BeEmpty();
     }
 
+    /// <summary>A person signs in and moves the carbs stored under <paramref name="id"/>.</summary>
+    private async Task MoveByPersonAsync(string id, TimeSpan by)
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var row = await db.CarbIntakes.AsNoTracking().SingleAsync(c => c.LegacyId == id);
+        var handler = new HttpClientHandler();
+        handler.CookieContainer.Add(Fixture.CookieOrigin, new System.Net.Cookie(
+            ".Nocturne.AccessToken", await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId)));
+        using var client = Fixture.CreateHttpClient(handler);
+        var response = await client.PutAsJsonAsync(
+            $"/api/v4/nutrition/carbs/{row.Id}", new { timestamp = row.Timestamp + by, carbs = row.Carbs });
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+    }
+
+    private async Task<bool> HoldsCarbsAsync(string id)
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        return await db.CarbIntakes.AnyAsync(c => c.LegacyId == id);
+    }
+
+    [Theory]
+    [InlineData(-10)]
+    [InlineData(10)]
+    public async Task A_treatment_deleted_upstream_is_deleted_whatever_time_a_person_gave_it(int days)
+    {
+        var goneId = AddCarbs(DateTimeOffset.UtcNow.AddHours(-3));
+        var keptId = AddCarbs(DateTimeOffset.UtcNow.AddHours(-2));
+        AddRecentCarbs();
+        await ImportAsync();
+        await MoveByPersonAsync(goneId, TimeSpan.FromDays(days));
+        await MoveByPersonAsync(keptId, TimeSpan.FromDays(days));
+
+        _upstream.Remove(goneId);
+        await CatchUpAsync();
+
+        (await HoldsCarbsAsync(goneId)).Should().BeFalse();
+        (await HoldsCarbsAsync(keptId)).Should().BeTrue();
+    }
+
+    /// <summary>
+    /// A person corrects the times of treatments of days ago after their import. The source still holds them, under ids
+    /// that a find on 15.0.8 cannot reach, and they do not count as missing beside one that is.
+    /// </summary>
+    [Fact]
+    public async Task Treatments_from_before_the_window_a_person_moved_stay_and_do_not_stop_a_delete()
+    {
+        var old = Enumerable.Range(0, 4).Select(i =>
+        {
+            var id = MongoObjectId.NewObjectId();
+            _upstream.Add(id, _started.AddMinutes(i), t => (t["eventType"], t["carbs"]) = ("Carb Correction", 12), asObjectId: false);
+            return id;
+        }).ToList();
+        var goneId = AddCarbs(DateTimeOffset.UtcNow.AddHours(-3));
+        AddRecentCarbs();
+        await ImportAsync();
+        foreach (var id in old)
+            await MoveByPersonAsync(id, TimeSpan.FromHours(3));
+
+        _upstream.Remove(goneId);
+        await CatchUpAsync();
+
+        (await HoldsCarbsAsync(goneId)).Should().BeFalse();
+        foreach (var id in old)
+            (await HoldsCarbsAsync(id)).Should().BeTrue();
+    }
+
     /// <summary>
     /// The newest treatment is the canary and is looked up once, by its <c>_id</c> as the source served
     /// it. One the source served is never looked up as missing, whichever id the store has since given
@@ -228,6 +294,34 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         var moved = await DosesAsync(id);
         moved.Boluses.Should().ContainSingle().And.Equal(before.Boluses[0] with { At = before.Boluses[0].At.AddHours(hours) });
         moved.Carbs.Should().ContainSingle().And.Equal(before.Carbs[0] with { At = before.Carbs[0].At.AddHours(hours) });
+        _upstream.Writes.Should().BeEmpty();
+    }
+
+    /// <summary>A corrected clock moves more meals than a sync may delete. Each dose keeps its row, and none is stored twice.</summary>
+    [Fact]
+    public async Task Many_treatments_moved_out_of_the_window_take_their_rows_to_their_new_time()
+    {
+        var newest = DateTimeOffset.UtcNow.AddHours(-3);
+        string[] ids = [.. Enumerable.Range(0, 12).Select(i => AddMeal(newest.AddMinutes(-10 * i)))];
+        AddRecentCarbs();
+        await ImportAsync();
+        await CatchUpAsync();
+        var before = new Dictionary<string, (List<StoredDose> Boluses, List<StoredDose> Carbs, List<StoredDose> TempBasals)>();
+        foreach (var id in ids)
+            before[id] = await DosesAsync(id);
+
+        foreach (var id in ids)
+            _upstream.Edit(id, t => MoveBy(t, TimeSpan.FromHours(-40)));
+        await CatchUpAsync();
+
+        foreach (var id in ids)
+        {
+            var moved = await DosesAsync(id);
+            moved.Boluses.Should().ContainSingle().And.Equal(before[id].Boluses[0] with { At = before[id].Boluses[0].At.AddHours(-40) });
+            moved.Carbs.Should().ContainSingle().And.Equal(before[id].Carbs[0] with { At = before[id].Carbs[0].At.AddHours(-40) });
+        }
+
+        (await BolusesAsync()).Should().HaveCount(ids.Length);
         _upstream.Writes.Should().BeEmpty();
     }
 

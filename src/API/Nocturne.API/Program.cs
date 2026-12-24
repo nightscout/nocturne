@@ -13,6 +13,7 @@ using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.BackgroundServices;
+using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Connectors.Tandem;
 using Nocturne.API.Services.Database;
 using Nocturne.API.Services.Demo;
@@ -36,6 +37,8 @@ using Nocturne.API.OpenApi;
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Scalar.AspNetCore;
 using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.Nightscout.Configurations;
+using Nocturne.Connectors.NocturneRemote.Configurations;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Configuration;
@@ -112,10 +115,14 @@ builder.Host.UseDefaultServiceProvider(options =>
 // (nocturne-postgres-migrator) for running migrations at startup. Both are required
 // when migrations run; the migrator string is optional in NSwag/Testing mode.
 var isTesting = builder.Environment.IsEnvironment("Testing");
-var aspirePostgreSqlConnection = builder.Configuration.GetConnectionString(ServiceNames.PostgreSql)
+var aspirePostgreSqlConnection = PostgresPassword.In(
+        builder.Configuration.GetConnectionString(ServiceNames.PostgreSql),
+        builder.Configuration[PostgresPassword.AppKey])
     ?? (isTesting ? "" : throw new InvalidOperationException(
         $"ConnectionStrings:{ServiceNames.PostgreSql} is required."));
-var migratorConnectionString = builder.Configuration.GetConnectionString($"{ServiceNames.PostgreSql}-migrator");
+var migratorConnectionString = PostgresPassword.In(
+    builder.Configuration.GetConnectionString($"{ServiceNames.PostgreSql}-migrator"),
+    builder.Configuration[PostgresPassword.MigratorKey]);
 
 var postgreSqlOptions = PostgreSqlConfiguration.ResolveForEnvironment(
     aspirePostgreSqlConnection,
@@ -181,6 +188,8 @@ builder.Services.AddScoped<IGoogleHealthReadingWriter, GoogleHealthReadingWriter
 builder.Services.AddHostedService<GoogleHealthWorker>();
 builder.Services.AddScoped<OuraImportService>();
 builder.Services.AddScoped<IConnectorDataPurge>(provider => provider.GetRequiredService<OuraImportService>());
+builder.Services.AddScoped<IConnectorDataPurge, SleepSessionPurge<NightscoutConnectorConfiguration>>();
+builder.Services.AddScoped<IConnectorDataPurge, SleepSessionPurge<NocturneRemoteConnectorConfiguration>>();
 builder.Services.AddSingleton<OuraImportJobService>();
 builder.Services.AddScoped<IConnectorPurgeGuard, OuraImportPurgeGuard>();
 builder.Services.AddDevOnlyGoogleHealthMock(builder.Environment, builder.Configuration);
@@ -777,7 +786,8 @@ internal class NSwagStartup
         services.AddControllers(options => options.AddNocturneBindingConventions())
             .AddApplicationPart(typeof(Nocturne.API.Program).Assembly);
 
-        services.AddOpenApiDocument(NSwagDocumentConfiguration.Configure);
+        services.AddOpenApiDocument((settings, provider) => NSwagDocumentConfiguration.Configure(
+            settings, provider.GetRequiredService<Microsoft.AspNetCore.Mvc.Infrastructure.IActionDescriptorCollectionProvider>()));
     }
 
     public void Configure(IApplicationBuilder app)

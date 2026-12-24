@@ -184,8 +184,12 @@ public class TwiistConnectorService
         TwiistStatus status, SyncResult result, HashSet<SyncDataType> activeTypes,
         TwiistConnectorConfiguration config, CancellationToken cancellationToken)
     {
+        var shared = _mealMapper.SharedStartIds(status.MealHistory);
+        var stored = shared.Count > 0 && Publisher is { IsAvailable: true } publisher
+            ? await publisher.Treatments.GetStoredCarbIntakesAsync(shared, cancellationToken)
+            : null;
         await PublishRecordTypeAsync(result, activeTypes,
-            _mealMapper.MapMeals(status.MealHistory).ToList(), config, cancellationToken);
+            _mealMapper.MapMeals(status.MealHistory, stored).ToList(), config, cancellationToken);
     }
 
     private async Task SyncTempBasalsAsync(

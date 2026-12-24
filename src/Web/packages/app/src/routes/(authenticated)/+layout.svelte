@@ -286,7 +286,7 @@
 </script>
 
 <ServedAtGuard servedAt={page.data.servedAt} />
-<InitialReadsPrefetch enabled={data.canViewRealtimeData} shareHost={data.isShareHost === true} />
+<InitialReadsPrefetch enabled={data.canViewRealtimeData} />
 
 <CoachMarkProvider
   adapter={coachMarkAdapter}

@@ -48,7 +48,8 @@ public class TreatmentLogController(
     private static readonly TreatmentRecordKind[] LogKinds =
     [
         TreatmentRecordKind.Bolus, TreatmentRecordKind.Carbs, TreatmentRecordKind.BgCheck, TreatmentRecordKind.Note,
-        TreatmentRecordKind.DeviceEvent, TreatmentRecordKind.BasalInjection,
+        TreatmentRecordKind.DeviceEvent, TreatmentRecordKind.BasalInjection, TreatmentRecordKind.Override,
+        TreatmentRecordKind.TemporaryTarget,
     ];
 
     /// <summary>
@@ -90,7 +91,9 @@ public class TreatmentLogController(
 
         var read = await reader.ReadAsync(LogKinds, HttpContext.GetGrantedScopes(), from, to, ct);
         var records = TreatmentLogFilter.Apply(
-            new TreatmentLogRecords(read.Boluses, read.CarbIntakes, read.BgChecks, read.Notes, read.DeviceEvents, read.BasalInjections),
+            new TreatmentLogRecords(
+                read.Boluses, read.CarbIntakes, read.BgChecks, read.Notes, read.DeviceEvents, read.BasalInjections,
+                read.Overrides, read.TemporaryTargets),
             category, search, kindsNamed);
 
         return Ok(new TreatmentLogStats
