@@ -1,3 +1,4 @@
+using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
@@ -13,7 +14,8 @@ namespace Nocturne.Core.Clinical.Treatments;
 /// V4-native IOB calculator operating on <see cref="Bolus"/> and <see cref="TempBasal"/> records.
 /// A record's own <see cref="TreatmentInsulinContext"/> overrides the profile DIA and chooses its
 /// insulin curve (<see cref="CalcInsulin"/>). Insulin with no curve of its own, read while no DIA is
-/// set, has no IOB to give, so every part and total it reaches is unknown (null).
+/// set, has no IOB to give, so every part and total it reaches is unknown (null). How long it acts is unknown
+/// too, so it reaches only a reading in the <see cref="DailyProfileCalculator.ActingMs"/> after it was given.
 /// </summary>
 /// <seealso cref="IIobCalculator"/>
 public class IobCalculator(
@@ -91,7 +93,7 @@ public class IobCalculator(
     {
         var cutoff = Math.Min(deliveredUntil ?? time, time);
         var basalResult = tempBasals?.Any() == true || suspensions.Until(cutoff).Any()
-            ? await FromTempBasalsAsync(tempBasals ?? [], suspensions, time, cutoff, ct)
+            ? await FromTempBasalsAsync(tempBasals ?? [], suspensions, time, deliveredUntil ?? time, ct)
             : null;
 
         return Total(bolusResult, basalResult);
@@ -126,8 +128,11 @@ public class IobCalculator(
     {
         var iob = 0.0;
         double? activity = 0.0;
+        var hasCurve = CurveDia(context, profileDia) is not null;
         foreach (var (mills, units) in delivery.Steps(Math.Min(deliveredUntil, time)))
         {
+            if (!hasCurve && mills < NoCurveReadStart(deliveredUntil))
+                continue;
             if (CalcInsulin(units, mills, context, profileDia, sens, time) is not { } contribution)
                 return null;
             iob += contribution.IobContrib;
@@ -146,6 +151,12 @@ public class IobCalculator(
         context is { Peak: > 0 } ? Math.Max(context.Dia, MIN_EXPONENTIAL_DIA_HOURS)
         : context is { Dia: > 0 } ? context.Dia
         : profileDia;
+
+    /// <summary>
+    /// The start of the time in which insulin with no curve leaves a reading unknown. It is counted from
+    /// <paramref name="deliveredUntil"/>, the reading's own time, because COB asks for the activity at other instants.
+    /// </summary>
+    private static long NoCurveReadStart(long deliveredUntil) => deliveredUntil - DailyProfileCalculator.ActingMs;
 
     /// <summary>Whether insulin carrying <paramref name="context"/> runs on a curve of its own, so <see cref="CurveDia"/> never reads the profile's.</summary>
     private static bool HasOwnCurve(TreatmentInsulinContext? context) => context is { Peak: > 0 } or { Dia: > 0 };
@@ -285,7 +296,8 @@ public class IobCalculator(
             totalIob += contribution?.IobContrib;
             totalActivity += contribution?.ActivityContrib;
 
-            if (lastBolus == null || bolus.Mills > lastBolus.Mills)
+            // Nightscout names the newest bolus that still acts.
+            if (contribution is null or { IobContrib: > 0 } && (lastBolus == null || bolus.Mills > lastBolus.Mills))
             {
                 lastBolus = bolus;
             }
@@ -314,26 +326,27 @@ public class IobCalculator(
         return FromTempBasalsCore(
             pieces,
             time,
-            Math.Min(deliveredUntil, time),
+            deliveredUntil,
             snapshot.Dia,
             snapshot.FindSensitivityAt(time),
             scheduledUnder);
     }
 
     private async Task<IobResult> FromTempBasalsAsync(
-        List<TempBasal> tempBasals, PumpSuspensions suspensions, long time, long cutoff, CancellationToken ct)
+        List<TempBasal> tempBasals, PumpSuspensions suspensions, long time, long readAt, CancellationToken ct)
     {
+        var cutoff = Math.Min(readAt, time);
         var pieces = StatisticsService.ClipOverlappingTempBasals(tempBasals, suspensions, cutoff);
         if (pieces.Count == 0 || pieces[0].StartMills >= cutoff)
         {
-            return FromTempBasalsCore([], time, cutoff, null, null, (_, _) => 0);
+            return FromTempBasalsCore([], time, readAt, null, null, (_, _) => 0);
         }
 
         var scheduled = await ScheduledAsync(ScheduledBasal.ReadStart(pieces, pieces[0].StartMills), cutoff, ct);
         var dia = await therapySettings.GetDIAAsync(time, null, ct);
         var sens = await sensitivity.FindSensitivityAsync(time, null, ct);
 
-        return FromTempBasalsCore(pieces, time, cutoff, dia, sens, scheduled.Under);
+        return FromTempBasalsCore(pieces, time, readAt, dia, sens, scheduled.Under);
     }
 
     private async Task<ScheduledBasal> ScheduledAsync(long from, long to, CancellationToken ct)
@@ -351,18 +364,19 @@ public class IobCalculator(
 
     /// <param name="pieces">As <see cref="StatisticsService.ClipOverlappingTempBasals"/> returns them: ordered by start, each with an end.</param>
     /// <param name="time">The instant the IOB is read at; the insulin curve is evaluated here.</param>
-    /// <param name="cutoff">Where delivery stops, in Unix milliseconds; no later than <paramref name="time"/>.</param>
+    /// <param name="deliveredUntil">When delivery stops, in Unix milliseconds, if that is before <paramref name="time"/>.</param>
     /// <param name="profileDia">The profile DIA in hours, which a piece with a curve of its own overrides; null when none is set.</param>
     /// <param name="sens">The insulin sensitivity the net basal converts to glucose by; null when none is set, which leaves the activity unknown.</param>
     /// <param name="scheduledUnder">The scheduled rate under a piece at an instant.</param>
     private static IobResult FromTempBasalsCore(
         List<TempBasal> pieces,
         long time,
-        long cutoff,
+        long deliveredUntil,
         double? profileDia,
         double? sens,
         Func<TempBasal, long, double?> scheduledUnder)
     {
+        var cutoff = Math.Min(deliveredUntil, time);
         double? basalIob = null;
         double? activity = 0.0;
 
@@ -377,7 +391,8 @@ public class IobCalculator(
                 profileDia,
                 sens,
                 scheduledUnder,
-                time);
+                time,
+                deliveredUntil);
 
             if (contribution is null)
                 return new IobResult { Source = "Care Portal" };
@@ -414,14 +429,16 @@ public class IobCalculator(
         double? profileDia,
         double? sens,
         Func<TempBasal, long, double?> scheduledUnder,
-        long time)
+        long time,
+        long deliveredUntil)
     {
         var iob = 0.0;
         double? activity = 0.0;
 
         // Chunks delivered a full DIA ago have left the curve, so the walk starts at the first that has not.
         var firstChunkStart = FirstChunkAfter(
-            piece.StartMills, time - CurveDia(piece.InsulinContext, profileDia) * 3_600_000.0);
+            piece.StartMills,
+            time - CurveDia(piece.InsulinContext, profileDia) * 3_600_000.0 ?? NoCurveReadStart(deliveredUntil));
 
         for (var chunkStart = firstChunkStart; chunkStart < deliveryEnd; chunkStart += DELIVERY_CHUNK_MS)
         {
@@ -451,12 +468,12 @@ public class IobCalculator(
             ? new NetBasalStep(start, Math.Min(start + DELIVERY_CHUNK_MS, deliveryEnd), rate - scheduled)
             : null;
 
-    /// <summary>The start of the first chunk of a piece that starts later than <paramref name="after"/>; the piece's own when that is null.</summary>
-    private static long FirstChunkAfter(long pieceStart, double? after)
+    /// <summary>The start of the first chunk of a piece that starts later than <paramref name="after"/>.</summary>
+    private static long FirstChunkAfter(long pieceStart, double after)
     {
         var passed = after - pieceStart;
         return passed >= 0
-            ? pieceStart + ((long)Math.Floor(passed.Value / DELIVERY_CHUNK_MS) + 1) * DELIVERY_CHUNK_MS
+            ? pieceStart + ((long)Math.Floor(passed / DELIVERY_CHUNK_MS) + 1) * DELIVERY_CHUNK_MS
             : pieceStart;
     }
 
