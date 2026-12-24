@@ -52,6 +52,14 @@ describe("BolusSection", () => {
     await expect.element(page.getByText("Rate (U/hr)")).toBeVisible();
   });
 
+  it("shows the insulin of an extended bolus divided by its hours as the rate", async () => {
+    await render(BolusSection, {
+      bolus: { bolusType: BolusType.Square, insulin: 3, duration: 90 },
+    });
+
+    await expect.element(page.getByLabelText("Rate (U/hr)")).toHaveValue("2.000");
+  });
+
   it("shows duration fields for Dual bolus type", async () => {
     await render(BolusSection, {
       bolus: { bolusType: BolusType.Dual },

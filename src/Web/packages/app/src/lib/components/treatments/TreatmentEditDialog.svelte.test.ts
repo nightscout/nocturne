@@ -1,5 +1,6 @@
-import { page } from "vitest/browser";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import type {} from "@vitest/browser-playwright";
+import { cdp, page } from "vitest/browser";
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
 import { remoteForm, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { renderDialog } from "#lib/test-utils/overlay-focus.js";
 
@@ -8,9 +9,10 @@ const { createInsulin } = vi.hoisted(() => ({ createInsulin: vi.fn() }));
 let insulinsCurrent: unknown[] = [];
 let catalogCurrent: unknown[] = [];
 let nameMatches: Record<string, unknown> = {};
+const insulinsQuery = remoteQuery(() => insulinsCurrent, { refresh: () => {} });
 
 vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
-  getInsulins: () => remoteQuery(() => insulinsCurrent),
+  getInsulins: () => insulinsQuery,
   createInsulin: remoteForm((data: unknown) => createInsulin(data)),
 }));
 
@@ -21,6 +23,7 @@ vi.mock("#lib/api/generated/insulinCatalogs.generated.remote.js", () => ({
 }));
 
 import TreatmentEditDialog from "./TreatmentEditDialog.svelte";
+import { BolusType, GlucoseType, GlucoseUnit } from "#lib/api/index.js";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
 import { toUpdateEntryInput } from "#routes/(authenticated)/reports/treatments/entry-request.js";
 
@@ -140,6 +143,154 @@ describe("TreatmentEditDialog", () => {
     expect(toUpdateEntryInput(saved).data).toMatchObject({ patientInsulinId: "ins-humalog" });
   });
 
+  describe("a stored record", () => {
+    const save = page.getByRole("button", { name: "Save changes" });
+
+    beforeEach(async () => {
+      await cdp().send("Emulation.setTimezoneOverride", { timezoneId: "Asia/Kolkata" });
+    });
+    afterEach(async () => {
+      await cdp().send("Emulation.setTimezoneOverride", { timezoneId: "" });
+    });
+
+    it("of a bolus shows its amounts, and a save changes only what was typed", async () => {
+      insulinsCurrent = [fiasp];
+      const data = {
+        id: "b1",
+        mills,
+        insulin: 4,
+        programmed: 5,
+        delivered: 3,
+        duration: 90,
+        bolusType: BolusType.Square,
+        automatic: true,
+        insulinType: "Old pen",
+        insulinContext: { patientInsulinId: "ins-removed", insulinName: "Old pen", dia: 5 },
+        unabsorbed: 0.4,
+        dataSource: "glooko",
+      };
+      const onSave = await openWith({ kind: "bolus", data });
+      await expect.element(page.getByLabelText("Insulin (U)")).toHaveValue(4);
+      await expect.element(page.getByLabelText("Programmed")).toHaveValue(5);
+      await expect.element(page.getByLabelText("Delivered")).toHaveValue(3);
+      await expect.element(page.getByLabelText("Duration (min)")).toHaveValue(90);
+      await expect.element(page.getByRole("checkbox", { name: "Automatic" })).toBeChecked();
+
+      await page.getByLabelText("Delivered").fill("3.5");
+      await save.click();
+
+      expect(onSave.mock.calls).toEqual([
+        [{ kind: "bolus", data: { ...data, delivered: 3.5, isBasalInsulin: false } }],
+      ]);
+    });
+
+    it("of carbs shows its times, and takes a new time in the zone of the browser", async () => {
+      const data = { id: "c1", mills, carbs: 45, carbTime: 15, absorptionTime: 180 };
+      const onSave = await openWith({ kind: "carbs", data });
+      await expect.element(page.getByLabelText("Date & time")).toHaveValue("2026-03-01T14:00");
+      await expect.element(page.getByLabelText("Carb time (min)")).toHaveValue(15);
+
+      await page.getByLabelText("Date & time").fill("2026-03-01T08:30");
+      await save.click();
+
+      const typed = Date.UTC(2026, 2, 1, 3, 0);
+      expect(onSave.mock.calls).toEqual([[{ kind: "carbs", data: { ...data, mills: typed } }]]);
+    });
+
+    it("of a BG check shows its unit, and takes another one", async () => {
+      const data = {
+        id: "g1",
+        mills,
+        glucose: 5,
+        units: GlucoseUnit.Mmol,
+        glucoseType: GlucoseType.Finger,
+      };
+      const onSave = await openWith({ kind: "bgCheck", data });
+
+      await page.getByText("mmol/L", { exact: true }).click();
+      await page.getByRole("option", { name: "mg/dL" }).click();
+      await page.getByLabelText("Glucose", { exact: true }).fill("100");
+      await save.click();
+
+      expect(onSave.mock.calls).toEqual([
+        [{ kind: "bgCheck", data: { ...data, glucose: 100, units: "MgDl" } }],
+      ]);
+    });
+
+    it("of a long-acting injection takes other units and the insulin that was chosen", async () => {
+      const lantus = { id: "ins-lantus", name: "Lantus", isCurrent: true, role: "Basal" };
+      const premix = {
+        id: "ins-premix",
+        name: "Premix 30",
+        isCurrent: true,
+        role: "Both",
+        dia: 12,
+      };
+      insulinsCurrent = [lantus, premix];
+      const data = {
+        id: "i1",
+        mills,
+        units: 18,
+        notes: "Evening",
+        insulinContext: { patientInsulinId: "ins-lantus", insulinName: "Lantus" },
+      };
+      const onSave = await openWith({ kind: "basalInjection", data });
+      const units = page.getByLabelText("Units (U)");
+      const highDose = page.getByText("Confirm the dose. This dose is higher than typical.");
+      const premixNote = page.getByText("Log the basal portion only.");
+      await expect.element(units).toHaveValue(18);
+      await expect.element(premixNote).not.toBeInTheDocument();
+
+      await page.getByText("Lantus", { exact: true }).click();
+      await page.getByRole("option", { name: "Premix 30" }).click();
+      await expect.element(premixNote).toBeVisible();
+      await units.fill("150");
+      await expect.element(highDose).toBeVisible();
+      await units.fill("20");
+      await expect.element(highDose).not.toBeInTheDocument();
+      await save.click();
+
+      expect(onSave.mock.calls).toEqual([
+        [
+          {
+            kind: "basalInjection",
+            data: {
+              ...data,
+              units: 20,
+              insulinContext: { patientInsulinId: "ins-premix", insulinName: "Premix 30", dia: 12 },
+            },
+          },
+        ],
+      ]);
+    });
+  });
+
+  it("shows and saves the record opened last: a linked one, then that of another row", async () => {
+    const carbs: EntryRecord = { kind: "carbs", data: { id: "c1", mills, carbs: 45 } };
+    const onSave = vi.fn();
+    const { rerender } = await renderDialog(TreatmentEditDialog, {
+      open: true,
+      record: { kind: "bolus", data: { id: "b1", mills, insulin: 4 } },
+      correlatedRecords: [carbs],
+      onClose: vi.fn(),
+      onSave,
+    });
+    const save = page.getByRole("button", { name: "Save changes" });
+
+    await page.getByRole("button", { name: "45g" }).click();
+    await expect.element(page.getByLabelText("Carbs (g)")).toHaveValue(45);
+    await save.click();
+    expect(onSave.mock.lastCall).toEqual([{ kind: "carbs", data: { id: "c1", mills, carbs: 45 } }]);
+
+    const next: EntryRecord = { kind: "note", data: { id: "n1", mills, text: "Walk" } };
+    await rerender({ record: next, correlatedRecords: [] });
+    await expect.element(page.getByLabelText("Carbs (g)")).not.toBeInTheDocument();
+    await save.click();
+    expect(onSave.mock.lastCall).toMatchObject([
+      { kind: "note", data: { id: "n1", text: "Walk" } },
+    ]);
+  });
+
   it("says no record is selected when given none", async () => {
     await openWith(null);
 
@@ -159,6 +310,29 @@ describe("TreatmentEditDialog", () => {
     await expect.element(page.getByText("Brand / name")).toBeVisible();
     await expect.element(page.getByText("Duration of insulin action")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Add insulin" })).toBeDisabled();
+  });
+
+  it("links a bolus to the insulin that was added for it", async () => {
+    createInsulin.mockImplementationOnce(() => {
+      insulinsCurrent = [humalog];
+      void insulinsQuery.refresh();
+      return humalog;
+    });
+    const onSave = await openWith({ kind: "bolus", data: { id: "b1", mills, insulin: 2 } });
+
+    await page.getByText("Select insulin...").click();
+    await page.getByRole("option", { name: "Add new insulin..." }).click();
+    await page.getByText("Select category").click();
+    await page.getByRole("option").first().click();
+    await page.getByLabelText("Brand / name").fill("Humalog");
+    await page.getByRole("button", { name: "Add insulin" }).click();
+    await expect.element(page.getByText("Add new insulin")).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Save changes" }).click();
+
+    expect(onSave.mock.calls[0][0].data).toMatchObject({
+      insulinType: "Humalog",
+      insulinContext: { patientInsulinId: "ins-humalog", insulinName: "Humalog" },
+    });
   });
 
   it("shows why the server refused the new insulin, and keeps the form", async () => {

@@ -78,6 +78,19 @@ describe("CarbBreakdownBar wash", () => {
       .toBe(true);
   });
 
+  it("leaves what the carbs of the foods do not cover unattributed, whatever their portions", async () => {
+    const rice = { ...food("rice", 30), portions: 2, carbsPerPortion: 15 };
+    const { container } = await render(CarbBreakdownBar, { totalCarbs: 40, foods: [rice] });
+
+    const width = (fill: string) =>
+      [...container.querySelectorAll("rect")]
+        .find((rect) => rect.getAttribute("fill") === fill)
+        ?.getBoundingClientRect().width ?? 0;
+    await expect
+      .poll(() => width("oklch(0.765 0.177 163.223)") / width("oklch(0.556 0.046 257.417)"))
+      .toBeCloseTo(3, 1);
+  });
+
   it("paints no wash when nothing is attributed", async () => {
     const { container } = await render(CarbBreakdownBar, { totalCarbs: 40, foods: [] });
 

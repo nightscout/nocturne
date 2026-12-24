@@ -38,6 +38,7 @@ import Wrapper from "./meal-bolus-dialog-test-wrapper.svelte";
 async function mount(
   meal: {
     correlationId?: string;
+    carbIntakes?: { mills: number }[];
     boluses?: ({ id: string; mills: number; insulin: number } & Record<string, unknown>)[];
   } = { correlationId: "0192f0e4-0000-7000-8000-000000000001" }
 ) {
@@ -144,6 +145,57 @@ describe("MealBolusDialog", () => {
     expect(body).not.toHaveProperty("mills");
   });
 
+  it("sends a new bolus as it was typed, at the time of the meal", async () => {
+    await mount({
+      correlationId: "0192f0e4-0000-7000-8000-000000000001",
+      carbIntakes: [{ mills: Date.UTC(2026, 2, 1, 8, 30) }],
+    });
+
+    await page.getByRole("button", { name: "Add bolus" }).click();
+    await page.getByLabelText("Insulin (U)").fill("4");
+    await page.getByText("Select...").click();
+    await page.getByRole("option", { name: "Square" }).click();
+    await page.getByLabelText("Programmed").fill("4.5");
+    await page.getByLabelText("Delivered").fill("3.5");
+    await page.getByLabelText("Duration (min)").fill("30");
+    await page.getByRole("button", { name: "Save" }).click();
+
+    await vi.waitFor(() => expect(createBolus).toHaveBeenCalledOnce());
+    expect(createBolus.mock.calls[0][0]).toEqual({
+      recordId: expect.any(String),
+      isRepeat: false,
+      timestamp: "2026-03-01T08:30:00.000Z",
+      kind: "Manual",
+      correlationId: "0192f0e4-0000-7000-8000-000000000001",
+      insulin: 4,
+      bolusType: "Square",
+      programmed: 4.5,
+      delivered: 3.5,
+      duration: 30,
+      automatic: false,
+    });
+  });
+
+  it("lists the insulin given with each bolus, and deletes the one that was chosen", async () => {
+    removeBolus.mockReset();
+    const mills = Date.UTC(2026, 2, 1, 8, 30);
+    const { onSave } = await mount({
+      boluses: [
+        { id: "b1", mills, insulin: 4, programmed: 4.5 },
+        { id: "b2", mills, insulin: 2, programmed: 2.5 },
+      ],
+    });
+    await expect.element(page.getByText("4.00U", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("2.00U", { exact: true })).toBeVisible();
+
+    await page.getByRole("button", { name: "Delete bolus" }).nth(1).click();
+    await expect.element(page.getByText("2.00U", { exact: true })).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+
+    await vi.waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(removeBolus.mock.calls).toEqual([["b2"]]);
+  });
+
   it("saves again under the same id after a lost answer, and the next bolus under its own", async () => {
     createBolus.mockRejectedValueOnce(new TypeError("Failed to fetch"));
     await mount();
@@ -182,9 +234,11 @@ describe("MealBolusDialog", () => {
         {
           id: "b1",
           mills: Date.now(),
+          timestamp: "2026-03-01T08:30:00Z",
           insulin: 4,
+          automatic: true,
           programmed: 4.5,
-          delivered: 4,
+          delivered: 3.5,
           duration: 30,
           insulinType: "Fiasp",
           insulinContext: { patientInsulinId },
@@ -198,8 +252,11 @@ describe("MealBolusDialog", () => {
     await vi.waitFor(() => expect(updateBolus).toHaveBeenCalledOnce());
     expect(updateBolus.mock.calls[0][0]).toMatchObject({
       request: {
+        timestamp: "2026-03-01T08:30:00Z",
+        insulin: 4,
+        automatic: true,
         programmed: 4.5,
-        delivered: 4,
+        delivered: 3.5,
         duration: 30,
         insulinType: "Fiasp",
         patientInsulinId,
