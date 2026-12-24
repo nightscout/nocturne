@@ -33,9 +33,9 @@ async function describePage(page, requests) {
 }
 
 /**
- * Ends a browser run that is stuck, and names each file that did not finish, the test it was in and
- * what its page was doing. A plugin rather than a reporter in the config, which `--reporter`
- * replaces.
+ * Ends a browser run that is stuck, and names each file that did not finish, the last test it
+ * reported (a frozen page cannot send the start of the one it is in) and what its page was doing. A
+ * plugin rather than a reporter in the config, which `--reporter` replaces.
  *
  * @returns {import("vitest/config").Plugin}
  */
@@ -95,15 +95,15 @@ export function hungRun({
       heard();
     },
     onTestModuleCollected({ moduleId }) {
-      files.set(moduleId, "before its first test");
+      files.set(moduleId, "no test reported yet");
       heard();
     },
     onTestCaseReady({ module, fullName }) {
-      files.set(module.moduleId, `in "${fullName}"`);
+      files.set(module.moduleId, `last reported in "${fullName}"`);
       heard();
     },
     onTestCaseResult({ module, fullName }) {
-      files.set(module.moduleId, `after "${fullName}"`);
+      files.set(module.moduleId, `last reported after "${fullName}"`);
       heard();
     },
     onTestModuleEnd({ moduleId }) {

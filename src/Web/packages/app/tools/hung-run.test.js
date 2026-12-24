@@ -34,7 +34,7 @@ describe("a browser run that reports nothing", () => {
     vi.unstubAllEnvs();
   });
 
-  it("fails and names the files that did not finish, with the test each was in", async () => {
+  it("fails and names the files that did not finish, with the last test each reported", async () => {
     const { reporter, exit, said } = start();
     reporter.onTestRunStart(["a", "b", "c", "d", "e"].map(file));
     for (const name of ["a", "b", "c", "d"]) reporter.onTestModuleQueued(file(name));
@@ -47,9 +47,9 @@ describe("a browser run that reports nothing", () => {
 
     expect(exit).toHaveBeenCalledExactlyOnceWith(1);
     expect(said().split("\n").slice(1)).toEqual([
-      "  src/b: before its first test",
-      '  src/c: in "chart > draws"',
-      '  src/d: after "chart > hides"',
+      "  src/b: no test reported yet",
+      '  src/c: last reported in "chart > draws"',
+      '  src/d: last reported after "chart > hides"',
       "  and 1 more that did not start",
     ]);
   });
