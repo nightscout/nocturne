@@ -73,6 +73,8 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "This account does not follow anyone in Eversense NOW. Nocturne needs an account that follows the person who wears the sensor. That person can send an invitation from their Eversense app. Accept it in Eversense NOW, then sync again.",
   [ConnectorSyncReason.EversenseFollowsSeveral]:
     "This account follows more than one person in Eversense NOW, and Nocturne does not know which one to use. In the connector settings, set Patient username to the email address of the person whose data you want.",
+  [ConnectorSyncReason.EversensePersonNotFollowed]:
+    "This account does not follow the person in the Patient username setting, so Nocturne stored no data. Make sure that this person shares data with the account in Eversense NOW, or change Patient username in the connector settings.",
   [ConnectorSyncReason.LibreLinkUpFollowsSeveral]:
     "This account follows more than one person in LibreLinkUp, and Nocturne does not know which one to use. In the connector settings, set Patient ID to the ID of the person whose data you want. The server log of Nocturne shows the name and ID of each person.",
   [ConnectorSyncReason.LibreLinkUpPersonNotFollowed]:

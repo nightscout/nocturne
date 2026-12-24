@@ -158,8 +158,11 @@ public enum ConnectorSyncReason
     /// <summary>The account signed in, but follows nobody in Eversense NOW, so there is no one to read.</summary>
     EversenseFollowsNobody,
 
-    /// <summary>The account follows several people, and the configured patient username names none of them.</summary>
+    /// <summary>The account follows several people, and no patient username is configured.</summary>
     EversenseFollowsSeveral,
+
+    /// <summary>The account does not follow the person the configured patient username names.</summary>
+    EversensePersonNotFollowed,
 
     /// <summary>The account follows several people, and no patient ID is configured.</summary>
     LibreLinkUpFollowsSeveral,
