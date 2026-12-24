@@ -1,4 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Tests.Rls;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -64,15 +66,17 @@ public class ConnectorFoodEntryPurgeTests(RlsCompletenessFixture fx)
         var meal = await SeedCarbIntakeAsync(provider, tenant);
         await using var scope = provider.CreateAsyncScope();
         await using var accept = await provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(tenant);
-        await using var transaction = await accept.Database.BeginTransactionAsync();
-        await accept.ConnectorFoodEntries.Where(e => e.Id == entry).ExecuteUpdateAsync(s => s
-            .SetProperty(e => e.Status, ConnectorFoodEntryStatus.Matched)
-            .SetProperty(e => e.MatchedCarbIntakeId, meal));
+        var purge = Task.FromResult(new ConnectorFoodEntryPurge(0, []));
 
-        var purge = Task.Run(() => Repository(scope.ServiceProvider, tenant).PurgeSourceAsync(Connector, keepOut: false));
-        await Task.WhenAny(purge, Task.Delay(TimeSpan.FromSeconds(1)));
-        purge.IsCompleted.Should().BeFalse("the accept holds the row");
-        await transaction.CommitAsync();
+        await accept.ExecuteInTransactionAsync(async token =>
+        {
+            await accept.ConnectorFoodEntries.Where(e => e.Id == entry).ExecuteUpdateAsync(s => s
+                .SetProperty(e => e.Status, ConnectorFoodEntryStatus.Matched)
+                .SetProperty(e => e.MatchedCarbIntakeId, meal), token);
+            purge = Task.Run(() => Repository(scope.ServiceProvider, tenant).PurgeSourceAsync(Connector, keepOut: false), token);
+            await Task.WhenAny(purge, Task.Delay(TimeSpan.FromSeconds(1), token));
+            purge.IsCompleted.Should().BeFalse("the accept holds the row");
+        });
         await purge;
 
         (await StoredAsync(provider, tenant, entry)).Should().Be((ConnectorFoodEntryStatus.Deleted, (Guid?)meal));

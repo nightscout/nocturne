@@ -61,7 +61,10 @@ public sealed class ConnectorFoodEntryDataPurgeTests : IDisposable
         foreach (var connector in new[] { "MyFitnessPal", "Glooko" })
             _context.ConnectorConfigurations.Add(new ConnectorConfigurationEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = TenantId, ConnectorName = connector, ConfigurationJson = "{}",
+                Id = Guid.CreateVersion7(),
+                TenantId = TenantId,
+                ConnectorName = connector,
+                ConfigurationJson = "{}",
             });
         _context.SaveChanges();
         _context.ChangeTracker.Clear();
@@ -101,17 +104,17 @@ public sealed class ConnectorFoodEntryDataPurgeTests : IDisposable
     private static ConnectorFoodEntryImport Rice(
         string id, string source = MyFitnessPal, DateTimeOffset? at = null, decimal carbs = 40, decimal servings = 2,
         string food = "rice") => new()
-    {
-        ConnectorSource = source,
-        ExternalEntryId = id,
-        ExternalFoodId = food,
-        ConsumedAt = at ?? Lunch,
-        MealName = "Lunch",
-        Carbs = carbs,
-        Fat = 4,
-        Servings = servings,
-        Food = new ConnectorFoodImport { ExternalId = food, Name = "Rice", Portion = 100, Unit = "g", Carbs = 20, Fat = 2 },
-    };
+        {
+            ConnectorSource = source,
+            ExternalEntryId = id,
+            ExternalFoodId = food,
+            ConsumedAt = at ?? Lunch,
+            MealName = "Lunch",
+            Carbs = carbs,
+            Fat = 4,
+            Servings = servings,
+            Food = new ConnectorFoodImport { ExternalId = food, Name = "Rice", Portion = 100, Unit = "g", Carbs = 20, Fat = 2 },
+        };
 
     private async Task<ConnectorFoodEntry> ImportAsync(ConnectorFoodEntryImport import)
     {
@@ -125,7 +128,11 @@ public sealed class ConnectorFoodEntryDataPurgeTests : IDisposable
     {
         var intake = new CarbIntakeEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, Timestamp = entry.ConsumedAt.UtcDateTime, Carbs = 45, DataSource = dataSource,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            Timestamp = entry.ConsumedAt.UtcDateTime,
+            Carbs = 45,
+            DataSource = dataSource,
         };
         _context.CarbIntakes.Add(intake);
         await _context.SaveChangesAsync();
