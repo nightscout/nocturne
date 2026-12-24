@@ -2455,7 +2455,7 @@ internal class MigrationJob
 
         async Task StoreAndCountAsync(T[] page)
         {
-            // Nightscout serves the newest first.
+            // Nightscout serves the newest first, and what waited is newer than the page it is stored with.
             var parts = page.Chunk(StorePartSize).Reverse();
             var stored = await StorePageAsync(collection, decompose, reader, parts, pull.Tally, pull.DosesNotTakenIds, ct);
             pull.Tally = stored.Tally;
@@ -2504,8 +2504,8 @@ internal class MigrationJob
                 }
 
                 var readTo = collection.Cursor.Oldest(served);
-                storing.AddRange(Release(w => reader.AwaitedRecord(w.Document) is null || w.At > readTo + CopyWait));
-                await StoreAndCountAsync([.. storing]);
+                var released = Release(w => reader.AwaitedRecord(w.Document) is null || w.At > readTo + CopyWait);
+                await StoreAndCountAsync([.. released, .. storing]);
 
                 UpdateCollectionProgress(collection.Name, Expected(), pull.Migrated, pull.Failed, false, pull.Tally);
                 UpdateOverallProgress();
