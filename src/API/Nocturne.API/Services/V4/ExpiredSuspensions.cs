@@ -136,9 +136,9 @@ internal sealed class ExpiredSuspensions(
             end - (2 * PumpSuspensionFold.Expiry), end + PumpSuspensionFold.Expiry, storedBy, ct))
         {
             var transition = PumpModeFolder.TransitionOf(snapshot);
-            if (snapshot.Suspended is null && transition.Ended(span, opener) && !PumpModeSpanClock.SentBefore(transition, opener))
+            if (snapshot.SaysSuspended() is null && transition.Ended(span, opener) && !PumpModeSpanClock.SentBefore(transition, opener))
                 return new(transition, snapshot.Timestamp);
-            if (snapshot.Suspended != true)
+            if (snapshot.SaysSuspended() != true)
                 continue;
             if (PumpModeFolder.SuspendedAt(transition) == end)
                 atLimit = new(limit, snapshot.Timestamp);

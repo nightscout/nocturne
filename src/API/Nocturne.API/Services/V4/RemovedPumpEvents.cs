@@ -270,7 +270,7 @@ internal sealed class RemovedPumpEvents(
                 : null;
         var next = await FirstDeliveringAfterAsync(opener?.SentAt ?? open.StartTimestamp, ct);
         if (next is not null
-            && !(await snapshots.GetNearestReportingAsync(next.Timestamp, after: null, storedBy: null, ct)).Any(p => p.Suspended == true))
+            && !(await snapshots.GetNearestReportingAsync(next.Timestamp, after: null, storedBy: null, ct)).Any(p => p.SaysSuspended() == true))
             next = await snapshots.GetFirstSuspendedAsync(next.Timestamp, before: null, ct) is { } suspended
                 ? await FirstDeliveringAfterAsync(suspended.Timestamp, ct)
                 : null;
