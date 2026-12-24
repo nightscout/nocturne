@@ -607,8 +607,12 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
     {
         DeviceEvent Synced(DeviceEventType eventType, int minutes) => new()
         {
-            EventType = eventType, Timestamp = At(minutes), LegacyId = $"sync-{minutes}", SyncIdentifier = $"sync-{minutes}",
-            DataSource = "glooko-connector", Device = "glooko-connector",
+            EventType = eventType,
+            Timestamp = At(minutes),
+            LegacyId = $"sync-{minutes}",
+            SyncIdentifier = $"sync-{minutes}",
+            DataSource = "glooko-connector",
+            Device = "glooko-connector",
         };
         async Task SyncAsync()
         {
