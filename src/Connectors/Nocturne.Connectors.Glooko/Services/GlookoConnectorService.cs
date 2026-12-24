@@ -1129,8 +1129,6 @@ public class GlookoConnectorService
             .. v3BolusCarbIntakes,
             .. historyMeals.Count > 0 ? historyMeals.Select(meal => meal.Carbs) : graphCarbs.Alone,
         ];
-        if (activeTypes.Contains(SyncDataType.CarbIntake))
-            await CountGraphCarbsAsync(result, graphCarbs, aloneStored: historyMeals.Count == 0, cancellationToken);
         if (v3Histories is not null && activeTypes.Contains(SyncDataType.CarbIntake))
             CountMealsWithoutCarbs(result, GlookoV4TreatmentMapper.MealsWithoutCarbs(v3Histories, v3Data));
 
@@ -1205,6 +1203,10 @@ public class GlookoConnectorService
         await PublishRecordTypeAsync(result, activeTypes,
             context.SystemEventMapper.TransformV3ToSystemEvents(v3Data),
             config, cancellationToken);
+
+        // Last, so a store that cannot be read for a count does not hold back what the window holds.
+        if (activeTypes.Contains(SyncDataType.CarbIntake))
+            await CountGraphCarbsAsync(result, graphCarbs, aloneStored: historyMeals.Count == 0, cancellationToken);
 
         return true;
     }
