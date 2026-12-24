@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Services.Alerts;
+using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -212,6 +213,32 @@ public class RuleReferenceResolverTests
                 new RustValidationIssue("auto_resolve", "auto_resolve[0].alert_state", "not_found", "alert_id"),
                 new RustValidationIssue("snooze", "snooze[0].not[0].alert_state", "not_found", "alert_id"));
         RuleReferenceResolver.MissingAuxiliaryTargets(AlertStateTrees.NotFiring(stored), AlertStateTrees.Snoozing(stored), id => id == deleted)
+            .Should().BeEmpty();
+    }
+
+    [NativeFact]
+    public void A_tree_reads_a_deleted_rule_when_any_of_its_leaves_names_one()
+    {
+        var (deleted, stored) = (Guid.NewGuid(), Guid.NewGuid());
+        string Leaf(Guid id) => $$$"""{"type":"alert_state","alert_state":{"alert_id":"{{{id}}}","state":"firing"}}""";
+        const string glucose = """{"type":"threshold","threshold":{"operator":">","value":90}}""";
+        bool Reads(params string[] leaves) => RuleReferenceResolver.ReadsDeletedRule(
+            RuleTrees.AutoResolveLeaves(
+                $$$"""{"schema_version":2,"type":"composite","composite":{"operator":"and","conditions":[{{{string.Join(",", leaves)}}}]}}"""),
+            new HashSet<Guid> { deleted });
+
+        Reads(Leaf(stored), Leaf(deleted)).Should().BeTrue();
+        Reads(Leaf(stored), glucose).Should().BeFalse();
+        Reads(glucose).Should().BeFalse();
+    }
+
+    [NativeFact]
+    public void A_leaf_that_names_no_rule_has_no_missing_target()
+    {
+        const string glucose = """{"schema_version":2,"type":"threshold","threshold":{"operator":">","value":90}}""";
+
+        RuleReferenceResolver.MissingAuxiliaryTargets(
+                glucose, $$$"""{"snooze":{"smartSnooze":true,"conditions":[{{{glucose}}}]}}""", _ => true)
             .Should().BeEmpty();
     }
 
