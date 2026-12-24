@@ -64,6 +64,209 @@
       ]
     },
     {
+      "n": 7207,
+      "title": "v3 treatments: the insulin of an AAPS dose (icfg) is not served, so a follower's insulin on board differs",
+      "why_first": "A follower phone can show far more insulin on board than the main phone for the same dose.",
+      "today": "AAPS (AndroidAPS) sends the insulin of a dose in a field called icfg: name, action time, peak and strength. TreatmentDecomposer.cs (ExtractAapsIcfg) turns it into the insulin stored with the bolus or profile switch, and UploadedRest.cs leaves the field itself out on purpose, so no v1 or v3 read has it. Example: 5 U of Lyumjev with a 6 hour action time and a 45 minute peak leave 1.9 U on board after 90 minutes. A follower without icfg can fall back to 8 hours and a 75 minute peak, and gets 3.2 U. Nocturne's own figure uses the stored insulin. From reading only: a v3 PATCH that does not send icfg, for example one that changes the notes, also clears the stored insulin of that dose, because the edit starts from the served dose, which has no icfg.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7207, the insulin AAPS sends with a dose (icfg): Nocturne stores its name, action time, peak and strength, but never sends icfg back. 5 U after 90 minutes can then show as 1.9 U on the main phone and 3.2 U on a follower. A person can also pick another insulin for that bolus in Nocturne later. What should Nocturne send back?",
+          "header": "Dose insulin",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Build from stored insulin (Recommended)",
+              "description": "Follows a later edit in Nocturne, and works for AAPS doses already stored that still hold their insulin. The name stays as AAPS sent it until a person picks another insulin. Action time is rounded to 0.1 hour, peak to a whole minute."
+            },
+            {
+              "label": "Exact copy until edited",
+              "description": "Reads back exactly as sent. After an edit of the insulin the field disappears, so the follower uses its fallback again. AAPS doses already stored never get it, because no copy was kept."
+            },
+            {
+              "label": "Exact copy always",
+              "description": "Reads back exactly as sent, even after an edit. The follower then keeps the old insulin while Nocturne counts with the new one. AAPS doses already stored never get it."
+            }
+          ]
+        },
+        {
+          "question": "#7207, which doses carry the AAPS insulin field (icfg): other records hold an insulin too, for example a bolus typed in Nocturne, a pump import, or a temp basal that copied it from the profile switch. No app sent icfg for these. If Nocturne sends one, an AAPS phone that reads the dose may count it with the insulin settings from Nocturne instead of its own. Which records should be sent with icfg?",
+          "header": "Which doses",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Only ones AAPS sent (Recommended)",
+              "description": "AAPS boluses and profile switches, old and new. Same as Nightscout, which returns icfg only where it was sent. For all other doses AAPS goes on using its own insulin settings."
+            },
+            {
+              "label": "Every dose with insulin",
+              "description": "Follower and Nocturne agree on typed and imported doses and on switches made in Nocturne too. But a wrong action time in Nocturne's insulin settings can then reach the figures a loop uses."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7235,
+      "title": "v1 PUT of a Google Health meal a loop reads answers 500 although it is stored, and a v3 PATCH announces the held carbs",
+      "why_first": "A saved edit looks failed, the app sends it again, and a loop then reads a meal that the settings page says it does not get.",
+      "today": "With 'Send Google Health meals to my loop' on, a loop reads a meal of, say, 40 g. When an app changes it to 50 g, FoodLogCarbHolds.cs deletes the 40 g entry for apps and keeps a 50 g copy that only Nocturne counts, as the settings page promises. The write code in LegacyTreatmentStore.cs then looks for the entry again, finds nothing, and a v1 PUT answers 500 although the edit is stored. A v3 PATCH answers only status 200, but TreatmentService.cs sends the 50 g to live listeners, which a loop must not get. If the app repeats the PUT, the old id is not found and the code goes on to store a new 50 g meal that loops do read. The last two points come from reading the code; nobody has run them.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7235, an app edits a Google Health meal that a loop already read: 40 g becomes 50 g. By the rule on the settings page, Nocturne keeps the 50 g for itself and removes the meal from what apps read. But a v1 PUT is answered with error 500 although the edit is stored, and a v3 PATCH sends the 50 g to live listeners. In every option live listeners get a delete, and v3 goes on answering status 200 without the meal. What should the v1 PUT answer?",
+          "header": "Edit answer",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Saved, meal is deleted (Recommended)",
+              "description": "Answer 200 with the entry marked deleted. This matches the app's next read, which no longer has the meal. The person can see the meal vanish from that app right after the edit; it stays in Nocturne with 50 g."
+            },
+            {
+              "label": "Saved, show 50 g",
+              "description": "Answer 200 with the edited meal, as Nightscout does. The app looks right at first, but keeps 50 g that Nocturne does not serve until it reads again. If that app is the loop, it can dose for them."
+            }
+          ]
+        },
+        {
+          "question": "#7235, a second write to a Google Health meal that an app already changed: Nocturne keeps the 50 g for itself and apps no longer read the meal. A v3 PUT or PATCH is then refused as deleted (410), and stays so. But a v1 PUT, or a POST, under the old id finds nothing and stores a new meal that loops do read, also when it only repeats the 50 g. If it corrects the meal to 55 g, Nocturne can count both. What should such a later write do?",
+          "header": "Later edits",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Update the kept meal (Recommended)",
+              "description": "The same edit changes nothing. A correction makes it 55 g in Nocturne, still one meal and still not read by loops. Needs a link from the old id to the kept copy. If a person deleted the kept copy, nothing is stored."
+            },
+            {
+              "label": "Ignore it",
+              "description": "Answer 200 with the entry marked deleted and store nothing. Simplest, and no double count. But Nocturne stays at 50 g, and the person's correction to 55 g is lost with no message."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6917,
+      "title": "/pebble: battery, delta, count, raw values and IOB differ from Nightscout 15.0.9",
+      "why_first": "For up to a minute after a dose, a watch can show 0 units on board and suggest insulin again.",
+      "today": "PebbleController.cs asks IobCobReader.cs for insulin on board (IOB) and carbs on board (COB), and that reader keeps one answer for 60 seconds. Example: a watch reads 0 U at 12:00:00, a person records 3 U at 12:00:05, and the watch still gets 0 U until 12:01:00. The suggested insulin (bwp) in the same answer is worked out from that old 0 U. The v4 summary behind the dashboard already calculates on each read (ReadFreshTotalAsync), and so do the alerts. For a person whose loop reports its own IOB, both Nightscout and Nocturne show the loop's number. Raw sensor values are stored but never sent on /pebble, while the calibrations are always sent.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6917, insulin on board (IOB) right after a dose: the server keeps one IOB and COB (carbs on board) answer for 60 seconds. Record 3 U just after a read, and /pebble and /api/v2/properties can go on saying 0 U for a minute. Nightscout shows 3 U within a second. (If a loop reports its own IOB, both show that.) The old v1 IOB route, the v2 summary, voice answers and clock faces use the same kept answer. The dashboard already calculates on each read. Which reads must be fresh?",
+          "header": "Fresh IOB",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "All one-person reads (Recommended)",
+              "description": "Watches, apps, voice and clock faces count a new dose on their next read. Cost: one calculation per poll, so ten followers cause ten. The overview of several people and custom reports may still be a minute old."
+            },
+            {
+              "label": "Only /pebble and v2 properties",
+              "description": "The two routes the issue measured are right, and so are voice answers, which read v2 properties. Clock faces, the v1 IOB route and the v2 summary can still show 0 U for a minute after a dose."
+            },
+            {
+              "label": "Clear it on each write",
+              "description": "Keeps the saving between doses. Cost: new code at every place that stores a dose, carbs, a temp basal or a status, and with two server processes the other one still answers with the old value."
+            },
+            {
+              "label": "Keep the minute",
+              "description": "No work and the least load. For up to a minute after each dose a watch can show too little insulin on board, and /pebble can suggest insulin again, unlike Nightscout."
+            }
+          ]
+        },
+        {
+          "question": "#6917, raw sensor values on /pebble: Nightscout adds filtered, unfiltered and noise to each reading when the site turned on rawbg and a calibration came in the last two days. Nocturne never adds them, but always sends the calibrations. Nocturne's list of turned-on features belongs to the whole server, does not hold rawbg by default, and /pebble already sends IOB (insulin on board) and COB (carbs on board) without looking at it. What must turn the raw values on?",
+          "header": "Raw glucose",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "A recent calibration (Recommended)",
+              "description": "With a calibration from the last two days, as Nightscout loads them, raw watchfaces work with no setting, also on a shared server. Others see no new fields. Cost: a recorded difference, since a site with rawbg off leaves these out."
+            },
+            {
+              "label": "The server's feature list",
+              "description": "Exactly as Nightscout. Raw values stay off until the person who runs the server adds rawbg. On a shared server no single person can choose it, and calibrations disappear from /pebble by default."
+            },
+            {
+              "label": "A new personal switch",
+              "description": "Each person decides in Settings. Cost: a new control and its text (a stored field for it exists, but nothing uses it), for the few people whose sensor data still comes with calibrations."
+            },
+            {
+              "label": "Do not send them",
+              "description": "Raw watchfaces stay without raw values. The difference is recorded as accepted and this item is closed."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6969,
+      "title": "A v2 alarm sounds while its group is silenced, and a second ack cannot stop it",
+      "why_first": "A person silences an alarm from a phone app, the server answers OK, and the alarm goes on on the other devices.",
+      "today": "NotificationV2Service.cs sends each alarm posted to /api/v2/notifications without a look at the silence that LegacyAlarmSnoozeStore.cs keeps. Example: at 12:00 a person silences level 2 of the group default for 30 minutes, and at 12:10 a script posts a level 2 alarm with no group, which becomes default. It sounds. The person silences again from an app, NotificationV1Service.cs refuses because the first silence still runs, no stop goes to the other devices, and the route still answers OK. The snooze button of the web app (alarm-state.svelte.ts) is separate: it quiets only that page, and the server does not hear of it. Alarms from Nocturne's own alert rules are not affected. Announcements stored as a note reach apps such as AAPS, but not the open web app, always as a plain announcement (AnnouncementRecordChangeSubscriber.cs).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6969, alarms that a script posts to /api/v2/notifications: at 12:00 you silence level 2 (urgent) of the group default for 30 minutes from a phone app. At 12:10 a script posts another level 2 alarm in that group. It sounds, and silencing it again stops no other device, because the first silence still runs. (Snooze in the web app quiets only that page.) Nightscout has no such route, but it holds back its own alarms while their level and group are silenced. What should happen to the 12:10 alarm?",
+          "header": "Silenced",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Hold it back (Recommended)",
+              "description": "Quiet until 12:30, by Nightscout's rule. An urgent alarm still sounds when only the warning level was silenced. Cost: a silence or an alarm without a group counts as group default, so an unrelated alarm can be held back too."
+            },
+            {
+              "label": "Sound, second silence works",
+              "description": "Every new alarm sounds at once. Silencing again stops it on all devices and starts a new 30 minutes. Cost: somebody who asked for quiet is disturbed, and a script that posts each minute sounds each minute."
+            },
+            {
+              "label": "Hold back only repeats",
+              "description": "An alarm with the same title stays quiet, one with another title sounds, and a second silence then stops it. Cost: a rule of our own, and a title that holds the glucose value is new each time."
+            }
+          ]
+        },
+        {
+          "question": "#6969, an alarm posted to /api/v2/notifications while its group is silenced. If you choose to hold it back: Nightscout checks its own alarms again with each data load, so one that is still true sounds when the silence ends. A posted alarm arrives only once. Nocturne's web app keeps an alarm that its own snooze held, and sounds it when the snooze ends. Held at 12:10 with silence until 12:30, what should the server do with it?",
+          "header": "Silence ends",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Sound it at the end (Recommended)",
+              "description": "At 12:30 the newest held alarm sounds, unless a clear came first. The script is told that it waits. Cost: a timer to build, the text is 20 minutes old and may no longer be true, and a server restart loses it."
+            },
+            {
+              "label": "Drop it, tell the sender",
+              "description": "The answer to the script says that the alarm was silenced, and until when, so it can post again. The least work. Cost: if the script ignores the answer, the person never hears this alarm, even when it is urgent."
+            },
+            {
+              "label": "Show it without sound",
+              "description": "The open web app shows a short message at 12:10 with no alarm sound. Cost: work in the web app, and a person with no page open, or with only a phone app, still sees nothing."
+            }
+          ]
+        },
+        {
+          "question": "#6969, announcements while glucose is out of range: a caregiver writes the announcement \"Eat 10 g now\" while glucose is 52. Nightscout takes the glucose typed in, or else the sensor glucose at that time, and with its default limits sends the message as an urgent alarm titled \"Urgent Announcement\". Nocturne sends apps such as AAPS a plain announcement, and a low alert rule, if one is on, sounds by itself. How should Nocturne send it?",
+          "header": "Announcement",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Always a plain announcement (Recommended)",
+              "description": "As today. A low makes one alarm, from its own rule. Cost: a recorded difference, and AAPS shows the message only if its setting for announcements is on. The open web app shows no message, also as today."
+            },
+            {
+              "label": "As an alarm, like Nightscout",
+              "description": "Alarm apps such as AAPS treat the message as a warning or urgent alarm whenever glucose is out of range. Cost: a second alarm beside the low or high alert, also for a message such as \"Pod changed\"."
+            },
+            {
+              "label": "Alarm for a typed value",
+              "description": "Only an announcement with its own glucose value out of range goes out as an alarm. Sensor glucose does not count. Cost: a rule that is neither Nightscout's nor the simple one."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "n": 6899,
       "title": "v2 authorization: LoopFollow cannot create its read-only token, and subjects and roles differ from Nightscout",
       "why_first": "LoopFollow setup with the API secret ends without an error but with a token that does not work. The answer also decides whether #7209 is possible.",
@@ -312,7 +515,227 @@
           ]
         }
       ]
+    },
+    {
+      "n": 7210,
+      "title": "Small differences in a day of app uploads: oref0 profile, profile created_at, temp basal amount, Loop reading fields, zero carbs",
+      "why_first": "Three small choices let one pull request close the whole list; none changes a dose.",
+      "today": "An oref0 rig compares its profile with the one Nocturne serves each night. Nocturne serves numbers (0.85) where the rig sent text (\"0.85\"), so they never match and it uploads the same profile again: 4 profiles after 3 runs. EntryUploadedFields.cs keeps only a short list of extra fields on a glucose reading, so Loop's isBackfill, receivedTime, condition and isCalibration false are dropped. A v1 carb entry of 0 g is stored and served as carbs 0; Nightscout removes the zero before it stores the entry. Two other items need no choice, because Nightscout parity decides them: serve a profile's created_at as sent, and serve a temp basal's amount as sent while its dose is unchanged.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7210, oref0 rigs with autotune upload the same profile every night: the rig compares its text values (\"0.85\") with the numbers Nocturne serves (0.85), never finds a match, and posts again. That is about 365 equal profiles a year. Text cannot come back, because LoopFollow reads only numbers. What should happen to an uploaded v1 profile that has no id and equals a stored one except for its dates?",
+          "header": "Same profile",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Skip if newest is equal (Recommended)",
+              "description": "Compared with the newest profile on the site. The app gets the stored one back, no copy is added; Nightscout itself stores each upload. If somebody changed the profile in between, the upload is stored and becomes the newest, as today."
+            },
+            {
+              "label": "Skip per uploader",
+              "description": "Compared with the last profile of the same uploader. Fewer copies when two apps upload. But after a person changes the profile in Nocturne, a rig that still runs the old one cannot put it back in force."
+            },
+            {
+              "label": "Store every upload",
+              "description": "No change in how profiles are stored, only a note in the list of accepted differences. The profile history of a rig user goes on growing by one equal entry a night."
+            }
+          ]
+        },
+        {
+          "question": "#7210, extra fields of a Loop glucose reading: Loop sends isBackfill, receivedTime, condition and isCalibration false with each reading. Nightscout returns them; Nocturne drops them. No app that reads them was found. Keeping them is roughly 100 bytes a reading, or about 10 MB a year for one person with a reading every 5 minutes. Should Nocturne keep them?",
+          "header": "Loop fields",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "No, note the difference (Recommended)",
+              "description": "Nothing changes for any app we know. The accepted difference is written down, so the next comparison does not report it again. If an app needs a field later, readings stored until then will not have it."
+            },
+            {
+              "label": "Only when they say something",
+              "description": "Keep isBackfill when true and condition when set. Costs almost nothing and keeps the useful part. receivedTime and the usual false values stay out, so it is still a difference from Nightscout."
+            },
+            {
+              "label": "Keep all four",
+              "description": "Readings come back exactly as sent, as in Nightscout. Costs the extra storage on each new reading. Readings already stored stay without them."
+            }
+          ]
+        },
+        {
+          "question": "#7210, a carb entry of 0 g sent through v1: Nocturne stores and returns carbs 0. Nightscout removes the zero, returns carbs as empty, and leaves the entry out when an app asks for entries that have carbs. The only effect found: xDrip4iOS lists an entry of 0 g from Nocturne. What should Nocturne return on v1?",
+          "header": "Zero carbs",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Keep 0, note it (Recommended)",
+              "description": "Nothing changes. A 0 g entry shows as what was sent, and stays different from an entry with no carb value. The difference goes on the accepted list. xDrip4iOS goes on listing the 0 g entry."
+            },
+            {
+              "label": "Empty, as Nightscout does",
+              "description": "v1 reads return no carbs for a 0 g entry, and a search for entries with carbs leaves it out. xDrip4iOS no longer lists it. v1 then differs from v3, where Nightscout itself keeps the 0."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7202,
+      "title": "v2 properties on an mmol/L site: the delta and the AR2 line are in mg/dL",
+      "why_first": "A client can show +3 beside a reading of 8.3 mmol/L, which looks like a very fast rise.",
+      "today": "GET /api/v2/properties (PropertiesService.cs) always calculates in mg/dL, also on a site set to mmol/L. For readings of 147 then 150 mg/dL it answers a change of \"+3\", with no unit; Nightscout answers \"+0.1\". The forecast line (AR2, the 15 minute forecast) says 155 mg/dl instead of 8.6 mmol/L. Comments in the code say that the reading, the forecast points and the bolus wizard preview are in mg/dL on purpose, but do not mention the change. The raw glucose line is in mg/dL too, which the issue does not list. /pebble and Alexa already use the site's unit.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7202, glucose in /api/v2/properties on an mmol/L site: everything is in mg/dL. After 147 then 150 mg/dL the change reads \"+3\" with no unit, where Nightscout says \"+0.1\". The reading beside it (the scaled field) says 150, Nightscout 8.3. Code comments call mg/dL intended for the reading, the forecast points and the bolus wizard preview, but do not name the change. Fields that are mg/dL in Nightscout too (mgdl, mean, last) stay so. Which fields should use the site's unit?",
+          "header": "mmol fields",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "All, as in Nightscout (Recommended)",
+              "description": "Reading, change, forecast, raw glucose line and bolus wizard preview use mmol/L, so no app gets mixed units. An app that takes Nocturne's scaled fields as mg/dL gets 8.3 where it got 150, and can show or alarm a very low reading until it is changed."
+            },
+            {
+              "label": "Change and forecast line only",
+              "description": "The issue's proposal: delta.display, delta.scaled and the AR2 line. Fixes the \"+3\". But an app that pairs the two scaled fields shows 150 with +0.1, so a real rise of 27 mg/dL reads as 150 and +1.5."
+            },
+            {
+              "label": "Only text for people",
+              "description": "delta.display, and the reading, forecast and raw glucose lines, use mmol/L. All number fields stay mg/dL together. An app that shows delta.scaled still shows 3."
+            },
+            {
+              "label": "Keep mg/dL, document it",
+              "description": "No app sees a change. The comment and the list of accepted differences name the change of glucose too. An app that shows delta.display as it is still shows +3 beside 8.3."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7203,
+      "title": "Voice assistants: metrics and intents that Nightscout 15.0.9 answers and Nocturne does not",
+      "why_first": "A person who loops asks for the forecast and hears another one than their loop uses.",
+      "today": "AlexaService.cs answers the word \"forecast\" always with AR2, Nightscout's simple forecast from recent glucose alone. Example: glucose is 150 and Loop expects 110 to 145 over the next 30 minutes because of a dose. \"Forecast\" can say 150 to 175, and only \"loop forecast\" says 110 to 145. \"Loop forecast\" and \"openaps forecast\" work since #7238. \"Raw bg\" and the xDrip-js sensor questions only wait for #1919, with nothing to decide. POST /api/v1/googlehome answers 404.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7203, asking Alexa for \"forecast\": Nocturne always answers with AR2, a simple forecast from recent glucose that knows nothing of insulin or carbs. Loop may expect 110 to 145 while AR2 says 150 to 175. Nightscout lets the last enabled plugin answer (Loop, then OpenAPS, then AR2), and says it does not know when that one has no data. Nocturne enables Loop and OpenAPS by default, so a plain copy would fail for people without Loop. Which forecast should it speak?",
+          "header": "Forecast",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Loop's own, else AR2 (Recommended)",
+              "description": "Speaks the newest forecast from Loop, or the eventual glucose from OpenAPS, AAPS or Trio. With none, it speaks AR2 as today. Each answer already names its source, so a person hears which one it is."
+            },
+            {
+              "label": "Loop's own, else unavailable",
+              "description": "A person who loops never hears a forecast without insulin and carbs. Cost: when the loop stops reporting, or for a person who does not loop, \"forecast\" gives no numbers. \"AR2 forecast\" still works."
+            },
+            {
+              "label": "Always AR2",
+              "description": "No work. A person who loops must say \"loop forecast\" or \"openaps forecast\" to hear their loop's own numbers."
+            }
+          ]
+        },
+        {
+          "question": "#7203, how old a loop forecast may be. If you choose that \"forecast\" speaks the loop's own: Loop's forecast covers 30 minutes and is refused after that. The eventual glucose of OpenAPS, AAPS or Trio is spoken for up to 6 hours, here and in Nightscout, and its age is not said. A phone that died at 08:00 with \"eventual 160\" is still quoted at 13:00. When is it too old to answer the plain word \"forecast\"?",
+          "header": "Forecast age",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "After 30 minutes (Recommended)",
+              "description": "The same limit as Loop's forecast and as for a loop forecast on Nocturne's own charts. After that the plain word gets the fallback answer. \"Openaps forecast\" keeps Nightscout's 6 hours."
+            },
+            {
+              "label": "30 minutes, also when named",
+              "description": "\"Openaps forecast\" stops after 30 minutes too and says that no forecast is available. Nobody hears an old number. Cost: a recorded difference from Nightscout."
+            },
+            {
+              "label": "After 6 hours, as Nightscout",
+              "description": "No new rule. Cost: a person can hear an eventual glucose from hours ago as if it were current, and nothing in the sentence says so."
+            }
+          ]
+        },
+        {
+          "question": "#7203, Google Home: Nightscout has a route for it (/api/v1/googlehome) and Nocturne answers \"not found\" (404). Nightscout's own README marks it as broken, because Google ended the feature it was made for (Conversational Actions). A skill for Google Home can therefore no longer reach a person. What should Nocturne do with it?",
+          "header": "Google Home",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Do not build it (Recommended)",
+              "description": "The route stays \"not found\", the difference is recorded as accepted, and the item is closed. Nobody loses something that works in Nightscout today."
+            },
+            {
+              "label": "Build it as Nightscout",
+              "description": "A private Dialogflow test setup that calls the route itself would get an answer. Cost: a second voice format to write, test and keep, with no working Google Home behind it."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 1821,
+      "title": "v1 count: default window, unknown storages, food/activity find[...] and the filtered entries count cap",
+      "why_first": "The same count gives another number than Nightscout, and a long history is cut off without a word.",
+      "today": "CountController.cs counts glucose entries over all time, filter or not. Treatments and device statuses are counted over all time without a filter, and over the last four days with a filter on another field. Example: with one reading each 5 minutes for a year, the entries count says about 105,000 and Nightscout 15.0.9 says about 1,152. A count with a filter also stops at a limit: EntryReadService.cs and TreatmentReadService.cs look at the newest 100,000 records and device statuses at 10,000, and the answer does not say so. The other points of the issue are done.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#1821, counts in the v1 API (/api/v1/count/entries/where and the same for treatments and device statuses): Nightscout 15.0.9 counts only the last four days unless the request names a date or an id. Nocturne counts a year of readings as about 105,000 where Nightscout says about 1,152. In Nocturne only treatments and device statuses use the four days, and only when another filter is given. Which records should a count with no date cover?",
+          "header": "Count window",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Always four days (Recommended)",
+              "description": "The same number as Nightscout for all three. A date in the request still gives the full total, and imports always send one. Cost: a script that wants a total must name a date, and an unfiltered treatments list still goes further back."
+            },
+            {
+              "label": "Same as Nocturne's list",
+              "description": "Entries: always four days. Treatments and device statuses: four days only with a filter, as their lists do here. List and count agree. Cost: two of the three differ from Nightscout, which is recorded."
+            },
+            {
+              "label": "Everything without a filter",
+              "description": "A plain count stays a full total. Only an entries count with a filter gets the four days. Cost: a recorded difference from Nightscout, and the entries count and list disagree."
+            }
+          ]
+        },
+        {
+          "question": "#1821, v1 counts with a filter over a long time, such as readings of 180 or more since two years ago: Nocturne looks at the newest 100,000 readings (about 347 days at one each 5 minutes), counts the matches in those and stops. Treatments have the same limit, device statuses 10,000. The caller gets a number that is too low and is not told. Nightscout counts them all. What should happen past the limit?",
+          "header": "Long counts",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Count to the end (Recommended)",
+              "description": "Reads on in pages until the range ends, so the number is right and memory stays small. Cost: a request over many years of data can take long and loads the database."
+            },
+            {
+              "label": "Refuse with a clear error",
+              "description": "Past the limit the answer is \"refused, 400\" with the advice to name a shorter time. Never a wrong number, and a cap on the load. Cost: a request that works in Nightscout fails here."
+            },
+            {
+              "label": "Keep it, add a header",
+              "description": "The number stays too low, and a response header says that it is not complete. The least work. Cost: a client that does not know the header still believes the number."
+            }
+          ]
+        }
+      ]
     }
   ],
-  "left_out": []
+  "left_out": [
+    {
+      "n": 1919,
+      "why": "Ready to build, no decision. Raw glucose must follow Nightscout's formula, which v1/v2 match by default. Its second half waited for #6904, which is now closed: the extra xdripjs fields are kept (DeviceStatus.cs)."
+    },
+    {
+      "n": 5116,
+      "why": "No owner decision. Nightscout 15.0.9 puts uploaderBattery in place of the uploader object, and #6924 made /pebble serve a battery from both shapes, so the expected values of the issue are out of date. What is left is a plain match with Nightscout and is also listed in #6917. The text needs a rewrite first."
+    },
+    {
+      "n": 7108,
+      "why": "No decision: the issue names the wanted result, and PUT already answers that way. It waits for the open pull request #7117, which rewrites the same code and leaves this fault in."
+    },
+    {
+      "n": 7204,
+      "why": "Every open item is a plain match with Nightscout 15.0.9, plus one bug fix that uses a rule that exists already (a change dated ahead must not start a tracker). Nothing needs an answer from the owner."
+    }
+  ]
 }
