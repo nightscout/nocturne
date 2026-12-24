@@ -51,6 +51,10 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         public readonly HashSet<DndScope> Dnd = [];
         public SensorStateSnapshot? Sensor;
         public bool DeliveryFails;
+        public readonly Mock<IExcursionResolutionHandler> Resolution = new();
+
+        /// <summary>Runs while an alert is sent again.</summary>
+        public Func<Task> WhileSending = () => Task.CompletedTask;
 
         private SuppliedContextFactory Contexts => new(Context);
 
@@ -96,7 +100,7 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
                     if (DeliveryFails)
                         throw new InvalidOperationException("The process died");
                     Sent.Add(payload);
-                    return Task.CompletedTask;
+                    return WhileSending();
                 });
             var tenant = SettableTenantAccessor.Resolved(Id);
             var opened = new Mock<IExcursionOpenedHandler>();
@@ -110,7 +114,6 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
                     await Alerts.EnsureInstanceAsync(excursion, owedAt, whileOpen: false, metBy: [], ct);
                     await Alerts.SettleTransitionAsync(excursion, ExcursionTransitionType.ExcursionOpened, owedAt, ct);
                 });
-            var resolution = Mock.Of<IExcursionResolutionHandler>();
             var rules = new Mock<IAlertRuleRepository>();
             rules
                 .Setup(r => r.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
@@ -122,14 +125,14 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
                 new RustBackedAlertEngine(
                     Trackers, gate, new AlertEngineErrors(new TestMeterFactory(), Time), new ConditionVersionLog(),
                     new NotTrueRecordingFloor(Time), canonical.Object, Time, NullLogger<RustBackedAlertEngine>.Instance),
-                new StoredSupersession(Alerts), gate, new AlertRuleDecisions(Time), tenant, enricher.Object, opened.Object, resolution,
+                new StoredSupersession(Alerts), gate, new AlertRuleDecisions(Time), tenant, enricher.Object, opened.Object, Resolution.Object,
                 Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IClockAnomalyNotice>(), Mock.Of<IAlertSupersessionCheck>(),
                 new AcknowledgementEndedHandler(
                     Alerts,
                     new AlertRenotifier(
                         tenant, Alerts, rules.Object, delivery.Object, enricher.Object, canonical.Object, Time,
                         NullLogger<AlertRenotifier>.Instance),
-                    resolution, NullLogger<AcknowledgementEndedHandler>.Instance),
+                    Resolution.Object, NullLogger<AcknowledgementEndedHandler>.Instance),
                 log);
 
             var newest = Readings.MaxBy(r => r.Timestamp)!;
@@ -390,6 +393,24 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         excursion.AcknowledgedAt.Should().BeNull();
         excursion.OpenedOwedAt.Should().Be(patient.Now);
         excursion.Instances.Single().RenotifiedAt.Should().Be(patient.Now);
+    }
+
+    /// <summary>The close ran before the send, so without another the alert just sent would stay on the devices.</summary>
+    [NativeTheory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public async Task A_low_that_closes_while_it_is_sent_again_is_closed_again_after_the_send(bool closes, int closedAgain)
+    {
+        var patient = await AcknowledgedLowAsync();
+        var excursion = (await patient.ExcursionAsync()).Id;
+        if (closes)
+            patient.WhileSending = () => patient.EditAsync(e => e.EndedAt = patient.Now);
+
+        await patient.ReadAsync(305);
+
+        patient.Sent.Should().ContainSingle();
+        patient.Resolution.Verify(
+            h => h.CloseAgainIfEndedAsync(excursion, patient.Id, It.IsAny<CancellationToken>()), Times.Exactly(closedAgain));
     }
 
     [NativeFact]

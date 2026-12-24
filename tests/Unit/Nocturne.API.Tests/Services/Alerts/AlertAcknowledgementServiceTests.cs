@@ -583,6 +583,23 @@ public class AlertAcknowledgementServiceTests
     }
 
     [Fact]
+    public async Task AcknowledgeAll_InsertRefusedOnEveryTry_FailsAfterThree()
+    {
+        await SeedActiveExcursionAsync();
+        var refusal = new RefusedInsertInterceptor();
+        var refusing = new DbContextOptionsBuilder<NocturneDbContext>()
+            .UseInMemoryDatabase(_databaseName, _databaseRoot).AddInterceptors(refusal).Options;
+        var service = new AlertAcknowledgementService(
+            TestDbContextFactory.ForOptions(refusing, _tenantId), _broadcast.Object, _members.Object, _alarmRelay.Object,
+            Lifecycles.Engine(), NullLogger<AlertAcknowledgementService>.Instance, TimeProvider.System);
+
+        await service.Awaiting(s => s.AcknowledgeAllAsync(_tenantId, "user:sam", CancellationToken.None))
+            .Should().ThrowAsync<DbUpdateException>();
+
+        refusal.Tries.Should().Be(3);
+    }
+
+    [Fact]
     public async Task AcknowledgeExcursion_CredentialWithAlertsReadWrite_AcknowledgesForEveryone()
     {
         var (excursionId, instanceId) = await SeedActiveExcursionAsync();
@@ -989,11 +1006,23 @@ public class AlertAcknowledgementServiceTests
             });
             await winner.SaveChangesAsync(ct);
 
-            throw new DbUpdateException(
-                "duplicate key value violates unique constraint",
-                new PostgresException(
-                    "duplicate key value violates unique constraint", "ERROR", "ERROR",
-                    PostgresErrorCodes.UniqueViolation));
+            throw UniqueViolation();
         }
     }
+
+    /// <summary>Refuses every save as a unique index would, up to a tenth, so retries without a limit still end.</summary>
+    private sealed class RefusedInsertInterceptor : SaveChangesInterceptor
+    {
+        public int Tries { get; private set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken ct = default) =>
+            ++Tries < 10 ? throw UniqueViolation() : ValueTask.FromResult(result);
+    }
+
+    private static DbUpdateException UniqueViolation() => new(
+        "duplicate key value violates unique constraint",
+        new PostgresException(
+            "duplicate key value violates unique constraint", "ERROR", "ERROR",
+            PostgresErrorCodes.UniqueViolation));
 }

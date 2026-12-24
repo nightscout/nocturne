@@ -22,7 +22,8 @@ namespace Nocturne.API.Tests.Services.Alerts;
 /// <see cref="AlertFactEvaluationScheduler"/>: after the write, per tenant, debounced with a maximum
 /// wait, glucose with no delay, and no change lost to an evaluation already running. Time is a
 /// <see cref="FakeTimeProvider"/>; the only real wait is the guard on an evaluation that never comes.
-/// A count is read only once no fact is pending, when no further evaluation can start.
+/// That nothing started is proved by a later evaluation that did (<see cref="NothingHasStartedAsync"/>), and
+/// a count is read once every evaluation has ended (<see cref="EvaluationsAsync"/>).
 /// </summary>
 [Trait("Category", "Unit")]
 public sealed class AlertFactEvaluationSchedulerTests : IDisposable
@@ -88,11 +89,6 @@ public sealed class AlertFactEvaluationSchedulerTests : IDisposable
         }
 
         public async Task<Evaluation> NextAsync() => await _started.Reader.ReadAsync().AsTask().WaitAsync(Eventually.DefaultPatience);
-
-        public int Count
-        {
-            get { lock (Started) return Started.Count; }
-        }
     }
 
     private sealed class ScopedEvaluator(RecordingEvaluator recording, ITenantAccessor tenant) : ICanonicalAlertEvaluator
@@ -114,6 +110,27 @@ public sealed class AlertFactEvaluationSchedulerTests : IDisposable
         accessor.SetTenant(tenant);
         return new AlertFactsChangedSubscriber(accessor, SystemAuditContext.ForService(writer), _scheduler)
             .OnChangedAsync(batch, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// No evaluation but those the test has taken has started: a reading of <see cref="TenantB"/>, which
+    /// waits for nothing, written now is the next to start.
+    /// </summary>
+    private async Task NothingHasStartedAsync()
+    {
+        await WriteAsync(TenantB, Change(typeof(SensorGlucose)));
+        (await _evaluator.NextAsync()).TenantId.Should().Be(TenantB.TenantId, "the reading written last is the only evaluation due");
+    }
+
+    /// <summary>
+    /// Every evaluation of <paramref name="tenant"/> there will be, in the order they started: the drain
+    /// starts whatever is still pending and waits for all of them.
+    /// </summary>
+    private async Task<IReadOnlyList<Evaluation>> EvaluationsAsync(TenantContext tenant)
+    {
+        await _scheduler.StoppedAsync(CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
+        lock (_evaluator.Started)
+            return _evaluator.Started.Where(e => e.TenantId == tenant.TenantId).ToList();
     }
 
     [Fact]
@@ -251,66 +268,93 @@ public sealed class AlertFactEvaluationSchedulerTests : IDisposable
             await WriteAsync(TenantA, Change(typeof(Bolus), created: [new Bolus()]));
 
         _time.Advance(AlertFactEvaluationScheduler.Debounce);
-        var evaluation = await _evaluator.NextAsync();
-        _time.Advance(TimeSpan.FromMinutes(1));
 
-        _evaluator.Count.Should().Be(1);
-        evaluation.Facts.Should().BeEquivalentTo(ContextFactWrites.MovedBy[typeof(Bolus)]);
+        (await EvaluationsAsync(TenantA)).Should().ContainSingle()
+            .Which.Facts.Should().BeEquivalentTo(ContextFactWrites.MovedBy[typeof(Bolus)]);
     }
 
     [Fact]
-    public async Task TheDebounceIsATrailingEdge()
+    public async Task AnEvaluationStartsOneSecondAfterTheLastChange()
     {
         var first = _time.GetUtcNow();
         await WriteAsync(TenantA, Change(typeof(ApsSnapshot)));
+        await NothingHasStartedAsync();
         _time.Advance(TimeSpan.FromMilliseconds(600));
         await WriteAsync(TenantA, Change(typeof(UploaderSnapshot)));
 
-        _time.Advance(TimeSpan.FromMilliseconds(400));
-        _evaluator.Count.Should().Be(0, "a change 600 ms in pushed the evaluation to a second after it");
+        _time.Advance(TimeSpan.FromMilliseconds(999));
+        await NothingHasStartedAsync();
 
-        _time.Advance(TimeSpan.FromMilliseconds(600));
+        _time.Advance(TimeSpan.FromMilliseconds(1));
         var evaluation = await _evaluator.NextAsync();
-        evaluation.At.Should().Be(first + TimeSpan.FromMilliseconds(600) + AlertFactEvaluationScheduler.Debounce);
+        evaluation.At.Should().Be(first + TimeSpan.FromMilliseconds(1600));
         evaluation.Facts.Should().Contain([ContextFactWrites.Aps, ContextFactWrites.Uploader]);
+        (await EvaluationsAsync(TenantA)).Should().ContainSingle();
     }
 
     [Fact]
     public async Task AStreamOfChangesCannotPostponeEvaluationPastTheMaximumWait()
     {
         var first = _time.GetUtcNow();
-        var step = AlertFactEvaluationScheduler.Debounce / 2;
-        while (_time.GetUtcNow() - first < AlertFactEvaluationScheduler.MaxWait - step)
+        for (var write = 0; write < 10; write++)
         {
+            await NothingHasStartedAsync();
             await WriteAsync(TenantA, Change(typeof(PumpSnapshot)));
-            _time.Advance(step);
-            _evaluator.Count.Should().Be(0);
+            _time.Advance(TimeSpan.FromMilliseconds(500));
         }
 
-        await WriteAsync(TenantA, Change(typeof(PumpSnapshot)));
-        _time.Advance(step);
-
-        (await _evaluator.NextAsync()).At.Should().Be(first + AlertFactEvaluationScheduler.MaxWait);
+        (await _evaluator.NextAsync()).At.Should().Be(first + TimeSpan.FromSeconds(5));
     }
 
-    [Fact]
-    public async Task AChangeDuringARunningEvaluationRunsOnceMore()
+    /// <summary>A reading evaluated meanwhile, which waits for nothing, does not let the next change past the running one.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ChangesDuringARunningEvaluationAreOneEvaluationAfterIt(bool readingMeanwhile)
     {
         _evaluator.Hold = new TaskCompletionSource();
         await WriteAsync(TenantA, Change(typeof(PumpSnapshot)));
         _time.Advance(AlertFactEvaluationScheduler.Debounce);
         (await _evaluator.NextAsync()).Facts.Should().Contain(ContextFactWrites.Pump);
 
-        await WriteAsync(TenantA, Change(typeof(ApsSnapshot)));
-        _time.Advance(AlertFactEvaluationScheduler.MaxWait);
-        _evaluator.Count.Should().Be(1, "a debounced evaluation waits for the running one");
-
         var hold = _evaluator.Hold;
         _evaluator.Hold = null;
-        hold!.SetResult();
+        if (readingMeanwhile)
+        {
+            await WriteAsync(TenantA, Change(typeof(SensorGlucose)));
+            (await _evaluator.NextAsync()).Facts.Should().Contain(ContextFactWrites.Glucose);
+            await Eventually.UntilAsync("the reading's evaluation to end", () => Volatile.Read(ref _evaluator.Finished) == 1);
+        }
 
-        (await _evaluator.NextAsync()).Facts.Should().Contain(ContextFactWrites.Aps).And.NotContain(ContextFactWrites.Pump);
-        _evaluator.Count.Should().Be(2);
+        await NothingHasStartedAsync();
+        await WriteAsync(TenantA, Change(typeof(ApsSnapshot)));
+        _time.Advance(AlertFactEvaluationScheduler.MaxWait);
+        await NothingHasStartedAsync();
+        await WriteAsync(TenantA, Change(typeof(UploaderSnapshot)));
+        _time.Advance(AlertFactEvaluationScheduler.MaxWait);
+        hold.SetResult();
+
+        var evaluations = await EvaluationsAsync(TenantA);
+        evaluations.Should().HaveCount(readingMeanwhile ? 3 : 2);
+        evaluations[^1].Facts.Should().Contain([ContextFactWrites.Aps, ContextFactWrites.Uploader])
+            .And.NotContain(ContextFactWrites.Pump);
+    }
+
+    [Fact]
+    public async Task AChangeDuringARunningGlucoseEvaluationIsEvaluatedOneSecondLater()
+    {
+        var hold = _evaluator.Hold = new TaskCompletionSource();
+        await WriteAsync(TenantA, Change(typeof(SensorGlucose)));
+        await _evaluator.NextAsync();
+        var landed = _time.GetUtcNow();
+
+        await WriteAsync(TenantA, Change(typeof(Bolus)));
+        _time.Advance(TimeSpan.FromSeconds(1));
+
+        var evaluation = await _evaluator.NextAsync();
+        evaluation.Facts.Should().BeEquivalentTo(ContextFactWrites.MovedBy[typeof(Bolus)]);
+        evaluation.At.Should().Be(landed + TimeSpan.FromSeconds(1), "it waits for no delivery of a reading's evaluation");
+        hold.SetResult();
     }
 
     [Fact]
@@ -334,9 +378,20 @@ public sealed class AlertFactEvaluationSchedulerTests : IDisposable
     {
         await WriteAsync(TenantA, Change(typeof(Note), created: [new Note()]));
 
-        _time.Advance(AlertFactEvaluationScheduler.MaxWait);
+        (await EvaluationsAsync(TenantA)).Should().BeEmpty();
+    }
 
-        _evaluator.Count.Should().Be(0);
+    [Fact]
+    public async Task AWriteThatMovesNoFactDoesNotPostponeAPendingEvaluation()
+    {
+        var changed = _time.GetUtcNow();
+        await WriteAsync(TenantA, Change(typeof(PumpSnapshot)));
+        _time.Advance(TimeSpan.FromMilliseconds(900));
+        await WriteAsync(TenantA, Change(typeof(Note), created: [new Note()]));
+
+        _time.Advance(TimeSpan.FromMilliseconds(100));
+
+        (await _evaluator.NextAsync()).At.Should().Be(changed + TimeSpan.FromSeconds(1));
     }
 
     public static TheoryData<string> EngineScopes => new()
@@ -351,9 +406,7 @@ public sealed class AlertFactEvaluationSchedulerTests : IDisposable
     {
         await WriteAsync(TenantA, RecordsChanged.Written([typeof(AlertExcursion)]), engine);
 
-        await _scheduler.StoppedAsync(CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
-
-        _evaluator.Count.Should().Be(0, "an evaluation's own writes never start another, even once every pending one is started");
+        (await EvaluationsAsync(TenantA)).Should().BeEmpty("an evaluation's own writes never start another");
     }
 
     [Fact]
@@ -375,7 +428,7 @@ public sealed class AlertFactEvaluationSchedulerTests : IDisposable
         _time.Advance(AlertFactEvaluationScheduler.MaxWait);
         await WriteAsync(TenantA, Change(typeof(SensorGlucose)));
 
-        _evaluator.Count.Should().Be(0);
+        (await EvaluationsAsync(TenantA)).Should().BeEmpty();
     }
 
     [Fact]
@@ -385,7 +438,7 @@ public sealed class AlertFactEvaluationSchedulerTests : IDisposable
         var saved = _time.GetUtcNow();
 
         _scheduler.Moved(TenantA, MovedFacts.Saved([rule]));
-        _evaluator.Count.Should().Be(0);
+        await NothingHasStartedAsync();
         _time.Advance(AlertFactEvaluationScheduler.Debounce);
 
         var evaluation = await _evaluator.NextAsync();
@@ -405,10 +458,8 @@ public sealed class AlertFactEvaluationSchedulerTests : IDisposable
         await WriteAsync(TenantA, Change(typeof(PumpSnapshot)));
         _scheduler.Moved(TenantA, MovedFacts.Saved([second]));
         _time.Advance(AlertFactEvaluationScheduler.Debounce);
-        var evaluation = await _evaluator.NextAsync();
-        _time.Advance(TimeSpan.FromMinutes(1));
 
-        _evaluator.Count.Should().Be(1);
+        var evaluation = (await EvaluationsAsync(TenantA)).Should().ContainSingle().Subject;
         evaluation.Rules.Should().BeEquivalentTo([first, second]);
         evaluation.Facts.Should().Contain(ContextFactWrites.Pump);
     }
@@ -448,9 +499,7 @@ public sealed class AlertFactEvaluationSchedulerTests : IDisposable
     {
         _scheduler.Moved(TenantA, MovedFacts.Saved([]));
 
-        _time.Advance(AlertFactEvaluationScheduler.MaxWait);
-
-        _evaluator.Count.Should().Be(0);
+        (await EvaluationsAsync(TenantA)).Should().BeEmpty();
     }
 
     public static TheoryData<string> GlucoseChanges => new() { "created", "updated", "deleted", "restored", "type only" };
@@ -488,9 +537,8 @@ public sealed class AlertFactEvaluationSchedulerTests : IDisposable
         await WriteAsync(TenantA, Change(recordType));
 
         _time.Advance(AlertFactEvaluationScheduler.Debounce);
-        var evaluation = await _evaluator.NextAsync();
 
-        evaluation.Facts.Should().BeEquivalentTo(ContextFactWrites.MovedBy[recordType]);
-        _evaluator.Count.Should().Be(1);
+        (await EvaluationsAsync(TenantA)).Should().ContainSingle()
+            .Which.Facts.Should().BeEquivalentTo(ContextFactWrites.MovedBy[recordType]);
     }
 }

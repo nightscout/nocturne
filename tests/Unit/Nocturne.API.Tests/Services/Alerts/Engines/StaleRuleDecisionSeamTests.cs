@@ -78,6 +78,20 @@ public class StaleRuleDecisionSeamTests
     }
 
     [NativeFact]
+    public async Task An_evaluation_of_a_rule_deleted_since_the_pass_read_it_changes_nothing()
+    {
+        var time = new ManualTimeProvider();
+        time.SetUtcNow(T0);
+        var engine = EngineTestHarness.BuildRustEngine(time, new InMemoryTrackerRepository([]));
+
+        var evaluation = await engine.EvaluateRuleAsync(
+            Snapshot(Rule()), Glucose(60), AlertEngineOptions.Default, CancellationToken.None);
+
+        evaluation.Transition.Should().Be(new ExcursionTransition(ExcursionTransitionType.None));
+        evaluation.AutoResolved.Should().BeFalse();
+    }
+
+    [NativeFact]
     public async Task A_pre_edit_evaluation_sets_no_hold()
     {
         var rule = Rule();
