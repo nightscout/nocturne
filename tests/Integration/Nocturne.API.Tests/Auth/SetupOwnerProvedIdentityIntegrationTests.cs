@@ -466,16 +466,16 @@ public class SetupOwnerProvedIdentityIntegrationTests : ApiIntegrationTestBase
 
     private OidcAuthService.OidcStateData State(
         string intent, Guid? subjectId, string? tenantSlug = null, string? returnUrl = null) => new()
-    {
-        Intent = intent,
-        ProviderId = _providerId,
-        ReturnUrl = returnUrl ?? (intent == "setup" ? "/setup" : "/"),
-        Nonce = "nonce",
-        SubjectId = subjectId,
-        TenantSlug = tenantSlug,
-        CreatedAt = DateTimeOffset.UtcNow,
-        ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5),
-    };
+        {
+            Intent = intent,
+            ProviderId = _providerId,
+            ReturnUrl = returnUrl ?? (intent == "setup" ? "/setup" : "/"),
+            Nonce = "nonce",
+            SubjectId = subjectId,
+            TenantSlug = tenantSlug,
+            CreatedAt = DateTimeOffset.UtcNow,
+            ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5),
+        };
 
     private async Task GiveAsync(Guid subjectId, string held)
     {

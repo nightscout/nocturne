@@ -9,7 +9,6 @@ using Microsoft.Extensions.Options;
 using Nocturne.API.Helpers;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.API.Multitenancy;
-using Nocturne.API.Models.OAuth;
 using Nocturne.API.Services.Relay;
 using Nocturne.Core.Models;
 using Nocturne.Core.Constants;

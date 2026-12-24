@@ -93,11 +93,20 @@ public sealed class OidcAuthServiceRelayAccountMatchTests : IDisposable
         db.TenantMembers.Add(new TenantMemberEntity { Id = Guid.CreateVersion7(), TenantId = _tenant.TenantId, SubjectId = _owner });
         db.OidcProviders.Add(new OidcProviderEntity
         {
-            Id = _direct, Name = "Direct", IssuerUrl = DirectIssuer, ClientId = "d", IsEnabled = true, TrustEmailForAccountMatching = true,
+            Id = _direct,
+            Name = "Direct",
+            IssuerUrl = DirectIssuer,
+            ClientId = "d",
+            IsEnabled = true,
+            TrustEmailForAccountMatching = true,
         });
         db.SubjectOidcIdentities.Add(new SubjectOidcIdentityEntity
         {
-            Id = Guid.CreateVersion7(), SubjectId = _owner, ProviderId = _direct, OidcSubjectId = "direct-owner", Issuer = DirectIssuer,
+            Id = Guid.CreateVersion7(),
+            SubjectId = _owner,
+            ProviderId = _direct,
+            OidcSubjectId = "direct-owner",
+            Issuer = DirectIssuer,
         });
         db.SaveChanges();
         Offer(on: true);
@@ -115,7 +124,12 @@ public sealed class OidcAuthServiceRelayAccountMatchTests : IDisposable
         await using var db = _db.CreateContext();
         db.OidcProviders.Add(new OidcProviderEntity
         {
-            Id = _relay, Name = "Mine", IssuerUrl = RelayIssuer, ClientId = "mine", IsEnabled = true, TrustEmailForAccountMatching = trust,
+            Id = _relay,
+            Name = "Mine",
+            IssuerUrl = RelayIssuer,
+            ClientId = "mine",
+            IsEnabled = true,
+            TrustEmailForAccountMatching = trust,
         });
         await db.SaveChangesAsync();
     }
@@ -127,9 +141,13 @@ public sealed class OidcAuthServiceRelayAccountMatchTests : IDisposable
         _service.CompleteLoginAsync(
             new OidcAuthService.OidcStateData
             {
-                Intent = "login", ReturnUrl = "/reports", ProviderId = provider.Id, Nonce = "n",
+                Intent = "login",
+                ReturnUrl = "/reports",
+                ProviderId = provider.Id,
+                Nonce = "n",
                 TenantSlug = tenantless ? null : _tenant.Slug,
-                CreatedAt = DateTimeOffset.UtcNow, ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5),
+                CreatedAt = DateTimeOffset.UtcNow,
+                ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5),
             },
             provider,
             new OidcAuthService.OidcIdTokenClaims { Sub = sub, Email = Address, EmailVerified = true, Name = "Owner", Idp = "google" },

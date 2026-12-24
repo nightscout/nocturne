@@ -27,6 +27,7 @@ namespace Nocturne.API.Tests.Services.Auth;
 public class OidcAuthServiceStateProtectionTests
 {
     private readonly Mock<IOidcProviderService> _providerService = new();
+    private readonly OidcOptions _options = new();
     private readonly OidcAuthService _service;
 
     private static readonly Guid ProviderId = Guid.NewGuid();
@@ -50,7 +51,7 @@ public class OidcAuthServiceStateProtectionTests
             Mock.Of<IRelaySignIn>(),
             PendingIdentityLinks.OfferingNothing(),
             new EphemeralDataProtectionProvider(),
-            Options.Create(new OidcOptions()),
+            Options.Create(_options),
             Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example.com" }),
             NullLogger<OidcAuthService>.Instance);
 
@@ -96,6 +97,42 @@ public class OidcAuthServiceStateProtectionTests
             SubjectId = subjectId,
             TenantSlug = "forged-tenant",
         })));
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task HandleCallback_WithAStateWhoseTimeRanOut_SaysItExpired()
+    {
+        _options.State.Lifetime = TimeSpan.FromMinutes(-1);
+        var request = await _service.GenerateAuthorizationUrlAsync(ProviderId, "/");
+
+        var result = await _service.HandleCallbackAsync("any-code", request.State, request.State);
+
+        result.Error.Should().Be(AuthErrorCode.ExpiredState);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task HandleCallback_WhenTheProviderWasTurnedOffSinceTheStart_NamesTheProvider()
+    {
+        var request = await _service.GenerateAuthorizationUrlAsync(ProviderId, "/");
+        _providerService.Setup(p => p.GetProviderByIdAsync(ProviderId))
+            .ReturnsAsync(new OidcProvider { Id = ProviderId, IsEnabled = false });
+
+        var result = await _service.HandleCallbackAsync("any-code", request.State, request.State);
+
+        result.Error.Should().Be(AuthErrorCode.InvalidProvider);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task HandleCallback_WhenTheCodeCannotBeExchanged_SaysTheExchangeFailed()
+    {
+        var request = await _service.GenerateAuthorizationUrlAsync(ProviderId, "/");
+
+        var result = await _service.HandleCallbackAsync("any-code", request.State, request.State);
+
+        result.Error.Should().Be(AuthErrorCode.TokenExchangeFailed);
+    }
 
     [Fact]
     [Trait("Category", "Unit")]

@@ -252,7 +252,8 @@ public class OidcControllerRecoveryLinkTests : IDisposable
         PresentCookies(session);
         var second = await CallbackAsync();
 
-        second.Should().BeOfType<RedirectResult>().Which.Url.Should().StartWith("/auth/error").And.EndWith("flow=recovery");
+        second.Should().BeOfType<RedirectResult>().Which.Url.Should()
+            .Be("/auth/error?error=recovery_session_required&flow=recovery");
         _authService.Verify(s => s.HandleRecoveryLinkCallbackAsync(
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string?>()), Times.Once);
     }
@@ -286,7 +287,8 @@ public class OidcControllerRecoveryLinkTests : IDisposable
 
         var result = await CallbackAsync();
 
-        result.Should().BeOfType<RedirectResult>().Which.Url.Should().StartWith("/auth/error").And.EndWith("flow=recovery");
+        result.Should().BeOfType<RedirectResult>().Which.Url.Should()
+            .Be("/auth/error?error=recovery_session_required&flow=recovery");
         _authService.Verify(s => s.HandleRecoveryLinkCallbackAsync(
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string?>()), Times.Never);
     }
@@ -328,7 +330,8 @@ public class OidcControllerRecoveryLinkTests : IDisposable
 
         var result = await CallbackAsync();
 
-        result.Should().BeOfType<RedirectResult>().Which.Url.Should().StartWith("/auth/error").And.EndWith("flow=recovery");
+        result.Should().BeOfType<RedirectResult>().Which.Url.Should()
+            .Be("/auth/error?error=recovery_session_required&flow=recovery");
         _authService.Verify(s => s.HandleRecoveryLinkCallbackAsync(
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string?>()), Times.Never);
         _authService.Verify(s => s.HandleLinkCallbackAsync(
@@ -346,7 +349,8 @@ public class OidcControllerRecoveryLinkTests : IDisposable
 
         var result = await CallbackAsync();
 
-        result.Should().BeOfType<RedirectResult>().Which.Url.Should().StartWith("/auth/error").And.EndWith("flow=recovery");
+        result.Should().BeOfType<RedirectResult>().Which.Url.Should()
+            .Be("/auth/error?error=recovery_session_required&flow=recovery");
         _authService.Verify(s => s.HandleRecoveryLinkCallbackAsync(
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string?>()), Times.Never);
     }
