@@ -2,7 +2,6 @@ import {
   BasalDeliveryOrigin,
   type ChartBasalPoint,
   type SeriesFinders,
-  type GlucosePoint,
   type InspectedGlucose,
   type SeriesPoint,
   type MealPeriod,
@@ -61,6 +60,7 @@ export interface InspectionPickerOption {
 
 export interface PointInspection {
   readonly timestamp: Date | null;
+  /** The reading inspected; null while an inspected time has none near it. */
   readonly glucosePoint: InspectedGlucose | null;
   readonly context: InspectionContext | null;
   readonly activeDialog: InspectionDialog;
@@ -90,7 +90,6 @@ export interface InspectionSeriesData {
 
 export function createPointInspection(
   finders: SeriesFinders,
-  glucoseData: () => GlucosePoint[],
   seriesData: InspectionSeriesData,
   glucoseUnits: () => GlucoseUnits | undefined = () => undefined,
   /**
@@ -106,18 +105,22 @@ export function createPointInspection(
   let context = $state<InspectionContext | null>(null);
   let activeDialog = $state<InspectionDialog>(null);
 
+  function readingPreview(point: InspectedGlucose): string {
+    const side = rangeSideOf(point.outsideSensorRange);
+    const value = shownGlucose(point.sgv, side, glucoseUnits());
+    const reading = side ? value : `${value} ${bgLabel(glucoseUnits())}`;
+    return point.invalid ? `Sensor error, ${reading}` : reading;
+  }
+
   const pickerOptions = $derived.by((): InspectionPickerOption[] => {
-    if (!context || !glucosePoint) return [];
+    if (!context) return [];
 
     const opts: InspectionPickerOption[] = [];
 
-    const side = rangeSideOf(glucosePoint.outsideSensorRange);
-    const value = shownGlucose(glucosePoint.sgv, side, glucoseUnits());
-    const reading = side ? value : `${value} ${bgLabel(glucoseUnits())}`;
     opts.push({
       type: "glucose",
       label: "Glucose",
-      preview: glucosePoint.invalid ? `Sensor error, ${reading}` : reading,
+      preview: glucosePoint ? readingPreview(glucosePoint) : "No glucose reading",
     });
 
     if (context.basalRate != null) {
@@ -162,7 +165,7 @@ export function createPointInspection(
 
   function gatherContext(
     time: Date,
-    point: InspectedGlucose,
+    point: InspectedGlucose | null,
     dataSource?: string,
     readingTime: Date = time
   ): void {
@@ -217,7 +220,7 @@ export function createPointInspection(
       // A delta from an invalid reading measures the sensor's error, and one from or to a reading past the
       // sensor's range measures its stand-in: neither is a change in glucose.
       previousGlucoseValue:
-        point.invalid || point.outsideSensorRange || prevPoint?.outsideSensorRange
+        !point || point.invalid || point.outsideSensorRange || prevPoint?.outsideSensorRange
           ? undefined
           : prevPoint?.sgv,
       dataSource,
@@ -239,15 +242,16 @@ export function createPointInspection(
   }
 
   function inspectFromTrack(time: Date): void {
-    const nearest = finders.findSeriesValue(glucoseData(), time);
+    const nearest = finders.findNearbyGlucose(time);
     const point = nearest
       ? {
           sgv: nearest.sgv,
           color: nearest.color,
           direction: nearest.direction,
+          invalid: finders.isInvalidReading(nearest),
           outsideSensorRange: nearest.outsideSensorRange,
         }
-      : { sgv: 0, color: "var(--color-muted)" };
+      : null;
     gatherContext(time, point, nearest?.dataSource, nearest?.time);
   }
 

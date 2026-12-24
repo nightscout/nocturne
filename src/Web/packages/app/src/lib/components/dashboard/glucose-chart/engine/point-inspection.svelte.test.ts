@@ -1,7 +1,13 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { untrack } from "svelte";
 import { glucoseUnits, type GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-import { MissingTherapySetting, type SeriesFinders } from "@nocturne/charts";
+import {
+  createStaticChartView,
+  MissingTherapySetting,
+  type ChartDataView,
+  type SeriesFinders,
+} from "@nocturne/charts";
+import { transformChartData } from "@nocturne/charts/core";
 import { createPointInspection, type PointInspection } from "./point-inspection.svelte";
 
 const no_context_finders: SeriesFinders = {
@@ -46,8 +52,8 @@ function inspect_at_120(units?: () => GlucoseUnits | undefined): PointInspection
   cleanups.push(
     $effect.root(() => {
       inspection = units
-        ? createPointInspection(no_context_finders, () => [], series_data, units)
-        : createPointInspection(no_context_finders, () => [], series_data);
+        ? createPointInspection(no_context_finders, series_data, units)
+        : createPointInspection(no_context_finders, series_data);
     })
   );
   inspection.inspect(new Date("2026-01-01T12:00:00Z"), { sgv: 120, color: "green" });
@@ -69,7 +75,6 @@ describe("createPointInspection past the sensor's range", () => {
       $effect.root(() => {
         inspection = createPointInspection(
           { ...no_context_finders, findPreviousGlucose: () => ({ time: at, ...reading(before) }) },
-          () => [],
           series_data,
           () => "mg/dl"
         );
@@ -94,13 +99,12 @@ describe("createPointInspection from another track", () => {
         inspection = createPointInspection(
           {
             ...no_context_finders,
-            findSeriesValue: ((series: unknown[]) => series[0]) as SeriesFinders["findSeriesValue"],
+            findNearbyGlucose: () => nearest,
             findPreviousGlucose: (time) => {
               asked.push(time);
               return undefined;
             },
           },
-          () => [nearest],
           series_data
         );
       })
@@ -161,7 +165,6 @@ describe("createPointInspection in a basal gap", () => {
               strokeColor: "",
             }),
           },
-          () => [],
           series_data,
           undefined,
           undefined,
@@ -197,7 +200,6 @@ describe("createPointInspection invalid reading", () => {
             ...no_context_finders,
             findPreviousGlucose: () => ({ time: new Date(), sgv: 118, color: "" }),
           },
-          () => [],
           series_data,
           undefined,
           () => true
@@ -222,7 +224,6 @@ describe("createPointInspection dialog choice", () => {
       $effect.root(() => {
         inspection = createPointInspection(
           no_context_finders,
-          () => [],
           series_data,
           undefined,
           alwaysPick
@@ -256,7 +257,7 @@ describe("createPointInspection nearby BG check", () => {
     };
     cleanups.push(
       $effect.root(() => {
-        inspection = createPointInspection(finders, () => [], series_data, units);
+        inspection = createPointInspection(finders, series_data, units);
       })
     );
     inspection.inspect(new Date("2026-01-01T12:00:00Z"), {
@@ -308,7 +309,7 @@ describe("createPointInspection IOB reason", () => {
     let inspection!: PointInspection;
     cleanups.push(
       $effect.root(() => {
-        inspection = createPointInspection(finders, () => [], {
+        inspection = createPointInspection(finders, {
           ...series_data,
           iobData: () => [at],
           noInsulinActionTime: () => noInsulinActionTime,
@@ -357,7 +358,7 @@ describe("createPointInspection COB reason", () => {
     let inspection!: PointInspection;
     cleanups.push(
       $effect.root(() => {
-        inspection = createPointInspection(finders, () => [], {
+        inspection = createPointInspection(finders, {
           ...series_data,
           cobData: () => [at],
           cobMissingSettings: () => missing,
@@ -412,7 +413,6 @@ describe("createPointInspection preview of the delivery", () => {
             findActivePumpMode: () => span,
             findBasalValue: (() => ({ rate: 0.8 })) as unknown as SeriesFinders["findBasalValue"],
           },
-          () => [],
           series_data
         );
       })
@@ -433,16 +433,126 @@ describe("createPointInspection from another track", () => {
         inspection = createPointInspection(
           {
             ...no_context_finders,
-            findSeriesValue: ((series: unknown[]) =>
-              series[0]) as unknown as SeriesFinders["findSeriesValue"],
+            findNearbyGlucose: () => reading,
           },
-          () => [reading],
           series_data
         );
       })
     );
     inspection.inspectFromTrack(new Date(0));
 
-    expect(inspection.glucosePoint).toEqual({ sgv: 120, color: "green", direction: "SingleUp" });
+    expect(inspection.glucosePoint).toEqual({
+      sgv: 120,
+      color: "green",
+      direction: "SingleUp",
+      invalid: false,
+    });
+  });
+});
+
+describe("createPointInspection on a chart", () => {
+  const FROM = Date.UTC(2026, 0, 6, 8, 0);
+  const at = (minutes: number) => FROM + minutes * 60_000;
+  const date = (minutes: number) => new Date(at(minutes));
+
+  function chart(data: Parameters<typeof transformChartData>[0]) {
+    let inspection!: PointInspection;
+    let view!: ChartDataView;
+    cleanups.push(
+      $effect.root(() => {
+        view = createStaticChartView({
+          data: transformChartData({
+            maxBasalRate: 0,
+            maxIob: 0,
+            minIob: 0,
+            maxCob: 0,
+            iobSeries: [{ timestamp: at(300), value: 1.5 }],
+            ...data,
+          }),
+          range: { from: date(0), to: date(360) },
+        });
+        inspection = createPointInspection(
+          view.finders,
+          { ...series_data, iobData: () => view.iobData, basalData: () => view.basalData },
+          () => "mg/dl"
+        );
+      })
+    );
+    return inspection;
+  }
+  const preview = (inspection: PointInspection, type: string) =>
+    untrack(() => inspection.pickerOptions).find((o) => o.type === type)?.preview;
+
+  it.each([
+    ["the last reading is 5 hours before", [{ time: at(0), sgv: 185 }]],
+    ["the nearest reading is 5 minutes away", [{ time: at(295), sgv: 185 }]],
+    ["there is no reading", []],
+  ])("gives no glucose, and still what else is known, when %s", (_name, glucoseData) => {
+    const inspection = chart({ glucoseData });
+
+    inspection.inspectFromTrack(date(300));
+
+    expect(inspection.glucosePoint).toBeNull();
+    expect(inspection.context).toMatchObject({ iob: 1.5, previousGlucoseValue: undefined });
+    expect(preview(inspection, "glucose")).toBe("No glucose reading");
+    expect(inspection.activeDialog).toBe("glucose");
+  });
+
+  it("gives a reading that is near", () => {
+    const inspection = chart({ glucoseData: [{ time: at(296), sgv: 185 }] });
+
+    inspection.inspectFromTrack(date(300));
+
+    expect(preview(inspection, "glucose")).toBe("185 mg/dL");
+  });
+
+  it("gives the invalid reading that is nearest as a sensor error", () => {
+    const inspection = chart({
+      glucoseData: [{ time: at(296), sgv: 185 }],
+      invalidGlucoseData: [{ time: at(299), sgv: 40 }],
+    });
+
+    inspection.inspectFromTrack(date(300));
+
+    expect(preview(inspection, "glucose")).toBe("Sensor error, 40 mg/dL");
+  });
+
+  it("gives no change across a gap, and one between readings of a run", () => {
+    const inspection = chart({
+      glucoseGapLimitMinutes: 15,
+      glucoseData: [
+        { time: at(60), sgv: 100 },
+        { time: at(240), sgv: 220, startsRun: true },
+        { time: at(245), sgv: 225 },
+      ],
+    });
+
+    inspection.inspect(date(240), { sgv: 220, color: "" });
+    expect(inspection.context?.previousGlucoseValue).toBeUndefined();
+
+    inspection.inspect(date(245), { sgv: 225, color: "" });
+    expect(inspection.context?.previousGlucoseValue).toBe(220);
+  });
+
+  it("gives the rate and the mode that start at the time", () => {
+    const inspection = chart({
+      glucoseData: [{ time: at(0), sgv: 100 }],
+      basalSeries: [
+        { timestamp: at(0), rate: 0.8 },
+        { timestamp: at(60), rate: 2 },
+        { timestamp: at(120), rate: 0, origin: "Suspended" as never },
+      ],
+      pumpModeSpans: [
+        { startMills: at(0), endMills: at(120), state: "Automatic" },
+        { startMills: at(120), endMills: at(180), state: "Suspended" },
+      ],
+    });
+
+    inspection.inspectFromTrack(date(60));
+    expect(preview(inspection, "delivery")).toBe("Automatic, 2.00 U/hr");
+
+    inspection.inspectFromTrack(date(120));
+    expect(preview(inspection, "delivery")).toBe("Suspended, 0.00 U/hr");
+    expect(inspection.context?.basalOrigin).toBe("Suspended");
   });
 });

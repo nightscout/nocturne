@@ -4,6 +4,8 @@ import { page } from "vitest/browser";
 import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
 import { page as pageState } from "$app/state";
 
+const aps = vi.hoisted(() => ({ sensitivityRatio: undefined as number | undefined }));
+
 vi.mock("#lib/api/generated/apsSnapshots.generated.remote.js", () => ({
   getAll: vi.fn(() =>
     remoteQuery(() => ({
@@ -14,6 +16,7 @@ vi.mock("#lib/api/generated/apsSnapshots.generated.remote.js", () => ({
           currentBg: 185,
           eventualBg: 150,
           targetBg: 99,
+          sensitivityRatio: aps.sensitivityRatio,
         },
       ],
     }))
@@ -61,6 +64,41 @@ describe("inspection dialogs in the chart's units", () => {
     await expect.element(dialog.getByText("6.7", { exact: true })).toBeVisible();
     await expect.element(dialog.getByText("+1.0 mmol/L")).toBeVisible();
     await expect.element(dialog.getByText("mg/dL")).not.toBeInTheDocument();
+  });
+
+  it("says that there is no reading, with no value and no range, and shows what else is known", async () => {
+    await render(GlucoseInspectionDialog, {
+      ...shared,
+      iob: 1.5,
+      hasDeliveryContext: false,
+      hasTreatmentContext: false,
+    });
+
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByText("No glucose reading")).toBeVisible();
+    await expect.element(dialog.getByText("1.5 U")).toBeVisible();
+    await expect.element(dialog.getByText("mg/dL")).not.toBeInTheDocument();
+    await expect.element(dialog.getByText(/^(Low|High|In range)$/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [1.2, "+20% (less sensitive)"],
+    [0.8, "-20% (more sensitive)"],
+    [1, "0% (nominal)"],
+  ])("words the loop's sensitivity ratio %d as %s", async (ratio, words) => {
+    aps.sensitivityRatio = ratio;
+    try {
+      await render(DeliveryInspectionDialog, {
+        ...shared,
+        isStaleBasal: false,
+        hasGlucoseContext: false,
+        hasTreatmentContext: false,
+      });
+
+      await expect.element(page.getByRole("dialog").getByText(words)).toBeVisible();
+    } finally {
+      aps.sensitivityRatio = undefined;
+    }
   });
 
   it("writes the reading and its range in the range's text grade, and tints the badge with its fill", async () => {

@@ -191,7 +191,6 @@
   // ===== POINT INSPECTION =====
   const inspection = createPointInspection(
     engine.finders,
-    () => engine.glucoseData,
     {
       iobData: () => engine.iobData,
       noInsulinActionTime: () => engine.noInsulinActionTime,
@@ -452,17 +451,17 @@
 <!-- The picker step of point inspection, marker disambiguation, and the entry editor. -->
 <ChartEntryActions bind:this={entryActions} {inspection} findNearby={findAllNearbyEntries} />
 
-{#if inspection.timestamp && inspection.glucosePoint && inspection.context}
+{#if inspection.timestamp && inspection.context}
   {#if glucoseInspectionDialog.component}
     <glucoseInspectionDialog.component
       {glucoseUnits}
       bind:open={glucoseInspectionDialog.open}
       timestamp={inspection.timestamp}
-      glucoseValue={inspection.glucosePoint.sgv}
-      outsideSensorRange={inspection.glucosePoint.outsideSensorRange}
-      glucoseColor={inspection.glucosePoint.color}
-      invalid={inspection.glucosePoint.invalid}
-      direction={inspection.glucosePoint.direction}
+      glucoseValue={inspection.glucosePoint?.sgv}
+      outsideSensorRange={inspection.glucosePoint?.outsideSensorRange}
+      glucoseColor={inspection.glucosePoint?.color}
+      invalid={inspection.glucosePoint?.invalid}
+      direction={inspection.glucosePoint?.direction}
       previousGlucoseValue={inspection.context.previousGlucoseValue}
       dataSource={inspection.context.dataSource}
       glucoseData={engine.glucoseData}
@@ -533,8 +532,8 @@
       noInsulinActionTime={inspection.context.noInsulinActionTime}
       cobMissingSettings={inspection.context.cobMissingSettings}
       cob={inspection.context.cob}
-      glucoseValue={inspection.glucosePoint.invalid ? undefined : inspection.glucosePoint.sgv}
-      outsideSensorRange={inspection.glucosePoint.outsideSensorRange}
+      glucoseValue={inspection.glucosePoint?.invalid ? undefined : inspection.glucosePoint?.sgv}
+      outsideSensorRange={inspection.glucosePoint?.outsideSensorRange}
       glucoseData={engine.glucoseData}
       thresholds={engine.thresholds}
       hasGlucoseContext={true}
