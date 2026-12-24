@@ -545,9 +545,11 @@ public class NocturneRemoteFollowsDeletesTests
         mirror.Deleted.Should().BeEmpty();
     }
 
-    /// <summary>The type left out can be the one that lacks them.</summary>
-    [Fact]
-    public async Task AMonthThatDidNotCompareEveryType_EndsNoHold()
+    /// <summary>The type left out can be the one that lacks them. One that never answers does not hold the others for good.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AMonthThatDidNotCompareEveryType_EndsAHoldOnlyAWeekLater(bool answersLater)
     {
         var mirror = new Mirror(Boluses) { AlsoOn = [SyncDataType.Notes] };
         mirror.Both(Now.AddDays(-29));
@@ -559,9 +561,11 @@ public class NocturneRemoteFollowsDeletesTests
         await mirror.SyncAsync(SyncDataType.Boluses);
         mirror.IsHeld("DeletesHeldMonth").Should().BeTrue();
 
-        mirror.Remote.FailingLists.Clear();
-        mirror.Time.Advance(TimeSpan.FromDays(1));
-        (await mirror.SyncAsync(SyncDataType.Boluses)).Success.Should().BeTrue();
+        if (answersLater)
+            mirror.Remote.FailingLists.Clear();
+        mirror.Time.Advance(TimeSpan.FromDays(answersLater ? 1 : 7));
+        await mirror.SyncAsync(SyncDataType.Boluses);
+        mirror.IsHeld("DeletesHeldMonth").Should().BeFalse();
         mirror.Deleted.Should().Equal(gone);
     }
 
@@ -602,6 +606,46 @@ public class NocturneRemoteFollowsDeletesTests
         }
 
         mirror.Deleted.Should().Equal(old);
+    }
+
+    /// <summary>A page the remote cannot serve is read again for a day. The other types then go on without that one.</summary>
+    [Fact]
+    public async Task AHistory_GoesOnWithoutATypeWhoseOldRecordsCannotBeListed()
+    {
+        var mirror = new Mirror(Boluses) { AlsoOn = [SyncDataType.TempBasals] };
+        mirror.HoldsToo<TempBasal>(Now.AddDays(-50));
+        mirror.Both(Now.AddDays(-60));
+        var old = mirror.OnlyHere(Now.AddDays(-50));
+        mirror.Both(Now.AddDays(-1));
+        mirror.Remote.FailingRanges.Add(NocturneRemoteConstants.TempBasals);
+
+        for (var hour = 0; hour < 30; hour++)
+        {
+            await mirror.SyncAsync(SyncDataType.Boluses);
+            mirror.Time.Advance(TimeSpan.FromHours(1));
+        }
+
+        mirror.Deleted.Should().Equal(old);
+        mirror.IsHeld("BolusesHistoryCompared").Should().BeTrue();
+        mirror.IsHeld("TempBasalsHistoryCompared").Should().BeFalse();
+    }
+
+    /// <summary>A range that ends between a dose and its copy leaves the dose, which goes when the copy is stored.</summary>
+    [Fact]
+    public async Task ADoseLeftForItsCopy_GoesWithTheNextComparison()
+    {
+        var mirror = new Mirror(Boluses);
+        mirror.Both(Now.AddDays(-5));
+        var at = Now.AddDays(-1);
+        var dose = mirror.Hidden(at.AddSeconds(-30));
+        var copy = mirror.OnlyThere(at.AddSeconds(30));
+        mirror.Both(Now.AddMinutes(-5));
+
+        await mirror.SyncAsync(SyncDataType.Boluses, new SyncRequest { From = Now.AddDays(-6), To = at });
+        mirror.Deleted.Should().BeEmpty();
+        await mirror.SyncAsync(SyncDataType.Boluses);
+
+        mirror.Log.Should().ContainInOrder($"delete {dose}", $"publish {copy}");
     }
 
     /// <summary>The history is compared once, so a record the remote does not answer for is asked for again before that ends.</summary>
@@ -752,6 +796,7 @@ public class NocturneRemoteFollowsDeletesTests
         private readonly InMemoryConnectorStateStore _state = new();
         private readonly RecordLookups _lookups = new();
         private readonly Type _held;
+        private readonly List<(Type Type, CopiedRecord Record)> _heldToo = [];
 
         /// <summary>The types switched on beside the one synced. The mirror holds nothing of them.</summary>
         public SyncDataType[] AlsoOn { get; init; } = [];
@@ -805,6 +850,9 @@ public class NocturneRemoteFollowsDeletesTests
         /// <summary>A record a person deleted here and the remote no longer has.</summary>
         public void DeletedHere(DateTime at, string? id = null) => _deletedByPerson[id ?? Guid.CreateVersion7().ToString()] = at;
 
+        /// <summary>A stored record of another type than the one the mirror is about.</summary>
+        public void HoldsToo<T>(DateTime at) => _heldToo.Add((typeof(T), new CopiedRecord(Guid.CreateVersion7().ToString(), at, false)));
+
         public void Holds(string key) => _state.Resume[key] = Time.GetUtcNow().UtcDateTime;
 
         public bool IsHeld(string key) => _state.Resume.ContainsKey(key);
@@ -825,7 +873,8 @@ public class NocturneRemoteFollowsDeletesTests
         public Task<IReadOnlyList<CopiedRecord>> GetNewestAsync<T>(
             string source, DateTime? notAfter, int limit, CancellationToken cancellationToken = default)
             where T : class, IV4Record =>
-            Task.FromResult<IReadOnlyList<CopiedRecord>>(typeof(T) != _held ? [] :
+            Task.FromResult<IReadOnlyList<CopiedRecord>>(typeof(T) != _held
+                ? [.. _heldToo.Where(r => r.Type == typeof(T) && (notAfter is null || r.Record.At <= notAfter)).Select(r => r.Record)] :
                 [.. _stored.Values.Where(r => notAfter is null || r.At <= notAfter).OrderByDescending(r => r.At).Take(limit)]);
 
         public Task<IReadOnlyDictionary<string, DateTime>> GetChangedByPersonAsync<T>(
@@ -964,6 +1013,9 @@ public class NocturneRemoteFollowsDeletesTests
         /// <summary>Other lists that fail.</summary>
         public HashSet<string> FailingLists { get; } = [];
 
+        /// <summary>Other lists that fail below a month ago, and serve what is newer.</summary>
+        public HashSet<string> FailingRanges { get; } = [];
+
         /// <summary>Has again every record the mirror holds.</summary>
         public void Restore(Mirror mirror)
         {
@@ -998,6 +1050,9 @@ public class NocturneRemoteFollowsDeletesTests
             var offset = int.Parse(query["offset"] ?? "0", CultureInfo.InvariantCulture);
             var from = Bound(query["from"]) ?? DateTime.MinValue;
             var to = Bound(query["to"]) ?? DateTime.MaxValue;
+            if (FailingRanges.Contains(uri.AbsolutePath) && from < Now.AddDays(-32))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
+
             var page = uri.AbsolutePath != endpoint
                 ? []
                 : Records.Where(r => r.Value >= VisibleFrom && r.Value >= from && r.Value <= to)
