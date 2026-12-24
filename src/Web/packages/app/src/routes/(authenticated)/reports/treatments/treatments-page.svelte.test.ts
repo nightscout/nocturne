@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { page as pageState } from "$app/state";
 import { contextQuery, remoteCommand, remoteForm } from "#lib/test-stubs/remote-resource.js";
 
 const start = Date.UTC(2026, 0, 5, 9, 0);
@@ -76,6 +77,7 @@ describe("Treatment Log page", () => {
     vi.clearAllMocks();
     remote.refusal = null;
     remote.withheld = [];
+    pageState.url = new URL("http://localhost/reports/treatments") as typeof pageState.url;
   });
 
   it("says which kinds of record the access leaves out, and counts none of them", async () => {
