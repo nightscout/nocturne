@@ -338,8 +338,8 @@ public partial class SensorContextEnricherTests
         PumpIsFresh();
         _reservoirEstimator.Setup(e => e.GetEstimateAsync(null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ReservoirEstimate(10m, IsLowerBound: false, IsEstimated: false, IsUpperBound: false, Floor: null));
-        _uploaderSnapshotRepository.Setup(r => r.GetLatestAsync(null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new UploaderSnapshot { Timestamp = Now.AddMinutes(-2), Battery = 15 });
+        _uploaderSnapshotRepository.Setup(r => r.GetWeakestBatteryAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(15);
         _uploaderSnapshotRepository
             .Setup(r => r.GetLatestOfTypeAsync(TransmitterStatus.UploaderType, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new UploaderSnapshot

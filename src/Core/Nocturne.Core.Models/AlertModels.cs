@@ -183,7 +183,10 @@ public record SensorContext
     [ReplayFact("temp_basal_rate", Scope.TreatmentsRead, decimals: 2)]
     public decimal? TempBasalRate => ActiveTempBasal?.Rate;
 
-    /// <summary>Latest uploader (phone) battery level in percent, when available.</summary>
+    /// <summary>
+    /// The lowest of the newest battery level (percent) of each uploader (phone) that reported one within
+    /// <see cref="Battery.UploaderBatterySelection.RecentWindowMinutes"/>, null when none did.
+    /// </summary>
     [ReplayFact("uploader_battery_percent", Scope.DevicesRead, decimals: 0)]
     public decimal? UploaderBatteryPercent { get; init; }
 
@@ -270,7 +273,7 @@ public record SensorContext
     /// <summary>True when the tenant has at least one PumpSnapshot recorded.</summary>
     public bool HasEverPumpSnapshot { get; init; }
 
-    /// <summary>True when the tenant has at least one UploaderSnapshot recorded.</summary>
+    /// <summary>True when <see cref="UploaderBatteryPercent"/> has a level; the engine reads no level without it.</summary>
     public bool HasEverUploaderSnapshot { get; init; }
 
     /// <summary>True when the tenant has at least one ApsSnapshot with a non-null sensitivity ratio.</summary>

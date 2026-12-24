@@ -36,17 +36,11 @@ public interface IUploaderSnapshotRepository : ILegacyKeyedRepository<UploaderSn
     Task<DateTime?> GetLatestTimestampAsync(string? source, DateTime notAfter, CancellationToken ct = default);
 
     /// <summary>
-    /// Returns the <see cref="UploaderSnapshot"/> representing the weakest uploader for the
-    /// current tenant — i.e. the row with the lowest <see cref="UploaderSnapshot.Battery"/>
-    /// among the most recent telemetry — or <c>null</c> if none exists.
-    /// When <paramref name="asOf"/> is given, only snapshots with <c>Timestamp &lt;= asOf</c> count.
+    /// Returns the lowest of the newest battery level of each <see cref="V4RecordBase.Device"/> from
+    /// <paramref name="from"/> to <paramref name="notAfter"/>, both included, or <c>null</c> if no device
+    /// reported one then. A snapshot with no level does not hide an earlier one.
     /// </summary>
-    /// <remarks>
-    /// When multiple uploaders report telemetry, returns the one with the lowest battery so
-    /// alerts reflect the weakest device. Rows with <c>Battery = null</c> sort last; ties
-    /// break by most-recent <c>Timestamp</c>.
-    /// </remarks>
-    Task<UploaderSnapshot?> GetLatestAsync(DateTime? asOf, CancellationToken ct = default);
+    Task<int?> GetWeakestBatteryAsync(DateTime from, DateTime notAfter, CancellationToken ct = default);
 
     /// <summary>
     /// Returns the newest <see cref="UploaderSnapshot"/> at or after <paramref name="from"/> that Nightscout

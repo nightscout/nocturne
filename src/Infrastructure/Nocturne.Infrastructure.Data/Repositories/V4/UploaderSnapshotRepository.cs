@@ -46,17 +46,17 @@ public class UploaderSnapshotRepository : SyncUpsertRepositoryBase<UploaderSnaps
         UploaderSnapshotMapper.UpdateEntity(target, source);
 
     /// <inheritdoc />
-    public async Task<UploaderSnapshot?> GetLatestAsync(DateTime? asOf, CancellationToken ct = default)
+    public async Task<int?> GetWeakestBatteryAsync(DateTime from, DateTime notAfter, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var query = ctx.UploaderSnapshots.AsNoTracking();
-        if (asOf.HasValue) query = query.Where(e => e.Timestamp <= asOf.Value);
-        var entity = await query
-            .OrderBy(e => e.Battery == null)        // false (has battery) before true (null) — nulls last
-            .ThenBy(e => e.Battery)                 // lowest battery first
-            .ThenByDescending(e => e.Timestamp)     // tie-break: most recent
-            .FirstOrDefaultAsync(ct);
-        return entity is null ? null : UploaderSnapshotMapper.ToDomainModel(entity);
+        var levels = await ctx.UploaderSnapshots.AsNoTracking()
+            .Where(e => e.Battery != null && e.Timestamp >= from && e.Timestamp <= notAfter)
+            .Select(e => new { e.Device, e.Timestamp, e.Battery })
+            .ToListAsync(ct);
+        return levels
+            .GroupBy(l => string.IsNullOrEmpty(l.Device) ? null : l.Device)
+            .Select(device => device.OrderByDescending(l => l.Timestamp).ThenBy(l => l.Battery).First().Battery)
+            .Min();
     }
 
     /// <inheritdoc />

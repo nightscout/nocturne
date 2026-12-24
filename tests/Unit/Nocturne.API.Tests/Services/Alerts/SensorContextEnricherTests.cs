@@ -302,7 +302,7 @@ public partial class SensorContextEnricherTests
     }
 
     /// <summary>
-    /// A forecast without a main curve, an uploader that reports no battery and a tenant with no profile
+    /// A forecast without a main curve, an uploader with no recent battery level and a tenant with no profile
     /// activation leave their own fact absent. None of them fails the pass, which every rule shares.
     /// </summary>
     [Fact]
@@ -314,8 +314,6 @@ public partial class SensorContextEnricherTests
                 IntervalMinutes = 5,
                 Predictions = new PredictionCurves { Default = null, IobOnly = [100] },
             });
-        _uploaderSnapshotRepository.Setup(r => r.GetLatestAsync(null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new UploaderSnapshot { Timestamp = Now.AddMinutes(-2), Battery = null });
         _profileActivations.Setup(r => r.GetAtAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((ResolvedProfileActivation?)null);
         AlertRuleSnapshot[] rules =
@@ -332,8 +330,31 @@ public partial class SensorContextEnricherTests
         enriched.Predictions.Should().BeEmpty();
         enriched.PredictionCurves.Keys.Should().Equal(ForecastCurve.Iob);
         enriched.UploaderBatteryPercent.Should().BeNull();
-        enriched.HasEverUploaderSnapshot.Should().BeTrue();
+        enriched.HasEverUploaderSnapshot.Should().BeFalse();
         enriched.ActiveStateSpans.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Only the last 30 minutes count. Live, a level a fast phone clock dates slightly ahead still does; a
+    /// replay tick knows nothing dated after it.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 5)]
+    [InlineData(true, 0)]
+    public async Task The_uploader_battery_is_read_from_the_last_30_minutes(bool replay, int minutesAhead)
+    {
+        var at = replay ? Now.AddDays(-3) : Now;
+        _uploaderSnapshotRepository
+            .Setup(r => r.GetWeakestBatteryAsync(at.AddMinutes(-30), at.AddMinutes(minutesAhead), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(15);
+        AlertRuleSnapshot[] rules = [MakeRule(AlertConditionType.UploaderBattery, """{"schema_version":2,"operator":"<","value":20}""")];
+
+        var enriched = replay
+            ? await BuildEnricher().EnrichAsOfAsync(BaseContext(), rules, at, CancellationToken.None)
+            : await BuildEnricher().EnrichAsync(BaseContext(), rules, CancellationToken.None);
+
+        enriched.UploaderBatteryPercent.Should().Be(15m);
+        enriched.HasEverUploaderSnapshot.Should().BeTrue();
     }
 
     /// <summary>
@@ -2171,7 +2192,7 @@ public partial class SensorContextEnricherTests
         _apsSnapshotRepository.Verify(r => r.GetLatestSensitivityRatioAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
         _pumpSnapshotRepository.Verify(r => r.GetLatestAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
         _tempBasalRepository.VerifyNoOtherCalls();
-        _uploaderSnapshotRepository.Verify(r => r.GetLatestAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _uploaderSnapshotRepository.Verify(r => r.GetWeakestBatteryAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
         _stateSpanService.Verify(s => s.GetActiveAtAsync(
             It.IsAny<StateSpanCategory>(), It.IsAny<string?>(),
             It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);

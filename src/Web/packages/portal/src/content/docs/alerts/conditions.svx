@@ -322,7 +322,9 @@ percent.
 
 - **Settings:** a comparison and a percentage.
 - **Good to know:** until the pump or phone reports a battery level, the
-  condition does not know if it is true, and the rule waits.
+  condition does not know if it is true, and the rule waits. For the phone, only a
+  level from the last 30 minutes counts. If more than one device uploads your data, the condition
+  uses the newest level of each device, and then the lowest of these.
 
 ### Transmitter battery
 

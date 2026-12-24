@@ -1100,7 +1100,10 @@ in §3 plus:
   descend.
 - Cold-start flags `HasEverApsCycled`, `HasEverPumpSnapshot`, `HasEverUploaderSnapshot`,
   `HasEverApsSensitivity`: distinguish "never had this data" from "data is old/absent".
-  Guarded leaves are listed in §3; a guard that is false makes its leaf unknown. Facts whose
+  Guarded leaves are listed in §3; a guard that is false makes its leaf unknown.
+  `UploaderBatteryPercent` is the newest level each device reported in the last 30 minutes, and the
+  lowest of those; with none that recent the backend sends no level and a false guard, so the leaf
+  is unknown and never reads an old level. Facts whose
   absence is naturally meaningful
   (`ActiveTempBasal`, `ActiveOverride`, `ActiveDoNotDisturb`, `ActivePumpModes`,
   state spans) have **no** flag.
@@ -1525,7 +1528,7 @@ does not report it.
 
 The backend's sweep waits for it only for a wall-clock rule every fact of which (§5.2) has an
 announcing write for every write that moves it and does not move with the clock: `glucose`,
-`aps`, `uploader`, `transmitter`, `sensor_state`, `aps_determination`, `device_ages` and
+`aps`, `transmitter`, `sensor_state`, `aps_determination`, `device_ages` and
 `glucose_series` (`ContextFactWrites.SweepMayWaitFor`). `aps_determination` moves with an APS snapshot write, which
 announces itself; it goes stale at an instant the engine reports as a next change, so it does not
 move with the clock. `device_ages` moves with a device event written, deleted or restored, and with
@@ -1543,9 +1546,9 @@ waiting until its recorded next change or the next reading, whichever comes firs
 
 Every other wall-clock rule keeps the 30 s cadence:
 
-- `insulin`, `carbs`, `pump`, `predictions` and `time_zone` move with the clock whatever
+- `insulin`, `carbs`, `pump`, `predictions`, `uploader` and `time_zone` move with the clock whatever
   announces: insulin and carbs on board decay, the reservoir estimate depletes by the basal
-  delivered, a forecast ages, and the calendar follows the tenant's local time. A profile
+  delivered, a forecast ages, an uploader's battery level stops being recent (§4), and the calendar follows the tenant's local time. A profile
   activation, a therapy settings write and a change of the patient's timezone (a patient record save
   that leaves it as it was announces nothing) each announce a move of `time_zone`.
 - `target_range` is moved by a target-range schedule, a profile activation, a therapy settings

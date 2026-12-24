@@ -9,6 +9,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Battery;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Alerts;
@@ -520,15 +521,10 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
 
         if (needs.NeedsUploaderStatus)
         {
-            var uploader = await _deps.UploaderSnapshots.GetLatestAsync(asOf, ct);
-            if (uploader is not null)
-            {
-                enriched = enriched with
-                {
-                    UploaderBatteryPercent = uploader.Battery.HasValue ? (decimal?)uploader.Battery.Value : null,
-                    HasEverUploaderSnapshot = true,
-                };
-            }
+            var level = await _deps.UploaderSnapshots.GetWeakestBatteryAsync(
+                now.AddMinutes(-UploaderBatterySelection.RecentWindowMinutes),
+                isReplay ? now : DeviceClockSkew.LatestCredible(now), ct);
+            enriched = enriched with { UploaderBatteryPercent = level, HasEverUploaderSnapshot = level is not null };
         }
 
         if (needs.NeedsTransmitterStatus)
