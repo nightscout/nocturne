@@ -20,12 +20,18 @@ internal sealed record LinkedCopies(
     ILookup<Type, Guid> Hidden, ILookup<Type, Guid> Joined, ILookup<Type, Guid> Inserted, ILookup<Type, Guid> Deleted,
     IReadOnlySet<Guid> DeletedCopies, IReadOnlyList<IV4Record> Resized)
 {
+    /// <summary>The boluses, extended parts and carbs it inserted, or whose dose or time it changed.</summary>
+    public IReadOnlySet<Guid> Dosed { get; init; } = new HashSet<Guid>();
+
+    /// <summary>The boluses, extended parts and carbs it deleted.</summary>
+    public IReadOnlyList<V4TreatmentChanges.Row> DeletedHalves { get; init; } = [];
+
     public static LinkedCopies None { get; } = new HiddenTreatmentCopies().Take();
 }
 
 /// <summary>
-/// Keeps the treatment records the live writes of its scope linked as copies, inserted or deleted, for
-/// <see cref="TreatmentService"/> to announce the write by.
+/// Keeps the treatment records the live writes of its scope linked as copies, inserted, deleted or gave another dose or
+/// time, for <see cref="TreatmentService"/> to announce the write by.
 /// </summary>
 internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
 {
@@ -34,7 +40,10 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
     private readonly ConcurrentQueue<(Type Model, Guid Id)> _inserted = new();
     private readonly ConcurrentQueue<(Type Model, Guid Id)> _deleted = new();
     private readonly ConcurrentQueue<(Type Model, Guid Id)> _deletedCopies = new();
+    private readonly ConcurrentQueue<(Type Model, Guid Id)> _dosed = new();
     private readonly ConcurrentQueue<IV4Record> _resized = new();
+
+    private readonly ConcurrentQueue<V4TreatmentChanges.Row> _deletedHalves = new();
 
     public RecordChangeStage Stage => RecordChangeStage.Invalidate;
 
@@ -49,6 +58,9 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
             Keep(_inserted, change.Created.Select(RowOf).OfType<Guid>());
             Keep(_deleted, change.Deleted.Select(RowOf).OfType<Guid>());
             Keep(_deletedCopies, change.DeletedCopies);
+            Keep(_dosed, DosedBy(change));
+            foreach (var half in change.Deleted.Where(IsDose).Select(V4TreatmentChanges.RowOf).OfType<V4TreatmentChanges.Row>())
+                _deletedHalves.Enqueue(half);
             var updated = change.Updated.OfType<IV4Record>().ToLookup(record => record.Id);
             foreach (var before in change.Vacated.OfType<IV4Record>())
             {
@@ -66,10 +78,53 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
         return Task.CompletedTask;
     }
 
+    /// <summary>Whether <paramref name="record"/> is insulin or carbs a treatment is served from, the extended part of a bolus included.</summary>
+    private static bool IsDose(object record) => record is Bolus or CarbIntake or TempBasal { ExtendedBolusRate: not null };
+
+    private static IEnumerable<Guid> DosedBy(RecordTypeChange change)
+    {
+        if (change.RecordType != typeof(Bolus) && change.RecordType != typeof(CarbIntake) && change.RecordType != typeof(TempBasal))
+            return [];
+
+        var before = change.Vacated.Cast<IV4Record>().DistinctBy(record => record.Id).ToDictionary(record => record.Id);
+        return change.Created.Cast<IV4Record>()
+            .Concat(change.Updated.Cast<IV4Record>().Where(record => !before.TryGetValue(record.Id, out var was) || GivesAnother(was, record)))
+            .Where(IsDose)
+            .Select(record => record.Id);
+    }
+
+    /// <remarks>
+    /// An edit of a meal restates both halves, and gives carbs with foods the fat and protein the foods add up to, so
+    /// those two do not tell that the carbs of a connector were changed.
+    /// </remarks>
+    private static bool GivesAnother(IV4Record was, IV4Record now) => was.Mills != now.Mills || (was, now) switch
+    {
+        (Bolus before, Bolus after) => (before.Insulin, before.Duration) != (after.Insulin, after.Duration),
+        (CarbIntake before, CarbIntake after) =>
+            (before.Carbs, before.CarbTime, before.AbsorptionTime) != (after.Carbs, after.CarbTime, after.AbsorptionTime)
+            || (!V4TreatmentChanges.IsOfAConnector(after.DataSource)
+                && (before.FatGrams, before.ProteinGrams) != (after.FatGrams, after.ProteinGrams)),
+        (TempBasal before, TempBasal after) =>
+            (before.ExtendedBolusRate, before.EndMills) != (after.ExtendedBolusRate, after.EndMills),
+        _ => true,
+    };
+
     /// <summary>The records kept since the last call.</summary>
     public LinkedCopies Take() => new(
         ByModel(Drain(_hidden)), ByModel(Drain(_joined)), ByModel(Drain(_inserted)), ByModel(Drain(_deleted)), Ids(Drain(_deletedCopies)),
-        DrainResized());
+        DrainResized())
+    {
+        Dosed = Ids(Drain(_dosed)),
+        DeletedHalves = DrainHalves(),
+    };
+
+    private List<V4TreatmentChanges.Row> DrainHalves()
+    {
+        var taken = new List<V4TreatmentChanges.Row>();
+        while (_deletedHalves.TryDequeue(out var half))
+            taken.Add(half);
+        return taken;
+    }
 
     /// <summary>The first state of each row, which is what clients hold.</summary>
     private List<IV4Record> DrainResized()

@@ -4,7 +4,8 @@ import { features } from "./src/features.js";
 import { app, baseConfig, capturedAt, here } from "./vite.base.js";
 
 const name = process.env.VIDEO_FEATURE;
-if (!features[name]) throw new Error(`VIDEO_FEATURE must name a feature: ${Object.keys(features).join(", ")}`);
+if (!features[name])
+  throw new Error(`VIDEO_FEATURE must name a feature: ${Object.keys(features).join(", ")}`);
 const routes = `${app}src/routes/(authenticated)`;
 const source = features[name].fixture ?? name;
 const fixturePath = here(`src/fixtures/features/${source}.json`);
@@ -20,7 +21,10 @@ export default defineConfig(
     out: here(`compositions/feature-${name}/`),
     content: {
       name: "feature",
-      resolveId: (id) => (["virtual:report", "virtual:feature", "virtual:captured-at"].includes(id) ? `\0${id}` : null),
+      resolveId: (id) =>
+        ["virtual:report", "virtual:feature", "virtual:captured-at"].includes(id)
+          ? `\0${id}`
+          : null,
       load(id) {
         if (id === "\0virtual:captured-at") return capturedAt(fixturePath);
         if (id === "\0virtual:feature") {
@@ -40,13 +44,18 @@ export default defineConfig(
           `export { default as Layout } from "${here("src/features/Layout.svelte")}";`,
           `export { default as Page } from "${here("src/features/Pages.svelte")}";`,
           `export { default as fixture } from "${fixturePath}";`,
-          existsSync(filmPath) ? `export { default as film } from "${filmPath}";` : "export const film = null;",
+          existsSync(filmPath)
+            ? `export { default as film } from "${filmPath}";`
+            : "export const film = null;",
         ].join("\n");
       },
     },
     aliases: [
       // The stages in src/features/stages draw Lucide icons, which this package does not depend on.
-      { find: /^@lucide\/svelte\/icons\/(.+)$/, replacement: `${app}node_modules/@lucide/svelte/dist/icons/$1.svelte` },
+      {
+        find: /^@lucide\/svelte\/icons\/(.+)$/,
+        replacement: `${app}node_modules/@lucide/svelte/dist/icons/$1.svelte`,
+      },
     ],
     // As the app compiles: some feature pages `await` in their markup.
     compilerOptions: { experimental: { async: true } },

@@ -19,14 +19,13 @@ public readonly record struct ExtendedBolusPart(double Rate, long DurationMs)
     private const string SplitNowKey = "splitNow";
     private const string SplitExtKey = "splitExt";
     private const string RelativeKey = "relative";
-    private const string SentMillisecondsKey = "durationInMilliseconds";
     private const string SentDoseKey = "comboDose";
 
     /// <summary>The extended part of <paramref name="treatment"/>, or null when it is no Combo Bolus or does not say how much ran for how long.</summary>
     public static ExtendedBolusPart? Of(Treatment treatment)
     {
         if (!IsComboBolus(treatment.EventType)
-            || LengthOf(treatment) is not (> 0 and var ms)
+            || treatment.LengthInMilliseconds is not (> 0 and var ms)
             || ms > TempBasal.MaxDuration.TotalMilliseconds)
             return null;
 
@@ -40,18 +39,6 @@ public readonly record struct ExtendedBolusPart(double Rate, long DurationMs)
     public static bool IsComboBolus(string? eventType) =>
         string.Equals(eventType?.Trim(), TreatmentTypes.ComboBolus, StringComparison.OrdinalIgnoreCase);
 
-    /// <remarks>
-    /// AAPS truncates <c>duration</c> to whole minutes beside the exact <c>durationInMilliseconds</c>. An edit can
-    /// change the one and echo the other, so the exact one counts only while the two agree.
-    /// </remarks>
-    private static long LengthOf(Treatment treatment)
-    {
-        var minutes = treatment.Duration ?? 0;
-        return treatment.DurationInMilliseconds is { } exact && (minutes <= 0 || Math.Abs(exact / 60_000.0 - minutes) <= 1)
-            ? exact
-            : (long)Math.Min(minutes * 60_000, long.MaxValue / 2.0);
-    }
-
     /// <summary><paramref name="record"/> with what <paramref name="treatment"/> says of its extended part.</summary>
     public Dictionary<string, object?>? Keep(Dictionary<string, object?>? record, Treatment treatment)
     {
@@ -59,7 +46,6 @@ public readonly record struct ExtendedBolusPart(double Rate, long DurationMs)
         record = KeptField.Add(record, SplitNowKey, treatment.SplitNow);
         record = KeptField.Add(record, SplitExtKey, treatment.SplitExt);
         record = KeptField.Add(record, RelativeKey, treatment.SetRelative);
-        record = KeptField.Add(record, SentMillisecondsKey, treatment.DurationInMilliseconds is null ? null : true);
         return KeptField.Add(record, SentDoseKey, DoseText(treatment.Insulin, Rate, DurationMs));
     }
 
@@ -78,7 +64,7 @@ public readonly record struct ExtendedBolusPart(double Rate, long DurationMs)
         var uploadedMinutes = asUploaded ? TempBasalUploadedFields.UploadedDuration(kept) : null;
         treatment.Duration = uploadedMinutes ?? ms / 60_000.0;
         treatment.DurationIsUploaded = uploadedMinutes is not null;
-        treatment.DurationInMilliseconds = KeptField.Bool(kept, SentMillisecondsKey) == true ? ms : null;
+        treatment.DurationInMilliseconds = UploadedLength.ExactOf(kept) is null ? null : ms;
 
         if (asUploaded)
         {

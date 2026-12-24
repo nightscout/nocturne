@@ -1,7 +1,7 @@
 /**
  * `$app/navigation` for a film. Navigation within the page's own route changes `page.url` in place,
- * so the page re-renders as the app would, and nothing ever leaves the composition. A film shows one
- * page, so a navigation elsewhere is ignored.
+ * so the page re-renders as the app would, and nothing ever leaves the composition. A film shows
+ * one page, so a navigation elsewhere is ignored.
  */
 import { page } from "./app-state.svelte.js";
 

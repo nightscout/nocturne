@@ -8,6 +8,7 @@ import type { TeamInviteDetails } from "@nocturne/api-client";
 const mocks = vi.hoisted(() => ({
   getInviteInfo: vi.fn(),
   acceptInvite: vi.fn(),
+  refresh: vi.fn(),
   goto: vi.fn(),
 }));
 
@@ -21,6 +22,7 @@ vi.mock("#lib/api/generated/teams.generated.remote.js", () => ({
     mocks.getInviteInfo(token);
     return remoteQuery(() => (live.error === undefined ? live.info : undefined), {
       error: () => live.error,
+      refresh: () => mocks.refresh(),
     });
   },
   acceptInvite: (arg: unknown) => remoteCommand(mocks.acceptInvite)(arg),
@@ -234,6 +236,8 @@ describe("team join page", () => {
     live.error = refused(404);
     await render(JoinPage);
 
+    expect(page.getByRole("button", { name: "Try again" }).elements()).toHaveLength(0);
+
     await expect
       .element(page.getByText("This invite link is not valid.", { exact: false }))
       .toBeVisible();
@@ -254,8 +258,30 @@ describe("team join page", () => {
     await render(JoinPage);
 
     await expect
-      .element(page.getByText("Wait a few minutes and try again.", { exact: false }))
+      .element(page.getByText("Too many attempts. Wait a minute and try again."))
       .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  });
+
+  it.each([
+    ["the API is down", { status: 503, body: { message: "Service Unavailable" } }],
+    ["the network drops", new TypeError("Failed to fetch")],
+  ])("offers the same link again when %s", async (_name, failure) => {
+    live.error = failure;
+    mocks.refresh.mockImplementation(async () => {
+      live.error = undefined;
+    });
+    await render(JoinPage);
+
+    await expect
+      .element(
+        page.getByText("Nocturne could not check the invite link. Wait a minute and try again.")
+      )
+      .toBeVisible();
+    expect(page.getByText("Invite unavailable").elements()).toHaveLength(0);
+    await page.getByRole("button", { name: "Try again" }).click();
+
+    await expect.element(acceptButton()).toBeVisible();
   });
 
   it("shows one sentence, and asks the API for nothing, for the demo visitor", async () => {

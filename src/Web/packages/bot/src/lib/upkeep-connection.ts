@@ -8,8 +8,8 @@ export interface UpkeepTimeouts {
 }
 
 /**
- * The limits on an upkeep connection: how long it may take to open, and how long each statement
- * on it may run. The app runs upkeep every `BOT_STATE_SWEEP_INTERVAL_MS`, and both limits are well
+ * The limits on an upkeep connection: how long it may take to open, and how long each statement on
+ * it may run. The app runs upkeep every `BOT_STATE_SWEEP_INTERVAL_MS`, and both limits are well
  * under it. The statement limit is per statement, so a run of many statements can outlast one
  * interval; a connection that stalls is closed by the limit, and the app's `running` flag keeps one
  * upkeep connection open at a time. Only upkeep uses them: the live bot state keeps its own pool.
@@ -25,7 +25,7 @@ export const UPKEEP_TIMEOUTS: UpkeepTimeouts = { connectMs: 30_000, statementMs:
 export async function withUpkeepConnection<T>(
   postgresUrl: string,
   run: (client: pg.Pool) => Promise<T>,
-  timeouts: UpkeepTimeouts = UPKEEP_TIMEOUTS,
+  timeouts: UpkeepTimeouts = UPKEEP_TIMEOUTS
 ): Promise<T> {
   const pool = new pg.Pool({
     connectionString: postgresUrl,
@@ -35,7 +35,9 @@ export async function withUpkeepConnection<T>(
     query_timeout: timeouts.statementMs,
   });
   // An idle client that drops emits `error` on the pool, which throws in the process with no listener.
-  pool.on("error", (error) => createLogger().warn("The bot state upkeep connection failed while idle", { error }));
+  pool.on("error", (error) =>
+    createLogger().warn("The bot state upkeep connection failed while idle", { error })
+  );
   try {
     await createBotState(pool).connect();
     return await run(pool);

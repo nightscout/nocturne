@@ -21,8 +21,15 @@ public class ExtendedBolusPartTests
 
     /// <summary>A patch names the duration alone and echoes the milliseconds it was served.</summary>
     [Fact]
-    public void A_duration_that_no_longer_agrees_with_the_milliseconds_counts() =>
-        Of("\"relative\":1,\"duration\":30,\"durationInMilliseconds\":5400000").Should().Be(new ExtendedBolusPart(1, 1_800_000));
+    public void An_edit_of_the_duration_alone_changes_its_length()
+    {
+        var served = JsonSerializer.Deserialize<Treatment>(
+            """{"eventType":"Combo Bolus","relative":1,"duration":30,"durationInMilliseconds":5400000}""")!;
+
+        served.SettleEditedLength(["duration"]);
+
+        ExtendedBolusPart.Of(served).Should().Be(new ExtendedBolusPart(1, 1_800_000));
+    }
 
     [Theory]
     [InlineData("\"insulin\":2")]

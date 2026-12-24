@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.ChartData;
 using Nocturne.API.Services.ChartData.Stages;
@@ -861,7 +862,7 @@ public class IobCobReaderTests
         using var db = TestDbContextFactory.CreateSqliteWithTenant(Guid.Parse("00000000-0000-0000-0000-000000000001"));
         await using var context = db.CreateContext();
         var contexts = new TestNocturneDbContextFactory(context);
-        var audit = new SystemAuditContext();
+        var audit = new AuditContext { IsSystem = true };
         var spans = new StateSpanRepository(contexts, Mock.Of<IDuplicateLinker>(), audit, NullLogger<StateSpanRepository>.Instance);
         var decomposer = DeviceStatusDecomposerDoubles.Stored(
             contexts, audit, stateSpans: new StateSpanService(spans, NullLogger<StateSpanService>.Instance));
@@ -970,5 +971,16 @@ public class IobCobReaderTests
 
         open.Ticks.Select(t => t.BasalIob).Should().Equal(throughTheSeries.Ticks.Select(t => t.BasalIob));
         open.Ticks[^1].BasalIob.Should().BeLessThan(forAnHour.Ticks[^1].BasalIob!.Value - 0.1);
+    }
+
+    [Fact]
+    public async Task PumpSuspensionThatEndedBeforeTheInsulinWindow_HasNoIob()
+    {
+        MockStateSpans.Hold(_stateSpans, MockStateSpans.Suspension(NowMills - 28 * Hour, NowMills - 26 * Hour));
+
+        var current = await Live(NewReader());
+
+        current.Inputs.Suspensions.Until(NowMills).Should().ContainSingle();
+        current.HasIob.Should().BeFalse();
     }
 }

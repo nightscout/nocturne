@@ -26,7 +26,10 @@ public class DashboardChartData
     /// <summary>Carbs on Board time series (timestamp + COB value).</summary>
     public List<TimeSeriesPoint> CobSeries { get; set; } = new();
 
-    /// <summary>Basal rate time series with scheduled rate and delivery origin.</summary>
+    /// <summary>
+    /// Basal rate time series with scheduled rate and delivery origin. A point with no rate starts time whose basal is
+    /// not known. Empty when no rate is known and nothing shows that the person is on a pump.
+    /// </summary>
     public List<BasalPoint> BasalSeries { get; set; } = new();
 
     /// <summary>The scheduled basal rate from the active profile (U/hr), or null where no schedule is in force.</summary>

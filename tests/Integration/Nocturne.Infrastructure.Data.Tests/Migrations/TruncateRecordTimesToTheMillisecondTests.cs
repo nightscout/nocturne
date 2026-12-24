@@ -113,6 +113,7 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         ("sensor_glucose", "outside_sensor_range", "character varying(16)"),
         ("temp_basals", "reported_percent", "double precision"),
         ("temp_basals", "extended_bolus_rate", "double precision"),
+        ("bolus_calculations", "insulin_recommendation_for_correction", "double precision"),
     ];
 
     /// <summary>

@@ -37,6 +37,7 @@ public interface IDeviceClockService
     /// zone appends a timeline entry. When false the service only records and derives — evidence
     /// gathering stays on for fleet validation while nothing user-visible moves.
     /// </param>
+    /// <param name="cancellationToken">Stops the write.</param>
     Task<IReadOnlyList<DeviceClockSegment>> RecordObservationsAsync(
         string connector,
         IReadOnlyList<DeviceClockObservation> observations,
@@ -50,10 +51,9 @@ public interface IDeviceClockService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Derives the connector's current deviation segments from stored evidence without recording
-    /// anything.
+    /// Derives the connector's current deviation segments from stored evidence without recording anything.
+    /// <paramref name="expectedFallbackOffsetHours"/> is as <see cref="RecordObservationsAsync"/> describes it.
     /// </summary>
-    /// <param name="expectedFallbackOffsetHours">See <see cref="RecordObservationsAsync"/>.</param>
     Task<IReadOnlyList<DeviceClockSegment>> GetSegmentsAsync(
         string connector,
         double? expectedFallbackOffsetHours = null,
