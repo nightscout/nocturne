@@ -1,8 +1,9 @@
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { relative } from "node:path";
+import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { sourceFiles } from "../test-utils/source-files";
+import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
+import { typeProgram, type ProgramFile } from "../test-utils/type-program";
 import { mayWrite, READ_ONLY_COMMANDS } from "./request-writes";
 
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
@@ -33,20 +34,42 @@ describe("mayWrite", () => {
   });
 });
 
+/** The modules of `files` that export `name`, by a declaration, a list or a re-export. */
+function modulesExporting(name: string, files: ProgramFile[]): string[] {
+  const program = typeProgram(files);
+  return files
+    .filter(({ path }) => program.exportsOf(program.file(path)).has(name))
+    .map(({ path }) => relative(SRC, path));
+}
+
 describe("a command listed as changing nothing", () => {
-  const modules = sourceFiles(SRC, { extensions: [".remote.ts"] });
+  const modules = sourceFiles(SRC, { extensions: [".remote.ts"] }).map((path) => ({ path }));
 
   it("is looked for in the written and the generated modules", () => {
-    expect(modules.some((file) => file.endsWith(".generated.remote.ts"))).toBe(true);
-    expect(modules.some((file) => !file.endsWith(".generated.remote.ts"))).toBe(true);
+    const generated = modules.filter(({ path }) => path.endsWith(".generated.remote.ts"));
+
+    expect(generated.length).toBeGreaterThan(0);
+    expect(modules.length).toBeGreaterThan(generated.length);
   });
 
-  it.each([...READ_ONLY_COMMANDS])("has the name %s to itself", (name) => {
-    const exported = new RegExp(
-      `\\bexport (const|let|function|async function) ${name}\\b|\\bas ${name}\\b`
-    );
-    const named = modules.filter((file) => exported.test(readFileSync(file, "utf8")));
+  it.each([...READ_ONLY_COMMANDS])(
+    "has the name %s to itself",
+    (name) => {
+      expect(modulesExporting(name, modules)).toHaveLength(1);
+    },
+    TREE_SCAN_TIMEOUT_MS
+  );
 
-    expect(named.map((file) => relative(SRC, file))).toHaveLength(1);
+  it("is found however a module exports it", () => {
+    const at = (file: string, text: string) => ({ path: join(SRC, "lib/api", file), text });
+    const files = [
+      at("a.remote.ts", "export const read = () => 1;"),
+      at("b.remote.ts", "const read = () => 1; export { read };"),
+      at("c.remote.ts", "const write = () => 1; export { write as read };"),
+      at("d.remote.ts", 'export { read } from "./a.remote";'),
+      at("e.remote.ts", "const read = () => 1; export const other = read;"),
+    ];
+
+    expect(modulesExporting("read", files)).toHaveLength(4);
   });
 });

@@ -201,10 +201,11 @@ function serverWrittenReason(err: unknown): string | undefined {
  *   mid-task must not be shown a server's internal text, so the writer suppresses it; for a reader
  *   the body is the only clue why a panel is empty, so the reader surfaces it — but only where the
  *   server wrote it, the one condition both halves share; see {@link CLIENT_WRITTEN_REASONS}.
- * - `fault`, the answer once a non-4xx is suppressed. Same reasoning as `missing`, on the other axis:
- *   a writer's fallback names the action, which is what failed, so it wins; a permission sentence
- *   would tell someone who holds the permission that they lack it because the database hiccupped,
- *   so a caller passing one answers with {@link genericSubmitError} instead.
+ * - `fault`, the answer once the text of a failure that is not a refusal is suppressed. Same
+ *   reasoning as `missing`, on the other axis: a writer's fallback names the action, which is what
+ *   failed, so it wins; a permission sentence would tell someone who holds the permission that
+ *   they lack it because the database hiccupped, so a caller passing one answers with {@link
+ *   genericSubmitError} instead.
  *
  * `missing` and `fault` are therefore the two axes the fallback sentence rather than the operation
  * decides, and the two {@link PERMISSION_GATED_MUTATION} sets.
@@ -240,8 +241,8 @@ export interface RemoteErrorPolicy {
    */
   readonly serverError: boolean;
   /**
-   * Answer once a body that did not come with a 4xx is suppressed, or the caller's fallback when
-   * absent. Read only when `serverError` is false.
+   * Answer for a failure other than a 401, 403 or 404 with no server text to show, or the caller's
+   * fallback when absent.
    */
   readonly fault?: () => string;
   /**
@@ -341,9 +342,10 @@ function describe(
   }
 
   const is4xx = status !== undefined && status >= 400 && status < 500;
-  if (is4xx || policy.serverError) return serverReason() ?? fallback;
+  const reason = is4xx || policy.serverError ? serverReason() : undefined;
+  if (reason !== undefined) return reason;
 
-  return policy.fault?.() ?? fallback;
+  return (status === 401 ? undefined : policy.fault?.()) ?? fallback;
 }
 
 /**

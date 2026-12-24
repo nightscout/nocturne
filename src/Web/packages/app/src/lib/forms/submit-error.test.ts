@@ -573,6 +573,18 @@ describe("a mutation whose fallback names the permission its page is gated on", 
     );
   });
 
+  it.each([
+    [400, "Bad Request"],
+    [409, "Conflict"],
+    [410, "Request failed (410)"],
+  ])("does not blame the permission for a %i that says only %j", (status, message) => {
+    expect(describe_({ status, body: { message } })).toBe(genericSubmitError());
+  });
+
+  it("names the permission for a caller who is not signed in", () => {
+    expect(describe_({ status: 401, body: { message: "Unauthorized" } })).toBe(NEEDS_ALERTS);
+  });
+
   it("does not blame the permission for a request that never got an answer", () => {
     expect(describe_(new Error("fetch failed"))).toBe(genericSubmitError());
   });
