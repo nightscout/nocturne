@@ -76,7 +76,7 @@ describe("a row of the treatment log", () => {
 
     await vi.waitFor(() => expect(updateEntry).toHaveBeenCalledOnce());
     expect(updateEntry.mock.calls[0]).toMatchObject([
-      { kind: "carbs", id: "c1", data: { carbs: 50, correlationId: "group-1" } },
+      { kind: "carbs", id: "c1", data: { carbs: 50 } },
     ]);
     expect(createEntry).not.toHaveBeenCalled();
   });

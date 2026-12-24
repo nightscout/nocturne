@@ -234,8 +234,7 @@ describe("MealBolusDialog", () => {
       boluses: [
         {
           id: "b1",
-          mills: Date.now(),
-          timestamp: "2026-03-01T08:30:00Z",
+          mills: Date.UTC(2026, 2, 1, 8, 30),
           insulin: 4,
           automatic: true,
           programmed: 4.5,
@@ -253,7 +252,7 @@ describe("MealBolusDialog", () => {
     await vi.waitFor(() => expect(updateBolus).toHaveBeenCalledOnce());
     expect(updateBolus.mock.calls[0][0]).toMatchObject({
       request: {
-        timestamp: "2026-03-01T08:30:00Z",
+        timestamp: "2026-03-01T08:30:00.000Z",
         insulin: 4,
         automatic: true,
         programmed: 4.5,

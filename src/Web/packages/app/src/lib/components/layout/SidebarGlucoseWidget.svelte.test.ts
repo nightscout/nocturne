@@ -56,6 +56,8 @@ function reading(mgdl: number) {
 }
 
 describe("SidebarGlucoseWidget", () => {
+  const arrows = (container: HTMLElement) => container.querySelectorAll(".lucide-arrow-up").length;
+
   beforeEach(() => {
     store.glucoseFailed = false;
     store.currentEntry = null;
@@ -89,7 +91,7 @@ describe("SidebarGlucoseWidget", () => {
       await expect.element(page.getByText(word, { exact: true }).first()).toBeInTheDocument();
       expect(page.getByText(word, { exact: true }).elements()).toHaveLength(2);
       expect(page.getByText(String(sgv)).elements()).toHaveLength(0);
-      expect(container.querySelectorAll(".lucide-arrow-right")).toHaveLength(0);
+      expect(arrows(container)).toBe(0);
     }
   );
 
@@ -144,8 +146,6 @@ describe("SidebarGlucoseWidget", () => {
     expect(expanded.container.textContent).not.toMatch(/range|low|high/i);
     expect(collapsed.container.textContent).not.toMatch(/range|low|high/i);
   });
-
-  const arrows = (container: HTMLElement) => container.querySelectorAll(".lucide-arrow-up").length;
 
   it.each([
     ["TripleUp", 3],
