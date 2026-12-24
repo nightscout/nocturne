@@ -14,8 +14,8 @@ using Xunit;
 namespace Nocturne.API.Tests.Services.ProfileActivations;
 
 /// <summary>
-/// A batch of activations the store takes only in part settles its family as if the refused ones were
-/// never sent.
+/// How stored activations are settled when some are written, moved or deleted. A batch the store takes only in part
+/// settles its family as if the refused ones were never sent.
 /// </summary>
 public class ProfileActivationWriterBatchTests : IDisposable
 {
@@ -247,7 +247,7 @@ public class ProfileActivationWriterBatchTests : IDisposable
     }
 
     [Fact]
-    public async Task ARequestOfTheMomentItsSwitchTookEffect_IsTheOneItConfirms()
+    public async Task ARequestStoredBeforeTheSwitchOfItsMoment_IsTheOneItConfirms()
     {
         var requested = await StoreAsync(Requested("Sport", T0));
 

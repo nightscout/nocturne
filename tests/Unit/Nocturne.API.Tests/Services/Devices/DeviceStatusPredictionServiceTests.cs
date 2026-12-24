@@ -113,7 +113,6 @@ public class DeviceStatusPredictionServiceTests
     {
         var asked = replay ? Now.AddDays(-3) : Now;
         var repository = new Mock<IApsSnapshotRepository>(MockBehavior.Strict);
-        // A live read has no upper bound: a phone's clock can run ahead.
         repository
             .Setup(r => r.GetAsync(asked.AddMinutes(-30), replay ? asked : null, null, null, 1, 0, true, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { Snapshot(AidAlgorithm.Loop, 1, 2, null, null) });

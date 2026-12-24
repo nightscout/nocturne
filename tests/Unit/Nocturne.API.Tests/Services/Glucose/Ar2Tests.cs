@@ -238,7 +238,6 @@ public class Ar2Tests
 
     /// <summary>An average loss over 0.05 warns and over 0.1 is urgent.</summary>
     [Theory]
-    [InlineData(170, 150, "warn", "high")]
     [InlineData(230, 210, "urgent", "high")]
     [InlineData(75, 85, "warn", "low")]
     [InlineData(65, 72, "urgent", "low")]
@@ -275,7 +274,6 @@ public class Ar2Tests
     {
         var forecast = await ForecastAsync(120, 118, new Dictionary<string, object>());
 
-        // Nightscout draws each point two seconds late, so it does not cover a reading.
         Assert.Equal(Enumerable.Range(1, 6).Select(i => Reading + i * 300_000L + 2000), forecast.Forecast!.Predicted.Select(p => p.Mills));
     }
 

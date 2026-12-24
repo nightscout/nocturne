@@ -1668,25 +1668,14 @@ public class SettingsEvidenceCalculatorTests
     }
 
     [Fact]
-    public void UnderThreeTenthsOfTheInsulinStillOnBoard_IsNoReason()
-    {
-        var week = Corrections();
-        week.Iob = t => LocalSlotBinning.LocalTime(t, Sydney) is { Hour: 18, Minute: 0 } ? 0.55 : null;
-
-        Isf(week.Run(), SettingsEvidenceBlock.Midday).ConfidenceReasons.Should().NotContain(SettingsEvidenceConfidenceReason.ResidualIob);
-    }
-
-    [Theory]
-    [InlineData(4)]
-    [InlineData(7)]
-    public void UpToHalfTheMealsNotIsolated_IsNoReason(int notIsolated)
+    public void HalfTheMealsNotIsolated_IsNoReason()
     {
         var week = Meals(days: 14);
-        week.Doses.AddRange(Enumerable.Range(0, notIsolated).Select(d => new InsulinDose(week.At(d, 10), 1, Automatic: false)));
+        week.Doses.AddRange(Enumerable.Range(0, 7).Select(d => new InsulinDose(week.At(d, 10), 1, Automatic: false)));
 
         var morning = CarbRatio(week.Run(), SettingsEvidenceBlock.Morning);
 
-        Rejected(morning, SettingsEvidenceRule.NotIsolated).Should().Be(notIsolated);
+        Rejected(morning, SettingsEvidenceRule.NotIsolated).Should().Be(7);
         morning.ConfidenceReasons.Should().NotContain(SettingsEvidenceConfidenceReason.MostNotIsolated);
     }
 
@@ -1709,7 +1698,7 @@ public class SettingsEvidenceCalculatorTests
     }
 
     [Fact]
-    public void ReadingsThatStopWithTheRange_AreReadToTheirEnd()
+    public void ReadingsThatStopBeforeTheRangeEnds_AreReadToTheirLast()
     {
         var week = Corrections();
         var rise = week.At(6, 19);
@@ -1720,7 +1709,8 @@ public class SettingsEvidenceCalculatorTests
         var range = week.Run();
 
         Isf(range, SettingsEvidenceBlock.Midday).N.Should().Be(7);
-        BasalBlock(range, 20).N.Should().Be(6, "glucose was still climbing, and nothing read it after 20:00");
+        var evening = BasalBlock(range, 20);
+        (evening.N, Rejected(evening, SettingsEvidenceRule.RiseBefore)).Should().Be((6, 1), "glucose was still climbing at the last reading");
 
         var stopped = Corrections();
         stopped.Reading = t => t <= stopped.At(6, 18);

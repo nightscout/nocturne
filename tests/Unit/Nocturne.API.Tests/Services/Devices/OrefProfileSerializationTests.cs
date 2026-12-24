@@ -6,7 +6,7 @@ using Nocturne.Core.Oref.Models;
 namespace Nocturne.API.Tests.Services.Devices;
 
 /// <summary>
-/// What oref is sent for a profile, serialized with the options <see cref="OrefService"/> uses. They
+/// What oref is sent for a profile, the glucose, the insulin and carbs on board and the doses, serialized with the options <see cref="OrefService"/> uses. They
 /// are private and every call that uses them goes to the native library, so the test reads them by
 /// reflection.
 /// </summary>

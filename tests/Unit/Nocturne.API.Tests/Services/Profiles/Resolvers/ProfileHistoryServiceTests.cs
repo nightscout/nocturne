@@ -488,7 +488,7 @@ public sealed class ProfileHistoryServiceTests : IDisposable
             Times.Never);
         _stateSpans.Verify(
             s => s.GetByCategories(
-                It.Is<IEnumerable<StateSpanCategory>>(c => c.Single() == StateSpanCategory.TemporaryTarget), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()),
+                It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -501,7 +501,7 @@ public sealed class ProfileHistoryServiceTests : IDisposable
 
     private void TargetsStored(params StateSpan[] targets) => _stateSpans
         .Setup(s => s.GetByCategories(
-            It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            It.Is<IEnumerable<StateSpanCategory>>(c => c.Single() == StateSpanCategory.TemporaryTarget), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
         .ReturnsAsync(new Dictionary<StateSpanCategory, List<StateSpan>> { [StateSpanCategory.TemporaryTarget] = [.. targets] });
 
     private static StateSpan Target(long start, long? end, string state, double top, double bottom, string? units)
