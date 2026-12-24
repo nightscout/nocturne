@@ -88,9 +88,9 @@ export function glucoseScale(
 
 /**
  * A metric with no fixed meaning per value spans its ramp across a saved color range. Without one
- * it spans the window, as before the range existed, so a saved window keeps its colors; the window
- * defaults to zero through the largest value seen. The axis reaches past a saved window or range
- * that is smaller.
+ * it spans the window, so a window saved without a range keeps its colors; the window defaults to
+ * zero through the largest value seen. The axis reaches past a saved window or range that is
+ * smaller.
  */
 export function intensityScale(
   cssVar: string,

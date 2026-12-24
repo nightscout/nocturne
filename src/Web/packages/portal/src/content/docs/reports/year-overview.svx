@@ -96,8 +96,7 @@ To change the color scale:
 - Select the circle at an end of the scale, or next to a point, to choose a
   different color for it.
 - Move the color dots or edit the low and high color values to set the color
-  range. This does not change the focus window. The end colors, value inputs,
-  boundaries and add button are in one row, in scale order.
+  range. This does not change the focus window.
 - Select **Reset** to go back to the default scale.
 
 When you scroll down, the scale panel moves out of view. Scroll up a small

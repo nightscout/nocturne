@@ -147,11 +147,13 @@ describe("year overview page color focus integration", () => {
     vi.unstubAllGlobals();
   });
 
-  it("does not save an automatic fallback while a dose metric has no data", async () => {
+  it("locks the focus window and saves nothing while a dose metric has no data", async () => {
     yearOverviewMocks.days.mockResolvedValue({ days: [] });
     await render(YearOverviewPage);
     await selectMetric("TDD");
     await expect.element(minimum()).toBeDisabled();
+    await expect.element(maximum()).toBeDisabled();
+    await expect.element(page.getByTestId("focus-slider")).toHaveAttribute("data-disabled");
     expect(collectPreferences().yearOverviewColors ?? {}).toEqual({});
   });
 
@@ -170,7 +172,10 @@ describe("year overview page color focus integration", () => {
     const screen = await render(YearOverviewPage);
     await expect.element(cell("2026-01-04")).toBeInTheDocument();
     await selectMetric("TDD");
+    await expect.element(cell("2026-01-02")).toMatchTextContent("--insulin");
+    const colorBefore = cell("2026-01-02").element().textContent;
     await setWindow(10, 70);
+    await expect.element(cell("2026-01-02")).toHaveTextContent(colorBefore ?? "");
 
     await selectMetric("Bolus");
     await setWindow(2, 25, "Bolus");
@@ -306,6 +311,8 @@ describe("year overview page color focus integration", () => {
     await render(YearOverviewPage);
     await expect.element(cell("2026-01-02")).toBeInTheDocument();
     await selectMetric("TDD");
+    await expect.element(cell("2026-01-02")).toMatchTextContent("--insulin");
+    const colorBefore = cell("2026-01-02").element().textContent;
     await setWindow(10, 70);
     await vi.waitFor(
       () =>
@@ -324,6 +331,7 @@ describe("year overview page color focus integration", () => {
       tddBand: [10, 70],
       tddColorRange: [0, 500],
     });
+    await expect.element(cell("2026-01-02")).toHaveTextContent(colorBefore ?? "");
   });
 
   it("dims glucose outside its window without moving its colors, which the color range moves", async () => {
@@ -379,14 +387,10 @@ describe("year overview page color focus integration", () => {
       const track = page.getByTestId("glucose-color-track");
       const bounds = (track.element() as HTMLElement).getBoundingClientRect();
       expect(bounds.width).toBeGreaterThan(300);
-      // The color dot covers the middle of the window handle at the axis end; take it by its top.
       await userEvent.dragAndDrop(
         page.getByRole("slider", { name: "Avg glucose focus maximum" }),
         track,
-        {
-          sourcePosition: { x: 5, y: 3 },
-          targetPosition: { x: bounds.width * 0.5, y: bounds.height / 2 },
-        }
+        { targetPosition: { x: bounds.width * 0.5, y: bounds.height / 2 } }
       );
       const value = (maximum("Avg glucose").element() as HTMLInputElement).valueAsNumber;
       expect(value).toBeGreaterThan(190);

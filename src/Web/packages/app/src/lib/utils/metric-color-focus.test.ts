@@ -256,7 +256,7 @@ describe("chosen colors", () => {
     );
   });
 
-  it("mirrors a dose scale when its end colors are swapped", () => {
+  it("mirrors a dose scale when its end colors are exchanged", () => {
     const scale = intensityScale("--insulin", [0, Infinity], 50, null, null, 90, {
       low: "#000000",
       high: "#ffffff",
@@ -303,7 +303,7 @@ describe("glucoseScale", () => {
     expect(scale.window).toEqual([10, 20]);
   });
 
-  it("spans an intensity ramp across a window saved without a color range, as before the range existed", () => {
+  it("spans an intensity ramp across a window saved without a color range", () => {
     expect(intensityScale("--insulin", [0, Infinity], 50, [10, 20], null, 90).domain).toEqual([
       10, 20,
     ]);

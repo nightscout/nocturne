@@ -214,18 +214,20 @@
     yearOverviewColors.current = next;
   }
 
+  /** Without data, a saved window or range, a window would pin a range from a placeholder axis. */
+  const windowEditable = $derived(
+    Number.isFinite(scaleLimits[1]) ||
+      metricMax > 0 ||
+      !!colorPreferences[scaleKeys.range] ||
+      !!colorPreferences[scaleKeys.band]
+  );
+
   /**
    * A dose or carb ramp without a saved range spans the window (see `intensityScale`), so the first
    * move of the window pins the range where it is and the colors stay put.
    */
   function setScaleWindow(focusWindow: ColorFocusRange | null) {
-    if (
-      !Number.isFinite(scaleLimits[1]) &&
-      metricMax <= 0 &&
-      !colorPreferences[scaleKeys.range] &&
-      !colorPreferences[scaleKeys.band]
-    )
-      return;
+    if (!windowEditable) return;
     saveColorPreferences((next) => {
       if (selectedMetric !== "avgGlucose" && !next[scaleKeys.range])
         next[scaleKeys.range] = [...scale.domain];
@@ -676,12 +678,7 @@
       unit={METRIC_UNITS[selectedMetric]}
       {scale}
       limits={scaleLimits}
-      windowEditable={
-        Number.isFinite(scaleLimits[1]) ||
-        metricMax > 0 ||
-        !!colorPreferences[scaleKeys.range] ||
-        !!colorPreferences[scaleKeys.band]
-      }
+      {windowEditable}
       onWindowChange={setScaleWindow}
       onRangeChange={setScaleRange}
       onBoundariesChange={setScaleBoundaries}

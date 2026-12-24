@@ -510,9 +510,9 @@
       {:else if invalid === "window"}
         Enter a focus window with its minimum below its maximum{Number.isFinite(limits[1])
           ? `, between ${formatted(limits[0])} and ${formatted(limits[1])}${tail}`
-          : ""}.
+          : `, at or above ${formatted(limits[0])}${tail}`}.
       {:else}
-        Keep each color boundary between its neighbours{Number.isFinite(limits[1])
+        Keep each color boundary between its neighbors{Number.isFinite(limits[1])
           ? ` and inside ${formatted(limits[0])}–${formatted(limits[1])}${tail}`
           : ` and above ${formatted(limits[0])}${tail}`}.
       {/if}
