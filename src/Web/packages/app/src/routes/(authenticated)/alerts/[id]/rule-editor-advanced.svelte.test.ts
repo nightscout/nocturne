@@ -194,6 +194,7 @@ describe("alert rule editor, Advanced section", () => {
     await vi.waitFor(() => expect(saved).toHaveBeenCalledOnce());
     expect(sentRequest(saved).clearGlucoseFreshness).toBe(true);
     expect(sentRequest(saved).glucoseFreshnessMinutes ?? null).toBeNull();
+    await expect.element(page.getByRole("button", { name: "Save" })).toBeDisabled();
   });
 
   it("describes each choice with its own sentence", async () => {
