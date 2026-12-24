@@ -8,6 +8,7 @@ using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Mocks;
+using Npgsql;
 using Xunit;
 
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
@@ -194,6 +195,55 @@ public class DndWindowModuleTests
         windows[startsAtEnd.Id].StartedAt.Should().Be(At(1));
         windows[overlapping.Id].EndsAt.Should().Be(At(0));
         windows[otherScope.Id].EndsAt.Should().Be(At(0.5));
+    }
+
+    /// <summary>Another request stores <paramref name="stored"/> just before this one's save, which PostgreSQL then refuses.</summary>
+    private sealed class RefusedSave(DndWindowRepository other, NewDndWindow stored, string sqlState) : SaveChangesInterceptor
+    {
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            await other.CreateAsync(stored, cancellationToken);
+            throw new DbUpdateException("refused", new PostgresException("refused", "ERROR", "ERROR", sqlState));
+        }
+    }
+
+    private Task<DndWindowCreateResult> CreateWhileAnotherIsStoredAsync(NewDndWindow window, NewDndWindow stored, string sqlState)
+    {
+        var options = new DbContextOptionsBuilder<NocturneDbContext>(_options)
+            .AddInterceptors(new RefusedSave(new DndWindowRepository(Factory(), _clock), stored, sqlState)).Options;
+        var contexts = new SuppliedContextFactory(() => new NocturneDbContext(options) { TenantId = Tenant });
+        return new DndWindowRepository(contexts, _clock).CreateAsync(window, default);
+    }
+
+    private NewDndWindow AllFromNow(string source) => new(Guid.CreateVersion7(), DndScope.All, At(0), At(1), source);
+
+    [Fact]
+    public async Task AWindowSentTwiceAtOnceIsAnsweredWithTheStoredOne()
+    {
+        var window = AllFromNow("app");
+
+        var second = await CreateWhileAnotherIsStoredAsync(window, window, PostgresErrorCodes.UniqueViolation);
+
+        second.Outcome.Should().Be(DndWindowCreateOutcome.Existing);
+        (second.Window!.Id, second.Window.Source).Should().Be((window.Id, "app"));
+    }
+
+    [Fact]
+    public async Task AWindowWhoseIdAnotherTenantHasIsNotAnsweredWithAnotherWindow()
+    {
+        var refused = await CreateWhileAnotherIsStoredAsync(AllFromNow("app"), AllFromNow("web"), PostgresErrorCodes.UniqueViolation);
+
+        refused.Should().Be(new DndWindowCreateResult(DndWindowCreateOutcome.IdInUse, null));
+    }
+
+    [Fact]
+    public async Task AWindowTheDatabaseRefusesForLackOfRightsFails()
+    {
+        var create = () => CreateWhileAnotherIsStoredAsync(
+            AllFromNow("app"), AllFromNow("web"), PostgresErrorCodes.InsufficientPrivilege);
+
+        await create.Should().ThrowAsync<DbUpdateException>();
     }
 
     [Fact]
