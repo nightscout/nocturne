@@ -248,6 +248,70 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
         await HoldsWhatReadsServeAsync(2);
     }
 
+    /// <summary>The largest carbs of a meal are the half its bolus is served with, so the old amount and the old group count together.</summary>
+    [Theory]
+    [InlineData(10, 30, true)]
+    [InlineData(10, 30, false)]
+    [InlineData(30, 10, true)]
+    [InlineData(30, 10, false)]
+    public async Task Carbs_sent_again_with_another_amount_in_a_group_of_their_own_are_counted_once(double before, double after, bool bulk)
+    {
+        var meal = Guid.NewGuid();
+        CarbIntake Sent(double amount, Guid group)
+        {
+            var carbs = Carbs(Now, group);
+            (carbs.DataSource, carbs.SyncIdentifier, carbs.Carbs) = (Source, "carbs", amount);
+            return carbs;
+        }
+
+        await new Scope(this).Boluses.CreateAsync(Bolus(Now, meal), WriteOrigin.Live);
+        await new Scope(this).Carbs.CreateAsync(Sent(before, meal), WriteOrigin.Live);
+        await new Scope(this).Carbs.CreateAsync(Carbs(Now, meal), WriteOrigin.Live);
+        await HoldsWhatReadsServeAsync(2);
+
+        if (bulk)
+            await new Scope(this).Carbs.BulkCreateAsync([Sent(after, Guid.NewGuid())], WriteOrigin.Live);
+        else
+            await new Scope(this).Carbs.CreateAsync(Sent(after, Guid.NewGuid()), WriteOrigin.Live);
+
+        await HoldsWhatReadsServeAsync(2);
+    }
+
+    [Fact]
+    public async Task Carbs_a_basal_injection_takes_to_another_group_join_its_bolus()
+    {
+        Guid first = Guid.NewGuid(), second = Guid.NewGuid();
+        BasalInjection Sent(Guid group) =>
+            new() { Timestamp = Now, Units = 12, CorrelationId = group, DataSource = Source, SyncIdentifier = "basal" };
+        await new Scope(this).Injections.CreateAsync(Sent(first), WriteOrigin.Live);
+        await new Scope(this).Carbs.CreateAsync(Carbs(Now, first), WriteOrigin.Live);
+        await new Scope(this).Boluses.CreateAsync(Bolus(Now, second), WriteOrigin.Live);
+        await HoldsWhatReadsServeAsync(2);
+
+        await new Scope(this).Injections.CreateAsync(Sent(second), WriteOrigin.Live);
+
+        await HoldsWhatReadsServeAsync(1);
+    }
+
+    /// <summary>A treatment is stored table by table, its note after its dose.</summary>
+    [Fact]
+    public async Task A_first_sync_of_treatments_sends_the_recent_ones_whole_and_once()
+    {
+        Treatment Meal(DateTime at, string id) => new()
+        {
+            Id = id, EventType = "Meal Bolus", Mills = at.ToMills(), Insulin = 2, Carbs = 20, Notes = "lunch", DataSource = DataSources.NightscoutConnector,
+        };
+
+        await SyncAsync(scope => scope.Service.CreateTreatmentsAsync(
+            [Meal(Now.AddHours(-1), "65f000000000000000000001"), Meal(Now.AddDays(-30), "65f000000000000000000002")], WriteOrigin.Backfill));
+
+        var recent = (await new Scope(this).Service.GetTreatmentsAsync(find: null, count: 100)).Single(t => t.Mills == Now.AddHours(-1).ToMills());
+        recent.Notes.Should().Be("lunch");
+        _sent.Where(s => s.Action == "create").Should().ContainSingle();
+        _v1.Select(d => d.Json).Should().Equal(Wire(recent));
+        _v3.Values.Should().Equal(Wire(recent));
+    }
+
     /// <summary>A food uploaded before its bolus is stored alone, and named in the bolus's group by the next sync.</summary>
     [Theory]
     [InlineData(WriteOrigin.Live)]
@@ -548,6 +612,7 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
             DeviceEvents = new DeviceEventRepository(contexts, linker, audit, NullLogger<DeviceEventRepository>.Instance, changes);
             TempBasals = new TempBasalRepository(contexts, linker, audit, NullLogger<TempBasalRepository>.Instance, changes);
             Spans = new StateSpanRepository(contexts, linker, audit, NullLogger<StateSpanRepository>.Instance, changes);
+            Injections = new BasalInjectionRepository(contexts, audit, NullLogger<BasalInjectionRepository>.Instance, changes);
             Calculations = new BolusCalculationRepository(contexts, linker, audit, NullLogger<BolusCalculationRepository>.Instance, changes);
             var foods = new Mock<ITreatmentFoodService>();
             foods.Setup(s => s.GetByCarbIntakeIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
@@ -580,6 +645,7 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
         public TempBasalRepository TempBasals { get; }
         public BolusCalculationRepository Calculations { get; }
         public StateSpanRepository Spans { get; }
+        public BasalInjectionRepository Injections { get; }
 
         public Task CreateAsync(string kind, DateTime at) => kind switch
         {

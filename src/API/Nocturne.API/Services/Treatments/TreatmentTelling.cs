@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Nocturne.API.Services.Realtime;
 
 namespace Nocturne.API.Services.Treatments;
@@ -12,6 +13,7 @@ internal sealed class TreatmentTelling(OverlappingWrites? overlapping = null)
 {
     private int _byTheWriter;
     private int _ofASync;
+    private ConcurrentQueue<Func<Task>>? _held;
 
     public bool IsByTheWriter => _byTheWriter > 0;
 
@@ -35,6 +37,32 @@ internal sealed class TreatmentTelling(OverlappingWrites? overlapping = null)
             if (--_ofASync == 0)
                 SyncBegan = null;
         });
+    }
+
+    /// <summary>
+    /// Runs <paramref name="write"/>, which stores a treatment as records of several types, and tells of it once it has
+    /// ended: told of table by table, a dose would be sent without the note or the foods stored after it.
+    /// </summary>
+    public async Task<T> TogetherAsync<T>(Func<Task<T>> write)
+    {
+        var held = _held = [];
+        try
+        {
+            return await write();
+        }
+        finally
+        {
+            _held = null;
+            foreach (var tell in held)
+                await tell();
+        }
+    }
+
+    /// <summary>Whether <paramref name="tell"/> waits for the end of a <see cref="TogetherAsync{T}"/> under way.</summary>
+    public bool Holds(Func<Task> tell)
+    {
+        _held?.Enqueue(tell);
+        return _held is not null;
     }
 
     private sealed class Closer(Action close) : IDisposable

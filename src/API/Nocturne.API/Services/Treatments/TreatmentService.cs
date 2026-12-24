@@ -386,7 +386,7 @@ internal class TreatmentService : ITreatmentService
         var began = BeginAnnouncedWrite();
         try
         {
-            var created = await _store.CreateAsync(treatmentList, origin, cancellationToken, stored, mode);
+            var created = origin == WriteOrigin.Live || _telling is null ? await StoreAsync() : await _telling.TogetherAsync(StoreAsync);
             await RecordRejectedAsync(created);
             return created;
         }
@@ -403,6 +403,8 @@ internal class TreatmentService : ITreatmentService
             if (origin == WriteOrigin.Live)
                 await AnnounceCreatedAsync(stored, began, WrittenCopies());
         }
+
+        Task<BulkWrite<Treatment>> StoreAsync() => _store.CreateAsync(treatmentList, origin, cancellationToken, stored, mode);
     }
 
     /// <summary>
