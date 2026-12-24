@@ -132,6 +132,91 @@
    ]
   },
   {
+   "n": 6728,
+   "title": "Glooko boluses that are already stored twice stay in the totals",
+   "why_first": "Insulin and carb totals of past days are too high until this runs, and nothing on screen says so.",
+   "today": "When Glooko changed a bolus from 4.0 U to 3.5 U, Nocturne stored both rows, so that day shows 7.5 U. The daily read of the last six months finds 3.5 U already stored and does nothing, because no Glooko sync removes a bolus. A complete answer does show that 4.0 U is gone. The id of the old row is made from its own time and amount (GlookoV4TreatmentMapper.cs), so Nocturne can check that the row came from Glooko unchanged. This waits for #6716, which stops new pairs.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#6728 cleaning up Glooko boluses stored twice: a day holds 4.0 U and 3.5 U for one bolus and shows 7.5 U. Glooko now has only 3.5 U. The default sync already reads the last six months once a day, so it could clean up by itself. A person can also start a re-import. When should the clean-up run?",
+     "header": "When",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "In a re-import (Recommended)",
+       "description": "Old doses go only when a person asks for it. Cost: whoever does not read the release notes keeps the totals that are too high."
+      },
+      {
+       "label": "By itself each day",
+       "description": "Everybody's last six months become correct with no action. A sync then removes stored insulin that nobody looked at. Older days stay."
+      },
+      {
+       "label": "After a person confirms",
+       "description": "Nocturne lists the pairs and removes them on a click. The safest way, but it needs a new screen, and most people may never open it."
+      }
+     ]
+    },
+    {
+     "question": "#6728 which Glooko bolus may go: the day holds 4.0 U and 3.5 U at 12:00:00, and a complete answer from Glooko holds only 3.5 U. Two real boluses in one second are possible, and then the answer holds both. A third case is a bolus of 2.0 U at 15:00 that Glooko no longer has, with no other bolus beside it. Today all of them stay. What proof is needed to remove a row?",
+     "header": "Proof",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Gone, with a twin (Recommended)",
+       "description": "Glooko no longer has the row, and has another stored bolus at the same second. Removes the 4.0 U and keeps the 2.0 U at 15:00, which may be a real dose."
+      },
+      {
+       "label": "Also a similar amount",
+       "description": "As the first, but only if the amounts are close, for example within 1 U. Safer, but a 6.0 U bolus that stopped at 1.5 U stays doubled."
+      },
+      {
+       "label": "Everything Glooko lacks",
+       "description": "Also removes the 2.0 U at 15:00. Totals agree with Glooko, but a gap in Glooko's data would remove real doses."
+      }
+     ]
+    },
+    {
+     "question": "#6728 a doubled Glooko bolus that a person worked on: the old row of 4.0 U has a time that somebody corrected, or its carbs have a food line that somebody added. The clean-up would remove that row and leave the 3.5 U row, which has none of this. Today both rows stay. What should the clean-up do with such a row?",
+     "header": "Edited rows",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keep both, report it (Recommended)",
+       "description": "Nothing a person entered is lost. The result names the time, so the person can delete one of the two. That day stays too high until then."
+      },
+      {
+       "label": "Move the work over",
+       "description": "The corrected time and the food line go to the 3.5 U row, and the old row goes. The best result, but the most code, with rules for each kind of field."
+      },
+      {
+       "label": "Remove it anyway",
+       "description": "Every pair becomes one row. What the person entered on the old row disappears from the screen."
+      }
+     ]
+    },
+    {
+     "question": "#6728 how a person can check the clean-up of doubled Glooko boluses: totals of past days go down, for example from 41 U to 37 U. The removed rows are soft deleted, so they can come back. But the app offers Undo only right after a person's own delete, and has no list of deleted boluses. Only the API can list and restore them. What should the person get?",
+     "header": "Check, undo",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "List with Undo (Recommended)",
+       "description": "The result shows time and amount of each removed bolus, and one Undo for all. Needs a small new part on the connector page, and an undone row must stay."
+      },
+      {
+       "label": "Only the count",
+       "description": "The result says that 3 doubled boluses, 11.5 U, were removed. Little work, but a wrong removal can be undone only through the API."
+      },
+      {
+       "label": "Only release notes",
+       "description": "No new text in the app. A person who compares old reports sees other totals and finds no reason on screen."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 7229,
    "title": "Tidepool: a finger-stick reading is stored as a sensor reading",
    "why_first": "Finger sticks change time in range, the current reading and alerts today, and the fix gets harder with every row stored.",
@@ -983,6 +1068,91 @@
    ]
   },
   {
+   "n": 7026,
+   "title": "Food lines: the number of portions does not fit the catalogue food for Glooko foods, scaled matches and older MyFitnessPal lines",
+   "why_first": "Fat and protein totals of matched meals are wrong today, for example 150 times too high for an older Glooko line, and an edit of such a line stores the wrong carbs.",
+   "today": "A food line stores a number of portions, and StatisticsService multiplies it by the fat and protein of one portion of the catalogue food. Since #7150 a new Glooko entry of 1 x 150 g is 1 portion, but a line matched before that still says 150 portions, so 5 g of fat counts as 750 g. An entry of 2 servings with 40 g of carbs is 2 portions of a food that holds 40 g in one portion (GlookoV4TreatmentMapper.cs, BuildFoodImport), so its fat and protein count twice. MealMatchLinker.cs also keeps all portions when a person accepts a match with fewer carbs, although the dialog shows the smaller number; that part needs no decision. The MyFitnessPal fix (#7044) is merged, so only its older lines are still wrong.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7026 Glooko foods, more than one serving: Glooko sends rice as 2 servings of 100 g with 40 g of carbs. Nocturne counts 40 g for the meal, but its food list says that one portion of 100 g holds 40 g, so fat and protein count twice. The code and the Nightscout plugin for Glooko both take the 40 g as eaten in total. No real answer with 2 servings is at hand, so what Glooko means is unknown. What are the 40 g?",
+     "header": "Two servings",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "For both servings (Recommended)",
+       "description": "One portion becomes 20 g. Meal carbs stay as they are, fat and protein count once. The sync also logs whether the foods add up to the meal total Glooko sends, which shows if this is wrong."
+      },
+      {
+       "label": "Check a real answer first",
+       "description": "Somebody with Glooko logs 2 servings of a known food and compares. No guess, but this part waits, and fat and protein count twice until then."
+      },
+      {
+       "label": "For each serving",
+       "description": "The meal becomes 80 g of carbs. If this is wrong, meals with more than one serving show too many carbs in the graph and the reports."
+      }
+     ]
+    },
+    {
+     "question": "#7026 the same Glooko food in two sizes: on Monday rice is logged as 150 g with 60 g of carbs, on Tuesday as 100 g with 40 g. When both have the same food id or name, the food list keeps one rice and each sync writes the last size over it. Monday's line still says 1 portion, which now means 100 g, so its fat and protein are too low. MyFitnessPal foods already keep one fixed size. What should happen to Glooko foods?",
+     "header": "Food size",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keep the first size (Recommended)",
+       "description": "Rice stays 150 g with 60 g, and Tuesday counts as 0.67 portions. Old lines stay right. Cost: a portion number in the match dialog can be a fraction."
+      },
+      {
+       "label": "One food per size",
+       "description": "The food list shows rice 150 g and rice 100 g. Portions stay whole numbers, but the list gets longer and stored foods need a new key."
+      },
+      {
+       "label": "Last size wins",
+       "description": "As today, and the least work. Older lines of the same food become wrong again with each new size."
+      }
+     ]
+    },
+    {
+     "question": "#7026 food lines that are already matched: a Glooko line from last month says 150 portions for one serving of 150 g with 60 g of carbs. Its carbs are right, but it counts 150 times the fat and protein, and a change to 151 portions stores 9060 g of carbs. Older MyFitnessPal lines can be wrong too, by less. No sync corrects a matched line. An edit in Nocturne always saves carbs and portions that fit together. What do we do with the old lines?",
+     "header": "Old lines",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Repair the clear ones (Recommended)",
+       "description": "An update sets portions to the line's carbs divided by the food's carbs, only where the number is at least 2 times too high or too low. Fat and protein of past days change. Smaller errors stay."
+      },
+      {
+       "label": "Repair all of them",
+       "description": "The same sum for every Glooko and MyFitnessPal line that does not fit. Also corrects small errors, but changes lines that are off only because somebody edited the food later."
+      },
+      {
+       "label": "Leave them",
+       "description": "No stored data changes. Past reports keep the wrong fat and protein, and a person must correct each line by hand. The release notes say so."
+      }
+     ]
+    },
+    {
+     "question": "#7026 how to ship it: new lines still go wrong in three ways (two servings, two sizes, a match accepted with fewer carbs), and old lines need a repair if you chose one. The repair divides by the carbs of the food, so it gives a wrong number while the food still holds the carbs of two servings. Example: 40 g divided by 40 g gives 1 portion, not 2. One pull request or two?",
+     "header": "Shipping",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Two, repair last (Recommended)",
+       "description": "The first stops new wrong lines, and the repair ships a release later, when a sync has corrected the foods. Past reports stay wrong until then. A site that skips a release may get wrong portions for two servings."
+      },
+      {
+       "label": "One for everything",
+       "description": "One review and one release. The repair must then also correct the stored foods itself, which makes the update harder to test."
+      },
+      {
+       "label": "Repair the 150s first",
+       "description": "The largest errors go away first. The repair is limited to one-serving Glooko lines, and a second repair is needed later."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 7272,
    "title": "LibreLinkUp: let a person choose whom to read from the people that the account follows",
    "why_first": "After #7289 merges, a LibreLinkUp account that follows several people stops until somebody finds an ID that only the server log links to a name.",
@@ -1259,6 +1429,89 @@
    ]
   },
   {
+   "n": 6716,
+   "title": "Glooko: a bolus whose amount changes is stored twice, and two kinds of rows miss a time zone correction",
+   "why_first": "It must stop new doubled boluses before #6728 can clean up the stored ones, and a doubled bolus also counts in insulin on board while it still acts.",
+   "today": "Glooko boluses get an id made from the time, the amount and the carbs (V2BolusId and V3BolusId in GlookoV4TreatmentMapper.cs). If Glooko first sends 4.0 U at 12:00:00 and later 3.5 U for the same bolus, the id is a new one. Nocturne stores 3.5 U and keeps 4.0 U, so the day shows 7.5 U. The other two parts of the issue (carbs of a deleted food, extended boluses after a time zone correction) need no decision.",
+   "blocks": [
+    6728
+   ],
+   "questions": [
+    {
+     "question": "#6716 Glooko changes the amount of a bolus: 4.0 U at 12:00:00 becomes 3.5 U, and Nocturne stores both, 7.5 U. The Nightscout plugin for Glooko reads an id (guid) on each bolus of the older V2 feeds, which Nocturne ignores. The V3 graph, which is the default, has no id that Nocturne knows of. It is unknown if the guid stays when the amount changes. How should Nocturne see that it is the same bolus?",
+     "header": "Same bolus",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Glooko's id, else the second (Recommended)",
+       "description": "With an id, the id decides. Without one, a stored bolus that left a complete answer is matched with a new one at the same second. Covers all routes, with two rules to test."
+      },
+      {
+       "label": "Only the same second",
+       "description": "One rule. The SSV2 sync gets only changed records and cannot see that a bolus is gone, so doubles stay possible there."
+      },
+      {
+       "label": "Wait for real answers",
+       "description": "Nothing changes until somebody records the same bolus before and after a change. No guess, but doses can go on counting twice."
+      }
+     ]
+    },
+    {
+     "question": "#6716 several Glooko boluses in one second: Nocturne holds 4.0 U and 1.0 U at 12:00:00. A later complete answer holds only 3.5 U at that second, with no id. One of the two changed, and the other one is gone. Today Nocturne would keep all three, 8.5 U. Nocturne does not delete a bolus today when it leaves the Glooko answer. What should be stored?",
+     "header": "Unclear pair",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Change nearest, keep the other (Recommended)",
+       "description": "4.0 U becomes 3.5 U and 1.0 U stays, 4.5 U in total. No dose is deleted on a guess, but the total can be 1.0 U above what Glooko shows."
+      },
+      {
+       "label": "Do exactly as Glooko",
+       "description": "Only 3.5 U stays. Totals agree with Glooko, but the sync then deletes a dose, and a faulty answer from Glooko could remove a real one."
+      },
+      {
+       "label": "Keep all three",
+       "description": "No row changes and the log names the case. Nothing is lost, but the day shows 8.5 U and insulin on board is too high."
+      }
+     ]
+    },
+    {
+     "question": "#6716 a bolus that was not delivered: Nocturne stored 4.0 U, and Glooko later sends the same bolus with 0 U delivered, for example after a cancel. A bolus of 0 U is not stored, so today nothing replaces the old row and the 4.0 U go on counting in the totals and in insulin on board. What should happen to the stored 4.0 U?",
+     "header": "Now 0 units",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Soft delete it (Recommended)",
+       "description": "The dose leaves the graph, the totals and insulin on board. The row stays in the database and can come back. Only for a clear 0, never for a missing amount."
+      },
+      {
+       "label": "Keep it at 0 U",
+       "description": "The bolus stays visible with 0 U. A person sees that something happened, but lists and averages count a bolus that gave no insulin."
+      },
+      {
+       "label": "Leave the 4.0 U",
+       "description": "As today. No dose is removed by a sync, but insulin on board is too high until it has worn off."
+      }
+     ]
+    },
+    {
+     "question": "#6716 what happens to the stored row: when 4.0 U becomes 3.5 U, the stored bolus and its carbs can have food lines or fields that a person changed. Nocturne can change the stored row, or delete it and store a new one. Today it does neither and keeps both. A field that a person changed keeps their value in Nocturne already. Which way?",
+     "header": "Stored row",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Change the stored row (Recommended)",
+       "description": "Food lines, links and a person's changes stay, and there is one bolus the whole time. The row must also be found under its old id, which needs extra care and tests."
+      },
+      {
+       "label": "Delete and store new",
+       "description": "Simpler code. Food lines on the old carbs and a person's changes are lost, unless they are copied over."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 4744,
    "title": "Glooko: accounts with two-factor sign-in can't connect",
    "why_first": "Today the app tells these people that the problem is temporary, which is not true, and a first step can be built without a Glooko account.",
@@ -1338,6 +1591,87 @@
       {
        "label": "Any length",
        "description": "Everybody who wants it can use it, even with a code each day. The most work for a connection that is often stopped."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7088,
+   "title": "Deleting the data of MyFitnessPal or Glooko leaves the food entries it stored",
+   "why_first": "A person who deletes a connector's data is told that all of it goes, but the food diary stays, and MyFitnessPal offers no delete at all.",
+   "today": "The delete removes the record tables and what a connector's own purge adds (DataSourceService.cs), and only Google Health has such a purge for food entries. MyFitnessPal stores only food, so its count is empty and the page shows no Delete data button. A Glooko account with 300 boluses and 120 food entries loses the boluses and keeps the 120 entries. With Allow re-import those entries stay marked as matched to carbs that are gone, so the meals that come back have no food lines. The code that erases food entries exists (PurgeSourceAsync in ConnectorFoodEntryRepository.cs), and #7107, which this waited for, is merged.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7088 deleting MyFitnessPal data: a person entered 60 g of carbs and matched the MyFitnessPal entry Rice, 60 g, to it. That made a food line on their own carbs. Delete data will now remove the MyFitnessPal entries. Google Health's delete keeps such a line. What should happen to the person's carbs and to the food line?",
+     "header": "Own carbs",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keep carbs and line (Recommended)",
+       "description": "The meal looks as before and still says Rice. The person matched it, so it is theirs. Some food details from MyFitnessPal stay visible after the delete."
+      },
+      {
+       "label": "Keep carbs, remove line",
+       "description": "The 60 g stay, but the meal no longer names a food, and its fat and protein leave the reports. Nothing from MyFitnessPal is left on it."
+      }
+     ]
+    },
+    {
+     "question": "#7088 delete with Allow re-import: the person's own 60 g of carbs keep the line Rice, 60 g. The MyFitnessPal entry comes back as new. The match suggestions compare only time and carbs and do not look if a line exists, so Nocturne suggests Rice for the same carbs again. If accepted, the meal shows 120 g of food on 60 g of carbs. What should happen, if the line stays?",
+     "header": "Match again",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Link it to that line (Recommended)",
+       "description": "An entry that comes back with the same food and carbs is matched to the line it had. Nobody has to act. Cost: a new rule in the import, with tests."
+      },
+      {
+       "label": "Do not suggest it",
+       "description": "Carbs with a line for the same food get no suggestion. Less code, but the entry stays unmatched and does not show under the meal."
+      },
+      {
+       "label": "Suggest it as new",
+       "description": "No extra work now. A person who accepts gets the food twice and must delete one line."
+      }
+     ]
+    },
+    {
+     "question": "#7088 how much MyFitnessPal food comes back: the delete dialog says that the connector imports this data again on its next sync. A normal MyFitnessPal sync stores only the last 7 days (the default lookback). After a delete of a year of food with Allow re-import, 51 weeks would stay away until somebody starts an import of older data. What should happen?",
+     "header": "How far back",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Read it all again (Recommended)",
+       "description": "The first sync after the delete goes back to the oldest deleted entry, as the dialog says. It takes longer, and only the newest 60 days get meal names, a limit that exists today."
+      },
+      {
+       "label": "Say it in the dialog",
+       "description": "For MyFitnessPal the text says that the last 7 days come back, and how to import older food. Little work, but one more step for the person."
+      },
+      {
+       "label": "Only the last days",
+       "description": "Nothing is added. The text in the dialog is then wrong for MyFitnessPal, and old food seems lost."
+      }
+     ]
+    },
+    {
+     "question": "#7088 the food list after a delete: each MyFitnessPal and Glooko entry also puts its food in the tenant's food list, for example Rice, 150 g, 60 g of carbs. Food lines point to these foods, and people can use them for other meals. The delete of Google Health data leaves such foods in the list. What should this delete do with them?",
+     "header": "Food list",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keep the foods (Recommended)",
+       "description": "Lines and favorites go on working, and a re-import finds the same foods. The list keeps foods that came from the deleted connector, and the dialog should say so."
+      },
+      {
+       "label": "Remove unused foods",
+       "description": "Foods with no line and no favorite go. A tidier list, but a food that a person edited could go too, so that needs a check."
+      },
+      {
+       "label": "Remove all of them",
+       "description": "Nothing from the connector stays in the list. Lines on a person's own carbs lose their name, fat and protein."
       }
      ]
     }
