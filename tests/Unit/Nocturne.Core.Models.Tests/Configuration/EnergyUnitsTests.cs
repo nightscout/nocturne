@@ -36,6 +36,15 @@ public class EnergyUnitsTests
         EnergyUnits.Resolve(unit, region).Should().Be(expected);
     }
 
+    [Theory]
+    [InlineData("en-AU", "kJ")]
+    [InlineData("en-GB", "kcal")]
+    [InlineData(null, "kcal")]
+    public void Following_the_region_is_no_unit_of_its_own(string? region, string expected)
+    {
+        EnergyUnits.Resolve("", region).Should().Be(expected);
+    }
+
     [Fact]
     public void An_unknown_stored_unit_falls_back_to_the_region_default()
     {
