@@ -5613,17 +5613,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return !stored || !c.WritesSpan;
     }
 
-    /// <inheritdoc />
-    public async Task<long> BulkDeleteAsync(string? find, WriteOrigin origin, CancellationToken ct = default)
+    /// <summary>The window <see cref="BulkDeleteAsync"/> sweeps for <paramref name="find"/>, or null when it refuses the find.</summary>
+    private (DateTime? From, DateTime? To)? WindowOf(string? find)
     {
-        await using var db = await _contexts.CreateAsync(ct);
-        // The v4-native delete broadcast is deferred to the glucose-unification follow-up (deletes here bypass the repository chokepoint).
         var findQuery = Core.Models.Queries.FindQuery.Parse(find);
 
         if (findQuery.IsEmpty)
         {
             Logger.LogWarning("BulkDelete refused: the find has no conditions");
-            return 0;
+            return null;
         }
 
         // This sweep deletes every record type in the window, so it can only honor pure
@@ -5633,61 +5631,76 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (findQuery.HasFieldFilters)
         {
             Logger.LogWarning("BulkDelete refused: the find carries field filters the by-time sweep cannot honor");
-            return 0;
+            return null;
         }
 
         if (!findQuery.TryGetTimeWindow(out var from, out var to))
-            return 0;
+            return null;
 
         if (from is null && to is null)
         {
             Logger.LogWarning("BulkDelete refused: the find has no parseable time range");
-            return 0;
+            return null;
         }
 
+        return (from, to);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<StoredTreatmentRow>> GetRowsInWindowAsync(string? find, CancellationToken ct = default)
+    {
+        if (WindowOf(find) is not var (from, to))
+            return [];
+
+        await using var db = await _contexts.CreateAsync(ct);
+        List<StoredTreatmentRow> rows = [];
+        foreach (var table in DecomposedTreatmentTables.All)
+            rows.AddRange((await table.IdsInWindowAsync(db, from, to, ct)).Select(id => new StoredTreatmentRow(table.Model, id)));
+        rows.AddRange((await LegacyTreatmentTables.ServedStateSpansInWindow(db, from, to).Select(s => s.Id).ToListAsync(ct))
+            .Select(id => new StoredTreatmentRow(typeof(StateSpan), id)));
+        return rows;
+    }
+
+    /// <inheritdoc />
+    public async Task<long> BulkDeleteAsync(string? find, WriteOrigin origin, CancellationToken ct = default)
+    {
+        if (WindowOf(find) is not var (from, to))
+            return 0;
+
+        await using var db = await _contexts.CreateAsync(ct);
         var scope = $"timestamp={from:O}..{to:O}";
 
+        // Read apart: a delete over the materialization cap gives back no ids.
         var activationIds = await DecomposedTreatmentTables.All
             .Single(t => t.Model == typeof(V4Models.ProfileActivation))
             .IdsInWindowAsync(db, from, to, ct);
 
         // The served state spans go with the records: a window read serves them, so a window
         // delete that left them would leave them served.
-        var reopenedSpans = new HashSet<Guid>();
-        var (total, written, pumpEvents) = await db.ExecuteInTransactionAsync(async token =>
+        var (total, removed) = await db.ExecuteInTransactionAsync(async token =>
         {
             var pumpEventIds = await RemovedPumpEvents.Folded(db.DeviceEvents.AsNoTracking().InWindow(from, to))
                 .Select(e => e.Id).ToListAsync(token);
             // A Note or a calculation served as part of another record is not counted apart.
-            long deleted = -await LegacyTreatmentTables.NotesServedWithAnotherRecord(db)
+            var servedBeside = await LegacyTreatmentTables.NotesServedWithAnotherRecord(db)
                     .InWindow(from, to)
                 .LongCountAsync(token)
-                - await LegacyTreatmentTables.CalculationsServedWithDose(db)
+                + await LegacyTreatmentTables.CalculationsServedWithDose(db)
                     .InWindow(from, to)
                 .LongCountAsync(token);
-            List<Type> lostRows = [];
+            var removed = new Removals();
             foreach (var table in DecomposedTreatmentTables.All)
-            {
-                var tableDeleted = await table.SoftDeleteInWindowAsync(db, from, to, _auditContext, scope, token);
-                deleted += tableDeleted;
-                if (tableDeleted > 0)
-                    lostRows.Add(table.Model);
-            }
-            var spansDeleted = await db.AuditedSoftDeleteAsync(
-                LegacyTreatmentTables.ServedStateSpansInWindow(db, from, to), _auditContext, scope, reopened: reopenedSpans, ct: token);
-            deleted += spansDeleted;
-            var removedPumpEvents = await RemovedPumpEvents.DeleteSuspensionsAsync(
+                removed.Add(table.Model, await table.SoftDeleteInWindowAsync(db, from, to, _auditContext, scope, token));
+            removed.Add(typeof(StateSpan), await db.AuditedSoftDeleteNamingRowsAsync(
+                LegacyTreatmentTables.ServedStateSpansInWindow(db, from, to), _auditContext, scope, ct: token));
+            removed.PumpEvents = await RemovedPumpEvents.DeleteSuspensionsAsync(
                 db, pumpEventIds, scope, DuplicateDelete.EveryCopy, token);
-            if (spansDeleted > 0)
-                lostRows.Add(typeof(StateSpan));
-            return (deleted, lostRows, removedPumpEvents);
+            return (removed.Count - servedBeside, removed);
         }, ct: ct);
 
-        await SettlePumpEventsAsync(pumpEvents, origin);
-        await ReportWrittenAsync(written);
+        await SettlePumpEventsAsync(removed.PumpEvents, origin);
+        await AnnounceRemovedAsync(removed, origin, ct);
         await _profileActivationWriter.ResettleAfterRemovalAsync(activationIds, ct);
-        if (origin == WriteOrigin.Live)
-            await AnnounceReopenedAsync(reopenedSpans);
         Logger.LogInformation("BulkDelete: removed {Total} v4 treatment records from={From} to={To}", total, from, to);
         return total;
     }
