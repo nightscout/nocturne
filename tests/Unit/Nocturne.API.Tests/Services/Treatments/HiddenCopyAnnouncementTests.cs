@@ -161,6 +161,47 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await HoldsWhatReadsServeAsync(served);
     }
 
+    /// <summary>Another record is added beside one that stays as it was: the first carbs, dose or calculation of a treatment.</summary>
+    [Theory]
+    [InlineData("Correction Bolus", "Meal Bolus")]
+    [InlineData("Carb Correction", "Meal Bolus")]
+    [InlineData("Correction Bolus", "Bolus Wizard")]
+    [InlineData("Carb Correction", "Bolus Wizard")]
+    public async Task A_treatment_sent_again_with_a_part_more_is_not_a_second_document(string before, string after)
+    {
+        var first = Dose(before, Pump);
+        await UploadAsync(first);
+        var key = _v1.Single().Id;
+        Forget();
+
+        var served = await UploadAsync(Resent(Dose(after, Pump), first.Id));
+
+        _writeBack.Should().OnlyContain(w => w.Action == "update").And.NotBeEmpty();
+        _sent.Should().Equal(served == key ? [("update", key)] : [("delete", key), ("create", served)]);
+        await HoldsWhatReadsServeAsync(served);
+        HoldsOnce(insulin: 2.35, carbs: 24);
+    }
+
+    /// <summary>Reads show the other source's dose, and the notes as a treatment of their own.</summary>
+    [Fact]
+    public async Task A_hidden_dose_sent_again_with_notes_creates_the_notes_and_no_dose()
+    {
+        var first = await UploadAsync(Dose("Correction Bolus", Pump));
+        var copy = Dose("Correction Bolus", OtherPump);
+        var key = copy.Id;
+        await UploadAsync(copy);
+        Forget();
+
+        var again = Resent(Dose("Correction Bolus", OtherPump), key);
+        again.Notes = "before lunch";
+        await UploadAsync(again);
+
+        _sent.Where(s => s.Action == "create").Should().ContainSingle().Which.Id.Should().NotBe(first);
+        _writeBack.Should().OnlyContain(w => w.Action == "update").And.NotBeEmpty();
+        HoldsOnce(insulin: 2.35, carbs: 0);
+        await HoldsWhatReadsServeAsync();
+    }
+
     [Fact]
     public async Task A_treatment_sent_twice_in_one_batch_and_the_second_time_with_notes_is_one_create()
     {

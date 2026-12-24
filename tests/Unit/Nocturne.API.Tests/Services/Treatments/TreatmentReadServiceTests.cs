@@ -727,6 +727,58 @@ public class TreatmentReadServiceTests
         failed.Written.Select(t => t.Id).Should().Contain("t2");
     }
 
+    /// <summary>Whatever ends a batch, a treatment that was stored before it is told of as an update.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CreateAsync_WhenTheReadOfItsSpansFails_KeepsWhichTreatmentsWereStoredBefore(bool storedBefore)
+    {
+        var span = new Treatment { Id = "t1", Mills = 1000, EventType = "Temporary Target" };
+        var note = new Treatment { Id = "t2", Mills = 2000, EventType = "Note" };
+        Writes(span, new StateSpan { OriginalId = "t1", Category = StateSpanCategory.TemporaryTarget }, storedBefore);
+        Writes(note, new Note { Id = Guid.CreateVersion7() }, storedBefore);
+        ReportingFailsWith(new NpgsqlException("connection broken"));
+        var stored = new List<StoredTreatment>();
+
+        var act = () => _service.CreateAsync([span, note], WriteOrigin.Live, CancellationToken.None, stored);
+
+        await act.Should().ThrowAsync<TreatmentBatchFailedException>();
+        stored.Select(s => s.Updated).Should().Equal(storedBefore, storedBefore);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task CreateAsync_WhenTheBatchHitsADefect_KeepsWhichTreatmentsWereStoredBefore(bool storedBefore, bool reportFails)
+    {
+        var (span, bad, _) = ABatchFailingAfterASpanWasWritten();
+        Writes(span, new StateSpan { OriginalId = "t1", Category = StateSpanCategory.TemporaryTarget }, storedBefore);
+        if (reportFails)
+            ReportingFailsWith(new NpgsqlException("connection broken"));
+        else
+            _projection
+                .Setup(p => p.GetProjectedStateSpanTreatmentsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Dictionary<string, Treatment> { ["t1"] = new() { Id = Guid.CreateVersion7().ToString(), Mills = 1000 } });
+        var stored = new List<StoredTreatment>();
+
+        var act = () => _service.CreateAsync([span, bad], WriteOrigin.Live, CancellationToken.None, stored);
+
+        await act.Should().ThrowAsync<NotSupportedException>();
+        stored.Should().ContainSingle().Which.Updated.Should().Be(storedBefore);
+        (stored[0] is StoredTreatment.Named).Should().Be(!reportFails);
+    }
+
+    private void Writes(Treatment treatment, object record, bool storedBefore)
+    {
+        var result = new DecompositionResult { CorrelationId = Guid.NewGuid() };
+        (storedBefore ? result.UpdatedRecords : result.CreatedRecords).Add(record);
+        _decomposer
+            .Setup(d => d.DecomposeAsync(treatment, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(result);
+    }
+
     [Fact]
     public async Task CreateAsync_WhenReportingWhatCommittedHitsAStoreFailure_ReportsTheTreatmentUnderItsSentId()
     {
