@@ -295,6 +295,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         {
             CorrelationId = correlationId,
             Timestamp = ResolveTimestamp(ds),
+            Device = ds.Device ?? "",
+            UtcOffset = ds.UtcOffset,
             Extras = extras,
         };
     }
@@ -1762,7 +1764,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             Cob = openAps.Cob ?? command?.COB,
             CurrentBg = command?.Bg,
             EventualBg = command?.EventualBG,
-            TargetBg = command?.TargetBG,
+            TargetBg = ApsStoredColumns.TargetMgdl(command),
             RecommendedBolus = command?.InsulinReq,
             SensitivityRatio = command?.SensitivityRatio,
             Enacted = openAps.Enacted != null
