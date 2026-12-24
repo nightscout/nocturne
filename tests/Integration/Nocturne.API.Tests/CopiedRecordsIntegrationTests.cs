@@ -203,6 +203,37 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
                     (ids[0], 45d, 10d, _t0.AddMinutes(1)), (ids[1], 42d, 10d, _t0.AddMinutes(101))));
     }
 
+    /// <summary>A person saves an edit while the delete is under way, which waits for it and then leaves the record.</summary>
+    [Fact]
+    public async Task A_delete_that_meets_an_edit_being_saved_leaves_the_record()
+    {
+        var tenant = await NewTenantAsync();
+        var id = Guid.CreateVersion7().ToString();
+        await InScopeAsync(tenant, services => services.GetRequiredService<IConnectorPublisher>().Treatments
+            .PublishBolusesAsync([Record<Bolus>(id, 0)], Source, WriteOrigin.Live));
+
+        await using var connection = await OpenPostgresAsync();
+        await using var edit = await connection.BeginTransactionAsync();
+        await using (var command = connection.CreateCommand())
+        {
+            command.Transaction = edit;
+            command.CommandText = "UPDATE boluses SET edited_fields = 'Insulin' WHERE legacy_id = @id AND tenant_id = @tenant";
+            command.Parameters.AddWithValue("id", id);
+            command.Parameters.AddWithValue("tenant", tenant.TenantId);
+            (await command.ExecuteNonQueryAsync()).Should().Be(1);
+        }
+
+        var deleted = -1;
+        var delete = InScopeAsync(tenant, async services =>
+            deleted = await services.GetRequiredService<IConnectorPublisher>().Copied.DeleteAsync<Bolus>(Source, [id]));
+        await Task.WhenAny(delete, Task.Delay(TimeSpan.FromSeconds(1)));
+        delete.IsCompleted.Should().BeFalse("the edit holds the row");
+        await edit.CommitAsync();
+        await delete;
+
+        deleted.Should().Be(0);
+    }
+
     /// <summary>A basal injection marks no edited field, so what a person edited stays whole. The insulin it was given with stays.</summary>
     [Fact]
     public async Task A_correction_leaves_a_basal_injection_a_person_edited()

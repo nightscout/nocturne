@@ -125,6 +125,23 @@ public class NightscoutMealCarbsTests
         harness.Answers.Should().Equal(found);
     }
 
+    /// <summary>With the search for a more current copy cut off, the stored dose stays: the older one must not replace it on a guess.</summary>
+    [Fact]
+    public async Task A_search_that_was_not_made_leaves_the_stored_dose()
+    {
+        var harness = new Harness { CarbsKey = UuidKey, AsksForNewerThan = UuidKey };
+        harness.Upstream.Add("65f1a2b3c4d5e6f7a8b9c0ee", MealAt, d =>
+        {
+            Carbs(d);
+            d["identifier"] = UuidKey;
+        });
+        harness.FindsTake(TimeSpan.FromMinutes(1));
+
+        await harness.SyncAsync();
+
+        harness.Answers.Should().Equal(true);
+    }
+
     /// <summary>
     /// A meal of many boluses has more ids than one list may hold. The bolus the first list finds holds no carbs, which
     /// does not show that no other document has them.

@@ -272,7 +272,10 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
                 (pageFrom, pageTo) => FetchPagesAsync<T>(endpoint, pageFrom, pageTo, config, cancellationToken),
                 r => r.Timestamp,
                 async page => await PublishByRouteAsync(
-                    ImportHelper.PrepareForImport(await WithoutReplacementsAsync(page, cancellationToken)), config, cancellationToken),
+                    ImportHelper.PrepareForImport(await WithoutReplacementsAsync(
+                        endpoint, page, page.Select(record => record.Id.ToString()).ToHashSet(StringComparer.Ordinal), config,
+                        cancellationToken)),
+                    config, cancellationToken),
                 config, result, cancellationToken);
             Crawled(type, from, crawled);
         }
@@ -322,7 +325,7 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
 
         try
         {
-            await CompareAsync(crawledTypes, request, config, result, cancellationToken);
+            await CompareAsync(crawledTypes, activeTypes, request, config, result, cancellationToken);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {

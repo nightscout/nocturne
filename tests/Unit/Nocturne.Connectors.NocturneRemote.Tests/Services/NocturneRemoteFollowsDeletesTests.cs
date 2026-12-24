@@ -214,6 +214,85 @@ public class NocturneRemoteFollowsDeletesTests
         mirror.Deleted.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// The remote shows the pump's copy of a dose a person changed here, a few minutes from it, and the mirror would count
+    /// both, or the deleted dose again. A third dose near them is not theirs.
+    /// </summary>
+    [Theory]
+    [InlineData(-300, true)]
+    [InlineData(-300, false)]
+    [InlineData(-9, true)]
+    public async Task TheCopyShownOfADoseAPersonChanged_IsNotStored(int minutes, bool edited)
+    {
+        var mirror = new Mirror(Boluses);
+        mirror.Both(Now.AddHours(-20));
+        var at = Now.AddMinutes(minutes);
+        var changed = mirror.OnlyThere(at);
+        mirror.Remote.Hidden.Add(changed);
+        if (edited)
+            mirror.OnlyHere(at, edited: true, id: changed);
+        else
+            mirror.DeletedHere(at, changed);
+        var shown = mirror.OnlyThere(at.AddMinutes(1));
+        var other = mirror.OnlyThere(at.AddMinutes(8));
+
+        await mirror.SyncAsync(SyncDataType.Boluses);
+
+        mirror.Log.Should().NotContain($"publish {shown}").And.Contain($"publish {other}");
+    }
+
+    /// <summary>A record a person edited here that the remote lists elsewhere, such as on the next page, has no replacement.</summary>
+    [Fact]
+    public async Task ADoseAtTheTimeOfAnEditedOneTheRemoteStillLists_IsStored()
+    {
+        var mirror = new Mirror(Boluses);
+        mirror.Both(Now.AddHours(-20));
+        var edited = mirror.OnlyThere(Now.AddDays(-5));
+        mirror.OnlyHere(Now.AddMinutes(-2), edited: true, id: edited);
+        var added = mirror.OnlyThere(Now.AddMinutes(-2));
+
+        await mirror.SyncAsync(SyncDataType.Boluses);
+
+        mirror.Log.Should().Contain($"publish {added}");
+    }
+
+    /// <summary>The copy shown of the oldest record compared can be older than it. The dose never goes without its copy.</summary>
+    [Theory]
+    [InlineData(-9, true)]
+    [InlineData(9, true)]
+    [InlineData(-11, false)]
+    public async Task ADoseGoes_OnlyWithTheCopyTheRemoteShowsOfIt(int minutes, bool replaced)
+    {
+        var mirror = new Mirror(Boluses);
+        mirror.Both(Now.AddDays(-60));
+        var hidden = mirror.Hidden(Now.AddDays(-29));
+        var shown = mirror.OnlyThere(Now.AddDays(-29).AddMinutes(minutes));
+
+        await mirror.SyncAsync(SyncDataType.Boluses);
+
+        if (replaced)
+            mirror.Log.Should().Contain([$"delete {hidden}", $"publish {shown}"]);
+        else
+            mirror.Deleted.Should().BeEmpty();
+    }
+
+    /// <summary>One record the remote cannot answer for keeps only itself and what may stand in its place.</summary>
+    [Fact]
+    public async Task ALookupThatFails_LeavesTheOtherRecordsToBeSettled()
+    {
+        var mirror = new Mirror(Boluses);
+        mirror.Both(Now.AddHours(-20));
+        mirror.Remote.Failing[mirror.OnlyHere(Now.AddHours(-10))] = HttpStatusCode.InternalServerError;
+        var gone = mirror.OnlyHere(Now.AddHours(-5));
+        var added = mirror.OnlyThere(Now.AddHours(-5));
+        mirror.Both(Now.AddMinutes(-3));
+
+        await mirror.SyncAsync(SyncDataType.Boluses);
+
+        mirror.Deleted.Should().Equal(gone);
+        mirror.Log.Should().Contain($"publish {added}");
+    }
+
     /// <summary>With the old record in doubt, the one in its place would count beside it.</summary>
     [Fact]
     public async Task WhileALookupFails_NothingIsStoredInPlaceOfTheRecord()
@@ -349,7 +428,6 @@ public class NocturneRemoteFollowsDeletesTests
         var mirror = new Mirror(Boluses);
         mirror.Both(Now.AddHours(-9));
         mirror.Remote.Failing[mirror.OnlyHere(Now.AddHours(-5))] = status;
-        mirror.OnlyHere(Now.AddHours(-4));
 
         (await mirror.SyncAsync(SyncDataType.Boluses)).Success.Should().BeTrue();
 
@@ -381,6 +459,26 @@ public class NocturneRemoteFollowsDeletesTests
         mirror.Time.Advance(TimeSpan.FromDays(1));
         (await mirror.SyncAsync(SyncDataType.Boluses)).Success.Should().BeTrue();
         mirror.Deleted.Should().BeEquivalentTo(missing[1..]);
+    }
+
+    /// <summary>The records of three days are a part of the month's, so they wait with it.</summary>
+    [Fact]
+    public async Task WhileTheMonthLacksTooMany_TheHourlyComparisonDeletesNone()
+    {
+        var mirror = new Mirror(Boluses);
+        mirror.Both(Now.AddDays(-29));
+        for (var i = 0; i < NocturneRemoteConnectorService.MaxDeletes; i++)
+            mirror.OnlyHere(Now.AddDays(-20).AddMinutes(-i));
+        mirror.OnlyHere(Now.AddDays(-1));
+        mirror.Both(Now.AddHours(-2));
+
+        for (var hour = 0; hour < 3; hour++)
+        {
+            (await mirror.SyncAsync(SyncDataType.Boluses)).Reason.Should().Be(ConnectorSyncReason.RemoteDeletesHeld);
+            mirror.Time.Advance(TimeSpan.FromHours(1));
+        }
+
+        mirror.Deleted.Should().BeEmpty();
     }
 
     /// <summary>What was deleted before the mirror compared is found once, a stretch a sync, and not looked for again.</summary>
@@ -424,6 +522,48 @@ public class NocturneRemoteFollowsDeletesTests
         SyncResult last = new();
         for (var i = 0; i < 12; i++)
             last = await mirror.SyncAsync(SyncDataType.Boluses);
+
+        last.Reason.Should().Be(ConnectorSyncReason.RemoteDeletesHeld);
+        mirror.Deleted.Should().BeEmpty();
+
+        // A week later it is counted again, and stays held until that count is over.
+        mirror.Remote.Restore(mirror);
+        mirror.Time.Advance(TimeSpan.FromDays(7));
+        (await mirror.SyncAsync(SyncDataType.Boluses)).Success.Should().BeFalse();
+        for (var i = 0; i < 12; i++)
+            last = await mirror.SyncAsync(SyncDataType.Boluses);
+        last.Success.Should().BeTrue();
+    }
+
+    /// <summary>With no treatments to sync, nothing is left that could end the hold.</summary>
+    [Fact]
+    public async Task AHoldOnTheHistory_EndsWhenItsTypesAreSwitchedOff()
+    {
+        var mirror = new Mirror(NocturneRemoteConstants.SensorGlucose);
+        mirror.Both(Now.AddHours(-3));
+        mirror.Holds("DeletesHeldHistory");
+
+        (await mirror.SyncAsync(SyncDataType.Glucose)).Success.Should().BeTrue();
+    }
+
+    /// <summary>A type that fails while the others are counted is counted before any delete, and the limit is for all deletes.</summary>
+    [Fact]
+    public async Task AHistory_IsCountedForEveryType_BeforeAnyDelete()
+    {
+        var mirror = new Mirror(Boluses);
+        mirror.Both(Now.AddDays(-300));
+        for (var i = 0; i <= NocturneRemoteConnectorService.MaxDeletes; i++)
+            mirror.OnlyHere(Now.AddDays(-40 - i));
+        mirror.Both(Now.AddDays(-1));
+        var both = new SyncRequest { DataTypes = [SyncDataType.Notes, SyncDataType.Boluses] };
+
+        mirror.Remote.Unavailable = true;
+        for (var i = 0; i < 4; i++)
+            await mirror.SyncAsync(SyncDataType.Boluses, both);
+        mirror.Remote.Unavailable = false;
+        SyncResult last = new();
+        for (var i = 0; i < 12; i++)
+            last = await mirror.SyncAsync(SyncDataType.Boluses, both);
 
         last.Reason.Should().Be(ConnectorSyncReason.RemoteDeletesHeld);
         mirror.Deleted.Should().BeEmpty();
@@ -502,7 +642,11 @@ public class NocturneRemoteFollowsDeletesTests
         public void DeletedByPerson(DateTime at) => _deletedByPerson[OnlyThere(at)] = at;
 
         /// <summary>A record a person deleted here and the remote no longer has.</summary>
-        public void DeletedHere(DateTime at) => _deletedByPerson[Guid.CreateVersion7().ToString()] = at;
+        public void DeletedHere(DateTime at, string? id = null) => _deletedByPerson[id ?? Guid.CreateVersion7().ToString()] = at;
+
+        public void Holds(string key) => _state.Resume[key] = Time.GetUtcNow().UtcDateTime;
+
+        public IReadOnlyDictionary<string, CopiedRecord> Stored => _stored;
 
         /// <summary>A record both have, which the remote finds by id and does not list.</summary>
         public string Hidden(DateTime at)
@@ -645,6 +789,16 @@ public class NocturneRemoteFollowsDeletesTests
 
         public HttpStatusCode? LookupStatus { get; set; }
 
+        /// <summary>Whether the list fails.</summary>
+        public bool Unavailable { get; set; }
+
+        /// <summary>Has again every record the mirror holds.</summary>
+        public void Restore(Mirror mirror)
+        {
+            foreach (var record in mirror.Stored.Values)
+                Records[record.LegacyId] = record.At;
+        }
+
         /// <summary>How many lookups are answered before every one finds nothing.</summary>
         public int LookupsAnswered { get; set; } = int.MaxValue;
 
@@ -663,6 +817,9 @@ public class NocturneRemoteFollowsDeletesTests
                     Content = Json(JsonSerializer.Serialize(Wire(id, Records.GetValueOrDefault(id)))),
                 });
             }
+
+            if (Unavailable && uri.AbsolutePath == endpoint)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
 
             var query = HttpUtility.ParseQueryString(uri.Query);
             var limit = int.Parse(query["limit"]!, CultureInfo.InvariantCulture);

@@ -53,6 +53,12 @@ public partial class NocturneRemoteConnectorService
 
     private const string HeldHistoryKey = "DeletesHeldHistory";
 
+    /// <summary>When the comparison of the history last failed.</summary>
+    private const string HistoryFailedKey = "HistoryFailed";
+
+    /// <summary>How many lookups of one type may fail before the rest are left for the next comparison.</summary>
+    private const int MaxFailedLookups = 3;
+
     /// <summary>The vendor state that keeps a <see cref="HistoryWalk"/>.</summary>
     private const string HistoryWalkKey = "HistoryWalk";
 
@@ -60,7 +66,7 @@ public partial class NocturneRemoteConnectorService
 
     /// <inheritdoc />
     protected override IReadOnlyDictionary<string, IReadOnlyCollection<SyncDataType>> ResumeStamps { get; } =
-        ((string[])[ComparedRecentKey, ComparedMonthKey, .. HeldKeys])
+        ((string[])[ComparedRecentKey, ComparedMonthKey, HistoryFailedKey, .. HeldKeys])
             .Select(key => (Key: key, Types: Compared))
             .Concat(Compared.Select(type => (Key: HistoryComparedKey(type), Types: new[] { type })))
             .ToDictionary(stamp => stamp.Key, stamp => (IReadOnlyCollection<SyncDataType>)stamp.Types);
@@ -81,18 +87,19 @@ public partial class NocturneRemoteConnectorService
     ///     therefore deleted, or stored, only when the remote lists an older one the mirror also holds, and the read
     ///     by id is trusted only while it finds a record both hold.
     ///     <para>
-    ///     A remote that fails to answer changes nothing but corrections, and leaves the sync's result alone: the crawl
-    ///     before it has read what is new.
+    ///     A record the remote fails to answer for stays, with what would take its place left out. The sync's result is
+    ///     left alone: the crawl before it has read what is new.
     ///     </para>
     /// </remarks>
     /// <param name="crawled">The types whose crawl succeeded and that had records stored before it.</param>
+    /// <param name="active">Every type the run syncs.</param>
     /// <param name="request">The request of the run.</param>
     /// <param name="config">The configuration of the run.</param>
     /// <param name="result">Takes what is stored and, with too many missing, the failure.</param>
     /// <param name="ct">Cancels the comparison.</param>
     private async Task CompareAsync(
-        IReadOnlyCollection<SyncDataType> crawled, SyncRequest request, NocturneRemoteConnectorConfiguration config,
-        SyncResult result, CancellationToken ct)
+        IReadOnlyCollection<SyncDataType> crawled, IReadOnlySet<SyncDataType> active, SyncRequest request,
+        NocturneRemoteConnectorConfiguration config, SyncResult result, CancellationToken ct)
     {
         if (Recorrecting || crawled.Count == 0 || Publisher is not { IsAvailable: true } publisher)
             return;
@@ -105,14 +112,14 @@ public partial class NocturneRemoteConnectorService
                 var range = Comparisons(crawled, publisher, config, result, now);
                 foreach (var type in range)
                     await type.CollectAsync(request.From, to, ct);
-                if (!await SettleAsync(range, ct))
+                if (await SettleAsync(range, MaxDeletes, ct) is null)
                     RecordHeldDeletes(result);
                 return;
             }
 
             await CompareWindowAsync(crawled, publisher, config, result, now, ct);
             if (!BackfillBudgetSpent && await ResumeStampAsync(HeldMonthKey, ct) is null)
-                await CompareHistoryAsync(crawled, publisher, config, result, now, ct);
+                await CompareHistoryAsync(crawled, active, publisher, config, result, now, ct);
         }
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
         {
@@ -138,7 +145,8 @@ public partial class NocturneRemoteConnectorService
 
     /// <remarks>
     ///     The hourly stamp is written before the comparison, so a remote that fails each one is asked once an hour. The
-    ///     daily one is written after it.
+    ///     daily one is written after it. While the month lacks too many records the hourly comparison only corrects:
+    ///     what it finds missing is a part of them.
     /// </remarks>
     private async Task CompareWindowAsync(
         IReadOnlyCollection<SyncDataType> crawled, IConnectorPublisher publisher, NocturneRemoteConnectorConfiguration config,
@@ -156,7 +164,10 @@ public partial class NocturneRemoteConnectorService
         foreach (var type in types)
             await type.CollectAsync(now - (month ? MonthWindow : RecentWindow), null, ct);
 
-        DateTime? held = await SettleAsync(types, ct) ? null : now;
+        if (!month && await ResumeStampAsync(HeldMonthKey, ct) is not null)
+            return;
+
+        DateTime? held = await SettleAsync(types, MaxDeletes, ct) is null ? now : null;
         await SetResumeStampsAsync(
             month
                 ? new Dictionary<string, DateTime?> { [ComparedMonthKey] = now, [HeldMonthKey] = held, [HeldRecentKey] = null }
@@ -165,93 +176,136 @@ public partial class NocturneRemoteConnectorService
     }
 
     /// <summary>How far the one comparison of the whole stored history got.</summary>
-    /// <param name="DownTo">Where the next stretch of each type starts; a type that is done has none.</param>
+    /// <param name="Types">The types it covers, the same in both passes. One switched on later gets a comparison of its own.</param>
+    /// <param name="DownTo">Where the next stretch of each type starts.</param>
     /// <param name="Done">The types this pass has read to their end.</param>
-    /// <param name="Missing">How many missing records the first pass has counted.</param>
+    /// <param name="Missing">How many missing records this pass has met.</param>
     /// <param name="Counted">Whether the first pass is over, which deletes nothing.</param>
     private sealed record HistoryWalk(
-        Dictionary<SyncDataType, DateTime> DownTo, HashSet<SyncDataType> Done, int Missing, bool Counted)
+        HashSet<SyncDataType> Types, Dictionary<SyncDataType, DateTime> DownTo, HashSet<SyncDataType> Done, int Missing, bool Counted)
     {
-        public static HistoryWalk Start(int missing = 0, bool counted = false) => new([], [], missing, counted);
+        public static HistoryWalk Over(IEnumerable<SyncDataType> types, bool counted = false) => new([.. types], [], [], 0, counted);
     }
 
     /// <summary>
     ///     Compares one more stretch of the whole history of each treatment type that has not been compared yet. The
     ///     history does not fit one sync, and the limit on deletes is for all of it, so a first pass only counts, and a
-    ///     second one deletes when the count allows it. A history with too many missing is counted again a week later.
+    ///     second one deletes when the count allows it. A history with too many missing is counted again a week later,
+    ///     and stays held until that count is over.
     /// </summary>
     private async Task CompareHistoryAsync(
-        IReadOnlyCollection<SyncDataType> crawled, IConnectorPublisher publisher, NocturneRemoteConnectorConfiguration config,
-        SyncResult result, DateTime now, CancellationToken ct)
+        IReadOnlyCollection<SyncDataType> crawled, IReadOnlySet<SyncDataType> active, IConnectorPublisher publisher,
+        NocturneRemoteConnectorConfiguration config, SyncResult result, DateTime now, CancellationToken ct)
     {
-        var types = new List<SyncDataType>();
-        foreach (var type in crawled.Where(type => type != SyncDataType.Glucose))
+        async Task<bool> IsDueAsync(string key, TimeSpan every) =>
+            FullWalkSchedule.IsDue(await ResumeStampAsync(key, ct), every, new DateTimeOffset(now));
+
+        var types = new HashSet<SyncDataType>();
+        foreach (var type in Compared.Where(type => type != SyncDataType.Glucose && active.Contains(type)))
         {
             if (await ResumeStampAsync(HistoryComparedKey(type), ct) is null)
                 types.Add(type);
         }
 
-        if (types.Count == 0
-            || !FullWalkSchedule.IsDue(await ResumeStampAsync(HeldHistoryKey, ct), TimeSpan.FromDays(7), new DateTimeOffset(now)))
+        if (types.Count == 0)
+        {
+            if (await ResumeStampAsync(HeldHistoryKey, ct) is not null)
+                await SetResumeStampAsync(HeldHistoryKey, null, ct);
+            return;
+        }
+
+        if (!await IsDueAsync(HistoryFailedKey, TimeSpan.FromHours(1)))
             return;
 
-        var walk = await VendorStateAsync<HistoryWalk>(HistoryWalkKey, ct) ?? HistoryWalk.Start();
-        var comparisons = Comparisons(types.Where(type => !walk.Done.Contains(type)), publisher, config, result, now);
-        foreach (var comparison in comparisons)
+        var walk = await VendorStateAsync<HistoryWalk>(HistoryWalkKey, ct);
+        if (walk is null && !await IsDueAsync(HeldHistoryKey, TimeSpan.FromDays(7)))
+            return;
+
+        walk ??= HistoryWalk.Over(types);
+        walk.Types.IntersectWith(types);
+        if (walk.Types.Count == 0)
+            walk = HistoryWalk.Over(types);
+
+        try
         {
-            DateTime? top = walk.DownTo.TryGetValue(comparison.Type, out var at) ? at : null;
-            if (await comparison.CollectStretchAsync(null, top, ct) is { } next)
-                walk.DownTo[comparison.Type] = next;
-            else
-                walk.Done.Add(comparison.Type);
+            var comparisons = Comparisons(
+                crawled.Where(type => walk.Types.Contains(type) && !walk.Done.Contains(type)), publisher, config, result, now);
+            foreach (var comparison in comparisons)
+            {
+                DateTime? top = walk.DownTo.TryGetValue(comparison.Type, out var at) ? at : null;
+                if (await comparison.CollectStretchAsync(null, top, ct) is { } next)
+                    walk.DownTo[comparison.Type] = next;
+                else
+                    walk.Done.Add(comparison.Type);
+            }
+
+            var missing = walk.Counted
+                ? await SettleAsync(comparisons, MaxDeletes - walk.Missing, ct)
+                : comparisons.Sum(comparison => comparison.Missing);
+            walk = walk with { Missing = walk.Missing + (missing ?? MaxDeletes + 1) };
+        }
+        catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
+        {
+            await SetResumeStampAsync(HistoryFailedKey, now, ct);
+            throw;
         }
 
-        var held = false;
-        if (!walk.Counted)
+        if (walk.Missing > MaxDeletes)
         {
-            walk = walk with { Missing = walk.Missing + comparisons.Sum(comparison => comparison.Missing) };
-            held = walk.Missing > MaxDeletes;
-        }
-        else if (!await SettleAsync(comparisons, ct))
-        {
-            held = true;
+            await SetVendorStateAsync<HistoryWalk>(HistoryWalkKey, null, ct);
+            await SetResumeStampAsync(HeldHistoryKey, now, ct);
+            return;
         }
 
-        var done = !held && types.All(walk.Done.Contains);
-        var changes = new Dictionary<string, DateTime?> { [HeldHistoryKey] = held ? now : null };
-        if (done && walk.Counted)
-            foreach (var type in types)
+        if (!walk.Types.IsSubsetOf(walk.Done))
+        {
+            await SetVendorStateAsync(HistoryWalkKey, walk, ct);
+            return;
+        }
+
+        var changes = new Dictionary<string, DateTime?> { [HeldHistoryKey] = null };
+        if (walk.Counted)
+            foreach (var type in walk.Types)
                 changes[HistoryComparedKey(type)] = now;
-
-        await SetVendorStateAsync(
-            HistoryWalkKey,
-            held || (done && walk.Counted) ? null : done ? HistoryWalk.Start(walk.Missing, counted: true) : walk,
-            ct);
+        await SetVendorStateAsync(HistoryWalkKey, walk.Counted ? null : HistoryWalk.Over(walk.Types, counted: true), ct);
         await SetResumeStampsAsync(changes, ct);
     }
 
     /// <summary>
     ///     Deletes what <paramref name="types"/> found gone, then stores what the remote has in its place, so no moment
-    ///     counts both. Neither happens before the remote has answered for every missing record of every type.
+    ///     counts both. Neither happens before the remote was asked about every missing record of every type.
     /// </summary>
-    /// <returns>False when more than <see cref="MaxDeletes"/> are missing, and nothing was done.</returns>
-    private async Task<bool> SettleAsync(IReadOnlyList<Comparison> types, CancellationToken ct)
+    /// <returns>How many were missing, or null when that is more than <paramref name="limit"/> and nothing was done.</returns>
+    private async Task<int?> SettleAsync(IReadOnlyList<Comparison> types, int limit, CancellationToken ct)
     {
         var missing = types.Sum(type => type.Missing);
-        if (missing > MaxDeletes)
+        if (missing > limit)
         {
             _logger.LogWarning(
                 "[{ConnectorSource}] {Missing} stored records are missing from the remote; deleting none", ConnectorSource, missing);
-            return false;
+            return null;
         }
 
+        var settled = new List<Comparison>();
         foreach (var type in types)
-            await type.AskAsync(ct);
-        foreach (var type in types)
+        {
+            try
+            {
+                await type.AskAsync(ct);
+                settled.Add(type);
+            }
+            catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
+            {
+                _logger.LogWarning(ex,
+                    "[{ConnectorSource}] The remote did not say which {Type} records it still has; keeping them", ConnectorSource, type.Type);
+            }
+        }
+
+        foreach (var type in settled)
             await type.DeleteAsync(ct);
-        foreach (var type in types)
+        foreach (var type in settled)
             await type.StoreAsync(ct);
-        return true;
+        return missing;
     }
 
     private List<Comparison> Comparisons(
@@ -280,30 +334,75 @@ public partial class NocturneRemoteConnectorService
     }
 
     /// <summary>
-    ///     The records of <paramref name="page"/> but those the remote stored in place of one a person edited or deleted
-    ///     here, which stays as they left it. Such a record has the time of the one it replaces, which the remote no
-    ///     longer lists beside it.
+    ///     The records of <paramref name="served"/> but those that stand on the remote for one a person edited or deleted
+    ///     here, which stays as they left it: the copy of it the remote shows now, or the record it was replaced by, which
+    ///     has the same time.
     /// </summary>
+    /// <remarks>
+    ///     A new record a person enters at the very time of one deleted on both sides cannot be told from a replacement.
+    ///     It is left out too, and logged.
+    /// </remarks>
+    /// <param name="endpoint">The list the records are from.</param>
+    /// <param name="served">Records the remote lists.</param>
+    /// <param name="listed">The ids of all records it lists around them.</param>
+    /// <param name="config">The configuration of the run.</param>
+    /// <param name="ct">Cancels the lookups.</param>
     private async Task<List<T>> WithoutReplacementsAsync<T>(
-        IReadOnlyCollection<T> page, IReadOnlySet<string> listed, ICopiedRecords copied, CancellationToken ct)
-        where T : class, IV4Record
+        string endpoint, IReadOnlyCollection<T> served, IReadOnlySet<string> listed, NocturneRemoteConnectorConfiguration config,
+        CancellationToken ct) where T : class, IV4Record
     {
-        if (page.Count == 0)
-            return [];
+        var records = served.ToList();
+        if (records.Count == 0 || Publisher is not { IsAvailable: true } publisher)
+            return records;
 
-        var changed = await copied.GetChangedByPersonAsync<T>(
-            ConnectorSource, page.Min(record => record.Timestamp), page.Max(record => record.Timestamp), ct);
-        var kept = changed.Where(row => !listed.Contains(row.Key)).Select(row => RecordTime.AtMillisecond(row.Value)).ToHashSet();
-        return [.. page.Where(record => changed.ContainsKey(record.Id.ToString()) || !kept.Contains(RecordTime.AtMillisecond(record.Timestamp)))];
+        var changed = await publisher.Copied.GetChangedByPersonAsync<T>(
+            ConnectorSource, records.Min(record => record.Timestamp) - CopyWindow, records.Max(record => record.Timestamp) + CopyWindow, ct);
+        foreach (var (id, at) in changed.Where(row => !listed.Contains(row.Key)))
+        {
+            var near = records
+                .Where(record => !changed.ContainsKey(record.Id.ToString()) && (record.Timestamp - at).Duration() <= CopyWindow)
+                .ToList();
+            if (near.Count == 0)
+                continue;
+
+            var standsFor = near.FirstOrDefault(record => RecordTime.AtMillisecond(record.Timestamp) == RecordTime.AtMillisecond(at));
+            try
+            {
+                if (await FindOnRemoteAsync<T>(endpoint, id, ct) is { } found)
+                    standsFor = (await ListedAroundAsync(endpoint, found, config, ct)).Any(record => record.Id == found.Id)
+                        ? null
+                        : near.MinBy(record => (record.Timestamp - found.Timestamp).Duration());
+            }
+            catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
+            {
+                // Judged by the time alone, so that new doses do not wait for a lookup that fails.
+                _logger.LogWarning(ex,
+                    "[{ConnectorSource}] The remote did not say whether it still has a {Type} record a person changed here",
+                    ConnectorSource, typeof(T).Name);
+            }
+
+            if (standsFor is null)
+                continue;
+
+            _logger.LogInformation(
+                "[{ConnectorSource}] Left out a {Type} record the remote has in place of one a person changed here",
+                ConnectorSource, typeof(T).Name);
+            records.Remove(standsFor);
+        }
+
+        return records;
     }
 
-    /// <inheritdoc cref="WithoutReplacementsAsync{T}(IReadOnlyCollection{T}, IReadOnlySet{string}, ICopiedRecords, CancellationToken)"/>
-    private async Task<IReadOnlyCollection<T>> WithoutReplacementsAsync<T>(IReadOnlyCollection<T> page, CancellationToken ct)
-        where T : class, IV4Record =>
-        Publisher is { IsAvailable: true } publisher
-            ? await WithoutReplacementsAsync(
-                page, page.Select(record => record.Id.ToString()).ToHashSet(StringComparer.Ordinal), publisher.Copied, ct)
-            : page;
+    /// <summary>What the remote lists where another source's copy of <paramref name="record"/> can be.</summary>
+    private async Task<List<T>> ListedAroundAsync<T>(
+        string endpoint, T record, NocturneRemoteConnectorConfiguration config, CancellationToken ct) where T : class, IV4Record
+    {
+        var around = new List<T>();
+        await foreach (var page in FetchPagesAsync<T>(
+            endpoint, record.Timestamp - CopyWindow, record.Timestamp + CopyWindow, config, ct))
+            around.AddRange(page);
+        return around;
+    }
 
     /// <summary>
     ///     Whether the remote has the record <paramref name="id"/>, deleted ones not counted, and as it is now. Any answer
@@ -353,7 +452,7 @@ public partial class NocturneRemoteConnectorService
     {
         private readonly Dictionary<string, DateTime> _missing = new(StringComparer.Ordinal);
         private readonly Dictionary<string, T> _uncopied = new(StringComparer.Ordinal);
-        private List<string> _gone = [];
+        private readonly List<string> _gone = [];
 
         /// <summary>A record the remote lists and the mirror holds.</summary>
         private string? _shared;
@@ -400,10 +499,11 @@ public partial class NocturneRemoteConnectorService
         /// <param name="ct">Cancels the comparison.</param>
         private async Task CompareAsync(List<CopiedRecord> stored, DateTime? top, CancellationToken ct)
         {
+            // A copy the remote shows of the oldest record can be a little older than it.
             var oldest = stored[^1].At;
             var listed = new Dictionary<string, T>(StringComparer.Ordinal);
             await foreach (var page in connector.FetchPagesAsync<T>(
-                endpoint, oldest, top ?? TimeBounds.Later(now, stored[0].At), config, ct))
+                endpoint, oldest - CopyWindow, top ?? TimeBounds.Later(now, stored[0].At), config, ct))
             {
                 foreach (var record in page)
                     listed[record.Id.ToString()] = record;
@@ -466,8 +566,8 @@ public partial class NocturneRemoteConnectorService
 
             var held = await copied.GetHeldAsync<T>(ids, ct);
             return await connector.WithoutReplacementsAsync(
-                [.. ids.Where(id => !held.Held.Contains(id)).Select(id => listed[id])],
-                listed.Keys.ToHashSet(StringComparer.Ordinal), copied, ct);
+                endpoint, [.. ids.Where(id => !held.Held.Contains(id)).Select(id => listed[id])],
+                listed.Keys.ToHashSet(StringComparer.Ordinal), config, ct);
         }
 
         private async Task CorrectAsync(IReadOnlyCollection<T> served, CancellationToken ct)
@@ -492,17 +592,35 @@ public partial class NocturneRemoteConnectorService
                 return;
 
             await RequireSharedAsync(ct);
-            var gone = new List<string>();
-            foreach (var id in _missing.Keys)
+            var doubted = new List<DateTime>();
+            foreach (var (id, at) in _missing)
             {
-                if (await connector.FindOnRemoteAsync<T>(endpoint, id, ct) is not { } found || await IsReplacedAsync(found, ct))
-                    gone.Add(id);
-                else
-                    connector._lookups.Remember(connector.LookupSource, id, now + LookUpAgainAfter);
+                if (doubted.Count > MaxFailedLookups)
+                {
+                    doubted.Add(at);
+                    continue;
+                }
+
+                try
+                {
+                    if (await connector.FindOnRemoteAsync<T>(endpoint, id, ct) is not { } found || await IsReplacedAsync(found, ct))
+                        _gone.Add(id);
+                    else
+                        connector._lookups.Remember(connector.LookupSource, id, now + LookUpAgainAfter);
+                }
+                catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
+                {
+                    connector._logger.LogWarning(ex,
+                        "[{ConnectorSource}] The remote did not say whether it still has a {Type} record; keeping it",
+                        connector.ConnectorSource, type);
+                    doubted.Add(at);
+                }
             }
 
             await RequireSharedAsync(ct);
-            _gone = gone;
+            foreach (var (id, _) in _uncopied.Where(record =>
+                         doubted.Any(at => (record.Value.Timestamp - at).Duration() <= CopyWindow)).ToList())
+                _uncopied.Remove(id);
         }
 
         private async Task RequireSharedAsync(CancellationToken ct)
@@ -513,23 +631,24 @@ public partial class NocturneRemoteConnectorService
         }
 
         /// <remarks>
-        ///     Of the glucose streams a remote shows one, and which one can change for a whole stretch, so a reading it
-        ///     has is never taken for replaced.
+        ///     The record goes only when the mirror has, or is about to store, a copy the remote shows for it. Of the
+        ///     glucose streams a remote shows one, and which one can change for a whole stretch, so a reading it has is
+        ///     never taken for replaced.
         /// </remarks>
         private async Task<bool> IsReplacedAsync(T found, CancellationToken ct)
         {
-            var around = new List<T>();
-            await foreach (var page in connector.FetchPagesAsync<T>(
-                endpoint, found.Timestamp - CopyWindow, found.Timestamp + CopyWindow, config, ct))
-                around.AddRange(page);
-
+            var around = await connector.ListedAroundAsync(endpoint, found, config, ct);
             if (around.Any(record => record.Id == found.Id))
             {
                 await CorrectAsync([found], ct);
                 return false;
             }
 
-            return type != SyncDataType.Glucose && around.Count > 0;
+            if (type == SyncDataType.Glucose || around.Count == 0)
+                return false;
+
+            string[] ids = [.. around.Select(record => record.Id.ToString())];
+            return ids.Any(_uncopied.ContainsKey) || (await copied.GetHeldAsync<T>(ids, ct)).Held.Count > 0;
         }
 
         public override async Task DeleteAsync(CancellationToken ct)

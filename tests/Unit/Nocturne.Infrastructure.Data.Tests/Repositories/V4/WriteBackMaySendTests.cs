@@ -84,12 +84,14 @@ public class WriteBackMaySendTests : IDisposable
         string source, bool live, string? sent, bool maySend)
     {
         var reading = Reading("record", source, live, sent);
-        await StoreAsync(reading, Span("record", source, live, sent));
+        var span = Span("record", source, live, sent);
+        await StoreAsync(reading, span);
 
         WriteBackSendable[] expected = maySend ? [new("record", source, sent, true)] : [];
         (await Readings().GetLegacyIdsWriteBackMaySendAsync(["record"], Connector))
             .Should().Equal(expected.Select(e => e with { Row = new StoredAt(reading.Id, reading.Timestamp) }));
-        (await Activities().GetLegacyIdsWriteBackMaySendAsync(["record"], Connector)).Should().Equal(expected);
+        (await Activities().GetLegacyIdsWriteBackMaySendAsync(["record"], Connector))
+            .Should().Equal(expected.Select(e => e with { Row = new StoredAt(span.Id, span.StartTimestamp) }));
     }
 
     [Theory]
@@ -135,10 +137,11 @@ public class WriteBackMaySendTests : IDisposable
     [Fact]
     public async Task A_table_that_keeps_no_send_is_weighed_by_who_wrote_it()
     {
+        var id = Guid.CreateVersion7();
         await StoreAsync(
             new ApsSnapshotEntity
             {
-                Id = Guid.CreateVersion7(),
+                Id = id,
                 TenantId = TenantId,
                 Timestamp = At,
                 LegacyId = "record",
@@ -150,7 +153,7 @@ public class WriteBackMaySendTests : IDisposable
             new TestNocturneDbContextFactory(_db.CreateContext()), new TestAuditActor(), NullLogger<ApsSnapshotRepository>.Instance);
 
         (await snapshots.GetLegacyIdsWriteBackMaySendAsync(["record"], Connector))
-            .Should().Equal(new WriteBackSendable("record", "other-app", null, true));
+            .Should().Equal(new WriteBackSendable("record", "other-app", null, true, new StoredAt(id, At)));
     }
 
     [Fact]

@@ -60,21 +60,22 @@ internal sealed class CopiedRecords(
         if (records.Count == 0)
             return true;
 
-        var correctable = records;
-        if (!typeof(IPersonEditable).IsAssignableFrom(typeof(T)))
-        {
-            // By id and not by time: the remote may have moved the record since.
-            var stored = await StoredRedate.ReadAsync(RepositoryOf<T>(), records.Select(r => r.LegacyId!), source, cancellationToken);
-            if (stored.Count == 0)
-                return true;
-            var changed = await GetChangedByPersonAsync<T>(
-                source, stored.Values.Min(r => r.Timestamp), stored.Values.Max(r => r.Timestamp), cancellationToken);
-            correctable = [.. records.Where(r => !changed.ContainsKey(r.LegacyId!))];
-        }
-
-        Purify(correctable);
+        Purify(records);
         return await RedateAsync(
-            correctable, RepositoryOf<T>(), source, CopiedValues.Take, cancellationToken, origin: WriteOrigin.Live);
+            records, RepositoryOf<T>(), source, CopiedValues.Take, cancellationToken,
+            beforeWrite: typeof(IPersonEditable).IsAssignableFrom(typeof(T)) ? null : LeaveEditedAsync, origin: WriteOrigin.Live);
+
+        // After the rows are read, so an edit saved since is not written over.
+        async Task LeaveEditedAsync(List<T> rows, CancellationToken ct)
+        {
+            var stored = await RepositoryOf<T>().GetByLegacyIdsAsync(rows.Select(r => r.LegacyId!), ct);
+            var times = stored.Select(r => r.Timestamp).ToList();
+            if (times.Count == 0)
+                return;
+
+            var changed = await GetChangedByPersonAsync<T>(source, times.Min(), times.Max(), ct);
+            rows.RemoveAll(row => changed.ContainsKey(row.LegacyId!));
+        }
     }
 
     public async Task<int> DeleteAsync<T>(
