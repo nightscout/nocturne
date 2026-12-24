@@ -109,16 +109,13 @@ internal sealed class BolusHandler : IMyLifeHandler
     )
     {
         double? bgInput = null;
-        double? carbInput = null;
+        var carbInput = MyLifeMapperHelpers.ResolveBolusCarbs(info);
         double? iob = null;
         double? insulinRec = null;
 
         // Extract calculator inputs from the info JSON
         if (MyLifeMapperHelpers.TryGetInfoDouble(info, MyLifeJsonKeys.CalcBg, out var bg))
             bgInput = bg;
-
-        if (MyLifeMapperHelpers.TryGetInfoDouble(info, MyLifeJsonKeys.CalcCarbs, out var carbs))
-            carbInput = carbs;
 
         if (MyLifeMapperHelpers.TryGetInfoDouble(info, MyLifeJsonKeys.CalcIob, out var iobVal))
             iob = iobVal;

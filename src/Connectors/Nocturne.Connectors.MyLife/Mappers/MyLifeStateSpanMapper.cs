@@ -1,5 +1,6 @@
 using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Mappers.Handlers;
+using Nocturne.Connectors.MyLife.Mappers.Helpers;
 using Nocturne.Connectors.MyLife.Models;
 using Nocturne.Core.Models.V4;
 
@@ -49,11 +50,10 @@ internal sealed class MyLifeStateSpanMapper
         var tempBasals = new List<TempBasal>();
         var programsWithoutRate = new List<TempBasal>();
         var reportedRates = new List<TempBasal>();
-        foreach (var ev in events)
-        {
-            if (ev.Deleted)
-                continue;
 
+        // Of an event sent twice, the first copy would end where the second starts, and so have no length.
+        foreach (var ev in events.Where(ev => !ev.Deleted).DistinctBy(MyLifeMapperHelpers.BuildEventKey))
+        {
             if (context.AmountsUnderARate.Contains(ev))
                 continue;
 
