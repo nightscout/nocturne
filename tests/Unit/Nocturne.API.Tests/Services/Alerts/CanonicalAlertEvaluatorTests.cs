@@ -935,4 +935,15 @@ public class CanonicalAlertEvaluatorTests
     }
 
     private sealed class StoreUnavailable() : System.Data.Common.DbException("The store is unavailable");
+
+    /// <summary>The rules still compare the stand-in, so a low or high rule fires on it.</summary>
+    [Fact]
+    public void AReadingPastTheSensorsRange_IsEvaluatedAsItsStandIn_AndSaysItsSide()
+    {
+        var context = CanonicalAlertEvaluator.ContextFor(
+            new SensorGlucose { Timestamp = Reading, Mgdl = 401, OutsideSensorRange = SensorRangeSide.Above }, default);
+
+        context.LatestValue.Should().Be(401m);
+        context.LatestOutsideSensorRange.Should().Be(SensorRangeSide.Above);
+    }
 }

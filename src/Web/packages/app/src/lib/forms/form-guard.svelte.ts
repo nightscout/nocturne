@@ -1,4 +1,3 @@
-import { beforeNavigate } from "$app/navigation";
 import { flushSync } from "svelte";
 import { SvelteSet } from "svelte/reactivity";
 import type { z, ZodIssue } from "zod";
@@ -21,7 +20,6 @@ export interface FormGuardOptions<T extends Record<string, unknown>> {
   el: () => HTMLFormElement | null;
   initial: () => T | null | undefined;
   values: () => T;
-  navBlockMessage?: string;
   onreset?: (snapshot: T) => void;
   /** Message shown when the submission fails for a reason with no user-facing text. */
   submitErrorMessage?: string;
@@ -68,17 +66,6 @@ export class FormGuard<T extends Record<string, unknown>> {
     $effect(() => {
       this.validate();
     });
-
-    // Navigation blocking
-    if (options.navBlockMessage) {
-      beforeNavigate((navigation) => {
-        if (this.dirty && this.#touched) {
-          if (!confirm(options.navBlockMessage!)) {
-            navigation.cancel();
-          }
-        }
-      });
-    }
   }
 
   get dirty(): boolean {

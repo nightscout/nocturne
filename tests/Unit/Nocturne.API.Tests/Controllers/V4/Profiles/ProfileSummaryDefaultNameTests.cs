@@ -72,7 +72,8 @@ public class ProfileSummaryDefaultNameTests
             new Mock<IProfileActivationRepository>(MockBehavior.Strict).Object,
             new ProfileStoreTimelineSource(_therapy.Object));
 
-        var result = await controller.GetProfileSummary(resolver, new FakeTimeProvider(Now));
+        var result = await controller.GetProfileSummary(
+            resolver, Mock.Of<ITherapySettingsResolver>(), new FakeTimeProvider(Now));
         return result.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<ProfileSummary>().Subject;
     }

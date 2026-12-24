@@ -55,9 +55,9 @@ public class V4RecordTablesGuardTests
     [Fact]
     public void EveryListExemptionNamesARegisteredTable()
     {
-        Registered.Should().Contain(V4RecordTables.Uncounted.Keys);
+        Registered.Should().Contain(V4RecordTables.OutsideOverview.Keys);
         Registered.Should().Contain(V4RecordTables.UnattributedInOverview.Keys);
-        V4RecordTables.Uncounted.Values.Concat(V4RecordTables.UnattributedInOverview.Values)
+        V4RecordTables.OutsideOverview.Values.Concat(V4RecordTables.UnattributedInOverview.Values)
             .Should().OnlyContain(reason => !string.IsNullOrWhiteSpace(reason));
     }
 

@@ -348,6 +348,42 @@ public class ConnectorPumpSuspensionIntegrationTests(ApiIntegrationTestFixture f
         (await SuspensionsAsync(tenant)).Should().Equal((5, 45));
     }
 
+    /// <summary>
+    /// An event keeps the time a person gave it when the connector sends the source's again, and the suspension it
+    /// opened or ended stays with it.
+    /// </summary>
+    [Theory]
+    [InlineData("s", true)]
+    [InlineData("s", false)]
+    [InlineData("r", true)]
+    [InlineData("r", false)]
+    public async Task A_suspension_stays_with_the_event_whose_time_a_person_set(string edited, bool redate)
+    {
+        var tenant = await NewTenantAsync();
+        DeviceEvent[] Events() => [Event("s", Suspend, 0), Event("r", Resume, 60)];
+        await PublishAsync(tenant, Events());
+        await SetTimeByPersonAsync(tenant, edited, edited == "s" ? 10 : 70);
+        (double, double?)[] expected = edited == "s" ? [(10, 60)] : [(0, 70)];
+        (await SuspensionsAsync(tenant)).Should().Equal(expected);
+
+        await (redate ? RedateAsync(tenant, Events()) : PublishAsync(tenant, Events()));
+
+        (await SuspensionsAsync(tenant)).Should().Equal(expected);
+    }
+
+    /// <summary>Puts an event and its suspension at a time a person set.</summary>
+    private async Task SetTimeByPersonAsync(TenantContext tenant, string id, double minutes)
+    {
+        await InScopeAsync(tenant, services => services.GetRequiredService<ITreatmentService>().MovePumpSuspensionsAsync(
+            [Event(id, id == "s" ? Suspend : Resume, minutes)], WriteOrigin.Live));
+        await using var conn = await OpenPostgresAsync();
+        await conn.ExecuteAsync(
+            """
+            UPDATE device_events SET "timestamp" = @at, edited_fields = 'Timestamp' WHERE tenant_id = @tenant AND legacy_id = @id;
+            """,
+            ("at", At(minutes)), ("tenant", tenant.TenantId), ("id", id));
+    }
+
     [Fact]
     public async Task A_suspension_a_person_deleted_does_not_come_back()
     {

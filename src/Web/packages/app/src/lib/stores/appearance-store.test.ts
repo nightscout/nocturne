@@ -170,6 +170,13 @@ describe("appearance-store preference sync", () => {
     expect(collected).not.toHaveProperty("effectiveEnergyUnit");
   });
 
+  it("replaces a unit this device held once the person follows their region again", () => {
+    applyPreferences({ energyUnit: "kJ" });
+    applyPreferences({ energyUnit: "" });
+
+    expect(collectPreferences().energyUnit).toBe("");
+  });
+
   describe("hasStoredPreferences", () => {
     it("is false for null/empty payloads", () => {
       expect(hasStoredPreferences(null)).toBe(false);

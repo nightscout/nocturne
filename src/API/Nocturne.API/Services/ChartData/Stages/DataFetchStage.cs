@@ -105,7 +105,7 @@ internal sealed class DataFetchStage(
             window.InsulinReadStart.ToUtcDateTime(), window.ReadEnd.ToUtcDateTime(), treatmentLimit, descending: true, cancellationToken);
 
         var carbIntakeTask = carbIntakeRepository.GetAsync(
-            from: window.InsulinReadStart.ToUtcDateTime(),
+            from: window.CarbReadStart.ToUtcDateTime(),
             to: window.ReadEnd.ToUtcDateTime(),
             device: null,
             source: null,

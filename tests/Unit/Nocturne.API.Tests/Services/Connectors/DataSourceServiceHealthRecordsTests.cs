@@ -10,6 +10,7 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.GoogleHealth.Configurations;
 using Nocturne.Connectors.GoogleHealth.Services;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.V4;
@@ -249,6 +250,103 @@ public class DataSourceServiceHealthRecordsTests : IDisposable
         var summary = await CreateService(ctx).GetConnectorDataSummaryAsync("Glooko");
 
         summary.RecordCounts.Should().BeEquivalentTo(new Dictionary<string, long> { ["TempBasals"] = 1 });
+    }
+
+    private void SeedFood(string dataSource, params DateTime[] consumed)
+    {
+        using var db = NewContext();
+        foreach (var at in consumed)
+            db.ConnectorFoodEntries.Add(new ConnectorFoodEntryEntity
+            {
+                Id = Guid.NewGuid(), TenantId = TenantId, ConnectorSource = dataSource,
+                ExternalEntryId = Guid.NewGuid().ToString(), ConsumedAt = at,
+            });
+        db.SaveChanges();
+    }
+
+    [Fact]
+    public async Task Stats_CountAConnectorThatStoresOnlyFoodEntries()
+    {
+        var latest = DateTime.UtcNow.AddHours(-2);
+        SeedFood(DataSources.MyFitnessPalConnector, latest, latest.AddDays(-3));
+
+        await using var ctx = NewContext();
+        var stats = await CreateService(ctx).GetDataSourceStatsAsync(DataSources.MyFitnessPalConnector);
+
+        stats.TypeBreakdown.Should().BeEquivalentTo(new Dictionary<string, long> { ["Food"] = 2 });
+        stats.TypeBreakdownLast24Hours.Should().BeEquivalentTo(new Dictionary<string, int> { ["Food"] = 1 });
+        (stats.TotalItems, stats.ItemsLast24Hours).Should().Be((2, 1));
+        stats.LastItemTime.Should().BeCloseTo(latest, TimeSpan.FromMilliseconds(1));
+        stats.HasGlucoseOrTreatment.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Stats_LeaveAMealPlannedForLaterOutOfTheLast24HoursAndTheLatestTime()
+    {
+        var eaten = DateTime.UtcNow.AddHours(-2);
+        SeedFood(DataSources.MyFitnessPalConnector, eaten, DateTime.UtcNow.AddHours(5));
+
+        await using var ctx = NewContext();
+        var stats = await CreateService(ctx).GetDataSourceStatsAsync(DataSources.MyFitnessPalConnector);
+
+        (stats.TotalItems, stats.ItemsLast24Hours).Should().Be((2, 1));
+        stats.LastItemTime.Should().BeCloseTo(eaten, TimeSpan.FromMilliseconds(1));
+    }
+
+    [Theory]
+    [MemberData(nameof(HealthTypes))]
+    public async Task Stats_CountAConnectorThatStoresOnlyOneHealthReading(string type)
+    {
+        var latest = DateTime.UtcNow.AddHours(-2);
+        SeedFor(type)(this, GlookoDataSourceId, latest);
+        SeedFor(type)(this, GlookoDataSourceId, latest.AddDays(-3));
+
+        await using var ctx = NewContext();
+        var stats = await CreateService(ctx).GetDataSourceStatsAsync(GlookoDataSourceId);
+
+        stats.TypeBreakdown.Should().BeEquivalentTo(new Dictionary<string, long> { [type] = 2 });
+        stats.TypeBreakdownLast24Hours.Should().BeEquivalentTo(new Dictionary<string, int> { [type] = 1 });
+        stats.LastItemTime.Should().BeCloseTo(latest, TimeSpan.FromMilliseconds(1));
+        stats.HasGlucoseOrTreatment.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Stats_CountTheSleepOfAConnectorWithNoRowOfItsOwnSource()
+    {
+        var latest = DateTime.UtcNow.AddHours(-3);
+        await using var ctx = NewContext();
+        var reader = new Mock<ISourceOwnedDataReader>();
+        reader.Setup(r => r.SourcesWithStatsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<string>());
+
+        var all = await CreateService(ctx, reader.Object, GoogleHealthSleep(latest).Object)
+            .GetDataSourceStatsAsync([GoogleHealthDataSourceId, GlookoDataSourceId]);
+
+        var stats = all[GoogleHealthDataSourceId];
+        stats.TypeBreakdown.Should().BeEquivalentTo(new Dictionary<string, long> { ["Sleep"] = 3 });
+        stats.TypeBreakdownLast24Hours.Should().BeEquivalentTo(new Dictionary<string, int> { ["Sleep"] = 1 });
+        stats.LastItemTime.Should().Be(latest);
+        all[GlookoDataSourceId].TotalItems.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Stats_CountTheFoodOfAConnectorThatDescribesItTooOnlyOnce()
+    {
+        var at = DateTime.UtcNow.AddHours(-2);
+        SeedFood(GoogleHealthDataSourceId, at, at.AddDays(-3));
+        var purge = GoogleHealthSleep(at.AddHours(1));
+        purge.Setup(p => p.DescribeAsync(null, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new ConnectorRecordStats("Sleep", 3, 1, at.AddHours(1), at.AddDays(-2)),
+                new ConnectorRecordStats("Food", 2, 1, at, at.AddDays(-3)),
+            ]);
+
+        await using var ctx = NewContext();
+        var stats = await CreateService(ctx, purge.Object).GetDataSourceStatsAsync(GoogleHealthDataSourceId);
+
+        stats.TypeBreakdown.Should().BeEquivalentTo(new Dictionary<string, long> { ["Food"] = 2, ["Sleep"] = 3 });
+        stats.ItemsLast24Hours.Should().Be(2);
+        stats.LastItemTime.Should().Be(at.AddHours(1));
     }
 
     /// <summary><c>SourcesSinceTests</c> covers what the reader finds on PostgreSQL.</summary>

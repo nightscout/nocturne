@@ -13,6 +13,7 @@ using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.BackgroundServices;
+using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Connectors.Tandem;
 using Nocturne.API.Services.Database;
 using Nocturne.API.Services.Demo;
@@ -36,6 +37,8 @@ using Nocturne.API.OpenApi;
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Scalar.AspNetCore;
 using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.Nightscout.Configurations;
+using Nocturne.Connectors.NocturneRemote.Configurations;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Configuration;
@@ -181,6 +184,8 @@ builder.Services.AddScoped<IGoogleHealthReadingWriter, GoogleHealthReadingWriter
 builder.Services.AddHostedService<GoogleHealthWorker>();
 builder.Services.AddScoped<OuraImportService>();
 builder.Services.AddScoped<IConnectorDataPurge>(provider => provider.GetRequiredService<OuraImportService>());
+builder.Services.AddScoped<IConnectorDataPurge, SleepSessionPurge<NightscoutConnectorConfiguration>>();
+builder.Services.AddScoped<IConnectorDataPurge, SleepSessionPurge<NocturneRemoteConnectorConfiguration>>();
 builder.Services.AddSingleton<OuraImportJobService>();
 builder.Services.AddScoped<IConnectorPurgeGuard, OuraImportPurgeGuard>();
 builder.Services.AddDevOnlyGoogleHealthMock(builder.Environment, builder.Configuration);
@@ -458,6 +463,7 @@ app.UseWhen(
 app.UseMiddleware<JsonExtensionMiddleware>();
 app.UseMiddleware<V2FallbackMiddleware>();
 app.UseMiddleware<LegacyCountMiddleware>();
+app.UseMiddleware<HeadRequestMiddleware>();
 
 // Here rather than where minimal hosting would insert it, so the middleware below see the
 // matched endpoint.
