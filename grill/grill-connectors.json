@@ -341,17 +341,17 @@
    "n": 7244,
    "title": "CareLink: after a change of the pump's clock, the doses, carbs and glucose of the last day can be stored twice",
    "why_first": "Doubled insulin and carbs are the most harmful error of the group, and there is a step that needs no capture.",
-   "today": "CareLink sends the last 24 hours in pump clock time on every sync. Nocturne works out one offset from the pump clock of now, rounded to a quarter hour, and reads every record with it (CareLinkPumpOffset.cs, line 41). The time is part of each record's key, so a bolus of 5 U at pump time 08:30 is stored at 06:30 UTC, and stored again at 07:30 UTC after the pump is set back one hour. Automatic basal is mostly replaced and not doubled, but it moves by the hour. It is not known if CareLink itself changes the earlier times after a clock change.",
+   "today": "CareLink sends the last 24 hours in pump clock time on every sync. Nocturne works out one offset from the pump clock of now, rounded to a quarter hour, and reads every record with it (CareLinkPumpOffset.cs, line 42). The time is part of each record's key, so a bolus of 5 U at pump time 08:30 is stored at 06:30 UTC, and stored again at 07:30 UTC after the pump is set back one hour. Automatic basal is mostly replaced and not doubled, but it moves by the hour. It is not known if CareLink itself changes the earlier times after a clock change.",
    "blocks": [],
    "questions": [
     {
-     "question": "#7244 Doses stored twice after a pump clock change. Today a 5 U bolus becomes 10 U when the pump is set back one hour. The issue waits for two real CareLink answers, to see if CareLink moves the old times itself. Nocturne could find that out alone: keep the pump times of the last sync, and look if the same records come back with the same or with moved times. How do we go on?",
+     "question": "#7244 Doses stored twice after a pump clock change. Today a 5 U bolus becomes 10 U when the pump is set back one hour. The issue waits for two real CareLink answers, to see if CareLink moves the old times itself. Nocturne could work without them: remember each record of the last day (pump time, amount, stored time), and keep the stored time when the same record comes back. Nobody has tried this yet. How do we go on?",
      "header": "Way to fix",
      "multiSelect": false,
      "options": [
       {
        "label": "Compare with last sync (Recommended)",
-       "description": "Can start now and is right in both cases. The connector keeps the offset and the last day's pump times per site. Same time means use the old offset, moved time means use the new one. Cost: a new stored state and tests for both cases."
+       "description": "Can start now. Right if CareLink moves old times, and if not. Limit: after missed syncs around the change, new records are stored once but can be off by the change. Cost: a stored list per site. Equal readings in the repeated hour must both stay."
       },
       {
        "label": "Wait for a capture",
@@ -359,18 +359,18 @@
       },
       {
        "label": "Match boluses by pump number",
-       "description": "Small and can start now. A bolus has a number from the pump, so the second copy is found. Meals and glucose have no number and are still stored twice."
+       "description": "Smaller, and can start now. A bolus normally has a number from the pump, so the second copy is found under its old time. Meals and glucose have no number and are still stored twice."
       }
      ]
     },
     {
-     "question": "#7244 A pump clock that is only a little wrong. Nocturne rounds the offset to 15 minutes. A pump that runs 7 minutes fast is read correctly, but at 8 minutes the offset jumps by 15 minutes, and the last day is stored again 15 minutes away. Close to the limit it can jump back and forth between syncs. A jump needs no clock change by the person. What should happen near the limit?",
+     "question": "#7244 A pump clock that is only a little wrong. Nocturne rounds the offset to 15 minutes. A pump that runs 7 minutes fast gives times 7 minutes late. At 8 minutes the offset jumps by 15 minutes, and the last day is stored again 15 minutes away. Close to the limit it can jump back and forth between syncs. A jump needs no clock change by the person. What should happen near the limit?",
      "header": "Clock drift",
      "multiSelect": false,
      "options": [
       {
        "label": "Keep the last offset (Recommended)",
-       "description": "The offset changes only when the pump clock is more than about 10 minutes away from the last one. Drift no longer makes copies. Cost: a pump that drifts far is still read with an error of up to 10 minutes."
+       "description": "The offset changes only when the pump clock is more than about 10 minutes away from the last one. No more jumps back and forth. Past 10 minutes there is still one jump, which makes copies without the comparison. Times can be 10 minutes wrong."
       },
       {
        "label": "Follow the exact difference",
@@ -983,7 +983,7 @@
      ]
     },
     {
-     "question": "#3577 When Nocturne uses CareLink's newer format, once it can read it. Today CareLink's own settings still send us to v6, and v6 works. The date when it ends is not known. Changing over is a risk of its own, because every record gets a new kind of key. When does an account change over?",
+     "question": "#3577 When Nocturne uses CareLink's newer format, once it can read it. Today CareLink's own settings still send us to v6, and v6 works. The date when it ends is not known. Changing over is a risk of its own, because each dose must be recognized as the same one in both formats. When does an account change over?",
      "header": "When to use",
      "multiSelect": false,
      "options": [
@@ -1007,16 +1007,16 @@
      "multiSelect": false,
      "options": [
       {
-       "label": "The site's time zone (Recommended)",
-       "description": "Follows your earlier decision: Timezone history first, then the setup zone. On a trip the person adds an entry, or times are off by the difference."
+       "label": "Site zone, warn on conflict (Recommended)",
+       "description": "Follows your earlier decision: Timezone history first, then the setup zone. The connector page warns when the phone's zone has another offset, as on a trip. A few zone names are unclear, so a warning can be wrong. Cost: one message."
+      },
+      {
+       "label": "Site zone, no warning",
+       "description": "The same without the message. On a trip the person has to think of adding an entry to the Timezone history. If not, doses are stored hours off without a word."
       },
       {
        "label": "The phone's zone",
        "description": "CareLink also sends the name of the phone's zone. It follows a trip by itself, but some names fit two zones, and the pump may still show home time."
-      },
-      {
-       "label": "Site zone, warn on conflict",
-       "description": "The site's zone is used, and the connector page warns when the phone's zone has another offset. Covers trips better. Cost: one more message and its text."
       }
      ]
     },
@@ -1027,7 +1027,7 @@
      "options": [
       {
        "label": "Same kind, amount, close time (Recommended)",
-       "description": "The connector remembers the last day's records. Same kind and amount within a few seconds is the same record and keeps its first key. Two equal doses within seconds would count as one."
+       "description": "The connector remembers the last day's records. Same kind and amount within a few seconds is the same record and keeps its first key. Two equal ones in one answer stay two, or insulin is lost. Cost: a stored list per site."
       },
       {
        "label": "Round the time to minutes",
@@ -1040,13 +1040,13 @@
      ]
     },
     {
-     "question": "#3577 The old fallback for care partners. When the normal address gives nothing, Nocturne tries display/data at v6, v5 and v11 on every sync. On the European host, v11 answers there with an error page marked as success. The versions seen to work are at display/message. This part needs no example data. What do we do with it?",
+     "question": "#3577 The old fallback for care partners. When the normal address gives nothing, Nocturne tries display/data at v6, v5 and v11 on every sync. On the European host, v11 answers there with an error page marked as success. The newer versions were seen to work at display/message. This part needs no example data. What do we do with it?",
      "header": "Old fallback",
      "multiSelect": false,
      "options": [
       {
        "label": "Point it to display/message (Recommended)",
-       "description": "The fallback tries v6 at the address known to work and remembers per site which version answered. A small pull request now, and the base for the new format. US accounts are not verified."
+       "description": "The fallback tries v6 at the address CareLink's settings name today and remembers per site which version answered. It helps when the settings cannot be read. A small pull request now. US accounts are not verified."
       },
       {
        "label": "Remember the version only",
@@ -1357,7 +1357,7 @@
    "n": 7246,
    "title": "CareLink: readings of the last day are left out when the pump was silent for 20 minutes, and the run reads as good",
    "why_first": "Small change, and readings are lost for good once they are older than the 24 hours CareLink sends.",
-   "today": "When the last pump upload is more than 20 minutes old, the sync leaves out every glucose reading of the answer and records a good run with 0 readings (PublishSensorGlucoseStepAsync in CareLinkConnectorService.cs). Boluses, meals and automatic basal of the same answer are stored. Example: last upload 25 minutes ago, 250 readings and one bolus in the answer, stored is only the bolus. A test calls this intended. The CareLink plugin in Nightscout 15.0.9 (nightscout-connect) has no such limit, while the older one it also ships (minimed-connect) has the same 20 minutes.",
+   "today": "When the last pump upload is more than 20 minutes old, the sync leaves out every glucose reading of the answer and records a good run with 0 readings (PublishSensorGlucoseStepAsync in CareLinkConnectorService.cs). Boluses, meals and automatic basal of the same answer are stored. Example: last upload 25 minutes ago, 250 readings and one bolus in the answer, stored is only the bolus. A test calls this intended. The date of the pump status of a silent pump is not asked here: issue #4793 waits for a recording. The CareLink plugin in Nightscout 15.0.9 (nightscout-connect) has no such limit, while the older one it also ships (minimed-connect) has the same 20 minutes.",
    "blocks": [],
    "questions": [
     {
@@ -1367,7 +1367,7 @@
      "options": [
       {
        "label": "Store all of them (Recommended)",
-       "description": "The day has no gap. The newest reading shows with its real age, and an alert rule with the normal setting ignores glucose older than 12 minutes. Cost: a test that calls the old rule intended is turned around."
+       "description": "No gap in the day. Alert rules normally ignore glucose older than 12 minutes. Needs a guard: if CareLink's pump clock stands still while silent (unknown, #4793), old readings would look new, so none dated after the last upload is stored."
       },
       {
        "label": "Keep the limit, say so",
@@ -1380,13 +1380,13 @@
      ]
     },
     {
-     "question": "#7246 The trend arrow of a silent pump. CareLink sends one trend for the newest reading only, and Nocturne puts it on the newest reading it can use. If the newest entry is a sensor gap, the arrow lands on an older reading: 120 mg/dL from 09:35 can get the arrow of 09:50. When old readings are stored too, this happens more often. Which reading gets the arrow?",
+     "question": "#7246 The trend arrow of a silent pump. CareLink sends one trend for the newest reading only, and Nocturne puts it on the newest reading it can use. If the newest entry is a sensor gap, the arrow lands on an older reading: 120 mg/dL from 09:35 can get the arrow of 09:50. When old readings are stored too, this can happen more often. Which reading gets the arrow?",
      "header": "Trend arrow",
      "multiSelect": false,
      "options": [
       {
        "label": "Only the matching reading (Recommended)",
-       "description": "The arrow is stored only when the newest usable reading is the one CareLink names as its last. Nightscout's current plugin compares the two values in the same way. Some readings then have no arrow."
+       "description": "The arrow is stored only when the newest usable reading is the one CareLink names as its last. Nightscout's current plugin does a similar check, on the glucose value. Some readings then have no arrow."
       },
       {
        "label": "None when pump is silent",
@@ -1399,26 +1399,7 @@
      ]
     },
     {
-     "question": "#7246 The pump status of a silent pump. CareLink moves the pump clock on by itself while the pump is silent, and Nocturne dates the status with that clock. So a pump that was silent for 3 hours still gets a new status every 5 minutes, with the insulin on board, battery and reservoir of 3 hours ago, dated now. Nightscout dates it with the last upload. Do we change this here?",
-     "header": "Pump status",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Yes, date by last upload (Recommended)",
-       "description": "A silent pump then shows its real age, and repeated syncs write one status. Cost: a second pull request here, and a check of the pump mode and suspend periods that start at this time."
-      },
-      {
-       "label": "Yes, in its own issue",
-       "description": "This issue stays small and closes first. Old insulin on board is shown as current until the other issue is done."
-      },
-      {
-       "label": "No, keep it",
-       "description": "The connection looks alive while the pump is silent. The values shown can be hours old without a sign."
-      }
-     ]
-    },
-    {
-     "question": "#7246 What the person sees when the pump is silent. Today the sync counts as good with 0 readings, also when the phone was off for 6 hours. The issue asks that a run says so when it left out readings. If all readings are stored, nothing is left out, but the connector page still does not say why no new data comes. What should it say?",
+     "question": "#7246 What the person sees when the pump is silent. Today the sync counts as good with 0 readings, also when the phone was off for 6 hours. The issue asks that a run says so when it left out readings. If all readings are stored, nothing is left out, but the connector page shows only the age of the last record, not that the pump is silent. What should it say?",
      "header": "Page text",
      "multiSelect": false,
      "options": [
@@ -1428,7 +1409,7 @@
       },
       {
        "label": "Nothing new",
-       "description": "The age of the last reading on the home page is enough. No work, and the box in the issue closes because nothing is left out."
+       "description": "The age of the last reading and of the last record is enough. No work, and the box in the issue closes because nothing is left out."
       },
       {
        "label": "Mark the run as failed",
@@ -1471,7 +1452,7 @@
      "options": [
       {
        "label": "On every sync (Recommended)",
-       "description": "The list is read first. If B is not in it, nothing is stored and the page says so. Cost: one more request per sync, and a sync stops if the list cannot be read."
+       "description": "The list is read first. If B is not in it, nothing is stored and the page says so. If the list cannot be read, the sync goes on with the requests that name B, so an error there makes no gap. Cost: one more request per sync."
       },
       {
        "label": "Only after a failure",
@@ -2674,13 +2655,13 @@
    "blocks": [],
    "questions": [
     {
-     "question": "#7249 The time zone of a new CareLink account in Queensland. CareLink says only Australian Eastern Standard Time, and Nocturne writes Sydney into the Timezone history. PR #7285 corrects this for accounts connected in summer. In winter the two zones look the same. But setup already asks the owner for the time zone, and the connector does not read that answer. What decides the first entry?",
+     "question": "#7249 The time zone of a new CareLink account in Queensland. CareLink says only Australian Eastern Standard Time, and Nocturne writes Sydney into the Timezone history. Open PR #7285 corrects this for accounts connected in summer, but gives Brisbane to a Sydney pump that was not set to summer time. In winter the two zones look the same. But setup already asks the owner for the time zone, and the connector does not read that answer. What decides the first entry?",
      "header": "Zone source",
      "multiSelect": false,
      "options": [
       {
-       "label": "Setup answer if it fits (Recommended)",
-       "description": "If setup says Brisbane and the pump's offset agrees, Brisbane is stored, in winter too. Also helps places such as Arizona. Else the rule of PR #7285 is used. Cost: a small follow-up to that pull request."
+       "label": "Setup answer first (Recommended)",
+       "description": "The setup zone is stored if CareLink's name can mean it, or if it fits the pump's offset: Brisbane in winter too, and Sydney when the pump was not set to summer time. Also helps Arizona. Else the rule of #7285. Cost: a small follow-up."
       },
       {
        "label": "Always ask the person",
@@ -2764,12 +2745,12 @@
      "multiSelect": false,
      "options": [
       {
-       "label": "Ask if the account changes (Recommended)",
-       "description": "If another CareLink account is already connected, the page shows both names and asks before it replaces it. A first sign-in shows its name as today. Cost: the sign-in waits on the server for a second step."
+       "label": "Always confirm the name (Recommended)",
+       "description": "Every sign-in ends with: You signed in as this account. Use it? Nothing is stored before that. Catches the mistake on a new site, as in this example. Cost: one more click, and a second step on the server and in the desktop app."
       },
       {
-       "label": "Always confirm the name",
-       "description": "Every sign-in ends with: You signed in as this account. Use it? It also catches a mistake on the first sign-in. One more click for everybody."
+       "label": "Ask if the account changes",
+       "description": "The page asks only when another account is already connected, and shows both names. On a new site the wrong child's data can still arrive until somebody reads the name. The cost on the server is the same."
       },
       {
        "label": "Show it afterwards",
