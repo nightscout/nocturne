@@ -555,6 +555,11 @@ public sealed class GoogleHealthConnectorService(
                 // data type instead of being flattened to an unhelpful generic internal_sync.
                 if (ex is GoogleHealthException or OperationCanceledException || ConnectorFaults.IsFinalRefusal(ex))
                     throw;
+                // Only the read sends requests, whatever stage the page before it left: the writer raises a
+                // lost database as a ConnectorStoreUnavailableException.
+                if (ex is HttpRequestException)
+                    throw new GoogleHealthException(
+                        "google_unavailable", stage: "google_read", dataType: type, innerException: ex);
                 var code = stage.StartsWith("native_", StringComparison.Ordinal)
                     ? "internal_sync_native_write"
                     : "internal_sync";

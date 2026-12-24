@@ -922,6 +922,39 @@ public class GoogleHealthConnectorServiceTests
         Assert.Equal(1, result.ItemsSynced[SyncDataType.BodyWeight]);
     }
 
+    /// <summary>
+    /// The connection can break before the first page of the month or after one was written; both are a
+    /// failure of Google's side, not of the import, and the month is tried again in shorter steps.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_connection_lost_in_a_historical_read_names_google_and_shortens_the_window(bool afterAPage)
+    {
+        var requests = 0;
+        var fixture = new Fixture(request => request.RequestUri!.AbsolutePath == "/token"
+            ? Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"{{GoogleHealthClient.MetricsScope}}"}""")
+            : ++requests switch
+            {
+                1 => Json("{\"dataPoints\":[]}"),
+                2 when afterAPage => Json(
+                    """{"dataPoints":[{"name":"weight-1","weight":{"sampleTime":{"physicalTime":"2026-10-15T10:00:00Z"},"weightGrams":70000}}],"nextPageToken":"2"}"""),
+                _ => throw new HttpRequestException(HttpRequestError.ConnectionError),
+            }, new FakeTimeProvider(Now));
+        var config = fixture.Configuration();
+        config.HistoryDays = 7;
+
+        var result = await fixture.Service.SyncDataAsync(config, CancellationToken.None);
+
+        Assert.False(result.Success);
+        Assert.Equal(ConnectorSyncReason.GoogleHealthGoogleUnavailable, result.Reason);
+        Assert.Equal("google_unavailable:weight", result.Message);
+        Assert.Equal(4, fixture.State.Vendor[GoogleHealthState.BackfillChunkDays].GetValue<int>());
+        Assert.False(fixture.State.Resume.ContainsKey(GoogleHealthState.BackfillCursor));
+        fixture.Writer.Verify(value => value.AbandonReconciliationAsync(
+            It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     public async Task Failed_historical_window_is_halved_for_the_next_attempt()
     {
