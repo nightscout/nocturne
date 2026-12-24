@@ -274,7 +274,7 @@ fn an_end_of_watch_ahead_of_the_clock_is_reported() {
     let rule = low_rule();
     for (minutes, mgdl, ends) in [(5, 60, false), (40, 100, false), (40, 60, true)] {
         let mut state = acknowledged(&rule, reading(0, Some(60)));
-        let mut tracker = state.tracker.state(RULE_ID).unwrap().clone();
+        let mut tracker = *state.tracker.state(RULE_ID).unwrap();
         tracker.lifecycle.watched_until = Some(at(minutes + 30));
         state.tracker.restore_state(RULE_ID, tracker);
 
