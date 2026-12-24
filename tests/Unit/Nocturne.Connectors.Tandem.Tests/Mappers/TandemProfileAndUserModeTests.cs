@@ -41,11 +41,6 @@ public class TandemProfileAndUserModeTests
                     },
                 ],
             },
-            CgmSettings = new TandemPumpCgmSettings
-            {
-                LowGlucoseAlertMgPerDl = 70,
-                HighGlucoseAlertMgPerDl = 180,
-            },
         };
 
         var profile = new TandemProfileMapper(NullLogger.Instance).Map(settings, TandemTestClock.Now);
@@ -59,8 +54,8 @@ public class TandemProfileAndUserModeTests
         data.Basal[0].Value.Should().Be(1.0); // 1000 mU -> 1.0 U
         data.CarbRatio.Should().ContainSingle().Which.Value.Should().Be(10); // 10000 -> 10 g/u
         data.Sens.Should().ContainSingle().Which.Value.Should().Be(50);
-        data.TargetLow.Should().ContainSingle().Which.Value.Should().Be(70);
-        data.TargetHigh.Should().ContainSingle().Which.Value.Should().Be(180);
+        data.TargetLow.Should().ContainSingle().Which.Value.Should().Be(110);
+        data.TargetHigh.Should().ContainSingle().Which.Value.Should().Be(110);
     }
 
     [Fact]
@@ -88,49 +83,49 @@ public class TandemProfileAndUserModeTests
         profile.DefaultProfile.Should().Be("Weekend");
     }
 
-    private static ProfileData MapOne(TandemPumpCgmSettings? cgm, int insulinDuration, params TandemPumpProfileSegment[] segments) =>
+    private static ProfileData MapOne(int insulinDuration, params TandemPumpProfileSegment[] segments) =>
         new TandemProfileMapper(NullLogger.Instance).Map(new TandemPumpSettings
         {
             Profiles = new TandemPumpProfiles
             {
                 Profile = [new TandemPumpProfile { Name = "Default", InsulinDuration = insulinDuration, TDependentSegs = [.. segments] }],
             },
-            CgmSettings = cgm,
         }, TandemTestClock.Now)!.Store["Default"];
 
-    private static TandemPumpProfileSegment Segment(int start, int? basalRate = 1000, int isf = 50, int carbRatio = 10000) =>
-        new() { StartTime = start, BasalRate = basalRate, Isf = isf, CarbRatio = carbRatio, TargetBg = 110 };
+    private static TandemPumpProfileSegment Segment(int start, int? basalRate = 1000, int isf = 50, int carbRatio = 10000, int targetBg = 110) =>
+        new() { StartTime = start, BasalRate = basalRate, Isf = isf, CarbRatio = carbRatio, TargetBg = targetBg };
 
-    public static TheoryData<TandemPumpCgmSettings?> WithoutBothLimits =>
-    [
-        null,
-        new TandemPumpCgmSettings(),
-        new TandemPumpCgmSettings { LowGlucoseAlertMgPerDl = 70 },
-        new TandemPumpCgmSettings { HighGlucoseAlertMgPerDl = 180 },
-    ];
-
-    [Theory]
-    [MemberData(nameof(WithoutBothLimits))]
-    public void ProfileMapper_gives_no_target_when_the_pump_does_not_state_both_sides(TandemPumpCgmSettings? cgm)
+    [Fact]
+    public void ProfileMapper_gives_the_target_of_each_segment_as_both_ends()
     {
-        var data = MapOne(cgm, 300, Segment(0));
+        var data = MapOne(300, Segment(0), Segment(360, targetBg: 120));
+
+        data.TargetLow.Select(t => (t.TimeAsSeconds, t.Value)).Should().Equal((0, 110), (21_600, 120));
+        data.TargetHigh.Select(t => (t.TimeAsSeconds, t.Value)).Should().Equal((0, 110), (21_600, 120));
+    }
+
+    [Fact]
+    public void ProfileMapper_gives_no_target_when_one_segment_lacks_it()
+    {
+        var data = MapOne(300, Segment(0, targetBg: 0), Segment(60));
 
         data.TargetLow.Should().BeEmpty();
         data.TargetHigh.Should().BeEmpty();
+        data.Sens.Should().HaveCount(2);
     }
 
     [Fact]
     public void ProfileMapper_gives_no_schedule_of_a_setting_one_segment_lacks_and_keeps_the_others()
     {
-        MapOne(null, 0, Segment(0), Segment(60)).Dia.Should().BeNull();
+        MapOne(0, Segment(0), Segment(60)).Dia.Should().BeNull();
 
-        var noRatio = MapOne(null, 300, Segment(0), Segment(60, carbRatio: 0));
+        var noRatio = MapOne(300, Segment(0), Segment(60, carbRatio: 0));
         noRatio.CarbRatio.Should().BeEmpty();
         noRatio.Sens.Should().HaveCount(2);
 
-        MapOne(null, 300, Segment(0, isf: 0), Segment(60)).Sens.Should().BeEmpty();
-        MapOne(null, 300, Segment(0, basalRate: null), Segment(60)).Basal.Should().BeEmpty();
-        MapOne(null, 300, Segment(0, basalRate: 0), Segment(60)).Basal.Select(b => b.Value).Should().Equal(0, 1);
+        MapOne(300, Segment(0, isf: 0), Segment(60)).Sens.Should().BeEmpty();
+        MapOne(300, Segment(0, basalRate: null), Segment(60)).Basal.Should().BeEmpty();
+        MapOne(300, Segment(0, basalRate: 0), Segment(60)).Basal.Select(b => b.Value).Should().Equal(0, 1);
     }
 
     /// <summary>
@@ -147,7 +142,8 @@ public class TandemProfileAndUserModeTests
                 {"name": "Daily", "idp": 1, "insulinDuration": 270, "timeDependentSegments": [
                   {"startTime": 0, "basalRate": 0, "isf": 50, "carbRatio": 12000, "targetBg": 110},
                   {"startTime": 390, "basalRate": 675, "isf": 45, "carbRatio": 9500, "targetBg": 110},
-                  {"startTime": 720, "basalRate": 0, "isf": 40, "carbRatio": 8000, "targetBg": 110}]}]}
+                  {"startTime": 720, "basalRate": 0, "isf": 40, "carbRatio": 8000, "targetBg": 120}]}]},
+              "cgmSettings": {"highGlucoseAlertMgPerDl": 200, "lowGlucoseAlertMgPerDl": 80}
             }
             """);
         var now = new DateTime(2026, 5, 14, 10, 0, 0, DateTimeKind.Utc);
@@ -161,6 +157,9 @@ public class TandemProfileAndUserModeTests
         Segments(daily.Basal).Should().Equal(("00:00", 0, 0), ("06:30", 23_400, 0.675), ("12:00", 43_200, 0));
         Segments(daily.Sens).Should().Equal(("00:00", 0, 50), ("06:30", 23_400, 45), ("12:00", 43_200, 40));
         Segments(daily.CarbRatio).Should().Equal(("00:00", 0, 12), ("06:30", 23_400, 9.5), ("12:00", 43_200, 8));
+
+        Segments(daily.TargetLow).Should().Equal(("00:00", 0, 110), ("06:30", 23_400, 110), ("12:00", 43_200, 120));
+        Segments(daily.TargetHigh).Should().Equal(Segments(daily.TargetLow));
 
         static IEnumerable<(string, int?, double)> Segments(IEnumerable<TimeValue> values) =>
             values.Select(value => (value.Time, value.TimeAsSeconds, value.Value));

@@ -1032,7 +1032,9 @@ in §3 plus:
   carries no targets gives no entry, whatever the store holds. The entry in force is read at the local
   time of day shifted by the activation's timeshift, in the patient's timezone, else the snapshot's,
   else the profile settings', else UTC. With no entry the bucket falls back to its clinical defaults
-  and the targets stay absent, so a bucket rule still reads while a target rule waits. When the read
+  and the targets stay absent, so a bucket rule still reads while a target rule waits. An entry whose
+  low and high are equal is a single target and gives no range: `TargetLow` and `TargetHigh` are both
+  that value, and the bucket takes 70 and 180 in its place, with the entry's other bounds. When the read
   fails, both are absent and both rules wait. Replay fills them per tick, from the profile and
   schedule in effect at the tick.
 - **`TargetRangeHoldsUntil`** (wire `target_range_holds_until`) is the first instant after `now` at

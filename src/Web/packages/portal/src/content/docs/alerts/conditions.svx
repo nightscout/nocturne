@@ -66,7 +66,8 @@ range, in range, high, very high.
   standard targets they are: very low under 54 mg/dL (3.0 mmol/L), low from 54
   up to 70 (3.0 to 3.9), tight range 70 to 140 (3.9 to 7.8), in range above 140
   up to 180 (7.8 to 10.0), high above 180 up to 250 (10.0 to 13.9), and very
-  high above 250 (13.9).
+  high above 250 (13.9). If your target is one value and not a range, low is
+  under 70 mg/dL (3.9 mmol/L) and high is above 180 (10.0).
 
 <Callout type="warning" title="In range does not include tight range">
 

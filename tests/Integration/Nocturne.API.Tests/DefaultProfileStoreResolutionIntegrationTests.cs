@@ -123,7 +123,7 @@ public class DefaultProfileStoreResolutionIntegrationTests : ApiIntegrationTestB
                 await services.GetRequiredService<ICarbRatioResolver>().GetCarbRatioAsync(at),
                 await services.GetRequiredService<IBasalRateResolver>().GetBasalRateAsync(at),
                 batch(at),
-                await services.GetRequiredService<ITargetRangeResolver>().GetBGTargetRangeAsync(at),
+                await services.GetRequiredService<ITargetRangeResolver>().FindBGTargetRangeAsync(at),
                 await services.GetRequiredService<ITherapySettingsResolver>().GetDIAAsync(at),
                 await services.GetRequiredService<ITherapySettingsResolver>().GetCarbAbsorptionRateAsync(at),
                 timeline.FindSensitivityAt(at),

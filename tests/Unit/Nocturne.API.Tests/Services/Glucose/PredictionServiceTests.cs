@@ -32,6 +32,13 @@ public class PredictionServiceTests
             s.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())
             == Task.FromResult<double?>(SetSensitivity));
 
+    private static readonly (double Low, double High) SetTargets = (90, 140);
+
+    internal static ITargetRangeResolver TargetsSet() =>
+        Mock.Of<ITargetRangeResolver>(t =>
+            t.FindBGTargetRangeAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())
+            == Task.FromResult<(double Low, double High)?>(SetTargets));
+
     [Fact]
     public async Task OrefUnavailable_Throws_AndReadsNoGlucose()
     {
@@ -217,34 +224,36 @@ public class PredictionServiceTests
         Assert.Null(service.Profile);
     }
 
-    [Fact]
-    public async Task WithTherapySettings_TheResolvedTargetsReachOref()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheTargetsSetAtTheAnchor_ReachOref_WithOrWithoutATherapySettingsRow(bool hasData)
     {
         SeedReading();
-        var targets = new Mock<ITargetRangeResolver>();
-        targets.Setup(t => t.GetLowBGTargetAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(90);
-        targets.Setup(t => t.GetHighBGTargetAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(140);
-        var service = Build(
-            "test", therapySettings: SettingsWithDia().Object,
-            targetRange: targets.Object);
+        var service = Build("test", therapySettings: SettingsWithDia(hasData).Object);
 
         await Assert.ThrowsAsync<StopAtIob>(() => service.GetPredictionsAsync());
 
-        service.Profile!.MinBg.Should().Be(90);
-        service.Profile.MaxBg.Should().Be(140);
+        service.Profile!.MinBg.Should().Be(SetTargets.Low);
+        service.Profile.MaxBg.Should().Be(SetTargets.High);
     }
 
-    [Fact]
-    public async Task NoTherapySettings_AStoredSensitivity_IsForecastWithItAndTheFallbackTargets()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task NoTargetsAtTheAnchor_ThrowsSoThereIsNoForecast(bool hasData)
     {
         SeedReading();
-        var service = Build("test", therapySettings: SettingsWithDia(hasData: false).Object);
+        var service = Build(
+            "test", therapySettings: SettingsWithDia(hasData).Object,
+            targetRange: Mock.Of<ITargetRangeResolver>());
 
-        await Assert.ThrowsAsync<StopAtIob>(() => service.GetPredictionsAsync());
+        var ex = await Assert.ThrowsAsync<NoForecastException>(() => service.GetPredictionsAsync());
 
-        service.Profile!.Sens.Should().Be(SetSensitivity);
-        service.Profile.MinBg.Should().Be(100);
-        service.Profile.MaxBg.Should().Be(120);
+        Assert.Equal(MissingTherapySetting.Targets, ex.Missing);
+        Assert.Equal("No forecast: targets is not set.", ex.Message);
+        Assert.Null(service.Profile);
+        (await service.MissingSettingAsync()).Should().Be(MissingTherapySetting.Targets);
     }
 
     [Fact]
@@ -294,7 +303,7 @@ public class PredictionServiceTests
     }
 
     [Fact]
-    public async Task MissingSetting_IsNone_WhenBothAreSet_WithNoCarbRatio()
+    public async Task MissingSetting_IsNone_WhenOnlyTheCarbRatioIsNotSet()
     {
         var service = Build(
             "test", therapySettings: SettingsWithDia().Object,
@@ -788,7 +797,7 @@ public class PredictionServiceTests
             Mock.Of<ICarbRatioResolver>(c =>
                 c.GetCarbRatioAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())
                 == Task.FromResult(carbRatio)),
-            Mock.Of<ITargetRangeResolver>(),
+            TargetsSet(),
             SettingsWithDia().Object,
             Mock.Of<IPatientInsulinRepository>(),
             new FakeTimeProvider(Now),
@@ -855,7 +864,7 @@ public class PredictionServiceTests
             carbRatio ?? Mock.Of<ICarbRatioResolver>(c =>
                 c.GetCarbRatioAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())
                 == Task.FromResult<double?>(SetCarbRatio)),
-            targetRange ?? Mock.Of<ITargetRangeResolver>(),
+            targetRange ?? TargetsSet(),
             therapySettings ?? Mock.Of<ITherapySettingsResolver>(),
             insulins ?? Mock.Of<IPatientInsulinRepository>(),
             new FakeTimeProvider(Now),

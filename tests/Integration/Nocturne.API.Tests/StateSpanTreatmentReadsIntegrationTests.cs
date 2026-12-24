@@ -360,9 +360,9 @@ public class StateSpanTreatmentReadsIntegrationTests : ApiIntegrationTestBase
     {
         var data = new TheoryData<string, bool, bool>();
         foreach (var eventType in new[] { "Temporary Override", "Temporary Target", "Profile Switch" })
-        foreach (var byServedId in new[] { true, false })
-        foreach (var viaV3 in new[] { true, false })
-            data.Add(eventType, byServedId, viaV3);
+            foreach (var byServedId in new[] { true, false })
+                foreach (var viaV3 in new[] { true, false })
+                    data.Add(eventType, byServedId, viaV3);
         return data;
     }
 
@@ -460,8 +460,8 @@ public class StateSpanTreatmentReadsIntegrationTests : ApiIntegrationTestBase
     {
         var data = new TheoryData<string, string>();
         foreach (var eventType in new[] { "Temporary Override", "Temporary Target", "Profile Switch" })
-        foreach (var by in new[] { "served", "uploaded", "note" })
-            data.Add(eventType, by);
+            foreach (var by in new[] { "served", "uploaded", "note" })
+                data.Add(eventType, by);
         return data;
     }
 
@@ -608,9 +608,16 @@ public class StateSpanTreatmentReadsIntegrationTests : ApiIntegrationTestBase
         var timestamp = LoopTimestamp(10);
         await PostAsync(client, new
         {
-            _id = id, eventType = "Temporary Override", created_at = timestamp, timestamp,
-            enteredBy = "Loop", reason = "Running", duration = 60.0, insulinNeedsScaleFactor = 0.8,
-            correctionRange = new[] { 140, 160 }, remoteAddress = "synthetic-remote-address",
+            _id = id,
+            eventType = "Temporary Override",
+            created_at = timestamp,
+            timestamp,
+            enteredBy = "Loop",
+            reason = "Running",
+            duration = 60.0,
+            insulinNeedsScaleFactor = 0.8,
+            correctionRange = new[] { 140, 160 },
+            remoteAddress = "synthetic-remote-address",
             syncIdentifier = id,
         });
 
@@ -896,11 +903,19 @@ public class StateSpanTreatmentReadsIntegrationTests : ApiIntegrationTestBase
         profile.StatusCode.Should().Be(HttpStatusCode.OK, await profile.Content.ReadAsStringAsync());
         await PostAsync(client, new
         {
-            eventType = "Profile Switch", created_at = MinutesAgo(180), enteredBy = "AndroidAPS", profile = "A", duration = 0,
+            eventType = "Profile Switch",
+            created_at = MinutesAgo(180),
+            enteredBy = "AndroidAPS",
+            profile = "A",
+            duration = 0,
         });
         await PostAsync(client, new
         {
-            eventType = "Profile Switch", created_at = MinutesAgo(120), enteredBy = "AndroidAPS", profile = "B", duration = 60,
+            eventType = "Profile Switch",
+            created_at = MinutesAgo(120),
+            enteredBy = "AndroidAPS",
+            profile = "B",
+            duration = 60,
         });
 
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -909,7 +924,7 @@ public class StateSpanTreatmentReadsIntegrationTests : ApiIntegrationTestBase
             Basal: await sp.GetRequiredService<IBasalRateResolver>().GetBasalRateAsync(now),
             CarbRatio: await sp.GetRequiredService<ICarbRatioResolver>().GetCarbRatioAsync(now),
             Sensitivity: await sp.GetRequiredService<ISensitivityResolver>().FindSensitivityAsync(now),
-            Targets: await sp.GetRequiredService<ITargetRangeResolver>().GetBGTargetRangeAsync(now)));
+            Targets: await sp.GetRequiredService<ITargetRangeResolver>().FindBGTargetRangeAsync(now)));
 
         resolved.Profile.Should().Be("A");
         resolved.Basal.Should().BeApproximately(1.6, 0.001);
@@ -1020,23 +1035,47 @@ public class StateSpanTreatmentReadsIntegrationTests : ApiIntegrationTestBase
     {
         "Temporary Override" => new
         {
-            _id = id, eventType = "Temporary Override", created_at = timestamp, timestamp,
-            enteredBy = "Loop", reason = "Running", duration = 60.0, insulinNeedsScaleFactor = 0.8,
+            _id = id,
+            eventType = "Temporary Override",
+            created_at = timestamp,
+            timestamp,
+            enteredBy = "Loop",
+            reason = "Running",
+            duration = 60.0,
+            insulinNeedsScaleFactor = 0.8,
         },
         "Indefinite Override" => new
         {
-            _id = id, eventType = "Temporary Override", created_at = timestamp, timestamp,
-            enteredBy = "Loop", reason = "Pre-Meal", durationType = "indefinite",
+            _id = id,
+            eventType = "Temporary Override",
+            created_at = timestamp,
+            timestamp,
+            enteredBy = "Loop",
+            reason = "Pre-Meal",
+            durationType = "indefinite",
         },
         "Temporary Target" => new
         {
-            _id = id, eventType = "Temporary Target", created_at = timestamp, timestamp,
-            enteredBy = "Nightscout", reason = "Activity", duration = 45, targetTop = 140, targetBottom = 140,
+            _id = id,
+            eventType = "Temporary Target",
+            created_at = timestamp,
+            timestamp,
+            enteredBy = "Nightscout",
+            reason = "Activity",
+            duration = 45,
+            targetTop = 140,
+            targetBottom = 140,
         },
         _ => new
         {
-            _id = id, eventType = "Profile Switch", created_at = timestamp, timestamp,
-            enteredBy = "Nightscout", reason = "Weekend", profile = "Weekend", duration = 30,
+            _id = id,
+            eventType = "Profile Switch",
+            created_at = timestamp,
+            timestamp,
+            enteredBy = "Nightscout",
+            reason = "Weekend",
+            profile = "Weekend",
+            duration = 30,
         },
     };
 
@@ -1252,7 +1291,10 @@ public class StateSpanTreatmentReadsIntegrationTests : ApiIntegrationTestBase
         await PostAsync(owner, Upload("Temporary Target", minutesAgo: 3 * 24 * 60));
         await PostAsync(owner, new
         {
-            eventType = "Profile Switch", created_at = MinutesAgo(3 * 24 * 60), profile = "Weekend", duration = 60,
+            eventType = "Profile Switch",
+            created_at = MinutesAgo(3 * 24 * 60),
+            profile = "Weekend",
+            duration = 60,
         });
         foreach (var eventType in new[] { "Temporary Override", "Temporary Target", "Profile Switch" })
             await PostAsync(owner, Upload(eventType, minutesAgo: 60));
@@ -1271,16 +1313,16 @@ public class StateSpanTreatmentReadsIntegrationTests : ApiIntegrationTestBase
 
     private static object ProfileStore(
         double carbRatio, double basal, double sens = 50, double low = 100, double high = 120) => new
-    {
-        dia = 5,
-        carbratio = new[] { new { time = "00:00", value = carbRatio, timeAsSeconds = 0 } },
-        sens = new[] { new { time = "00:00", value = sens, timeAsSeconds = 0 } },
-        basal = new[] { new { time = "00:00", value = basal, timeAsSeconds = 0 } },
-        target_low = new[] { new { time = "00:00", value = low, timeAsSeconds = 0 } },
-        target_high = new[] { new { time = "00:00", value = high, timeAsSeconds = 0 } },
-        units = "mg/dl",
-        timezone = "UTC",
-    };
+        {
+            dia = 5,
+            carbratio = new[] { new { time = "00:00", value = carbRatio, timeAsSeconds = 0 } },
+            sens = new[] { new { time = "00:00", value = sens, timeAsSeconds = 0 } },
+            basal = new[] { new { time = "00:00", value = basal, timeAsSeconds = 0 } },
+            target_low = new[] { new { time = "00:00", value = low, timeAsSeconds = 0 } },
+            target_high = new[] { new { time = "00:00", value = high, timeAsSeconds = 0 } },
+            units = "mg/dl",
+            timezone = "UTC",
+        };
 
     /// <summary>
     /// The therapy resolvers find the active profile from the profile switch span, so a clamped member
@@ -1306,13 +1348,19 @@ public class StateSpanTreatmentReadsIntegrationTests : ApiIntegrationTestBase
         profile.StatusCode.Should().Be(HttpStatusCode.OK, await profile.Content.ReadAsStringAsync());
         await PostAsync(owner, new
         {
-            eventType = "Profile Switch", created_at = MinutesAgo(3 * 24 * 60), enteredBy = "Loop",
-            profile = "Weekend", duration = 0,
+            eventType = "Profile Switch",
+            created_at = MinutesAgo(3 * 24 * 60),
+            enteredBy = "Loop",
+            profile = "Weekend",
+            duration = 0,
         });
         await PostAsync(owner, new
         {
-            eventType = "Temporary Override", created_at = MinutesAgo(2 * 24 * 60 + 60), enteredBy = "Loop",
-            reason = "Ended two days ago", duration = 60,
+            eventType = "Temporary Override",
+            created_at = MinutesAgo(2 * 24 * 60 + 60),
+            enteredBy = "Loop",
+            reason = "Ended two days ago",
+            duration = 60,
         });
 
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();

@@ -17,6 +17,7 @@ public class TherapySettingGapReader(
     ITherapySettingsResolver therapySettings,
     ICarbRatioResolver carbRatios,
     ISensitivityResolver sensitivities,
+    ITargetRangeResolver targetRanges,
     TimeProvider time) : ITherapySettingGapReader
 {
     public async Task<IReadOnlyList<TherapySettingGap>> ReadAsync(CancellationToken ct)
@@ -44,6 +45,8 @@ public class TherapySettingGapReader(
             missing.Add(MissingTherapySetting.AbsorptionRate);
         if (hasInsulin && await sensitivities.FindSensitivityAsync(nowMills, ct: ct) is null)
             missing.Add(MissingTherapySetting.Sensitivity);
+        if (hasInsulin && await targetRanges.FindBGTargetEntryAsync(nowMills, ct: ct) is null)
+            missing.Add(MissingTherapySetting.Targets);
 
         return [.. missing.Select(m => TherapySettingGap.Of(m, hasCarbs, loopUploadsIob, loopUploadsCob))];
     }

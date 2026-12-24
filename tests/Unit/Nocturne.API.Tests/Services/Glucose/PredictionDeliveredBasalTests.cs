@@ -128,7 +128,7 @@ public class PredictionDeliveredBasalTests
                 == Task.FromResult(_scheduledNow)),
             _sensitivity.Object,
             Mock.Of<ICarbRatioResolver>(),
-            Mock.Of<ITargetRangeResolver>(),
+            PredictionServiceTests.TargetsSet(),
             _therapy.Object,
             Mock.Of<IPatientInsulinRepository>(),
             new FakeTimeProvider(Now),

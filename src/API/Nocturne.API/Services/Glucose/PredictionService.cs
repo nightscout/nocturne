@@ -19,9 +19,6 @@ namespace Nocturne.API.Services.Glucose;
 /// <seealso cref="IPredictionService"/>
 public class PredictionService : IPredictionService
 {
-    private const double FallbackLowTarget = 100.0;
-    private const double FallbackHighTarget = 120.0;
-
     /// <summary>The highest minimum insulin action time of oref's curves, in hours. oref raises a shorter time to the minimum of its curve.</summary>
     private const double OrefMinimumDiaHours = 5.0;
 
@@ -315,20 +312,23 @@ public class PredictionService : IPredictionService
         (await ReadForecastSettingsAsync(null, _time.GetUtcNow().ToUnixTimeMilliseconds(), cancellationToken)).Missing;
 
     /// <summary>The settings every forecast needs, in force at <paramref name="nowMills"/>.</summary>
-    private readonly record struct ForecastSettings(double Dia, double Sensitivity, MissingTherapySetting? Missing);
+    private readonly record struct ForecastSettings(
+        double Dia, double Sensitivity, double LowTarget, double HighTarget, MissingTherapySetting? Missing);
 
     /// <summary>
-    /// The insulin action time and sensitivity in force at <paramref name="nowMills"/>, or the first
-    /// of them that is not set. The one rule for which settings refuse a forecast, for
+    /// The insulin action time, sensitivity and target range in force at <paramref name="nowMills"/>, or the
+    /// first of them that is not set. The one rule for which settings refuse a forecast, for
     /// <see cref="GetProfileAsync"/> and <see cref="MissingSettingAsync"/> alike.
     /// </summary>
     private async Task<ForecastSettings> ReadForecastSettingsAsync(string? profileId, long nowMills, CancellationToken ct)
     {
         if (await _therapySettings.GetDIAAsync(nowMills, profileId, ct) is not { } dia)
-            return new ForecastSettings(0, 0, MissingTherapySetting.InsulinActionTime);
+            return new ForecastSettings(0, 0, 0, 0, MissingTherapySetting.InsulinActionTime);
         if (await _sensitivity.FindSensitivityAsync(nowMills, profileId, ct) is not { } sensitivity)
-            return new ForecastSettings(dia, 0, MissingTherapySetting.Sensitivity);
-        return new ForecastSettings(dia, sensitivity, null);
+            return new ForecastSettings(dia, 0, 0, 0, MissingTherapySetting.Sensitivity);
+        if (await _targetRange.FindBGTargetRangeAsync(nowMills, profileId, ct) is not { } target)
+            return new ForecastSettings(dia, sensitivity, 0, 0, MissingTherapySetting.Targets);
+        return new ForecastSettings(dia, sensitivity, target.Low, target.High, null);
     }
 
     /// <summary>
@@ -337,7 +337,7 @@ public class PredictionService : IPredictionService
     /// active segment at that instant rather than at wall-clock now. The basal schedule is read whether
     /// or not therapy settings exist, as live IOB reads it. Where no basal
     /// schedule is in force the current basal is 0, so a zero temp withholds nothing and the zero-temp
-    /// curve follows the IOB curve. With no insulin action time or no sensitivity set there is no
+    /// curve follows the IOB curve. With no insulin action time, sensitivity or target range set there is no
     /// forecast, so it throws <see cref="NoForecastException"/>. With no carb ratio the profile carries
     /// none. A store failure reading the profile throws a plain <see cref="InvalidOperationException"/>,
     /// which is a defect and not a "no forecast" refusal: the controller does not answer it as a 404.
@@ -353,30 +353,22 @@ public class PredictionService : IPredictionService
 
         try
         {
-            var (dia, sens) = await ReadForecastSettingsAsync(profileId, nowMills, cancellationToken) switch
+            var settings = await ReadForecastSettingsAsync(profileId, nowMills, cancellationToken) switch
             {
                 { Missing: { } missing } => throw new NoForecastException(
                     missing, $"No forecast: {EnumWireNames<MissingTherapySetting>.Of(missing)} is not set."),
-                var read => (read.Dia, read.Sensitivity),
+                var read => read,
             };
             var basal = await _basalRate.GetBasalRateAsync(nowMills, profileId, cancellationToken);
 
-            var hasTherapySettings = await _therapySettings.HasDataAsync(cancellationToken);
-            var minBg = hasTherapySettings
-                ? await _targetRange.GetLowBGTargetAsync(nowMills, profileId, cancellationToken)
-                : FallbackLowTarget;
-            var maxBg = hasTherapySettings
-                ? await _targetRange.GetHighBGTargetAsync(nowMills, profileId, cancellationToken)
-                : FallbackHighTarget;
-
             var orefProfile = new OrefModels.OrefProfile
             {
-                Dia = dia,
+                Dia = settings.Dia,
                 CurrentBasal = basal ?? 0,
-                Sens = sens,
+                Sens = settings.Sensitivity,
                 CarbRatio = carbRatio,
-                MinBg = minBg,
-                MaxBg = maxBg,
+                MinBg = settings.LowTarget,
+                MaxBg = settings.HighTarget,
                 MaxIob = 10.0,
                 MaxBasal = 4.0,
                 MaxDailyBasal = 2.0

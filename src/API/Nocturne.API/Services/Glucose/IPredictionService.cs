@@ -24,7 +24,7 @@ public interface IPredictionService
     /// (anchored at the implementation's <see cref="TimeProvider"/> clock).
     /// </summary>
     /// <exception cref="NoForecastToGiveException">Thrown when no prediction can be produced: no glucose readings or device status data, the oref library is unavailable, or the glucose status cannot be calculated. No substitute curve is returned.</exception>
-    /// <exception cref="NoForecastException">Thrown when the profile does not set the insulin action time or the sensitivity.</exception>
+    /// <exception cref="NoForecastException">Thrown when the profile does not set the insulin action time, the sensitivity or the target range.</exception>
     Task<GlucosePredictionResponse> GetPredictionsAsync(
         string? profileId = null,
         DateTimeOffset? asOf = null,

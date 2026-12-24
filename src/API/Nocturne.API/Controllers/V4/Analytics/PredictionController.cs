@@ -188,6 +188,7 @@ public class PredictionController : ControllerBase
     {
         MissingTherapySetting.InsulinActionTime => "no_insulin_set",
         MissingTherapySetting.Sensitivity => "no_sensitivity_set",
+        MissingTherapySetting.Targets => "no_targets_set",
         _ => throw new ArgumentOutOfRangeException(nameof(missing), missing, "No forecast is refused for this setting."),
     };
 
@@ -197,6 +198,8 @@ public class PredictionController : ControllerBase
             "No insulin action time is set, so there is no forecast. Set a rapid-acting insulin and its action time.",
         MissingTherapySetting.Sensitivity =>
             "No insulin sensitivity is set, so there is no forecast. Set an insulin sensitivity in your profile.",
+        MissingTherapySetting.Targets =>
+            "No target range is set, so there is no forecast. Set a target range in your profile.",
         _ => throw new ArgumentOutOfRangeException(nameof(missing), missing, "No forecast is refused for this setting."),
     };
 }

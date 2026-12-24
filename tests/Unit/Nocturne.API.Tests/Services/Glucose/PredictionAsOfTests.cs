@@ -121,10 +121,8 @@ public class PredictionAsOfTests
             ratio.Setup(c => c.GetCarbRatioAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((long t, string? p, CancellationToken _) => At(10, t, p));
             var targets = new Mock<ITargetRangeResolver>();
-            targets.Setup(r => r.GetLowBGTargetAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((long t, string? p, CancellationToken _) => At(90, t, p)!.Value);
-            targets.Setup(r => r.GetHighBGTargetAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((long t, string? p, CancellationToken _) => At(120, t, p)!.Value);
+            targets.Setup(r => r.FindBGTargetRangeAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((long t, string? p, CancellationToken _) => (At(90, t, p)!.Value, 120));
             var settings = new Mock<ITherapySettingsResolver>();
             settings.Setup(s => s.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
             settings.Setup(s => s.GetDIAAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))

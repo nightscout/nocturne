@@ -2525,6 +2525,55 @@ public partial class SensorContextEnricherTests
         enriched.GlucoseBucket.Should().Be(Nocturne.Core.Models.Alerts.GlucoseBucket.Low);
     }
 
+    /// <summary>A single target is what a pump or loop aims at, so it leaves the bucket the clinical in-range band.</summary>
+    [Theory]
+    [InlineData(109, Nocturne.Core.Models.Alerts.GlucoseBucket.TightRange)]
+    [InlineData(70, Nocturne.Core.Models.Alerts.GlucoseBucket.TightRange)]
+    [InlineData(69, Nocturne.Core.Models.Alerts.GlucoseBucket.Low)]
+    [InlineData(141, Nocturne.Core.Models.Alerts.GlucoseBucket.InRange)]
+    [InlineData(180, Nocturne.Core.Models.Alerts.GlucoseBucket.InRange)]
+    [InlineData(181, Nocturne.Core.Models.Alerts.GlucoseBucket.High)]
+    public async Task A_single_target_leaves_the_bucket_its_clinical_band_and_is_both_targets(int reading, Nocturne.Core.Models.Alerts.GlucoseBucket bucket)
+    {
+        var enriched = await EnrichWithTargetAsync(new() { TimeAsSeconds = 0, Low = 110, High = 110 }, reading);
+
+        enriched.GlucoseBucket.Should().Be(bucket);
+        enriched.TargetLow.Should().Be(110m);
+        enriched.TargetHigh.Should().Be(110m);
+    }
+
+    [Theory]
+    [InlineData(59, Nocturne.Core.Models.Alerts.GlucoseBucket.VeryLow)]
+    [InlineData(155, Nocturne.Core.Models.Alerts.GlucoseBucket.InRange)]
+    [InlineData(150, Nocturne.Core.Models.Alerts.GlucoseBucket.TightRange)]
+    [InlineData(255, Nocturne.Core.Models.Alerts.GlucoseBucket.High)]
+    [InlineData(261, Nocturne.Core.Models.Alerts.GlucoseBucket.VeryHigh)]
+    public async Task A_single_target_keeps_the_other_bounds_of_its_entry(int reading, Nocturne.Core.Models.Alerts.GlucoseBucket bucket)
+    {
+        var enriched = await EnrichWithTargetAsync(
+            new() { TimeAsSeconds = 0, Low = 110, High = 110, VeryLow = 60, TightHigh = 150, VeryHigh = 260 }, reading);
+
+        enriched.GlucoseBucket.Should().Be(bucket);
+    }
+
+    [Theory]
+    [InlineData(99, Nocturne.Core.Models.Alerts.GlucoseBucket.Low)]
+    [InlineData(100, Nocturne.Core.Models.Alerts.GlucoseBucket.TightRange)]
+    [InlineData(141, Nocturne.Core.Models.Alerts.GlucoseBucket.High)]
+    public async Task A_narrow_range_still_places_the_bucket(int reading, Nocturne.Core.Models.Alerts.GlucoseBucket bucket)
+    {
+        var enriched = await EnrichWithTargetAsync(new() { TimeAsSeconds = 0, Low = 100, High = 110 }, reading);
+
+        enriched.GlucoseBucket.Should().Be(bucket);
+    }
+
+    private Task<SensorContext> EnrichWithTargetAsync(TargetRangeEntry entry, int reading)
+    {
+        _activeProfileResolver.SetupActive(schedules: new ProfileActivationSnapshot { Targets = [entry] });
+        return BuildEnricher().EnrichAsOfAsync(
+            BaseContext() with { LatestValue = reading }, TargetAndBucketRules(), NoonUtc, CancellationToken.None);
+    }
+
     [Fact]
     public async Task A_rule_that_names_no_target_reads_no_target()
     {

@@ -2,6 +2,7 @@ using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.SetupHub;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models.SetupHub;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -18,6 +19,7 @@ public class TherapySettingGapReaderTests : IDisposable
     private readonly Mock<ITherapySettingsResolver> _settings = new();
     private readonly Mock<ICarbRatioResolver> _carbRatios = new();
     private readonly Mock<ISensitivityResolver> _sensitivities = new();
+    private readonly Mock<ITargetRangeResolver> _targets = new();
 
     public TherapySettingGapReaderTests()
     {
@@ -33,16 +35,19 @@ public class TherapySettingGapReaderTests : IDisposable
 
     private Task<IReadOnlyList<TherapySettingGap>> ReadAsync() =>
         new TherapySettingGapReader(
-                new TestNocturneDbContextFactory(_db), _settings.Object, _carbRatios.Object, _sensitivities.Object, new FakeTimeProvider(Now))
+                new TestNocturneDbContextFactory(_db), _settings.Object, _carbRatios.Object, _sensitivities.Object, _targets.Object,
+                new FakeTimeProvider(Now))
             .ReadAsync(CancellationToken.None);
 
-    private void Set(double? dia = null, double? carbRatio = null, double? carbsHr = null, double? sensitivity = 50)
+    private void Set(double? dia = null, double? carbRatio = null, double? carbsHr = null, double? sensitivity = 50, bool targets = true)
     {
         var now = Now.ToUnixTimeMilliseconds();
         _settings.Setup(s => s.GetDIAAsync(now, null, It.IsAny<CancellationToken>())).ReturnsAsync(dia);
         _settings.Setup(s => s.GetCarbAbsorptionRateAsync(now, null, It.IsAny<CancellationToken>())).ReturnsAsync(carbsHr);
         _carbRatios.Setup(c => c.GetCarbRatioAsync(now, null, It.IsAny<CancellationToken>())).ReturnsAsync(carbRatio);
         _sensitivities.Setup(r => r.FindSensitivityAsync(now, null, It.IsAny<CancellationToken>())).ReturnsAsync(sensitivity);
+        _targets.Setup(r => r.FindBGTargetEntryAsync(now, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(targets ? new TargetRangeEntry { Low = 110, High = 110 } : null);
     }
 
     private static DateTime DaysAgo(int days) => Now.AddDays(-days).UtcDateTime;
@@ -79,7 +84,7 @@ public class TherapySettingGapReaderTests : IDisposable
     [Fact]
     public async Task EveryUnsetSetting_ThatTurnsSomethingOff_IsListed_InOrder_WithWhatItTurnsOff()
     {
-        Set(sensitivity: null);
+        Set(sensitivity: null, targets: false);
         AddBolus();
         AddCarbs();
         await _db.SaveChangesAsync();
@@ -90,6 +95,7 @@ public class TherapySettingGapReaderTests : IDisposable
                 new TherapySettingGap(MissingTherapySetting.CarbRatio, CarbsOnBoardEverywhere),
                 new TherapySettingGap(MissingTherapySetting.AbsorptionRate, CarbsOnBoardEverywhere),
                 new TherapySettingGap(MissingTherapySetting.Sensitivity, [TherapyCalculation.Forecast, TherapyCalculation.CompressionLowDetection]),
+                new TherapySettingGap(MissingTherapySetting.Targets, [TherapyCalculation.Forecast]),
             ],
             o => o.WithStrictOrdering());
     }
@@ -110,13 +116,28 @@ public class TherapySettingGapReaderTests : IDisposable
     }
 
     [Fact]
-    public async Task NoInsulinOnRecord_HasNoSensitivityGap()
+    public async Task InsulinOnRecordWithNoTargets_ListsAGapThatTurnsOffTheForecast()
     {
-        Set(sensitivity: null);
+        Set(dia: 4, targets: false);
+        AddBolus();
+        await _db.SaveChangesAsync();
+
+        var gap = (await ReadAsync()).Should().ContainSingle().Subject;
+        gap.Setting.Should().Be(MissingTherapySetting.Targets);
+        gap.TurnsOff.Should().Equal(TherapyCalculation.Forecast);
+
+        Set(dia: 4);
+        (await ReadAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task NoInsulinOnRecord_HasNoSensitivityOrTargetsGap()
+    {
+        Set(sensitivity: null, targets: false);
         AddCarbs();
         await _db.SaveChangesAsync();
 
-        (await ReadAsync()).Select(g => g.Setting).Should().NotContain(MissingTherapySetting.Sensitivity);
+        (await ReadAsync()).Select(g => g.Setting).Should().NotContain([MissingTherapySetting.Sensitivity, MissingTherapySetting.Targets]);
     }
 
     [Fact]

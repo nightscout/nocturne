@@ -43,7 +43,9 @@ public class MmolProfileUnitsIntegrationTests : ApiIntegrationTestBase
         {
             ["Default"] = new
             {
-                dia = 5, timezone = "UTC", units = "mmol",
+                dia = 5,
+                timezone = "UTC",
+                units = "mmol",
                 basal = Values(("00:00", 0.8), ("06:00", 1.1)),
                 carbratio = Values(("00:00", 9.1), ("06:00", 10)),
                 sens = Values(("00:00", 3.5), ("06:00", 3.2)),
@@ -52,7 +54,9 @@ public class MmolProfileUnitsIntegrationTests : ApiIntegrationTestBase
             },
             ["Night"] = new
             {
-                dia = 5, timezone = "UTC", units = "mmol/L",
+                dia = 5,
+                timezone = "UTC",
+                units = "mmol/L",
                 basal = Values(("00:00", 0.7)),
                 carbratio = Values(("00:00", 12)),
                 sens = Values(("00:00", 2.8)),
@@ -61,7 +65,8 @@ public class MmolProfileUnitsIntegrationTests : ApiIntegrationTestBase
             },
             ["Bare"] = new
             {
-                dia = 5, timezone = "UTC",
+                dia = 5,
+                timezone = "UTC",
                 basal = Values(("00:00", 0.5)),
                 carbratio = Values(("00:00", 15)),
                 sens = Values(("00:00", 4.0)),
@@ -70,7 +75,9 @@ public class MmolProfileUnitsIntegrationTests : ApiIntegrationTestBase
             },
             ["Mgdl"] = new
             {
-                dia = 5, timezone = "UTC", units = "mg/dl",
+                dia = 5,
+                timezone = "UTC",
+                units = "mg/dl",
                 basal = Values(("00:00", 0.9)),
                 carbratio = Values(("00:00", 8)),
                 sens = Values(("00:00", 45)),
@@ -207,8 +214,8 @@ public class MmolProfileUnitsIntegrationTests : ApiIntegrationTestBase
             var sensitivity = services.GetRequiredService<ISensitivityResolver>();
             var targets = services.GetRequiredService<ITargetRangeResolver>();
             return (
-                Early: (await sensitivity.FindSensitivityAsync(At(3)), await targets.GetBGTargetRangeAsync(At(3))),
-                Late: (await sensitivity.FindSensitivityAsync(At(7)), await targets.GetBGTargetRangeAsync(At(7))));
+                Early: (await sensitivity.FindSensitivityAsync(At(3)), await targets.FindBGTargetRangeAsync(At(3))),
+                Late: (await sensitivity.FindSensitivityAsync(At(7)), await targets.FindBGTargetRangeAsync(At(7))));
         });
 
         answers.Early.Should().Be((63, (90, 99)));
@@ -280,7 +287,7 @@ public class MmolProfileUnitsIntegrationTests : ApiIntegrationTestBase
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var (sensitivity, targets) = await WithTenantScopeAsync(async services => (
             await services.GetRequiredService<ISensitivityResolver>().FindSensitivityAsync(now),
-            await services.GetRequiredService<ITargetRangeResolver>().GetBGTargetRangeAsync(now)));
+            await services.GetRequiredService<ITargetRangeResolver>().FindBGTargetRangeAsync(now)));
         sensitivity.Should().Be(63);
         targets.Should().Be((90, 99));
     }
