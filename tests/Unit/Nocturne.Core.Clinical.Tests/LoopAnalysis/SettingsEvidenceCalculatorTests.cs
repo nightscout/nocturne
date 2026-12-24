@@ -529,7 +529,7 @@ public class SettingsEvidenceCalculatorTests
             case SettingsEvidenceRule.CarbsBefore: week.Carbs.Add(new CarbEvent(start - 3 * Hour - 50 * Minute, 20)); break;
             case SettingsEvidenceRule.RiseBefore: week.Glucose = t => t >= start - Hour && t < start - 15 * Minute ? 120 + 80.0 * (t - start + Hour) / (45 * Minute) : t >= start - 15 * Minute && t < start + 30 * Minute ? 200 : 120; break;
             case SettingsEvidenceRule.ManualBolus: week.Doses.Add(new InsulinDose(start - 3 * Hour - 50 * Minute, 1, Automatic: false)); break;
-            case SettingsEvidenceRule.CarbsOnBoard: week.Cob = t => t >= inside && t < inside + Hour ? 5 : 0; break;
+            case SettingsEvidenceRule.CarbsOnBoard: week.Cob = t => t >= inside && t < inside + Hour ? 1 : 0; break;
             case SettingsEvidenceRule.Filtered: week.Masks = new() { Days = AllButThursday }; break;
             case SettingsEvidenceRule.ManualDelivery: week.Basal = t => (1.5, t >= inside && t < inside + Hour ? BasalDeliveryOrigin.Manual : BasalDeliveryOrigin.Algorithm); break;
             case SettingsEvidenceRule.InferredDelivery: week.Basal = t => t >= inside && t < inside + Hour ? (1.5, BasalDeliveryOrigin.Inferred) : (1, BasalDeliveryOrigin.Algorithm); break;
@@ -1048,6 +1048,30 @@ public class SettingsEvidenceCalculatorTests
     }
 
     [Fact]
+    public void LessIobAtTheEndThanBeforeTheBolus_LeavesNoResidualIob()
+    {
+        var week = Corrections();
+        var boluses = week.Doses.Select(d => d.Mills).ToList();
+        week.Iob = t => (boluses.Any(b => t >= b - Hour && t < b) ? 1.5 : 0.4) + boluses.Where(b => b <= t).Sum(b => 2 * Math.Max(0, 1 - (t - b) / (4.0 * Hour)));
+
+        var midday = Isf(week.Run(), SettingsEvidenceBlock.Midday);
+
+        midday.Episodes.Should().NotBeEmpty().And.OnlyContain(e => e.IobAtEnd == 0.4 && e.ResidualIob == 0);
+    }
+
+    [Fact]
+    public void InsulinWithheldBeforeACorrection_RejectsIt_AsMuchAsInsulinOnBoardDoes()
+    {
+        var week = Corrections();
+        week.Iob = t => t == week.At(3, 14) - 5 * Minute ? -2.1 : null;
+
+        var midday = Isf(week.Run(), SettingsEvidenceBlock.Midday);
+
+        Rejected(midday, SettingsEvidenceRule.IobAtBolus).Should().Be(1);
+        midday.N.Should().Be(6);
+    }
+
+    [Fact]
     public void AStandingLoopTopUp_IsNotResidualIob()
     {
         var week = Corrections();
@@ -1213,6 +1237,23 @@ public class SettingsEvidenceCalculatorTests
 
         morning.IsfDependent.Should().BeTrue();
         morning.ConfidenceReasons.Should().Contain(SettingsEvidenceConfidenceReason.IsfDependent);
+    }
+
+    [Fact]
+    public void WhatALoopGaveBeforeAMeal_CountsAsOnBoardBeforeTheMealsOwnBolus()
+    {
+        var week = Meals();
+        var meal = week.At(3, 8);
+        var loopDose = meal - 50 * Minute;
+        week.Doses.Add(new InsulinDose(loopDose, 0.5, Automatic: true));
+        week.Iob = t => t >= loopDose - Hour && t < loopDose ? 0.4
+            : t >= loopDose && t < meal ? 0.8
+            : t == meal + 4 * Hour ? 1.0
+            : null;
+
+        var episode = CarbRatio(week.Run(), SettingsEvidenceBlock.Morning).Episodes.Single(e => e.Date == "2024-06-06");
+
+        episode.ResidualIob.Should().Be(0.2);
     }
 
     [Fact]

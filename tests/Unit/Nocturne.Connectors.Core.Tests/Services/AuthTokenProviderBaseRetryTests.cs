@@ -195,7 +195,6 @@ public class AuthTokenProviderBaseRetryTests
     /// </summary>
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized)]
-    [InlineData(HttpStatusCode.Forbidden)]
     public async Task AcquireToken_RefusedByTheSource_NamesTheCredentials(HttpStatusCode status)
     {
         var cache = new ConnectorTokenCache(TimeProvider.System);
@@ -213,10 +212,11 @@ public class AuthTokenProviderBaseRetryTests
     /// <summary>
     ///     Everything else a source answers is about the source, not the credentials. Telling someone
     ///     to change a working password during an outage costs them their data while they chase a
-    ///     fault that is not theirs — 400 is Cognito's throttling answer, 404 and 405 are routing, and
+    ///     fault that is not theirs — 400 is Cognito's throttling answer, 403 is a firewall's, 404 and 405 are routing, and
     ///     a null result with no retry is any vendor body the connector could not use.
     /// </summary>
     [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]
     [InlineData(HttpStatusCode.BadRequest)]
     [InlineData(HttpStatusCode.NotFound)]
     [InlineData(HttpStatusCode.MethodNotAllowed)]

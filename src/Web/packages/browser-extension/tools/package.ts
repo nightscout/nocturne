@@ -26,7 +26,9 @@ for (const target of TARGETS) {
   }
   const manifest: { version?: string } = JSON.parse(readFileSync(manifestPath, "utf8"));
   if (manifest.version !== version) {
-    throw new Error(`dist/${target} is version ${manifest.version}, not ${version}. Run pnpm run build again.`);
+    throw new Error(
+      `dist/${target} is version ${manifest.version}, not ${version}. Run pnpm run build again.`
+    );
   }
   const path = join(ARTIFACTS_DIR, extensionZipName(target, version));
   writeFileSync(path, zipFiles(filesUnder(dist)));

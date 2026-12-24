@@ -325,7 +325,7 @@ public sealed class GoogleHealthConnectorService(
                     await TryReduceBackfillWindowAsync(window);
                     throw;
                 }
-                catch (GoogleHealthException ex) when (ex.Message is
+                catch (GoogleHealthException ex) when (ex.Code is
                     "history_too_large" or "rate_limited" or "google_unavailable" or "internal_sync_native_write")
                 {
                     await TryReduceBackfillWindowAsync(window);
@@ -360,9 +360,9 @@ public sealed class GoogleHealthConnectorService(
             LogFailure(ex, error, tenantId);
             if (error.RequiresReconnect)
                 await sessions.ClearAsync(removeAccount: false, subject: null,
-                    revoke: error.Message == "client_changed", cancellationToken);
+                    revoke: error.Code == "client_changed", cancellationToken);
             return await FailAsync(
-                result, error.Message, error.DataType is null ? null : [error.DataType], cancellationToken);
+                result, error.Code, error.DataType is null ? null : [error.DataType], cancellationToken);
         }
         catch (Exception ex) when (!ConnectorFaults.IsFinalRefusal(ex))
         {
@@ -408,7 +408,7 @@ public sealed class GoogleHealthConnectorService(
                 RestoreCounts();
             });
         }
-        catch (GoogleHealthException error) when (error.Message == "history_too_large" &&
+        catch (GoogleHealthException error) when (error.Code == "history_too_large" &&
             error.Stage?.StartsWith("native_reconciliation", StringComparison.Ordinal) == true &&
             to - from > TimeSpan.FromDays(1))
         {
@@ -726,7 +726,7 @@ public sealed class GoogleHealthConnectorService(
 
     private void LogFailure(Exception ex, GoogleHealthException error, Guid tenantId) => logger.LogError(ex,
         "Google Health import failed for tenant {TenantId} with code {Code} at stage {Stage} for data type {DataType}; provider status {ProviderStatus}, provider reason {ProviderReason}",
-        tenantId, error.Message, error.Stage, error.DataType, error.ProviderStatus, error.ProviderReason);
+        tenantId, error.Code, error.Stage, error.DataType, error.ProviderStatus, error.ProviderReason);
 }
 
 /// <summary>The keys the Google Health connector's services are registered under.</summary>
@@ -740,7 +740,7 @@ public static class GoogleHealthServiceKeys
 }
 
 /// <summary>
-/// The Google Health import codes (<c>GoogleHealthException.Message</c>) as
+/// The Google Health import codes (<c>GoogleHealthException.Code</c>) as
 /// <see cref="ConnectorSyncReason"/> members, and the log detail of a failure.
 /// </summary>
 public static class GoogleHealthErrorCode

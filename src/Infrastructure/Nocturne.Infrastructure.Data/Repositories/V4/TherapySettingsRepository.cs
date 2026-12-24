@@ -65,6 +65,12 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
     public async Task<IReadOnlyList<ProfileStoreRow>> GetStoreIndexAsync(CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await StoreIndexOfAsync(ctx, ct);
+    }
+
+    /// <summary>As <see cref="GetStoreIndexAsync"/>, on the caller's context and in its transaction.</summary>
+    public static async Task<IReadOnlyList<ProfileStoreRow>> StoreIndexOfAsync(NocturneDbContext ctx, CancellationToken ct)
+    {
         var rows = await DocumentRows(ctx)
             .Select(d => new ProfileStoreRow(
                 d.DocumentId, d.Row.LegacyId != null, d.Row.ProfileName, d.Row.Timestamp, d.Row.IsDefault,

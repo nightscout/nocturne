@@ -14,7 +14,7 @@
   --card-foreground: oklch(0.15 0.01 250);
   --popover: oklch(0.98 0.002 250);
   --popover-foreground: oklch(0.15 0.01 250);
-  --primary: oklch(0.35 0.01 250);          /* Dark grey - utilitarian */
+  --primary: oklch(0.35 0.01 250); /* Dark grey - utilitarian */
   --primary-foreground: oklch(0.95 0.003 250);
   --secondary: oklch(0.92 0.003 250);
   --secondary-foreground: oklch(0.2 0.01 250);
@@ -22,19 +22,20 @@
   --muted-foreground: oklch(0.5 0.01 250);
   --accent: oklch(0.92 0.003 250);
   --accent-foreground: oklch(0.2 0.01 250);
-  --destructive: oklch(0.55 0.25 29);       /* Red */
+  --destructive: oklch(0.55 0.25 29); /* Red */
   --destructive-foreground: oklch(0.98 0.002 250);
   --border: oklch(0.85 0.003 250);
   --input: oklch(0.85 0.003 250);
   --ring: oklch(0.5 0.01 250);
 
   /* Glucose Levels - Classic Nightscout: green/yellow/red, bold and simple */
-  --glucose-in-range: oklch(0.8 0.35 142);   /* #4cff00 - Nightscout neon green */
+  --glucose-in-range: oklch(0.8 0.35 142); /* #4cff00 - Nightscout neon green */
   --glucose-tight-range: oklch(0.82 0.3 142); /* Slightly brighter neon green */
-  --glucose-low: oklch(0.9 0.18 105);        /* yellow - CSS named yellow */
-  --glucose-very-low: oklch(0.55 0.25 29);   /* red - CSS named red */
-  --glucose-high: oklch(0.9 0.18 105);       /* yellow - same as low (Nightscout uses symmetric warnings) */
-  --glucose-very-high: oklch(0.55 0.25 29);  /* red */
+  --glucose-low: oklch(0.9 0.18 105); /* yellow - CSS named yellow */
+  --glucose-very-low: oklch(0.55 0.25 29); /* red - CSS named red */
+  /* yellow - same as low (Nightscout uses symmetric warnings) */
+  --glucose-high: oklch(0.9 0.18 105);
+  --glucose-very-high: oklch(0.55 0.25 29); /* red */
   --glucose-very-low-foreground: oklch(0.985 0.002 247.839);
   --glucose-low-foreground: oklch(0.21 0.034 264.665);
   --glucose-in-range-foreground: oklch(0.21 0.034 264.665);
@@ -43,7 +44,7 @@
 
   /* Insulin Types - Classic blue (#0099ff) */
   --insulin: rgb(0, 153, 255);
-  --insulin-bolus: rgba(0, 153, 255, 1.0);
+  --insulin-bolus: rgba(0, 153, 255, 1);
   --insulin-basal: rgba(0, 153, 255, 0.35);
   --insulin-temp-basal: rgba(0, 153, 255, 0.25);
   --insulin-manual-temp-basal: rgba(0, 153, 255, 0.8);
@@ -53,28 +54,28 @@
 
   /* Carbohydrates - warm orange */
   --carbs: oklch(0.75 0.17 60);
-  --carbs-on-board: oklch(0.70 0.15 55);
+  --carbs-on-board: oklch(0.7 0.15 55);
 
   /* OpenAPS Prediction Lines - same as classic Nightscout openaps.js defaults */
-  --pred-iob: rgb(30, 136, 229);            /* #1e88e5 */
-  --pred-cob: rgb(251, 140, 0);             /* #FB8C00 */
+  --pred-iob: rgb(30, 136, 229); /* #1e88e5 */
+  --pred-cob: rgb(251, 140, 0); /* #FB8C00 */
   --pred-acob: rgb(251, 140, 0);
-  --pred-zt: rgb(0, 210, 210);              /* #00d2d2 */
-  --pred-uam: rgb(201, 189, 96);            /* #c9bd60 */
+  --pred-zt: rgb(0, 210, 210); /* #00d2d2 */
+  --pred-uam: rgb(201, 189, 96); /* #c9bd60 */
   /* Prediction bias: a prediction that ran high or low, as the Loop Analysis heatmap tints it. */
   --bias-high: #3b7fd1;
   --bias-low: #d04a3c;
 
   /* Status Colors. Chat cards and e-mail use the default theme's values
      (see @nocturne/ui/tokens); overrides here apply in-browser only. */
-  --status-warning: oklch(0.9 0.18 105);    /* Yellow */
-  --status-critical: oklch(0.55 0.25 29);   /* Red */
-  --status-normal: oklch(0.8 0.35 142);     /* Neon green */
-  --status-info: oklch(0.75 0.2 250);       /* Blue */
+  --status-warning: oklch(0.9 0.18 105); /* Yellow */
+  --status-critical: oklch(0.55 0.25 29); /* Red */
+  --status-normal: oklch(0.8 0.35 142); /* Neon green */
+  --status-info: oklch(0.75 0.2 250); /* Blue */
 
   /* IOB */
   --iob-basal: rgba(0, 153, 255, 0.5);
-  --iob-bolus: rgba(0, 153, 255, 1.0);
+  --iob-bolus: rgba(0, 153, 255, 1);
   --iob-temporary: rgba(0, 190, 170, 0.75);
 
   /* Pump Mode States */
@@ -121,11 +122,11 @@
   --sidebar-ring: oklch(0.5 0.01 250);
 
   /* Chart Colors - muted classic palette */
-  --chart-1: rgb(0, 153, 255);      /* Classic blue */
-  --chart-2: oklch(0.8 0.35 142);   /* Neon green */
-  --chart-3: rgb(251, 140, 0);      /* Orange */
-  --chart-4: rgb(0, 210, 210);      /* Teal/cyan */
-  --chart-5: rgb(201, 189, 96);     /* Yellow-green */
+  --chart-1: rgb(0, 153, 255); /* Classic blue */
+  --chart-2: oklch(0.8 0.35 142); /* Neon green */
+  --chart-3: rgb(251, 140, 0); /* Orange */
+  --chart-4: rgb(0, 210, 210); /* Teal/cyan */
+  --chart-5: rgb(201, 189, 96); /* Yellow-green */
   --percentile-outer: oklch(0.88 0.02 250);
   --percentile-inner: oklch(0.75 0.04 250);
   --percentile-median: oklch(0.4 0.01 250);
@@ -134,64 +135,64 @@
 /* Dark mode - THE definitive Classic Nightscout experience */
 /* Pure black, neon green, grey pills - medical device aesthetic */
 @media not print {
-:root.classic-theme.dark,
-.classic-theme .dark {
-  /* Prediction bias: a prediction that ran high or low, as the Loop Analysis heatmap tints it. */
-  --bias-high: #3d74c2;
-  --bias-low: #c2493d;
-  /* shadcn/ui Base Colors - True Nightscout Dark */
-  --background: oklch(0 0 0);              /* #000000 - pure black */
-  --weekday-mon: #1e90ff;
-  --foreground: oklch(0.78 0.005 250);     /* #bdbdbd - Nightscout text grey */
-  --card: oklch(0.1 0.005 250);            /* #111111 - chart container dark */
-  --card-foreground: oklch(0.78 0.005 250);
-  --popover: oklch(0.1 0.005 250);
-  --popover-foreground: oklch(0.78 0.005 250);
-  --primary: oklch(0.78 0.005 250);        /* #bdbdbd - grey, utilitarian */
-  --primary-foreground: oklch(0 0 0);      /* Black text on grey */
-  --secondary: oklch(0.22 0.005 250);      /* #333333 - widget headers */
-  --secondary-foreground: oklch(0.78 0.005 250);
-  --muted: oklch(0.22 0.005 250);
-  --muted-foreground: oklch(0.55 0.005 250); /* #808080 - pill grey */
-  --accent: oklch(0.22 0.005 250);
-  --accent-foreground: oklch(0.78 0.005 250);
-  --destructive: oklch(0.55 0.25 29);      /* Red */
-  --destructive-foreground: oklch(0.78 0.005 250);
-  --border: oklch(0.35 0.005 250);         /* Subtle grey borders */
-  --input: oklch(0.35 0.005 250);
-  --ring: oklch(0.55 0.005 250);
+  :root.classic-theme.dark,
+  .classic-theme .dark {
+    /* Prediction bias: a prediction that ran high or low, as the Loop Analysis heatmap tints it. */
+    --bias-high: #3d74c2;
+    --bias-low: #c2493d;
+    /* shadcn/ui Base Colors - True Nightscout Dark */
+    --background: oklch(0 0 0); /* #000000 - pure black */
+    --weekday-mon: #1e90ff;
+    --foreground: oklch(0.78 0.005 250); /* #bdbdbd - Nightscout text grey */
+    --card: oklch(0.1 0.005 250); /* #111111 - chart container dark */
+    --card-foreground: oklch(0.78 0.005 250);
+    --popover: oklch(0.1 0.005 250);
+    --popover-foreground: oklch(0.78 0.005 250);
+    --primary: oklch(0.78 0.005 250); /* #bdbdbd - grey, utilitarian */
+    --primary-foreground: oklch(0 0 0); /* Black text on grey */
+    --secondary: oklch(0.22 0.005 250); /* #333333 - widget headers */
+    --secondary-foreground: oklch(0.78 0.005 250);
+    --muted: oklch(0.22 0.005 250);
+    --muted-foreground: oklch(0.55 0.005 250); /* #808080 - pill grey */
+    --accent: oklch(0.22 0.005 250);
+    --accent-foreground: oklch(0.78 0.005 250);
+    --destructive: oklch(0.55 0.25 29); /* Red */
+    --destructive-foreground: oklch(0.78 0.005 250);
+    --border: oklch(0.35 0.005 250); /* Subtle grey borders */
+    --input: oklch(0.35 0.005 250);
+    --ring: oklch(0.55 0.005 250);
 
-  /* Sidebar - Classic Nightscout dark */
-  --sidebar: oklch(0.06 0.003 250);           /* Near-black, slightly off pure black */
-  --sidebar-foreground: oklch(0.78 0.005 250); /* Nightscout text grey */
-  --sidebar-primary: oklch(0.78 0.005 250);    /* Grey - utilitarian */
-  --sidebar-primary-foreground: oklch(0 0 0);
-  --sidebar-accent: oklch(0.22 0.005 250);     /* Widget header dark */
-  --sidebar-accent-foreground: oklch(0.78 0.005 250);
-  --sidebar-border: oklch(0.35 0.005 250);
-  --sidebar-ring: oklch(0.55 0.005 250);
+    /* Sidebar - Classic Nightscout dark */
+    --sidebar: oklch(0.06 0.003 250); /* Near-black, slightly off pure black */
+    --sidebar-foreground: oklch(0.78 0.005 250); /* Nightscout text grey */
+    --sidebar-primary: oklch(0.78 0.005 250); /* Grey - utilitarian */
+    --sidebar-primary-foreground: oklch(0 0 0);
+    --sidebar-accent: oklch(0.22 0.005 250); /* Widget header dark */
+    --sidebar-accent-foreground: oklch(0.78 0.005 250);
+    --sidebar-border: oklch(0.35 0.005 250);
+    --sidebar-ring: oklch(0.55 0.005 250);
 
-  /* Insulin Types - Dark Mode */
-  --insulin-basal: rgba(0, 153, 255, 0.4);
-  --insulin-temp-basal: rgba(0, 153, 255, 0.3);
-  --insulin-manual-temp-basal: rgba(0, 153, 255, 0.85);
+    /* Insulin Types - Dark Mode */
+    --insulin-basal: rgba(0, 153, 255, 0.4);
+    --insulin-temp-basal: rgba(0, 153, 255, 0.3);
+    --insulin-manual-temp-basal: rgba(0, 153, 255, 0.85);
 
-  /* IOB - Dark Mode */
-  --iob-basal: rgba(0, 153, 255, 0.6);
-  --iob-temporary: rgba(0, 210, 190, 0.8);
+    /* IOB - Dark Mode */
+    --iob-basal: rgba(0, 153, 255, 0.6);
+    --iob-temporary: rgba(0, 210, 190, 0.8);
 
-  /* Data Exclusion - Dark Mode */
-  --data-exclusion-compression-low: rgba(255, 165, 0, 0.2);
-  --data-exclusion-sensor-error: rgba(255, 0, 0, 0.15);
+    /* Data Exclusion - Dark Mode */
+    --data-exclusion-compression-low: rgba(255, 165, 0, 0.2);
+    --data-exclusion-sensor-error: rgba(255, 0, 0, 0.15);
 
-  /* Chart Colors - Dark Mode */
-  --chart-1: rgb(0, 153, 255);      /* Classic blue */
-  --chart-2: oklch(0.8 0.35 142);   /* Neon green */
-  --chart-3: rgb(251, 140, 0);      /* Orange */
-  --chart-4: rgb(0, 210, 210);      /* Teal/cyan */
-  --chart-5: rgb(201, 189, 96);     /* Yellow-green */
-  --percentile-outer: oklch(0.18 0.005 250);
-  --percentile-inner: oklch(0.3 0.005 250);
-  --percentile-median: oklch(0.65 0.005 250);
-}
+    /* Chart Colors - Dark Mode */
+    --chart-1: rgb(0, 153, 255); /* Classic blue */
+    --chart-2: oklch(0.8 0.35 142); /* Neon green */
+    --chart-3: rgb(251, 140, 0); /* Orange */
+    --chart-4: rgb(0, 210, 210); /* Teal/cyan */
+    --chart-5: rgb(201, 189, 96); /* Yellow-green */
+    --percentile-outer: oklch(0.18 0.005 250);
+    --percentile-inner: oklch(0.3 0.005 250);
+    --percentile-median: oklch(0.65 0.005 250);
+  }
 }

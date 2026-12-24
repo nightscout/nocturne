@@ -16,6 +16,7 @@ using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
+using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
 using static Nocturne.Infrastructure.Data.Services.Deduplication.DuplicateMatching;
@@ -63,27 +64,27 @@ internal static class V4RecordTables
     [
         TimeSeries<SensorGlucoseEntity>(SourceDataTypes.Glucose, typeof(SensorGlucose), V4RecordKind.Glucose, db => db.SensorGlucose, discovered: false, byWriter: true)
             .ShowingOnly(e => !e.IsSecondaryStream)
-            .LinkedAs(RecordType.SensorGlucose, MatchCriteriaMapper.From),
+            .LinkedAs(RecordType.SensorGlucose, MatchCriteriaMapper.From, SensorGlucoseMapper.ToDomainModel),
         TimeSeries<MeterGlucoseEntity>(SourceDataTypes.ManualBG, typeof(MeterGlucose), V4RecordKind.Glucose, db => db.MeterGlucose),
         TimeSeries<CalibrationEntity>(SourceDataTypes.Calibrations, typeof(Calibration), V4RecordKind.Glucose, db => db.Calibrations, discovered: false),
         TimeSeries<BolusEntity>(SourceDataTypes.Boluses, typeof(Bolus), V4RecordKind.Treatment, db => db.Boluses)
-            .LinkedAs(RecordType.Bolus, MatchCriteriaMapper.From),
+            .LinkedAs(RecordType.Bolus, MatchCriteriaMapper.From, BolusMapper.ToDomainModel),
         TimeSeries<CarbIntakeEntity>(SourceDataTypes.CarbIntake, typeof(CarbIntake), V4RecordKind.Treatment, db => db.CarbIntakes)
-            .LinkedAs(RecordType.CarbIntake, MatchCriteriaMapper.From, Repositories.V4.CarbIntakeRepository.HeldFromLoops),
+            .LinkedAs(RecordType.CarbIntake, MatchCriteriaMapper.From, CarbIntakeMapper.ToDomainModel, Repositories.V4.CarbIntakeRepository.HeldFromLoops),
         TimeSeries<BolusCalculationEntity>(SourceDataTypes.BolusCalculations, typeof(BolusCalculation), V4RecordKind.Treatment, db => db.BolusCalculations)
-            .LinkedAs(RecordType.BolusCalculation, MatchCriteriaMapper.From),
+            .LinkedAs(RecordType.BolusCalculation, MatchCriteriaMapper.From, BolusCalculationMapper.ToDomainModel),
         TimeSeries<DeviceEventEntity>(SourceDataTypes.DeviceEvents, typeof(DeviceEvent), V4RecordKind.Treatment, db => db.DeviceEvents)
-            .LinkedAs(RecordType.DeviceEvent, MatchCriteriaMapper.From),
+            .LinkedAs(RecordType.DeviceEvent, MatchCriteriaMapper.From, DeviceEventMapper.ToDomainModel),
         TimeSeries<BGCheckEntity>(SourceDataTypes.BGChecks, typeof(BGCheck), V4RecordKind.Treatment, db => db.BGChecks)
-            .LinkedAs(RecordType.BGCheck, MatchCriteriaMapper.From),
+            .LinkedAs(RecordType.BGCheck, MatchCriteriaMapper.From, BGCheckMapper.ToDomainModel),
         TimeSeries<NoteEntity>(SourceDataTypes.Notes, typeof(Note), V4RecordKind.Treatment, db => db.Notes)
-            .LinkedAs(RecordType.Note, MatchCriteriaMapper.From),
+            .LinkedAs(RecordType.Note, MatchCriteriaMapper.From, NoteMapper.ToDomainModel),
         ApsSnapshots,
         PumpSnapshots,
         UploaderSnapshots,
         SensorStateReports,
         TimeSeries<TempBasalEntity>(SourceDataTypes.TempBasals, typeof(TempBasal), V4RecordKind.Treatment, db => db.TempBasals)
-            .LinkedAs(RecordType.TempBasal, MatchCriteriaMapper.From),
+            .LinkedAs(RecordType.TempBasal, MatchCriteriaMapper.From, TempBasalMapper.ToDomainModel),
         TimeSeries<BasalInjectionEntity>(SourceDataTypes.BasalInjections, typeof(BasalInjection), V4RecordKind.Treatment, db => db.BasalInjections),
         TimeSeries<SitePlacementEntity>(SourceDataTypes.DeviceEvents, typeof(SitePlacement), V4RecordKind.Placement, db => db.SitePlacements, discovered: false),
         new V4RecordTable<StateSpanEntity>(
@@ -93,7 +94,7 @@ internal static class V4RecordTables
                 StateSpanBuckets, StateSpanWriterBuckets)
             .WithholdingSources(WithheldSpanSources.WithSourcesShownTo, WithheldSpanSources.WhoseSourceIsShownTo)
             .WithDeduplication(table => new DeduplicatedTable<StateSpanEntity>(
-                RecordType.StateSpan, table, s => s.CreatedAt, MatchCriteriaMapper.From,
+                RecordType.StateSpan, table, s => s.CreatedAt, MatchCriteriaMapper.From, StateSpanMapper.ToDomainModel,
                 s => new SpanEnd(s.SupersededById, s.EndTimestamp),
                 DuplicateGroupPrimaries.ById, DuplicateGroupPrimaries.Touch)),
         TimeSeries<ProfileActivationEntity>(SourceDataTypes.StateSpans, typeof(ProfileActivation), V4RecordKind.StateSpan, db => db.ProfileActivations, discovered: false),
@@ -371,10 +372,10 @@ internal static class V4RecordTables
 
     private static V4RecordTable<T> LinkedAs<T>(
         this V4RecordTable<T> table, RecordType recordType, Func<T, MatchCriteria> criteria,
-        Expression<Func<T, bool>>? neverServed = null)
+        Func<T, object> toModel, Expression<Func<T, bool>>? neverServed = null)
         where T : class, ITenantScoped, ISoftDeletable, ILegacyIdentified, IDuplicateFlagged, ISystemTimestamped, IWriterStamped =>
         table.WithDeduplication(t => new DeduplicatedTable<T>(
-            recordType, t, e => e.SysCreatedAt, criteria, spanEnd: null,
+            recordType, t, e => e.SysCreatedAt, criteria, toModel, spanEnd: null,
             DuplicateGroupPrimaries.ByUpdate, DuplicateGroupPrimaries.Touch, neverServed));
 
     /// <summary>
@@ -996,6 +997,9 @@ internal abstract class DeduplicatedTable(RecordType recordType)
 
     public abstract Task<HashSet<Guid>> LiveIdsAsync(NocturneDbContext ctx, Guid[] ids, CancellationToken ct);
 
+    /// <summary>The live rows of <paramref name="ids"/> as the models they are announced as.</summary>
+    public abstract Task<IReadOnlyList<object>> LiveModelsAsync(NocturneDbContext ctx, Guid[] ids, CancellationToken ct);
+
     /// <summary>
     /// When each of <paramref name="ids"/> was stored and whether it is live and may be served, soft-deleted
     /// rows included: what a duplicate group's served identity is picked by (<see cref="DuplicateGroupServing.IdentityOf"/>).
@@ -1019,6 +1023,7 @@ internal sealed class DeduplicatedTable<T>(
     TimedRecordTable<T> timed,
     Expression<Func<T, DateTime>> createdAt,
     Func<T, MatchCriteria> criteria,
+    Func<T, object> toModel,
     Func<T, SpanEnd>? spanEnd,
     Func<NocturneDbContext, DbSet<T>, RecordType, int, CancellationToken, IAsyncEnumerable<DisagreeingRow[]>> pages,
     Func<IQueryable<T>, IReadOnlyList<Guid>, DateTime, CancellationToken, Task<int>> touch,
@@ -1054,6 +1059,12 @@ internal sealed class DeduplicatedTable<T>(
 
     public override Task<HashSet<Guid>> LiveIdsAsync(NocturneDbContext ctx, Guid[] ids, CancellationToken ct) =>
         DuplicateGroupPrimaries.Live(Table.Set(ctx), ids, ct);
+
+    public override async Task<IReadOnlyList<object>> LiveModelsAsync(
+        NocturneDbContext ctx, Guid[] ids, CancellationToken ct) =>
+        ids.Length == 0
+            ? []
+            : [.. (await Table.Set(ctx).AsNoTracking().Where(e => ids.Contains(e.Id)).ToListAsync(ct)).Select(toModel)];
 
     /// <summary>Whether v1 and v3 never serve a live row; null when they serve every one.</summary>
     public Func<T, bool>? NeverServed { get; } = neverServed?.Compile();

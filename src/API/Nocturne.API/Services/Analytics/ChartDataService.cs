@@ -30,6 +30,7 @@ public class ChartDataService : IChartDataService
     private readonly ITempBasalRepository _tempBasalRepository;
     private readonly IBolusRepository _bolusRepository;
     private readonly IStateSpanRepository _stateSpanRepository;
+    private readonly InsulinDeliveryReader _insulinDelivery;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<ChartDataService> _logger;
 
@@ -42,6 +43,7 @@ public class ChartDataService : IChartDataService
     /// <param name="tempBasalRepository">Repository for fetching temp basal records.</param>
     /// <param name="bolusRepository">Repository for the boluses that end a pump suspension still open.</param>
     /// <param name="stateSpanRepository">Repository for fetching the override spans that scale the scheduled basal.</param>
+    /// <param name="insulinDelivery">Tells whether a person with no known basal rate is on a pump.</param>
     /// <param name="timeProvider">The clock a temp basal still running stops at.</param>
     /// <param name="logger">The logger instance.</param>
     public ChartDataService(
@@ -51,6 +53,7 @@ public class ChartDataService : IChartDataService
         ITempBasalRepository tempBasalRepository,
         IBolusRepository bolusRepository,
         IStateSpanRepository stateSpanRepository,
+        InsulinDeliveryReader insulinDelivery,
         TimeProvider timeProvider,
         ILogger<ChartDataService> logger
     )
@@ -61,6 +64,7 @@ public class ChartDataService : IChartDataService
         _tempBasalRepository = tempBasalRepository;
         _bolusRepository = bolusRepository;
         _stateSpanRepository = stateSpanRepository;
+        _insulinDelivery = insulinDelivery;
         _timeProvider = timeProvider;
         _logger = logger;
     }
@@ -87,8 +91,21 @@ public class ChartDataService : IChartDataService
             context = await stage.ExecuteAsync(context, cancellationToken);
         }
 
-        return _assembler.Assemble(context);
+        var data = _assembler.Assemble(context);
+        data.BasalSeries = await DrawnAsync(data.BasalSeries, startTime, endTime, cancellationToken);
+        return data;
     }
+
+    /// <summary>
+    /// The series a chart draws: <paramref name="series"/>, or no point when it holds no known rate and no sign of a
+    /// pump, since the person may then have no basal rate to miss.
+    /// </summary>
+    private async Task<List<BasalPoint>> DrawnAsync(
+        List<BasalPoint> series, long startTime, long endTime, CancellationToken cancellationToken) =>
+        series.Count == 0 || series.Any(p => p.Rate is not null)
+        || await _insulinDelivery.ShowsAPumpAsync(startTime.ToUtcDateTime(), endTime.ToUtcDateTime(), cancellationToken)
+            ? series
+            : [];
 
     /// <inheritdoc />
     public async Task<List<BasalPoint>> GetBasalSeriesAsync(
@@ -115,7 +132,8 @@ public class ChartDataService : IChartDataService
         CancellationToken cancellationToken = default
     )
     {
-        var points = await GetBasalSeriesAsync(startTime, endTime, cancellationToken);
+        var points = await DrawnAsync(
+            await GetBasalSeriesAsync(startTime, endTime, cancellationToken), startTime, endTime, cancellationToken);
         return new BasalSeriesResponse { Points = points, MaxBasalRate = BasalAxis.MaxRate(points) };
     }
 
@@ -312,12 +330,13 @@ public class ChartDataService : IChartDataService
     }
 
     /// <summary>
-    /// When the pump of a status was last in contact: the status's pump clock, or its upload time when it
-    /// reports none. A pump clock ahead of the upload is wrong, since the pump cannot have reported later.
+    /// When the pump of a status was last in contact: the contact time AAPS sends
+    /// (<see cref="PumpStoredColumns.AapsLastContact"/>), else the status's pump clock, or its upload time when it
+    /// reports neither. A time ahead of the upload is wrong, since the pump cannot have reported later.
     /// </summary>
     internal static long PumpContactMills(PumpSnapshot pump) =>
-        UploaderTimestamp.ParseUtcDateTime(pump.Clock) is { } clock
-            ? Math.Min(clock.ToMills(), pump.Mills)
+        (PumpStoredColumns.AapsLastContact(pump) ?? UploaderTimestamp.ParseUtcDateTime(pump.Clock)) is { } contact
+            ? Math.Min(contact.ToMills(), pump.Mills)
             : pump.Mills;
 
     /// <summary>

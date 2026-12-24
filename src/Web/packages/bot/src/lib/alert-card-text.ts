@@ -26,6 +26,11 @@ const RULE_INSTRUCTIONS = {
   forecastOff: "Open the rule to see which setting.",
 } satisfies Partial<Record<keyof typeof CARD_TEXT, string>>;
 
-export function ruleNoticeText(notice: keyof typeof RULE_INSTRUCTIONS, recipient: AlertRecipient): string {
-  return recipient.canChangeRule ? `${CARD_TEXT[notice]} ${RULE_INSTRUCTIONS[notice]}` : CARD_TEXT[notice];
+export function ruleNoticeText(
+  notice: keyof typeof RULE_INSTRUCTIONS,
+  recipient: AlertRecipient
+): string {
+  return recipient.canChangeRule
+    ? `${CARD_TEXT[notice]} ${RULE_INSTRUCTIONS[notice]}`
+    : CARD_TEXT[notice];
 }

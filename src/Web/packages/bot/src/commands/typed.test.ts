@@ -10,7 +10,13 @@ import { registerAllCommands } from "./index.js";
 import { parseTypedCommand, registerTypedCommands, typedCommandHelp } from "./typed.js";
 
 vi.mock("../lib/logger.js", () => ({
-  createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), child: vi.fn() }),
+  createLogger: () => ({
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    debug: vi.fn(),
+    child: vi.fn(),
+  }),
 }));
 
 /** The bot as it runs, on an in-memory state in place of Postgres. */
@@ -67,8 +73,13 @@ describe("registerTypedCommands", () => {
     const post = vi.fn();
     const dm = (platform: string, text: string) =>
       onDirectMessage!(
-        { id: `${platform}:thread`, adapter: { name: platform }, channelId: `${platform}:channel`, post },
-        { text, author: { userId: "user-1", isMe: false }, raw: { text } },
+        {
+          id: `${platform}:thread`,
+          adapter: { name: platform },
+          channelId: `${platform}:channel`,
+          post,
+        },
+        { text, author: { userId: "user-1", isMe: false }, raw: { text } }
       );
     return { dm, post, processSlashCommand };
   }
@@ -87,7 +98,7 @@ describe("registerTypedCommands", () => {
         user: { userId: "user-1", isMe: false },
         raw: { text: "/connect myfamily" },
       },
-      undefined,
+      undefined
     );
   });
 
@@ -117,7 +128,9 @@ describe("registerTypedCommands", () => {
     await dm("whatsapp", "/bgg");
 
     expect(post).toHaveBeenCalledTimes(3);
-    expect(post).toHaveBeenLastCalledWith(expect.stringMatching(/^I do not know the command \/bgg\./));
+    expect(post).toHaveBeenLastCalledWith(
+      expect.stringMatching(/^I do not know the command \/bgg\./)
+    );
   });
 
   it.each(["/help", "/start", "/HELP"])("answers %j with the commands every time", async (text) => {
@@ -140,7 +153,7 @@ describe("registerTypedCommands", () => {
 
       expect(processSlashCommand).not.toHaveBeenCalled();
       expect(post).not.toHaveBeenCalled();
-    },
+    }
   );
 
   it("knows exactly the commands that have a handler", () => {
@@ -171,7 +184,7 @@ describe("a command typed on WhatsApp", () => {
       vi.fn(async (_url: string, init?: RequestInit) => {
         if (init?.body) sent.push(JSON.parse(String(init.body)));
         return new Response(JSON.stringify({ messages: [{ id: "wamid.out" }], success: true }));
-      }),
+      })
     );
   });
 
@@ -179,7 +192,11 @@ describe("a command typed on WhatsApp", () => {
     vi.unstubAllGlobals();
   });
 
-  async function typed(texts: string[], api: Record<string, unknown>, scopedApi: Record<string, unknown> = {}) {
+  async function typed(
+    texts: string[],
+    api: Record<string, unknown>,
+    scopedApi: Record<string, unknown> = {}
+  ) {
     const chat = createBot({
       postgresUrl: "postgres://nobody@localhost:5432/not-connected",
       platforms: {
@@ -233,23 +250,34 @@ describe("a command typed on WhatsApp", () => {
     };
     const tasks: Promise<unknown>[] = [];
     await runWithContext(context, async () => {
-      const response = await chat.webhooks.whatsapp!(request, { waitUntil: (task) => tasks.push(task) });
+      const response = await chat.webhooks.whatsapp!(request, {
+        waitUntil: (task) => tasks.push(task),
+      });
       expect(response.status).toBe(200);
       await Promise.all(tasks);
     });
   }
 
-  const textsSent = () => sent.map((m) => String((m.text as { body?: string } | undefined)?.body ?? ""));
+  const textsSent = () =>
+    sent.map((m) => String((m.text as { body?: string } | undefined)?.body ?? ""));
 
   it("links the sender's WhatsApp account with /connect, sending the link to them alone", async () => {
     const create = vi.fn().mockResolvedValue({ token: "pending-token" });
 
     await typed(["/connect sleepy"], { pendingLinks: { create } });
 
-    expect(create).toHaveBeenCalledExactlyOnceWith("whatsapp", WA_ID, null, "sleepy", "connect-slash");
+    expect(create).toHaveBeenCalledExactlyOnceWith(
+      "whatsapp",
+      WA_ID,
+      null,
+      "sleepy",
+      "connect-slash"
+    );
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ to: `+${WA_ID}` });
-    expect(textsSent()[0]).toContain("https://sleepy.nocturne.test/auth/bot/authorize?state=pending-token");
+    expect(textsSent()[0]).toContain(
+      "https://sleepy.nocturne.test/auth/bot/authorize?state=pending-token"
+    );
   });
 
   it("tells an unlinked sender to connect, naming WhatsApp", async () => {

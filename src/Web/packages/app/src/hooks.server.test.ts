@@ -1087,6 +1087,31 @@ describe("hooks: the wrapped host", () => {
     expect(html).toContain('<main>104</main><link href="./a.js" rel="modulepreload"><script>');
   });
 
+  it("writes the scripts of app.html's head into the page", async () => {
+    getStatus.mockResolvedValue(ready);
+    const event = requestEvent(freshHost(), "/", signedIn);
+    const state = {
+      tracing: { record_span: ({ fn }: { fn: (span: unknown) => unknown }) => fn({}) },
+    };
+    let html = "";
+    await withRequestStore({ event, state }, () =>
+      handle({
+        event,
+        resolve: async (_event, opts) => {
+          html =
+            (await opts?.transformPageChunk?.({
+              html: '<html><head>%nocturne.theme% %nocturne.initialReads%<meta name="initial-reads"/></head></html>',
+              done: true,
+            })) ?? "";
+          return new Response("page");
+        },
+      })
+    );
+
+    expect(html).not.toContain("%nocturne.");
+    expect(html).toContain("window.__nocturneInitialReads =");
+  });
+
   it("takes the token out of the URL on SvelteKit's root trace span", async () => {
     getStatus.mockResolvedValue(ready);
     const setAttribute = vi.fn();
@@ -1427,6 +1452,35 @@ describe("hooks: handleError", () => {
     });
 
     expect(outcome).toMatchObject({ message: "Not Found", errorId: expect.any(String) });
+  });
+
+  it("logs SvelteKit's own message without the credential in its path", async () => {
+    quiet();
+    await handleError({
+      kind: "framework",
+      error: { status: 404, message: "Not found: /clock/secret-1/typo" },
+      event,
+    });
+
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringMatching(/^Error ID: /),
+      "Not found: /clock/{id}/typo"
+    );
+  });
+
+  it("logs the address without the credential of a capability link", async () => {
+    quiet();
+    await handleError({
+      kind: "unknown",
+      error: new Error("boom"),
+      event: {
+        request: new Request("https://abc123.share.nocturne.test/join?token=secret-1"),
+      } as unknown as RequestEvent,
+    });
+
+    expect(console.log).toHaveBeenCalledWith(
+      "Error occurred during request: GET https://{token}.share.nocturne.test/join?token={token}"
+    );
   });
 
   it("names an unexpected error and carries its message", async () => {

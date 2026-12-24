@@ -34,6 +34,7 @@ const {
       isReady: true,
       noteTreatmentWrite: () => {},
       readFailed: () => false,
+      readRefused: () => false,
       refreshTrackers: () => {},
     },
     pills: {

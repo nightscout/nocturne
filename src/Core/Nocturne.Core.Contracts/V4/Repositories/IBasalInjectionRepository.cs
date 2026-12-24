@@ -17,9 +17,10 @@ public interface IBasalInjectionRepository
     : ILegacyKeyedRepository<BasalInjection>, IDeviceAttributedRepository<BasalInjection>,
       ISyncKeyedRepository<BasalInjection>, IRepeatableCreateRepository<BasalInjection>
 {
-    /// <summary>Delete <see cref="BasalInjection"/> records matching the given data source and sync identifier.</summary>
-    /// <param name="dataSource">The external data source name.</param>
-    /// <param name="syncIdentifier">The external sync identifier (e.g., UUID from the uploading system).</param>
+    /// <summary>
+    /// Delete <see cref="BasalInjection"/> records matching the given data source and sync identifier (the
+    /// uploading system's own, such as a UUID).
+    /// </summary>
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
 

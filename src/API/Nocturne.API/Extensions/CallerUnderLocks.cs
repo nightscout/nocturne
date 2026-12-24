@@ -35,9 +35,9 @@ public static class CallerUnderLocks
 
     /// <summary>
     /// The answer to a change stopped by <paramref name="lowered"/>: the challenge a person who is no member gets, the
-    /// refusal of a caller without <paramref name="requiredScope"/>, or what <paramref name="action"/> answers now.
+    /// refusal of a caller without <paramref name="requiredScope"/> (the scope the action's own attribute requires; null when it
+    /// requires none), or what <paramref name="action"/> answers now.
     /// </summary>
-    /// <param name="requiredScope">The scope the action's own attribute requires; null when it requires none.</param>
     public static async Task<IActionResult> JudgeAgainAsync(
         this ControllerBase controller, CallerAccessLoweredException lowered, string? requiredScope, Func<Task<IActionResult>> action)
     {

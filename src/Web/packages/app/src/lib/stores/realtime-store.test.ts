@@ -144,6 +144,7 @@ type TestStore = StoreInternals &
     | "markNotificationsRead"
     | "setShownInBell"
     | "readFailed"
+    | "readRefused"
     | "grantedScopes"
     | "lacksRowsSince"
     | "readsLiveData"
@@ -1386,6 +1387,31 @@ describe("RealtimeStore optimistic notification removal", () => {
     });
 
     await vi.waitFor(() => expect(store.inAppNotifications[0]?.actions).toEqual(served));
+    store.destroy();
+  });
+
+  it("reads the actions of a pushed notification again on reconnect when their read failed", async () => {
+    const store = makeStore();
+    const served = [{ actionId: "ack", label: "mute_for_me" }];
+    setListRead(store as unknown as RealtimeStore, "notifications", "loaded");
+    api.emptyList.mockRejectedValueOnce(new Error("offline"));
+    store.websocketClient.eventHandlers.notificationCreated?.({
+      ...notification("a"),
+      actions: [],
+    });
+    await vi.waitFor(() => expect(api.emptyList).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(store.inAppNotifications[0]?.actions).toEqual([]);
+
+    api.emptyList.mockResolvedValue([{ ...notification("a"), actions: served }]);
+    store.websocketClient.eventHandlers.connect?.({
+      clientId: "socket",
+      serverTime: "",
+      version: "",
+    });
+
+    await vi.waitFor(() => expect(store.inAppNotifications[0]?.actions).toEqual(served));
+    expect(store.readFailed("notifications")).toBe(false);
     store.destroy();
   });
 
@@ -3223,6 +3249,82 @@ describe("RealtimeStore starting reads", () => {
         store.destroy();
       }
     );
+
+    it.each([
+      ["refused the read", () => failRecordRead(0, refusal(403))],
+      [
+        "withheld the records",
+        () =>
+          api.emptyPage
+            .mockResolvedValueOnce({ data: [reading] })
+            .mockResolvedValueOnce({ data: [], withheld: true }),
+      ],
+    ])("tells a list from an empty one when the server %s", async (_name, refuse) => {
+      const error = quiet();
+      refuse();
+      const store = await start();
+
+      const refused = READ_LISTS.filter(
+        (list) => list !== "notifications" && list !== "therapyState" && store.readRefused(list)
+      );
+      expect(refused).toEqual(["boluses"]);
+      expect(failedLists(store)).toEqual([]);
+      error.mockRestore();
+      store.destroy();
+    });
+
+    it.each([
+      ["says so", () => api.getLegacyFallbacks.mockResolvedValue({ trackersWithheld: true })],
+      ["refuses the read", () => api.getLegacyFallbacks.mockRejectedValue(refusal(401))],
+    ])("tells trackers the reader may not see from none when the server %s", async (_n, answer) => {
+      const error = quiet();
+      answer();
+      const store = await start();
+      expect(store.readRefused("trackers")).toBe(true);
+      expect(error).not.toHaveBeenCalled();
+
+      api.getLegacyFallbacks.mockResolvedValue(read([]));
+      await store.refreshTrackers();
+
+      expect(store.readRefused("trackers")).toBe(false);
+      error.mockRestore();
+      store.destroy();
+    });
+
+    it("does not say there are no trackers until the server says the reader may see them", async () => {
+      const error = quiet();
+      let answer!: (value: LegacyFallbacksDto) => void;
+      api.getLegacyFallbacks.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      const store = await start();
+      store.readsLiveData = () => true;
+      expect(store.awaitsFirstRead("trackers")).toBe(true);
+      expect(store.awaitsFirstRead("notifications")).toBe(false);
+
+      answer(read([]));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(store.awaitsFirstRead("trackers")).toBe(false);
+      expect(store.readFailed("trackers")).toBe(false);
+      error.mockRestore();
+      store.destroy();
+    });
+
+    it("counts trackers as failed while whether the reader may see them is not known", async () => {
+      const error = quiet();
+      api.getTrackerDefinitions.mockResolvedValue([]);
+      api.getLegacyFallbacks.mockRejectedValueOnce(offline());
+      const store = await start();
+      store.readsLiveData = () => true;
+      expect(store.awaitsFirstRead("trackers")).toBe(false);
+      expect(store.readFailed("trackers")).toBe(true);
+
+      api.getLegacyFallbacks.mockResolvedValue(read([]));
+      await store.refreshTrackers();
+
+      expect(store.readFailed("trackers")).toBe(false);
+      error.mockRestore();
+      store.destroy();
+    });
 
     it("clears a failed trackers read when a refresh succeeds", async () => {
       const error = quiet();

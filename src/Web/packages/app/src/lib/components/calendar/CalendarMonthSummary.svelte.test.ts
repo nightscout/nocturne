@@ -24,6 +24,16 @@ describe("CalendarMonthSummary", () => {
     await expect.element(page.getByText("188g")).toBeVisible();
   });
 
+  it("prints the hours the TDD leaves out", async () => {
+    await render(CalendarMonthSummary, {
+      monthSummary: { ...summary, tdd: 41.25, basalScheduleMissingHours: 36.5 },
+      units: "mg/dl",
+      unitLabel: "mg/dL",
+    });
+
+    await expect.element(page.getByText("Basal schedule missing for 36.5 h")).toBeVisible();
+  });
+
   it("reads n/a for figures the backend left null", async () => {
     await render(CalendarMonthSummary, {
       monthSummary: { ...summary, tdd: undefined, avgDailyCarbs: undefined },

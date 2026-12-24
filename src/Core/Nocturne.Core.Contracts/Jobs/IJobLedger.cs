@@ -127,14 +127,20 @@ public interface IJobLedger
 }
 
 /// <summary>A row <see cref="IJobLedger.ClaimDueAsync"/> leased.</summary>
+/// <param name="Id">The row's id.</param>
+/// <param name="Job">The job's name in the ledger.</param>
 /// <param name="Tenant">The row's tenant, or null for a platform row.</param>
+/// <param name="Cursor">Where an earlier run stopped, or null to start from the beginning.</param>
+/// <param name="Attempts">How many runs in a row have failed.</param>
 /// <param name="DueAt">The row's due time when it was claimed.</param>
 /// <param name="Holder">The claim's token in <c>lease_holder</c>.</param>
 public sealed record JobLease(
     Guid Id, string Job, TenantContext? Tenant, JobCursor? Cursor, int Attempts, DateTimeOffset DueAt, string Holder);
 
-/// <summary>A page of <see cref="IJobLedger.ListAsync"/>.</summary>
-/// <param name="Capped">Whether the ledger holds more rows than <paramref name="Rows"/>.</param>
+/// <summary>
+/// A page of <see cref="IJobLedger.ListAsync"/>. <paramref name="Capped"/> when the ledger holds more
+/// rows than <paramref name="Rows"/>.
+/// </summary>
 public sealed record JobLedgerListing(IReadOnlyList<JobLedgerEntry> Rows, bool Capped);
 
 /// <summary>A <c>job_ledger</c> row, without its cursor.</summary>

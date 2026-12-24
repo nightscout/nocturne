@@ -155,7 +155,7 @@ public sealed class CurrentBasalReader(
         return (tempBasals, suspensions);
     }
 
-    private static long ActingWindowStart(long now) => now - DailyProfileCalculator.ActingMs;
+    private static long ActingWindowStart(long now) => now - IIobCobReader.InsulinLookbackHours * LocalSlotBinning.HourMs;
 
     private async Task<double?> ReadScheduledRateAsync(long now, CancellationToken cancellationToken)
     {

@@ -53,7 +53,7 @@ describe("getPropertyMeta", () => {
       label: "Patient ID (optional)",
       description: expect.stringContaining("follows more than one person"),
     });
-    expect(getPropertyMeta("patientId", "mylife")).toEqual(getPropertyMeta("patientId"));
+    expect(getPropertyMeta("patientId", "carelink")).toEqual(getPropertyMeta("patientId"));
   });
 
   it("spells out an unknown key and files it under General", () => {

@@ -27,7 +27,11 @@ public interface IReportSpecStore
     /// <summary>Saves a spec; refused once the tenant keeps <see cref="ReportSpecStore.MaxReports"/> live reports.</summary>
     Task<CustomReportWrite> CreateAsync(string name, JsonElement? spec, CustomReportEditor caller, CancellationToken cancellationToken);
 
-    /// <param name="expectedUpdatedAt">The <see cref="CustomReport.UpdatedAt"/> the caller read, or null to write whatever is stored.</param>
+    /// <summary>
+    /// Renames the report, replaces its spec, or both; a null <paramref name="name"/> or <paramref name="spec"/> leaves that
+    /// part as it is. <paramref name="expectedUpdatedAt"/> is the <see cref="CustomReport.UpdatedAt"/> the caller read, or null
+    /// to write whatever is stored.
+    /// </summary>
     Task<CustomReportWrite> UpdateAsync(
         Guid id, string? name, JsonElement? spec, DateTime? expectedUpdatedAt, CustomReportEditor caller, CancellationToken cancellationToken);
 

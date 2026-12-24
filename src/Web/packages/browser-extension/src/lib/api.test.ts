@@ -12,8 +12,8 @@ function hangingFetch() {
   const fetch = vi.fn(
     (_url: RequestInfo, init?: RequestInit) =>
       new Promise<Response>((_resolve, reject) =>
-        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)),
-      ),
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason))
+      )
   );
   vi.stubGlobal("fetch", fetch);
   return fetch;
@@ -58,7 +58,9 @@ describe("authedHttp", () => {
     hangingFetch();
     const caller = new AbortController();
 
-    const read = authedHttp("https://site.test").fetch("https://site.test/api", { signal: caller.signal });
+    const read = authedHttp("https://site.test").fetch("https://site.test/api", {
+      signal: caller.signal,
+    });
     await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
     caller.abort(new Error("caller"));
 
@@ -73,12 +75,12 @@ describe("a token request", () => {
     const fetch = hangingFetch();
 
     let settled = false;
-    const refresh = new OAuthClient("https://site.test", plainHttp()).token(
-      { grant_type: "refresh_token" },
-    );
+    const refresh = new OAuthClient("https://site.test", plainHttp()).token({
+      grant_type: "refresh_token",
+    });
     refresh.then(
       () => (settled = true),
-      () => (settled = true),
+      () => (settled = true)
     );
     await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS * 4);
 
