@@ -70,7 +70,6 @@ public partial class CareLinkConnectorServiceTests
         fixture.PublishedGlucose.Should().ContainSingle().Which.Mgdl.Should().Be(120);
     }
 
-    /// <summary>The periodic endpoint is the one with the data of a modern pump, so its cause is the one to show.</summary>
     [Fact]
     public async Task SyncDataAsync_WhenThePeriodicEndpointLimitsTheRate_SaysSo_ThoughTheFallbacksAreMissing()
     {

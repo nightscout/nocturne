@@ -19,7 +19,8 @@ public class DexcomServerResolutionTests
     {
         var services = new ServiceCollection();
         new DexcomConnectorInstaller().Install(services, new ConfigurationBuilder().Build());
-        return services.BuildServiceProvider().GetRequiredService<IConnectorServerResolver<DexcomConnectorConfiguration>>();
+        using var provider = services.BuildServiceProvider();
+        return provider.GetRequiredService<IConnectorServerResolver<DexcomConnectorConfiguration>>();
     }
 
     [Fact]

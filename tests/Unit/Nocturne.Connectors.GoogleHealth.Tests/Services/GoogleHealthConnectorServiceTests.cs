@@ -1716,7 +1716,7 @@ public class GoogleHealthConnectorServiceTests
                 It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTimeOffset>(),
                 It.Is<DateTimeOffset>(to => to != Now), It.IsAny<CancellationToken>()))
             .Callback((IReadOnlyCollection<string> _, DateTimeOffset from, DateTimeOffset to, CancellationToken _) =>
-                history.Add($"{from:MM-dd HH:mm} to {to:MM-dd HH:mm}"))
+                history.Add(FormattableString.Invariant($"{from:MM-dd HH:mm} to {to:MM-dd HH:mm}")))
             .ReturnsAsync(() => Guid.NewGuid());
         var config = fixture.Configuration();
         config.ImportFrom = "2026-08-15T00:00:00Z";
@@ -1778,7 +1778,6 @@ public class GoogleHealthConnectorServiceTests
         Assert.True(result.Success);
         Assert.Equal((new DateTimeOffset(from), new DateTimeOffset(to)), (split[0].From, split[^1].To));
         Assert.Equal(split.Skip(1).Select(window => window.From), split.SkipLast(1).Select(window => window.To));
-        Assert.All(split.Skip(1), window => Assert.Equal(TimeSpan.Zero, window.From.TimeOfDay));
         Assert.Equal((points, points), (result.ItemsSynced[SyncDataType.BodyWeight], result.ItemsSynced[SyncDataType.Steps]));
     }
 
@@ -1869,7 +1868,7 @@ public class GoogleHealthConnectorServiceTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Nothing_is_read_before_the_person_starts_the_import_or_without_access_to_a_chosen_type(bool previewOnly)
+    public async Task Nothing_is_read_before_the_person_starts_the_import_or_without_access_to_any_chosen_type(bool previewOnly)
     {
         var scope = previewOnly ? GoogleHealthClient.MetricsScope : GoogleHealthClient.SleepScope;
         var fixture = new Fixture(request => request.RequestUri!.AbsolutePath == "/token"

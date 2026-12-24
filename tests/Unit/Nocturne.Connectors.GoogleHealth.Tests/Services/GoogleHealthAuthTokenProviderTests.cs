@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Web;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -173,8 +174,11 @@ public class GoogleHealthAuthTokenProviderTests
         });
         posted[0].Should().Contain("redirect_uri=" + Uri.EscapeDataString(
             "https://example.test" + GoogleHealthPlatformOptions.CallbackPath));
-        posted[0].Should().Contain("grant_type=authorization_code&code=code&code_verifier=verifier&");
-        posted[1].Should().Contain("grant_type=refresh_token&refresh_token=refresh&");
+        var exchange = HttpUtility.ParseQueryString(posted[0]);
+        (exchange["grant_type"], exchange["code"], exchange["code_verifier"])
+            .Should().Be(("authorization_code", "code", "verifier"));
+        var refresh = HttpUtility.ParseQueryString(posted[1]);
+        (refresh["grant_type"], refresh["refresh_token"]).Should().Be(("refresh_token", "refresh"));
     }
 
     [Fact]

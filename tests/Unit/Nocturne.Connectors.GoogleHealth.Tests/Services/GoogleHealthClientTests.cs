@@ -705,7 +705,7 @@ public class GoogleHealthClientTests
     }
 
     [Fact]
-    public void Sleep_without_stages_leaves_what_only_stages_tell_unknown()
+    public void Sleep_without_stages_or_a_summary_leaves_what_they_tell_unknown()
     {
         using var document = JsonDocument.Parse("""
             {"sleep":{"interval":{"startTime":"2026-09-04T22:00:00Z","endTime":"2026-09-05T06:00:00Z"},"stages":[]}}

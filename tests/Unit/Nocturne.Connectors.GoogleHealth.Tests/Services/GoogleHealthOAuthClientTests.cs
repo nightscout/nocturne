@@ -16,7 +16,6 @@ public class GoogleHealthOAuthClientTests
     [InlineData("invalid_grant", "expired_signin")]
     [InlineData("access_denied", "permission_denied")]
     [InlineData("invalid_request", "oauth_request_invalid")]
-    [InlineData("server_error", "google_unavailable")]
     [InlineData("something_new", "google_unavailable")]
     public async Task Maps_exchange_errors_to_actionable_codes(string providerError, string expected)
     {

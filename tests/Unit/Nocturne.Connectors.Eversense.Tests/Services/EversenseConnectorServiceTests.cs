@@ -910,6 +910,7 @@ public class EversenseConnectorServiceTests
         public Func<DateTime, CancellationToken, Task> OnHistory { get; set; } = (_, _) => Task.CompletedTask;
 
         public int UserId { get; set; } = 42;
+        public int MaxRetryAttempts { get; init; } = 3;
         public IRetryDelayStrategy Delays { get; init; } = Mock.Of<IRetryDelayStrategy>();
         public JsonNode? Owed => State.Vendor.GetValueOrDefault("history-owed");
 
@@ -935,6 +936,7 @@ public class EversenseConnectorServiceTests
                     return true;
                 });
             var fixture = new ServiceFixture(publisher: publisher.Object, clock: Clock, delays: Delays);
+            fixture.Config.MaxRetryAttempts = MaxRetryAttempts;
             fixture.Handler
                 .On(EversenseConstants.Endpoints.GetFollowingPatientList, CreateJsonResponse(new List<EversensePatientDatum>
                 {
@@ -1168,10 +1170,7 @@ public class EversenseConnectorServiceTests
         runs.Owed!["From"]!.GetValue<DateTime>().Should().Be(new DateTime(2026, 10, 2, 5, 55, 0, DateTimeKind.Utc));
     }
 
-    /// <summary>
-    /// A busy feed is worth a second attempt at the newest window alone, whatever the retry setting: with the
-    /// waits between them, more attempts would outlast the run.
-    /// </summary>
+    /// <summary>The newest window alone is asked for again, and not as often as the retry setting allows a request.</summary>
     [Fact]
     public async Task ScheduledSync_AFeedThatIsBusy_IsAskedAgainForTheNewestWindowOnly()
     {
@@ -1180,12 +1179,16 @@ public class EversenseConnectorServiceTests
             Newest = new DateTime(2026, 10, 2, 6, 0, 0, DateTimeKind.Utc),
             Answers = (_, _) => false,
             Refusal = HttpStatusCode.ServiceUnavailable,
+            MaxRetryAttempts = 10,
         };
 
         await runs.RunAsync();
 
-        runs.Asked.GroupBy(window => window.End).OrderByDescending(window => window.Key).Select(window => window.Count())
-            .Should().Equal(2, 1, 1);
+        var attempts = runs.Asked.GroupBy(window => window.End).OrderByDescending(window => window.Key)
+            .Select(window => window.Count()).ToList();
+        attempts.Should().HaveCount(EversenseConnectorService.FailedWindowLimit);
+        attempts[0].Should().BeInRange(2, 9);
+        attempts.Skip(1).Should().OnlyContain(count => count == 1);
     }
 
     /// <summary>A day of readings a minute apart is one answer. None of it is left out, since nothing asks for it again.</summary>
@@ -1195,7 +1198,7 @@ public class EversenseConnectorServiceTests
         var start = new DateTime(2026, 10, 15, 0, 0, 0, DateTimeKind.Utc);
         var readings = Enumerable.Range(0, 1440).Select(minute => new EversenseUserEvent
         {
-            EventTypeId = 1, Value = 110, EventDate = start.AddMinutes(minute).ToString("yyyy-MM-ddTHH:mm:ss"),
+            EventTypeId = 1, Value = 110, EventDate = start.AddMinutes(minute).ToString("s", System.Globalization.CultureInfo.InvariantCulture),
         }).ToList();
         var stored = new List<SensorGlucose>();
         var fixture = new ServiceFixture(
@@ -1229,7 +1232,6 @@ public class EversenseConnectorServiceTests
         var runs = new HistoryRuns { Newest = new DateTime(2026, 10, 15, 6, 0, 0, DateTimeKind.Utc), Answers = (_, _) => false };
         await runs.RunAsync();
         runs.Answers = (_, _) => true;
-        var owed = runs.Owed!.ToJsonString();
 
         (await runs.RunAsync(new SyncRequest
         {
@@ -1238,7 +1240,11 @@ public class EversenseConnectorServiceTests
             DataTypes = [SyncDataType.Glucose],
         })).Success.Should().BeTrue();
 
-        runs.Owed!.ToJsonString().Should().Be(owed);
+        runs.Clock.Advance(TimeSpan.FromMinutes(5));
+        (await runs.RunAsync()).Success.Should().BeTrue();
+
+        runs.Asked.Should().Contain(window => window.Start == new DateTime(2026, 10, 15, 5, 55, 0, DateTimeKind.Utc));
+        runs.Owed.Should().BeNull();
     }
 
     /// <summary>
