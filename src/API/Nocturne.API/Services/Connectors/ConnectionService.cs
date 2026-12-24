@@ -213,7 +213,7 @@ public class ConnectionService(
             Id = id,
             Kind = isApp ? ConnectionKind.App : ConnectionKind.Token,
             Direction = buckets.Count > 0 ? ConnectionDirection.Sends : ConnectionDirection.NoRecords,
-            Name = isApp ? newest.Client?.DisplayName ?? newest.Client?.ClientId : newest.Label,
+            Name = ConnectionKeys.NameOf(newest),
             // A self-registered client names its own logo, and loading it tells that host who opened
             // the page; only the member who authorized the app has already accepted that.
             LogoUri = newest.ClientIdentity == OAuthClientIdentity.Verified || newest.SubjectId == viewerSubjectId
@@ -378,7 +378,10 @@ public class ConnectionService(
 
         var sources = StreamsOf(unwritten, androidApsDevices);
         foreach (var source in sources)
+        {
             source.CanDelete = !writtenHandles.Contains(source.Key);
+            source.RecordsKey = new RecordOwner(null, null, source.Key).Key;
+        }
         return sources;
     }
 

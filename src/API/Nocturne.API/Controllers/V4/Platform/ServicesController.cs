@@ -115,6 +115,36 @@ public class ServicesController : ControllerBase
             HttpContext.GetSubjectId(), HttpContext.MayKeepDeviceCredentials(), cancellationToken));
 
     /// <summary>
+    /// The last records one source sent, by when Nocturne stored them, with each record's stored values. It answers
+    /// whether data arrived, and what of it the app does not show.
+    /// </summary>
+    /// <remarks>
+    /// It says which credential or connector wrote a record, which is the account holder's to read, as the list of
+    /// connections is. The caller reads only the record types that their scopes read.
+    /// </remarks>
+    /// <param name="source">The id of a connection, or the <c>recordsKey</c> of a source with no connection.</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns>The last records of each type, or 404 when there is no such connection.</returns>
+    [HttpGet("connections/latest-records")]
+    [RequireInteractiveSession]
+    [RequireScope(Scope.DevicesRead)]
+    [RemoteQuery]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType(typeof(LatestRecords), 200)]
+    [ProducesResponseType(404)]
+    public async Task<ActionResult<LatestRecords>> GetLatestRecords(
+        [FromServices] ILatestRecordsService latestRecords,
+        [FromQuery] string source,
+        CancellationToken cancellationToken = default)
+    {
+        var records = await latestRecords.GetAsync(
+            source, HttpContext.GetGrantedScopes(), HttpContext.IsCallerHistoryClamped(), cancellationToken);
+        return records is null
+            ? Problem(detail: $"Connection not found: {LogText.Quote(source)}", statusCode: 404, title: "Not Found")
+            : Ok(records);
+    }
+
+    /// <summary>
     /// Get all active data sources that have been sending data to this Nocturne instance.
     /// This includes CGM apps, AID systems, and any other uploaders.
     /// </summary>

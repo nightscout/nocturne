@@ -75,6 +75,17 @@ public static class SourceFilter
     }
 
     /// <summary>
+    /// The rows whose <c>DataSource ?? Device</c> is <paramref name="key"/>, which is how the connections list
+    /// groups the rows no credential wrote.
+    /// </summary>
+    public static Expression<Func<TEntity, bool>> KeyedBy<TEntity>(string key)
+        where TEntity : ISourcedEntity
+    {
+        var device = StoredDevice<TEntity>(key);
+        return e => e.DataSource == key || (e.DataSource == null && e.Device == device);
+    }
+
+    /// <summary>
     /// Rows one of <paramref name="grantIds"/> inserted.
     /// </summary>
     public static Expression<Func<TEntity, bool>> WrittenBy<TEntity>(IReadOnlyList<Guid> grantIds)

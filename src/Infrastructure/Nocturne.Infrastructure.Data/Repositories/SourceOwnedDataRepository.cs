@@ -152,6 +152,23 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     }
 
     /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<ArrivedRecords>> LatestArrivalsAsync(
+        RecordOrigin origin, ReadableRecords readable, DateTime arrivedSince, int limit, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        await db.HoldConnectionOpenAsync(ct);
+        var arrivals = new List<ArrivedRecords>();
+        foreach (var table in V4RecordTables.Arrivals.Where(t => readable.Models.Contains(t.Model)))
+        {
+            var records = await table.LatestArrivalsAsync(db, origin, readable, arrivedSince, limit, ct);
+            if (records.Count > 0)
+                arrivals.Add(new ArrivedRecords(table.Model, records));
+        }
+
+        return arrivals;
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<IReadOnlySet<string>> SourcesSinceAsync(DateTime since, CancellationToken ct)
     {
         var sources = (await WriterBucketsAsync(since, since, shownOnly: false, ct))
