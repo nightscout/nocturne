@@ -26,8 +26,8 @@ public interface IDuplicateReconciler
     /// Links, for the current tenant, the live records stored since checkedThrough that have no link: their own
     /// insert-time pass failed, or the process stopped before it. Reads at most maxBatches batches of batchSize
     /// records of each type, and none older than a day, since a record with no link may then be one whose link was pruned.
-    /// Clients are told of the records it hides. A batch that fails does not stop the others; the first failure
-    /// is thrown after them.
+    /// Clients are told of the records it hides. A failure is logged, and the next run then starts from checkedThrough
+    /// again.
     /// </summary>
     Task<MissedLinksResult> LinkMissedAsync(
         DateTimeOffset? checkedThrough, int batchSize, int maxBatches, CancellationToken cancellationToken = default);

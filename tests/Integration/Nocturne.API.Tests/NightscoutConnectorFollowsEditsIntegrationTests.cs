@@ -1431,10 +1431,49 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         (await SuspendedMinutesAsync()).Should().Equal((15, null));
     }
 
+    /// <summary>The first resume ended nothing, or a suspension before.</summary>
     [Theory]
-    [InlineData(Suspend)]
-    [InlineData(Resume)]
-    public async Task An_event_whose_time_a_person_set_stays_with_its_suspension_when_the_source_moves_it(string eventType)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_suspend_moved_back_past_a_resume_ends_there(bool suspendedBefore)
+    {
+        if (suspendedBefore)
+            AddPumpEvent(Suspend, 0);
+        AddPumpEvent(Resume, 50);
+        var suspend = AddPumpEvent(Suspend, 100);
+        AddPumpEvent(Resume, 130);
+        AddRecentCarbs();
+        await ImportAsync();
+
+        MovePumpEvent(suspend, 40);
+        await CatchUpAsync();
+
+        var suspended = await SuspendedMinutesAsync();
+        suspended.Should().Contain((40, 50)).And.OnlyContain(s => s.To <= 50);
+    }
+
+    /// <summary>The suspension before it, which the suspend had ended, runs to the resume and not to where the suspend now is.</summary>
+    [Fact]
+    public async Task A_suspend_moved_away_leaves_the_suspension_it_ended_to_the_resume_after_it()
+    {
+        AddPumpEvent(Suspend, 0);
+        var repeated = AddPumpEvent(Suspend, 60);
+        AddPumpEvent(Resume, 90);
+        AddRecentCarbs();
+        await ImportAsync();
+        (await SuspendedMinutesAsync()).Should().Equal((0, 60), (60, 90));
+
+        MovePumpEvent(repeated, 200);
+        await CatchUpAsync();
+
+        (await SuspendedMinutesAsync()).Should().Equal((0, 90), (200, null));
+    }
+
+    [Theory]
+    [InlineData(Suspend, 10)]
+    [InlineData(Resume, 45)]
+    [InlineData(Resume, 20)]
+    public async Task An_event_whose_time_a_person_set_stays_with_its_suspension_when_the_source_moves_it(string eventType, int movedTo)
     {
         var suspend = AddPumpEvent(Suspend, 0);
         var resume = AddPumpEvent(Resume, 30);
@@ -1445,7 +1484,7 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
             await db.DeviceEvents.Where(e => e.LegacyId == edited)
                 .ExecuteUpdateAsync(e => e.SetProperty(x => x.EditedFields, new[] { "Timestamp" }));
 
-        MovePumpEvent(edited, eventType == Suspend ? 10 : 45);
+        MovePumpEvent(edited, movedTo);
         await CatchUpAsync();
 
         (await SuspendedMinutesAsync()).Should().Equal((0, 30));

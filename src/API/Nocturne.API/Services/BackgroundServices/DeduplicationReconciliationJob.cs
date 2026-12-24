@@ -13,7 +13,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// </summary>
 /// <remarks>
 /// The reconcile and prune cursors are kept in <c>dedup_reconcile_state</c>. The run's <see cref="JobCursor"/> is
-/// where the search for records with no link ended; that step is last, so its failure holds up no other.
+/// where the search for records with no link ended; a failure in it is logged and fails no run.
 /// A tenant whose merge lock is held has its merges left to the
 /// next run, which is not a failure. An inactive tenant's row is not claimed
 /// (<see cref="SkipsInactiveTenants"/>). A failing run is retried after the scheduler's

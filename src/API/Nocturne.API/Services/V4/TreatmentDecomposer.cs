@@ -2526,6 +2526,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             List<(BatchTreatment Treatment, DeviceEventType Type)> suspensions =
                 [.. models.Suspensions.Where(s => !result.Rejected.ContainsKey(s.Treatment.Index)
                     && storedIds.Contains(LegacyIdCase.Stored(s.Treatment.Treatment.Id)))];
+            // An event keeps the time a person gave it, whatever its source sends.
+            suspensions = [.. suspensions.Select(s => storedAs.TryGetValue(s.Treatment.Index, out var held)
+                && RecordTime.AtMillisecond(held.Timestamp) != RecordTime.AtMillisecond(s.Treatment.Start)
+                    ? (Projected(held, s.Treatment.Index, s.Treatment.RewritesItsSpan) with { Edits = s.Treatment.Edits }, s.Type)
+                    : s)];
             var spans = await FoldPumpSuspensionsAsync(suspensions, storedAs, arrivals, storedBy: null, sources, ct);
             foreach (var (treatment, span) in models.Spans.Where(s => !result.Rejected.ContainsKey(s.Treatment.Index)))
             {

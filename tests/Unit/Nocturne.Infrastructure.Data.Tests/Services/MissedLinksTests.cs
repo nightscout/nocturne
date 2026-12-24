@@ -171,20 +171,69 @@ public sealed class MissedLinksTests : IDisposable
     }
 
     [Fact]
-    public async Task A_page_that_fails_stops_neither_the_next_page_nor_another_type_and_fails_the_run()
+    public async Task A_record_that_always_fails_keeps_no_other_from_its_link_and_the_next_run_starts_there_again()
     {
-        for (var i = 0; i < 3; i++)
-            await AddBolusAsync(At.AddHours(i), Pump);
+        var failing = await AddBolusAsync(At, Pump);
+        await AddBolusAsync(At.AddHours(1), Pump);
+        await AddBolusAsync(At.AddHours(2), Pump);
         await AddNoteAsync(At);
         await AgeAsync(TimeSpan.FromMinutes(10));
-        var linker = new FailsOnce(DeduplicationModules.Linker(Contexts()));
+        DateTimeOffset from = DateTimeOffset.UtcNow.AddMinutes(-30);
 
-        var run = () => RunAsync(batchSize: 1, linker: linker);
+        var result = await RunAsync(from, linker: new Watching(DeduplicationModules.Linker(Contexts()), failing));
 
-        await run.Should().ThrowAsync<InvalidOperationException>().WithMessage("Simulated link failure");
+        result.Should().Be(new MissedLinksResult(3, from));
         await using var db = _db.CreateContext(TenantId);
-        (await db.LinkedRecords.CountAsync()).Should().Be(3, "two of the boluses and the note");
-        (await RunAsync()).Linked.Should().Be(1);
+        (await db.LinkedRecords.Select(l => l.RecordId).ToListAsync()).Should().HaveCount(3).And.NotContain(failing);
+        (await RunAsync(from)).Linked.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_type_whose_links_all_fail_is_left_after_a_few_and_the_other_types_go_on()
+    {
+        var boluses = new List<Guid>();
+        for (var i = 0; i < 20; i++)
+            boluses.Add(await AddBolusAsync(At.AddMinutes(i), Pump));
+        await AddNoteAsync(At);
+        await AgeAsync(TimeSpan.FromMinutes(10));
+        var linker = new Watching(DeduplicationModules.Linker(Contexts()), [.. boluses]);
+
+        (await RunAsync(linker: linker)).Linked.Should().Be(1);
+
+        linker.Passes.Count(p => p.Type == RecordType.Bolus).Should().Be(MissedLinks.MaxFailures);
+    }
+
+    [Fact]
+    public async Task Records_far_apart_in_event_time_are_linked_in_passes_of_their_own()
+    {
+        await AddBolusAsync(At.AddYears(-6), Pump);
+        await AddBolusAsync(At, Pump);
+        await AddBolusAsync(At.AddSeconds(5), Other);
+        await AgeAsync(TimeSpan.FromMinutes(10));
+        var linker = new Watching(DeduplicationModules.Linker(Contexts()));
+
+        (await RunAsync(linker: linker)).Linked.Should().Be(3);
+
+        linker.Passes.Select(p => p.Count).Should().Equal(1, 2);
+    }
+
+    /// <summary>A long write whose records the job linked first: it announces them after the job told clients of the copy.</summary>
+    [Fact]
+    public async Task A_write_that_links_after_the_job_did_is_told_which_of_its_records_is_a_copy()
+    {
+        await AddBolusAsync(At, Pump);
+        var copy = await AddBolusAsync(At.AddSeconds(5), Other);
+        await AgeAsync(TimeSpan.FromMinutes(10));
+        await RunAsync();
+        List<BolusEntity> written;
+        await using (var db = _db.CreateContext(TenantId))
+            written = await db.Boluses.AsNoTracking().ToListAsync();
+
+        var late = await DeduplicationModules.Linker(Contexts())
+            .DeduplicateBatchAsync(RecordType.Bolus, LinkedRecordTypes.InputsOf(RecordType.Bolus, written));
+
+        late.RecordsLinked.Should().Be(0);
+        late.Hidden.Should().Equal(copy);
     }
 
     [Fact]
@@ -308,19 +357,26 @@ public sealed class MissedLinksTests : IDisposable
         return await db.Boluses.Where(b => !b.IsDuplicate).OrderBy(b => b.Timestamp).Select(b => b.Id).ToListAsync();
     }
 
-    private static IDuplicateLinker FailingLinker() => new FailsOnce(Mock.Of<IDuplicateLinker>());
-
-    private sealed class FailsOnce(IDuplicateLinker inner) : IDuplicateLinker
+    private static IDuplicateLinker FailingLinker()
     {
-        private bool _failed;
+        var linker = new Mock<IDuplicateLinker>();
+        linker.Setup(l => l.DeduplicateBatchAsync(It.IsAny<RecordType>(), It.IsAny<IReadOnlyList<DeduplicationInput>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Simulated link failure"));
+        return linker.Object;
+    }
+
+    /// <summary>Notes each pass, and fails one that holds a record of <paramref name="failing"/>.</summary>
+    private sealed class Watching(IDuplicateLinker inner, params Guid[] failing) : IDuplicateLinker
+    {
+        public List<(RecordType Type, int Count)> Passes { get; } = [];
 
         public Task<DeduplicationBatchResult> DeduplicateBatchAsync(
             RecordType recordType, IReadOnlyList<DeduplicationInput> records, CancellationToken ct = default)
         {
-            if (_failed)
-                return inner.DeduplicateBatchAsync(recordType, records, ct);
-            _failed = true;
-            throw new InvalidOperationException("Simulated link failure");
+            Passes.Add((recordType, records.Count));
+            return records.Any(r => failing.Contains(r.RecordId))
+                ? throw new InvalidOperationException("Simulated link failure")
+                : inner.DeduplicateBatchAsync(recordType, records, ct);
         }
     }
 }

@@ -110,9 +110,10 @@ internal sealed class RemovedPumpEvents(
     internal readonly record struct Uncovered(DateTime From, DateTime? Until);
 
     /// <summary>
-    /// Moves what the events <paramref name="moved"/> gave the pump suspensions, before the events are written: the start
-    /// of the suspension a suspend opened, and the end a resume gave one, which is then at the first record after its
-    /// start that ends it. So is an end the new start is past. A time a person set stays.
+    /// Moves what the events <paramref name="moved"/> gave the pump suspensions, before the events are written. The
+    /// suspension a suspend opened starts where the suspend now is, and ends at a stored record its earlier start now
+    /// precedes. An end that a moved event gave, or that the new start is past, is given again by the first record after
+    /// the start that ends it. A time a person set stays.
     /// </summary>
     /// <remarks>
     /// Each event is a correction of its own, unlike those of <see cref="TreatmentDecomposer.MovePumpSuspensionsAsync"/>,
@@ -138,14 +139,18 @@ internal sealed class RemovedPumpEvents(
             StateSpanCategory.PumpMode, at.Min().AddMilliseconds(-1), at.Max(), [null], PumpModeSpanClock.FollowingRead, ct));
         var changed = new List<(StateSpan Span, DateTime Start, DateTime? End)>();
         var toEnd = new List<StateSpan>();
+        var startedEarlier = new List<(StateSpan Span, DateTime Start, DateTime? End, string? By)>();
         foreach (var span in around[StateSpanCategory.PumpMode].Where(s => PumpModeLines.IsSuspension(s.State)))
         {
             var (start, end) = (span.StartTimestamp, span.EndTimestamp);
-            var endedByAMoved = PumpModeSpanClock.EndedSuspension(span) && end > start && resumes.Any(r => r.From.Ended(span));
+            var endedByAMoved = PumpModeSpanClock.EndedSuspension(span) && end > start
+                && (span.SupersededById is null ? resumes.Any(r => r.From.Ended(span)) : starts.Values.Any(s => s.From == end));
             if (span.OriginalId is { } key && starts.TryGetValue(key, out var own) && own.From == start)
                 span.StartTimestamp = own.To;
-            if (span.SupersededById is null && (endedByAMoved || (span.StartTimestamp != start && end <= span.StartTimestamp)))
+            if (endedByAMoved || (span.StartTimestamp != start && end <= span.StartTimestamp))
                 toEnd.Add(span);
+            else if (span.StartTimestamp < start)
+                startedEarlier.Add((span, start, end, span.SupersededById));
             else if (span.StartTimestamp == start)
                 continue;
             changed.Add((span, start, end));
@@ -154,7 +159,17 @@ internal sealed class RemovedPumpEvents(
         if (changed.Count == 0)
             return [];
 
-        await EndAtTheNextRecordAsync(around, toEnd, [.. moved.Select(m => m.Stored.Id)], [.. resumes.Select(r => r.To)], ct);
+        Guid[] moving = [.. moved.Select(m => m.Stored.Id)];
+        PumpModeSpanClock.Transition[] resumesAt = [.. resumes.Select(r => r.To)];
+        await EndAtTheNextRecordAsync(around, toEnd, moving, resumesAt, ct);
+        var ends = await EndAtTheNextRecordAsync(around, [.. startedEarlier.Select(e => e.Span)], moving, resumesAt, ct);
+        foreach (var ((span, start, end, by), next) in startedEarlier.Zip(ends))
+        {
+            // Past its old start the suspension ends as it did: nothing there changed, and a person may have set that end.
+            if (!(next < start))
+                (span.EndTimestamp, span.SupersededById) = (end, by);
+        }
+
         await spans.UpdateStateSpansAsync([.. changed.Select(c => c.Span)], origin, ct);
         return [.. changed.SelectMany(c => UncoveredBy(c.Span, c.Start, c.End))];
     }
@@ -203,24 +218,29 @@ internal sealed class RemovedPumpEvents(
     /// start gives it; none when no record does. The events <paramref name="moving"/> are read at the times they are
     /// about to have, <paramref name="resumes"/>, and not where they are stored.
     /// </summary>
-    private async Task EndAtTheNextRecordAsync(
+    /// <returns>When each ends, by the store's end of an open one at the suspension after it too.</returns>
+    private async Task<IReadOnlyList<DateTime?>> EndAtTheNextRecordAsync(
         SpanState around, IReadOnlyList<StateSpan> ended, IReadOnlyCollection<Guid> moving,
         IReadOnlyCollection<PumpModeSpanClock.Transition> resumes, CancellationToken ct)
     {
         if (ended.Count == 0)
-            return;
+            return [];
 
+        var ends = new List<DateTime?>(ended.Count);
         var pumpModes = around[StateSpanCategory.PumpMode];
         await PumpSuspensionFold.ReadSpansAsync(
             spans, around, [], [], [.. ended.Select(s => s.StartTimestamp).Distinct()], ct);
         foreach (var span in ended)
         {
-            span.EndTimestamp = null;
+            (span.EndTimestamp, span.SupersededById) = (null, null);
             var end = TimeBounds.Earlier(await EndOfNextEventAsync(span, moving, resumes, ct), await EndOfNextStatusAsync(span, ct));
             // The store ends an open span at the suspension after it.
             var next = new PumpSuspensionEnds(pumpModes, [], []).FirstStoredAfter(span);
             span.EndTimestamp = end < next || next is null ? end : null;
+            ends.Add(TimeBounds.Earlier(end, next));
         }
+
+        return ends;
     }
 
     private async Task<DateTime?> EndOfNextEventAsync(

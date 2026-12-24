@@ -1,4 +1,3 @@
-using System.Runtime.ExceptionServices;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
@@ -25,6 +24,11 @@ namespace Nocturne.Infrastructure.Data.Services.Deduplication;
 /// A write under way may still link its own records. The linker takes the tenant's write lock and skips a record that
 /// is linked, so the two end with one link.
 /// </para>
+/// <para>
+/// A failure is logged and does not fail the run, whose backoff would hold up the rest of the reconciliation job. The
+/// records of a pass that failed are then linked one at a time, so one that always fails keeps no other from its link,
+/// and the next run starts from the same place until it is linked or too old.
+/// </para>
 /// </remarks>
 internal sealed class MissedLinks(
     INocturneDbContextFactory contexts, IDuplicateLinker linker, ILogger logger,
@@ -35,6 +39,15 @@ internal sealed class MissedLinks(
     /// that takes minutes to commit lands records behind a run that has passed them.
     /// </summary>
     internal static readonly TimeSpan Overlap = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// The event time one link pass spans. The linker reads every link between its first record and its last, under the
+    /// lock every write's links wait for, and one page can hold an import of old records beside a live one.
+    /// </summary>
+    private static readonly long MaxSpanMillis = (long)TimeSpan.FromDays(1).TotalMilliseconds;
+
+    /// <summary>The failures after which a run leaves a record type to the next one.</summary>
+    internal const int MaxFailures = 3;
 
     /// <param name="checkedThrough">Where the last run ended, null for the first.</param>
     /// <param name="now">The clock the insert stamps and the pruned links' age are read against.</param>
@@ -50,40 +63,63 @@ internal sealed class MissedLinks(
         var since = TimeBounds.Later(now - SingletonLinkRetention, checkedThrough - Overlap);
         var linked = 0;
         var complete = true;
-        ExceptionDispatchInfo? failure = null;
         await using var db = await contexts.CreateAsync(ct);
         foreach (var phase in TypePhases)
         {
             (DateTime, Guid)? after = null;
+            var failures = 0;
             var full = true;
-            for (var batch = 0; full && batch < maxBatches; batch++)
+            for (var batch = 0; full && failures < MaxFailures && batch < maxBatches; batch++)
             {
-                var page = await phase.Missed(db, new MissedWindow(since, until, after, batchSize), ct);
-                full = page.Inputs.Count == batchSize;
-                after = page.Last;
-                if (page.Inputs.Count == 0)
+                MissedPage? page = null;
+                await TryAsync(phase.RecordType, batchSize, async () =>
+                    page = await phase.Missed(db, new MissedWindow(since, until, after, batchSize), ct));
+                if (page is null)
                     break;
 
-                try
+                full = page.Inputs.Count == batchSize;
+                after = page.Last;
+                foreach (var records in DuplicateMatching.TimeOrderedChunks(page.Inputs, r => r.Mills, maxSpanMillis: MaxSpanMillis))
                 {
-                    linked += await LinkAsync(db, phase.RecordType, page.Inputs, ct);
-                }
-                catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
-                {
-                    logger.LogError(ex, "Linking {Count} {RecordType} records that their write left without a link failed",
-                        page.Inputs.Count, phase.RecordType);
-                    failure ??= ExceptionDispatchInfo.Capture(ex);
+                    if (failures == MaxFailures)
+                        break;
+                    if (await TryAsync(phase.RecordType, records.Count, () => LinkAsync(db, phase.RecordType, records, ct)))
+                        continue;
+                    foreach (var record in records.Count > 1 ? records : [])
+                    {
+                        if (failures == MaxFailures)
+                            break;
+                        await TryAsync(phase.RecordType, 1, () => LinkAsync(db, phase.RecordType, [record], ct));
+                    }
                 }
             }
 
-            complete &= !full;
+            complete &= !full && failures == 0;
+
+            async Task<bool> TryAsync(RecordType recordType, int count, Func<Task> work)
+            {
+                try
+                {
+                    await work();
+                    return true;
+                }
+                catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+                {
+                    failures++;
+                    logger.LogError(ex, "Linking up to {Count} {RecordType} records that their write left without a link failed",
+                        count, recordType);
+                    return false;
+                }
+            }
         }
 
-        failure?.Throw();
         return new MissedLinksResult(linked, complete ? until : checkedThrough);
+
+        async Task LinkAsync(NocturneDbContext context, RecordType recordType, List<DeduplicationInput> records, CancellationToken token) =>
+            linked += await LinkRecordsAsync(context, recordType, records, token);
     }
 
-    private async Task<int> LinkAsync(
+    private async Task<int> LinkRecordsAsync(
         NocturneDbContext db, RecordType recordType, List<DeduplicationInput> records, CancellationToken ct)
     {
         var result = await linker.DeduplicateBatchAsync(recordType, records, ct);
