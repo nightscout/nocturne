@@ -32,7 +32,6 @@
   const realtimeStore = getRealtimeStore();
 
   // Use realtime store entries as fallback when entries prop not provided
-  // The store also holds the entries of meters and calibrations, which carry no sensor value.
   const displayEntries = $derived(
     (entries ?? realtimeStore.entries).filter((entry) => entry.type === "sgv" && entry.sgv)
   );
