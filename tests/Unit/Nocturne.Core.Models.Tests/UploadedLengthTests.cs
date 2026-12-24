@@ -42,4 +42,22 @@ public class UploadedLengthTests
     [Fact]
     public void Carbs_eaten_at_once_keep_no_length() =>
         UploadedLength.KeepOfCarbs(null, Read("""{"carbs":30,"duration":0,"durationInMilliseconds":0}""")).Should().BeNull();
+
+    /// <summary>A record without a length is served 0, which a client sends back; one with a length lost it on purpose.</summary>
+    [Theory]
+    [InlineData(null, 0d, null)]
+    [InlineData(null, 20d, 20d)]
+    [InlineData(null, null, null)]
+    [InlineData(30d, 0d, 0d)]
+    [InlineData(30d, null, 0d)]
+    [InlineData(30d, 20d, 20d)]
+    public void AWriteOverARecord_SettlesTheLengthItLeavesOutOrSendsBackAsServed(double? stored, double? sent, double? kept)
+    {
+        static Dictionary<string, object?> Of(double? minutes) => minutes is null ? [] : new() { ["duration"] = minutes };
+
+        var record = UploadedLength.SettleOver(Of(sent), Of(stored));
+
+        KeptField.Double(record, "duration").Should().Be(kept);
+        UploadedLength.IsKept(record).Should().Be(kept is not null);
+    }
 }
