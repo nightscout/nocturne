@@ -182,6 +182,9 @@ public sealed class ShareLinkControllerTests
 
     internal static void ShouldSayTheLinkIsOn(IActionResult? result) => ShouldSay(result, ShareLinkProblemCodes.LinkOn);
 
+    internal static void ShouldSayTheLinkWasReplaced(IActionResult? result) =>
+        ShouldSay(result, ShareLinkProblemCodes.LinkReplaced);
+
     private static void ShouldSay(IActionResult? result, string code)
     {
         var problem = result.Should().BeOfType<ObjectResult>().Subject;
@@ -219,7 +222,7 @@ public sealed class ShareLinkControllerTests
         ServiceAnswersEveryWrite();
         LinkIs(new ShareLinkDto { Enabled = linkOn });
 
-        var result = (await BuildController(Scope.SharingManage, Scope.GlucoseRead).RotateShareLink(replace: true, CancellationToken.None)).Result;
+        var result = (await BuildController(Scope.SharingManage, Scope.GlucoseRead).RotateShareLink(replace: true, ct: CancellationToken.None)).Result;
 
         if (linkOn)
         {
@@ -232,6 +235,35 @@ public sealed class ShareLinkControllerTests
         _service.VerifyNoOtherCalls();
     }
 
+    private static readonly DateTime LinkMade = new DateTime(2026, 11, 20, 9, 30, 15, 123, DateTimeKind.Utc).AddTicks(4560);
+
+    /// <summary>A browser holds a time to the millisecond, and the server stores it to the microsecond.</summary>
+    [Theory]
+    [InlineData(true, 0, false)]
+    [InlineData(null, 0, false)]
+    [InlineData(true, -4560, false)]
+    [InlineData(true, TimeSpan.TicksPerMillisecond, true)]
+    [InlineData(true, -TimeSpan.TicksPerHour, true)]
+    [InlineData(null, -TimeSpan.TicksPerHour, true)]
+    public async Task A_caller_who_names_a_link_replaces_that_link_only(bool? replace, long ticksOff, bool refused)
+    {
+        ServiceAnswersEveryWrite();
+        LinkIs(new ShareLinkDto { Enabled = true, LinkCreatedAt = LinkMade });
+
+        var result = (await BuildController(Scope.SharingManage, Scope.GlucoseRead)
+            .RotateShareLink(replace, LinkMade.AddTicks(ticksOff), CancellationToken.None)).Result;
+
+        if (!refused)
+        {
+            result.Should().BeOfType<OkObjectResult>();
+            return;
+        }
+
+        ShouldSayTheLinkWasReplaced(result);
+        _service.Verify(s => s.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Once);
+        _service.VerifyNoOtherCalls();
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -240,7 +272,7 @@ public sealed class ShareLinkControllerTests
         ServiceAnswersEveryWrite();
         LinkIs(new ShareLinkDto { Enabled = linkOn });
 
-        var result = (await BuildController(Scope.SharingManage, Scope.GlucoseRead).RotateShareLink(replace: false, CancellationToken.None)).Result;
+        var result = (await BuildController(Scope.SharingManage, Scope.GlucoseRead).RotateShareLink(replace: false, ct: CancellationToken.None)).Result;
 
         if (!linkOn)
         {

@@ -186,10 +186,12 @@
     errorMessage = null;
     confirmingRotate = false;
     try {
-      await mint({ replace: true });
+      await mint({ replace: true, linkCreatedAt: shownLinkCreatedAt() });
     } catch (err) {
       await showRefusal(err, "Could not regenerate the link. Try again.", {
         share_link_off: "Public access is off, so there is no link to replace.",
+        share_link_replaced:
+          "The link was replaced elsewhere, so nothing was changed. To replace the link that is on now, select Regenerate again.",
       });
     } finally {
       busy = false;
@@ -197,14 +199,23 @@
   }
 
   /** Takes a freshly minted link onto the screen: the owner just asked for it. */
-  async function mint({ replace }: { replace: boolean }) {
-    hold(await rotateShareLink({ replace }));
+  async function mint(intent: { replace: boolean; linkCreatedAt?: string }) {
+    hold(await rotateShareLink(intent));
     plainVisible = revealedUrl != null;
   }
 
   /** When a link was made, or NaN, which equals and precedes nothing, when that is not known. */
   function linkTime(link: ShareLink | null): number {
     return new Date(link?.linkCreatedAt ?? NaN).getTime();
+  }
+
+  /**
+   * When the link on the card was made. A link this card made itself can be later than the last
+   * read.
+   */
+  function shownLinkCreatedAt(): string | undefined {
+    const time = revealed?.createdAt ?? linkTime(share);
+    return Number.isNaN(time) ? undefined : new Date(time).toISOString();
   }
 
   /**
@@ -260,7 +271,10 @@
     plainVisible = (await loadUrl("Could not show the link. Try again.")) != null;
   }
 
-  /** Says why a change was refused, with `changed` for a link that was turned on or off elsewhere. */
+  /**
+   * Says why a change was refused, with `changed` for a link that was turned on or off or replaced
+   * elsewhere.
+   */
   async function showRefusal(err: unknown, fallback: string, changed: ProblemCodeMessages) {
     confirmIdentity.askAfterRefusal(err);
     errorMessage = describeSubmitError(err, fallback, changed);
@@ -274,7 +288,10 @@
     });
   }
 
-  /** Reads a link that was turned on or off elsewhere again, and drops what the card holds of it. */
+  /**
+   * Reads a link that was turned on or off or replaced elsewhere again, and drops what the card
+   * holds of it.
+   */
   async function readAgain() {
     held = null;
     plainVisible = false;

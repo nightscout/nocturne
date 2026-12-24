@@ -114,9 +114,15 @@ const setShareLinkScopes = vi.fn(refuseWhenOff);
 
 const NEW_URL = "https://srqpnmkjhgfedcba.share.example.com";
 const newerShare: ShareState = { ...enabledShare, linkCreatedAt: "2026-12-01T09:00:00.000Z" };
-const rotateShareLink = vi.fn(async ({ replace }: { replace: boolean }): Promise<ShareState> => {
-  if (replace) await refuseWhenOff();
+interface RotateRequest {
+  replace: boolean;
+  linkCreatedAt?: string;
+}
+const rotateShareLink = vi.fn(async (request: RotateRequest): Promise<ShareState> => {
+  if (request.replace) await refuseWhenOff();
   else if (madeElsewhere) error(409, "Refused.", { code: "share_link_on" });
+  if (madeElsewhere && request.linkCreatedAt !== madeElsewhere.linkCreatedAt)
+    error(409, "Refused.", { code: "share_link_replaced" });
   share = newerShare;
   return { ...newerShare, url: NEW_URL };
 });
@@ -159,7 +165,7 @@ vi.mock("#lib/api/generated/shareLinks.generated.remote.js", () => ({
   getShareLink: () => registerShareQuery(),
   disableShareLink: () => disableShareLink(),
   revealShareLink: () => revealShareLink(),
-  rotateShareLink: (request: { replace: boolean }) => rotateShareLink(request),
+  rotateShareLink: (request: RotateRequest) => rotateShareLink(request),
   setShareLinkFullHistory: () => setShareLinkFullHistory(),
   setShareLinkScopes: () => setShareLinkScopes(),
 }));
@@ -257,7 +263,9 @@ describe("PublicAccessCard", () => {
       .toBeVisible();
     await expect.element(browser.getByTestId("public-access-new-link")).toBeVisible();
     await expect.element(browser.getByTestId("public-access-toggle")).not.toBeChecked();
-    expect(rotateShareLink.mock.calls).toEqual([[{ replace: true }]]);
+    expect(rotateShareLink.mock.calls).toEqual([
+      [{ replace: true, linkCreatedAt: enabledShare.linkCreatedAt }],
+    ]);
   });
 
   it("shows the new link after it regenerates one that is on", async () => {
@@ -266,7 +274,51 @@ describe("PublicAccessCard", () => {
     await regenerate();
 
     await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(NEW_URL);
-    expect(rotateShareLink.mock.calls).toEqual([[{ replace: true }]]);
+    expect(rotateShareLink.mock.calls).toEqual([
+      [{ replace: true, linkCreatedAt: enabledShare.linkCreatedAt }],
+    ]);
+  });
+
+  it("does not replace a link made in another tab until it shows that link", async () => {
+    await render(PublicAccessCard);
+    replaceElsewhere({ ...newerShare, scopes: ["glucose.read", "treatments.read"] });
+
+    await regenerate();
+
+    await expect
+      .element(browser.getByText("The link was replaced elsewhere, so nothing was changed."))
+      .toBeVisible();
+    await expect.element(browser.getByRole("switch", { name: "Treatments" })).toBeChecked();
+    expect(document.querySelector('[data-testid="public-access-url"]')?.textContent).not.toContain(
+      NEW_URL
+    );
+    expect(browser.getByText("Regenerating invalidates").elements()).toHaveLength(0);
+    expect(share).toBe(madeElsewhere);
+
+    await regenerate();
+
+    await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(NEW_URL);
+    expect(browser.getByText("The link was replaced elsewhere").elements()).toHaveLength(0);
+    expect(rotateShareLink.mock.calls).toEqual([
+      [{ replace: true, linkCreatedAt: enabledShare.linkCreatedAt }],
+      [{ replace: true, linkCreatedAt: newerShare.linkCreatedAt }],
+    ]);
+  });
+
+  it("replaces the link it made itself when the read after it failed", async () => {
+    rotateShareLink.mockImplementationOnce(async () => ({ ...newerShare, url: NEW_URL }));
+    await render(PublicAccessCard);
+    await regenerate();
+    await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(NEW_URL);
+
+    await regenerate();
+
+    await vi.waitFor(() =>
+      expect(rotateShareLink).toHaveBeenLastCalledWith({
+        replace: true,
+        linkCreatedAt: newerShare.linkCreatedAt,
+      })
+    );
   });
 
   it("does not say that it replaces a link when it turns public access on", async () => {
