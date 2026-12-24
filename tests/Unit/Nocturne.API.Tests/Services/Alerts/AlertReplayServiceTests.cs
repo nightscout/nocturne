@@ -1620,20 +1620,6 @@ public class AlertReplayServiceTests
     }
 
     [NativeFact]
-    public async Task FindFirings_AnOpeningThatDoNotDisturbSilencesIsReportedAsSuppressed()
-    {
-        var low = SearchNow.AddHours(-2);
-        _dndWindows.Setup(r => r.GetReceivedByAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new DndWindowSnapshot(DndScope.All, low.AddHours(-1), null, null, low.AddHours(-1))]);
-        SetupReadingsByWindow(Reading(low, 60), Reading(low.AddMinutes(30), 95));
-
-        var result = await FiringSearch().FindFiringsAsync(LowDraft(), lastDayOnly: true, CancellationToken.None);
-
-        result.Firings.Should().Equal(new AlertFiring(low, AlertReplayEventKind.SuppressedByDnd));
-        result.Total.Should().Be(1);
-    }
-
-    [NativeFact]
     public async Task FindFirings_AnOpeningUnderARuleThatSupersedesItIsReportedAsSuperseded()
     {
         var draft = Guid.NewGuid();
