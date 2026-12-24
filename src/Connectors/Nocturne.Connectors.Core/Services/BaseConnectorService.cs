@@ -39,6 +39,9 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     // state in RunWithProgressAsync.
     private readonly Dictionary<ResumeFamily, Task<DateTime?>> _latestTimestamps = [];
 
+    /// <summary>The treatment points of the run that are <see cref="ITreatmentPublisher.GetMovedTreatmentPointAsync"/>'s estimate.</summary>
+    private readonly HashSet<ResumeKey> _estimatedPoints = [];
+
     // Carried on the instance rather than through PerformSyncInternalAsync's callees so the shared
     // publish path can report without every connector threading it; set per run in RunWithProgressAsync,
     // like the timestamp memo above.
@@ -191,6 +194,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     {
         _progressReporter = progressReporter;
         _latestTimestamps.Clear();
+        _estimatedPoints.Clear();
         _resumeState = null;
         _resetCrawled = null;
         _pendingReset = null;
@@ -439,7 +443,8 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     private async Task<DateTime?> CalculateTreatmentSinceTimestampAsync(TConfig config, SyncDataType type)
     {
         var latest = await FetchLatestWatermarkAsync(
-            type.ToString(), () => _publisher!.Treatments.GetLatestTreatmentTimestampAsync(type, ConnectorSource, WatermarkCeiling()));
+            type.ToString(), () => LatestOrMovedTreatmentAsync(
+                type, _publisher!.Treatments.GetLatestTreatmentTimestampAsync(type, ConnectorSource, WatermarkCeiling())));
 
         return CalculateSinceFromTimestamp(latest, type.ToString(), config);
     }
@@ -461,7 +466,23 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         LatestTimestampOnce(ResumeFamily.Glucose, "entry", () => _publisher!.Glucose.GetLatestEntryTimestampAsync(ConnectorSource, WatermarkCeiling()));
 
     private Task<DateTime?> LatestTreatmentTimestampAsync() =>
-        LatestTimestampOnce(ResumeFamily.Treatments, "treatment", () => _publisher!.Treatments.GetLatestTreatmentTimestampAsync(ConnectorSource, WatermarkCeiling()));
+        LatestTimestampOnce(ResumeFamily.Treatments, "treatment", () => LatestOrMovedTreatmentAsync(
+            null, _publisher!.Treatments.GetLatestTreatmentTimestampAsync(ConnectorSource, WatermarkCeiling())));
+
+    /// <summary>
+    ///     <paramref name="latest"/>, or the estimate when a person moved every record it could read. A null here
+    ///     is a first sync, which reads the whole history again and publishes it as a backfill.
+    /// </summary>
+    private async Task<DateTime?> LatestOrMovedTreatmentAsync(SyncDataType? type, Task<DateTime?> latest)
+    {
+        if (await latest is { } stored)
+            return stored;
+
+        var moved = await _publisher!.Treatments.GetMovedTreatmentPointAsync(type, ConnectorSource);
+        if (moved is not null)
+            _estimatedPoints.Add(type is { } one ? ResumeKey.Of(one) : ResumeFamily.Treatments);
+        return moved;
+    }
 
     private Task<DateTime?> LatestDeviceStatusTimestampAsync() =>
         LatestTimestampOnce(ResumeFamily.DeviceStatus, "device status", () => _publisher!.Device.GetLatestDeviceStatusTimestampAsync(ConnectorSource, WatermarkCeiling()));
@@ -1405,7 +1426,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
         var unresolved = new ResumePoints(scheduled);
         var resume = unresolved.Resolved(await ReadResumePointsAsync(
-            RunResumesFrom(Request(unresolved), config), config, cancellationToken));
+            RunResumesFrom(Request(unresolved), config), config, cancellationToken), _estimatedPoints.ToHashSet());
 
         if (scheduled && resume.Holds(ResumeFamily.Glucose))
             _ = resume.Point(ResumeFamily.Glucose);
