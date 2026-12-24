@@ -197,6 +197,18 @@ public class MongoObjectIdTests
     }
 
     [Fact]
+    public void IsStoredRowPrefix_HoldsForTheIdOfARowAndForNoOther()
+    {
+        for (var i = 0; i < 50; i++)
+            MongoObjectId.IsStoredRowPrefix(MongoObjectId.FromGuid(Guid.CreateVersion7())).Should().BeTrue();
+        MongoObjectId.IsStoredRowPrefix(MongoObjectId.NewObjectId()).Should().BeFalse();
+        MongoObjectId.IsStoredRowPrefix("6a0000000000700080000001").Should().BeFalse("it begins with the seconds of a MongoDB driver");
+        MongoObjectId.IsStoredRowPrefix("01a2a9d3801f4adc8c3ebd37").Should().BeFalse("it is of a version 4 uuid");
+        MongoObjectId.IsStoredRowPrefix("tandem_boluscalc_7").Should().BeFalse();
+        MongoObjectId.IsStoredRowPrefix(null).Should().BeFalse();
+    }
+
+    [Fact]
     public void IsGuidPrefixShaped_HoldsForEveryFromGuidResult()
     {
         for (var i = 0; i < 64; i++)

@@ -59,7 +59,7 @@ public static class ImportHelper
                     var evidence => (judged.Origin, evidence),
                 };
 
-            if (record is BolusCalculation { LegacyId: not null } calculation)
+            if (record is BolusCalculation { LegacyId: { } legacyId } calculation && !MongoObjectId.IsStoredRowPrefix(legacyId))
                 SettleRecommendation(calculation);
 
             record.LegacyId = record.Id.ToString();
@@ -103,10 +103,10 @@ public static class ImportHelper
     }
 
     /// <summary>
-    ///     Reads the recommendation of a record that a remote on an earlier release stored from an upload or a connector,
-    ///     which the legacy id tells from one a client wrote: it was the correction part of an upload, the carb part of
-    ///     MyLife and the amount the person entered of Tandem. A record that names its correction is of a later release,
-    ///     or an upload whose whole was its correction, so the parts give the whole of both.
+    ///     Reads the recommendation of a record that a remote on an earlier release stored from an upload or a connector:
+    ///     the correction part of an upload, the carb part of MyLife and the amount the person entered of Tandem. The
+    ///     legacy id tells such a record from one a client wrote, which has none, or one made from a row id by an edit
+    ///     over v1. A copy the remote made of a third instance does not say what it holds, so its whole is unknown.
     /// </summary>
     private static void SettleRecommendation(BolusCalculation calculation)
     {

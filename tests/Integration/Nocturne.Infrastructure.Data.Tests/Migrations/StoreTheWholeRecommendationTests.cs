@@ -22,7 +22,9 @@ public class StoreTheWholeRecommendationFixture : IAsyncLifetime
     internal sealed record Row(Recommendation Recommendation, string Rest);
 
     internal sealed record Case(
-        string? Source, Recommendation Stored, Recommendation Expected, bool HasLegacyId = true, bool Deleted = false);
+        string? Source, Recommendation Stored, Recommendation Expected, string? LegacyId = Uploaded, bool Deleted = false);
+
+    private const string Uploaded = "6a0000000000700080000001";
 
     internal static readonly IReadOnlyDictionary<string, Case> Cases = new Dictionary<string, Case>
     {
@@ -43,8 +45,9 @@ public class StoreTheWholeRecommendationFixture : IAsyncLifetime
         ["tandem with both parts"] = new("tconnectsync-connector", new(3.14, 2.5, 0.64), new(3.14, 2.5, 0.64)),
         ["copy with no correction"] = new("nocturne-remote-connector", new(5, 3, null), new(null, 3, null)),
         ["copy with both parts"] = new("nocturne-remote-connector", new(0.5, 3, 0.5), new(3.5, 3, 0.5)),
-        ["client whole alone"] = new(null, new(5, null, null), new(5, null, null), HasLegacyId: false),
-        ["client whole that is not the sum"] = new("some-client", new(5, 4, 2), new(5, 4, 2), HasLegacyId: false),
+        ["client whole alone"] = new(null, new(5, null, null), new(5, null, null), LegacyId: null),
+        ["client whole edited over v1"] = new(null, new(5, null, null), new(5, null, null), LegacyId: "01a2a9d3801f7adc8c3ebd37"),
+        ["client whole that is not the sum"] = new("some-client", new(5, 4, 2), new(5, 4, 2), LegacyId: null),
     };
 
     private static readonly Guid TenantA = Guid.Parse("a7066000-4444-7444-8444-444444444444");
@@ -69,7 +72,7 @@ public class StoreTheWholeRecommendationFixture : IAsyncLifetime
                     (id, tenant_id, "timestamp", device, legacy_id, data_source, insulin_recommendation,
                      insulin_recommendation_for_carbs, insulin_recommendation_for_correction, insulin_programmed,
                      deleted_at, deleted_by_user)
-                VALUES (gen_random_uuid(), '{tenant}', now(), '{c.Key}', {(c.Value.HasLegacyId ? "gen_random_uuid()::text" : "NULL")},
+                VALUES (gen_random_uuid(), '{tenant}', now(), '{c.Key}', {(c.Value.LegacyId is { } id ? $"'{id}'" : "NULL")},
                         {(c.Value.Source is { } source ? $"'{source}'" : "NULL")}, {Values(c.Value.Stored)}, 7,
                         {(c.Value.Deleted ? "now()" : "NULL")}, {c.Value.Deleted});
                 """)));
@@ -140,7 +143,7 @@ public class StoreTheWholeRecommendationTests(StoreTheWholeRecommendationFixture
     [MemberData(nameof(CaseNames))]
     public void Up_computes_the_whole_as_a_new_record_does(string name)
     {
-        if (StoreTheWholeRecommendationFixture.Cases[name] is not { HasLegacyId: true, Expected: var expected })
+        if (StoreTheWholeRecommendationFixture.Cases[name] is not { LegacyId: Uploaded, Expected: var expected })
             return;
 
         BolusCalculation.WholeRecommendation(expected.ForCarbs, expected.ForCorrection).Should().Be(expected.Whole);

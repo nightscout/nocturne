@@ -12,9 +12,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// is the sum of the two, or null where one of them is unknown.
     /// </summary>
     /// <remarks>
-    /// Only an uploaded or synced row has a legacy id: one a v4 client wrote holds the whole it gave, and stays. A copy
-    /// from another Nocturne no longer says which source its row is of, so a recommendation without a correction is
-    /// unknown there. Deleted rows change too, since a person can restore them. The rounding is that of
+    /// A row a v4 client wrote holds the whole it gave, and stays. It has no legacy id, or, after an edit over v1, one
+    /// made from a row id (<see cref="Nocturne.Core.Models.MongoObjectId.IsStoredRowPrefix"/>). A copy from another
+    /// Nocturne no longer says which source its row is of, so a recommendation without a correction is unknown there.
+    /// Deleted rows change too, since a person can restore them. The rounding is that of
     /// <see cref="Nocturne.Core.Models.V4.BolusCalculation.WholeRecommendation"/>: <c>round</c> of a double takes a tie
     /// to the even neighbor. <c>sys_updated_at</c> is the paging key (<see cref="PagedTenantSql"/>), so it is left as it is.
     /// </remarks>
@@ -23,6 +24,9 @@ namespace Nocturne.Infrastructure.Data.Migrations
     public partial class StoreTheWholeRecommendation : Migration
     {
         internal const int PageSize = 20_000;
+
+        /// <summary><see cref="Nocturne.Core.Models.MongoObjectId.IsStoredRowPrefix"/>.</summary>
+        private const string RowIdPrefix = "^01[0-9a-f]{10}7[0-9a-f]{3}[89ab][0-9a-f]{7}$";
 
         internal static string UpSql(int pageSize = PageSize) => PagedTenantSql.ForTable("bolus_calculations", $$"""
             UPDATE bolus_calculations c
@@ -44,7 +48,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     FROM bolus_calculations
                     WHERE tenant_id = t.id
                       AND (sys_updated_at, id) > (after_at, after_id) AND (sys_updated_at, id) <= (last_at, last_id)
-                      AND legacy_id IS NOT NULL) parts) settled
+                      AND legacy_id !~ '{{RowIdPrefix}}') parts) settled
             WHERE c.tenant_id = t.id AND c.id = settled.id
               AND (c.sys_updated_at, c.id) > (after_at, after_id) AND (c.sys_updated_at, c.id) <= (last_at, last_id)
               AND (c.insulin_recommendation, c.insulin_recommendation_for_carbs, c.insulin_recommendation_for_correction)

@@ -83,11 +83,12 @@ public class ImportHelperTests
     }
 
     [Theory]
-    [InlineData(5.0, null, null)]
-    [InlineData(5.0, 4.0, 2.0)]
-    public void ARecommendationAClientGaveTheRemoteIsKeptAsItWasGiven(double whole, double? forCarbs, double? forCorrection)
+    [InlineData(null, 5.0, null, null)]
+    [InlineData(null, 5.0, 4.0, 2.0)]
+    [InlineData("01a2a9d3801f7adc8c3ebd37", 5.0, null, null)]
+    public void ARecommendationAClientGaveTheRemoteIsKeptAsItWasGiven(string? legacyId, double whole, double? forCarbs, double? forCorrection)
     {
-        var prepared = Import(legacyId: null, source: null, whole, forCarbs, forCorrection);
+        var prepared = Import(legacyId, source: null, whole, forCarbs, forCorrection);
 
         prepared.LegacyId.Should().Be(RemoteId.ToString());
         (prepared.InsulinRecommendation, prepared.InsulinRecommendationForCarbs, prepared.InsulinRecommendationForCorrection)

@@ -141,6 +141,14 @@ public static class MongoObjectId
            && objectId[16] is '8' or '9' or 'a' or 'b';
 
     /// <summary>
+    /// Whether an ObjectId is what <see cref="FromGuid"/> gives the version 7 uuid of a stored row. Such an id begins with
+    /// a time in milliseconds, <c>01</c> until the year 2039, where one a MongoDB driver made since 2009 begins with its
+    /// seconds, so no upload of such a driver has this shape.
+    /// </summary>
+    public static bool IsStoredRowPrefix(string? objectId) =>
+        IsGuidPrefixShaped(objectId) && objectId![12] == '7' && objectId.StartsWith("01", StringComparison.Ordinal);
+
+    /// <summary>
     /// Turns a 24-hex ObjectId derived from a UUID back into the uuid range that contains the
     /// source record: <c>[objectId + "00000000", objectId + "ffffffff"]</c>. Postgres orders
     /// <c>uuid</c> byte-wise (= hex-prefix order), so a range query selects the source UUID.

@@ -256,9 +256,9 @@ public class LegacyTreatmentRoundTripTests : IDisposable
 
         await _service.PatchTreatmentAsync(served.Id!, JsonDocument.Parse("""{"notes":"x"}""").RootElement);
 
-        _context.BolusCalculations.AsNoTracking().Where(c => c.DeletedAt == null).ToList()
-            .Should().ContainSingle().Which.Should().Match<Nocturne.Infrastructure.Data.Entities.V4.BolusCalculationEntity>(c =>
-                c.InsulinRecommendation == 5 && c.InsulinRecommendationForCorrection == null && c.LegacyId == null);
+        var stored = _context.BolusCalculations.AsNoTracking().Where(c => c.DeletedAt == null).ToList().Should().ContainSingle().Subject;
+        (stored.InsulinRecommendation, stored.InsulinRecommendationForCorrection).Should().Be((5, null));
+        MongoObjectId.IsStoredRowPrefix(stored.LegacyId).Should().BeTrue("the migration knows an edited record of a client by it");
     }
 
     /// <summary>A bolus and its calculation are one treatment in v1.</summary>
