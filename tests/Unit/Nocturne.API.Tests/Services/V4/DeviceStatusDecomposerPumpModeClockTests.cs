@@ -1806,7 +1806,7 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
             Suspension("suspend", T.AddMinutes(41), suspended: true, clock: T.AddMinutes(40)),
             Suspension("suspend-before", T.AddMinutes(31), suspended: true, clock: T.AddMinutes(30)),
             Suspension("resume", T.AddMinutes(100), suspended: false));
-        await FoldAsync(T.AddMinutes(121), Suspension("resume-ahead", T.AddMinutes(80), suspended: false, clock: T.AddMinutes(110)));
+        await FoldAsync(T.AddMinutes(121), Suspension("resume-ahead", T.AddMinutes(70), suspended: false, clock: T.AddMinutes(110)));
         await FoldAsync(T.AddMinutes(122), Suspension("covered", T.AddMinutes(60), suspended: true));
         (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
             [(T.AddMinutes(30), (DateTime?)T.AddMinutes(100)), (T.AddMinutes(100), (DateTime?)T.AddMinutes(110))]);

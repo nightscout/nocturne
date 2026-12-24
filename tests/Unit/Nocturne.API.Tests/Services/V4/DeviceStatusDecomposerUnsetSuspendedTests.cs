@@ -285,9 +285,9 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
     [InlineData("0 S0 | 72 D72", "0-24")]
     [InlineData("72 S0 D72", "0-24")]
     [InlineData("0 S0 | 5 U5 | 30 D30", "0-5")]
-    [InlineData("0 S0 | 15 S15 | 30 S30 | 31 D31", "0-31")]
+    [InlineData("0 S0 | 15 S15 | 30 S30 | 31 D31", "0-30")]
     [InlineData("0 S0 | 15 S15 | 30 S30 | 60 D60", "0-30")]
-    [InlineData("0 S0 | 20 S20 | 40 S40 | 41 D41", "0-41")]
+    [InlineData("0 S0 | 20 S20 | 40 S40 | 41 D41", "0-40")]
     [InlineData("0 S0 | 40 S40", "0-24 40-open")]
     [InlineData("0 S0 | 40 S40 | 41 D41", "0-24 40-41")]
     [InlineData("41 S0 S40 D41", "0-24 40-41")]
@@ -302,7 +302,7 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
     [InlineData("0 S0 | 72 D72 | 73 D10", "0-10")]
     [InlineData("0 S0 | 72 D72 | 73 U10", "0-10")]
     [InlineData("0 S0 | 72 D72 | 73 D1 | 74 S5", "0-1 5-29")]
-    [InlineData("0 S0 | 3 S3 | 5 U5 | 28 U28 | 29 D10", "0-5 5-10")]
+    [InlineData("0 S0 | 3 S3 | 5 U5 | 28 U28 | 29 D10", "0-5")]
     public async Task AStatusDatedInTheSilence_ArrivingAfterTheSuspensionExpired_MovesItsEnd(string uploads, string expected) =>
         await LeavesAsync(uploads, expected);
 
@@ -342,7 +342,7 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
 
     public static TheoryData<string, string> DeliveringStatusesAfterLateSuspendedOnes() => new()
     {
-        { $"{ExpiredAtTen} | 26:30 S5 D26", "0-10 10-26" },
+        { $"{ExpiredAtTen} | 26:30 S5 D26", "0-10" },
         { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 26)} | 27 D27", "0-10 11-27" },
         { $"{ExpiredAtTen} | {Each(Said('S', 1, 26))} | 27 D27", "0-10 11-27" },
         { $"{ExpiredAtTen} | {Each(Said('S', 1, 26))} | 27 D7:30", "0-7.5 8-10 11-open" },
@@ -584,13 +584,40 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
         await SendAgainAsync(uploads);
     }
 
+    /// <summary>
+    /// A delivering status within half an hour of the last suspended one says when the pump resumed. After a longer gap it
+    /// ends the suspension no later than an expiry would, and the end is marked as one.
+    /// </summary>
+    [Theory]
+    [InlineData("0 S0 | 0:30 D0:30", "0-0.5", false)]
+    [InlineData("0 S0 | 0:31 D0:31", "0-0.52", true)]
+    [InlineData("0 S0 | 6 D6", "0-6", true)]
+    [InlineData("0 S0 | 5:55 S5:55 | 6 D6", "0-6", false)]
+    [InlineData("0 S0 | 20 S20 | 44 D44", "0-24", true)]
+    [InlineData("0 S0 | 20 S20 | 30 S30 | 44 D44", "0-30", true)]
+    [InlineData("0 S0 | 20 S20 | 40 S40 | 40:10 D40:10", "0-40.17", false)]
+    // The suspended status that shows when the pump was still suspended arrives after the delivering one.
+    [InlineData("0 S0 | 6 D6 | 6:05 S5:55", "0-6", false)]
+    [InlineData("0 S0 | 6 D6 | 6:05 S3", "0-6", true)]
+    // Neither opens a second suspension past the end of the expired one.
+    [InlineData("0 S0 | 1 U1 | 24:05 U24:05 | 24:10 D23:30", "0-1", true)]
+    [InlineData("0 S0 | 10 U10 | 25 U25 | 25:10 S5 | 26 D26", "0-10", true)]
+    [InlineData("0 S0 | 10 U10 | 25 U25 | 25:10 S5 D26", "0-10", true)]
+    public async Task ADeliveringStatusAfterAGap_MovesNoEndPastTheOneReadersUsed(string uploads, string expected, bool marked)
+    {
+        await LeavesAsync(uploads, expected);
+
+        (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode, descending: false))
+            .First(s => s.EndTimestamp != s.StartTimestamp).EndedByExpiry().Should().Be(marked);
+    }
+
     /// <summary>Only an end that no status gave is marked: readers of insulin delivery treat it as an open one.</summary>
     [Theory]
     [InlineData("0 S0 | 72 D72", true)]
     [InlineData("0 S0 | 72 U72", true)]
     [InlineData("0 S0 | 40 S40", true)]
-    [InlineData("0 S0 | 23 D23", false)]
-    [InlineData("0 S0 | 72 D72 | 73 D10", false)]
+    [InlineData("0 S0 | 23 D23", true)]
+    [InlineData("0 S0 | 72 D72 | 73 D10", true)]
     [InlineData("0 S0 | 72 D72 | 73 U10", true)]
     public async Task TheEndOfAnExpiredSuspension_IsMarked(string uploads, bool marked)
     {
@@ -603,7 +630,7 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
     [Fact]
     public async Task WhatALateDeliveringStatusLeavesOfAnExpiredSuspension_IsMarkedWhereItKeepsTheEnd()
     {
-        await FoldAsync("0 S0 | 5 S5 | 10 S10 | 15 S15 | 20 S20 | 44:05 U44:05 | 45 D1");
+        await FoldAsync("0 S0 | 5 S5 | 10 S10 | 15 S15 | 20 S20 | 44:05 U44:05 | 45 D0:20");
 
         (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode, descending: false))
             .Select(s => (s.StartTimestamp, s.EndedByExpiry())).Should().Equal((At(0), false), (At(5 * Hour), true));

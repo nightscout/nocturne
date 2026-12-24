@@ -963,6 +963,37 @@ public class IobCobReaderTests
         late.After.Should().Be(late.Before);
     }
 
+    /// <summary>
+    /// A delivering status after a gap says nothing of the time in it, so the basal that counted before it arrived still
+    /// counts. The delivery is at hour 2, or half an hour after the suspension starts.
+    /// </summary>
+    [Theory]
+    [InlineData("0 S0 | 20 S20 | 44 D44", null)]
+    [InlineData("0 S0 | 6 D6", 120)]
+    [InlineData("0 S0 | 6 D6", null)]
+    [InlineData("0 S0 | 1 U1 | 24:05 U24:05 | 24:10 D23:30", 30)]
+    [InlineData("0 S0 | 10 U10 | 25 U25 | 25:10 S5 | 26 D26", null)]
+    public async Task ADeliveringStatusAfterAGap_DoesNotLowerInsulinOnBoard(string uploads, int? bolusAtMinute)
+    {
+        if (bolusAtMinute is { } minute)
+            _storedBoluses.Add(new Bolus { Timestamp = FirstStatus.AddMinutes(minute), Insulin = 2 });
+
+        var last = (await ArriveAsync(uploads))[^1];
+
+        last.After.Should().BeGreaterThanOrEqualTo(last.Before);
+    }
+
+    /// <summary>A suspended status five minutes before it proves that the pump was still suspended, so the end is its own.</summary>
+    [Fact]
+    public async Task ADeliveringStatusJustAfterASuspendedOne_EndsTheSuspensionAtItsOwnTime_WhateverWasDelivered()
+    {
+        _storedBoluses.Add(new Bolus { Timestamp = FirstStatus.AddHours(2), Insulin = 2 });
+
+        var last = (await ArriveAsync("0 S0 | 5:55 S5:55 | 6 D6"))[^1];
+
+        last.After.Should().BeLessThan(last.Before);
+    }
+
     /// <summary>The last upload of each history is a status that is sent again, and says nothing new.</summary>
     [Theory]
     [InlineData("0 S0 | 10 U10 | 26 D26 | 26:30 S5 | 26:40 D26", false)]
@@ -1007,6 +1038,23 @@ public class IobCobReaderTests
         arrivals.AddRange(await ArriveAsync(uploads));
 
         arrivals.Where(a => a.InsideAnExpired && a.Status[0] == 'S' && a.After < a.Before).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A delivering status lowers insulin on board only when one that said suspended was sent shortly before it, with or
+    /// without a delivery recorded in the suspension.
+    /// </summary>
+    [Theory]
+    [MemberData(
+        nameof(DeviceStatusDecomposerUnsetSuspendedTests.OrdersAroundAnExpiry),
+        MemberType = typeof(DeviceStatusDecomposerUnsetSuspendedTests))]
+    public async Task ADeliveringStatus_NeverLowersInsulinOnBoardAfterAGap_InAnyOrderOfArrival(string uploads)
+    {
+        var arrivals = await ArriveAsync(uploads);
+        _storedBoluses.Add(new Bolus { Timestamp = FirstStatus.AddHours(2), Insulin = 2 });
+        arrivals.AddRange(await ArriveAsync(uploads));
+
+        arrivals.Where(a => a.Status[0] == 'D' && a.After < a.Before).Should().BeEmpty();
     }
 
     [Fact]

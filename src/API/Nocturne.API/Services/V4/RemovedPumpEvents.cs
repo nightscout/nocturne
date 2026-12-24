@@ -272,7 +272,8 @@ internal sealed class RemovedPumpEvents(
     /// The end the first status after <paramref name="open"/> started that resumes gives it: one that says the pump
     /// delivers after one that says suspended. One that repeats that it delivers is no resume. When a suspended one
     /// expired before it, or with none after it (<see cref="ReportedSuspensions"/>), it is the end that gives, and the span
-    /// expired there.
+    /// expired there. So did one that the status ends without saying when the pump resumed
+    /// (<see cref="PumpSuspensionFold.Confirmed"/>).
     /// </summary>
     private async Task<(DateTime End, bool Expired)?> EndOfNextStatusAsync(StateSpan open, CancellationToken ct)
     {
@@ -292,7 +293,13 @@ internal sealed class RemovedPumpEvents(
                 return (expired, true);
         }
 
-        return next is not null && PumpModeSpanClock.EndAt(open, PumpModeFolder.TransitionOf(next), opener) is { } end ? (end, false) : null;
+        if (next is null)
+            return null;
+
+        var last = (await snapshots.GetNearestReportingAsync(next.Timestamp, after: null, storedBy: null, ct))
+            .Where(p => p.Suspended == true && p.Timestamp < next.Timestamp).MaxBy(p => p.Timestamp);
+        var resume = PumpModeFolder.ResumeOf(next, last);
+        return PumpModeSpanClock.EndAt(open, resume, opener) is { } end ? (end, resume.SuspendedAt is not null) : null;
     }
 
     /// <summary>

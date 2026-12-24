@@ -160,7 +160,7 @@ public class RefoldOverlappingPumpSuspensionsJobIntegrationTests : PumpModeRefol
 
     /// <summary>
     /// A suspension that nothing confirmed for more than a day, ended by a status that says delivering or suspended, and
-    /// one with a suspended status that came after it expired, and a delivering one after that. The rebuild gives the same
+    /// one with a suspended status that came after it expired, and a delivering one hours after that. The rebuild gives the same
     /// spans, each with the mark of its expired end.
     /// </summary>
     [Theory]
@@ -175,15 +175,16 @@ public class RefoldOverlappingPumpSuspensionsJobIntegrationTests : PumpModeRefol
         var dayLater = Status("d", At(start + 1500), suspended: null);
         DeviceStatus[] uploads = lateSuspended
             ? [suspend, silent, dayLater, Status("e", At(start + 300), suspended: true), Status("f", At(start + 1600), suspended: false)]
-            : [suspend, Status("e", At(start + 2400), suspended: true), Status("f", At(start + 2460), suspended: false)];
+            : [suspend, Status("e", At(start + 2400), suspended: true), Status("f", At(start + 2420), suspended: false)];
         (DateTime Start, DateTime? End)[] expected = lateSuspended
-            ? [(At(start), At(start + 600)), (At(start + 600), At(start + 1600))]
-            : [(At(start), At(start + 1440)), (At(start + 2400), At(start + 2460))];
+            ? [(At(start), At(start + 600))]
+            : [(At(start), At(start + 1440)), (At(start + 2400), At(start + 2420))];
+        bool[] marked = lateSuspended ? [true] : [true, false];
         foreach (var status in uploads)
             await StoreStatusesAsync(tenant, status);
         var folded = await SuspensionsAsync(tenant);
         folded.Select(s => (s.Start, s.End)).Should().Equal(expected);
-        (await ExpiredEndsAsync(tenant)).Should().Equal(true, false);
+        (await ExpiredEndsAsync(tenant)).Should().Equal(marked);
 
         await RunToDoneAsync(
             new RefoldOverlappingPumpSuspensionsJob(NullLogger<RefoldOverlappingPumpSuspensionsJob>.Instance), tenant,
@@ -192,7 +193,7 @@ public class RefoldOverlappingPumpSuspensionsJobIntegrationTests : PumpModeRefol
         var rebuilt = await SuspensionsAsync(tenant);
         rebuilt.Select(Content).Should().Equal(folded.Select(Content));
         rebuilt.Select(s => s.Id).Should().NotIntersectWith(folded.Select(s => s.Id));
-        (await ExpiredEndsAsync(tenant)).Should().Equal(true, false);
+        (await ExpiredEndsAsync(tenant)).Should().Equal(marked);
     }
 
     /// <summary>

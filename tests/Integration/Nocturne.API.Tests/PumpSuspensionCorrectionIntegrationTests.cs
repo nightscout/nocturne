@@ -339,6 +339,25 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
             .Which.Should().Contain(StateSpanMetadataExtensions.ExpiredEndKey);
     }
 
+    /// <summary>The delivering status is hours after the last suspended one, so it does not say when the pump resumed.</summary>
+    [Theory]
+    [InlineData(10, 10, false)]
+    [InlineData(300, 300, true)]
+    public async Task Deleting_a_resume_marks_the_end_a_status_gives_after_a_gap(int delivering, int end, bool marked)
+    {
+        await SendAsync(Status(At(-5), suspended: false));
+        await SendAsync(Status(At(0), suspended: true));
+        var resume = PumpEvent("Pump Resume", At(7));
+        await SendAsync(resume);
+        await SendAsync(Status(At(delivering), suspended: false));
+
+        await DeleteAsync(resume, Delete.V1);
+
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(end))]);
+        var metadata = (await SpansAsync("coalesce(metadata::text, '')", read => read.GetString(0))).Should().ContainSingle().Subject;
+        metadata.Contains(StateSpanMetadataExtensions.ExpiredEndKey, StringComparison.Ordinal).Should().Be(marked);
+    }
+
     /// <summary>No status says that the pump delivers after the silence: the next opens a suspension, or does not say.</summary>
     [Theory]
     [InlineData(true)]
