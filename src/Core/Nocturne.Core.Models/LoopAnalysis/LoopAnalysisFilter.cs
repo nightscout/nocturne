@@ -21,7 +21,7 @@ public class LoopAnalysisMasks
 
     public bool ExcludeIllness { get; set; } = true;
 
-    /// <summary>Masks time the pump was in manual mode or had no AID algorithm.</summary>
+    /// <summary>Masks time the pump was in manual mode or had no AID algorithm, or the loop app had its loop suspended.</summary>
     public bool ExcludeOpenLoop { get; set; } = true;
 
     /// <summary>Limits the analysis to time this profile was active.</summary>
@@ -56,6 +56,12 @@ public class LoopAnalysisFilter
     /// them for <see cref="LoopAnalysisResponse.ProfileNames"/>.
     /// </summary>
     public bool ReadProfileNames { get; set; }
+
+    /// <summary>
+    /// The caller may see when a loop app suspended its loop, so <see cref="LoopAnalysisMasks.ExcludeOpenLoop"/> takes
+    /// that time out too.
+    /// </summary>
+    public bool ReadLoopSuspensions { get; set; }
 
     /// <summary>
     /// The earliest instant the caller may read, for a history-clamped caller: rows before it are

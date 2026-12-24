@@ -72,6 +72,7 @@ public sealed class InsulinDeliveryReader(
     ITempBasalRepository tempBasalRepository,
     IBasalInjectionRepository basalInjectionRepository,
     IStateSpanRepository stateSpanRepository,
+    IPumpSnapshotRepository pumpSnapshotRepository,
     IBasalSegmentService basalSegments,
     IStatisticsService statisticsService,
     ICategoryReadContext categoryReadContext,
@@ -122,6 +123,16 @@ public sealed class InsulinDeliveryReader(
     public Task<DeliveredBasal> DeliverAsync(
         BasalRecords records, DateTime startUtc, DateTime endUtc, BasalScheduleAccess schedule, CancellationToken ct) =>
         records.Within(startUtc, endUtc).DeliverAsync(schedule, UntilMills(endUtc), ct);
+
+    /// <summary>
+    /// Whether the person was on a pump in the window or shortly before it (<see cref="BasalRecords.ReadStart"/>): a
+    /// record of what one delivered, a suspension, or a status it sent. A status is device data, which the basal
+    /// figures do not ask for, so <see cref="DeliveredBasal.ScheduleMissingHours"/> goes by the records alone.
+    /// </summary>
+    public async Task<bool> ShowsAPumpAsync(DateTime from, DateTime to, CancellationToken ct) =>
+        (await pumpSnapshotRepository.GetLatestFromPumpAsync(to, ct) is { } status
+            && ChartDataService.PumpContactMills(status) >= BasalRecords.ReadStart(from).ToMills())
+        || (await ReadBasalAsync(from, to, ct)).HoldsAPumpRecord;
 
     /// <summary>
     /// The basal that left the pump between two instants, for the insulin its reservoir still holds. An injection does

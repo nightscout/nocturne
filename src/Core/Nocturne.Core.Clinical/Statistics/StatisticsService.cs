@@ -2,6 +2,7 @@ using System.Globalization;
 using Nocturne.Core.Clinical.Devices;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Schedules;
+using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Repositories;
@@ -174,7 +175,6 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     {
         var percentages = timeInRange.Percentages;
 
-        // Consensus component definitions and their GRI weights
         const double lowWeight = 0.8;
         const double highWeight = 0.5;
         const double hypoWeight = 3.0;
@@ -881,7 +881,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var mean = valuesList.Average();
 
         var mage = CalculateMAGE(valuesList);
-        var conga = CalculateCONGA(valuesList, 2);
+        var conga = CalculateCONGA(entriesList, hours: 2);
         var adrr = CalculateADRR(entriesList, timeZone);
         var labilityIndex = CalculateLabilityIndex(entriesList);
         var jIndex = CalculateJIndex(valuesList, mean);
@@ -1038,31 +1038,33 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     }
 
     /// <summary>
-    /// Calculate CONGA (Continuous Overlapping Net Glycemic Action)
-    /// Standard deviation of summated difference between current observation and previous observation
+    /// Continuous overlapping net glycemic action (McDonnell et al., Diabetes Technol Ther 2005;7:253): the standard
+    /// deviation of the differences between readings <paramref name="hours"/> apart, zero for fewer than two such pairs.
+    /// The partner of a reading is the one nearest to that lag, within half of
+    /// <see cref="GlucoseCadence.DefaultCadenceMinutes"/>, so a reading whose partner is lost in a gap is left out.
     /// </summary>
-    /// <param name="values">Collection of glucose values</param>
-    /// <param name="hours">Number of hours for the window</param>
-    /// <returns>CONGA value, or 0 if insufficient data</returns>
-    private double CalculateCONGA(IEnumerable<double> values, int hours = 2)
+    private static double CalculateCONGA(IEnumerable<SensorGlucose> entries, int hours)
     {
-        var valuesList = values.ToList();
-        const int interval = 5; // 5-minute intervals
-        var pointsPerHour = 60 / interval;
-        var windowSize = hours * pointsPerHour;
-
-        if (valuesList.Count < windowSize)
-            return 0;
+        const double toleranceMs = GlucoseCadence.DefaultCadenceMinutes / 2 * 60_000;
+        var lagMs = hours * 3_600_000L;
+        var readings = GlucoseCadence.Instants(InTimeOrder(entries), Consensus);
 
         var differences = new List<double>();
-        for (int i = 0; i <= valuesList.Count - windowSize; i++)
+        var partner = 0;
+        foreach (var reading in readings)
         {
-            var diff = valuesList[i + windowSize - 1] - valuesList[i];
-            differences.Add(Math.Pow(diff, 2));
+            var target = reading.Mills + lagMs;
+            while (partner + 1 < readings.Count
+                && Math.Abs(readings[partner + 1].Mills - target) < Math.Abs(readings[partner].Mills - target))
+            {
+                partner++;
+            }
+
+            if (Math.Abs(readings[partner].Mills - target) <= toleranceMs)
+                differences.Add(readings[partner].Mgdl - reading.Mgdl);
         }
 
-        var meanSquaredDiff = differences.Average();
-        return Math.Sqrt(meanSquaredDiff);
+        return GlucoseStatistics.StandardDeviation(differences);
     }
 
     /// <summary>
@@ -3226,7 +3228,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         foreach (var b in boluses.Where(b => b.Insulin > 0))
         {
             var hour = LocalHourOfDay(b.Mills, tz);
-            manualBolus[hour] += b.Insulin;
+            AddBolusAcrossHourOfDay(b, tz, manualBolus);
             manualBolusCounts[hour]++;
             counts[hour]++;
             bolusDays.Add(LocalSlotBinning.LocalDay(b.Mills, tz));
@@ -3235,7 +3237,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         foreach (var ab in algorithmBoluses.Where(ab => ab.Insulin > 0))
         {
             var hour = LocalHourOfDay(ab.Mills, tz);
-            automaticBolus[hour] += ab.Insulin;
+            AddBolusAcrossHourOfDay(ab, tz, automaticBolus);
             counts[hour]++;
             bolusDays.Add(LocalSlotBinning.LocalDay(ab.Mills, tz));
         }
@@ -3344,6 +3346,18 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             insulinBuckets[localStart.Hour] += rate * sliceMs / LocalSlotBinning.HourMs;
             localDays.Add(DateOnly.FromDateTime(localStart));
         });
+    }
+
+    /// <summary>
+    /// Adds a bolus's insulin to the local hours of day it was given in (<see cref="BolusDelivery"/>). All of it is
+    /// added, also what is given after the window or not yet, since every total counts a bolus whole where it starts.
+    /// </summary>
+    private static void AddBolusAcrossHourOfDay(Bolus bolus, TimeZoneInfo tz, double[] insulinBuckets)
+    {
+        var delivery = BolusDelivery.Of(bolus);
+        insulinBuckets[LocalHourOfDay(delivery.StartMills, tz)] += delivery.AtStart;
+        LocalSlotBinning.Distribute(delivery.StartMills, delivery.EndMills, tz, 60, (localStart, sliceMs) =>
+            insulinBuckets[localStart.Hour] += delivery.Extended * sliceMs / delivery.ExtendedMs);
     }
 
     private static int LocalHourOfDay(long mills, TimeZoneInfo tz) => LocalSlotBinning.LocalTime(mills, tz).Hour;

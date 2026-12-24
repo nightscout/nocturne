@@ -1,8 +1,14 @@
-/** Figures quoted here come from src/fixtures/site-change-impact.json; re-capturing means re-reading them. */
+/**
+ * Figures quoted here come from src/fixtures/site-change-impact.json; re-capturing means re-reading
+ * them.
+ */
 const HEADER = "[data-report-root] > div.sticky";
 
 export default {
-  intro: { title: "Site Change Impact", line: "How your glucose moves in the hours around a pump site change." },
+  intro: {
+    title: "Site Change Impact",
+    line: "How your glucose moves in the hours around a pump site change.",
+  },
   scenes: [
     {
       card: "Glucose pattern around site changes",
@@ -12,14 +18,20 @@ export default {
           at: [0.34, 0.2],
           note: "The vertical line is the site change. The chart lays your 9 site changes on top of each other.",
         },
-        { at: [0.41, 0.3], note: "After the change your glucose falls. Two hours later, the median is 107 mg/dL." },
+        {
+          at: [0.41, 0.3],
+          note: "After the change your glucose falls. Two hours later, the median is 107 mg/dL.",
+        },
       ],
     },
     {
       selector: HEADER,
       heading: "Use more site changes",
       beats: [
-        { do: [{ click: 'button[aria-label="Change date range"]' }], note: "To include more site changes, change the date range." },
+        {
+          do: [{ click: 'button[aria-label="Change date range"]' }],
+          note: "To include more site changes, change the date range.",
+        },
         { do: [{ click: "button", text: "90 Days" }], note: "Select 90 Days." },
         { do: [{ click: "button", text: "Apply filters" }], note: "Then select Apply filters." },
       ],
@@ -40,8 +52,15 @@ export default {
       card: "Glucose pattern around site changes",
       heading: "The pattern over 90 days",
       beats: [
-        { at: [0.41, 0.3], note: "The fall after a change is now slower. Two hours later, the median is 124 mg/dL." },
-        { element: "dl", at: [0.12, 0.85], note: "On average, glucose is 155 mg/dL before a change and 141 after. Time in range rises from 71% to 80%." },
+        {
+          at: [0.41, 0.3],
+          note: "The fall after a change is now slower. Two hours later, the median is 124 mg/dL.",
+        },
+        {
+          element: "dl",
+          at: [0.12, 0.85],
+          note: "On average, glucose is 155 mg/dL before a change and 141 after. Time in range rises from 71% to 80%.",
+        },
       ],
     },
     {

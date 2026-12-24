@@ -66,16 +66,16 @@ internal sealed partial class LoopAnalysisService
         var from = window.From;
         var to = window.To;
         var series = window.Series;
-        var lookbackUtc = series.InsulinReadStart.ToUtcDateTime();
+        var lookbackUtc = series.CarbReadStart.ToUtcDateTime();
 
         // Carbs are read to the window's end, past the series' last tick, because the calculable time
-        // counts them. Snapshots are read from the insulin look-back, before the series' device read
+        // counts them. Snapshots are read from the carb look-back, before the series' device read
         // start, because the open-loop mask reads them too.
         var carbTask = carbIntakeRepository.GetAsync(lookbackUtc, to.ToUtcDateTime(), null, null, int.MaxValue, descending: false, ct: ct);
         var deviceReadUntil = series.DeviceReadEnd.ToUtcDateTime();
         var apsTask = apsSnapshotRepository.GetIobCobPointsAsync(lookbackUtc, deviceReadUntil, ct);
         var pumpTask = pumpSnapshotRepository.GetIobPointsAsync(lookbackUtc, deviceReadUntil, ct);
-        var commonTask = LoadCommonAsync(window, ct);
+        var commonTask = LoadCommonAsync(window, filter, ct);
         await Task.WhenAll(carbTask, apsTask, pumpTask, commonTask);
 
         var carbs = (await carbTask).ToList();

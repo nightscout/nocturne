@@ -1,5 +1,6 @@
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.DeviceStatuses;
 
@@ -13,6 +14,16 @@ internal sealed class DeviceStatusDecomposition : GroupedDecomposition
     internal IReadOnlySet<DeviceStatus> Invalidated => _invalidated;
 
     internal void AddInvalidated(DeviceStatus status) => _invalidated.Add(status);
+
+    /// <summary>
+    /// The id reads serve the status at <paramref name="index"/> under when no snapshot was stored for it: that of its
+    /// extras, which hold no uploaded id.
+    /// </summary>
+    internal string? ExtrasIdOf(int index) =>
+        index < Groups.Count
+            ? CreatedRecords.Concat(UnchangedRecords).OfType<DeviceStatusExtras>()
+                .FirstOrDefault(extras => GroupOf(extras) == Groups[index])?.Id.ToString()
+            : null;
 
     /// <summary>The statuses refused whole, of which nothing was written, each with why.</summary>
     internal IReadOnlyDictionary<DeviceStatus, string> Rejected => _rejected;

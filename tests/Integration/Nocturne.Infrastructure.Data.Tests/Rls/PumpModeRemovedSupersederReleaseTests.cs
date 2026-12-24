@@ -1,6 +1,4 @@
-using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -198,8 +196,8 @@ public class PumpModeRemovedSupersederReleaseTests : IAsyncLifetime
         await using (var ctx = TestContexts.Context(_fx.AppConnectionString, _tenant, [recorder]))
             (await SoftDeleteSourceAsync(ctx, source)).Should().Be(run);
 
-        recorder.Statements.Count(s => s.Contains("WITH RECURSIVE", StringComparison.Ordinal)).Should().Be(1);
-        recorder.Statements.Should().HaveCountLessThan(run, "no read is made once per removed link");
+        recorder.All.Count(s => s.Contains("WITH RECURSIVE", StringComparison.Ordinal)).Should().Be(1);
+        recorder.All.Should().HaveCountLessThan(run, "no read is made once per removed link");
         var released = await ReadAsync(Pump);
         released.EndTimestamp.Should().Be(Noon.AddMinutes(lastEnd));
         released.SupersededById.Should().BeNull();
@@ -207,19 +205,6 @@ public class PumpModeRemovedSupersederReleaseTests : IAsyncLifetime
 
     private static Task<int> SoftDeleteSourceAsync(NocturneDbContext db, string source) =>
         db.AuditedSoftDeleteAsync(db.StateSpans.Where(s => s.Source == source), auditContext: null, $"data_source={source}");
-
-    private sealed class StatementRecorder : DbCommandInterceptor
-    {
-        public List<string> Statements { get; } = [];
-
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
-            CancellationToken cancellationToken = default)
-        {
-            Statements.Add(command.CommandText);
-            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
-        }
-    }
 
     /// <summary>The sample-data re-seed purges its source and writes the same span again, which cuts the suspension as before.</summary>
     [Fact]

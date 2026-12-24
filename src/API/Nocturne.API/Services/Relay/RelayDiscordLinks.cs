@@ -17,8 +17,11 @@ public static class RelayDiscordPurposes
 }
 
 /// <summary>What a relay-signed link claim names, once checked for this instance and this flow.</summary>
+/// <param name="Purpose">The flow the claim is for (<see cref="RelayDiscordPurposes"/>).</param>
 /// <param name="UserId">The Discord user, for <see cref="RelayDiscordPurposes.Link"/>.</param>
+/// <param name="Username">That user's name, for <see cref="RelayDiscordPurposes.Link"/>; null when the claim gives none.</param>
 /// <param name="GuildId">The server the bot joined, for <see cref="RelayDiscordPurposes.Install"/>.</param>
+/// <param name="ExpiresAt">When the claim stops being accepted.</param>
 public sealed record RelayDiscordClaim(string Purpose, string? UserId, string? Username, string? GuildId, DateTimeOffset ExpiresAt);
 
 /// <summary>The relay's Discord authorization address, or why there is none.</summary>

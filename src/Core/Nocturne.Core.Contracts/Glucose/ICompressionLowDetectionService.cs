@@ -7,9 +7,8 @@ namespace Nocturne.Core.Contracts.Glucose;
 public interface ICompressionLowDetectionService
 {
     /// <summary>
-    /// Run detection for a specific night (for manual triggering/testing)
+    /// Run detection for a specific night (the date sleep started; for manual triggering/testing)
     /// </summary>
-    /// <param name="nightOf">The night to analyze (date when sleep started)</param>
     /// <returns>Number of suggestions created</returns>
     Task<int> DetectForNightAsync(
         DateOnly nightOf,

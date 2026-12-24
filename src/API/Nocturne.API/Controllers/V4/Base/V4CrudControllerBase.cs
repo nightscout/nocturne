@@ -213,6 +213,7 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public virtual async Task<ActionResult<TModel>> Update(Guid id, [FromBody] TUpdateRequest request, CancellationToken ct = default)
     {
         var existing = await Repository.GetByIdAsync(id, ct);

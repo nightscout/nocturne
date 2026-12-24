@@ -30,7 +30,7 @@ public enum NotificationActionId
     [EnumMember(Value = "accept"), JsonStringEnumMemberName("accept")]
     Accept,
 
-    /// <summary>Opens what the notification asks the person to review; the web app decides where.</summary>
+    /// <summary>Opens what the notification asks the person to review.</summary>
     [EnumMember(Value = "review"), JsonStringEnumMemberName("review")]
     Review,
 
@@ -51,15 +51,15 @@ public enum NotificationActionId
 
     /// <summary>
     /// The link to the alert rule of an <see cref="InAppNotificationType.AlertChannelNotSending"/>
-    /// notification. The notification does not carry it; the web app adds it from the rule id in
-    /// the metadata.
+    /// notification. It is not stored; the server adds it when it serves the notification, from the
+    /// rule id in the metadata.
     /// </summary>
     [EnumMember(Value = "open_rule"), JsonStringEnumMemberName("open_rule")]
     OpenRule,
 
     /// <summary>
-    /// The link to the team of a team notification. The notification does not carry it; the web
-    /// app adds it from the team id in the metadata.
+    /// The link to the team of a team notification. It is not stored; the server adds it when it
+    /// serves the notification, from the team id in the metadata.
     /// </summary>
     [EnumMember(Value = "open_team"), JsonStringEnumMemberName("open_team")]
     OpenTeam,
@@ -72,20 +72,6 @@ public static class NotificationActionIdExtensions
     /// <summary>The built-in action an incoming id names, or null when it names none.</summary>
     public static NotificationActionId? ParseNotificationActionId(this string? actionId) =>
         EnumWireNames<NotificationActionId>.Parse(actionId, ignoreCase: true);
-
-    /// <summary>
-    /// Whether the action only opens a page or dialog in the client and writes nothing on the server,
-    /// so a client shows it to anyone who can see the notification. The server still answers a run of
-    /// one as it answers any other action.
-    /// </summary>
-    public static bool OnlyOpensPage(this NotificationActionId id) =>
-        id is NotificationActionId.Review
-            or NotificationActionId.ReleaseNotes
-            or NotificationActionId.OpenConnectors
-            or NotificationActionId.OpenAlerts
-            or NotificationActionId.OpenPlatformSettings
-            or NotificationActionId.OpenRule
-            or NotificationActionId.OpenTeam;
 
     /// <summary>
     /// How the server archives a notification for an action when no handler takes it: the archive is

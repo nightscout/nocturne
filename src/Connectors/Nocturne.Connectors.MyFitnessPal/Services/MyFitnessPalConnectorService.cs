@@ -772,21 +772,11 @@ public class MyFitnessPalConnectorService
 
         if (!response.IsSuccessStatusCode)
         {
-            // Drop the cached token so the next sync re-authenticates. Without this a token the
-            // server has already rejected stays cached for its full nominal lifetime. Only on 401:
-            // a 403 here is more likely a WAF block, and re-minting a good token every cycle
-            // risks MyFitnessPal rate-limiting the login itself.
-            if (response.StatusCode == HttpStatusCode.Unauthorized)
-                TokenProvider.InvalidateToken();
-
             _logger.LogError(
                 "MyFitnessPal GraphQL returned HTTP {StatusCode}: {ResponseBody}",
                 (int)response.StatusCode,
                 ColumnText.Fit(body, 500));
-            throw new HttpRequestException(
-                $"MyFitnessPal GraphQL returned HTTP {(int)response.StatusCode}",
-                null,
-                response.StatusCode);
+            throw Refused(response.StatusCode);
         }
 
         var parsed = JsonSerializer.Deserialize<MfpGraphQlResponse<MfpBatchSyncData>>(body);
@@ -796,6 +786,11 @@ public class MyFitnessPalConnectorService
             _logger.LogError(
                 "MyFitnessPal GraphQL returned errors: {Errors}",
                 string.Join("; ", errors.Select(e => e.Message)));
+
+            // GraphQL can carry a refusal in a 200 answer.
+            if (parsed.Data?.BatchSync is null && errors.Exists(e => e.RefusesSession))
+                throw Refused(HttpStatusCode.Unauthorized);
+
             return null;
         }
 
@@ -806,6 +801,18 @@ public class MyFitnessPalConnectorService
         // An entry left out here would read as one the person deleted (WithdrawDeletedEntriesAsync).
         _logger.LogError("MyFitnessPal GraphQL returned a diary page with unreadable entries");
         return null;
+
+        // Drops the cached token on a 401, so the next sync signs in again. Without this a token the
+        // server has already rejected stays cached for its full nominal lifetime. A 403 here is more
+        // likely a WAF block, and re-minting a good token every cycle risks MyFitnessPal
+        // rate-limiting the login itself.
+        HttpRequestException Refused(HttpStatusCode status)
+        {
+            if (status == HttpStatusCode.Unauthorized)
+                TokenProvider.InvalidateToken();
+
+            return new HttpRequestException($"MyFitnessPal GraphQL returned HTTP {(int)status}", null, status);
+        }
     }
 
     /// <summary>

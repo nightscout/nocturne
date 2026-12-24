@@ -5,13 +5,13 @@ directory under `compositions/` is one HyperFrames project. Only `logo` is kept 
 writes every other one from its film (`scripts/composition.js`), so a report is just its film and
 its fixture:
 
-| Composition            | What it is                                                           |
-| ---------------------- | -------------------------------------------------------------------- |
+| Composition            | What it is                                                            |
+| ---------------------- | --------------------------------------------------------------------- |
 | `logo`                 | The animated logomark, 1080×1080 (`src/logo/`).                       |
-| `agp`                  | Explainer: the AGP's median, peaks and bands, then time in range.    |
-| `glucose-distribution` | Explainer: the ranges in the donut, then range by hour of the day.   |
-| `basal-analysis`       | Explainer: basal rate by hour and its spread, then hourly delivery.  |
-| `insulin-delivery`     | Explainer: basal and bolus day by day, then insulin by hour.         |
+| `agp`                  | Explainer: the AGP's median, peaks and bands, then time in range.     |
+| `glucose-distribution` | Explainer: the ranges in the donut, then range by hour of the day.    |
+| `basal-analysis`       | Explainer: basal rate by hour and its spread, then hourly delivery.   |
+| `insulin-delivery`     | Explainer: basal and bolus day by day, then insulin by hour.          |
 | `idp`                  | Explainer: time in range, the Glycemic Risk Index, then the day view. |
 
 The report films run 45 to 65 seconds: a title card, a few scenes in which the cursor stops on
@@ -130,6 +130,7 @@ parallel workers, so every frame must follow from its time alone:
    120 days, because the films compare up to 90 days. With no names it re-captures every report, and each film's notes then need re-reading. The
    capture scrolls the page to the bottom, so cards that load on sight are recorded too. Report
    pages read raw glucose entries only to count them, so each entry keeps just its time and value.
+
 3. Build it (`pnpm run build -- <report>`) and run `node scripts/preview.js <report> <out.png>`: it
    mounts the page with no film, lists each card's title and chart count, names any remote function
    the fixture lacks, and saves a full-page screenshot.

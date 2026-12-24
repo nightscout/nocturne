@@ -1,6 +1,9 @@
 /** Figures quoted here come from src/fixtures/readings.json; re-capturing means re-reading them. */
 export default {
-  intro: { title: "Readings", line: "Every glucose reading, with your insulin and carbs, over the days you choose." },
+  intro: {
+    title: "Readings",
+    line: "Every glucose reading, with your insulin and carbs, over the days you choose.",
+  },
   scenes: [
     {
       card: "Blood glucose",
@@ -8,7 +11,10 @@ export default {
       fill: 0.98,
       heading: "A week of readings",
       beats: [
-        { at: [0.4225, 0.17], note: "Each dot is one reading, colored by range. The highest is 325 mg/dL, on Saturday at 10:05pm." },
+        {
+          at: [0.4225, 0.17],
+          note: "Each dot is one reading, colored by range. The highest is 325 mg/dL, on Saturday at 10:05pm.",
+        },
       ],
     },
     {
@@ -16,10 +22,16 @@ export default {
       heading: "Choose the days",
       beats: [
         {
-          do: [{ click: 'button[aria-label="Change date range"]' }, { click: "button", text: "3 Days" }],
+          do: [
+            { click: 'button[aria-label="Change date range"]' },
+            { click: "button", text: "3 Days" },
+          ],
           note: "To look closer, open the date range and choose 3 days.",
         },
-        { do: [{ click: "button", text: "Apply filters" }], note: "Apply it, and the chart shows only those days." },
+        {
+          do: [{ click: "button", text: "Apply filters" }],
+          note: "Apply it, and the chart shows only those days.",
+        },
       ],
     },
     {

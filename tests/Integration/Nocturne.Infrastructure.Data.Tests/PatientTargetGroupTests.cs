@@ -1,3 +1,4 @@
+using Nocturne.Core.Models;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories.V4;
@@ -73,7 +74,7 @@ public class PatientTargetGroupTests
 
         var act = () => repository.SetTargetGroupAsync(group);
 
-        await act.Should().ThrowAsync<ArgumentException>();
+        await act.Should().ThrowAsync<InputRefusedException>();
         (await repository.GetTargetPopulationAsync()).Should().Be(TargetGroups.Default);
     }
 

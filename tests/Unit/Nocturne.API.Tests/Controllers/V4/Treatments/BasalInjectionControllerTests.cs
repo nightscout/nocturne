@@ -277,6 +277,60 @@ public class BasalInjectionControllerTests
         _repoMock.Verify(r => r.CreateAsync(It.IsAny<BasalInjection>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Theory]
+    [InlineData("2026-03-09", false)]
+    [InlineData("2026-03-10", true)]
+    [InlineData("2026-03-20", true)]
+    [InlineData("2026-03-21", false)]
+    public async Task Create_accepts_a_dose_from_the_insulins_first_day_through_its_last(string day, bool accepted)
+    {
+        var insulin = BasalInsulin(startDate: new DateOnly(2026, 3, 10), endDate: new DateOnly(2026, 3, 20));
+        _insulinRepoMock.Setup(r => r.GetByIdAsync(insulin.Id, It.IsAny<CancellationToken>())).ReturnsAsync(insulin);
+        SetupCreatePassthrough(_ => { });
+
+        var result = await CreateController().Create(new CreateBasalInjectionRequest
+        {
+            Timestamp = DateTimeOffset.Parse($"{day}T12:00:00Z", System.Globalization.CultureInfo.InvariantCulture),
+            PatientInsulinId = insulin.Id,
+            Units = 10,
+        });
+
+        result.Result.Should().BeAssignableTo<ObjectResult>().Which.StatusCode.Should().Be(accepted ? 201 : 400);
+    }
+
+    [Fact]
+    public async Task Create_accepts_an_insulin_used_for_both_basal_and_bolus()
+    {
+        var insulin = BasalInsulin(role: InsulinRole.Both);
+        _insulinRepoMock.Setup(r => r.GetByIdAsync(insulin.Id, It.IsAny<CancellationToken>())).ReturnsAsync(insulin);
+        BasalInjection? captured = null;
+        SetupCreatePassthrough(b => captured = b);
+
+        await CreateController().Create(new CreateBasalInjectionRequest
+        {
+            Timestamp = DateTimeOffset.UtcNow, PatientInsulinId = insulin.Id, Units = 10,
+        });
+
+        captured!.InsulinContext!.PatientInsulinId.Should().Be(insulin.Id);
+    }
+
+    [Theory]
+    [InlineData(20, 21)]
+    [InlineData(21, 20)]
+    public async Task CreateBulk_judges_each_dose_by_its_own_time(int first, int second)
+    {
+        var insulin = BasalInsulin(startDate: new DateOnly(2026, 3, 10), endDate: new DateOnly(2026, 3, 20));
+        _insulinRepoMock.Setup(r => r.GetByIdAsync(insulin.Id, It.IsAny<CancellationToken>())).ReturnsAsync(insulin);
+        CreateBasalInjectionRequest DoseOn(int day) => new()
+        {
+            Timestamp = new DateTimeOffset(2026, 3, day, 12, 0, 0, TimeSpan.Zero), PatientInsulinId = insulin.Id, Units = 10,
+        };
+
+        var result = await CreateController().CreateBulk([DoseOn(first), DoseOn(second)]);
+
+        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
+    }
+
     [Fact]
     public async Task Create_returns_existing_row_when_DataSource_and_SyncIdentifier_match_existing()
     {
@@ -309,6 +363,20 @@ public class BasalInjectionControllerTests
 
         _repoMock.Verify(r => r.CreateAsync(It.IsAny<BasalInjection>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
         _insulinRepoMock.Verify(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Create_WithoutASyncIdentifier_StoresTheInjection_WhateverTheSourceStoredBefore()
+    {
+        _repoMock.Setup(r => r.FindBySyncIdentifierAsync("my-app", It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BasalInjection { Id = Guid.NewGuid(), Timestamp = DateTime.UtcNow.AddDays(-1), Units = 14 });
+        BasalInjection? stored = null;
+        SetupCreatePassthrough(b => stored = b);
+
+        await CreateController().Create(
+            new CreateBasalInjectionRequest { Timestamp = DateTimeOffset.UtcNow, Units = 16, DataSource = "my-app" });
+
+        stored!.Units.Should().Be(16);
     }
 
     [Fact]
@@ -505,6 +573,123 @@ public class BasalInjectionControllerTests
         objectResult.Value.Should().BeOfType<ProblemDetails>()
             .Which.Detail.Should().Be("PatientInsulin not found.");
         VerifyNoUpdate();
+    }
+
+    private BasalInjection SetupStored(Guid insulinId)
+    {
+        var stored = new BasalInjection
+        {
+            Id = Guid.NewGuid(),
+            Timestamp = DateTime.UtcNow.AddHours(-2),
+            Units = 10,
+            PatientDeviceId = Guid.NewGuid(),
+            AdditionalProperties = new Dictionary<string, object?> { ["pen"] = "left" },
+            InsulinContext = new TreatmentInsulinContext
+            {
+                PatientInsulinId = insulinId,
+                InsulinName = "Tresiba",
+                Dia = 42,
+                Peak = 600,
+            },
+        };
+        _repoMock.Setup(r => r.GetByIdAsync(stored.Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        return stored;
+    }
+
+    private static UpdateBasalInjectionRequest NoteEdit(BasalInjection stored, Guid? insulinId) => new()
+    {
+        Timestamp = stored.Timestamp,
+        PatientInsulinId = insulinId,
+        Units = stored.Units,
+        Notes = "Evening",
+    };
+
+    [Theory]
+    [InlineData("changed since")]
+    [InlineData("deleted")]
+    [InlineData("never linked")]
+    [InlineData("ended since")]
+    public async Task Update_naming_the_stored_insulin_keeps_the_stored_snapshot(string insulinIs)
+    {
+        var insulinId = insulinIs == "never linked" ? Guid.Empty : Guid.NewGuid();
+        var stored = SetupStored(insulinId);
+        if (insulinIs == "changed since")
+        {
+            _insulinRepoMock.Setup(r => r.GetByIdAsync(insulinId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(BasalInsulin(insulinId, InsulinRole.Bolus));
+        }
+        if (insulinIs == "ended since")
+        {
+            _insulinRepoMock.Setup(r => r.GetByIdAsync(insulinId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(BasalInsulin(insulinId, endDate: DateOnly.FromDateTime(stored.Timestamp.AddDays(-30))));
+        }
+        BasalInjection? captured = null;
+        SetupUpdatePassthrough(stored.Id, b => captured = b);
+
+        var result = await CreateController().Update(stored.Id, NoteEdit(stored, insulinId));
+
+        result.Result.Should().BeOfType<OkObjectResult>();
+        captured!.Notes.Should().Be("Evening");
+        captured.InsulinContext.Should().Be(stored.InsulinContext);
+    }
+
+    [Fact]
+    public async Task Update_sending_the_empty_insulin_id_keeps_a_snapshot_that_was_linked_since()
+    {
+        var stored = SetupStored(Guid.NewGuid());
+        BasalInjection? captured = null;
+        SetupUpdatePassthrough(stored.Id, b => captured = b);
+        var edit = NoteEdit(stored, Guid.Empty);
+        edit.Timestamp = edit.Timestamp.AddMinutes(-5);
+
+        await CreateController().Update(stored.Id, edit);
+
+        captured!.InsulinContext.Should().Be(stored.InsulinContext);
+    }
+
+    [Fact]
+    public async Task Update_naming_another_insulin_takes_a_new_snapshot()
+    {
+        var stored = SetupStored(Guid.NewGuid());
+        var other = BasalInsulin();
+        _insulinRepoMock.Setup(r => r.GetByIdAsync(other.Id, It.IsAny<CancellationToken>())).ReturnsAsync(other);
+        BasalInjection? captured = null;
+        SetupUpdatePassthrough(stored.Id, b => captured = b);
+
+        await CreateController().Update(stored.Id, NoteEdit(stored, other.Id));
+
+        captured!.InsulinContext.Should().Be(TreatmentInsulinContext.From(other));
+    }
+
+    [Fact]
+    public async Task Update_returns_400_when_the_stored_insulin_was_not_active_at_the_new_time()
+    {
+        var insulinId = Guid.NewGuid();
+        var stored = SetupStored(insulinId);
+        _insulinRepoMock.Setup(r => r.GetByIdAsync(insulinId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BasalInsulin(insulinId, endDate: DateOnly.FromDateTime(stored.Timestamp.AddDays(-30))));
+
+        var edit = NoteEdit(stored, insulinId);
+        edit.Timestamp = edit.Timestamp.AddMinutes(-5);
+        var result = await CreateController().Update(stored.Id, edit);
+
+        result.Result.Should().BeOfType<ObjectResult>()
+            .Which.Value.Should().BeOfType<ProblemDetails>()
+            .Which.Detail.Should().Be("Referenced insulin was not active at injection time.");
+        VerifyNoUpdate();
+    }
+
+    [Fact]
+    public async Task Update_keeps_the_device_link_and_the_uploaded_fields()
+    {
+        var stored = SetupStored(Guid.NewGuid());
+        BasalInjection? captured = null;
+        SetupUpdatePassthrough(stored.Id, b => captured = b);
+
+        await CreateController().Update(stored.Id, NoteEdit(stored, insulinId: null));
+
+        captured!.PatientDeviceId.Should().Be(stored.PatientDeviceId);
+        captured.AdditionalProperties.Should().BeEquivalentTo(stored.AdditionalProperties);
     }
 
     [Fact]

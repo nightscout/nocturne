@@ -13,7 +13,10 @@ namespace Nocturne.Gateway;
 /// Some routes carry a credential as a path segment, so nothing here may log a request path: the
 /// hosting and forwarder categories default to Warning, and the console logger prints no scopes,
 /// which hold the path of the request a record belongs to. This host does not take the shared
-/// service defaults, whose logging exports scopes.
+/// service defaults, whose logging exports scopes. Nor may the gateway export spans without a
+/// redactor, as a server span holds the raw path. This host has no exporter, but the prebuilt image
+/// has one, which it starts when it gets an <c>OTEL_EXPORTER_OTLP_*</c> variable, and that image
+/// cannot load the API's redactor.
 /// </remarks>
 internal static class GatewayHost
 {

@@ -305,6 +305,141 @@ public class V3RequestFormsIntegrationTests(ApiIntegrationTestFixture fixture, I
         created.Headers.Location!.OriginalString.Should().Be(url);
     }
 
+    [Theory]
+    [InlineData("entries")]
+    [InlineData("treatments")]
+    [InlineData("devicestatus")]
+    public async Task A_date_wins_over_a_created_at_that_names_another_time(string collection)
+    {
+        var time = NewTime();
+        var document = Document(collection, time.ToUnixTimeMilliseconds());
+        document["created_at"] = time.AddDays(-3).ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+
+        var stored = await CreateAndReadAsync(collection, document);
+
+        stored.GetProperty("date").GetInt64().Should().Be(time.ToUnixTimeMilliseconds());
+        stored.GetProperty("created_at").GetDateTimeOffset().Should().Be(time);
+    }
+
+    [Theory]
+    [InlineData("POST")]
+    [InlineData("PUT")]
+    public async Task An_entry_of_a_type_that_is_not_stored_is_refused(string method)
+    {
+        var time = NewTime().ToUnixTimeMilliseconds();
+        var url = "/api/v3/entries" + (method == "PUT" ? "/" + await CreateAsync("entries", Document("entries", time)) : "");
+        var document = Document("entries", time);
+        document["type"] = "foo";
+
+        await ExpectRefusalAsync(
+            await SendAsync(new HttpMethod(method), url, document), 400, "Bad or missing type field");
+    }
+
+    [Fact]
+    public async Task A_device_status_with_nothing_Nocturne_reads_is_read_changed_and_deleted_by_its_identifier()
+    {
+        var document = new Dictionary<string, object?>
+        {
+            ["date"] = NewTime().ToUnixTimeMilliseconds(),
+            ["app"] = "it",
+            ["device"] = "bare",
+            ["uploaderBattery"] = "x",
+        };
+        var id = await CreateAsync("devicestatus", document);
+        (await ReadAsync("devicestatus", id)).GetProperty("identifier").GetString().Should().Be(id);
+
+        var repeated = await SendAsync(HttpMethod.Post, "/api/v3/devicestatus", document);
+        repeated.StatusCode.Should().Be(HttpStatusCode.OK, await repeated.Content.ReadAsStringAsync());
+        (await repeated.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("identifier").GetString().Should().Be(id);
+        (await CreateAsync("devicestatus", new Dictionary<string, object?>(document) { ["device"] = "another" })).Should().NotBe(id);
+
+        document["note"] = "changed";
+        var replaced = await SendAsync(HttpMethod.Put, $"/api/v3/devicestatus/{id}", document);
+        replaced.StatusCode.Should().Be(HttpStatusCode.OK, await replaced.Content.ReadAsStringAsync());
+        (await ReadAsync("devicestatus", id)).GetProperty("note").GetString().Should().Be("changed");
+
+        document["pump"] = new { reservoir = 12 };
+        await SendAsync(HttpMethod.Put, $"/api/v3/devicestatus/{id}", document);
+        (await ReadAsync("devicestatus", id)).GetProperty("pump").GetProperty("reservoir").GetDouble().Should().Be(12);
+
+        var deleted = await AuthenticatedClient.DeleteAsync($"/api/v3/devicestatus/{id}");
+        deleted.StatusCode.Should().Be(HttpStatusCode.OK, await deleted.Content.ReadAsStringAsync());
+        (await AuthenticatedClient.GetAsync($"/api/v3/devicestatus/{id}")).StatusCode.Should().Be(HttpStatusCode.Gone);
+    }
+
+    [Fact]
+    public async Task A_device_status_that_loses_its_last_field_keeps_its_device()
+    {
+        var at = NewTime();
+        var stored = await SendAsync(HttpMethod.Post, "/api/v1/devicestatus", new { device = "it-rig", created_at = at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"), mmtune = new { x = 1 } });
+        stored.IsSuccessStatusCode.Should().BeTrue(await stored.Content.ReadAsStringAsync());
+        var found = await AuthenticatedClient.GetFromJsonAsync<JsonElement>($"/api/v3/devicestatus?date$eq={at.ToUnixTimeMilliseconds()}");
+        var id = found.GetProperty("result").EnumerateArray().Should().ContainSingle().Subject.GetProperty("identifier").GetString()!;
+
+        var patched = await SendAsync(HttpMethod.Patch, $"/api/v3/devicestatus/{id}", new { mmtune = (object?)null });
+
+        patched.StatusCode.Should().Be(HttpStatusCode.OK, await patched.Content.ReadAsStringAsync());
+        (await ReadAsync("devicestatus", id)).GetProperty("device").GetString().Should().Be("it-rig");
+    }
+
+    [Fact]
+    public async Task A_settings_create_is_stored_under_its_identifier_and_sent_again_replaces_it()
+    {
+        var id = $"it-{Guid.NewGuid():N}";
+        var time = NewTime().ToUnixTimeMilliseconds();
+
+        var created = await SendAsync(
+            HttpMethod.Post, "/api/v3/settings", new { identifier = id, date = time, utcOffset = 0, app = "it", color = "red" });
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        created.Headers.Location!.OriginalString.Should().Be($"/api/v3/settings/{id}");
+        (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("identifier").GetString().Should().Be(id);
+
+        var again = await SendAsync(
+            HttpMethod.Post, "/api/v3/settings", new { identifier = id, date = time, utcOffset = 0, app = "it", size = 3 });
+        again.StatusCode.Should().Be(HttpStatusCode.OK, await again.Content.ReadAsStringAsync());
+        var answer = await again.Content.ReadFromJsonAsync<JsonElement>();
+        answer.GetProperty("identifier").GetString().Should().Be(id);
+        answer.GetProperty("isDeduplication").GetBoolean().Should().BeTrue();
+
+        var stored = await ReadAsync("settings", id);
+        stored.GetProperty("size").GetInt32().Should().Be(3);
+        stored.TryGetProperty("color", out _).Should().BeFalse();
+        await ExpectRefusalAsync(
+            await SendAsync(HttpMethod.Post, "/api/v3/settings", new { identifier = id, date = time + 1, app = "it" }),
+            400, "Field date cannot be modified by the client");
+    }
+
+    [Fact]
+    public async Task A_settings_create_without_a_date_or_an_app_is_refused()
+    {
+        await ExpectRefusalAsync(
+            await SendAsync(HttpMethod.Post, "/api/v3/settings", new { identifier = "it-x", app = "it" }), 400, "Bad or missing date field");
+        await ExpectRefusalAsync(
+            await SendAsync(HttpMethod.Post, "/api/v3/settings", new { identifier = "it-x", date = NewTime().ToUnixTimeMilliseconds() }),
+            400, "Bad or missing app field");
+    }
+
+    [Fact]
+    public async Task A_food_sent_again_replaces_it_and_another_food_of_that_date_is_its_own()
+    {
+        var time = NewTime().ToUnixTimeMilliseconds();
+        var food = Document("food", time);
+        food["name"] = $"apple {Guid.NewGuid():N}";
+        var id = await CreateAsync("food", food);
+
+        food["carbs"] = 20;
+        var again = await SendAsync(HttpMethod.Post, "/api/v3/food", food);
+
+        again.StatusCode.Should().Be(HttpStatusCode.OK, await again.Content.ReadAsStringAsync());
+        var answer = await again.Content.ReadFromJsonAsync<JsonElement>();
+        answer.GetProperty("identifier").GetString().Should().Be(id);
+        answer.GetProperty("isDeduplication").GetBoolean().Should().BeTrue();
+        (await ReadAsync("food", id)).GetProperty("carbs").GetDouble().Should().Be(20);
+
+        food["name"] = $"pear {Guid.NewGuid():N}";
+        (await CreateAsync("food", food)).Should().NotBe(id);
+    }
+
     private async Task<JsonElement> CreateAndReadAsync(string collection, object document) =>
         await ReadAsync(collection, await CreateAsync(collection, document));
 
