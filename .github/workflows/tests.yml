@@ -339,8 +339,9 @@ jobs:
       # obj of the test projects, plus the static web asset content roots an assembly that hosts the
       # API in Development serves from (its *.staticwebassets.runtime.json), one of them under the
       # API's obj. The outputs repeat the same assemblies many times over, which zstd's long window
-      # collapses. The archive is tested before the upload, so one cut off here fails this job and
-      # not each job that unpacks it.
+      # collapses when the copies are near each other, so the files are packed in the order of their
+      # names. The `runtimes` folders of other platforms than the runner's stay out. The archive is tested
+      # before the upload, so one cut off here fails this job and not each job that unpacks it.
       - name: Package the test assemblies
         if: env.BUILD_TESTS == 'true'
         run: |
@@ -358,7 +359,10 @@ jobs:
           collector="$(dotnet nuget locals global-packages --list | sed 's/^global-packages: //')coverlet.collector"
           mkdir -p .coverlet
           cp -R "$collector"/*/build/netstandard2.0/. .coverlet/
-          tar -cf - tests/*/*/bin/Debug tests/*/*/obj .coverlet "${paths[@]}" \
+          find tests/*/*/bin/Debug tests/*/*/obj .coverlet "${paths[@]}" \
+            -type d -regex '.*/bin/.*/runtimes/[^/]*' ! -name linux-x64 ! -name linux ! -name unix ! -name any -prune \
+            -o '(' ! -type d -o -empty ')' -printf '%f\t%p\n' | LC_ALL=C sort -u | cut -f2- \
+            | tar -cf - --no-recursion --verbatim-files-from -T - \
             | zstd -T0 -3 --long=30 -q -o "$RUNNER_TEMP/dotnet-build.tar.zst"
           zstd -t --long=30 -q "$RUNNER_TEMP/dotnet-build.tar.zst"
       - uses: actions/upload-artifact@v6
