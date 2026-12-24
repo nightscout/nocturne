@@ -50,6 +50,7 @@ public class AlertRulesControllerRelayChannelTests
             new SubjectRepository(new TestNocturneDbContextFactory(ctx), AccountLinkRoutes.Off, TimeProvider.System),
             new AlertRepository(new TestNocturneDbContextFactory(ctx)),
             new AlertRuleRepository(new TestNocturneDbContextFactory(ctx), TimeProvider.System),
+            new DndWindowRepository(new TestNocturneDbContextFactory(ctx), TimeProvider.System),
             SettableTenantAccessor.Resolved(ctx.TenantId),
             Mock.Of<IAlertReferenceService>(),
             Mock.Of<IAlertDeliveryService>(),

@@ -75,6 +75,7 @@ public class AlertRulesControllerRearmTests
             new SubjectRepository(new TestNocturneDbContextFactory(db), AccountLinkRoutes.Off, time: TimeProvider.System),
             new AlertRepository(new TestNocturneDbContextFactory(db)),
             new AlertRuleRepository(new TestNocturneDbContextFactory(db), TimeProvider.System),
+            new DndWindowRepository(new TestNocturneDbContextFactory(db), TimeProvider.System),
             SettableTenantAccessor.Resolved(db.TenantId),
             Mock.Of<IAlertReferenceService>(),
             Mock.Of<IAlertDeliveryService>(),

@@ -131,6 +131,7 @@ public class AlertRulesControllerRearmPostgresTests(AlertRulesControllerRearmPos
             new SubjectRepository(new SuppliedContextFactory(() => Context(tenant, failure)), AccountLinkRoutes.Off, time: TimeProvider.System),
             new AlertRepository(new SuppliedContextFactory(() => Context(tenant, failure))),
             new AlertRuleRepository(new SuppliedContextFactory(() => Context(tenant, failure)), TimeProvider.System),
+            new DndWindowRepository(new SuppliedContextFactory(() => Context(tenant, failure)), TimeProvider.System),
             SettableTenantAccessor.Resolved(tenant),
             Mock.Of<IAlertReferenceService>(),
             Mock.Of<IAlertDeliveryService>(),

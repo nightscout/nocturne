@@ -70,6 +70,7 @@ public class AlertRulesController : ControllerBase
     private readonly ISubjectRepository _subjects;
     private readonly IAlertRepository _alerts;
     private readonly IAlertRuleRepository _rules;
+    private readonly IDndWindowRepository _dndWindows;
     private readonly ITenantAccessor _tenantAccessor;
     private readonly IAlertReferenceService _referenceService;
     private readonly IAlertDeliveryService _deliveryService;
@@ -92,6 +93,7 @@ public class AlertRulesController : ControllerBase
         ISubjectRepository subjects,
         IAlertRepository alerts,
         IAlertRuleRepository rules,
+        IDndWindowRepository dndWindows,
         ITenantAccessor tenantAccessor,
         IAlertReferenceService referenceService,
         IAlertDeliveryService deliveryService,
@@ -110,6 +112,7 @@ public class AlertRulesController : ControllerBase
         _subjects = subjects;
         _alerts = alerts;
         _rules = rules;
+        _dndWindows = dndWindows;
         _tenantAccessor = tenantAccessor;
         _referenceService = referenceService;
         _deliveryService = deliveryService;
@@ -816,7 +819,7 @@ public class AlertRulesController : ControllerBase
         foreach (var (rule, response) in rules.Zip(responses).Where(p => p.Second.IsEnabled))
             response.LeftOnRelay = RelayChannelRequirements.LeftOnRelay(rule.Rule.Severity, _scopeClassifier.AlertsOnLow(rule.Rule), rule.Channels, states);
 
-        var usedMutes = await ScopedMutes.UsedAsync(_contextFactory, ct);
+        var usedMutes = await _dndWindows.GetUsedNarrowScopesAsync(ct);
         foreach (var (rule, response) in rules.Zip(responses))
             response.LeftOnByMutes = [.. _scopeClassifier.MutesThatLeaveOn(rule.Rule, usedMutes)];
 
