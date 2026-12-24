@@ -419,11 +419,20 @@ public class ComboBolusIntegrationTests(ApiIntegrationTestFixture fixture, ITest
 
     /// <summary>The bolus of a sent meal moved to a group of its own in v4, so its carbs and extended part are served apart from it.</summary>
     [Theory]
-    [InlineData("patch")]
-    [InlineData("delete")]
-    public async Task Carbs_served_apart_from_their_bolus_take_their_extended_part_along(string write)
+    [InlineData("patch", false)]
+    [InlineData("delete", false)]
+    [InlineData("patch", true)]
+    [InlineData("delete", true)]
+    public async Task Carbs_served_apart_from_their_bolus_take_their_extended_part_along(string write, bool namedByACopy)
     {
-        await UploadAsync("v1", With(Whole, "_id", Id));
+        const string copy = "6a1f0000000000000000c002";
+        if (namedByACopy)
+        {
+            await UploadAsync("v1", JsonNode.Parse(
+                $$"""{"_id":"{{copy}}","eventType":"Carb Correction","created_at":"{{Iso(At)}}","enteredBy":"relay","data_source":"tidepool-connector","carbs":40}""")!.AsObject());
+        }
+
+        await UploadAsync("v1", With(With(Whole, "_id", Id).ToJsonString(), "data_source", "aaps"));
         var bolus = (await V4Async("insulin/boluses")).Single();
         await SendAsync(HttpMethod.Put, $"/api/v4/insulin/boluses/{bolus["id"]}", new
         {
@@ -431,7 +440,8 @@ public class ComboBolusIntegrationTests(ApiIntegrationTestFixture fixture, ITest
         });
         var apart = (await ReadAsync("/api/v1/treatments")).Single(t => t["carbs"] is not null);
         apart["relative"]!.GetValue<double>().Should().Be(0.5);
-        var id = apart["_id"]!.GetValue<string>();
+        var id = namedByACopy ? copy : apart["_id"]!.GetValue<string>();
+        (await V4Async("nutrition/carbs")).Should().ContainSingle("a copy is hidden");
 
         await (write == "patch"
             ? SendAsync(HttpMethod.Patch, $"/api/v3/treatments/{id}", new { duration = 60 })

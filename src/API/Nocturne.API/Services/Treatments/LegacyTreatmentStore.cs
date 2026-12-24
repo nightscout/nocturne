@@ -529,15 +529,18 @@ internal sealed class LegacyTreatmentStore(
             ? [stored, .. SentWith(stored, together)]
             : together;
 
-    /// <summary>The other records of <paramref name="together"/> under the legacy id of <paramref name="stored"/>.</summary>
+    /// <summary>
+    /// The other records of <paramref name="together"/> under the legacy id of the record <paramref name="stored"/> names.
+    /// That of the copy shown in its place is another source's, whose document can hold a bolus.
+    /// </summary>
     private static IEnumerable<StoredRecord> SentWith(StoredRecord stored, IReadOnlyList<StoredRecord> together) =>
-        stored.Record.LegacyId is { Length: > 0 } key
+        stored.Named.LegacyId is { Length: > 0 } key
             ? together.Where(r => r.Record.Id != stored.Record.Id && r.Record.LegacyId == key)
             : [];
 
-    /// <summary>The extended part among <see cref="SentWith"/>, whose insulin goes where <paramref name="stored"/> goes.</summary>
+    /// <summary>The extended part a write by the id of <paramref name="stored"/> reaches beside it (<see cref="NamedOf"/>).</summary>
     private static IEnumerable<StoredRecord> ExtendedWith(StoredRecord stored, IReadOnlyList<StoredRecord> together) =>
-        SentWith(stored, together).Where(r => r.Record is TempBasal { ExtendedBolusRate: not null });
+        NamedOf(stored, together).Where(r => r.Record is TempBasal { ExtendedBolusRate: not null } && r.Record.Id != stored.Record.Id);
 
     /// <summary>
     /// The carbs the id of <paramref name="stored"/> names by their record while they hold the legacy id of a bolus it
