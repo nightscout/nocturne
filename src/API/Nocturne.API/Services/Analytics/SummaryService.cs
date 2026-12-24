@@ -202,6 +202,7 @@ internal sealed class SummaryService : ISummaryService
         }
 
         result.Treatments = result.Treatments.OrderBy(t => t.Mills).ToList();
+        result.Targets = result.Targets.OrderBy(t => t.Mills).ToList();
 
         result.TempBasals = ProcessTempBasals(profileData, tempBasals, dataCap);
         return result;

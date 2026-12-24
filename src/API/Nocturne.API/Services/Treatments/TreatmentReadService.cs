@@ -61,6 +61,12 @@ internal class TreatmentReadService : ITreatmentStore
         if (ModifiedSearch.CursorFor(find, query.SortField, descending) is { } after)
             return await QueryModifiedAfterAsync(query, after, descending, ct);
 
+        if (FindById.NamedIds(find, FindById.MaxTreatmentLookups) is { } ids)
+            return OrderByTime(await FindById.ResolveAsync(find, ids, GetByIdAsync, t => t.RecordId?.ToString() ?? t.Id, ct), descending)
+                .Skip(query.Skip)
+                .Take(query.Count)
+                .ToList();
+
         return find.HasFieldFilters
             ? await QueryFilteredAsync(find, query.Count, query.Skip, descending, ct)
             : await QueryByTimeRangeAsync(find, query.Count, query.Skip, descending, ct);
@@ -153,6 +159,10 @@ internal class TreatmentReadService : ITreatmentStore
     /// <inheritdoc />
     public async Task<Treatment?> GetByIdAsync(string id, CancellationToken ct = default) =>
         await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.ReadAsync(ct) : null;
+
+    /// <inheritdoc />
+    public async Task<Treatment?> GetToEditAsync(string id, CancellationToken ct = default) =>
+        await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.ReadNamedAsync(ct) : null;
 
     /// <inheritdoc />
     public Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default) =>
@@ -401,6 +411,10 @@ internal class TreatmentReadService : ITreatmentStore
         _store.ReadBackAsync(stored, ct);
 
     /// <inheritdoc />
+    public Task<UpstreamDocument> GetUpstreamDocumentAsync(Treatment written, CancellationToken ct = default) =>
+        _store.GetUpstreamDocumentAsync(written, ct);
+
+    /// <inheritdoc />
     public Task<ServedCopies> ReadServedCopiesAsync(CopyWrite write, CancellationToken ct = default) =>
         _projection.GetServedCopiesAsync(write, ct);
 
@@ -449,6 +463,9 @@ internal class TreatmentReadService : ITreatmentStore
     public async Task<long> CountAsync(string? find = null, CancellationToken ct = default)
     {
         var findQuery = FindQuery.Parse(find, FindQuery.TreatmentBareRegexFields);
+
+        if (FindById.NamedIds(findQuery, FindById.MaxTreatmentLookups) is { } ids)
+            return (await FindById.ResolveAsync(findQuery, ids, GetByIdAsync, t => t.RecordId?.ToString() ?? t.Id, ct)).Count;
 
         if (findQuery.HasFieldFilters)
         {

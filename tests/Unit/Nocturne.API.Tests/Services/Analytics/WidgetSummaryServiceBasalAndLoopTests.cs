@@ -42,6 +42,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
     private static readonly long NowMills = Now.ToUnixTimeMilliseconds();
 
     private readonly List<ApsSnapshot> _cycles = [];
+    private readonly List<Entry> _entries = [];
     private readonly List<TempBasal> _temps = [];
     private readonly List<BasalInjection> _doses = [];
     private readonly Mock<ITempBasalRepository> _tempStore = new();
@@ -146,7 +147,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
     {
         var time = new FakeTimeProvider(Now);
         var entries = new Mock<IEntryService>();
-        entries.Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        entries.Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(_entries);
         _trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         var reader = new Mock<IIobCobReader>();
         reader
@@ -356,16 +357,16 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
     }
 
     /// <summary>
-    /// The source with more records in the 32 hours read ranks first. A shorter or a longer window ranks the mirror first.
+    /// The source with more records in the 48 hours read ranks first. A shorter or a longer window ranks the mirror first.
     /// </summary>
     [Fact]
     public async Task AClock_RanksTwoSources_OverTheWindowTheSummaryReads()
     {
         foreach (var (device, start, end, rate) in new[]
                  {
-                     ("pump", 25, 20, 0.7), ("pump", 30 * 60, -29 * 60, 0.6), ("pump", 31 * 60, -30 * 60, 0.6),
+                     ("pump", 25, 20, 0.7), ("pump", 46 * 60, -45 * 60, 0.6), ("pump", 47 * 60, -46 * 60, 0.6),
                      ("mirror", 30, 20, 2.1), ("mirror", 50, -30, 2.1),
-                     ("mirror", 33 * 60, -32 * 60, 2.1), ("mirror", 34 * 60, -33 * 60, 2.1),
+                     ("mirror", 49 * 60, -48 * 60, 2.1), ("mirror", 50 * 60, -49 * 60, 2.1),
                  })
         {
             var temp = Temp(start, end, rate);
@@ -1036,5 +1037,24 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         summary.Alarm.Should().BeNull();
         summary.AlarmKnown.Should().BeFalse();
         summary.Basal!.Rate.Should().Be(1.4);
+    }
+
+    [Theory]
+    [InlineData("Above", true)]
+    [InlineData(null, false)]
+    public async Task TheForecast_IsMarkedWhenItStartsFromAReadingPastTheSensorsRange(string? side, bool estimate)
+    {
+        var cycle = Cycle(4);
+        cycle.PredictedIobJson = "[401,390]";
+        cycle.EventualBg = 390;
+        _cycles.Add(cycle);
+        _entries.Add(new Entry { Mills = NowMills - 5 * Minute, Mgdl = 401, OutsideSensorRange = side });
+
+        var summary = await SummaryAsync(includePredictions: true);
+
+        summary.Predictions!.Values.Should().Equal(401, 390);
+        summary.Predictions.IsEstimate.Should().Be(estimate);
+        summary.Loop!.EventualBg.Should().Be(390);
+        summary.Loop.EventualBgIsEstimate.Should().Be(estimate);
     }
 }

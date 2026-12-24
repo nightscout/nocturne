@@ -22,7 +22,7 @@ vi.mock("$app/navigation", async (importOriginal) => ({
 // What each form's handler received once its schema accepted the post, keyed by record kind and
 // `create` or `update`.
 const handlers = vi.hoisted(() => {
-  type Saved = { id: string; correlationId?: string; duration?: number };
+  type Saved = { id: string; correlationId?: string; duration?: number; insulin?: number };
   const names = ["bolus", "carbs", "bgCheck", "note", "deviceEvent", "basalInjection"];
   return Object.fromEntries(
     names.flatMap((name) => [
@@ -1078,6 +1078,112 @@ describe("EntryEditDialog saves", () => {
         expect(toastSaid.mock.calls[0][0]).toBe("Deleted 4 U and 45 g");
       });
 
+      it("gives carbs that are added after the ones this dialog created were deleted an id of their own", async () => {
+        handlers["carbs.create"].mockImplementationOnce(async (sent) => ({
+          id: (sent as { recordId: string }).recordId,
+          correlationId: GROUP,
+        }));
+        handlers["bolus.update"].mockRejectedValueOnce({ status: 500 });
+        commands["bolus.remove"].mockRejectedValueOnce({ status: 500 });
+        const onClose = await open([]);
+
+        await addSection("Carbs");
+        await page.getByLabelText("Carbs (g)").fill("20");
+        await save.click();
+        await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+        await deleteButton.click();
+        await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(2));
+        await addSection("Carbs");
+        await page.getByLabelText("Carbs (g)").fill("30");
+        await save.click();
+
+        await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        const [first, second] = [0, 1].map(
+          (call) => received("carbs.create", call) as { recordId: string; isRepeat: boolean }
+        );
+        expect(commands["carbs.remove"].mock.calls).toEqual([[first.recordId]]);
+        expect(second.recordId).not.toBe(first.recordId);
+        expect(second.isRepeat).toBe(false);
+      });
+
+      describe("after the answer to the create of its carbs was lost", () => {
+        async function loseCarbs(reason: unknown = new TypeError("Failed to fetch")) {
+          handlers["carbs.create"].mockRejectedValueOnce(reason);
+          handlers["bolus.update"].mockResolvedValueOnce({
+            id: id(1),
+            correlationId: GROUP,
+            insulin: 4,
+          });
+          const onClose = await open([]);
+          await addSection("Carbs");
+          await page.getByLabelText("Carbs (g)").fill("45");
+          await save.click();
+          await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+          await expect.element(save).toBeEnabled();
+          const { recordId } = received("carbs.create") as { recordId: string };
+          return { onClose, recordId };
+        }
+
+        it("takes them too", async () => {
+          const { onClose, recordId } = await loseCarbs();
+
+          await deleteButton.click();
+
+          await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+          expect(commands["carbs.remove"].mock.calls).toEqual([[recordId]]);
+          expect(toastSaid.mock.calls[0][0]).toBe("Deleted 4 U and 45 g");
+        });
+
+        it("does not name them when they were never stored", async () => {
+          commands["carbs.remove"].mockRejectedValueOnce({ status: 404 });
+          const { onClose } = await loseCarbs();
+
+          await deleteButton.click();
+
+          await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+          expect(toastSaid.mock.calls[0][0]).toBe("Deleted 4 U");
+        });
+
+        it("leaves their removal to the save, and Keep brings them back", async () => {
+          const { onClose, recordId } = await loseCarbs();
+
+          await removeCarbs.click();
+          await expect.element(carbsGo).toBeVisible();
+          await page.getByRole("button", { name: "Keep" }).click();
+          await expect.element(page.getByLabelText("Carbs (g)")).toHaveValue(45);
+          await removeCarbs.click();
+          await save.click();
+
+          await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+          expect(commands["carbs.remove"].mock.calls).toEqual([[recordId]]);
+          expect(handlers["carbs.create"]).toHaveBeenCalledOnce();
+        });
+
+        it("keeps their id for the next save when they were not stored", async () => {
+          commands["carbs.remove"].mockRejectedValueOnce({ status: 404 });
+          commands["bolus.remove"].mockRejectedValueOnce({ status: 500 });
+          const { onClose, recordId } = await loseCarbs();
+
+          await deleteButton.click();
+          await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(2));
+          await save.click();
+
+          await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+          expect(received("carbs.create", 1)).toMatchObject({ recordId, isRepeat: true });
+        });
+
+        it("asks for nothing to be deleted when the server refused them", async () => {
+          const { onClose } = await loseCarbs({ status: 400, body: { message: "Too high" } });
+
+          await removeCarbs.click();
+          await expect.element(carbsGo).not.toBeInTheDocument();
+          await deleteButton.click();
+
+          await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+          expect(commands["carbs.remove"]).not.toHaveBeenCalled();
+        });
+      });
+
       it("offers the Undo of the part that went when the dialog is canceled", async () => {
         commands["carbs.remove"].mockRejectedValueOnce({ status: 500 });
         await open();
@@ -1474,6 +1580,19 @@ describe("EntryEditDialog saves", () => {
       await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
       await expect.element(saveButton()).toBeEnabled();
       expect(refreshAll).not.toHaveBeenCalled();
+    });
+
+    it("runs after a Cancel when the answer to a save was lost", async () => {
+      handlers["bolus.create"].mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
+
+      await page.getByLabelText("Insulin (U)").fill("2");
+      await saveButton().click();
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+      await expect.element(saveButton()).toBeEnabled();
+      await page.getByRole("button", { name: "Cancel" }).click();
+
+      await vi.waitFor(() => expect(refreshAll).toHaveBeenCalledOnce());
     });
 
     it("does not make a save fail when it fails", async () => {

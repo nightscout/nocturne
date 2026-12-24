@@ -7,6 +7,8 @@
     getUnitLabel,
     glucoseTileVariant,
     isReadingStale,
+    pastRangeText,
+    shownDirection,
     type GlucoseUnits,
   } from "@nocturne/ui/glucose";
   import { relativeAge } from "@nocturne/ui/relative-time";
@@ -18,14 +20,15 @@
 
   const reading = $derived(summary.current);
   const isStale = $derived(isReadingStale(reading?.mills, now, summary.staleAfterMills));
-  const direction = $derived(reading?.direction);
+  const word = $derived(pastRangeText(reading?.outsideSensorRange));
+  const direction = $derived(shownDirection(reading?.direction, reading?.outsideSensorRange));
 </script>
 
 {#if reading?.sgv != null && reading.mills != null}
   <div class="flex flex-col items-center gap-2 py-4">
     <div class="flex items-center gap-3">
       <GlucoseValueIndicator
-        displayValue={formatGlucoseValue(reading.sgv, units)}
+        displayValue={word ?? formatGlucoseValue(reading.sgv, units)}
         variant={glucoseTileVariant(reading.status)}
         {isStale}
         size="lg"
@@ -38,7 +41,7 @@
       {/if}
     </div>
     <span class="text-xs text-muted-foreground">
-      {relativeAge(reading.mills, navigator.language, { now })} · {getUnitLabel(units)}
+      {relativeAge(reading.mills, navigator.language, { now })}{word ? "" : ` · ${getUnitLabel(units)}`}
     </span>
     {#if summary.iobKnown || summary.cobKnown}
       <span class="text-xs text-muted-foreground">

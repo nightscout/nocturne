@@ -476,6 +476,75 @@ public class AlertDeliveryServiceRelayFallbackTests
         VerifyOwnerTold(Times.Once());
     }
 
+    [Theory]
+    [InlineData("resolved")]
+    [InlineData("acknowledged")]
+    [InlineData("silenced")]
+    [InlineData("snoozed")]
+    public async Task A_fallback_never_sent_expires_once_its_alert_is_answered(string answer)
+    {
+        var (instance, _) = await SeedAsync();
+        var unsent = await AddUnsentFallbackAsync(instance, Owner);
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            var alert = await db.AlertInstances.Include(i => i.AlertExcursion).SingleAsync();
+            switch (answer)
+            {
+                case "resolved": alert.ResolvedAt = DateTime.UtcNow; break;
+                case "acknowledged": alert.AlertExcursion!.AcknowledgedAt = DateTime.UtcNow; break;
+                case "silenced": alert.AlertExcursion!.SilencedAt = DateTime.UtcNow; break;
+                case "snoozed": alert.SnoozedUntil = DateTime.UtcNow.AddMinutes(30); break;
+            }
+            await db.SaveChangesAsync();
+        }
+
+        await Service().DispatchFallbackAsync(unsent.Id, CancellationToken.None);
+
+        var row = (await DeliveriesAsync()).Single(d => d.Id == unsent.Id);
+        (row.Status, row.DispatchedAt).Should().Be(("expired", null));
+        VerifyOwnerTold(Times.Never());
+    }
+
+    [Theory]
+    [InlineData("delivered", true)]
+    [InlineData("failed", true)]
+    [InlineData("pending", true)]
+    [InlineData("failed", false)]
+    public async Task An_answered_alert_leaves_a_fallback_that_was_sent_or_settled_as_it_is(string status, bool dispatched)
+    {
+        var (instance, _) = await SeedAsync(acknowledged: true);
+        var fallback = await AddUnsentFallbackAsync(instance, Owner);
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            var stored = await db.AlertDeliveries.SingleAsync(d => d.Id == fallback.Id);
+            stored.Status = status;
+            stored.DispatchedAt = dispatched ? DateTime.UtcNow : null;
+            await db.SaveChangesAsync();
+        }
+
+        await Service().DispatchFallbackAsync(fallback.Id, CancellationToken.None);
+
+        (await DeliveriesAsync()).Single(d => d.Id == fallback.Id).Status.Should().Be(status);
+        VerifyOwnerTold(Times.Never());
+    }
+
+    [Fact]
+    public async Task A_fallback_never_sent_goes_out_once_the_snooze_of_its_alert_has_passed()
+    {
+        var (instance, _) = await SeedAsync();
+        var unsent = await AddUnsentFallbackAsync(instance, Owner);
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            (await db.AlertInstances.SingleAsync()).SnoozedUntil = DateTime.UtcNow.AddMinutes(-1);
+            await db.SaveChangesAsync();
+        }
+
+        await Service().DispatchFallbackAsync(unsent.Id, CancellationToken.None);
+
+        (await DeliveriesAsync()).Single(d => d.Id == unsent.Id).Status.Should().Be("delivered");
+        VerifyOwnerTold(Times.Once());
+    }
+
     [Fact]
     public async Task A_chat_fallback_waiting_for_its_bot_report_is_not_sent_again_by_the_sweep()
     {

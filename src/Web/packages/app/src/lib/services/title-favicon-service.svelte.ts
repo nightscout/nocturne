@@ -9,7 +9,7 @@ import { browser } from "$app/env";
 import type { TitleFaviconSettings } from "#lib/components/settings/title-favicon-settings.js";
 import { bg as formatBg, bgDelta as formatBgDelta } from "#lib/utils/formatting.js";
 import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
-import { directionGlyph, type GlucoseTileVariant } from "@nocturne/ui/glucose";
+import { directionGlyph, shownDirection, type GlucoseTileVariant } from "@nocturne/ui/glucose";
 import { renderGlucoseIcon } from "@nocturne/ui/glucose-icon";
 import type { AlarmVisualSettings, GlucoseStatus, SensorRangeSide } from "@nocturne/api-client";
 import { getGlucoseTileVariant, getGlucoseVariantProperty } from "#lib/utils/glucose-status.js";
@@ -290,8 +290,9 @@ export class TitleFaviconService {
       bgParts.push(this.titleValue());
     }
 
-    if (settings.showDirection && !isDisconnected && direction) {
-      bgParts.push(directionGlyph(direction));
+    const shown = shownDirection(direction, this.currentSide);
+    if (settings.showDirection && !isDisconnected && shown) {
+      bgParts.push(directionGlyph(shown));
     }
 
     if (settings.showDelta && delta != null && !isDisconnected) {
