@@ -144,7 +144,7 @@ public partial class StatisticsControllerTests
             (hourly.BasalPeriods.DailyTotal, hourly.BasalScheduleMissingHours),
             (delivery.TotalBasal, delivery.BasalScheduleMissingHours),
             (analysis.Stats.TotalDelivered, analysis.BasalScheduleMissingHours),
-            (square.TotalBasal, square.BasalScheduleMissingHours),
+            (square.TotalBasal!.Value, square.BasalScheduleMissingHours),
             (overview.TotalBasalUnits ?? double.NaN, overview.BasalScheduleMissingHours),
         };
         if (day.Hours == 24)
@@ -198,7 +198,7 @@ public partial class StatisticsControllerTests
 
         var card = Served(await controller.GetPunchCardData(day.Date, day.Date));
         var square = card.Months.Single().Days.Single();
-        totals["punch card"] = (square.TotalBasal, square.IsBasalEstimated);
+        totals["punch card"] = (square.TotalBasal!.Value, square.IsBasalEstimated);
 
         // This one covers the 24 hours to now, which are the local day only when the clocks do not change in it.
         if (day.Hours == 24)

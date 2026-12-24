@@ -31,8 +31,11 @@ vi.mock("$app/server", () => ({
         bolus: { getAll: () => page(boluses), delete: deletes("bolus") },
         carbIntake: { getAll: () => page(carbIntakes), delete: deletes("carbIntake") },
         bGCheck: { getAll: () => page(bgChecks), delete: deletes("bGCheck") },
-        note: { getAll: () =>
-            access.share ? Promise.resolve({ data: [], withheld: true }) : page(notes), delete: deletes("note") },
+        note: {
+          getAll: () =>
+            access.share ? Promise.resolve({ data: [], withheld: true }) : page(notes),
+          delete: deletes("note"),
+        },
         deviceEvent: { getAll: () => page([]), delete: deletes("deviceEvent") },
         basalInjection: { getAll: () => page([]), delete: deletes("basalInjection") },
         stateSpans: {
@@ -105,9 +108,7 @@ describe("Treatment Log data on a public share", () => {
   });
 
   it("serves the records that are shared and names the kinds that are not", async () => {
-    const data = await (
-      getTreatmentsData as unknown as () => Promise<Record<string, unknown[]>>
-    )();
+    const data = await (getTreatmentsData as unknown as () => Promise<Record<string, unknown[]>>)();
 
     expect(data.boluses).toHaveLength(2);
     expect(data.notes).toEqual([]);

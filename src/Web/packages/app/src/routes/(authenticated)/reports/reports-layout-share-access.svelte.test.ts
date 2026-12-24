@@ -38,8 +38,16 @@ describe("a report on a public share", () => {
   });
 
   it.each([
-    { name: "a share of the category", isShareHost: true, granted: ["reports.read", "glucose.read"] },
-    { name: "a member, whom reports.read gives every figure", isShareHost: false, granted: ["reports.read"] },
+    {
+      name: "a share of the category",
+      isShareHost: true,
+      granted: ["reports.read", "glucose.read"],
+    },
+    {
+      name: "a member, whom reports.read gives every figure",
+      isShareHost: false,
+      granted: ["reports.read"],
+    },
   ])("shows the report without a note to $name", async ({ isShareHost, granted }) => {
     await open("glucose-distribution", isShareHost, granted);
 

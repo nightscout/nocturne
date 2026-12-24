@@ -4,13 +4,7 @@
   import { plural } from "#lib/utils/plural.js";
   import ActiveProfileHeading from "./ActiveProfileHeading.svelte";
   import { hourStart } from "./hourly-patterns/hour-labels";
-  import {
-    bgEdges,
-    bgLabel,
-    formatNumericDate,
-    time,
-    bgText,
-  } from "#lib/utils/formatting.js";
+  import { bgEdges, bgLabel, formatNumericDate, time, bgText } from "#lib/utils/formatting.js";
 
   interface Props {
     profiles: ActiveProfileSchedules[];

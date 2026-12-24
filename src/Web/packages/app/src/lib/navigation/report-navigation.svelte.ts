@@ -711,7 +711,9 @@ export function withheldFromShare(
   const uses = missing(report?.uses);
   return {
     scopes: [...needs, ...uses],
-    whole: needs.length > 0 || (!report?.needs && uses.length > 0 && uses.length === report?.uses?.length),
+    whole:
+      needs.length > 0 ||
+      (!report?.needs && uses.length > 0 && uses.length === report?.uses?.length),
   };
 }
 

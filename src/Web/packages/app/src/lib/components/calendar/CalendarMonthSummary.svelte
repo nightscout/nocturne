@@ -42,21 +42,23 @@
           class="col-span-2 self-center py-0 text-sm"
         />
       {:else}
-      <div class="text-center">
-        <div class="text-2xl font-bold">
-          {monthSummary?.avgDailyCarbs != null
-            ? `${monthSummary.avgDailyCarbs.toFixed(0)}g`
-            : /* @wc-include */ "n/a"}
+        <div class="text-center">
+          <div class="text-2xl font-bold">
+            {monthSummary?.avgDailyCarbs != null
+              ? `${monthSummary.avgDailyCarbs.toFixed(0)}g`
+              : /* @wc-include */ "n/a"}
+          </div>
+          <div class="text-sm text-muted-foreground">Avg daily carbs</div>
         </div>
-        <div class="text-sm text-muted-foreground">Avg daily carbs</div>
-      </div>
-      <div class="text-center">
-        <div class="text-2xl font-bold">
-          {monthSummary?.tdd != null ? `${monthSummary.tdd.toFixed(1)}U` : /* @wc-include */ "n/a"}
+        <div class="text-center">
+          <div class="text-2xl font-bold">
+            {monthSummary?.tdd != null
+              ? `${monthSummary.tdd.toFixed(1)}U`
+              : /* @wc-include */ "n/a"}
+          </div>
+          <div class="text-sm text-muted-foreground">Avg TDD</div>
+          <BasalScheduleNote hours={monthSummary?.basalScheduleMissingHours} />
         </div>
-        <div class="text-sm text-muted-foreground">Avg TDD</div>
-        <BasalScheduleNote hours={monthSummary?.basalScheduleMissingHours} />
-      </div>
       {/if}
     </div>
     <SensorRangeNote share={monthSummary?.outsideSensorRange} class="mt-4 text-center" />
