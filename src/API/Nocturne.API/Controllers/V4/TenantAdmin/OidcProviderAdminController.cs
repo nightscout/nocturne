@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 
@@ -109,6 +110,7 @@ public class OidcProviderAdminController : ControllerBase
     [HttpPut("{id:guid}")]
     [RemoteCommand(Invalidates = ["GetAll"])]
     [ProducesResponseType(typeof(OidcProviderResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Update(
@@ -118,6 +120,14 @@ public class OidcProviderAdminController : ControllerBase
 
         var existing = await _providerService.GetProviderByIdAsync(id);
         if (existing is null or { IsNocturneRelay: true }) return NotFound();
+
+        if (request.RemoveClientSecret)
+        {
+            if (!string.IsNullOrEmpty(request.ClientSecret))
+                return this.BadRequestProblem("A request cannot both set and remove the client secret.");
+            if (request.ProviderType == OidcProviderType.Apple)
+                return this.BadRequestProblem("Sign in with Apple needs its private key, so it cannot be removed.");
+        }
 
         if (existing.IsEnabled && !request.IsEnabled && !force)
         {
@@ -133,7 +143,7 @@ public class OidcProviderAdminController : ControllerBase
             OidcIssuer.Stored(existing.IssuerUrl), OidcIssuer.Stored(request.IssuerUrl), StringComparison.OrdinalIgnoreCase);
         existing.IssuerUrl = request.IssuerUrl;
         existing.ClientId = request.ClientId;
-        if (request.ClientSecret is not null)
+        if (request.ClientSecret is not null || request.RemoveClientSecret)
             existing.ClientSecret = request.ClientSecret;
         existing.Scopes = request.Scopes ?? existing.Scopes;
         existing.ClaimMappings = request.ClaimMappings ?? existing.ClaimMappings;
@@ -146,7 +156,7 @@ public class OidcProviderAdminController : ControllerBase
             request.TrustEmailForAccountMatching
             ?? (sameIssuer ? existing.TrustEmailForAccountMatching : OidcEmailTrust.IsTrustedByDefault(request.IssuerUrl));
 
-        var updated = await _providerService.UpdateProviderAsync(existing);
+        var updated = await _providerService.UpdateProviderAsync(existing, request.RemoveClientSecret);
         return updated is null ? NotFound() : Ok(OidcProviderResponse.FromDomain(updated));
     }
 
@@ -373,6 +383,10 @@ public record CreateOidcProviderRequest(
 /// Null keeps the stored setting, or takes the default of a new <paramref name="IssuerUrl"/>: the
 /// stored one was chosen for the old issuer.
 /// </param>
+/// <param name="RemoveClientSecret">
+/// Deletes the stored client secret, for a provider that is now a public client. An empty or absent
+/// <paramref name="ClientSecret"/> alone keeps it. Refused for Apple and beside a new secret.
+/// </param>
 public record UpdateOidcProviderRequest(
     string Name,
     string IssuerUrl,
@@ -388,7 +402,8 @@ public record UpdateOidcProviderRequest(
     OidcProviderType ProviderType = OidcProviderType.Oidc,
     OAuth2ProviderSettings? OAuth2 = null,
     AppleProviderSettings? Apple = null,
-    bool? TrustEmailForAccountMatching = null);
+    bool? TrustEmailForAccountMatching = null,
+    bool RemoveClientSecret = false);
 
 /// <param name="ClientSecretUnreadable">
 /// The stored client secret cannot be decrypted, so nobody can sign in with this provider until it is
