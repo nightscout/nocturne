@@ -75,7 +75,6 @@
     "autoprefixer": "^10.5.0",
     "bits-ui": "^2.18.2",
     "clsx": "^2.1.1",
-    "diff": "^9.0.0",
     "eslint": "^10.3.0",
     "happy-dom": "^20.9.0",
     "istanbul-lib-coverage": "^3.2.2",

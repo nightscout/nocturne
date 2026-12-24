@@ -406,9 +406,10 @@ public class EversenseConnectorServiceTests
             u.Query.Contains("endDate="));
     }
 
-    /// <summary>A 404 ends the request at once, a 503 only after every attempt.</summary>
+    /// <summary>A 404 ends the request at once, a 401 after one new sign-in, a 503 only after every attempt.</summary>
     [Theory]
     [InlineData(HttpStatusCode.NotFound, ConnectorSyncReason.FetchFailed)]
+    [InlineData(HttpStatusCode.Unauthorized, ConnectorSyncReason.AccessRefused)]
     [InlineData(HttpStatusCode.ServiceUnavailable, ConnectorSyncReason.SourceUnavailable)]
     public async Task SyncDataAsync_HistoryUnavailable_PublishesTheLatestReadingAndFails(
         HttpStatusCode status, ConnectorSyncReason expected)
@@ -910,6 +911,7 @@ public class EversenseConnectorServiceTests
         public Func<DateTime, CancellationToken, Task> OnHistory { get; set; } = (_, _) => Task.CompletedTask;
 
         public int UserId { get; set; } = 42;
+        public int MaxRetryAttempts { get; init; } = 3;
         public IRetryDelayStrategy Delays { get; init; } = Mock.Of<IRetryDelayStrategy>();
         public JsonNode? Owed => State.Vendor.GetValueOrDefault("history-owed");
 
@@ -935,6 +937,7 @@ public class EversenseConnectorServiceTests
                     return true;
                 });
             var fixture = new ServiceFixture(publisher: publisher.Object, clock: Clock, delays: Delays);
+            fixture.Config.MaxRetryAttempts = MaxRetryAttempts;
             fixture.Handler
                 .On(EversenseConstants.Endpoints.GetFollowingPatientList, CreateJsonResponse(new List<EversensePatientDatum>
                 {
@@ -1166,6 +1169,83 @@ public class EversenseConnectorServiceTests
 
         runs.Asked.Should().HaveCount(EversenseConnectorService.FailedWindowLimit);
         runs.Owed!["From"]!.GetValue<DateTime>().Should().Be(new DateTime(2026, 10, 2, 5, 55, 0, DateTimeKind.Utc));
+    }
+
+    /// <summary>The newest window alone is asked for again, and not as often as the retry setting allows a request.</summary>
+    [Fact]
+    public async Task ScheduledSync_AFeedThatIsBusy_IsAskedAgainForTheNewestWindowOnly()
+    {
+        var runs = new HistoryRuns
+        {
+            Newest = new DateTime(2026, 10, 2, 6, 0, 0, DateTimeKind.Utc),
+            Answers = (_, _) => false,
+            Refusal = HttpStatusCode.ServiceUnavailable,
+            MaxRetryAttempts = 10,
+        };
+
+        await runs.RunAsync();
+
+        var attempts = runs.Asked.GroupBy(window => window.End).OrderByDescending(window => window.Key)
+            .Select(window => window.Count()).ToList();
+        attempts.Should().HaveCount(EversenseConnectorService.FailedWindowLimit);
+        attempts[0].Should().BeInRange(2, 9);
+        attempts.Skip(1).Should().OnlyContain(count => count == 1);
+    }
+
+    /// <summary>A day of readings a minute apart is one answer. None of it is left out, since nothing asks for it again.</summary>
+    [Fact]
+    public async Task SyncDataAsync_ALongAnswerOfTheHistory_IsStoredWhole()
+    {
+        var start = new DateTime(2026, 10, 15, 0, 0, 0, DateTimeKind.Utc);
+        var readings = Enumerable.Range(0, 1440).Select(minute => new EversenseUserEvent
+        {
+            EventTypeId = 1, Value = 110, EventDate = start.AddMinutes(minute).ToString("s", System.Globalization.CultureInfo.InvariantCulture),
+        }).ToList();
+        var stored = new List<SensorGlucose>();
+        var fixture = new ServiceFixture(
+            httpResponses: new()
+            {
+                [EversenseConstants.Endpoints.GetFollowingPatientList] = CreateJsonResponse(new List<EversensePatientDatum>
+                {
+                    CreateFollowedPatient(userId: 42, glucose: 0, cgTime: "0001-01-01T00:00:00"),
+                }),
+            },
+            historyAnswers: [CreateJsonResponse(readings)],
+            publisher: CreatePublisher(records => stored.AddRange(records)).Object,
+            clock: new FakeTimeProvider(new DateTimeOffset(start.AddDays(1), TimeSpan.Zero)));
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { From = start, To = start.AddDays(1), DataTypes = [SyncDataType.Glucose] },
+            fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeTrue(string.Join("; ", result.Errors));
+        stored.Select(reading => reading.Timestamp).Should().BeEquivalentTo(
+            Enumerable.Range(0, 1440).Select(minute => start.AddMinutes(minute)));
+    }
+
+    /// <summary>
+    /// A range that reads everything since the newest stored reading pays nothing off of older history that is
+    /// owed, which the next scheduled run still asks for.
+    /// </summary>
+    [Fact]
+    public async Task ARangeUpToNow_LeavesOlderHistoryOwed()
+    {
+        var runs = new HistoryRuns { Newest = new DateTime(2026, 10, 15, 6, 0, 0, DateTimeKind.Utc), Answers = (_, _) => false };
+        await runs.RunAsync();
+        runs.Answers = (_, _) => true;
+
+        (await runs.RunAsync(new SyncRequest
+        {
+            From = runs.Now.AddHours(-1),
+            To = runs.Now,
+            DataTypes = [SyncDataType.Glucose],
+        })).Success.Should().BeTrue();
+
+        runs.Clock.Advance(TimeSpan.FromMinutes(5));
+        (await runs.RunAsync()).Success.Should().BeTrue();
+
+        runs.Asked.Should().Contain(window => window.Start == new DateTime(2026, 10, 15, 5, 55, 0, DateTimeKind.Utc));
+        runs.Owed.Should().BeNull();
     }
 
     /// <summary>

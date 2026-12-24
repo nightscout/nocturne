@@ -24,8 +24,6 @@ public interface IBasalSegmentService
     /// Yield every basal segment overlapping <c>[fromMills, toMills)</c>, clipped to the window,
     /// in chronological order. Adjacent segments with identical effective rates are NOT merged.
     /// </summary>
-    /// <param name="fromMills">Window start, Unix ms, inclusive.</param>
-    /// <param name="toMills">Window end, Unix ms, exclusive.</param>
     IAsyncEnumerable<BasalSegment> GetSegmentsAsync(
         long fromMills,
         long toMills,

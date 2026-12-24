@@ -4,7 +4,13 @@ import { createMemoryState } from "@chat-adapter/state-memory";
 import { WhatsAppAdapter } from "@chat-adapter/whatsapp";
 import { NocturneWhatsAppAdapter } from "./nocturne-whatsapp.js";
 
-const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), child: () => logger };
+const logger = {
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
+  debug: vi.fn(),
+  child: () => logger,
+};
 const config = {
   accessToken: "not-a-token",
   appSecret: "not-a-secret",
@@ -27,7 +33,7 @@ describe("thread history", () => {
   beforeEach(() => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response(JSON.stringify({ messages: [{ id: "wamid.out" }] }))),
+      vi.fn(async () => new Response(JSON.stringify({ messages: [{ id: "wamid.out" }] })))
     );
   });
 

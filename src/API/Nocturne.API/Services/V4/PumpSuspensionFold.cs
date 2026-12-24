@@ -44,7 +44,8 @@ namespace Nocturne.API.Services.V4;
 /// suspend with no span to end it, as when a person deleted that span, it ends at the first stored resume after it, if
 /// that is sooner (<see cref="IPumpTransitionRecords.StoredResumeOf"/>). It stays open when its upload also sends again
 /// a suspend dated between the two whose span was deleted, and the record after that one is another such suspend.</para>
-/// <para>A status that repeats the state before it is no transition, so a suspension that a late status, or one whose
+/// <para>A status that repeats the state before it is no transition, but for one after a suspension that expired
+/// (<see cref="ExpiredSuspensions"/>), so a suspension that a late status, or one whose
 /// pump clock jumped, opens past the resumes sent after it has no resume left to end it. Once the newest two
 /// statuses say delivering, the delivering statuses sent since end it (<see cref="EndContradictedAsync"/>).</para>
 /// <para>A status that does not say whether the pump is suspended says nothing: it opens and ends no suspension, and
@@ -58,8 +59,9 @@ namespace Nocturne.API.Services.V4;
 /// delivered. Where no delivery was recorded and that end is before the one they gave the open span, that raises insulin
 /// on board once, by the scheduled basal withheld between the two that still acts, and a report over that day counts
 /// it. If the pump was in fact suspended for longer, insulin on board, the day's basal and its total dose are too
-/// high and its suspended time too low: the direction <see cref="PumpSuspensions.Until"/> calls the safe one. A status that says delivering then adds nothing,
-/// and one that says suspended opens a new suspension. When no status at all comes, nothing expires, and the next that
+/// high and its suspended time too low: the direction <see cref="PumpSuspensions.Until"/> calls the safe one.
+/// A status that says delivering then adds nothing after the end and cuts the suspension before it, and one that says
+/// suspended opens a new suspension, late or not. When no status at all comes, nothing expires, and the next that
 /// says delivering ends the suspension at its own time, however late.</para>
 /// </remarks>
 internal sealed class PumpSuspensionFold
@@ -199,7 +201,7 @@ internal sealed class PumpSuspensionFold
             spanDeleted ?? inCuts.SpanDeleted, priorCorrected, records.StoredResumeOf, inCuts.Moved.Concat(moved));
     }
 
-    private static bool IsInside(PumpTransition transition, StateSpan span) =>
+    public static bool IsInside(PumpTransition transition, StateSpan span) =>
         span.StartTimestamp < transition.At && span.EndTimestamp > transition.At;
 
     /// <summary>
@@ -256,6 +258,9 @@ internal sealed class PumpSuspensionFold
     {
         var transition = suspend.Clock;
         if (suspend.OnlyInsideACut && _ends.CarriedEnd(transition.At) is null)
+            return new(suspend, []);
+        if (suspend.AfterExpiry is { } expired
+            && ExpiredSuspensions.LatestBefore(transition, _pumpModes, _openerOf)?.EndTimestamp != expired)
             return new(suspend, []);
 
         // Writing a span its suspend already opened again would reopen a suspension a later resume ended.

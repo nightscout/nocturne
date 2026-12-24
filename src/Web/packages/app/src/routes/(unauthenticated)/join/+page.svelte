@@ -21,6 +21,8 @@
   import { inviteOptions, inviteComplete } from "#lib/api/generated/passkeys.generated.remote.js";
   import { getOidcProviders } from "#routes/(unauthenticated)/auth/auth.remote.js";
   import { validateSession } from "#lib/components/auth/sign-in-result.js";
+  import { inviteRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
+  import RetryLinkButton from "#lib/components/auth/RetryLinkButton.svelte";
   import RecoveryCodes from "#lib/components/auth/RecoveryCodes.svelte";
   import OidcProviderButtons from "#lib/components/auth/OidcProviderButtons.svelte";
   import { choiceKey, choiceSignInAddress } from "#lib/components/auth/provider-choice.js";
@@ -60,8 +62,10 @@
   // An invite that can no longer be accepted comes back as an error carrying the reason, not as a
   // record with its validity flags set — the details of a spent invite aren't served to whoever
   // holds the link.
+  const retryReason = $derived(inviteRetryMessage(inviteInfoQuery?.error));
   const inviteError = $derived.by(() => {
     if (!token) return "No invite token provided. Check the link you were given.";
+    if (retryReason) return retryReason;
     if (inviteInfoQuery?.error)
       return describeSubmitError(
         inviteInfoQuery.error,
@@ -178,15 +182,22 @@
   <Card.Root class="w-full max-w-md">
     {#if inviteError}
       <!-- Error state -->
-      <Card.Header class="space-y-1 text-center">
+      <Card.Header class="space-y-1 text-center" aria-live="polite">
         <div
           class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10"
         >
           <AlertTriangle class="h-6 w-6 text-destructive" />
         </div>
-        <Card.Title class="text-2xl font-bold">Invite unavailable</Card.Title>
+        <Card.Title class="text-2xl font-bold">
+          {retryReason ? "Could not open the invite" : "Invite unavailable"}
+        </Card.Title>
         <Card.Description>{inviteError}</Card.Description>
       </Card.Header>
+      {#if retryReason}
+        <Card.Content>
+          <RetryLinkButton query={inviteInfoQuery} class="w-full" size="lg" />
+        </Card.Content>
+      {/if}
     {:else if !inviteInfo}
       <!-- Loading state -->
       <Card.Header class="space-y-1 text-center">

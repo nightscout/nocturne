@@ -35,6 +35,7 @@ public interface IOAuthDeviceCodeService
     /// delegate (see <c>Scope.CapAt</c>); a request left with none is refused.
     /// </param>
     /// <param name="limitTo24Hours">Whether the grant may read only the last 24 hours.</param>
+    /// <param name="ct">Stops the approval.</param>
     Task<bool> ApproveDeviceCodeAsync(
         string userCode,
         Guid subjectId,

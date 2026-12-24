@@ -19,12 +19,10 @@ import Utensils from "@lucide/svelte/icons/utensils";
 import Bell from "@lucide/svelte/icons/bell";
 import BellOff from "@lucide/svelte/icons/bell-off";
 import Calendar from "@lucide/svelte/icons/calendar";
-import CheckCircle from "@lucide/svelte/icons/circle-check-big";
 import Archive from "@lucide/svelte/icons/archive";
 import HeartHandshake from "@lucide/svelte/icons/heart-handshake";
 import Import from "@lucide/svelte/icons/import";
 import Inbox from "@lucide/svelte/icons/inbox";
-import TestTube from "@lucide/svelte/icons/test-tube";
 import Timer from "@lucide/svelte/icons/timer";
 import ChartGantt from "@lucide/svelte/icons/chart-gantt";
 import HeartPulse from "@lucide/svelte/icons/heart-pulse";
@@ -311,20 +309,7 @@ export function buildAppNavigation(viewer: NavViewer): NavItem[] {
       id: "legacy",
       title: "Legacy",
       icon: Archive,
-      children: [
-        { title: "Move from Nightscout", href: "/settings/migration", icon: Import },
-        {
-          title: "Compatibility",
-          href: "/compatibility",
-          icon: CheckCircle,
-          strict: true,
-        },
-        {
-          title: "Test endpoint compatibility",
-          href: "/compatibility/test",
-          icon: TestTube,
-        },
-      ],
+      children: [{ title: "Move from Nightscout", href: "/settings/migration", icon: Import }],
     },
     ...visibleSettingsGroups(viewer).map((group): NavItem => ({
       id: SETTINGS_NAV_IDS[group.id],

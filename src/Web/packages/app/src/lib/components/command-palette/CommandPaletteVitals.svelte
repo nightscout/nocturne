@@ -55,6 +55,11 @@
   {:else if !glucose.readFailed && realtimeStore.awaitsFirstRead("glucose")}
     <Skeleton class="h-4 w-24" role="status" aria-label="Loading" />
   {:else}
-    <GlucoseUnavailable class="text-muted-foreground" failed={glucose.readFailed} empty="No data" />
+    <GlucoseUnavailable
+      class="text-muted-foreground"
+      refused={glucose.readRefused}
+      failed={glucose.readFailed}
+      empty="No data"
+    />
   {/if}
 </div>

@@ -324,8 +324,8 @@ public class ModelConventionTests
     /// <summary>
     /// A list, not the model, drives the loop above, so a new correlated table would ship without
     /// the lookup index. Discovery is by property name, which only the decomposition correlation
-    /// bears — the request-trace identifier the audit and compatibility-proxy tables carry in
-    /// their own <c>correlation_id</c> columns is <c>TraceId</c> in the model.
+    /// bears — the request-trace identifier the audit tables carry in their own
+    /// <c>correlation_id</c> columns is <c>TraceId</c> in the model.
     /// </summary>
     [Fact]
     public void EveryTableCarryingTheDecompositionCorrelation_IsInTheCorrelationIndexFamily()

@@ -130,9 +130,40 @@ public class NightscoutConnectorFollowsStatusAndSleepEditsIntegrationTests(ApiIn
         var after = (await PumpAsync(id))!;
         (after.Id, after.Reservoir, after.DataSource).Should().Be((before.Id, 60d, Source));
         after.UpstreamFingerprint.Should().NotBeNull().And.NotBe(before.UpstreamFingerprint)
-            .And.NotBe(IDecomposedDeviceStatusKeys.RewriteUnderWay, "the rewrite is finished");
+            .And.NotBe(IDecomposedDeviceStatusKeys.WriteUnderWay, "the rewrite is finished");
         (await HasUploaderAsync(id)).Should().BeFalse("the source no longer has that section");
         _statuses.Writes.Should().BeEmpty("a pull is not written back");
+    }
+
+    /// <summary>
+    /// A late status is read by the reconcile alone. Its first write is finished once its extras are stored too, and
+    /// one that stopped after the snapshots is written again.
+    /// </summary>
+    [Fact]
+    public async Task A_late_device_status_whose_write_stopped_after_its_snapshots_is_written_again()
+    {
+        await ImportStatusAsync();
+        var late = MongoObjectId.NewObjectId();
+        _statuses.Add(late, _at.AddMinutes(1), Status);
+        await CatchUpAsync(_statuses, SyncDataType.DeviceStatus);
+        var written = (await PumpAsync(late))!;
+        written.UpstreamFingerprint.Should().NotBeNull().And.NotBe(IDecomposedDeviceStatusKeys.WriteUnderWay);
+        (await ExtrasAsync()).Should().BeTrue();
+
+        await ReadAsync(async db =>
+        {
+            await db.DeviceStatusExtras.Where(e => e.CorrelationId == written.CorrelationId).ExecuteDeleteAsync();
+            return await db.PumpSnapshots.Where(p => p.Id == written.Id).ExecuteUpdateAsync(
+                p => p.SetProperty(e => e.UpstreamFingerprint, IDecomposedDeviceStatusKeys.WriteUnderWay));
+        });
+        (await ExtrasAsync()).Should().BeFalse();
+        await CatchUpAsync(_statuses, SyncDataType.DeviceStatus);
+
+        (await ExtrasAsync()).Should().BeTrue();
+        (await PumpAsync(late)).Should().Match<PumpSnapshotEntity>(
+            p => p.Id == written.Id && p.UpstreamFingerprint == written.UpstreamFingerprint);
+
+        Task<bool> ExtrasAsync() => ReadAsync(db => db.DeviceStatusExtras.AnyAsync(e => e.CorrelationId == written.CorrelationId));
     }
 
     [Fact]
@@ -319,6 +350,53 @@ public class NightscoutConnectorFollowsStatusAndSleepEditsIntegrationTests(ApiIn
         _state.Resume.Remove("ActivityFullReconcile");
         await CatchUpAsync(_activities, SyncDataType.Activity);
         Minutes((await SleepAsync(id))!).Should().Be(90);
+    }
+
+    /// <summary>
+    /// A person who deletes the connector's data deletes its sleep sessions, which the summary counted. The next import
+    /// brings them back only when the person allowed it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Deleting_the_connectors_data_takes_its_sleep_sessions(bool allowReimport)
+    {
+        var id = await ImportSleepAsync();
+        var named = await ReadAsync(db => db.SleepSessions.LongCountAsync(s => s.DataSource == Source));
+        var unnamed = await AuthenticatedClient.PostAsJsonAsync("/api/v4/sleep/sessions", new
+        {
+            startTime = _at.UtcDateTime.AddDays(-1),
+            endTime = _at.UtcDateTime.AddDays(-1).AddHours(7),
+            type = "Overnight",
+            detectionMethod = "Manual",
+            durationMs = 7 * 3_600_000,
+            totalSleepMs = 7 * 3_600_000,
+        });
+        unnamed.IsSuccessStatusCode.Should().BeTrue(await unnamed.Content.ReadAsStringAsync());
+        var others = await ReadAsync(db => db.SleepSessions.CountAsync(s => s.DataSource == null));
+
+        var summary = await AuthenticatedClient.GetFromJsonAsync<JsonObject>("/api/v4/services/connectors/nightscout/data-summary");
+        summary!["recordCounts"]!["Sleep"]!.GetValue<long>().Should().Be(named);
+
+        var response = await AuthenticatedClient.DeleteAsync(
+            $"/api/v4/services/connectors/nightscout/data?allowReimport={(allowReimport ? "true" : "false")}");
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+        (await response.Content.ReadFromJsonAsync<JsonObject>())!["deletedCounts"]!["Sleep"]!.GetValue<long>().Should().Be(named);
+        (await SleepAsync(id)).Should().BeNull();
+        (await ReadAsync(db => db.SleepSessions.CountAsync(s => s.DataSource == null))).Should().Be(others);
+
+        await ImportAsync(_activities, SyncDataType.Activity);
+        (await SleepAsync(id) is not null).Should().Be(allowReimport);
+    }
+
+    /// <summary>Both connectors that store sleep sessions have a purge for them.</summary>
+    [Fact]
+    public void Each_connector_that_stores_sleep_sessions_deletes_them_with_its_data()
+    {
+        using var scope = Fixture.Services.CreateScope();
+
+        scope.ServiceProvider.GetServices<IConnectorDataPurge>().Select(p => p.ConnectorName)
+            .Should().Contain(["Nightscout", "NocturneRemote"]);
     }
 
     /// <summary>A session stored before its row named a connector is no connector's, so the source's delete leaves it.</summary>

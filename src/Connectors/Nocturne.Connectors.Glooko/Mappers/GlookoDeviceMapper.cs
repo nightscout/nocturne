@@ -16,9 +16,8 @@ namespace Nocturne.Connectors.Glooko.Mappers;
 ///     is supplied by the caller (decided by which feed the record came from) rather than inferred.
 /// </summary>
 /// <remarks>
-///     Soft-deleted records are skipped. The stable identity is Glooko's <c>guid</c> (carried in
-///     <see cref="PatientDevice.SerialNumber"/> when no real serial exists, and used to derive the
-///     deterministic <see cref="PatientDevice.Id"/>) so re-syncs upsert rather than duplicate.
+///     Soft-deleted records are skipped. The stable identity is Glooko's <c>guid</c>, which the
+///     deterministic <see cref="PatientDevice.Id"/> is derived from, so re-syncs upsert rather than duplicate.
 ///     <see cref="PatientDevice.AidAlgorithm"/> is left null: the inventory feed never identifies the
 ///     control algorithm, and guessing it from the model would be unreliable.
 /// </remarks>
@@ -80,7 +79,7 @@ public class GlookoDeviceMapper
                 DeviceCategory = category,
                 Manufacturer = device.Brand ?? string.Empty,
                 Model = ResolveModel(device, category),
-                SerialNumber = ResolveSerial(device),
+                SerialNumber = Coalesce(device.SerialNumber),
                 IsCurrent = device.ActivelyUploaded,
                 StartDate = null,
                 EndDate = null,
@@ -113,13 +112,6 @@ public class GlookoDeviceMapper
 
         return Coalesce(preferred, device.Model) ?? string.Empty;
     }
-
-    /// <summary>
-    ///     Uses the real serial when present; otherwise carries the guid so the record still has a unique,
-    ///     stable identifier (the inventory feed often omits a parseable serial).
-    /// </summary>
-    private static string? ResolveSerial(GlookoSsv2Device device)
-        => Coalesce(device.SerialNumber, device.Guid);
 
     /// <summary>
     ///     Deterministic UUIDv5 (SHA-1, name-based) from category + stable key, so a given Glooko device

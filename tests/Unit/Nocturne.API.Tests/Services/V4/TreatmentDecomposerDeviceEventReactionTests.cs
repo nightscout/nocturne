@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.TestDoubles;
 using Moq;
 using Nocturne.API.Services.V4;
@@ -41,7 +42,7 @@ public class TreatmentDecomposerDeviceEventReactionTests : IDisposable
             .Returns(Task.CompletedTask);
 
         _decomposer = TreatmentDecomposerDoubles.Stored(
-            _context.AsFactory(), Mock.Of<IDuplicateLinker>(), new TestAuditActor(), deviceEventReactor: reactor.Object);
+            _context.AsFactory(), Mock.Of<IDuplicateLinker>(), new AuditContext(), deviceEventReactor: reactor.Object);
     }
 
     public void Dispose()

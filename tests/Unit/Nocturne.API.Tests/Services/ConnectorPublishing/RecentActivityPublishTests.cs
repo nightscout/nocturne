@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.ProfileActivations;
@@ -55,7 +56,7 @@ public class RecentActivityPublishTests : IDisposable
         _activities
             .Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .Callback<IEnumerable<Activity>, WriteOrigin, CancellationToken>((batch, _, _) => _created.AddRange(batch))
-            .ReturnsAsync((IEnumerable<Activity> batch, WriteOrigin _, CancellationToken _) => batch);
+            .ReturnsAsync((IEnumerable<Activity> batch, WriteOrigin _, CancellationToken _) => new BulkWrite<Activity>(batch.ToList(), 0));
     }
 
     public void Dispose()
@@ -175,7 +176,7 @@ public class RecentActivityPublishTests : IDisposable
     {
         _activities
             .Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<Activity> batch, WriteOrigin _, CancellationToken _) => batch.Take(1).ToList());
+            .ReturnsAsync((IEnumerable<Activity> batch, WriteOrigin _, CancellationToken _) => new BulkWrite<Activity>(batch.Take(1).ToList(), 0));
 
         var written = await Publisher().PublishRecentActivityAsync(
             [Activity("act-late-1"), Activity("act-late-2"), Activity("act-late-3")], Source, WriteOrigin.Live);
@@ -388,7 +389,7 @@ public class RecentActivityPublishTests : IDisposable
         Mock.Of<IProfileActivationRepository>(),
         new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
         Mock.Of<IBasalScheduleRepository>(),
-        new TestAuditActor(),
+        new AuditContext(),
         new PublishSkipTally(),
         Mock.Of<IDocumentProcessingService>(), NullLogger<MetadataPublisher>.Instance);
 }

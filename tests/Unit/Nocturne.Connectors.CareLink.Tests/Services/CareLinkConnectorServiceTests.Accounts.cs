@@ -1,8 +1,10 @@
+using System.Net;
 using System.Text.Json;
 using FluentAssertions;
 using Nocturne.Connectors.CareLink.Configurations;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
@@ -55,10 +57,36 @@ public partial class CareLinkConnectorServiceTests
     }
 
     /// <summary>The payload's pump uploaded a quarter of an hour before CareLink's own time, so its readings are current.</summary>
-    [Fact]
-    public async Task SyncDataAsync_WhenTheMonitorAnswersWithoutReadings_StoresThoseOfThePeriodicEndpoint()
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{ "sgs": [] }""")]
+    public async Task SyncDataAsync_WhenTheMonitorAnswersWithoutReadings_StoresThoseOfThePeriodicEndpoint(string monitor)
     {
-        var service = WithPeriodicData(Account("PATIENT").On("/patient/monitor/data", _ => FakeHttpHandler.Json("{}")));
+        var service = WithPeriodicData(Account("PATIENT").On("/patient/monitor/data", _ => FakeHttpHandler.Json(monitor)));
+
+        var (fixture, result) = await SyncGlucoseAsync(service);
+
+        result.Success.Should().BeTrue();
+        fixture.PublishedGlucose.Should().ContainSingle().Which.Mgdl.Should().Be(120);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenThePeriodicEndpointLimitsTheRate_SaysSo_ThoughTheFallbacksAreMissing()
+    {
+        var service = Account("PATIENT")
+            .On("/patient/countries/settings", _ => FakeHttpHandler.Json("""{ "blePereodicDataEndpoint": "https://periodic.example/data" }"""))
+            .On("https://periodic.example/data", _ => FakeHttpHandler.Status(HttpStatusCode.TooManyRequests))
+            .On("/patient/monitor/data", _ => FakeHttpHandler.Json("{}"));
+
+        var (_, result) = await SyncGlucoseAsync(service);
+
+        result.Reason.Should().Be(ConnectorSyncReason.RateLimited);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenTheMonitorAnswersWithAHistoryAndNoLatestReading_StoresIt()
+    {
+        var service = Account("PATIENT").On("/patient/monitor/data", _ => FakeHttpHandler.Json(OneReading));
 
         var (fixture, result) = await SyncGlucoseAsync(service);
 
@@ -94,6 +122,18 @@ public partial class CareLinkConnectorServiceTests
         {
             ["username"] = "user@example.com", ["role"] = "carepartner", ["patientId"] = "patient-2",
         });
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_ForACarePartnerOfOnePatientWithNoneSet_AsksForThatPatient()
+    {
+        var service = WithPeriodicData(Account("CARE_PARTNER")
+            .On("/patient/m2m/links/patients", _ => FakeHttpHandler.Json("""[{ "username": "patient-1" }]""")));
+
+        var (fixture, _) = await SyncGlucoseAsync(service);
+
+        fixture.PublishedGlucose.Should().ContainSingle();
+        BodyOf(service, "https://periodic.example/data")["patientId"].Should().Be("patient-1");
     }
 
     /// <summary>With two patients and no choice made, any pick could store another person's data.</summary>
