@@ -2171,15 +2171,6 @@ internal static class LegacyTreatmentTables
         return treatment;
     }
 
-    /// <summary>
-    /// The correction v1 serves of <paramref name="bc"/>. One written before the correction had a field of its own has it
-    /// as its recommendation when it was uploaded, but Tandem stored the amount the person entered there, and MyLife stores
-    /// the suggested meal bolus: neither is a correction, so theirs is unknown.
-    /// </summary>
-    internal static double? RecommendedCorrection(BolusCalculation bc) =>
-        bc.InsulinRecommendationForCorrection
-        ?? (bc.DataSource is DataSources.TConnectSyncConnector or DataSources.MyLifeConnector ? null : bc.InsulinRecommendation);
-
     internal static Treatment ProjectBolusCalculation(BolusCalculation bc)
     {
         var treatment = new Treatment
@@ -2209,7 +2200,7 @@ internal static class LegacyTreatmentTables
         treatment.BloodGlucoseInput = bc.BloodGlucoseInput;
         treatment.BloodGlucoseInputSource = bc.BloodGlucoseInputSource;
         treatment.InsulinOnBoard = bc.InsulinOnBoard;
-        treatment.InsulinRecommendationForCorrection = RecommendedCorrection(bc);
+        treatment.InsulinRecommendationForCorrection = bc.InsulinRecommendationForCorrection;
         treatment.CR = bc.CarbRatio;
         treatment.CalculationType = bc.CalculationType.HasValue
             ? (Nocturne.Core.Models.CalculationType)(int)bc.CalculationType.Value

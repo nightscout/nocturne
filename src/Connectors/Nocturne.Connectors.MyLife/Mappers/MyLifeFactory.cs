@@ -117,7 +117,7 @@ internal static class MyLifeFactory
         double? bloodGlucoseInput = null,
         double? carbInput = null,
         double? insulinOnBoard = null,
-        double? insulinRecommendation = null,
+        double? insulinRecommendationForCarbs = null,
         Guid? correlationId = null
     )
     {
@@ -125,7 +125,7 @@ internal static class MyLifeFactory
         calc.BloodGlucoseInput = bloodGlucoseInput;
         calc.CarbInput = carbInput;
         calc.InsulinOnBoard = insulinOnBoard;
-        calc.InsulinRecommendation = insulinRecommendation;
+        calc.InsulinRecommendationForCarbs = insulinRecommendationForCarbs;
         calc.CorrelationId = correlationId;
         return calc;
     }

@@ -35,7 +35,7 @@ public class BolusCalculation : V4RecordBase
     public double? InsulinOnBoard { get; set; }
 
     /// <summary>
-    /// Recommended insulin dose from the calculator
+    /// The whole dose the calculator recommended, for carbs and correction together. Null when the source does not tell it.
     /// </summary>
     public double? InsulinRecommendation { get; set; }
 
@@ -83,4 +83,11 @@ public class BolusCalculation : V4RecordBase
     /// Pre-bolus time in minutes
     /// </summary>
     public double? PreBolus { get; set; }
+
+    /// <summary>
+    /// The whole recommendation of its two parts, never less than 0. Null when a part is unknown, since the part that is
+    /// known is not the whole.
+    /// </summary>
+    public static double? WholeRecommendation(double? forCarbs, double? forCorrection) =>
+        forCarbs + forCorrection is { } whole ? Math.Max(0, ScaledRounding.Round(whole, 2)) : null;
 }

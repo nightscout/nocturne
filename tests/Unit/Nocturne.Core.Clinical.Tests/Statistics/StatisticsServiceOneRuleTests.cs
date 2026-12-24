@@ -164,6 +164,24 @@ public class StatisticsServiceOneRuleTests
         ratios.DailyData.Select(d => (d.Date, d.Basal)).Should().Equal(("2024-01-01", 2.0), ("2024-01-02", 2.0));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DailyBasalBolusRatios_AnExtendedBolusAcrossLocalMidnight_CountsWholeOnTheDayItStarts(bool automatic)
+    {
+        var start = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var bolus = new Bolus
+        {
+            Insulin = 4, Timestamp = start.AddHours(17).AddMinutes(15), BolusType = Nocturne.Core.Models.V4.BolusType.Square, Duration = 240,
+        };
+        Bolus[] boluses = [bolus];
+
+        var ratios = _sut.CalculateDailyBasalBolusRatios(
+            automatic ? [] : boluses, automatic ? boluses : [], [], PumpSuspensions.None, start, Mills(start.AddDays(3)), Kathmandu);
+
+        ratios.DailyData.Select(d => (d.Date, d.Bolus)).Should().Equal(("2024-01-01", 4.0));
+    }
+
     [Fact]
     public void DailyBasalBolusRatios_APieceOverSeveralDays_CountsEachDayItsOwnHours()
     {

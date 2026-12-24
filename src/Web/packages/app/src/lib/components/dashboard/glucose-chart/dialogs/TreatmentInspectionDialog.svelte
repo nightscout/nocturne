@@ -288,6 +288,19 @@
           {#if bolusCalc.insulinRecommendation != null}
             <span class="text-muted-foreground">Recommended</span>
             <span class="font-medium">{bolusCalc.insulinRecommendation.toFixed(2)} U</span>
+          {:else}
+            {#if bolusCalc.insulinRecommendationForCarbs != null}
+              <span class="text-muted-foreground">Recommended for carbs</span>
+              <span class="font-medium">
+                {bolusCalc.insulinRecommendationForCarbs.toFixed(2)} U
+              </span>
+            {/if}
+            {#if bolusCalc.insulinRecommendationForCorrection != null}
+              <span class="text-muted-foreground">Recommended for correction</span>
+              <span class="font-medium">
+                {bolusCalc.insulinRecommendationForCorrection.toFixed(2)} U
+              </span>
+            {/if}
           {/if}
 
           {#if bolusCalc.insulinProgrammed != null}
