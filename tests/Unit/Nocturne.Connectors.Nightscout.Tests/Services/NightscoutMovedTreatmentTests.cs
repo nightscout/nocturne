@@ -13,6 +13,7 @@ using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -58,6 +59,20 @@ public class NightscoutMovedTreatmentTests
         harness.Store[Subject].Should().Be(StoredAt.AddHours(hours).UtcDateTime);
         harness.Deleted.Should().BeEmpty();
         harness.Upstream.Writes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_dose_that_could_not_be_read_no_longer_stands_when_the_moved_treatment_can_be()
+    {
+        var harness = new Harness();
+        harness.AddBoth(Subject);
+        harness.Upstream.Edit(Subject, t => MoveTo(t, StoredAt.AddDays(-10)));
+        var key = UnreadRecord.KeyOf(nameof(Treatment), Subject);
+        harness.Unread.Standing[key] = new UnreadRecord(UnreadRecordKind.Insulin, key, StoredAt.UtcDateTime);
+
+        await harness.SyncAsync();
+
+        harness.Unread.Standing.Should().BeEmpty();
     }
 
     /// <summary>
@@ -499,6 +514,8 @@ public class NightscoutMovedTreatmentTests
 
         public InMemoryConnectorStateStore State { get; } = new();
 
+        public InMemoryUnreadRecordKeeper Unread { get; } = new();
+
         public string FullReconcileKey => "TreatmentsFullReconcile";
 
         /// <summary>The time of each stored treatment, by the id it is stored under.</summary>
@@ -607,6 +624,7 @@ public class NightscoutMovedTreatmentTests
             publisher.Setup(p => p.Device).Returns(Mock.Of<IDevicePublisher>());
             publisher.Setup(p => p.Metadata).Returns(Mock.Of<IMetadataPublisher>());
             publisher.Setup(p => p.State).Returns(State);
+            publisher.Setup(p => p.Unread).Returns(Unread);
 
             var registration = new Mock<IConnectorRegistration<NightscoutConnectorConfiguration>>();
             registration.Setup(r => r.Defaults).Returns(new NightscoutConnectorConfiguration());

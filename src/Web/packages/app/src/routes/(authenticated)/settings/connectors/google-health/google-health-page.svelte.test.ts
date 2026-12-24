@@ -20,10 +20,13 @@ vi.mock(
   () => import("#lib/test-stubs/google-health.js")
 );
 vi.mock("#lib/api/generated/connectorStatus.generated.remote.js", () => ({
-  getStatus: () => ({ current: connectorStatuses.value, refresh: () => Promise.resolve() }),
+  getStatus: () => ({ current: connectorStatuses.value, refresh: connectorStatuses.refresh }),
   dismissUnread: vi.fn(),
 }));
-const connectorStatuses = vi.hoisted(() => ({ value: [] as ConnectorStatusDto[] }));
+const connectorStatuses = vi.hoisted(() => ({
+  value: [] as ConnectorStatusDto[],
+  refresh: vi.fn(() => Promise.resolve()),
+}));
 
 function type(
   dataType: string,
@@ -96,6 +99,7 @@ describe("Google Health connector page", () => {
     googleHealthMocks.status.mockResolvedValue(status());
     googleHealthMocks.preview.mockResolvedValue(connected());
     connectorStatuses.value = [];
+    connectorStatuses.refresh.mockResolvedValue(undefined);
   });
 
   it("shows what a sync could not read, of this connector alone", async () => {
@@ -277,6 +281,7 @@ describe("Google Health connector page", () => {
       .toHaveAttribute("aria-valuenow", "22");
     await expect.element(page.getByText("Reading Steps")).toBeVisible();
     await expect.element(page.getByText("12 Google pages read for this data type")).toBeVisible();
+    const unreadReads = connectorStatuses.refresh.mock.calls.length;
     googleHealthMocks.status.mockResolvedValue(
       connected({
         importFrom: undefined,
@@ -288,6 +293,7 @@ describe("Google Health connector page", () => {
     await expect
       .element(page.getByText("Google Health import completed.", { exact: true }))
       .toBeVisible();
+    expect(connectorStatuses.refresh.mock.calls.length).toBe(unreadReads + 1);
     await expect.element(page.getByRole("progressbar")).not.toBeInTheDocument();
     await expect.element(page.getByLabelText("Import data from")).toHaveValue("");
     await expect

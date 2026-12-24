@@ -345,6 +345,27 @@ public class MyLifeConnectorServiceSyncWindowTests
         store.Unread.Standing.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SyncDataAsync_ADeletionBeforeTheWindowEndsABolusLeftOut_UnlessALiveOneTookItsPlace(bool replaced)
+    {
+        var at = new DateTime(2026, 3, 5, 9, 0, 0, DateTimeKind.Utc);
+        var deleted = EventAt(MyLifeEventType.BolusNormal, at, info: "{}");
+        deleted.Deleted = true;
+        var unreadable = EventAt(MyLifeEventType.BolusNormal, at, info: "{\"AmountOfBolus\":\"1.234,5\"}");
+        var store = new StoringConnectorPublisher();
+        Task<SyncResult> SyncAsync(DateTime from, params MyLifeEvent[] events) =>
+            new Fixture(GlucoseWatermark, TreatmentWatermark, null, store, events)
+                .RunAsync(new SyncRequest { From = from, DataTypes = [SyncDataType.Boluses] });
+        await SyncAsync(at.AddDays(-1), unreadable);
+        store.Unread.Standing.Should().ContainSingle();
+
+        await SyncAsync(at.AddDays(5), replaced ? [unreadable, deleted] : [deleted]);
+
+        store.Unread.Standing.Should().HaveCount(replaced ? 1 : 0);
+    }
+
     [Fact]
     public async Task SyncDataAsync_ABasalProgramLeftOutStandsUntilTheNewestSettingsAreReadWhole()
     {
@@ -358,7 +379,11 @@ public class MyLifeConnectorServiceSyncWindowTests
                 DeviceSerialNumber = "pump-1",
                 ActiveBasalProgramName = active,
                 UploadDateTime = new DateTimeOffset(TreatmentWatermark.AddDays(day)).ToUnixTimeMilliseconds() * 10_000,
-                BasalPrograms = [new MyLifeBasalProgram { BasalProgramName = "Day", BasalProgramEntries = [new() { BasalRateUnitsPerHour = rate }] }],
+                BasalPrograms =
+                [
+                    new MyLifeBasalProgram { BasalProgramName = "Other", BasalProgramEntries = [new() { BasalRateUnitsPerHour = "1" }] },
+                    new MyLifeBasalProgram { BasalProgramName = "Day", BasalProgramEntries = [new() { BasalRateUnitsPerHour = rate }] },
+                ],
             });
             return fixture.RunAsync(new SyncRequest { From = TreatmentWatermark, DataTypes = [.. types] });
         }

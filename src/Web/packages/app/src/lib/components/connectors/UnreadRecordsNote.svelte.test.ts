@@ -3,7 +3,9 @@ import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConnectorUnreadRecordsDto } from "@nocturne/api-client";
 
-const dismissUnread = vi.hoisted(() => vi.fn((_args: unknown): Promise<unknown> => Promise.resolve()));
+const dismissUnread = vi.hoisted(() =>
+  vi.fn((_args: unknown): Promise<unknown> => Promise.resolve())
+);
 vi.mock("#lib/api/generated/connectorStatus.generated.remote.js", () => ({ dismissUnread }));
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock("svelte-sonner", () => ({ toast: { error: toastError } }));

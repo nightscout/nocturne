@@ -225,7 +225,7 @@ public class ConnectorUnreadRecordsTests
     private async Task SyncWithFailingNotificationsAsync(IReadOnlyCollection<UnreadRecord> leftOut, params string[] read)
     {
         _notificationsFail = true;
-        await FluentActions.Awaiting(() => SyncAsync(leftOut, read)).Should().ThrowAsync<InvalidOperationException>();
+        await SyncAsync(leftOut, read);
         _notificationsFail = false;
     }
 

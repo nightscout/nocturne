@@ -850,12 +850,13 @@ public class ConfigurationController : ControllerBase
         _logger.LogInformation("Deleting configuration for connector {ConnectorName}", connectorName);
 
         var deleted = await _configService.DeleteConfigurationAsync(connectorName, ct);
+        // Also when it is gone already: no sync repairs what an attempt that failed here left in the bell.
+        await unreadRecords.UpdateNotificationsAsync(connectorName, ct);
         if (!deleted)
         {
             return Problem(detail: $"No configuration found for connector '{LogText.Quote(connectorName)}'", statusCode: StatusCodes.Status404NotFound, title: "Not Found");
         }
 
-        await unreadRecords.UpdateNotificationsAsync(connectorName, ct);
         return NoContent();
     }
 }

@@ -14,7 +14,10 @@ public static class UnreadDoseFields
         | (treatment.Carbs is null && Given(document, "carbs") is not null ? UnreadDoses.Carbs : UnreadDoses.None)
         | (HoldsUnreadRate(document, treatment) ? UnreadDoses.Rate : UnreadDoses.None);
 
-    /// <summary>The doses a <paramref name="document"/> holds that no treatment could be read from at all, one of 0 left out.</summary>
+    /// <summary>
+    ///     The doses a <paramref name="document"/> holds that no treatment could be read from at all. An amount of 0 is
+    ///     none, but a rate of 0 is one: the pump then gives less than its schedule, unless the length is 0 too, a cancel.
+    /// </summary>
     public static UnreadDoses HeldBy(JsonElement document)
     {
         if (document.ValueKind != JsonValueKind.Object)
@@ -23,7 +26,11 @@ public static class UnreadDoseFields
         bool Holds(string name) => Given(document, name) is { } value && !IsZero(value);
         return (Holds("insulin") || Holds("amount") ? UnreadDoses.Insulin : UnreadDoses.None)
             | (Holds("carbs") ? UnreadDoses.Carbs : UnreadDoses.None)
-            | (Holds("absolute") || Holds("rate") || Holds("percent") ? UnreadDoses.Rate : UnreadDoses.None);
+            | (HoldsRate() ? UnreadDoses.Rate : UnreadDoses.None);
+
+        bool HoldsRate() =>
+            !(Given(document, "duration") is { } length && IsZero(length))
+            && (Given(document, "absolute") is not null || Given(document, "rate") is not null || Holds("percent"));
     }
 
     /// <summary>Whether a temp basal read with no rate and no percent was sent one, or the insulin to work it out from, that is no number.</summary>

@@ -1223,13 +1223,13 @@ public class GlookoConnectorService
     {
         if (activeTypes.Contains(type) && Unread.Take(UnreadRecordKind.Insulin, served) is > 0 and var count)
             _logger.LogWarning(
-                "[{ConnectorSource}] Left out {Count} {Doses} with no known amount", ConnectorSource, count, doses);
+                "[{ConnectorSource}] Left out {Count} {Doses} with no known amount or time", ConnectorSource, count, doses);
     }
 
     private void TakeFoods(IReadOnlyList<FeedRecord> served)
     {
         if (Unread.Take(UnreadRecordKind.Record, served) is > 0 and var count)
-            _logger.LogWarning("[{ConnectorSource}] Left out {Count} foods with no carbs value", ConnectorSource, count);
+            _logger.LogWarning("[{ConnectorSource}] Left out {Count} foods with no carbs value or time", ConnectorSource, count);
     }
 
     /// <summary>

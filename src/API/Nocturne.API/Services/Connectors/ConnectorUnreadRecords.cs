@@ -88,7 +88,14 @@ public sealed class ConnectorUnreadRecords(
             return;
         }
 
-        await UpdateNotificationsAsync(connector, cancellationToken);
+        try
+        {
+            await UpdateNotificationsAsync(connector, cancellationToken);
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
+        {
+            logger.LogError(ex, "Could not bring the notifications on what {Source} could not read in line; the next sync tries again", source);
+        }
     }
 
     public async Task<IReadOnlyDictionary<string, ConnectorUnreadRecordsDto>> GetNotesAsync(CancellationToken ct = default) =>

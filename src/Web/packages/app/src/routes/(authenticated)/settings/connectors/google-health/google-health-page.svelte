@@ -111,8 +111,12 @@
     }
   }
 
+  function refreshUnread() {
+    connectorStatuses.refresh().catch(() => {});
+  }
+
   async function refresh() {
-    void connectorStatuses.refresh();
+    refreshUnread();
     status = await fresh(getGoogleHealth());
     selected = status.configured ? (status.selectedTypes ?? []) : selected;
     historyDays = status.historyDays ?? 7;
@@ -152,6 +156,7 @@
   async function syncNow() {
     try {
       status = await syncGoogleHealth();
+      refreshUnread();
       notice = status.isSyncing ? "importRunning" : status.errorCode ? null : "importCompleted";
     } catch (error) {
       if (!isGoogleHealthAlreadyRunningError(error)) throw error;
@@ -207,6 +212,7 @@
           const next = await fresh(getGoogleHealth());
           if (disposed) return;
           status = next;
+          if (wasSyncing && !next.isSyncing) refreshUnread();
           if (wasSyncing && !next.isSyncing && importFrom === day(previousImportFrom))
             importFrom = day(next.importFrom);
           if (notice === "statusUnavailable") notice = null;

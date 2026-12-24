@@ -196,7 +196,7 @@ public class MyLifeConnectorService(
                         if (activeTypes.Contains(SyncDataType.Boluses)
                             && Unread.Take(
                                 UnreadRecordKind.Insulin,
-                                [.. records.BolusEvents, .. BolusHandler.DeletedRecordsOf(batch.Events)]) is > 0 and var withoutAmount)
+                                [.. records.BolusEvents, .. BolusHandler.DeletedRecordsOf([.. batch.Events])]) is > 0 and var withoutAmount)
                             _logger.LogWarning(
                                 "[{ConnectorSource}] Left out {Count} boluses of {Month} with no amount that can be read",
                                 ConnectorSource, withoutAmount, batch.Month);

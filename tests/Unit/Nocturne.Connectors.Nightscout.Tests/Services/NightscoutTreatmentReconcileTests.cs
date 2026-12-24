@@ -153,7 +153,8 @@ public class NightscoutTreatmentReconcileTests
     [InlineData("\"insulin\":5", UnreadRecordKind.Insulin)]
     [InlineData("\"insulin\":0,\"carbs\":20", UnreadRecordKind.Carbs)]
     [InlineData("\"eventType\":\"Temp Basal\",\"absolute\":1.2", UnreadRecordKind.Insulin)]
-    [InlineData("\"eventType\":\"Temp Basal\",\"absolute\":0", UnreadRecordKind.Record)]
+    [InlineData("\"eventType\":\"Temp Basal\",\"absolute\":0,\"duration\":30", UnreadRecordKind.Insulin)]
+    [InlineData("\"eventType\":\"Temp Basal\",\"absolute\":0,\"duration\":0", UnreadRecordKind.Record)]
     [InlineData("\"notes\":\"x\"", UnreadRecordKind.Record)]
     public async Task A_treatment_that_cannot_be_read_at_all_is_reported_by_the_dose_it_holds(string fields, UnreadRecordKind kind)
     {

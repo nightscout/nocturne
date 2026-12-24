@@ -53,6 +53,9 @@
   {/if}
   <p class="text-sm text-muted-foreground">This note goes away when a later sync reads the data.</p>
   {#if canDismiss}
+    <p class="text-sm text-muted-foreground">
+      If you added the data to Nocturne yourself, dismiss the note.
+    </p>
     <Button variant="outline" size="sm" onclick={dismiss} disabled={dismissing}>Dismiss</Button>
   {/if}
 </div>

@@ -112,9 +112,15 @@ internal sealed class BolusHandler : IMyLifeHandler
         MyLifeMapperHelpers.ToUnixMilliseconds(ev.EventDateTime).ToUtcDateTime(),
         IsUnread: !ev.Deleted && AmountOf(ev) is null);
 
-    /// <summary>The boluses mylife marks as deleted, of any age, which are no longer missing.</summary>
-    internal static IEnumerable<FeedRecord> DeletedRecordsOf(IEnumerable<MyLifeEvent> events) =>
-        events.Where(ev => ev.Deleted && IsBolus(ev)).Select(ServedRecordOf);
+    /// <summary>
+    /// The boluses mylife marks as deleted, of any age, which are no longer missing. One it replaced by a live event of
+    /// the same type and time is not here, since that event decides.
+    /// </summary>
+    internal static IEnumerable<FeedRecord> DeletedRecordsOf(IReadOnlyCollection<MyLifeEvent> events)
+    {
+        var live = events.Where(ev => !ev.Deleted && IsBolus(ev)).Select(ev => ServedRecordOf(ev).Key).ToHashSet(StringComparer.Ordinal);
+        return events.Where(ev => ev.Deleted && IsBolus(ev)).Select(ServedRecordOf).Where(record => !live.Contains(record.Key));
+    }
 
     private static BolusCalculation? CreateBolusCalculation(
         MyLifeEvent ev,
