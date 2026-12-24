@@ -289,9 +289,7 @@ describe("PublicAccessCard", () => {
       .element(browser.getByText("The link was replaced elsewhere, so nothing was changed."))
       .toBeVisible();
     await expect.element(browser.getByRole("switch", { name: "Treatments" })).toBeChecked();
-    expect(document.querySelector('[data-testid="public-access-url"]')?.textContent).not.toContain(
-      NEW_URL
-    );
+    expect(document.body.textContent).not.toContain(NEW_URL);
     expect(browser.getByText("Regenerating invalidates").elements()).toHaveLength(0);
     expect(share).toBe(madeElsewhere);
 
