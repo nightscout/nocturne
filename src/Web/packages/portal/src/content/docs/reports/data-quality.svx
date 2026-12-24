@@ -79,7 +79,7 @@ To review more than one item at a time:
 
 - **Statistics change when you accept.** Statistics, such as time in range and
   averages, do not use the readings in the period of an accepted compression
-  low. A report that covers such a period shows a note. Nocturne keeps the
+  low. Most reports that cover such a period show a note. Nocturne keeps the
   readings, and alerts still use them.
 - **You can undo this.** To use the readings in statistics again, delete the
   accepted compression low.
