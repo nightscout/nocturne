@@ -1468,6 +1468,7 @@ describe("EntryEditDialog saves", () => {
       await page.getByLabelText("Insulin (U)").fill("5");
       await chooseBolusType("Dual wave");
       await duration.fill("120");
+      await userEvent.tab();
       await expect.element(page.getByText(/Enter the insulin given at once/)).toBeVisible();
       await expect.element(saveButton()).toBeDisabled();
       await atOnce.fill("2");
@@ -1534,6 +1535,7 @@ describe("EntryEditDialog saves", () => {
       await saveButton().click();
       await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
       await atOnce.clear();
+      await userEvent.tab();
 
       await expect.element(page.getByText(/You cannot remove it from this bolus/)).toBeVisible();
       await expect.element(saveButton()).toBeDisabled();

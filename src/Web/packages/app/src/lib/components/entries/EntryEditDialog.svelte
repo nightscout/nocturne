@@ -235,7 +235,9 @@
   );
 
   type StoredRecord = Pick<EntryRecord["data"], "id" | "correlationId"> &
-    Pick<Bolus, "duration" | "immediateInsulin" | "insulinType" | "insulinContext"> & { amount?: number };
+    Pick<Bolus, "duration" | "immediateInsulin" | "insulinType" | "insulinContext"> & {
+      amount?: number;
+    };
 
   /** The sections saved since the dialog opened, so that a second save updates them. */
   let savedRecords = $state<Partial<Record<EntryCategoryId, StoredRecord>>>({});
