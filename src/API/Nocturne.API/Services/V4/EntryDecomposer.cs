@@ -134,7 +134,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     /// other entry is pointed at the reading it names (<see cref="PointEntriesAtStoredRecordsAsync"/>),
     /// where a write-back echo is skipped too. An edit made upstream to a reading write-back sent is written
     /// under the reading's own source, and becomes what the next pull is compared with. An edit whose id
-    /// reaches a reading of another type changed its type, and moves it (<see cref="RetireMovedAsync"/>).
+    /// reaches a reading of another type changed its type, and moves it (<see cref="IEntryTable.MoveAsync"/>).
     /// </remarks>
     private async Task<InvalidatingDecomposition<Entry>> DecomposeBatchAsync(
         IReadOnlyList<Entry> entries, WriteOrigin origin, bool edit, CancellationToken ct)
@@ -143,9 +143,9 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         if (entries.Count == 0)
             return result;
 
-        var sensor = new EntryTable<SensorGlucose>(_sensorGlucoseRepository, (entry, id) => BuildSensorGlucoseAsync(entry, id, ct), Logger);
-        var meter = new EntryTable<MeterGlucose>(_meterGlucoseRepository, (entry, id) => Task.FromResult(MapToMeterGlucose(entry, id)), Logger);
-        var calibration = new EntryTable<Calibration>(_calibrationRepository, (entry, id) => Task.FromResult(MapToCalibration(entry, id)), Logger);
+        var sensor = new EntryTable<SensorGlucose>(_sensorGlucoseRepository, _sensorGlucoseRepository, (entry, id) => BuildSensorGlucoseAsync(entry, id, ct), Logger);
+        var meter = new EntryTable<MeterGlucose>(_meterGlucoseRepository, _meterGlucoseRepository, (entry, id) => Task.FromResult(MapToMeterGlucose(entry, id)), Logger);
+        var calibration = new EntryTable<Calibration>(_calibrationRepository, _calibrationRepository, (entry, id) => Task.FromResult(MapToCalibration(entry, id)), Logger);
 
         await sensor.ReadServedAsync(ServedIds("sgv"), KeyedIds(), ct);
         await meter.ReadServedAsync(ServedIds("mbg"), KeyedIds(), ct);
@@ -225,7 +225,6 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
 
         using (SystemAttributedBatchWrites(_auditContext))
         {
-            await RetireMovedAsync(moves, result, ct);
             await sensor.SettleInvalidAsync(result, origin, ct);
             await meter.SettleInvalidAsync(result, origin, ct);
             await calibration.SettleInvalidAsync(result, origin, ct);
@@ -233,6 +232,8 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
 
         using (edit ? null : SystemAttributedBatchWrites(_auditContext))
         {
+            foreach (var move in moves)
+                await move.To.MoveAsync(move.Model, [.. move.From.Select(f => f.Table.Retirement(f.Row))], result, origin, ct);
             await sensor.WriteAsync(result, edit, origin, ct);
             await meter.WriteAsync(result, edit, origin, ct);
             await calibration.WriteAsync(result, edit, origin, ct);
@@ -247,7 +248,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
 
         return result;
 
-        // The one rule for which rows of other tables an edit's id reaches: the move retires them, and an
+        // The one rule for which rows of other tables an edit's id reaches: a move retires them, and an
         // invalid edit deletes them.
         Func<string, List<(IEntryTable Table, IV4Record Row)>> ReachedElsewhere(IEntryTable own) => id =>
             edit
@@ -280,42 +281,6 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     /// its id reached.
     /// </summary>
     private sealed record Move(IEntryTable To, IV4Record Model, List<(IEntryTable Table, IV4Record Row)> From);
-
-    /// <summary>
-    /// Retires the rows each of <paramref name="moves"/> moved from, before the move is written, so a client
-    /// told of the delete is told of the reading in its place after it. A system delete, since the id stays
-    /// live in its new table: it blocks no upload of the id. A move the new table refuses, because a person
-    /// deleted the id there, retires nothing, so the reading is not lost. A move whose old table holds a
-    /// person's delete of a moved row's legacy id, as when the person deleted the reading while the edit was
-    /// under way, retires nothing and writes nothing, so the delete is not undone.
-    /// </summary>
-    private static async Task RetireMovedAsync(List<Move> moves, DecompositionResult result, CancellationToken ct)
-    {
-        foreach (var move in moves)
-        {
-            var legacyId = move.Model.LegacyId;
-            if (legacyId is not null && await move.To.RefusesAsync(legacyId, ct))
-                continue;
-            if (await DeletedByAPersonAsync(move.From, ct))
-            {
-                move.To.Withdraw(move.Model);
-                result.SkippedDeleted++;
-                continue;
-            }
-            foreach (var (table, row) in move.From)
-                table.Retire(row);
-        }
-
-        static async Task<bool> DeletedByAPersonAsync(List<(IEntryTable Table, IV4Record Row)> from, CancellationToken ct)
-        {
-            foreach (var (table, row) in from)
-            {
-                if (row.LegacyId is { } key && await table.RefusesAsync(key, ct))
-                    return true;
-            }
-            return false;
-        }
-    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<Entry, PulledCopy>> ReadPulledCopiesAsync(
@@ -424,8 +389,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         /// <summary>
         /// Maps <paramref name="entry"/> as <see cref="EntryTable{TRecord}.AddAsync"/> does. An edit whose id
         /// reaches <paramref name="movedFrom"/> of another table moves that reading here, under the correlation
-        /// it was stored with, which v3 history reads the move by (<c>EntryReadService.MovedAsync</c>), and,
-        /// when no reading of this table holds the id, under its legacy id.
+        /// it was stored with and, when no reading of this table holds the id, under its legacy id.
         /// </summary>
         Task<IV4Record> AddAsync(
             Entry entry, bool edit, Dictionary<string, Guid> correlationIds, DecompositionResult result, IV4Record? movedFrom);
@@ -443,11 +407,16 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         /// </summary>
         void Announce(Entry entry);
 
-        /// <summary>Whether a write of <paramref name="legacyId"/> stores nothing, since a person deleted it here.</summary>
-        Task<bool> RefusesAsync(string legacyId, CancellationToken ct);
+        /// <summary>The retirement of <paramref name="row"/>, stored here, by a move to another table.</summary>
+        IRecordRetirement Retirement(IV4Record row);
 
-        /// <summary>Drops <paramref name="model"/> from the writes <see cref="AddAsync"/> planned.</summary>
-        void Withdraw(IV4Record model);
+        /// <summary>
+        /// Writes <paramref name="model"/> now, taking it off the writes <see cref="AddAsync"/> planned, and retires the
+        /// rows it moves <paramref name="from"/> in the same transaction
+        /// (<see cref="IMovableRecordRepository{T}.MoveHereAsync"/>).
+        /// </summary>
+        Task MoveAsync(
+            IV4Record model, IReadOnlyList<IRecordRetirement> from, DecompositionResult result, WriteOrigin origin, CancellationToken ct);
     }
 
     /// <summary>
@@ -455,7 +424,8 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     /// writes by legacy id or onto a stored row.
     /// </summary>
     private sealed class EntryTable<TRecord>(
-        ILegacyKeyedRepository<TRecord> repository, Func<Entry, Guid?, Task<TRecord>> map, ILogger logger)
+        ILegacyKeyedRepository<TRecord> repository, IMovableRecordRepository<TRecord> movable, Func<Entry, Guid?, Task<TRecord>> map,
+        ILogger logger)
         : IEntryTable
         where TRecord : class, IV4Record
     {
@@ -533,13 +503,18 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
 
         public void Announce(Entry entry) => _invalidating.Add(entry);
 
-        public async Task<bool> RefusesAsync(string legacyId, CancellationToken ct) =>
-            (await repository.GetHeldLegacyIdsAsync([legacyId], ct)).DeletedByUser.Contains(legacyId);
+        public IRecordRetirement Retirement(IV4Record row) => movable.Retirement(row.Id);
 
-        public void Withdraw(IV4Record model)
+        public async Task MoveAsync(
+            IV4Record model, IReadOnlyList<IRecordRetirement> from, DecompositionResult result, WriteOrigin origin, CancellationToken ct)
         {
+            var record = (TRecord)model;
+            var onto = _ontoStored.Where(w => ReferenceEquals(w.Model, model)).Select(w => w.Stored).FirstOrDefault();
             _upserts.RemoveAll(m => ReferenceEquals(m, model));
             _ontoStored.RemoveAll(w => ReferenceEquals(w.Model, model));
+            if (onto is not null)
+                KeepStoredDevice(record, onto);
+            await MoveHereAsync(movable, record, onto?.Id, from, result, origin, ct);
         }
 
         private TRecord? ByPrefix(string id) => _served
@@ -637,8 +612,8 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             _live.GetValueOrDefault(id) ?? (edit ? Named(id) : ByPrefix(id));
 
         /// <summary>
-        /// Deletes the readings <see cref="SortInvalidAsync"/> found invalidated and those an edit moved to
-        /// another table (<see cref="Retire"/>), unless the write <see cref="DecomposerBase.RemovesNothing"/>, and
+        /// Deletes the readings <see cref="SortInvalidAsync"/> found invalidated, in this table or by an edit of
+        /// another type (<see cref="Retire"/>), unless the write <see cref="DecomposerBase.RemovesNothing"/>, and
         /// stores the other invalid uploads as rows already deleted with no device attributed, so a deleted
         /// document registers none.
         /// </summary>
